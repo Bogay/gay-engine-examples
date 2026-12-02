@@ -1,0 +1,94 @@
+!ys-0
+
+# Saltmarch's rules: the match from the scene file, selecting and ordering
+# with the mouse, raking, building, training, fighting, the computer, fog,
+# and the same match on both machines online (lockstep).
+
+s0 =: test-init(5)
+m =: assoc(new-match(s0 vector("human" "ai")) "scene" "play")
+mine =: filterv(\(get(_ "t") == 0) m.units)
+hall =: first(halls(m 0))
+
+# A box around our rakers selects all five; a click on empty ground clears.
+box =: test-run(m [{"mouse" {"x" 40 "y" 120 "pressed" true "down" true}} {"mouse" {"x" 160 "y" 170 "down" true}} {"mouse" {"x" 160 "y" 170 "released" true}}])
+clicked =: test-run(box [{"mouse" {"x" 600 "y" 300 "pressed" true "down" true}} {"mouse" {"x" 600 "y" 300 "released" true}}])
+
+# A right click on open ground moves them; they get there.
+go =: test-step(box {"pressed" ["mouse-right"] "mouse" {"x" 300 "y" 160}})
+there =: test-idle(go 600)
+near =: filterv(\((get(_ "t") == 0) && (dist(get(_ "x") get(_ "y") 300 160) < 30)) there.units)
+
+# Raking: a raker with a full basket by the hall hands it in.
+r0 =: first(mine)
+full =: assoc(m "units" vector(merge(r0 hash-map("c" 8 "x" 120 "y" 138 "o" hash-map("k" "gather" "at" [15 4] "ph" "back" "t" 0)))))
+handed =: test-step(full {})
+
+# Training: R with the hall selected queues a raker and takes its salt.
+hsel =: assoc-in(m ["pls" 0 "sel"] [hall.id])
+queued =: test-step(hsel {"pressed" ["r"]})
+trained =: test-idle(queued 365)
+
+# Building: M with rakers selected, then a click places a muster site; the
+# rakers go and build it.
+placing =: test-step(box {"pressed" ["m"]})
+placed =: test-step(placing {"mouse" {"x" 186 "y" 150 "pressed" true "down" true}})
+site =: last(placed.blds)
+built =: test-idle(placed 1800)
+
+# Fighting: a pike next to an enemy raker kills it.
+pk =: new-unit(900 0 "pike" 300 300 70)
+foe =: new-unit(901 1 "rake" 312 300 30)
+duel =: test-idle(assoc(m "units" vector(pk foe) "who" ["human" "watch"]) 400)
+
+# One flow field for the whole group's goal.
+moving =: test-idle(go 2)
+
+# The computer: after a minute it has more folk and a muster.
+w =: assoc(new-match(s0 vector("ai" "ai")) "scene" "play")
+later =: test-idle(w 3600)
+
+# Fog: our side sees around its hall, not the other hall.
+red-hall =: first(halls(m 1))
+rm =: b-mid(red-hall)
+hm =: b-mid(hall)
+
+# Online (lockstep): both players order their own side with the mouse; both
+# machines end in the same match.
+on0 =: test-init-net(9 0 2)
+on1 =: test-init-net(9 1 2)
+drag-a =: vector({"mouse" {"x" 40 "y" 120 "pressed" true "down" true}} {"mouse" {"x" 790 "y" 420 "pressed" true "down" true}})
+drag-b =: vector({"mouse" {"x" 160 "y" 170 "released" true}} {"mouse" {"x" 940 "y" 520 "released" true}})
+send =: vector({"pressed" ["mouse-right"] "mouse" {"x" 400 "y" 300}} {"pressed" ["mouse-right"] "mouse" {"x" 560 "y" 300}})
+plan =: concat(vector(drag-a drag-b send) repeat(300 vector({} {})))
+a =: test-net-run(on0 plan)
+b =: test-net-run(on1 plan)
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("two halls" count(m.blds) 2)
+  expect("ten rakers" count(m.units) 10)
+  expect("starting rakers rake" every?(\(get(get(_ "o") "k") == "gather") m.units) true)
+  expect("box selects our five" count(get-in(box ["pls" 0 "sel"])) 5)
+  expect("a click on nothing clears" get-in(clicked ["pls" 0 "sel"]) [])
+  truthy("they go where clicked" \(_ >= 4) count(near))
+  expect("salt handed in" get-in(handed ["teams" 0 "salt"]) 308)
+  expect("basket emptied" get(first(handed.units) "c") 0)
+  expect("a raker queued" get(first(queued.blds) "q") ["rake"])
+  expect("its salt paid" get-in(queued ["teams" 0 "salt"]) 250)
+  expect("and trained" count(filter(\(get(_ "t") == 0) trained.units)) 6)
+  expect("placing a muster" get-in(placing ["pls" 0 "mode"]) "muster")
+  expect("the site" vector(site.k site.done) ["muster" false])
+  expect("site paid" get-in(placed ["teams" 0 "salt"]) 150)
+  expect("built" get(find-bld(built site.id) "done") true)
+  expect("one field for the group" count(distinct(map(\(get(get(_ "o") "key")) team-units(moving 0)))) 1)
+  truthy("the computer grows" \(_ > 5) count(team-units(later 1)))
+  truthy("and musters" \(some(\(_ == "muster") _)) mapv(\(get(_ "k")) team-blds(later 1)))
+  expect("we see our hall" seen?(m 0 hm.0 hm.1) true)
+  expect("not theirs" seen?(m 0 rm.0 rm.1) false)
+  expect("the computer sees all" seen?(m 1 hm.0 hm.1) true)
+  expect("online starts playing" vector(on0.scene on0.who) ["play" ["human" "human"]])
+  expect("each side selected its own" mapv(\(count(get(_ "sel"))) a.pls) [5 5])
+  expect("both machines agree" a.units b.units)
+  truthy("blue went west of red" \(_ < 0) (get(first(team-units(a 0)) "x") - get(first(team-units(a 1)) "x")))
+  expect("the pike wins" mapv(\(get(_ "k")) duel.units) ["pike"])
+  )

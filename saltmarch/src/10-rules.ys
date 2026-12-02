@@ -1,0 +1,176 @@
+!ys-0
+
+# The rules as data. Units and buildings are prefabs (prefabs/<kind>.yaml);
+# their `props` are the numbers (cost, hp, speed, ...). The map is the
+# tilemap layer of scenes/marsh.yaml, the starting halls and rakers are its
+# entities, and the computer's plan is its `ai:` block.
+#
+# Cells are T pixels. A unit is a point (x, y) on the map; a building
+# covers size x size cells from its top-left cell (cx, cy).
+
+T =: 12
+COLS =: 80
+ROWS =: 50
+MAP-H =: ROWS * T
+UNIT-R =: 4
+OPEN-TILES =: vector("grass" "reeds" "salt" "raked")
+TILE-COST =:: {grass: 1, reeds: 2, salt: 1, raked: 1}
+SALT-CELL =: 400
+BUILD-KINDS =: vector("muster" "cairn" "hall")
+UNIT-KINDS =: vector("rake" "pike" "sling")
+
+defn props-of(env): into(hash-map() map(\(vector(key(_) get(val(_) "props"))) env.prefabs))
+
+defn kind(s k): get(s.kinds k)
+
+defn stat(s k p): get(get(s.kinds k) p)
+
+# --- cells
+
+defn cell-of(x y): vector(int(floor(x / T)) int(floor(y / T)))
+
+defn mid-of(c): vector(((c.0 * T) + (T / 2)) ((c.1 * T) + (T / 2)))
+
+defn slot(c): (c.1 * COLS) + c.0
+
+defn ckey(c): str(c.0 "," c.1)
+
+defn on-map?(c): (c.0 >= 0) && (c.1 >= 0) && (c.0 < COLS) && (c.1 < ROWS)
+
+defn tile-at(s c): when(on-map?(c) nth(s.tiles slot(c)))
+
+defn open-cell?(s c): boolean(on-map?(c) && nav-cost(s.nav c))
+
+# What entering the cell under (x, y) costs, nil when closed: straight from
+# the nav grid's flat "cost" vector (kept as s.cv each tick), for the hot
+# paths. Points are always on the map (its edge is rock).
+defn slot-at(x y): (int(y / T) * COLS) + int(x / T)
+
+defn cost-at(s x y): nth(s.cv slot-at(x y))
+
+defn open-at?(s x y): boolean(cost-at(s x y))
+
+# --- the map
+
+defn scene-tiles(sc):
+  layer =: first(sc.layers)
+  legend =: layer.legend
+  =>: vec(mapcat(\(map(\(get(legend str(_))) _)) layer.rows))
+
+defn tile-rows(tiles): mapv(vec partition(COLS tiles))
+
+defn salt-cells(tiles):
+  =>: into(hash-map() for([i range(count(tiles)) :when (nth(tiles i) == "salt")] vector(str(i) SALT-CELL)))
+
+defn make-nav(tiles): nav-grid(tile-rows(tiles) OPEN-TILES {"cost" TILE-COST})
+
+# --- things on the map
+
+defn new-unit(id team k x y hp)::
+  id:: id
+  t:: team
+  k:: k
+  x:: x
+  y:: y
+  hp:: hp
+  o: null
+  tg: null
+  wp: null
+  wk: null
+  wc: null
+  cd: 0
+  c: 0
+
+defn new-building(s id team k c done)::
+  id:: id
+  t:: team
+  k:: k
+  cx:: c.0
+  cy:: c.1
+  n:: stat(s k "size")
+  hp:: stat(s k "hp")
+  done:: done
+  bt: 0
+  q: []
+  qt: 0
+  rally: null
+
+# The cells a building covers, and the open cells around it (where its
+# workers stand and its units come out).
+defn b-cells(b): for([y range(b.cy (b.cy + b.n)) x range(b.cx (b.cx + b.n))] vector(x y))
+
+defn inside?(b x y): (x >= b.cx) && (x < (b.cx + b.n)) && (y >= b.cy) && (y < (b.cy + b.n))
+
+defn b-ring(b):
+  =>: vec(for([y range((b.cy - 1) (b.cy + b.n + 1)) x range((b.cx - 1) (b.cx + b.n + 1)) :when not(inside?(b x y))] vector(x y)))
+
+defn b-mid(b): vector(((b.cx * T) + ((b.n * T) / 2)) ((b.cy * T) + ((b.n * T) / 2)))
+
+# How far a point is from a building's edge (0 inside).
+defn b-dist(b x y):
+  x0 =: b.cx * T
+  y0 =: b.cy * T
+  x1 =: x0 + (b.n * T)
+  y1 =: y0 + (b.n * T)
+  dx =: max((x0 - x) 0 (x - x1))
+  dy =: max((y0 - y) 0 (y - y1))
+  =>: clojure::math/sqrt(((dx * dx) + (dy * dy)))
+
+defn d2(ax ay bx by): ((ax - bx) * (ax - bx)) + ((ay - by) * (ay - by))
+
+defn dist(ax ay bx by): clojure::math/sqrt(d2(ax ay bx by))
+
+# Spawn what the scene file lists: halls (done) and rakers. Positions are cells.
+defn scene-things(s sc):
+  ents =: sc.entities
+  r =: reduce(scene-thing vector(vector() vector() s.next-id) ents)
+  =>: assoc(s "units" r.0 "blds" r.1 "next-id" r.2)
+
+defn scene-thing(acc e):
+  us bs id =: acc
+  k =: e.prefab
+  team =: get-in(e ["props" "team"])
+  c =: e.pos
+  if some(\(_ == k) BUILD-KINDS):
+    then: vector(us conj(bs hash-map("k" k "t" team "c" c)) id)
+    else:
+      m =: mid-of(c)
+      =>: vector(conj(us new-unit(id team k m.0 m.1 0)) bs (id + 1))
+
+# Turn the scene's building stubs into buildings (they need the kinds).
+defn place-start(s):
+  r =: reduce(\(vector(conj(_1.0 new-building(s _1.1 _2.t _2.k _2.c true)) (_1.1 + 1))) vector(vector() s.next-id) s.blds)
+  us =: mapv(\(assoc(_ "hp" stat(s _.k "hp"))) s.units)
+  s =: assoc(s "blds" r.0 "next-id" r.1 "units" us)
+  =>: assoc(s "nav" reduce(\(nav-set(_1 b-cells(_2) nil)) s.nav r.0))
+
+defn new-team(t ai)::
+  salt: 300
+  ai:: ai
+  i: 0
+  wave: 0
+  think: 0
+  msg: null
+  msg-t: 0
+  lost: 0
+
+defn new-player()::
+  sel: []
+  drag: null
+  mode: null
+  groups: {}
+
+# A new match: the map, both sides, and who plays each (human or ai).
+defn new-match(s who):
+  sc =: get(s.scenes "marsh")
+  tiles =: scene-tiles(sc)
+  s =: merge(s hash-map("tiles" tiles "ground" tile-rows(tiles) "salt" salt-cells(tiles) "nav" make-nav(tiles) "units" vector() "blds" vector() "next-id" 1 "flows" hash-map() "fx" vector() "time" 0 "tick" 0 "result" nil "sfx" vector() "who" who "teams" mapv(\(new-team(_ (nth(who _) == "ai"))) range(2)) "pls" vector(new-player() new-player()) "plan" sc.ai))
+  s =: place-start(scene-things(s sc))
+  s =: assoc(s "cv" get(s.nav "cost"))
+  s =: assoc(s "units" mapv(\(assoc(_ "o" start-order(s _))) s.units))
+  =>: fog-init(s)
+
+# The starting rakers go for the salt nearest their hall.
+defn start-order(s u):
+  n =: nearest-salt(s u.x u.y)
+  =>: when(n gather-order(n))

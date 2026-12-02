@@ -1,0 +1,53 @@
+!ys-0
+
+# Fog of war. Every FOG-EVERY ticks (each side on its own tick) a side's
+# sight is a flow field from the nav plugin on an all-open grid, from the
+# cells of its units and buildings, cut off at their sight (one field per
+# sight distance): every cell the field reaches is in view. A cell is 0 in
+# view, 1 seen before, 2 never seen. The fog's tilemap rows are kept for
+# the human sides only; the computer sees everything.
+
+FOG-EVERY =: 10
+
+defn sight-nav(): nav-grid(vec(repeat(ROWS vec(repeat(COLS ".")))) nil)
+
+defn fog-tile(v): if((v == 0) nil if((v == 1) "seen" "dark"))
+
+defn human?(s t): nth(s.who t) == "human"
+
+defn ai?(s t): nth(s.who t) == "ai"
+
+defn fog-init(s):
+  blank =: vec(repeat((COLS * ROWS) 2))
+  s =: assoc(s "sight" sight-nav() "fog" vector(hash-map("v" blank "rows" nil) hash-map("v" blank "rows" nil)))
+  =>: fog-update(fog-update(s 0) 1)
+
+defn sources(s t):
+  us =: map(\(vector(cell-of(get(_ "x") get(_ "y")) stat(s get(_ "k") "sight"))) team-units(s t))
+  bs =: map(\(vector(cell-of(nth(b-mid(_) 0) nth(b-mid(_) 1)) stat(s get(_ "k") "sight"))) team-blds(s t))
+  =>: group-by(second concat(us bs))
+
+defn see(v dists): mapv(\(if(_2 0 _1)) v dists)
+
+defn fog-update(s t):
+  if human?(s t):
+    then:
+      old =: get-in(s ["fog" t "v"])
+      v =: mapv(\(if((_ == 0) 1 _)) old)
+      fields =: map(\(nav-flow(s.sight distinct(map(first val(_))) hash-map("diagonal" true "max" key(_)))) sort-by(key sources(s t)))
+      v =: reduce(\(see(_1 get(_2 "dist"))) v fields)
+      =>: assoc-in(s ["fog" t] hash-map("v" v "rows" mapv(\(mapv(fog-tile _)) partition(COLS v))))
+    else: s
+
+defn fog-step(s):
+  k =: rem(s.tick FOG-EVERY)
+  cond:
+    (k == 0): fog-update(s 0)
+    (k == quot(FOG-EVERY 2)): fog-update(s 1)
+    else: s
+
+# Can side p see the point? (The computer and the watched game see all.)
+defn seen?(s p x y):
+  cond:
+    not(human?(s p)): true
+    else: (nth(get-in(s ["fog" p "v"]) slot(cell-of(x y))) == 0)

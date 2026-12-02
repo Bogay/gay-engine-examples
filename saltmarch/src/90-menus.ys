@@ -1,0 +1,124 @@
+!ys-0
+
+# The title, the relay's lobby (the lobby prelude's screen), the results,
+# and the stress tests: two armies of a given size thrown at each other.
+
+defn sm-ui-opts(focus)::
+  focus:: focus
+  theme:
+    size: 1
+    accent: '#e8d890'
+    bg: '#232a1c'
+    hover: '#323b28'
+    press: '#414c34'
+    focus: '#e8d890'
+
+defn relay?(env): boolean(get-in(env ["lobby" "relay"]))
+
+defn start(env):
+  base =: hash-map("seed" env.seed "scene" "title" "relay" relay?(env) "kinds" props-of(env) "scenes" env.scenes "ui" ui-new(sm-ui-opts("title-menu")) "mice" vector(nil nil))
+  base =: if(get(env "net") assoc(base "net" env.net) base)
+  base =: assoc(base "lobby" when(base.relay lobby-new({"players" 2 "delay" 4 "rect" [240 100 480 400] "title" "Saltmarch - find a rival"})))
+  cond:
+    net-online?(env): scene-go(new-match(base vector("human" "human")) "play")
+    else: base
+
+defn ui-step(s in f): assoc(s "ui" ui-end(f(ui-begin(s.ui in))))
+
+BATTLES =: vector(100 200 400 800)
+
+defn title-items(s):
+  fights =: map(\(str("Battle - " _ " units")) BATTLES)
+  =>: vec(concat(vector("Play against the computer" "Watch two computers") if(s.relay vector("Play online") vector()) fights vector("Quit")))
+
+defn title-update(s in):
+  items =: title-items(s)
+  s =: ui-step(s in \(ui-menu(_ "title-menu" [330 250 300 (22 * count(items))] items {"align" "center"})))
+  c =: ui-chosen(s.ui "title-menu")
+  pick =: when(some?(c) nth(items c))
+  cond:
+    nil?(pick): s
+    (pick == "Play against the computer"): scene-go(new-match(s vector("human" "ai")) "play")
+    (pick == "Watch two computers"): scene-go(new-match(s vector("ai" "ai")) "play")
+    (pick == "Play online"): fx(scene-go(s "lobby") lobby-list())
+    (pick == "Quit"): fx(s {"quit" true})
+    else: scene-go(battle(s nth(BATTLES (c - (count(items) - 1 - count(BATTLES))))) "play")
+
+defn title-view(s):
+  top =: vector(hash-map("rect" vector(0 0 W H) "color" "#1b2116") hash-map("text" "SALTMARCH" "x" (W / 2) "y" 110 "size" 5 "align" "center" "color" CREAM "outline" [2 "#000000"]) hash-map("text" "rake the salt, raise the cairns, take the marsh" "x" (W / 2) "y" 165 "size" 1 "align" "center" "color" DIM) hash-map("sprites" [420 210 18 18 450 214 18 18 480 210 18 18 510 214 18 18 540 210 18 18] "sprite" "units" "regions" ["rake-0" "pike-0" "sling-0" "pike-1" "sling-1"]))
+  note =: if(s.relay vector() vector(hash-map("text" "Start with --relay ws://HOST:7878 to play online" "x" (W / 2) "y" (H - 24) "size" 1 "align" "center" "color" "#5a6048")))
+  =>: vec(concat(top note vector(hash-map("group" ui-view(s.ui)))))
+
+# --- stress: n units, half a side, pikes and slings, attack-moving to the
+# middle of the map, where they meet
+
+defn battle-unit(s t i):
+  k =: if((rem(i 3) == 2) "sling" "pike")
+  row =: quot(i 12)
+  col =: rem(i 12)
+  x =: if((t == 0) (180 + (col * 9)) (780 - (col * 9)))
+  y =: 90 + (row * 9)
+  =>: vector(k x y)
+
+defn battle(s n):
+  s =: new-match(s vector("watch" "watch"))
+  half =: quot(n 2)
+  specs =: for([t range(2) i range(half)] conj(battle-unit(s t i) t))
+  r =: reduce(\(battle-spawn(_1 _2)) s specs)
+  orders =: vector(move-order(r "amove" 440 300 half) move-order(r "amove" 520 300 half))
+  us =: mapv(\(assoc(_ "o" nth(orders get(_ "t")))) r.units)
+  =>: assoc(r "units" us "battle" n)
+
+defn battle-spawn(s spec):
+  k x y t =: spec
+  c =: open-near(s cell-of(x y))
+  m =: mid-of(c)
+  u =: new-unit(s.next-id t k (m.0 + rem(x 7)) (m.1 + rem(y 5)) stat(s k "hp"))
+  =>: assoc(s "units" conj(s.units u) "next-id" (s.next-id + 1))
+
+# --- the lobby
+
+defn lobby-scene-update(s in):
+  lb =: lobby-update(s.lobby in)
+  s =: assoc(s "lobby" lb)
+  if lobby-back?(lb):
+    then: assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+    else: apply(fx s lobby-fx(lb))
+
+defn lobby-scene-view(s): vec(concat(vector(hash-map("rect" vector(0 0 W H) "color" "#1b2116")) lobby-view(s.lobby)))
+
+# --- the end of a match
+
+defn finish(s fxs):
+  r =: s.result
+  mine =: me(s)
+  sound =: play-sound(if((r == mine) "won" "lost"))
+  =>: apply(fx assoc(scene-go(s "over") "ui" ui-focus(s.ui "over-menu")) conj(fxs sound))
+
+defn over-update(s in):
+  cond:
+    net-online?(s):
+      any =: some(\(get(get(_ "pressed") "escape") || get(get(_ "pressed") "enter")) net-inputs(in))
+      =>: if(any fx(s lobby-leave()) s)
+    else:
+      s =: ui-step(s in \(ui-menu(_ "over-menu" [400 360 160 36] ["Title" "Quit"] {"align" "center"})))
+      c =: ui-chosen(s.ui "over-menu")
+      cond:
+        (c == 0): assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+        (c == 1): fx(s {"quit" true})
+        else: s
+
+defn over-head(s r mine):
+  cond:
+    (r == 2): "BOTH SIDES FELL"
+    not(human?(s mine)): str(if((r == 0) "BLUE" "RED") " TAKES THE MARSH")
+    (r == mine): "THE MARSH IS YOURS"
+    else: "YOUR HALLS HAVE FALLEN"
+
+defn over-view(s):
+  r =: s.result
+  mine =: me(s)
+  head =: over-head(s r mine)
+  lost =: mapv(\(get(_ "lost")) s.teams)
+  lines =: vector(hash-map("rect" vector(0 0 W H) "color" "#1b2116") hash-map("text" head "x" (W / 2) "y" 160 "size" 4 "align" "center" "color" CREAM "outline" [2 "#000000"]) hash-map("text" str(int(s.time / 60) " min " rem(int(s.time) 60) " s. Blue lost " lost.0 ", red lost " lost.1 ".") "x" (W / 2) "y" 240 "size" 1 "align" "center" "color" DIM) hash-map("text" if(net-online?(s) "Esc or Enter - back to the lobby" "") "x" (W / 2) "y" 360 "size" 1 "align" "center" "color" DIM))
+  =>: if(net-online?(s) lines conj(lines hash-map("group" ui-view(s.ui))))

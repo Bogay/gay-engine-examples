@@ -1,0 +1,141 @@
+!ys-0
+
+# Drawing a match: the ground as one tilemap, buildings as sprites, every
+# unit in one `sprites` batch, health bars and selection rings as batches,
+# shots and falls, then the fog (one tilemap) and the panel. The view is
+# this machine's side's: its fog, its selection (net-me online).
+
+CREAM =: '#efe9d6'
+DIM =: '#9a9887'
+TEAM-COLOR =: vector("#5aa0f0" "#f06a50")
+
+defn explored?(s p x y): not(human?(s p)) || (nth(get-in(s ["fog" p "v"]) slot(cell-of(x y))) < 2)
+
+defn ground-view(s): hash-map("tilemap" s.ground "sheet" "tiles" "tile" T)
+
+defn progress(s b):
+  cond:
+    not(b.done): b.bt / stat(s b.k "time")
+    seq(b.q): b.qt / stat(s first(b.q) "time")
+    else: nil
+
+defn bld-view(s p b):
+  n =: b.n * T
+  x =: b.cx * T
+  y =: b.cy * T
+  body =: if(b.done hash-map("sprite" "buildings" "region" str(b.k "-" b.t) "x" x "y" y "w" n "h" n) hash-map("sprite" "buildings" "region" "site" "x" x "y" y "w" n "h" n "color" get(TEAM-COLOR b.t)))
+  prog =: progress(s b)
+  bar =: when(prog vector(hash-map("rect" vector(x (y + n + 1) n 3) "color" "#00000099") hash-map("rect" vector(x (y + n + 1) (n * min(prog 1)) 3) "color" "#e8d890")))
+  hp =: stat(s b.k "hp")
+  hurt =: when((b.hp < hp) vector(hash-map("rect" vector(x (y - 4) n 2) "color" "#000000aa") hash-map("rect" vector(x (y - 4) ((n * b.hp) / hp) 2) "color" "#8be070")))
+  =>: concat(vector(body) bar hurt)
+
+defn blds-view(s p):
+  bs =: filter(\(explored?(s p nth(b-mid(_) 0) nth(b-mid(_) 1))) s.blds)
+  =>: mapcat(partial(bld-view s p) bs)
+
+defn visible-units(s p):
+  if human?(s p):
+    then: filterv(\((get(_ "t") == p) || seen?(s p get(_ "x") get(_ "y"))) s.units)
+    else: s.units
+
+defn quad(u): vector(u.x u.y 9 9)
+
+defn units-view(us):
+  when seq(us):
+    =>: hash-map("sprites" vec(mapcat(quad us)) "sprite" "units" "regions" mapv(\(str(get(_ "k") "-" get(_ "t"))) us))
+
+defn bars-view(s us):
+  hurt =: filterv(\(get(_ "hp") < stat(s get(_ "k") "hp")) us)
+  when seq(hurt):
+    back =: vec(mapcat(\(vector((get(_ "x") - 5) (get(_ "y") - 8) 10 2)) hurt))
+    front =: vec(mapcat(\(vector((get(_ "x") - 5) (get(_ "y") - 8) ((10 * get(_ "hp")) / stat(s get(_ "k") "hp")) 2)) hurt))
+    =>: vector(hash-map("rects" back "color" "#000000aa") hash-map("rects" front "color" "#8be070"))
+
+defn rings-view(s p):
+  us =: sel-units(s p)
+  bs =: sel-blds(s p)
+  rings =: when(seq(us) hash-map("circles" vec(mapcat(\(vector(get(_ "x") get(_ "y") 6)) us)) "color" "#f4f0c0" "fill" false "line" 1))
+  boxes =: map(\(hash-map("rect" vector((get(_ "cx") * T) (get(_ "cy") * T) (get(_ "n") * T) (get(_ "n") * T)) "color" "#f4f0c0" "fill" false "line" 1)) bs)
+  flags =: map(\(hash-map("circle" vector(nth(get(_ "rally") 0) nth(get(_ "rally") 1) 3) "color" "#f4f0c0")) filter(\(get(_ "rally")) bs))
+  =>: concat(keep(identity vector(rings)) boxes flags)
+
+defn fx-view(s p e):
+  k =: e.k
+  cond:
+    (k == "shot"): hash-map("line" vector(e.a.0 e.a.1 e.b.0 e.b.1) "color" "#f8f2d0" "width" 1)
+    (k == "fall"): hash-map("circle" vector(e.a.0 e.a.1 (3 + ((0.5 - e.t) * 10))) "color" "#c84a3a" "fill" false "line" 1)
+    else: hash-map("circle" vector(e.a.0 e.a.1 ((e.n * T) * (1 - (e.t / 3)))) "color" "#6a5a48aa")
+
+defn fxs-view(s p): map(partial(fx-view s p) filter(\(seen?(s p nth(get(_ "a") 0) nth(get(_ "a") 1))) s.fx))
+
+defn fog-view(s p):
+  when human?(s p):
+    =>: vector(hash-map("tilemap" get-in(s ["fog" p "rows"]) "sheet" "fog" "tile" T))
+
+defn drag-view(s p m):
+  d =: get(pl(s p) "drag")
+  mode =: get(pl(s p) "mode")
+  cond:
+    (d && m): vector(hash-map("rect" vector(min(d.0 m.x) min(d.1 m.y) abs(m.x - d.0) abs(m.y - d.1)) "color" "#f4f0c0" "fill" false "line" 1))
+    ((mode && (mode != "amove")) && m && (m.y < MAP-H)):
+      c =: site-cell(s mode m.x m.y)
+      n =: stat(s mode "size") * T
+      ok =: site-free?(s mode c) && can-pay?(s p mode)
+      =>: vector(hash-map("rect" vector((c.0 * T) (c.1 * T) n n) "color" if(ok "#80f08060" "#f0606060")))
+    else: vector()
+
+# --- the panel
+
+defn sel-summary(s p):
+  us =: sel-units(s p)
+  bs =: sel-blds(s p)
+  cond:
+    seq(us): str(count(us) " selected - " clojure.string/join(", " map(\(str(val(_) " " stat(s key(_) "name"))) sort(frequencies(map(\(get(_ "k")) us))))))
+    (count(bs) == 1):
+      b =: first(bs)
+      =>: str(stat(s b.k "name") if(b.done "" " (being built)") if(seq(b.q) str(", training " clojure.string/join(" " map(\(stat(s _ "name")) b.q))) ""))
+    seq(bs): str(count(bs) " buildings")
+    else: "Drag to select. Right click to order."
+
+defn button-view(s p i b):
+  r =: button-rect(i)
+  k =: first(b)
+  label =: if(contains?(s.kinds k) stat(s k "name") if((k == "amove") "Attack-move" "Stop"))
+  cost =: when(contains?(s.kinds k) stat(s k "cost"))
+  =>: vector(hash-map("rect" r "color" "#2c3324") hash-map("rect" r "color" "#6c7458" "fill" false "line" 1) hash-map("text" label "x" (r.0 + 6) "y" (r.1 + 8) "size" 1 "color" CREAM) hash-map("text" str("[" nth(b 2) "]") "x" (r.0 + 6) "y" (r.1 + 24) "size" 1 "color" DIM) hash-map("text" if(cost str(cost " salt") "") "x" (r.0 + 6) "y" (r.1 + 40) "size" 1 "color" "#e8d890"))
+
+defn side-name(s t):
+  cond:
+    ai?(s t): str(nth(vector("Blue" "Red") t) " (computer)")
+    net-online?(s): str(net-name(s t) if((t == net-me(s)) " (you)" ""))
+    human?(s t): "You"
+    else: nth(vector("Blue" "Red") t)
+
+defn side-line(s t)::
+  text:: str(side-name(s t) " - " get-in(s ["teams" t "salt"]) " salt, " pop(s t) "/" house(s t) " folk")
+  x: 10
+  y:: (MAP-H + 10) + (t * 16)
+  size: 1
+  color:: nth(TEAM-COLOR t)
+
+defn hint-text(s p mode):
+  cond:
+    (mode == "amove"): "Attack-move - left click where to go"
+    mode: str("Place a " stat(s mode "name") " - left click (shift for more), right click to stop")
+    else: sel-summary(s p)
+
+defn panel-view(s p):
+  tm =: nth(s.teams p)
+  mode =: get(pl(s p) "mode")
+  hint =: hint-text(s p mode)
+  msg =: when((tm.msg && (tm.msg-t < 2.5)) hash-map("text" tm.msg "x" (W / 2) "y" (MAP-H - 20) "size" 2 "align" "center" "color" "#ffd070" "outline" [1 "#000000"]))
+  base =: vector(hash-map("rect" vector(0 MAP-H W (H - MAP-H)) "color" "#151a11") side-line(s 0) side-line(s 1) hash-map("text" hint "x" 10 "y" (MAP-H + 46) "size" 1 "color" CREAM) hash-map("text" str(int(s.time / 60) ":" format("%02d" rem(int(s.time) 60))) "x" (W - 10) "y" (MAP-H + 10) "size" 1 "align" "right" "color" DIM))
+  bs =: buttons(s p)
+  =>: concat(base mapcat(\(button-view(s p _1 _2)) range(count(bs)) bs) keep(identity vector(msg)))
+
+defn play-view(s):
+  p =: me(s)
+  m =: nth(s.mice p)
+  us =: visible-units(s p)
+  =>: vec(concat(vector(ground-view(s)) blds-view(s p) keep(identity vector(units-view(us))) bars-view(s us) rings-view(s p) fxs-view(s p) fog-view(s p) drag-view(s p m) panel-view(s p)))
