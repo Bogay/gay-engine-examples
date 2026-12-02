@@ -1,0 +1,209 @@
+!ys-0
+
+# Playing: walking, the clock, using what you hold on the cell in front of
+# you, shipping, sleeping, and the dialogue, bag and shop on top.
+
+SPEED =: 76                # pixels a second
+MIN-PER-SEC =: 2           # game minutes a real second (a day is about 10 minutes)
+FAST =: 30                 # holding T (for testing long runs) runs the clock this much faster
+SLEEP-SECS =: 2.4
+
+DIRS =:: {"up": [0, -1], "down": [0, 1], "left": [-1, 0], "right": [1, 0]}
+
+defn new-player(): hash-map("x" START-AT.0 "y" START-AT.1 "facing" "down" "walk" 0)
+
+defn feet-cell(p): world-to-cell(p.x (p.y - 3) TILE)
+
+defn target-cell(p): v-add(feet-cell(p) get(DIRS p.facing))
+
+defn solid-cell?(cx cy): solid?(tile(cx cy))
+
+# The player's feet as a rect for tile collision.
+defn walk(s act dt):
+  v =: input-vec(act.held "left" "right" "up" "down")
+  p =: s.player
+  moving =: (v.0 != 0) || (v.1 != 0)
+  facing =: if(moving facing-of(v) p.facing)
+  r =: hash-map("x" (p.x - 5) "y" (p.y - 6) "w" 10 "h" 6)
+  r2 =: tilemap-move(r (v.0 * SPEED * dt) (v.1 * SPEED * dt) MAP TILE SOLID)
+  p2 =: assoc(p "x" (r2.x + 5) "y" (r2.y + 6) "facing" facing "walk" if(moving (p.walk + dt) 0))
+  =>: assoc(s "player" p2)
+
+defn npc-at(s c): first(filter(\(feet-cell(_) == c) villagers(s)))
+
+#---------------------------------------------------------------- using things
+
+defn sfx(s name): assoc(s "sfx" conj(s.sfx name))
+
+defn nope(s text): sfx(toast(s text) "nope")
+
+defn farm-use(s cx cy h kind):
+  got =: harvest(s cx cy)
+  t =: tile-of(s cx cy)
+  season =: season-of(s.day)
+  cond:
+    got: pick-crop(got)
+    (h == "hoe"): till-cell(s cx cy)
+    ((h == "can") && t): water-cell(s cx cy)
+    (kind == "seed"): sow(s cx cy h season)
+    else: s
+
+defn till-cell(s cx cy):
+  s2 =: till(s cx cy)
+  if s2: sfx(s2 "till") s
+
+defn pick-crop(got):
+  s =: got.0
+  inv =: inv-add(s.inv got.1 got.2)
+  if inv:
+    then: sfx(assoc(s "inv" inv "harvested" (s.harvested + got.2)) "harvest")
+    else: nope(got.0 tr("msg.full"))
+
+defn water-cell(s cx cy):
+  if (s.can > 0):
+    then: sfx(assoc(water(s cx cy) "can" (s.can - 1)) "water")
+    else: nope(s tr("msg.can-empty"))
+
+defn sow(s cx cy h season):
+  crop =: get(item(h) "crop")
+  s2 =: plant(s cx cy crop)
+  cond:
+    not(grows-in?(crop season)): nope(s tr("msg.wrong-season" "item" item-name(crop) "season" tr(str("season." season))))
+    s2: sfx(assoc(s2 "inv" inv-take-at(s2.inv s2.sel 1)) "plant")
+    else: s
+
+defn ship(s):
+  sl =: held(s)
+  price =: get(item(get(sl "item")) "sell")
+  if (sl && price):
+    then:
+      s2 =: assoc(s "bin" conj(s.bin sl) "inv" assoc(s.inv s.sel nil))
+      =>: sfx(toast(s2 tr("msg.shipped" "n" sl.n "item" item-name(sl.item) "gold" (price * sl.n))) "coin")
+    else: nope(s tr("msg.ship-what"))
+
+NODES =:: {"wren": "Wren", "bram": "Bram", "pip": "Pip"}
+
+defn use(s):
+  c =: target-cell(s.player)
+  cx =: c.0
+  cy =: c.1
+  t =: tile(cx cy)
+  npc =: npc-at(s c)
+  h =: held-item(s)
+  kind =: get(item(h) "kind")
+  wren =: some?(first(filter(\(_.who == "wren") villagers(s))))
+  cond:
+    npc: say(s get(NODES npc.who))
+    (t == "H"): say(s "Home")
+    (t == "n"): say(s "Sign")
+    ((t == "S") && wren): say(s "Wren")
+    (t == "S"): toast(s tr("msg.closed"))
+    (t == "B"): ship(s)
+    ((t == "~") && (h == "can")): sfx(toast(assoc(s "can" CAN-MAX) tr("msg.refilled")) "splash")
+    farmland?(cx cy): farm-use(s cx cy h kind)
+    else: s
+
+#---------------------------------------------------------------- the day
+
+# Sleeping: the screen fades out, the night passes, it fades in.
+defn sleep-step(s dt):
+  t0 =: s.sleep
+  t1 =: t0 + dt
+  half =: SLEEP-SECS / 2
+  s =: assoc(s "sleep" t1)
+  cond:
+    ((t0 < half) && (t1 >= half)): morning(s)
+    (t1 >= SLEEP-SECS): assoc(s "sleep" nil)
+    else: s
+
+defn morning(s):
+  s2 =: new-day(s)
+  lost =: s.passed-out
+  msg =: cond(lost tr("msg.passed-out" "gold" lost) (s2.last-paid > 0) tr("msg.earned" "gold" s2.last-paid) :else nil)
+  =>: assoc(s2 "player" new-player() "msg" msg "msg-t" 0 "passed-out" nil "save-now" true)
+
+# Out past 2:00: asleep on the spot, and a tenth of the gold (at most 100)
+# goes to whoever carried the farmer home.
+defn pass-out(s):
+  lost =: min(100 quot(s.gold 10))
+  s2 =: assoc(s "gold" (s.gold - lost) "sleep" 0 "passed-out" lost)
+  =>: sfx(s2 "sleep")
+
+defn tick-clock(s in act):
+  fast =: if((get(in.keys "t") || s.fast) FAST 1)
+  m =: s.min + (in.dt * MIN-PER-SEC * fast)
+  s2 =: assoc(s "min" m)
+  if ((m >= MIN-LATE) && not(s.sleep)): pass-out(s2) s2
+
+defn select-slot(s in):
+  num =: first(filter(\(get(in.pressed str((_ + 1)))) range(HOTBAR)))
+  wheel =: in.mouse.wheel
+  step =: cond((wheel > 0) 1 (wheel < 0) -1 get(in.pressed "pad-rb") 1 get(in.pressed "pad-lb") -1 :else 0)
+  cond:
+    some?(num): assoc(s "sel" num)
+    (step != 0): assoc(s "sel" rem((s.sel + step + HOTBAR) HOTBAR))
+    else: s
+
+# What runs when the talk ends: the script asked for the shop or for bed.
+defn after-talk(s):
+  a =: s.after
+  s =: assoc(s "after" nil)
+  cond:
+    (a == "shop"): open-shop(s)
+    (a == "sleep"): sfx(assoc(s "sleep" 0) "sleep")
+    else: s
+
+defn as-dialogue-keys(in act):
+  p =: act.pressed
+  keys =: filter(\(get(p _.0)) vector(vector("use" "space") vector("up" "up") vector("down" "down")))
+  =>: assoc(in "pressed" into(get(in "pressed" hash-map()) map(\(vector(_.1 true)) keys)))
+
+defn talk-step(s in):
+  s2 =: dlg-update(s in merge(BOX DLG-OPTS))
+  if dlg-done?(s2): after-talk(s2) s2
+
+defn free-step(s in act):
+  s =: walk(select-slot(s in) act in.dt)
+  s =: tick-clock(s in act)
+  cond:
+    s.sleep: s
+    get(in.pressed "b"): assoc(s "bot" hash-map() "msg" tr("msg.bot") "msg-t" 0)
+    act.pressed.use: use(s)
+    act.pressed.bag: open-bag(s)
+    act.pressed.back: assoc(scene-push(s "pause") "ui" ui-focus(s.ui "pause-menu"))
+    else: s
+
+# The farmhand (src/90-bot.ys) presses the keys while it is on; B or Esc
+# takes them back.
+defn bot-step(s in act):
+  stop =: get(in.pressed "b") || act.pressed.back
+  if stop:
+    then: vector(assoc(s "bot" nil "fast" false "msg" tr("msg.bot-off") "msg-t" 0) hash-map())
+    else: bot-act(s in)
+
+defn play-step(s in):
+  real =: input-actions(in s.binds)
+  r =: if(s.bot bot-step(s in real) vector(s real))
+  s =: r.0
+  act =: merge(hash-map("held" hash-map() "pressed" hash-map()) r.1)
+  # The dialogue box reads its own keys (Space, Up, Down), not the game's
+  # actions: hand it the actions as those keys, so rebinds, the gamepad
+  # and the farmhand work in dialogue too.
+  in =: if(dlg-running?(s) as-dialogue-keys(in act) in)
+  s =: assoc(s "t" (s.t + in.dt) "msg-t" (s.msg-t + in.dt) "sfx" vector())
+  cond:
+    some?(s.sleep): sleep-step(s in.dt)
+    dlg-running?(s): talk-step(s in)
+    (s.panel == "bag"): bag-step(s in act)
+    (s.panel == "shop"): shop-step(s in act)
+    else: free-step(s in act)
+
+defn play-update(s in):
+  s =: play-step(s in)
+  saving =: s.save-now
+  s =: assoc(s "save-now" nil)
+  data =: when(saving farm-data(s))
+  s =: if(saving assoc(s "saves" assoc(s.saves "farm" data)) s)
+  sounds =: map(\(hash-map("sound" _)) s.sfx)
+  saves =: if(saving vector(save-effect(data "farm")) vector())
+  =>: apply(fx assoc(s "sfx" vector()) concat(sounds saves))
