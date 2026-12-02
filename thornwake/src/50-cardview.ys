@@ -1,0 +1,131 @@
+!ys-0
+
+# Drawing cards, relics and tooltips. A card's text is rich text: its
+# {val}s are filled in first (damage and block with the fighter's
+# modifiers, in green when better than printed and red when worse), then
+# rich-text draws it with the game's tags ([kw Word], [hp], [gold] and
+# [energy], see rich-tags in main.ys).
+
+CW =: 80
+CH =: 112
+FONT =: "outfit"
+KW-RE =: re-pattern("\\[kw ([^\\]]+)\\]")
+
+TYPE-COLOR =::
+  attack: '#8a3a3e'
+  skill: '#355a86'
+  power: '#6a4a90'
+  curse: '#3a3640'
+
+RARITY-COLOR =::
+  starter: '#bdb4a0'
+  common: '#bdb4a0'
+  uncommon: '#66aee6'
+  rare: '#ecc04c'
+  special: '#7a7480'
+
+ICONS =::
+  heart: {sprite: icons, region: heart}
+  gold: {sprite: icons, region: gold}
+  energy: {sprite: icons, region: energy}
+  ember: {sprite: icons, region: ember}
+
+defn txt(text x y size color & more):
+  =>: merge(hash-map("text" text "x" x "y" y "font" FONT "size" size "color" color) apply(hash-map more))
+
+defn icon(region x y & more):
+  =>: merge(hash-map("sprite" "icons" "region" region "x" x "y" y "w" 16 "h" 16) apply(hash-map more))
+
+defn panel(x y w h & more):
+  o =: apply(hash-map more)
+  vector:
+    hash-map("rect" vector(x y w h) "color" get(o "bg" "#1b1719"))
+    hash-map("rect" vector(x y w h) "color" get(o "line" "#6a5e52") "fill" false "line" 1)
+
+# --- card text
+
+# The number shown for val k of card d. In a fight (f, and tgt the foe the
+# card points at) dmg counts strength, weak and vulnerable.
+defn shown-val(d k f tgt):
+  v =: get(d.vals k 0)
+  cond:
+    nil?(f): v
+    (k == "dmg"): attack-dmg(f "p" tgt v)
+    else: v
+
+defn val-markup(d k f tgt base):
+  v =: shown-val(d k f tgt)
+  b =: get(base.vals k v)
+  c =: if((v > b) "#7fe08a" if((v < b) "#ff7a7a" nil))
+  =>: if(c str("[color=" c "]" v "[/color]") str(v))
+
+defn card-markup(c f tgt):
+  d =: card-def(c)
+  base =: get(CARDS c.id)
+  =>: reduce(\(clojure::string/replace(_1 str("{" _2 "}") val-markup(d _2 f tgt base))) d.text keys(d.vals))
+
+defn card-keywords(c):
+  =>: distinct(map(\(clojure::string/lower-case(second(_))) re-seq(KW-RE get(card-def(c) "text"))))
+
+# --- a card
+
+BODY-OPTS =: hash-map("x" 6 "y" 62 "w" (CW - 12) "align" "center" "font" FONT "size" 8 "color" "#efe6d6" "icons" ICONS)
+
+# Laying out rich text (parse, measure, wrap) costs about 0.4 ms a card,
+# and a screen of cards is 20 or 30 of them, every frame. A card's text
+# only changes with its numbers, so layouts are kept by their markup in
+# an atom: the same markup always gives the same layout, so this is plain
+# memoizing (ysc has no memoize). The cache is dropped past 400 entries.
+LAYOUTS =: atom(hash-map())
+
+defn card-layout(markup):
+  hit =: get(deref(LAYOUTS) markup)
+  =>: if(hit hit remember(markup rich-layout(markup BODY-OPTS)))
+
+defn remember(k v): get(swap!(LAYOUTS partial(cache-put k v)) k)
+
+defn cache-put(k v m): if((count(m) > 400) hash-map(k v) assoc(m k v))
+
+# opts: "f" and "tgt" for fight numbers, "dim" (can't be played now),
+# "glow" (selected), "price" (a shop tag under it).
+defn card-view(c x y scale opts):
+  d =: card-def(c)
+  f =: get(opts "f")
+  border =: if(get(opts "glow") "#ffe9a0" get(RARITY-COLOR d.rarity "#bdb4a0"))
+  cost-color =: if(get(opts "dim") "#ff7a7a" "#fff4d8")
+  body =: rich-draw(card-layout(card-markup(c f get(opts "tgt"))) BODY-OPTS)
+  name-color =: if(c.up "#9ef08f" "#fff4d8")
+  parts =: vector(
+    hash-map("rect" vector(-2 -2 (CW + 4) (CH + 4)) "color" "#00000060")
+    hash-map("rect" vector(0 0 CW CH) "color" get(TYPE-COLOR d.type))
+    hash-map("rect" vector(4 16 (CW - 8) (CH - 20)) "color" "#1d1a1c")
+    hash-map("sprite" "icons" "region" str("art-" c.id) "x" 16 "y" 20 "w" 48 "h" 28)
+    hash-map("rect" vector(0 0 CW CH) "color" border "fill" false "line" if(get(opts "glow") 2 1))
+    txt(d.name ((CW / 2) + if((d.cost >= 0) 5 0)) 3 if((count(d.name) > 11) 8 9) name-color "align" "center")
+    txt(clojure::string/capitalize(d.type) (CW / 2) 50 7 "#a89c8c" "align" "center")
+    body)
+  cost =: if((d.cost >= 0) vector(hash-map("circle" [7 7 8] "color" "#e8a038") hash-map("circle" [7 7 8] "color" "#3a2410" "fill" false "line" 1) txt(str(d.cost) 7 1 11 cost-color "align" "center" "outline" vector(1 "#3a2410"))) vector())
+  dim =: if(get(opts "dim") vector(hash-map("rect" vector(0 0 CW CH) "color" "#00000050")) vector())
+  price =: if(get(opts "price") vector(icon("gold" 18 (CH + 3)) txt(str(get(opts "price")) 36 (CH + 3) 11 get(opts "price-color" "#ffd666"))) vector())
+  =>: hash-map("group" vec(concat(parts cost dim price)) "x" x "y" y "scale" scale)
+
+# --- tooltips: a little panel per keyword, stacked from x, y
+
+defn tip-box(x y title text):
+  h =: 14 + second(rich-size(text hash-map("w" 120 "font" FONT "size" 8)))
+  =>: vector(concat(panel(x y 132 h) vector(txt(title (x + 6) (y + 3) 9 "#ffd666") rich-text(text hash-map("x" (x + 6) "y" (y + 15) "w" 120 "font" FONT "size" 8 "color" "#e8e0d0" "icons" ICONS)))) (h + 4))
+
+defn tips-view(x y items):
+  r =: reduce(\(add-tip(_1 x _2)) vector(vector() y) items)
+  =>: r.0
+
+defn add-tip(acc x item):
+  t =: tip-box(x acc.1 item.0 item.1)
+  =>: vector(into(acc.0 t.0) (acc.1 + t.1))
+
+defn keyword-tips(c):
+  =>: mapv(\(vector(clojure::string/capitalize(_) get(KEYWORDS _ ""))) card-keywords(c))
+
+defn relic-tip(id):
+  d =: get(RELICS id)
+  =>: vector(d.name d.text)

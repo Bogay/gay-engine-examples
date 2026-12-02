@@ -1,0 +1,244 @@
+!ys-0
+
+# A run: the witch's hp, gold, deck and relics, the map of the Thornwood and
+# where she is on it. Everything random in a run rolls on the run's own seed
+# (run.seed), so a saved run carries on the same way after Continue.
+
+ROWS =: 12      # rows of the map; the Briar Heart waits above the last
+COLS =: 7
+START-HP =: 70
+STARTER =: vector("lash" "lash" "lash" "lash" "lash" "bark" "bark" "bark" "bark" "nettle")
+
+defn has?(coll x): some?(some(\(_ == x) coll))
+
+defn new-run(seed unlocked):
+  r =::
+    seed:: seed
+    hp:: START-HP
+    maxhp:: START-HP
+    gold: 99
+    deck: []
+    uid: 1
+    relics: [ember]
+    row: -1
+    at: null
+    floor: 0
+    kills: 0
+    elites: 0
+    fights: 0
+    seen: []
+    pending: null
+    todo: null
+    unlocked:: unlocked
+    removes: 0
+  r =: reduce(add-card r STARTER)
+  =>: gen-map(r)
+
+defn add-card(r id):
+  =>: assoc(r "deck" conj(r.deck hash-map("uid" r.uid "id" id "up" false)) "uid" (r.uid + 1))
+
+defn upgradable?(c): not(c.up) && some?(get-in(CARDS [c.id "up"]))
+
+defn upgrade-card(r uid):
+  =>: assoc(r "deck" mapv(\(if((_.uid == uid) assoc(_ "up" true) _)) r.deck))
+
+defn remove-card(r uid): assoc(r "deck" remove-where(r.deck \(_.uid == uid)))
+
+# --- the map
+
+defn node-key(row col): str(row "-" col)
+
+defn map-node(r row col): get-in(r ["map" node-key(row col)])
+
+# Five walks up the map; where they pass are the nodes, and their steps the
+# paths between them.
+defn walk(r k):
+  c0 r =: roll-int(r 0 (COLS - 1))
+  c0 =: if((k < 2) if((k == 0) 1 5) c0)
+  =>: reduce(walk-step assoc(r "wc" c0 "map" add-edge(r.map 0 c0 nil)) range(1 ROWS))
+
+defn walk-step(r row):
+  d r =: roll-int(r -1 1)
+  c =: clamp((r.wc + d) 0 (COLS - 1))
+  =>: assoc(r "wc" c "map" add-edge(r.map row c r.wc))
+
+# Adds node row/col (if new) and the path to it from row-1/prev.
+defn add-edge(m row col prev):
+  k =: node-key(row col)
+  m =: if(contains?(m k) m assoc(m k hash-map("row" row "col" col "next" vector())))
+  pk =: node-key((row - 1) prev)
+  cond:
+    nil?(prev): m
+    some(\(_ == col) get-in(m [pk "next"])): m
+    else: update-in(m [pk "next"] conj col)
+
+TYPE-WEIGHTS =:: [[fight, 50], [event, 22], [elite, 12], [rest, 10], [shop, 9]]
+
+defn allowed?(row t):
+  cond:
+    (t == "elite"): row >= 4
+    (t == "rest"): (row >= 4) && (row < (ROWS - 2))
+    (t == "shop"): row >= 2
+    else: true
+
+defn node-weights(row):
+  =>: filterv(\(allowed?(row first(_))) TYPE-WEIGHTS)
+
+defn type-node(r k):
+  n =: get(r.map k)
+  t r =: roll-weighted(r node-weights(n.row))
+  t =: if((n.row == 0) "fight" if((n.row == 5) "chest" if((n.row == (ROWS - 1)) "rest" t)))
+  jx r =: roll-range(r -9 9)
+  jy r =: roll-range(r -6 6)
+  =>: assoc-in(r ["map" k] merge(n hash-map("type" t "jx" jx "jy" jy)))
+
+defn gen-map(r):
+  r =: reduce(walk assoc(r "map" {}) range(5))
+  r =: reduce(type-node r sort(keys(r.map)))
+  =>: dissoc(r "wc")
+
+# The nodes the witch can go to next.
+defn next-nodes(r):
+  cond:
+    (r.row == -1): sort-by(\(_.col) filterv(\(_.row == 0) vals(r.map)))
+    (r.row == (ROWS - 1)): vector(hash-map("row" ROWS "col" 3 "type" "boss" "jx" 0 "jy" 0))
+    (r.row >= ROWS): vector()
+    else:
+      n =: get(r.map r.at)
+      =>: mapv(\(map-node(r (r.row + 1) _)) sort(n.next))
+
+# --- pools: what can show up, by what the player has unlocked
+
+defn card-pool(r rarity):
+  =>: sort(filterv(\(pool-card?(r rarity _)) keys(CARDS)))
+
+defn pool-card?(r rarity id):
+  d =: get(CARDS id)
+  =>: (d.rarity == rarity) && (get(d "unlock" 0) <= r.unlocked)
+
+defn relic-pool(r):
+  =>: sort(filterv(\(pool-relic?(r _)) keys(RELICS)))
+
+defn pool-relic?(r id):
+  d =: get(RELICS id)
+  =>: (d.rarity != "starter") && (get(d "unlock" 0) <= r.unlocked) && not(has?(r.relics id))
+
+RARITY =::
+  fight: [[common, 60], [uncommon, 33], [rare, 7]]
+  elite: [[common, 40], [uncommon, 42], [rare, 18]]
+  boss: [[rare, 100]]
+  shop: [[common, 50], [uncommon, 37], [rare, 13]]
+
+# n different cards for a reward or a shop.
+defn roll-cards(r kind n):
+  =>: reduce(\(roll-card-into(_1 kind)) vector(vector() r) range(n))
+
+defn roll-card-into(acc kind):
+  r =: acc.1
+  rar r =: roll-weighted(r get(RARITY kind))
+  pool =: remove-where(card-pool(r rar) \(has?(acc.0 _)))
+  id r =: roll-pick(r pool)
+  =>: vector(if(id conj(acc.0 id) acc.0) r)
+
+defn roll-relic(r):
+  id r =: roll-pick(r relic-pool(r))
+  =>: vector(id r)
+
+defn gain-relic(r id):
+  cond:
+    nil?(id): assoc(r "gold" (r.gold + 50))
+    else:
+      d =: get(RELICS id)
+      r =: assoc(r "relics" conj(r.relics id))
+      =>: if((get(d "on") == "pickup") run-ops-run(r d.do) r)
+
+# --- run steps (events and relics picked up)
+
+defn run-op(r step):
+  o =: first(step)
+  a =: vec(rest(step))
+  cond:
+    (o == "gold"): assoc(r "gold" max(0 (r.gold + a.0)))
+    (o == "hp"): assoc(r "hp" clamp((r.hp + a.0) 1 r.maxhp))
+    (o == "heal"): assoc(r "hp" min(r.maxhp (r.hp + a.0)))
+    (o == "max-hp"): assoc(r "maxhp" (r.maxhp + a.0) "hp" (r.hp + a.0))
+    (o == "relic"):
+      id r =: if((a.0 == "random") roll-relic(r) vector(a.0 r))
+      =>: assoc(gain-relic(r id) "got" conj(get(r "got" []) id))
+    (o == "card"): add-card(r a.0)
+    (o == "curse"): add-card(r a.0)
+    (o == "upgrade-random"):
+      ups r =: roll-shuffle(r filterv(upgradable? r.deck))
+      =>: reduce(\(upgrade-card(_1 _2.uid)) r take(a.0 ups))
+    (o == "remove"): assoc(r "todo" "remove")
+    (o == "card-reward"): assoc(r "todo" "card-reward")
+    else: r
+
+defn run-ops-run(r ops): reduce(run-op r ops)
+
+# --- choosing a node: everything random about it is rolled now, so a run
+# saved here comes back to the same fight, event or shop.
+
+defn encounter(r kind):
+  list =: if((kind == "boss") "boss" if((kind == "elite") "elite" if((r.fights < 2) "easy" "normal")))
+  e r =: roll-pick(r get(ENCOUNTERS list))
+  =>: vector(e r)
+
+defn pick-event(r):
+  pool =: remove-where(sort(keys(EVENTS)) \(has?(r.seen _)))
+  pool =: if(empty?(pool) sort(keys(EVENTS)) pool)
+  =>: roll-pick(r pool)
+
+defn shop-stock(r):
+  ids r =: roll-cards(r "shop" 5)
+  rel1 r =: roll-relic(r)
+  rel2 r =: roll-pick(r remove-where(relic-pool(r) \(_ == rel1)))
+  =>: vector(hash-map("cards" mapv(\(hash-map("id" _ "price" card-price(_) "sold" false)) ids) "relics" mapv(\(hash-map("id" _ "price" relic-price(_) "sold" false)) remove-where(vector(rel1 rel2) nil?)) "remove" (75 + (25 * r.removes))) r)
+
+defn card-price(id): get({"common" 50 "uncommon" 75 "rare" 140} get-in(CARDS [id "rarity"]) 60)
+
+defn relic-price(id): get({"common" 150 "uncommon" 200 "rare" 260} get-in(RELICS [id "rarity"]) 180)
+
+defn enter-node(r n):
+  r =: assoc(r "row" n.row "at" node-key(n.row n.col) "floor" (r.floor + 1))
+  t =: n.type
+  cond:
+    contains?(hash-set("fight" "elite" "boss") t):
+      e r =: encounter(r t)
+      fs r =: roll-int(r 1 2000000000)
+      =>: assoc(r "pending" hash-map("type" t "foes" e "seed" fs))
+    (t == "event"):
+      ev r =: pick-event(r)
+      =>: assoc(r "pending" hash-map("type" "event" "id" ev "picked" nil) "seen" conj(r.seen ev))
+    (t == "shop"):
+      st r =: shop-stock(r)
+      =>: assoc(r "pending" merge(st {"type" "shop"}))
+    (t == "chest"):
+      id r =: roll-relic(r)
+      =>: assoc(r "pending" hash-map("type" "chest" "relic" id "open" false))
+    else: assoc(r "pending" hash-map("type" "rest" "done" false))
+
+# --- after a fight: gold, three cards to pick from, a relic from elites
+
+defn fight-reward(r kind):
+  g r =: roll-int(r if((kind == "elite") 25 10) if((kind == "elite") 35 20))
+  n =: if(has-rule?(r.relics "clover") 4 3)
+  ids r =: roll-cards(r if((kind == "elite") "elite" "fight") n)
+  rel r =: if((kind == "elite") roll-relic(r) vector(nil r))
+  =>: assoc(r "pending" hash-map("type" "reward" "gold" g "cards" ids "relic" rel "tookgold" false "tookcard" false "tookrelic" false))
+
+defn card-reward(r):
+  n =: if(has-rule?(r.relics "clover") 4 3)
+  ids r =: roll-cards(r "fight" n)
+  =>: assoc(r "pending" hash-map("type" "reward" "gold" 0 "cards" ids "relic" nil "tookgold" true "tookcard" false "tookrelic" true))
+
+# The fight's end, back into the run.
+defn after-fight(r f):
+  kind =: f.kind
+  r =: assoc(r "hp" fight-hp(f) "kills" (r.kills + f.kills) "fights" (r.fights + 1) "elites" (r.elites + if((kind == "elite") 1 0)))
+  r =: reduce(\(assoc(_1 "deck" conj(_1.deck _2))) r fight-new-cards(f))
+  =>: run-ops-run(r relic-ops(r.relics "fight-end"))
+
+# Embers a finished run earns toward unlocks.
+defn run-embers(r won):
+  =>: r.floor + (3 * r.elites) + int(r.kills / 3) + if(won 15 0)

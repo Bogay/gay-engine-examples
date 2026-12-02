@@ -1,0 +1,141 @@
+!ys-0
+
+# The pure parts of Thornwake: cards and their numbers, damage and
+# statuses, turns, foes' moves, relics, the map, rewards, shops, events,
+# what a run earns and unlocks, and Continue coming back to the same fight.
+
+s0 =: test-init(1)
+run =: new-run(5 0)
+
+# A fight against one rat, with the witch's hand known.
+f0 =: new-fight(run vector("rat") "fight" 42)
+rat-hp =: get(unit(f0 "f1") "hp")
+lash =: hash-map("uid" 900 "id" "lash" "up" false)
+f1 =: assoc(f0 "hand" vector(lash) "energy" 3)
+hit =: play-card(f1 900 "f1")
+
+# Strength, weak and vulnerable.
+f-str =: assoc-in(f0 ["units" "p" "st"] {"str" 3})
+f-weak =: assoc-in(f0 ["units" "p" "st"] {"weak" 1})
+f-vuln =: assoc-in(f0 ["units" "f1" "st"] {"vuln" 1})
+
+# Block soaks damage; thorns answer it.
+f-blk =: assoc-in(f0 ["units" "p" "block"] 10)
+blk =: strike(f-blk "f1" "p" 6)
+f-th =: assoc-in(f0 ["units" "p" "st"] {"thorns" 2})
+th =: strike(f-th "f1" "p" 6)
+
+# Poison ticks at the start of the bearer's turn and wears down.
+f-psn =: assoc-in(f0 ["units" "f1" "st"] {"poison" 4})
+psn =: tick-poison(f-psn "f1")
+
+# Drawing from an empty pile shuffles the discard back in.
+f-draw =: assoc(f0 "draw" vector() "hand" vector() "discard" vec(take(3 run.deck)))
+drawn =: draw-n(f-draw 2)
+
+# Not enough energy: nothing happens but a "nope".
+poor =: play-card(assoc(f1 "energy" 0) 900 "f1")
+
+# Upgrades.
+up-lash =: card-def(hash-map("id" "lash" "up" true))
+up-oak =: card-def(hash-map("id" "elderoak" "up" true))
+
+# A foe that picks at random never makes the same move three times running.
+rat3 =: assoc-in(f0 ["units" "f1" "hist"] vector("bite" "bite"))
+picks =: map(\(first(pick-move(assoc(rat3 "seed" _) "f1"))) range(1 40))
+
+# Ending the turn: the hand goes to the discard, the foes act in turn, and
+# the witch's next turn starts with a fresh hand and energy.
+ended =: end-turn(f0)
+next =: reduce(\(fight-tick(_1 0.5)) ended range(6))
+
+# Relics: the Snail Shell's block at the start of a fight, the Hearth
+# Ember's heal after it, the Bone Dice's energy.
+shelled =: new-fight(assoc(run "relics" vector("shell")) vector("rat") "fight" 42)
+dice =: new-fight(assoc(run "relics" vector("dice")) vector("rat") "fight" 42)
+won-r =: after-fight(assoc(run "hp" 50) assoc-in(f0 ["units" "p" "hp"] 50))
+
+# The map: every first-row node leads up to the last row, which leads to
+# the boss.
+m =: run.map
+row0 =: next-nodes(run)
+at-top =: assoc(run "row" (ROWS - 1))
+defn reaches-top?(r n):
+  cond:
+    (n.row == (ROWS - 1)): true
+    else: every?(\(reaches-top?(r map-node(r (n.row + 1) _))) n.next)
+
+# Entering a node rolls everything about it, so Continue meets the same fight.
+entered =: enter-node(run first(row0))
+p =: entered.pending
+fa =: new-fight(entered p.foes p.type p.seed)
+fb =: new-fight(entered p.foes p.type p.seed)
+
+# Rewards, the clover, shops.
+rw =: fight-reward(run "fight")
+rw4 =: fight-reward(assoc(run "relics" vector("clover")) "fight")
+erw =: fight-reward(run "elite")
+shop =: first(shop-stock(run))
+
+# Events: steps on the run, and a step that asks the player to pick.
+ev =: run-ops-run(run vector(["hp" -6] ["gold" 60]))
+ev-rm =: run-ops-run(run vector(["gold" -40] ["remove"]))
+honey =: gain-relic(run "honey")
+
+# What a run earns and unlocks.
+done =: merge(run {"floor" 9 "elites" 1 "kills" 20})
+meta =: meta-after(META-DEFAULTS done false)
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("a starter deck of ten" count(run.deck) 10)
+  expect("five cards in hand" count(f0.hand) 5)
+  expect("three energy" f0.energy 3)
+  expect("the rat took 6" get(unit(hit "f1") "hp") (rat-hp - 6))
+  expect("the lash cost one energy" hit.energy 2)
+  expect("the lash is in the discard" count(hit.discard) 1)
+  expect("strength adds" attack-dmg(f-str "p" "f1" 6) 9)
+  expect("weak takes a quarter off" attack-dmg(f-weak "p" "f1" 8) 6)
+  expect("vulnerable adds half" attack-dmg(f-vuln "p" "f1" 6) 9)
+  expect("block soaks it all" get(unit(blk "p") "hp") 70)
+  expect("block is used up" get(unit(blk "p") "block") 4)
+  expect("thorns hurt the attacker" get(unit(th "f1") "hp") (rat-hp - 2))
+  expect("poison hurts" get(unit(psn "f1") "hp") (rat-hp - 4))
+  expect("poison wears down" get-in(unit(psn "f1") ["st" "poison"]) 3)
+  expect("a reshuffle refills the hand" count(drawn.hand) 2)
+  expect("the discard went back" count(drawn.discard) 0)
+  expect("no energy, no card" count(poor.hand) 1)
+  expect("an upgraded lash hits for 9" get-in(up-lash ["vals" "dmg"]) 9)
+  expect("an upgrade is named with +" up-lash.name "Thorn Lash+")
+  expect("Elder Oak+ costs 2" up-oak.cost 2)
+  truthy("never a third bite in a row" \(not(some(\(_ == "bite") _))) picks)
+  expect("ending the turn empties the hand" count(ended.hand) 0)
+  expect("the foes' turn" ended.phase "foes")
+  expect("back to the witch" next.phase "player")
+  expect("turn two" next.turn 2)
+  expect("a new hand" count(next.hand) 5)
+  expect("the shell's block" get(unit(shelled "p") "block") 8)
+  expect("the dice's energy" dice.energy 4)
+  expect("the ember heals 6 after a fight" won-r.hp 56)
+  truthy("a map of nodes" \(_ > 20) count(m))
+  truthy("several ways to start" \(_ >= 2) count(row0))
+  truthy("every start reaches the top" \(every?(partial(reaches-top? run) _)) row0)
+  expect("the boss is above the last row" get(first(next-nodes(at-top)) "type") "boss")
+  expect("the first row is fights" distinct(map(\(_.type) row0)) ["fight"])
+  expect("the first fight is an easy one" true some?(find-first(get(ENCOUNTERS "easy") \(_ == p.foes))))
+  expect("Continue meets the same foes" fa.units fb.units)
+  expect("and the same hand" fa.hand fb.hand)
+  expect("three cards to pick" count(rw.pending.cards) 3)
+  expect("four with the clover" count(rw4.pending.cards) 4)
+  expect("no relic from a plain fight" rw.pending.relic nil)
+  truthy("a relic from an elite" some? erw.pending.relic)
+  expect("five cards in the shop" count(shop.cards) 5)
+  expect("removing costs 75" shop.remove 75)
+  expect("the stump's blood" ev.hp 64)
+  expect("and its gold" ev.gold 159)
+  expect("the peddler asks to pick a card" ev-rm.todo "remove")
+  expect("the honeycomb raises max hp" honey.maxhp 80)
+  expect("embers for a run" run-embers(done false) 18)
+  expect("embers saved" meta.embers 18)
+  expect("a run counted" meta.runs 1)
+  expect("the moth lantern unlocks at 15" newly-unlocked(10 20) ["Moth Lantern"]))

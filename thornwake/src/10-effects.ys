@@ -1,0 +1,183 @@
+!ys-0
+
+# The rules of a fight, as data in, data out. A fight (f) holds the
+# fighters by id in "units" ("p" is the witch, foes are "f1", "f2", ...),
+# the foes in order in "foes", the four piles, energy, its own seed, and
+# "pops" (floating numbers for the view).
+#
+# Cards, foe moves and relics all do steps: [op args...] (src/01-cards.ys).
+# run-ops does them in order for one doer (src) at one target (tgt).
+
+STATUS-NAMES =::
+  vuln: Vulnerable
+  weak: Weak
+  str: Strength
+  poison: Poison
+  thorns: Thorns
+  regrow: Overgrowth
+  bloom: Fungal Bloom
+
+DEBUFFS =: hash-set("vuln" "weak" "poison")
+
+defn add0(a b): (a || 0) + b
+
+# --- cards
+
+# A card in a pile is {"uid" n "id" "lash" "up" false}; its definition is
+# the card's data, with the upgrade merged over it.
+defn card-def(c):
+  base =: get(CARDS c.id)
+  if c.up:
+    then:
+      u =: get(base "up" {})
+      =>: merge(base dissoc(u "vals") hash-map("vals" merge(base.vals get(u "vals" {})) "name" str(base.name "+")))
+    else: base
+
+defn card-cost(c): get(card-def(c) "cost")
+
+defn playable-card?(d): d.cost >= 0
+
+defn arg(d v):
+  if string?(v) && (subs(v 0 1) == "$"):
+    then: get(d.vals subs(v 1) 0)
+    else: v
+
+# --- fighters
+
+defn unit(f id): get-in(f ["units" id])
+
+defn st(u k): get(u.st k 0)
+
+defn alive-foes(f): filterv(\(get(unit(f _) "hp") > 0) f.foes)
+
+defn add-pop(f id text color):
+  =>: assoc(f "pops" conj(f.pops hash-map("id" id "text" text "color" color "t" 0 "n" count(f.pops))))
+
+defn add-st(f id k n):
+  if (n == 0) || (get(unit(f id) "hp") <= 0):
+    then: f
+    else:
+      f =: update-in(f ["units" id "st" k] add0 n)
+      =>: add-pop(f id str(if((n > 0) "+" "") n " " get(STATUS-NAMES k k)) if(contains?(DEBUFFS k) "#c080ff" "#ffd666"))
+
+defn gain-block(f id n):
+  if n > 0:
+    then: add-pop(update-in(f ["units" id "block"] add0 n) id str("+" n " block") "#8cc8ff")
+    else: f
+
+# HP lost straight, past block (poison, Fey Bargain, Regret).
+defn lose-hp(f id n):
+  u =: unit(f id)
+  if (n <= 0) || (u.hp <= 0):
+    then: f
+    else: add-pop(assoc-in(f ["units" id "hp"] max(0 (u.hp - n))) id str("-" n) "#ff6070")
+
+defn heal(f id n):
+  u =: unit(f id)
+  h =: min(n (u.max - u.hp))
+  if h > 0:
+    then: add-pop(assoc-in(f ["units" id "hp"] (u.hp + h)) id str("+" h) "#7fdc8a")
+    else: f
+
+# What an attack of base damage does from src to tgt: strength, then weak
+# (a quarter less), then vulnerable (half again).
+defn attack-dmg(f src tgt base):
+  a =: unit(f src)
+  b =: unit(f tgt)
+  d =: base + st(a "str")
+  d =: if((st(a "weak") > 0) floor(d * 0.75) d)
+  d =: if((b && (st(b "vuln") > 0)) floor(d * 1.5) d)
+  =>: max(0 int(d))
+
+# Damage to tgt: block soaks it first. Returns f with "sfx".
+defn take-dmg(f id n):
+  u =: unit(f id)
+  soak =: min(u.block n)
+  left =: n - soak
+  f =: assoc-in(f ["units" id "block"] (u.block - soak))
+  f =: assoc-in(f ["units" id "hp"] max(0 (u.hp - left)))
+  f =: assoc-in(f ["units" id "hit"] 0.25)
+  f =: assoc(f "sfx" conj(f.sfx if((left > 0) "hit" "block")))
+  =>: add-pop(f id if((left > 0) str("-" left) "blocked") if((left > 0) "#ff6070" "#8cc8ff"))
+
+# One hit of an attack: thorns answer it.
+defn strike(f src tgt base):
+  cond:
+    (get(unit(f tgt) "hp") <= 0): f
+    (get(unit(f src) "hp") <= 0): f
+    else:
+      f =: take-dmg(f tgt attack-dmg(f src tgt base))
+      th =: st(unit(f tgt) "thorns")
+      =>: if((th > 0) take-dmg(f src th) f)
+
+defn strikes(f src tgt base times): reduce(\(strike(_1 src tgt base)) f range(times))
+
+defn draw-one(f):
+  cond:
+    (count(f.hand) >= 10): f
+    empty?(f.draw):
+      if empty?(f.discard):
+        then: f
+        else:
+          pile f =: roll-shuffle(f f.discard)
+          =>: draw-one(assoc(f "draw" pile "discard" vector() "sfx" conj(f.sfx "shuffle")))
+    else: assoc(f "hand" conj(f.hand first(f.draw)) "draw" vec(rest(f.draw)))
+
+defn draw-n(f n): reduce(\(draw-one(_1)) f range(n))
+
+defn rand-foe(f):
+  a =: alive-foes(f)
+  if empty?(a):
+    then: vector(nil f)
+    else: roll-pick(f a)
+
+defn new-uid(f): vector(f.uid assoc(f "uid" (f.uid + 1)))
+
+# --- the ops
+
+# One step. ctx: {"src" id "tgt" id "d" card-or-move data (for $vals)
+# "bonus" extra damage on attacks (the Rusted Sickle)}.
+defn op(ctx f step):
+  o =: first(step)
+  a =: mapv(partial(arg ctx.d) rest(step))
+  src =: ctx.src
+  tgt =: ctx.tgt
+  bonus =: get(ctx "bonus" 0)
+  cond:
+    (o == "dmg"): strikes(f src tgt (a.0 + bonus) get(a 1 1))
+    (o == "dmg-all"): reduce(\(strike(_1 src _2 (a.0 + bonus))) f alive-foes(f))
+    (o == "dmg-rand"):
+      =>: reduce(\(rand-hit(_1 src (a.0 + bonus))) f range(a.1))
+    (o == "dmg-block"): strike(f src tgt (get(unit(f src) "block") + bonus))
+    (o == "block"): gain-block(f src a.0)
+    (o == "double-block"): gain-block(f src get(unit(f src) "block"))
+    (o == "draw"): draw-n(f a.0)
+    (o == "energy"): assoc(f "energy" (f.energy + a.0))
+    (o == "heal"): heal(f src a.0)
+    (o == "lose-hp"): lose-hp(f src a.0)
+    (o == "apply"): add-st(f tgt a.0 a.1)
+    (o == "apply-all"): reduce(\(add-st(_1 _2 a.0 a.1)) f alive-foes(f))
+    (o == "self"): add-st(f src a.0 a.1)
+    (o == "double-poison"): add-st(f tgt "poison" st(unit(f tgt) "poison"))
+    (o == "add-card"):
+      uid f =: new-uid(f)
+      =>: assoc(f "discard" conj(f.discard hash-map("uid" uid "id" a.0 "up" false)))
+    (o == "max-hp"): f
+    (o == "gold"): f
+    else: die(str("unknown op " o))
+
+defn rand-hit(f src base):
+  t f =: rand-foe(f)
+  =>: if(t strike(f src t base) f)
+
+defn run-ops(f ctx ops): reduce(partial(op ctx) f ops)
+
+# --- relics
+
+defn relic-ops(relics hook):
+  =>: mapcat(\(get(get(RELICS _) "do" [])) filterv(\(get(get(RELICS _) "on") == hook) relics))
+
+defn has-rule?(relics r): some(\(get(get(RELICS _) "rule") == r) relics)
+
+defn run-relics(f hook):
+  =>: run-ops(f hash-map("src" "p" "tgt" first(alive-foes(f)) "d" {}) relic-ops(f.relics hook))

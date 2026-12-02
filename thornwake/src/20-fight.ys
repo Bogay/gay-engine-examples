@@ -1,0 +1,208 @@
+!ys-0
+
+# A fight from start to end: setting it up from an encounter, the witch's
+# turn (start, play a card, end), the foes' turn one foe at a time, and how
+# it ends. The view and the mouse are in src/60-fightview.ys.
+
+HAND-SIZE =: 5
+ENERGY =: 3
+FOE-PAUSE =: 0.45   # seconds between foes acting
+
+# --- foes
+
+defn new-foe(f fid n):
+  d =: get(FOES fid)
+  hp f =: roll-int(f d.hp.0 d.hp.1)
+  u =: hash-map("id" fid "name" d.name "hp" hp "max" hp "block" 0 "st" {} "hit" 0 "move" nil "hist" vector())
+  f =: assoc-in(f ["units" str("f" n)] u)
+  =>: assoc(f "foes" conj(f.foes str("f" n)))
+
+# The next move: cycle goes round in order (from open:, or a random start),
+# random picks by weight but never a third time in a row.
+defn pick-move(f id):
+  u =: unit(f id)
+  d =: get(FOES u.id)
+  names =: vec(keys(d.moves))
+  last2 =: take-last(2 u.hist)
+  cond:
+    empty?(u.hist) && d.open: vector(d.open f)
+    (d.ai == "cycle"):
+      if empty?(u.hist):
+        then: roll-pick(f names)
+        else: vector(nth(names rem((find-index(names \(_ == last(u.hist))) + 1) count(names))) f)
+    else:
+      w =: mapv(\(vector(_ if(((count(last2) == 2) && (first(last2) == _) && (last(last2) == _)) 0 get-in(d ["moves" _ "weight"] 1)))) names)
+      =>: roll-weighted(f w)
+
+defn plan-move(f id):
+  if get(unit(f id) "hp") > 0:
+    then:
+      m f =: pick-move(f id)
+      =>: assoc-in(f ["units" id "move"] m)
+    else: f
+
+defn move-of(f id):
+  u =: unit(f id)
+  =>: get-in(FOES [u.id "moves" u.move])
+
+# --- a new fight
+
+# kind is "fight", "elite" or "boss"; foes a list of foe ids. The witch
+# brings her hp, deck and relics from the run.
+defn new-fight(run foes kind seed):
+  f =::
+    seed:: seed
+    kind:: kind
+    units:
+      p:: hash-map("id" "witch" "name" "You" "hp" run.hp "max" run.maxhp "block" 0 "st" {} "hit" 0)
+    foes: []
+    hand: []
+    discard: []
+    exhaust: []
+    energy: 0
+    turn: 0
+    phase: player
+    uid:: 1000
+    pops: []
+    sfx: []
+    relics:: run.relics
+    attacked: false
+    kills: 0
+    wait: 0
+    sel: null
+    t: 0
+  pile f =: roll-shuffle(f run.deck)
+  f =: assoc(f "draw" pile)
+  f =: reduce(\(new-foe(_1 nth(foes _2) (_2 + 1))) f range(count(foes)))
+  f =: reduce(plan-move f f.foes)
+  f =: start-turn(f)
+  =>: run-relics(f "fight-start")
+
+# --- the witch's turn
+
+defn start-turn(f):
+  p =: unit(f "p")
+  f =: assoc(f "turn" (f.turn + 1) "energy" ENERGY "phase" "player")
+  f =: assoc-in(f ["units" "p" "block"] 0)
+  f =: tick-poison(f "p")
+  f =: gain-block(f "p" st(p "regrow"))
+  f =: run-relics(f "turn-start")
+  =>: draw-n(f HAND-SIZE)
+
+defn tick-poison(f id):
+  n =: st(unit(f id) "poison")
+  if n > 0:
+    then: add-st(lose-hp(f id n) id "poison" -1)
+    else: f
+
+# Weak and vulnerable wear off by one at the end of the bearer's turn.
+defn wear(f id):
+  u =: unit(f id)
+  f =: if((st(u "weak") > 0) assoc-in(f ["units" id "st" "weak"] (st(u "weak") - 1)) f)
+  =>: if((st(u "vuln") > 0) assoc-in(f ["units" id "st" "vuln"] (st(u "vuln") - 1)) f)
+
+# Can this card be played now (energy, a playable card, a live target)?
+defn can-play?(f c):
+  d =: card-def(c)
+  =>: (f.phase == "player") && playable-card?(d) && (d.cost <= f.energy)
+
+defn needs-target?(c): get(card-def(c) "target") == "foe"
+
+# Play card uid at foe tgt (nil for cards without a target).
+defn play-card(f uid tgt):
+  c =: find-first(f.hand \(_.uid == uid))
+  d =: card-def(c)
+  tgt =: if(needs-target?(c) tgt first(alive-foes(f)))
+  cond:
+    nil?(c): f
+    not(can-play?(f c)): assoc(f "sfx" conj(f.sfx "nope"))
+    (needs-target?(c) && (nil?(tgt) || (get(unit(f tgt) "hp") <= 0))): f
+    else:
+      sickle =: (d.type == "attack") && not(f.attacked) && has-rule?(f.relics "sickle")
+      f =: assoc(f "energy" (f.energy - d.cost) "hand" remove-where(f.hand \(_.uid == uid)) "sel" nil)
+      f =: assoc(f "attacked" (f.attacked || (d.type == "attack")) "sfx" conj(f.sfx if((d.type == "attack") "swing" "cast")))
+      f =: run-ops(f hash-map("src" "p" "tgt" tgt "d" d "bonus" if(sickle 8 0)) d.do)
+      f =: if((d.type == "power") f if(get(d "exhaust") assoc(f "exhaust" conj(f.exhaust c)) assoc(f "discard" conj(f.discard c))))
+      =>: after-deaths(f)
+
+# Foes that died: marked gone, their kills counted, the kill relics run
+# (which may kill more).
+defn after-deaths(f):
+  dead =: filterv(\((get(unit(f _) "hp") <= 0) && not(get(unit(f _) "gone"))) f.foes)
+  if seq(dead):
+    then:
+      f =: reduce(\(assoc-in(_1 ["units" _2 "gone"] true)) f dead)
+      f =: assoc(f "kills" (f.kills + count(dead)) "sfx" conj(f.sfx "die"))
+      f =: reduce(\(run-relics(_1 "kill")) f dead)
+      =>: after-deaths(f)
+    else: check-end(f)
+
+defn check-end(f):
+  cond:
+    (get(unit(f "p") "hp") <= 0): assoc(f "phase" "lost" "wait" 1.2)
+    (empty?(alive-foes(f)) && (f.phase != "won")): assoc(f "phase" "won" "wait" 0.9 "sfx" conj(f.sfx "win"))
+    else: f
+
+defn end-turn(f):
+  if f.phase == "player":
+    then:
+      eth =: filterv(\(get(card-def(_) "ethereal")) f.hand)
+      keep =: remove-where(f.hand \(get(card-def(_) "ethereal")))
+      regret =: sum-by(filterv(\(_.id == "regret") f.hand) \(get-in(card-def(_) ["vals" "n"])))
+      f =: assoc(f "hand" vector() "discard" into(f.discard keep) "exhaust" into(f.exhaust eth))
+      f =: lose-hp(f "p" regret)
+      bloom =: st(unit(f "p") "bloom")
+      f =: if((bloom > 0) reduce(\(add-st(_1 _2 "poison" bloom)) f alive-foes(f)) f)
+      f =: run-relics(f "turn-end")
+      f =: if((has-rule?(f.relics "rue") && (get(unit(f "p") "block") == 0)) gain-block(f "p" 5) f)
+      f =: wear(f "p")
+      f =: after-deaths(f)
+      =>: if((f.phase == "player") start-foes(f) f)
+    else: f
+
+# --- the foes' turn: one foe every FOE-PAUSE seconds
+
+defn start-foes(f):
+  f =: assoc(f "phase" "foes" "wait" FOE-PAUSE "fi" 0)
+  =>: reduce(\(assoc-in(_1 ["units" _2 "block"] 0)) f alive-foes(f))
+
+defn foe-act(f id):
+  u =: unit(f id)
+  f =: tick-poison(f id)
+  f =: after-deaths(f)
+  if (get(unit(f id) "hp") > 0) && (f.phase == "foes"):
+    then:
+      m =: move-of(f id)
+      f =: run-ops(f hash-map("src" id "tgt" "p" "d" m) m.do)
+      f =: assoc-in(f ["units" id "hist"] conj(u.hist u.move))
+      f =: assoc-in(f ["units" id "lunge"] 0.3)
+      f =: wear(f id)
+      f =: plan-move(f id)
+      =>: after-deaths(f)
+    else: f
+
+# Called every update: counts down, then the next foe acts, and after the
+# last one the witch's turn starts again. Floating numbers and hit flashes
+# fade here too.
+defn fight-tick(f dt):
+  f =: assoc(f "t" (f.t + dt) "wait" max(0 (f.wait - dt)))
+  f =: assoc(f "pops" filterv(\(_.t < 1.0) mapv(\(assoc(_ "t" (_.t + dt))) f.pops)))
+  f =: reduce(\(update-in(_1 ["units" _2] fade-unit dt)) f keys(f.units))
+  cond:
+    ((f.phase == "foes") && (f.wait <= 0)):
+      if f.fi < count(f.foes):
+        then:
+          f =: foe-act(f nth(f.foes f.fi))
+          =>: assoc(f "fi" (f.fi + 1) "wait" FOE-PAUSE)
+        else: start-turn(f)
+    else: f
+
+defn fade-unit(u dt):
+  =>: assoc(u "hit" max(0 (get(u "hit" 0) - dt)) "lunge" max(0 (get(u "lunge" 0) - dt)))
+
+# The witch's side of a fight, back into the run: hp, and which cards
+# were gained (curses added to the discard pile stay in the deck).
+defn fight-hp(f): get(unit(f "p") "hp")
+
+defn fight-new-cards(f):
+  =>: filterv(\(_.uid >= 1000) concat(f.draw f.hand f.discard f.exhaust))
