@@ -1,0 +1,187 @@
+!ys-0
+
+# Playing a level: physics in, slugs, seeds, hazards, checkpoints and the
+# flag, then the hero, the lifts and the camera.
+
+SLUG-SPEED =: 22
+
+# --- slugs: they crawl along a floor and turn at walls and ledges.
+
+defn ground-at(s x y): tile-at(s.lv.ground int(floor(x / T)) int(floor(y / T)))
+
+defn slug-turn?(s g):
+  ahead =: g.x + (g.dir * 8)
+  wall =: solid?(ground-at(s ahead g.y))
+  ledge =: not(solid?(ground-at(s ahead (g.y + T))))
+  =>: wall || ledge
+
+defn slug-step(s dt g):
+  if g.alive:
+    then:
+      dir =: if(slug-turn?(s g) (- g.dir) g.dir)
+      merge g:
+        hash-map("dir" dir "x" (g.x + (dir * SLUG-SPEED * dt)) "t" (g.t + dt))
+    else: assoc(g "t" (g.t + dt))
+
+defn slug-rect(g): hash-map("x" (g.x - 7) "y" (g.y + 1) "w" 14 "h" 7)
+
+# --- touching things
+
+defn near?(b p r):
+  dx =: b.x - p.0
+  dy =: b.y - p.1
+  =>: ((dx * dx) + (dy * dy)) < (r * r)
+
+defn seed-near?(b p): near?(b p 11)
+
+defn collect(s b):
+  lv =: s.lv
+  left =: vec(remove(partial(seed-near? b) lv.seeds))
+  got =: count(lv.seeds) - count(left)
+  s2 =: assoc(s "lv" merge(lv hash-map("seeds" left "got" (lv.got + got))))
+  =>: vector(s2 if((got > 0) vector(play-sound("seed" "pitch" (1 + (0.05 * (lv.got % 8))))) vector()))
+
+defn spike-cell?(s cx cy): tile-at(s.lv.ground cx cy) == "spikes"
+
+# The hero's feet in a spike cell's lower half.
+defn on-spikes?(s b):
+  fy =: b.y + HALF-H
+  cy =: int(floor(fy / T))
+  lower =: (fy - (cy * T)) > 7
+  cxs =: distinct(vector(int(floor((b.x - HALF-W) / T)) int(floor((b.x + HALF-W) / T))))
+  =>: lower && boolean(some(\(spike-cell?(s _ cy)) cxs))
+
+defn fell?(s b): b.y > (s.lv.size.1 + 32)
+
+# A slug the hero touches: [:stomp i] when falling onto it from above,
+# [:hurt i] otherwise, nil when none.
+defn slug-touch(s b):
+  hr =: hero-rect(b)
+  hits =: keep-indexed(fn([i g] when((g.alive && hit?(hr slug-rect(g))) i)) s.lv.slugs)
+  i =: first(hits)
+  when some?(i):
+    g =: nth(s.lv.slugs i)
+    stomp =: (s.hero.vy > 0) && ((b.y + HALF-H) < (g.y + 6))
+    =>: vector(if(stomp "stomp" "hurt") i)
+
+defn stomp(s i):
+  s2 =: assoc-in(s ["lv" "slugs" i "alive"] false)
+  s3 =: assoc-in(s2 ["lv" "slugs" i "t"] 0)
+  s4 =: assoc(hero-bounce(s3) "camera" camera-shake(s3.camera 0.25))
+  =>: vector(s4 vector(play-sound("stomp")))
+
+# Back to the last checkpoint (or the start), one more death on the count.
+defn respawn(s):
+  lv =: s.lv
+  at =: if(some?(lv.check) nth(lv.checks lv.check) lv.start)
+  s2 =: assoc(s "lv" assoc(lv "deaths" (lv.deaths + 1)) "hero" merge(new-hero() hash-map("hurt" 0.5 "frozen" 0.4 "facing" s.hero.facing)))
+  s3 =: assoc(s2 "camera" camera-shake(s2.camera 0.5))
+  =>: vector(s3 vector(phys-set("hero" hash-map("pos" vector(at.0 (at.1 - 2)) "vel" [0 0])) play-sound("hurt")))
+
+defn touch-check(s b):
+  lv =: s.lv
+  i =: first(keep-indexed(fn([i p] when(near?(b p 12) i)) lv.checks))
+  if (some?(i) && (i != lv.check)):
+    then: vector(assoc-in(s ["lv" "check"] i) vector(play-sound("check")))
+    else: vector(s vector())
+
+defn hazards(s b):
+  t =: slug-touch(s b)
+  cond:
+    (fell?(s b) || on-spikes?(s b)): respawn(s)
+    (t && (t.0 == "stomp")): stomp(s t.1)
+    t: respawn(s)
+    else: vector(s vector())
+
+# Reaching the flag: save the result and show the level-clear card.
+defn at-flag?(s b): near?(b s.lv.flag 14)
+
+defn finish(s):
+  lv =: s.lv
+  s2 =: assoc-in(s ["lv" "done"] true)
+  p =: record-level(s2.progress lv.n lv.time lv.got lv.total)
+  s3 =: assoc(s2 "progress" p "ui" ui-focus(s2.ui "clear-menu"))
+  =>: fx(scene-push(s3 "clear") save-effect(p "progress") play-sound("win"))
+
+# --- lifts: kinematic bodies, driven by velocity so they carry what's on them.
+
+defn lift-effect(t l): phys-set(l.id hash-map("vel" lift-vel(l t)))
+
+# Chain steps that each return [state effects].
+defn then-step(acc f):
+  r =: f(acc.0)
+  =>: vector(r.0 into(acc.1 r.1))
+
+defn play-step(s in):
+  s =: phys-sync(s in)
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  dt =: in.dt
+  s =: assoc(s "lv" merge(s.lv hash-map("time" (s.lv.time + dt) "slugs" mapv(partial(slug-step s dt) s.lv.slugs))))
+  b =: phys-body(s "hero")
+  r =: if(b reduce(then-step vector(s vector()) vector(\(collect(_ b)) \(touch-check(_ b)) \(hazards(_ b)))) vector(s vector()))
+  h =: hero-update(r.0 in act)
+  s =: scene-camera-step(h.0 in)
+  lifts =: mapv(partial(lift-effect s.lv.time) s.lv.lifts)
+  fxs =: concat(r.1 h.1 lifts)
+  cond:
+    get(act.pressed "pause"): fx(scene-push(assoc(s "ui" ui-focus(s.ui "pause-menu")) "pause") play-sound("select"))
+    (b && at-flag?(s b)): finish(s)
+    else: apply(fx s fxs)
+
+defn play-update(s in):
+  if s.lv.done: s play-step(s in)
+
+# --- view
+
+defn seed-view(s p):
+  f =: int(((s.lv.time * 8) + (p.0 / 16)) % 4)
+  =>: hash-map("sprite" "tiles" "region" str("seed-" f) "x" (p.0 - 8) "y" (p.1 - 8) "unlit" true)
+
+defn slug-view(g):
+  cond:
+    g.alive:
+      hash-map("sprite" "tiles" "region" str("slug-" (int(g.t * 4) % 2)) "x" (g.x - 8) "y" (g.y - 8) "flip-x" (g.dir > 0))
+    (g.t < 0.4):
+      hash-map("sprite" "tiles" "region" "slug-0" "x" (g.x - 8) "y" (g.y - 2) "h" 8 "color" "#ffffff80")
+    else: nil
+
+defn check-view(s i p):
+  on =: s.lv.check == i
+  =>: hash-map("sprite" "tiles" "region" if(on "check-on" "check-off") "x" (p.0 - 8) "y" (p.1 - 8))
+
+defn flag-view(s):
+  p =: s.lv.flag
+  vector:
+    hash-map("sprite" "tiles" "region" "flag" "x" (p.0 - 8) "y" (p.1 - 24))
+    hash-map("sprite" "tiles" "region" "pole" "x" (p.0 - 8) "y" (p.1 - 8))
+
+defn things-view(s):
+  vec:
+    concat:
+      flag-view(s)
+      map-indexed(partial(check-view s) s.lv.checks)
+      map(partial(seed-view s) s.lv.seeds)
+      keep(slug-view s.lv.slugs)
+      hero-view(s)
+
+# A lit scene (the tower) draws as one group with an ambient light; put our
+# own world commands inside it so they are lit too.
+defn with-things(cmds extra):
+  c0 =: first(cmds)
+  if ((count(cmds) == 1) && map?(c0) && contains?(c0 "ambient")):
+    then: vector(assoc(c0 "group" into(vec(c0.group) extra)))
+    else: into(vec(cmds) extra)
+
+defn hud-view(s):
+  lv =: s.lv
+  vector:
+    hash-map("sprite" "ui" "region" "panel" "x" 4 "y" 4 "w" 112 "h" 22)
+    hash-map("sprite" "tiles" "region" "seed-0" "x" 8 "y" 7)
+    hash-map("text" str(lv.got "/" lv.total) "x" 26 "y" 11 "size" 1 "color" "#ecd6a0")
+    hash-map("text" fmt-time(lv.time) "x" 70 "y" 11 "size" 1 "color" "#ecd6a0")
+    hash-map("text" level-title(s lv.n) "x" (W - 6) "y" 8 "size" 1 "align" "right" "color" "#ecd6a0" "outline" [1 "#1a1c2c"])
+
+defn play-view(s):
+  world =: with-things(scene-draw(s) things-view(s))
+  =>: into(vector(scene-camera-view(s W H world)) hud-view(s))
