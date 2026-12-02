@@ -1,0 +1,112 @@
+!ys-0
+
+# The wisp's light: volleys of motes at the nearest gloom, embers that
+# circle it, and the pulse. All of them ask the spatial grid of the gloom
+# (built once an update) who is near, and add up damage by foe index; the
+# damage is applied once, after everything has hit.
+
+MOTE-SPEED =: 260
+MOTE-LIFE =: 1.1
+MOTE-R =: 9
+EMBER-R =: 40
+
+defn dist2(ax ay bx by):
+  dx =: ax - bx
+  dy =: ay - by
+  =>: (dx * dx) + (dy * dy)
+
+defn fire-every(s): 0.45 / (1 + (0.25 * up(s "rate")))
+
+defn mote-power(s): 2 + up(s "might")
+
+defn new-mote(s a):
+  w =: s.wisp
+  =>: hash-map("x" w.x "y" w.y "vx" (MOTE-SPEED * mcos(a)) "vy" (MOTE-SPEED * msin(a)) "life" MOTE-LIFE "p" up(s "pierce") "cd" 0)
+
+defn volley(s target):
+  w =: s.wisp
+  f =: nth(s.foes target)
+  a =: clojure::math/atan2((f.y - w.y) (f.x - w.x))
+  n =: up(s "motes")
+  angles =: map(\(a + ((_ - ((n - 1) / 2)) * 0.14)) range(n))
+  =>: assoc(s "motes" into(s.motes map(partial(new-mote s) angles)) "fire-t" 0 "sfx" conj(s.sfx "shoot"))
+
+defn nearest(s ids):
+  w =: s.wisp
+  =>: apply(min-key \(dist2(w.x w.y get(nth(s.foes _) "x") get(nth(s.foes _) "y"))) ids)
+
+defn fire(s g dt):
+  t =: s.fire-t + dt
+  ready =: t >= fire-every(s)
+  ids =: when(ready grid-near(g s.wisp.x s.wisp.y 220))
+  cond:
+    (ready && seq(ids)): volley(s nearest(s ids))
+    else: assoc(s "fire-t" min(t fire-every(s)))
+
+# Damage taken this update, by foe index.
+defn add-dmg(dmg i d): assoc(dmg i (get(dmg i 0) + d))
+
+defn standing?(s dmg i): get(nth(s.foes i) "hp") > get(dmg i 0)
+
+# One mote: move it, and hit the first gloom in reach that isn't already
+# dead from this update's damage. acc is [motes dmg].
+defn mote-step(s g dt acc m):
+  x =: m.x + (m.vx * dt)
+  y =: m.y + (m.vy * dt)
+  m =: merge(m hash-map("x" x "y" y "life" (m.life - dt) "cd" (m.cd - dt)))
+  hit =: when(((m.life > 0) && (m.cd <= 0)) first(filter(partial(standing? s acc.1) grid-near(g x y MOTE-R))))
+  cond:
+    (m.life <= 0): acc
+    nil?(hit): vector(conj(acc.0 m) acc.1)
+    (m.p > 0): vector(conj(acc.0 assoc(m "p" (m.p - 1) "cd" 0.12)) add-dmg(acc.1 hit mote-power(s)))
+    else: vector(acc.0 add-dmg(acc.1 hit mote-power(s)))
+
+defn motes-step(s g dt dmg):
+  r =: reduce(partial(mote-step s g dt) vector(vector() dmg) s.motes)
+  =>: vector(assoc(s "motes" r.0) r.1)
+
+# Embers circle the wisp and burn what they touch, 6 a second.
+defn ember-pos(s k):
+  n =: up(s "embers")
+  a =: (s.time * 3) + ((TAU * k) / n)
+  =>: vector((s.wisp.x + (EMBER-R * mcos(a))) (s.wisp.y + (EMBER-R * msin(a))))
+
+defn ember-burn(s g dt dmg k):
+  p =: ember-pos(s k)
+  =>: reduce(\(add-dmg(_1 _2 (6 * dt))) dmg grid-near(g p.0 p.1 12))
+
+defn embers-step(s g dt dmg):
+  reduce: partial(ember-burn s g dt) dmg range(up(s "embers"))
+
+# The pulse: every few seconds, 3 damage to everything within its radius.
+defn pulse-radius(s): 60 + (15 * up(s "pulse"))
+
+defn pulse-step(s g dt dmg):
+  t =: s.pulse-t + dt
+  go =: (up(s "pulse") > 0) && (t >= (4.5 - (0.5 * up(s "pulse"))))
+  if go:
+    then:
+      hit =: grid-near(g s.wisp.x s.wisp.y pulse-radius(s))
+      s =: vfx-play(assoc(s "pulse-t" 0 "sfx" conj(s.sfx "pulse")) "pulse" s.wisp.x s.wisp.y {"scale" (pulse-radius(s) / 60)})
+      =>: vector(s reduce(\(add-dmg(_1 _2 3)) dmg hit))
+    else: vector(assoc(s "pulse-t" t) dmg)
+
+# Apply the damage: the dead drop shards (or, past MAX-SHARDS, their light
+# goes straight to the wisp) and some of them pop.
+defn hurt-foe(foes e):
+  i =: key(e)
+  =>: assoc-in(foes [i "hp"] (get(nth(foes i) "hp") - val(e)))
+
+defn shard-of(f): hash-map("x" f.x "y" f.y "v" get-in(KINDS [f.k "xp"]))
+
+defn pop(s f): vfx-play(s "pop" f.x f.y {"params" {"color" if((f.k == "brute") "#ff6a7a" if((f.k == "mite") "#7fe0e8" "#b48cff"))}})
+
+defn apply-dmg(s dmg):
+  foes =: reduce(hurt-foe s.foes dmg)
+  dead =: filterv(\(get(_ "hp") <= 0) map(\(nth(foes _)) keys(dmg)))
+  room =: max((MAX-SHARDS - count(s.shards)) 0)
+  drops =: map(shard-of take(room dead))
+  extra =: apply(+ 0 map(\(get-in(KINDS [get(_ "k") "xp"])) drop(room dead)))
+  s =: assoc(s "foes" if(seq(dead) filterv(\(get(_ "hp") > 0) foes) foes) "kills" (s.kills + count(dead)) "shards" into(s.shards drops) "xp" (s.xp + extra))
+  s =: reduce(pop s take(6 dead))
+  =>: if(seq(dead) assoc(s "sfx" conj(s.sfx "pop")) s)

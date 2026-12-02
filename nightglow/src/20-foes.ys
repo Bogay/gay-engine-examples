@@ -1,0 +1,64 @@
+!ys-0
+
+# The gloom. Three kinds; more of them, and tougher kinds, as the night goes
+# on, plus a surge (a whole ring at once) every minute. Each one heads for
+# the wisp with a sideways wobble of its own, so the crowd spreads out
+# instead of piling on one point.
+
+KINDS =::
+  gloom: {speed: 34, hp: 3, size: 14, xp: 1}
+  mite: {speed: 64, hp: 1, size: 12, xp: 1}
+  brute: {speed: 22, hp: 16, size: 24, xp: 5}
+
+TAU =: 6.2831853
+
+defn mcos(a): clojure::math/cos(a)
+defn msin(a): clojure::math/sin(a)
+defn msqrt(a): clojure::math/sqrt(a)
+
+# Gloom a second, growing through the night.
+defn spawn-rate(t): 0.8 + (t / 10)
+
+defn kind-weights(t):
+  =>: hash-map("gloom" 6 "mite" if((t > 60) 3 0) "brute" if((t > 120) (1 + (t / 120)) 0))
+
+defn foe-at(kind x y o):
+  =>: hash-map("k" kind "x" x "y" y "hp" get-in(KINDS [kind "hp"]) "o" o)
+
+defn spawn-one(r k):
+  kind r =: roll-weighted(r kind-weights(r.time))
+  a r =: roll-range(r 0 TAU)
+  o r =: roll-range(r 0 TAU)
+  f =: foe-at(kind (r.wisp.x + (SPAWN-RING * mcos(a))) (r.wisp.y + (SPAWN-RING * msin(a))) o)
+  =>: assoc(r "foes" conj(r.foes f))
+
+# A surge: n gloom in an even ring around the wisp.
+defn ring-foe(r n k):
+  a =: (TAU * k) / n
+  =>: foe-at("gloom" (r.wisp.x + (SPAWN-RING * mcos(a))) (r.wisp.y + (SPAWN-RING * msin(a))) a)
+
+defn surge(r):
+  n =: 30 + (20 * r.surge)
+  room =: max((MAX-FOES - count(r.foes)) 0)
+  ring =: map(partial(ring-foe r n) range(min(n room)))
+  =>: assoc(r "foes" into(r.foes ring) "surge" (r.surge + 1))
+
+defn spawn(r dt):
+  acc =: r.spawn-t + (spawn-rate(r.time) * dt)
+  n =: min(int(acc) max((MAX-FOES - count(r.foes)) 0))
+  r =: reduce(spawn-one assoc(r "spawn-t" (acc - int(acc))) range(n))
+  =>: if((r.time >= (60 * r.surge)) surge(r) r)
+
+# One step of a foe toward the wisp at px, py.
+defn foe-step(px py t dt f):
+  dx =: px - f.x
+  dy =: py - f.y
+  d =: max(msqrt((dx * dx) + (dy * dy)) 1)
+  ux =: dx / d
+  uy =: dy / d
+  side =: 0.6 * msin((t * 2) + f.o)
+  sp =: get-in(KINDS [f.k "speed"]) * dt
+  =>: assoc(f "x" (f.x + ((ux - (uy * side)) * sp)) "y" (f.y + ((uy + (ux * side)) * sp)))
+
+defn move-foes(r dt):
+  assoc: r "foes" mapv(partial(foe-step r.wisp.x r.wisp.y r.time dt) r.foes)

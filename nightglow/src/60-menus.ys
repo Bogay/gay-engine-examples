@@ -1,0 +1,137 @@
+!ys-0
+
+# The menus, with the ui kit: the title, the upgrade choice (pushed over the
+# run at each level), pause, and the results card.
+
+CREAM =: '#ffe9a8'
+
+defn glow-ui-opts(focus)::
+  focus:: focus
+  theme:
+    size: 1
+    accent: '#ffd666'
+    bg: '#1c2233'
+    hover: '#2a3350'
+    press: '#36406a'
+    focus: '#ffd666'
+
+defn ui-step(s in f): assoc(s "ui" ui-end(f(ui-begin(s.ui in))))
+
+# mode: "play", "watch" (the autopilot plays) or "stress".
+defn start-run(s mode):
+  s =: assoc(merge(s new-run(s.seed)) "mode" mode "auto" (mode != "play"))
+  s =: if((mode == "stress") stress-foes(merge(s stress-run()) 2000) s)
+  =>: fx(scene-go(s "play") play-sound("level"))
+
+# The stress run: late in the night from the start, with upgrades, 2,000
+# gloom already around, and a wisp that can't go out, to measure the engine
+# with thousands of gloom.
+defn stress-foe(s k):
+  a s =: roll-range(s 0 TAU)
+  d s =: roll-range(s 120 700)
+  kind s =: roll-weighted(s kind-weights(250))
+  =>: assoc(s "foes" conj(s.foes foe-at(kind (d * mcos(a)) (d * msin(a)) a)))
+
+defn stress-foes(s n): reduce(stress-foe s range(n))
+
+defn stress-run()::
+  stress: true
+  time: 200
+  surge: 4
+  wisp: {x: 0, y: 0, hp: 99999, inv: 0, face: 1}
+  ups: {motes: 4, rate: 4, pierce: 2, might: 3, embers: 3, pulse: 3, speed: 2, reach: 2, heal: 0}
+
+defn title-items(): vector("Start the night" "Watch the wisp" "Stress test" "Quit")
+
+defn title-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "title-menu" [170 140 140 72] title-items() {"align" "center"})))
+  c =: ui-chosen(s.ui "title-menu")
+  cond:
+    (c == 0): start-run(s "play")
+    (c == 1): start-run(s "watch")
+    (c == 2): start-run(s "stress")
+    (c == 3): fx(s {"quit" true})
+    else: s
+
+defn best-line(b):
+  cond:
+    nil?(b.time): "No night survived yet"
+    else: str("Best night " best-clock(b.time) ", " b.kills " gloom, level " b.lvl if((b.dawns > 0) str(", dawn reached " b.dawns "x") ""))
+
+defn title-view(s):
+  vector:
+    hash-map("rect" vector(0 0 W H) "color" "#0b0f16")
+    hash-map("sprite" "glow" "x" (W / 2) "y" 70 "w" 220 "h" 220 "pivot" [0.5 0.5] "color" "#ffd66630" "blend" "add")
+    hash-map("sprite" "sprites" "region" str("wisp-" rem(int(get(s "clock" 0) * 4) 2)) "x" (W / 2) "y" 106 "w" 32 "h" 32)
+    hash-map("text" "NIGHTGLOW" "x" (W / 2) "y" 40 "size" 4 "align" "center" "color" CREAM "outline" [2 "#000000"])
+    hash-map("text" "hold out until dawn" "x" (W / 2) "y" 78 "size" 1 "align" "center" "color" "#a0a8c0")
+    hash-map("text" best-line(s.best) "x" (W / 2) "y" 220 "size" 1 "align" "center" "color" "#6c7488")
+    hash-map("group" ui-view(s.ui))
+
+# --- the upgrade choice
+
+defn choice-label(s k):
+  u =: get(UPGRADES k)
+  lv =: if((k == "heal") "" str(" " (up(s k) + 1)))
+  =>: str(u.name lv " - " u.text)
+
+defn take-upgrade(s k):
+  cond:
+    (k == "heal"): assoc-in(s ["wisp" "hp"] WISP-HP)
+    else: assoc-in(s ["ups" k] (up(s k) + 1))
+
+defn level-update(s in):
+  items =: mapv(partial(choice-label s) s.choices)
+  s =: ui-step(s in \(ui-menu(_ "upgrades" [90 110 300 54] items {"align" "center"})))
+  c =: ui-chosen(s.ui "upgrades")
+  if some?(c):
+    then: fx(scene-pop(take-upgrade(s nth(s.choices c))) play-sound("pickup"))
+    else: s
+
+defn dim(): hash-map("rect" vector(0 0 W H) "color" "#05070cb0")
+
+defn level-view(s): vec(concat(play-view(s) level-card(s)))
+
+defn level-card(s):
+  vector:
+        dim()
+        hash-map("text" str("Level " s.lvl) "x" (W / 2) "y" 70 "size" 2 "align" "center" "color" CREAM "outline" [1 "#000000"])
+        hash-map("text" "pick one" "x" (W / 2) "y" 92 "size" 1 "align" "center" "color" "#a0a8c0")
+        hash-map("group" ui-view(s.ui))
+
+# --- pause
+
+defn pause-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "pause-menu" [180 120 120 36] ["Resume" "Give up"] {"align" "center"})))
+  c =: ui-chosen(s.ui "pause-menu")
+  cond:
+    ((c == 0) || get(input-actions(in s.binds).pressed "pause")): scene-pop(s)
+    (c == 1): assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+    else: s
+
+defn pause-view(s): vec(concat(play-view(s) pause-card(s)))
+
+defn pause-card(s):
+  vector:
+        dim()
+        hash-map("text" "PAUSED" "x" (W / 2) "y" 90 "size" 2 "align" "center" "color" CREAM)
+        hash-map("group" ui-view(s.ui))
+
+# --- results
+
+defn over-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "over-menu" [180 190 120 36] ["Again" "Title"] {"align" "center"})))
+  c =: ui-chosen(s.ui "over-menu")
+  cond:
+    (c == 0): start-run(s s.mode)
+    (c == 1): assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+    else: s
+
+defn over-view(s):
+  vector:
+    hash-map("rect" vector(0 0 W H) "color" if(s.won "#2a3550" "#0b0f16"))
+    hash-map("text" if(s.won "DAWN" "THE LIGHT WENT OUT") "x" (W / 2) "y" 50 "size" 3 "align" "center" "color" CREAM "outline" [1 "#000000"])
+    hash-map("text" str("You held out " best-clock(s.time) " and cleared " s.kills " gloom.") "x" (W / 2) "y" 100 "size" 1 "align" "center" "color" "#e8e4d0")
+    hash-map("text" str("Level " s.lvl ".") "x" (W / 2) "y" 116 "size" 1 "align" "center" "color" "#e8e4d0")
+    hash-map("text" best-line(s.best) "x" (W / 2) "y" 150 "size" 1 "align" "center" "color" "#a0a8c0")
+    hash-map("group" ui-view(s.ui))
