@@ -1,0 +1,140 @@
+!ys-0
+
+# One update of a match. Human sides give orders from their inputs
+# (net-input: online, both players'), the computer thinks, then every unit
+# takes a step against the state as it was at the start of the tick
+# (moving, raking, building, fighting), units are pushed apart, missing flow
+# fields are made, and the events the steps gave (hits, salt, work) are
+# applied. Everything depends only on the state and the inputs, so every
+# machine computes the same match (lockstep).
+
+GRID =: 16
+
+defn open-near(s c):
+  if open-cell?(s c):
+    then: c
+    else:
+      ring =: for([r range(1 6) dy range((0 - r) (r + 1)) dx range((0 - r) (r + 1)) :when (max(abs(dx) abs(dy)) == r)] vector((c.0 + dx) (c.1 + dy)))
+      =>: first(filter(partial(open-cell? s) ring))
+
+defn move-step(s u o dt):
+  r =: 3 + (3.5 * clojure::math/sqrt(o.n))
+  if (dist(u.x u.y o.x o.y) <= r):
+    then: vector(assoc(u "o" nil) nil nil)
+    else:
+      r2 =: travel(s u o.x o.y o.key dt)
+      =>: vector(r2.0 r2.1 nil)
+
+# Gives [unit key event]: the unit after its step, the flow field it used
+# or wants (or nil), and an event for after the step (or nil).
+defn unit-step(s cx dt u):
+  u =: if((u.cd > 0) assoc(u "cd" max((u.cd - dt) 0)) u)
+  o =: u.o
+  ok =: get(o "k")
+  tgt =: when(u.tg get(cx.ids u.tg))
+  u =: if((u.tg && nil?(tgt)) assoc(u "tg" nil) u)
+  cond:
+    (ok == "move"): move-step(s u o dt)
+    (ok == "gather"): gather(s cx u o dt)
+    (ok == "build"): build-work(s cx u o dt)
+    tgt: fight(s cx u tgt dt)
+    else: idle-step(s cx u o dt)
+
+defn idle-step(s cx u o dt):
+  found =: when(look-turn?(cx u) look-for(s cx u))
+  cond:
+    found: fight(s cx assoc(u "tg" found) get(cx.ids found) dt)
+    (get(o "k") == "amove"): move-step(s u o dt)
+    else: vector(u nil nil)
+
+defn id-map(xs): into(hash-map() map(\(vector(get(_ "id") _)) xs))
+
+defn side-units(us t): filterv(\(get(_ "t") == t) us)
+
+defn units-step(s dt):
+  s =: assoc(s "cv" get(s.nav "cost"))
+  us =: s.units
+  sides =: mapv(partial(side-units us) range(2))
+  foes =: mapv(\(hash-map("us" _ "g" spatial-grid(_ GRID))) reverse(sides))
+  cx =: hash-map("us" us "foes" foes "ids" id-map(concat(us s.blds)) "tick" s.tick)
+  rs =: mapv(partial(unit-step s cx dt) us)
+  s =: assoc(s "units" separate(s mapv(first rs)))
+  s =: refresh-flows(s distinct(keep(second rs)))
+  evs =: vec(keep(\(nth(_ 2)) rs))
+  =>: economy-events(apply-hits(s cx evs) evs dt)
+
+defn fx-tick(e dt): assoc(e "t" (e.t - dt))
+
+defn timers(s dt):
+  fxs =: filterv(\(get(_ "t") > 0) mapv(\(fx-tick(_ dt)) s.fx))
+  teams =: mapv(\(assoc(_ "msg-t" (get(_ "msg-t") + dt))) s.teams)
+  =>: assoc(s "fx" fxs "teams" teams)
+
+defn has-blds?(s t): boolean(some(\(get(_ "t") == t) s.blds))
+
+defn check-end(s):
+  a =: has-blds?(s 0)
+  b =: has-blds?(s 1)
+  cond:
+    (a && b): s
+    a: assoc(s "result" 0)
+    b: assoc(s "result" 1)
+    else: assoc(s "result" 2)
+
+# The inputs of the sides that take orders: online every player's own,
+# offline the local player's for a human side 0. nil for the others.
+defn side-input(s in t):
+  cond:
+    not(human?(s t)): nil
+    net-online?(s): net-input(in t)
+    (t == 0): in
+    else: nil
+
+defn order-side(s in t):
+  inp =: side-input(s in t)
+  =>: if(inp player-step(s t inp) s)
+
+defn give-orders(s in):
+  s =: assoc(s "mice" mapv(\(get(side-input(s in _) "mouse")) range(2)))
+  =>: reduce(\(order-side(_1 in _2)) s range(2))
+
+defn think(s dt): reduce(\(if(ai?(_1 _2) ai-step(_1 _2 dt) _1)) s range(2))
+
+defn sim-step(s in):
+  dt =: in.dt
+  s =: assoc(s "sfx" vector() "time" (s.time + dt) "tick" (s.tick + 1))
+  s =: think(give-orders(s in) dt)
+  s =: units-step(s dt)
+  s =: fog-step(timers(train(s dt) dt))
+  =>: check-end(s)
+
+# Sounds for this machine's side (and the fighting for everyone, now and
+# then).
+defn me(s): if(net-online?(s) net-me(s) 0)
+
+defn heard?(s e):
+  who =: nth(e 1)
+  cond:
+    nil?(who): (rem(s.tick 8) == 0)
+    else: (who == me(s))
+
+defn sounds(s): mapv(\(play-sound(first(_))) distinct(filter(partial(heard? s) s.sfx)))
+
+# Esc with nothing to cancel goes back: online, either player's (every
+# machine sees both, so both leave on the same tick).
+defn back-by?(s inp t): boolean(get(inp.pressed "escape") && nil?(get-in(s ["pls" t "mode"])))
+
+defn back?(s in):
+  if net-online?(s):
+    then: boolean(some(\(back-by?(s net-input(in _) _)) range(2)))
+    else: back-by?(s in 0)
+
+defn play-update(s in):
+  back =: back?(s in)
+  s =: sim-step(s in)
+  fxs =: sounds(s)
+  cond:
+    (s.result != nil): finish(s fxs)
+    (back && net-online?(s)): apply(fx s conj(fxs lobby-leave()))
+    back: scene-go(s "title")
+    else: apply(fx s fxs)

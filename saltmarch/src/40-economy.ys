@@ -1,0 +1,183 @@
+!ys-0
+
+# Salt, building and training. A raker on `gather` walks to its salt cell,
+# rakes for a while, carries the salt to the nearest hall of its side and
+# goes back; when its cell is raked out it takes the nearest cell still
+# holding salt. A raker on `build` walks to its site and works on it while
+# it stands beside it. A finished building trains what its queue holds,
+# one at a time, while its side has room (houses).
+
+# How close to a building a raker must stand to hand in salt or build (the
+# middle of a cell next to it is half a cell away).
+REACH-B =: 8
+
+defn team-units(s t): filterv(\(get(_ "t") == t) s.units)
+
+defn team-blds(s t): filterv(\(get(_ "t") == t) s.blds)
+
+defn halls(s t): filterv(\((get(_ "t") == t) && get(_ "done") && (get(_ "k") == "hall")) s.blds)
+
+defn house(s t): reduce(+ 0 map(\(stat(s _.k "house")) filter(\((get(_ "t") == t) && get(_ "done")) s.blds)))
+
+defn queued(s t): reduce(+ 0 map(\(count(get(_ "q"))) team-blds(s t)))
+
+defn folk(s t): count(team-units(s t))
+
+defn salt-left(s c): get(s.salt cell-key(c) 0)
+
+# The cell with salt nearest to (x, y), or nil.
+defn nearest-salt(s x y):
+  ks =: keys(s.salt)
+  =>: when(seq(ks) slot-cell(apply(min-key \(salt-d2(_ x y)) sort(ks))))
+
+defn slot-cell(k):
+  i =: parse-long(k)
+  =>: vector(rem(i COLS) quot(i COLS))
+
+defn salt-d2(k x y):
+  m =: mid-of(slot-cell(k))
+  =>: d2(m.0 m.1 x y)
+
+defn gather-order(c): hash-map("k" "gather" "at" c "ph" "go" "t" 0)
+
+defn nearest-hall(s u): nearest-by(\(b-dist(_ u.x u.y)) halls(s u.t))
+
+# Walk to a building: along its field, and the last two cells straight at
+# its middle (sliding along its wall), so a crowd at one side still gets
+# close enough.
+defn to-bld(s u b dt):
+  m =: b-mid(b)
+  if (b-dist(b u.x u.y) <= (2 * T)):
+    then: vector(toward(s u m.0 m.1 step-len(s u dt)) nil nil)
+    else:
+      r =: travel(s u m.0 m.1 bld-key(b) dt)
+      =>: vector(r.0 r.1 nil)
+
+# Gives [unit key event].
+defn gather(s cx u o dt):
+  ph =: o.ph
+  cond:
+    (ph == "go"): rake-go(s u o dt)
+    (ph == "rake"): rake-rake(s u o dt)
+    else: rake-back(s u o dt)
+
+defn rake-go(s u o dt):
+  c =: o.at
+  m =: mid-of(c)
+  cond:
+    (u.c >= stat(s "rake" "carry")): vector(assoc(u "o" assoc(o "ph" "back")) nil nil)
+    (salt-left(s c) <= 0):
+      n =: nearest-salt(s m.0 m.1)
+      =>: vector(assoc(u "o" when(n gather-order(n))) nil nil)
+    (dist(u.x u.y m.0 m.1) < 4): vector(assoc(u "o" assoc(o "ph" "rake" "t" 0)) nil nil)
+    else:
+      r =: travel(s u m.0 m.1 cell-key(c) dt)
+      =>: vector(r.0 r.1 nil)
+
+defn rake-rake(s u o dt):
+  t =: o.t + dt
+  if (t >= stat(s "rake" "rake")):
+    then:
+      n =: min(stat(s "rake" "carry") salt-left(s o.at))
+      =>: vector(merge(u hash-map("c" n "o" assoc(o "ph" "back"))) nil vector("rake" o.at n))
+    else: vector(assoc(u "o" assoc(o "t" t)) nil nil)
+
+defn rake-back(s u o dt):
+  h =: nearest-hall(s u)
+  cond:
+    nil?(h): vector(assoc(u "o" nil) nil nil)
+    (b-dist(h u.x u.y) <= REACH-B):
+      vector: merge(u hash-map("c" 0 "o" assoc(o "ph" "go"))) nil vector("salt" u.t u.c)
+    else: to-bld(s u h dt)
+
+defn build-work(s cx u o dt):
+  b =: get(cx.ids o.b)
+  cond:
+    (nil?(b) || not(bld?(b))): vector(assoc(u "o" nil) nil nil)
+    b.done:
+      n =: nearest-salt(s u.x u.y)
+      =>: vector(assoc(u "o" when(n gather-order(n))) nil nil)
+    (b-dist(b u.x u.y) <= REACH-B): vector(u nil vector("work" b.id))
+    else: to-bld(s u b dt)
+
+# --- after the units moved: salt raked and brought in, sites worked on
+
+defn rake-salt(s ev):
+  k =: cell-key(nth(ev 1))
+  left =: get(s.salt k 0) - nth(ev 2)
+  if (left > 0):
+    then: assoc-in(s ["salt" k] left)
+    else:
+      c =: nth(ev 1)
+      i =: slot(c)
+      tiles =: assoc(s.tiles i "raked")
+      =>: assoc(s "salt" dissoc(s.salt k) "tiles" tiles "ground" assoc-in(s.ground [c.1 c.0] "raked"))
+
+defn bring-salt(s ev): assoc-in(s ["teams" nth(ev 1) "salt"] (get-in(s ["teams" nth(ev 1) "salt"]) + nth(ev 2)))
+
+defn economy-events(s evs dt):
+  s =: reduce(rake-salt s filter(\(nth(_ 0) == "rake") evs))
+  s =: reduce(bring-salt s filter(\(nth(_ 0) == "salt") evs))
+  worked =: set(map(\(nth(_ 1)) filter(\(nth(_ 0) == "work") evs)))
+  =>: if(seq(worked) build-sites(s worked dt) s)
+
+defn build-site(s worked dt b):
+  if (b.done || not(contains?(worked b.id))):
+    then: b
+    else:
+      bt =: b.bt + dt
+      if (bt >= stat(s b.k "time")):
+        then: merge(b hash-map("bt" bt "done" true))
+        else: assoc(b "bt" bt)
+
+defn build-sites(s worked dt):
+  bs =: mapv(partial(build-site s worked dt) s.blds)
+  fresh =: filter(\(get(_ "done")) map(\(if(get(_1 "done") nil _2)) s.blds bs))
+  s =: assoc(s "blds" bs)
+  =>: if(seq(fresh) assoc(s "sfx" vec(concat(s.sfx map(\(vector("built" get(_ "t"))) fresh)))) s)
+
+# --- training
+
+defn exit-cell(s b):
+  ring =: filterv(partial(open-cell? s) b-ring(b))
+  below =: vector((b.cx + quot(b.n 2)) (b.cy + b.n))
+  =>: if(open-cell?(s below) below first(ring))
+
+defn spawn-order(s b k u):
+  cond:
+    b.rally: move-order(s "move" b.rally.0 b.rally.1 1)
+    (k == "rake"):
+      n =: nearest-salt(s u.x u.y)
+      =>: when(n gather-order(n))
+    else: nil
+
+defn room(s t): house(s t) - folk(s t)
+
+defn train(s dt):
+  if some(\(seq(get(_ "q"))) s.blds):
+    then: train-all(s dt)
+    else: s
+
+defn train-all(s dt):
+  r =: reduce(partial(train-step dt) vector(s vector() mapv(partial(room s) range(2))) s.blds)
+  =>: assoc(r.0 "blds" r.1)
+
+defn train-step(dt acc b):
+  s bs rooms =: acc
+  k =: first(b.q)
+  cond:
+    (not(b.done) || nil?(k)): vector(s conj(bs b) rooms)
+    (nth(rooms b.t) <= 0): vector(s conj(bs b) rooms)
+    ((b.qt + dt) < stat(s k "time")): vector(s conj(bs assoc(b "qt" (b.qt + dt))) rooms)
+    else: spawn(s bs rooms b k)
+
+defn spawn(s bs rooms b k):
+  c =: exit-cell(s b)
+  if nil?(c):
+    then: vector(s conj(bs b) rooms)
+    else:
+      m =: mid-of(c)
+      u =: new-unit(s.next-id b.t k m.0 m.1 stat(s k "hp"))
+      u =: assoc(u "o" spawn-order(s b k u))
+      s =: assoc(s "units" conj(s.units u) "next-id" (s.next-id + 1) "sfx" conj(s.sfx vector("trained" b.t)))
+      =>: vector(s conj(bs merge(b hash-map("q" vec(rest(b.q)) "qt" 0))) assoc(rooms b.t (nth(rooms b.t) - 1)))
