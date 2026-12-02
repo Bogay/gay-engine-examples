@@ -1,7 +1,8 @@
 #!/bin/bash
 # One-hour soak of the four examples in windows under one display:
 #   xvfb-run -a -s "-screen 0 1920x1080x24" tools/soak.sh
-# Samples each game's RSS once a minute into out/soak/rss.csv.
+# Samples each game's RSS (kB) about once a minute into out/soak/rss.csv.
+# SOAK_MINUTES=5 for a short check; GE=path/to/gay-engine for an uninstalled build.
 cd "$(dirname "$0")/.."
 D=${SOAK_DIR:-out/soak}; rm -rf $D; mkdir -p $D
 GE=${GE:-gay-engine}
@@ -18,7 +19,7 @@ key Foundry Return; sleep 1; key Foundry b
 key Nightglow Down; sleep 0.5; key Nightglow Return
 key Gloamwell Return
 echo "minute,sprout,foundry,nightglow,gloamwell" > $D/rss.csv
-for m in $(seq 0 60); do
+for m in $(seq 0 ${SOAK_MINUTES:-60}); do
   row="$m"
   for g in sprout foundry nightglow gloamwell; do
     r=$(awk '/VmRSS/{print $2}' /proc/${PID[$g]}/status 2>/dev/null); row="$row,${r:-dead}"

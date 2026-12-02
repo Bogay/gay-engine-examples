@@ -77,7 +77,7 @@ costs real time or needs a workaround in every game of this kind, **low** is pol
 
 | Audit item | Seen in Foundry |
 |---|---|
-| 3 Memory limit | not hit with `memory-limit: 2048`; 234 MB peak with the stress layout |
+| 3 Memory limit | not hit with `memory-limit: 2048`; 234 MB peak with the stress layout headless, 613 MB in a window while the soak built it |
 | 4 Saves in the user's data folder | not re-checked for a bundle (Sprout's bundle wrote to the data folder); `gay-engine run foundry` writes `foundry/saves/` next to the source, so a repo wants `saves/` in .gitignore |
 | 10 Soaks | done: one hour in a window with the stress layout, memory flat after the spike (257 to 268 MB), no errors |
 | Known limits: a few thousand entities | confirmed: about 2,000 to 3,000 moving items in YS fill an update (friction 1) |

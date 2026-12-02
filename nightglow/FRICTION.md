@@ -79,6 +79,6 @@ Severity as in Sprout's log.
 
 | Audit item | Seen in Nightglow |
 |---|---|
-| 3 Memory limit | not hit; about 220 MB peak |
+| 3 Memory limit | not hit; about 220 MB peak headless, 347 MB in a window over the soak hour |
 | 10 Soaks | done: one hour in a window, autopilot restarting each night, memory flat (331 to 347 MB), no errors |
 | Known limits: a few thousand entities | confirmed headless (about 2,000 at 60 Hz); far fewer in a software-rendered window (2) |
