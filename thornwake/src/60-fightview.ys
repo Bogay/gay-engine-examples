@@ -1,0 +1,311 @@
+!ys-0
+
+# A fight on screen: the witch on the left, the foes on the right with
+# their intents, the hand fanned along the bottom. Mouse: click or drag a
+# card up to play it (drop it on a foe, or click a foe, when it needs a
+# target); right click puts it back. Keys: 1-9 or left/right and confirm
+# pick a card, left/right pick the foe, confirm plays, E ends the turn.
+
+GROUND =: 226
+HAND-Y =: 254
+END-BTN =: vector(552 228 78 22)
+PLUS =: re-pattern("[+]")
+
+FLIPPED =: hash-set("rat" "crow" "boar" "wasp")
+
+defn sprite-size(id):
+  r =: get(FIGHTER-SIZES id [48 48])
+  =>: r
+
+FIGHTER-SIZES =::
+  witch: [48, 64]
+  rat: [48, 48]
+  toad: [56, 48]
+  wasp: [40, 32]
+  golem: [64, 64]
+  crow: [56, 48]
+  boar: [80, 64]
+  hag: [64, 72]
+  heart: [120, 122]
+
+# Where foe i of n stands (its feet).
+defn foe-x(i n):
+  =>: 470 + ((i - ((n - 1) / 2)) * if((n > 2) 92 110))
+
+defn foe-xy(f id):
+  i =: find-index(f.foes \(_ == id))
+  u =: unit(f id)
+  =>: vector((foe-x(i count(f.foes)) - (40 * get(u "lunge" 0))) GROUND)
+
+defn foe-box(f id):
+  p =: foe-xy(f id)
+  sz =: sprite-size(get(unit(f id) "id"))
+  =>: vector((p.0 - (sz.0 / 2)) (p.1 - sz.1) sz.0 sz.1)
+
+defn in-rect?(x y r): (x >= r.0) && (x < (r.0 + r.2)) && (y >= r.1) && (y < (r.1 + r.3))
+
+defn foe-at(f x y):
+  =>: find-first(alive-foes(f) \(in-rect?(x y foe-box(f _))))
+
+# --- the hand
+
+defn hand-x(i n):
+  step =: min((CW + 4) (440 / max(n 1)))
+  =>: (320 - ((step * n) / 2)) + (i * step)
+
+defn card-rect(i n): vector(hand-x(i n) HAND-Y CW CH)
+
+defn hand-hit(f x y):
+  n =: count(f.hand)
+  =>: find-first(reverse(range(n)) \(in-rect?(x y card-rect(_ n))))
+
+# --- what to say about a foe's next move
+
+defn intent-parts(f id):
+  m =: move-of(f id)
+  hits =: filterv(\(first(_) == "dmg") m.do)
+  icons =: clojure::string/split(m.intent PLUS)
+  dmg =: when(seq(hits) let-dmg(f id first(hits)))
+  =>: vector(icons dmg)
+
+defn let-dmg(f id step):
+  n =: attack-dmg(f id "p" second(step))
+  times =: get(step 2 1)
+  =>: if((times > 1) str(n "x" times) str(n))
+
+defn intent-text(f id):
+  m =: move-of(f id)
+  icons =: clojure::string/split(m.intent PLUS)
+  words =: mapv(\(get({"attack" "attack" "block" "block" "buff" "grow stronger" "debuff" "curse you"} _ _)) icons)
+  p =: intent-parts(f id)
+  =>: str("Intends to " clojure::string/join(" and " words) if(p.1 str(" for " p.1) "") ".")
+
+# --- update
+
+defn sounds(fx-list): mapv(\(play-sound(_ "volume" 0.5)) distinct(fx-list))
+
+defn fight-update(s in):
+  f =: fight-tick(s.fight in.dt)
+  s =: assoc(s "fight" assoc(f "sfx" vector()))
+  snd =: sounds(f.sfx)
+  cond:
+    ((f.phase == "won") && (f.wait <= 0)): apply(fx+ won-fight(s) snd)
+    ((f.phase == "lost") && (f.wait <= 0)): apply(fx+ end-run(s false) snd)
+    (f.phase == "player"):
+      r =: fight-input(s in)
+      s2 =: r.0
+      =>: apply(fx assoc-in(s2 ["fight" "sfx"] vector()) concat(snd sounds(s2.fight.sfx) r.1))
+    else: apply(fx s snd)
+
+# Returns [state effects].
+defn fight-input(s in):
+  f =: s.fight
+  act =: input-actions(in s.binds)
+  m =: in.mouse
+  hi =: hand-hit(f m.x m.y)
+  fo =: foe-at(f m.x m.y)
+  f =: assoc(f "hover" hi "hfoe" fo "mx" m.x "my" m.y)
+  sel =: when(f.sel find-first(f.hand \(_.uid == f.sel)))
+  key-i =: find-index(["1" "2" "3" "4" "5" "6" "7" "8" "9"] \(get(in.pressed _)))
+  foes =: alive-foes(f)
+  ktgt =: get(foes clamp(get(f "tgt-i" 0) 0 max(0 (count(foes) - 1))))
+  f =: assoc(f "ktgt" ktgt)
+  s =: assoc(s "fight" f)
+  cond:
+    (get(act.pressed "deck") || (m.pressed && deck-btn?(s))): vector(open-pick(s "view") vector())
+    (get(act.pressed "pause") && nil?(sel)): vector(push-pause(s) vector())
+    else: vector(assoc(s "fight" fight-act(f in act sel hi fo key-i ktgt foes)) vector())
+
+defn fight-act(f in act sel hi fo key-i ktgt foes):
+  m =: in.mouse
+  cond:
+    get(act.pressed "end-turn"): end-turn(f)
+    (m.pressed && in-rect?(m.x m.y END-BTN)): end-turn(f)
+    get(act.pressed "cancel"): assoc(f "sel" nil "drag" false)
+    get(in.pressed "mouse-right"): assoc(f "sel" nil "drag" false)
+    some?(key-i): select-card(f get(f.hand key-i))
+    (sel && get(act.pressed "confirm")): play-card(f sel.uid ktgt)
+    (sel && needs-target?(sel) && get(act.pressed "left")): assoc(f "tgt-i" max(0 (get(f "tgt-i" 0) - 1)))
+    (sel && needs-target?(sel) && get(act.pressed "right")): assoc(f "tgt-i" min((count(foes) - 1) (get(f "tgt-i" 0) + 1)))
+    get(act.pressed "left"): assoc(f "cur" max(0 (get(f "cur" 0) - 1)))
+    get(act.pressed "right"): assoc(f "cur" min((count(f.hand) - 1) (get(f "cur" -1) + 1)))
+    get(act.pressed "confirm"): select-card(f get(f.hand get(f "cur" 0)))
+    m.pressed: mouse-press(f sel hi fo m)
+    (m.released && f.drag): mouse-release(f sel fo m)
+    else: f
+
+defn select-card(f c):
+  cond:
+    nil?(c): f
+    not(can-play?(f c)): assoc(f "sfx" conj(f.sfx "nope"))
+    else: assoc(f "sel" c.uid "drag" false "cur" find-index(f.hand \(_.uid == c.uid)))
+
+defn mouse-press(f sel hi fo m):
+  cond:
+    some?(hi):
+      c =: nth(f.hand hi)
+      cond:
+        (sel && (sel.uid == c.uid) && not(needs-target?(c))): play-card(f c.uid nil)
+        can-play?(f c): assoc(f "sel" c.uid "drag" true "cur" hi)
+        else: assoc(f "sfx" conj(f.sfx "nope"))
+    (sel && needs-target?(sel) && fo): play-card(f sel.uid fo)
+    (sel && not(needs-target?(sel)) && (m.y < 220)): play-card(f sel.uid nil)
+    else: assoc(f "sel" nil "drag" false)
+
+defn mouse-release(f sel fo m):
+  cond:
+    nil?(sel): assoc(f "drag" false)
+    (m.y > (HAND-Y - 30)): assoc(f "drag" false)
+    needs-target?(sel): if(fo play-card(assoc(f "drag" false) sel.uid fo) assoc(f "drag" false))
+    else: play-card(assoc(f "drag" false) sel.uid nil)
+
+# --- view
+
+defn bar(x y w v max col):
+  k =: if((max > 0) (v / max) 0)
+  vector:
+    hash-map("rect" vector(x y w 7) "color" "#1a0c10")
+    hash-map("rect" vector(x y (w * k) 7) "color" col)
+    hash-map("rect" vector(x y w 7) "color" "#000000" "fill" false "line" 1)
+    txt(str(v "/" max) (x + (w / 2)) (y - 1) 8 "#ffffff" "align" "center" "outline" vector(1 "#000000"))
+
+defn status-row(u x y):
+  ks =: filterv(\(get(u.st _ 0) != 0) ["str" "vuln" "weak" "poison" "thorns" "regrow" "bloom"])
+  =>: vec(apply(concat map-indexed(\(status-icon(u _2 (x + (22 * _1)) y)) ks)))
+
+defn status-icon(u k x y):
+  vector:
+    icon(str("s-" k) x y "w" 12 "h" 12)
+    txt(str(get(u.st k)) (x + 13) (y + 3) 8 "#ffffff" "outline" vector(1 "#000000"))
+
+defn unit-view(f id x y region flip):
+  u =: unit(f id)
+  sz =: sprite-size(region)
+  bob =: 1.5 * clojure::math/sin((f.t * 2.2) + count(id))
+  tint =: if((get(u "hit" 0) > 0) "#ff9090" "#ffffff")
+  w =: max(60 (sz.0 - 10))
+  blk =: if((u.block > 0) vector(icon("i-block" ((x - (w / 2)) - 14) (y + 4)) txt(str(u.block) ((x - (w / 2)) - 6) (y + 7) 8 "#ffffff" "align" "center" "outline" vector(1 "#000000"))) vector())
+  bar-col =: if((u.block > 0) "#6aa6e0" "#d04050")
+  vec:
+    concat:
+      vector(hash-map("sprite" "foes" "region" region "x" x "y" (y + bob) "w" sz.0 "h" sz.1 "pivot" [0.5 1] "flip-x" flip "color" tint))
+      bar((x - (w / 2)) (y + 8) w u.hp u.max bar-col)
+      blk
+      status-row(u (x - (w / 2)) (y + 18))
+
+defn intent-view(f id):
+  p =: foe-xy(f id)
+  sz =: sprite-size(get(unit(f id) "id"))
+  ip =: intent-parts(f id)
+  y =: (p.1 - sz.1) - 22
+  n =: count(ip.0)
+  x0 =: p.0 - ((n * 16) / 2)
+  icons =: map-indexed(\(icon(str("i-" _2) (x0 + (_1 * 16)) y)) ip.0)
+  dmg =: if(ip.1 vector(txt(ip.1 (p.0 + ((n * 16) / 2) + 2) (y + 3) 10 "#ffffff" "outline" vector(1 "#000000"))) vector())
+  =>: vec(concat(icons dmg))
+
+defn foe-view(f id):
+  u =: unit(f id)
+  p =: foe-xy(f id)
+  hot =: (id == f.hfoe) || ((id == f.ktgt) && f.sel)
+  ring =: if(hot vector(hash-map("rect" foe-box(f id) "color" "#ffe9a0" "fill" false "line" 1)) vector())
+  =>: vec(concat(ring unit-view(f id p.0 p.1 u.id contains?(FLIPPED u.id)) intent-view(f id)))
+
+defn foes-view(f): vec(mapcat(partial(foe-view f) alive-foes(f)))
+
+defn pop-view(f p):
+  xy =: if((p.id == "p") vector(120 GROUND) foe-xy(f p.id))
+  y =: ((xy.1 - 70) - (30 * p.t)) - (12 * get(p "k" 0))
+  a =: clamp((2 * (1 - p.t)) 0 1)
+  =>: txt(p.text xy.0 y 11 with-alpha(p.color a) "align" "center" "outline" vector(1 with-alpha("#000000" a)))
+
+defn with-alpha(hex a): str(hex format("%02x" int(a * 255)))
+
+# Pops for the same fighter stack up instead of covering each other.
+defn pops-view(f):
+  =>: mapv(partial(pop-view f) first(reduce(stack-pop vector(vector() {}) f.pops)))
+
+defn stack-pop(acc p):
+  n =: get(second(acc) p.id 0)
+  =>: vector(conj(first(acc) assoc(p "k" n)) assoc(second(acc) p.id (n + 1)))
+
+# The card drawn lifted: the one picked, else the one under the mouse,
+# else the keyboard's.
+defn top-card(f):
+  sel-i =: find-index(f.hand \(_.uid == f.sel))
+  cur =: get(f "cur")
+  ok =: some?(cur) && (cur >= 0) && (cur < count(f.hand))
+  cur =: when(ok cur)
+  =>: if(some?(sel-i) sel-i if(some?(f.hover) f.hover cur))
+
+defn hand-view(f):
+  n =: count(f.hand)
+  top =: top-card(f)
+  tgt =: if(f.hfoe f.hfoe first(alive-foes(f)))
+  one =: \(card-view(nth(f.hand _) hand-x(_ n) (HAND-Y + (4 * abs(_ - ((n - 1) / 2)))) 1 hash-map("f" f "tgt" tgt "dim" not(can-play?(f nth(f.hand _))))))
+  rest =: mapv(one remove-where(range(n) \(_ == top)))
+  lifted =: if(some?(top) vector(lifted-card(f top n tgt)) vector())
+  =>: vec(concat(rest lifted))
+
+defn lifted-card(f i n tgt):
+  c =: nth(f.hand i)
+  chosen =: f.sel == c.uid
+  x =: if((chosen && f.drag) (f.mx - (CW * 0.6)) (hand-x(i n) - (CW * 0.15)))
+  y =: if((chosen && f.drag) (f.my - (CH * 0.4)) (HAND-Y - 70))
+  =>: card-view(c x y 1.3 hash-map("f" f "tgt" tgt "glow" chosen "dim" not(can-play?(f c))))
+
+defn aim-view(f):
+  sel =: when(f.sel find-first(f.hand \(_.uid == f.sel)))
+  cond:
+    (sel && needs-target?(sel) && not(f.drag)):
+      i =: find-index(f.hand \(_.uid == f.sel))
+      x0 =: hand-x(i count(f.hand)) + (CW * 0.5)
+      =>: vector(hash-map("polyline" vector(vector(x0 (HAND-Y - 70)) vector(((x0 + f.mx) / 2) (min((HAND-Y - 70) f.my) - 40)) vector(f.mx f.my)) "color" "#ffe9a0c0" "width" 2 "cap" "round"))
+    else: vector()
+
+defn tips-for-hover(f):
+  cond:
+    some?(top-card(f)):
+      i =: top-card(f)
+      c =: nth(f.hand i)
+      x =: hand-x(i count(f.hand)) + (CW * 1.2)
+      =>: tips-view(if((x > 500) (hand-x(i count(f.hand)) - 145) x) 120 keyword-tips(c))
+    f.hfoe:
+      u =: unit(f f.hfoe)
+      p =: foe-xy(f f.hfoe)
+      items =: concat(vector(vector(u.name intent-text(f f.hfoe))) mapv(\(vector(get(STATUS-NAMES _) status-tip(_ get(u.st _)))) filterv(\(get(u.st _ 0) != 0) keys(u.st))))
+      =>: tips-view(min(500 (p.0 + 40)) 40 items)
+    else: vector()
+
+defn status-tip(k n):
+  base =: get(KEYWORDS get({"vuln" "vulnerable" "str" "strength" "regrow" "block" "bloom" "poison"} k k) "")
+  cond:
+    (k == "regrow"): str("Gains " n " Block at the start of each turn.")
+    (k == "bloom"): str("Applies " n " Poison to every foe at the end of each turn.")
+    else: base
+
+defn fight-view(s):
+  f =: s.fight
+  can-end =: f.phase == "player"
+  hover-end =: in-rect?(get(f "mx" 0) get(f "my" 0) END-BTN)
+  vec:
+    concat:
+      vector(hash-map("sprite" "wood" "x" 0 "y" 0 "w" 640 "h" 360))
+      unit-view(f "p" 120 GROUND "witch" false)
+      foes-view(f)
+      hud-view(s f)
+      vector(hash-map("circle" [34 236 18] "color" "#e8a038") hash-map("circle" [34 236 18] "color" "#3a2410" "fill" false "line" 2) txt(str(f.energy "/" ENERGY) 34 229 12 "#fff4d8" "align" "center" "outline" vector(1 "#3a2410")))
+      vector(icon("deck" 8 340) txt(str(count(f.draw)) 26 341 10 "#e8e0d0") icon("deck" 606 340 "color" "#a0a0b0") txt(str(count(f.discard)) 602 341 10 "#e8e0d0" "align" "right"))
+      vector(hash-map("rect" END-BTN "color" if(can-end if(hover-end "#6a8a4a" "#4a6a3a") "#3a3a3a")) hash-map("rect" END-BTN "color" "#c8e0a0" "fill" false "line" 1) txt(if(can-end "End turn" "Foes' turn") (END-BTN.0 + (END-BTN.2 / 2)) (END-BTN.1 + 5) 10 "#f0f0e0" "align" "center"))
+      aim-view(f)
+      hand-view(f)
+      pops-view(f)
+      tips-for-hover(f)
+      fight-banner(f)
+
+defn fight-banner(f):
+  cond:
+    ((f.phase == "player") && (f.t < 1.2) && (f.turn == 1)): vector(txt(if((f.kind == "boss") "The Briar Heart wakes" if((f.kind == "elite") "A strong foe!" "Fight!")) 320 110 22 "#ffe9a0" "align" "center" "outline" vector(2 "#000000")))
+    (f.phase == "won"): vector(txt("Victory" 320 110 26 "#ffe9a0" "align" "center" "outline" vector(2 "#000000")))
+    (f.phase == "lost"): vector(txt("You fall..." 320 110 26 "#ff8080" "align" "center" "outline" vector(2 "#000000")))
+    else: vector()

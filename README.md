@@ -4,3 +4,36 @@ Small, complete games built with [GAY Engine](https://github.com/Bogay/ysengine)
 outside developer would: an installed `gay-engine`, packages through `gay-engine pkg`, and no
 changes to the engine itself. Each game keeps a friction log of what was missing, broken or
 unclear, and every gap becomes an issue in the engine repository.
+
+## The gallery
+
+`tools/gallery.py` builds a web gallery of every game here: one page with a card per game (a
+screenshot, what it tests, its friction log) that plays the chosen game's web export in place.
+
+```bash
+# with the gay-engine of an engine checkout, after its scripts/build-web.sh
+GE=../ysengine/target/release/gay-engine python3 tools/gallery.py    # writes out/gallery
+python3 -m http.server -d out/gallery 8000                           # open http://localhost:8000
+```
+
+A new game shows up by itself (any folder with a `main.ys`; gay-server apps, with an
+`app.yaml`, are left out). Give it a `gallery.yaml` for its card:
+
+```yaml
+title: Sprout                 # the default is the config's title
+genre: Platformer
+blurb: One line on what the game is.
+tests: One line on what part of the engine it tests.
+controls: One line on the keys, shown above the game.
+order: 1                      # place in the gallery (games without one go last, by name)
+shot:                         # the screenshot: `gay-engine shot` after this input
+  steps: ["30", "1 enter", "120 right"]    # tools/make_input.py's steps, or
+  # input: demos/play.jsonl                # a recording (ticks: N to stop earlier)
+# hidden: true                # leave it out of the gallery
+```
+
+The games share one copy of the engine's files (about 14 MB) in `engine/`; each game's folder
+holds only its page and `game/`.
+
+`--artifact` writes the page without its `<html>`, `<head>` and `<body>` wrapper, for hosts such as
+claude.ai artifacts that wrap a page in their own document.

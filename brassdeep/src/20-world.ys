@@ -1,0 +1,73 @@
+!ys-0
+
+# The grid: walls, sliding along them, and rays through them (the hitscan
+# and every line of sight). Positions are world units on the XZ plane.
+
+FAR =: 1000000.0
+
+defn msin(a): clojure::math/sin(a)
+defn mcos(a): clojure::math/cos(a)
+defn msqrt(a): clojure::math/sqrt(a)
+
+defn dist(ax az bx bz): msqrt(((ax - bx) * (ax - bx)) + ((az - bz) * (az - bz)))
+
+# Facing yaw, forward is [-sin yaw, -cos yaw] (the camera looks down -z at
+# yaw 0) and right is [cos yaw, -sin yaw].
+defn fwd(yaw): vector((- msin(yaw)) (- mcos(yaw)))
+
+defn solid?(s cx cz): solid-at?(s.grid cx cz)
+
+defn blocked?(grid x z r):
+  x0 =: cell-of(x - r)
+  x1 =: cell-of(x + r)
+  z0 =: cell-of(z - r)
+  z1 =: cell-of(z + r)
+  =>: solid-at?(grid x0 z0) || solid-at?(grid x1 z0) || solid-at?(grid x0 z1) || solid-at?(grid x1 z1)
+
+# Move from x z by dx dz with radius r, sliding along walls: each axis on
+# its own, so a diagonal into a wall keeps the part along it.
+defn slide(grid x z dx dz r):
+  x2 =: if(blocked?(grid (x + dx) z r) x (x + dx))
+  z2 =: if(blocked?(grid x2 (z + dz) r) z (z + dz))
+  =>: vector(x2 z2)
+
+# The first time t along x z + t * d (d of length 1) that is inside a wall:
+# a grid walk (DDA) one cell boundary at a time. FAR past `most`.
+defn ray-wall(grid ox oz dx dz most):
+  cx =: cell-of(ox)
+  cz =: cell-of(oz)
+  sx =: if((dx > 0) 1 -1)
+  sz =: if((dz > 0) 1 -1)
+  ddx =: if(zero?(dx) FAR abs(CELL / dx))
+  ddz =: if(zero?(dz) FAR abs(CELL / dz))
+  tx =: if(zero?(dx) FAR (((cell-mid(cx) + (sx * (CELL / 2))) - ox) / dx))
+  tz =: if(zero?(dz) FAR (((cell-mid(cz) + (sz * (CELL / 2))) - oz) / dz))
+  loop [cx cx cz cz tx tx tz tz]:
+    t =: min(tx tz)
+    cond:
+      (t > most): FAR
+      (tx < tz):
+        nx =: cx + sx
+        if solid-at?(grid nx cz):
+          then: tx
+          else: recur(nx cz (tx + ddx) tz)
+      else:
+        nz =: cz + sz
+        if solid-at?(grid cx nz):
+          then: tz
+          else: recur(cx nz tx (tz + ddz))
+
+# Can a point see another? (Nothing solid between them.)
+defn sees?(grid ax az bx bz):
+  d =: dist(ax az bx bz)
+  =>: (d < 0.01) || (ray-wall(grid ax az ((bx - ax) / d) ((bz - az) / d) d) >= d)
+
+# Where a ray x z + t * d first passes within r of a point cx cz, or nil.
+defn ray-disc(ox oz dx dz cx cz r):
+  px =: cx - ox
+  pz =: cz - oz
+  t =: (px * dx) + (pz * dz)
+  off2 =: ((px * px) + (pz * pz)) - (t * t)
+  if ((t > 0) && (off2 < (r * r))):
+    then: t - msqrt((r * r) - off2)
+    else: nil
