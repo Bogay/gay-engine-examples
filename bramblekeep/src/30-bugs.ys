@@ -1,0 +1,122 @@
+!ys-0
+
+# The bugs: each wave's groups come out of the burrows on a timer, walkers
+# follow the flow field one cell at a time (nav-step when they reach a
+# cell), flyers head straight for the keep over water and plants alike.
+
+TAU =: 6.2831853
+
+defn mcos(a): clojure::math/cos(a)
+defn msin(a): clojure::math/sin(a)
+defn msqrt(a): clojure::math/sqrt(a)
+defn atan2(y x): clojure::math/atan2(y x)
+
+defn keep-xy(f): vector(((f.keep.0 + 1) * T) ((f.keep.1 + 1) * T))
+
+# --- waves
+
+defn wave-count(s): count(s.field.waves)
+
+defn new-group(g): merge(g hash-map("next" get(g "at" 0) "left" get(g "count")))
+
+defn start-wave(s):
+  w =: nth(s.field.waves s.wave)
+  =>: merge(s hash-map("spawns" mapv(new-group get(w "groups")) "wt" 0 "live" true "whp" get(w "hp" 1) "wsp" get(w "speed" 1) "sfx" conj(s.sfx "horn")))
+
+defn spawning?(s): boolean(some(\(get(_ "left") > 0) s.spawns))
+
+# Everything a group owes by wave time t comes out now.
+defn group-spawn(t acc g):
+  loop [s acc.0 g g]:
+    if ((get(g "left") > 0) && (get(g "next") <= t)):
+      then: recur(add-bug(s get(g "bug") get(g "gate")) merge(g hash-map("left" (get(g "left") - 1) "next" (get(g "next") + get(g "every")))))
+      else: vector(s conj(acc.1 g))
+
+defn spawn-step(s dt):
+  t =: s.wt + dt
+  r =: reduce(partial(group-spawn t) vector(assoc(s "wt" t) vector()) s.spawns)
+  =>: assoc(r.0 "spawns" r.1)
+
+defn gate-named(f name): first(filter(\(_.id == name) f.gates))
+
+# One bug of kind k at the burrow named gate (or the next burrow in turn).
+# A bug is three small maps, none over 8 keys (ysc maps get several times
+# slower to read and change from the 9th key on, see FRICTION.md):
+#   the bug   x y, t (the point it walks to), sp, slow, hp, m and n
+#   m         what never changes: k id max fly o (lane offset) z (size)
+#             ar (armor) rg (its two frames)
+#   n         where it is going: cx cy (that cell), d (cost from there to
+#             the keep), a (heading), sf (how much the chill slows it)
+defn add-bug(s k gate):
+  f =: s.field
+  g =: (gate && gate-named(f gate)) || nth(f.gates mod(s.nbug count(f.gates)))
+  info =: bug-info(s k)
+  c =: g.cell
+  p =: ctr(c)
+  o =: mod((s.nbug * 7919) 9) - 4
+  hp =: get(info "hp") * s.whp
+  m =: hash-map("k" k "id" s.nbug "max" hp "fly" boolean(get(info "flying")) "o" o "z" get(info "size") "ar" get(info "armor" 0) "rg" vector(str(k "-0") str(k "-1")))
+  b =: hash-map("x" (p.0 + o) "y" (p.1 - o) "t" p "sp" (get(info "speed") * s.wsp) "slow" 0 "hp" hp "m" m "n" hash-map("cx" c.0 "cy" c.1 "d" 999 "a" 0 "sf" 1))
+  =>: assoc(s "bugs" conj(s.bugs aim-at(f b)) "nbug" (s.nbug + 1))
+
+# Problems in a map's waves: unknown bugs and burrows, missing counts.
+defn group-problems(s f i g):
+  w =: str("wave " (i + 1))
+  bad-bug =: nil?(bug-info(s get(g "bug")))
+  bad-gate =: boolean(get(g "gate")) && nil?(gate-named(f get(g "gate")))
+  vector:
+    when(bad-bug str(w " sends an unknown bug " get(g "bug")))
+    when(bad-gate str(w " uses an unknown burrow " get(g "gate")))
+    when(not(pos?(get(g "count" 0))) str(w " has a group with no count"))
+    when(not(pos?(get(g "every" 0))) str(w " has a group with no every"))
+
+defn wave-problems(s f):
+  vec: keep(identity mapcat(\(mapcat(partial(group-problems s f _1) get(_2 "groups"))) range(count(f.waves)) f.waves))
+
+# --- moving
+
+# Point b at its next stop: a flyer at the keep, a walker at the next cell
+# from the flow field (nil at the keep: it leaks). Done when it gets there,
+# not every update.
+defn head(b n x y): assoc(b "t" vector(x y) "n" assoc(n "a" atan2((y - b.y) (x - b.x))))
+
+defn aim-at(f b):
+  n =: b.n
+  c =: vector(n.cx n.cy)
+  o =: b.m.o
+  cond:
+    b.m.fly:
+      k =: keep-xy(f)
+      =>: head(b n k.0 k.1)
+    some(\(_ == c) f.goals): nil
+    else:
+      nx =: nav-step(f.flow c)
+      =>: if(nx head(b assoc(n "cx" nx.0 "cy" nx.1 "d" (nav-dist(f.flow nx) || 0)) (((nx.0 * T) + 8) + o) (((nx.1 * T) + 8) - o)) b)
+
+defn arrive(f b):
+  if b.m.fly:
+    then: assoc(b "leak" true)
+    else: aim-at(f b) || assoc(b "leak" true)
+
+defn bug-step(f dt b):
+  slow =: b.slow
+  sp =: if((slow > 0) ((b.sp * b.n.sf) * dt) (b.sp * dt))
+  t =: b.t
+  dx =: t.0 - b.x
+  dy =: t.1 - b.y
+  d =: msqrt((dx * dx) + (dy * dy))
+  cond:
+    (d <= sp): arrive(f assoc(b "x" t.0 "y" t.1 "slow" max((slow - dt) 0)))
+    (slow > 0): assoc(b "x" (b.x + ((dx / d) * sp)) "y" (b.y + ((dy / d) * sp)) "slow" max((slow - dt) 0))
+    else: assoc(b "x" (b.x + ((dx / d) * sp)) "y" (b.y + ((dy / d) * sp)))
+
+defn harm-of(s b): get(bug-info(s b.m.k) "harm")
+
+defn move-bugs(s dt):
+  moved =: mapv(partial(bug-step s.field dt) s.bugs)
+  leaks =: filterv(\(_.leak) moved)
+  if seq(leaks):
+    then:
+      harm =: apply(+ map(partial(harm-of s) leaks))
+      =>: assoc(s "bugs" filterv(\(not(_.leak)) moved) "lives" (s.lives - harm) "sfx" conj(s.sfx "leak") "leaked" (s.leaked + count(leaks)))
+    else: assoc(s "bugs" moved)
