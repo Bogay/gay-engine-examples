@@ -22,7 +22,7 @@ examples: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe), no sound car
 | The grimoire (28 cards on screen) | 1.9 ms per update; 9.8 ms without the cache (1) |
 | Window (Xvfb, lavapipe), the autopilot fighting | 118 FPS: frame 8.4 ms, tick 1.0 ms (0.94 ms YS), GPU 5.9 ms, 44 draw commands (F1) |
 | Browser (headless Chromium, WebGL2 on SwiftShader) | ready 0.9 s after load; 60 FPS in a fight; mouse drag-to-play works |
-| Memory over an hour | PENDING (soak run tonight) |
+| Memory over an hour | PENDING (soak run tonight; `tools/soak.sh` now starts Thornwake's autopilot too). A four-minute check in a window: 229 to 240 MB, flat |
 
 ## What worked well
 
