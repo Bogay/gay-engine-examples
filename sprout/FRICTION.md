@@ -63,8 +63,8 @@ needs a workaround in every game of this kind, **low** is polish.
    clone.
 3. **`gay-engine --help` is an error** (low) ([#359](https://github.com/Bogay/ysengine/issues/359)): it prints `Error: usage: ...` (plus a Rust
    backtrace when `RUST_BACKTRACE` is set) and exits 1.
-4. **Bundles take every file** (low) ([#359](https://github.com/Bogay/ysengine/issues/359)): `tests/`, `aseprite/` (the source exports) and
-   `demos/` all ship. There is no ignore list.
+4. **Bundles take every file** (low) ([#359](https://github.com/Bogay/ysengine/issues/359)): `tests/` and `aseprite/` (the source exports) both
+   ship. There is no ignore list.
 5. **Docs assume the engine repo** (low) ([#355](https://github.com/Bogay/ysengine/issues/355)): getting-started puts a new game in the engine's
    `games/` "so the browser pages can find it". Nothing says how a game in its own
    repository is served in the browser.
@@ -86,7 +86,10 @@ needs a workaround in every game of this kind, **low** is polish.
 9. **Physics can't be unit-tested** (medium) ([#353](https://github.com/Bogay/ysengine/issues/353)). `gay-engine test` has no physics world, so
    movement and collisions are checked by replaying recordings with `shot --input
    --state`. Writing recordings by hand needed a script (`tools/make_input.py`), and
-   finding a playthrough needed a search bot (`tools/sprout_bot.py`).
+   finding a playthrough needed a search bot (`tools/sprout_bot.py`). In about an hour the
+   bot got level 1's hero past the spike pit to five tiles from the flag, but not to the
+   flag, so there is no full demo recording yet. Recording from the window would make one
+   in a minute.
 
 ### Scenes, drawing and the editor
 
