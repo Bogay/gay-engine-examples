@@ -20,7 +20,7 @@ cores, no GPU (lavapipe), no sound card, no gamepad.
 | Load to first frame, headless | 0.42 s (`shot --ticks 1`, prelude and game compile included), 227 MB peak RSS |
 | Time per tick, headless | 0.8 ms per update, 0.73 ms of it in YS (`shot --profile`, level 1, 300 ticks) |
 | Window, software renderer | 53 to 100 FPS, 10 to 19 ms a frame, depending on the container's load (F1 overlay under Xvfb on lavapipe: the renderer, not the game; the tick stays near 1 ms) |
-| Memory over an hour | PENDING (soak run tonight) |
+| Memory over an hour | 223 MB at start, 226 to 229 MB from minute 5 to 60, 227 MB at the end: flat (one-hour soak in a window under Xvfb, walking now and then; tools/soak.sh) |
 | Browser | ready 1.3 s after load (headless Chromium, WebGL2 on SwiftShader); plays, physics included |
 
 The tick cost is small: the game spends most of its YS time reading input actions
@@ -127,5 +127,5 @@ needs a workaround in every game of this kind, **low** is polish.
 | 4 Saves in the user's data folder | **ok**: the bundle wrote `~/.local/share/sprout/saves/settings.json` |
 | 5 `shot` exit code | **ok**: exits 1 when the game fails |
 | 8 Volume groups | **ok**: the options menu drives `volume`, saved per player |
-| 10 Soaks | PENDING (tonight) |
+| 10 Soaks | done: one hour in a window, memory flat (226 to 229 MB after warm-up), no errors |
 | Known limits: a few thousand entities | not reached: a level is about 40 bodies |
