@@ -1,0 +1,570 @@
+!ys-0
+
+# The screens around the fights: the top bar, the title, the map, rewards,
+# the campfire, the shop, events, the chest, the deck (to look at, upgrade
+# or remove a card), the grimoire (unlocks and past runs), pause and the
+# end of a run. Menus are the ui kit's; cards are drawn by
+# src/50-cardview.ys.
+
+W =: 640
+H =: 360
+ROW-H =: 46
+MAP-TOP =: 60
+
+UI-OPTS =::
+  theme:
+    font: outfit
+    size: 11
+    text: '#f2e8d4'
+    dim: '#8a8074'
+    bg: '#2c2622'
+    hover: '#3e342a'
+    press: '#54452f'
+    accent: '#ffd666'
+    focus: '#ffd666'
+
+defn ui-step(s in f): assoc(s "ui" ui-end(f(ui-begin(s.ui in))))
+
+defn backdrop(): hash-map("sprite" "wood" "x" 0 "y" 0 "w" W "h" H)
+
+defn dim(a): hash-map("rect" vector(0 0 W H) "color" str("#0c0a0c" a))
+
+defn title-text(text y size): txt(text (W / 2) y size "#ffe9a0" "align" "center" "outline" vector(2 "#1a1008"))
+
+# --- the top bar
+
+defn relic-x(i): 230 + (i * 18)
+
+defn hud-hover(s):
+  i =: int((s.mx - 230) / 18)
+  ok =: (s.my <= 22) && (s.mx >= 230) && (i < count(s.run.relics))
+  =>: when(ok nth(s.run.relics i))
+
+defn deck-btn?(s): in-rect?(s.mx s.my vector(600 2 18 18))
+
+defn hud-view(s f):
+  r =: s.run
+  hp =: if(f get(unit(f "p") "hp") r.hp)
+  hov =: hud-hover(s)
+  relics =: map-indexed(\(icon(get-in(RELICS [_2 "icon"]) relic-x(_1) 3)) r.relics)
+  tip =: if(hov tips-view(min(500 relic-x(find-index(r.relics \(_ == hov)))) 26 vector(relic-tip(hov))) vector())
+  vec:
+    concat:
+      vector(hash-map("rect" vector(0 0 W 22) "color" "#140f0ee8") hash-map("line" vector(0 22 W 22) "color" "#6a5e52"))
+      vector(icon("heart" 6 3) txt(str(hp "/" r.maxhp) 26 5 11 "#ff9a9a"))
+      vector(icon("gold" 84 3) txt(str(r.gold) 104 5 11 "#ffd666"))
+      vector(txt(str("Floor " r.floor) 150 5 11 "#d8ccb8"))
+      relics
+      vector(icon("deck" 600 3) txt(str(count(r.deck)) 618 7 8 "#ffffff" "outline" vector(1 "#000000")))
+      tip
+
+# Clicking the deck in the top bar pushes the deck screen to look at it.
+defn hud-update(s in):
+  if in.mouse.pressed && deck-btn?(s):
+    then: open-pick(s "view")
+    else: s
+
+# --- title
+
+defn title-items(s):
+  base =: vector("New run" "Grimoire" "Watch the witch" "Quit")
+  =>: if(s.saved vec(cons("Continue" base)) base)
+
+defn title-update(s in):
+  items =: title-items(s)
+  s =: ui-step(s in \(ui-menu(_ "title-menu" vector(240 186 160 (24 * count(items))) items {"align" "center"})))
+  c =: when(some?(ui-chosen(s.ui "title-menu")) nth(items ui-chosen(s.ui "title-menu")))
+  cond:
+    (c == "Continue"): resume(assoc(s "run" s.saved))
+    (c == "New run"): start-run(s)
+    (c == "Grimoire"): assoc(scene-go(s "grimoire") "gscroll" 0)
+    (c == "Watch the witch"): auto-start(s)
+    (c == "Quit"): fx(s {"quit" true})
+    else: s
+
+defn title-view(s):
+  m =: s.meta
+  vec:
+    concat:
+      vector(backdrop() dim("80"))
+      vector(hash-map("sprite" "foes" "region" "witch" "x" 320 "y" (170 + (2 * clojure::math/sin(s.t * 2))) "w" 48 "h" 64 "pivot" [0.5 1]))
+      vector(title-text("THORNWAKE" 40 40) txt("a hedge witch cuts a path through the Thornwood" (W / 2) 90 11 "#c8bca8" "align" "center"))
+      vector(icon("ember" 250 330) txt(str(m.embers " embers   " m.runs " runs   " m.wins " wins   best floor " m.best) 270 332 10 "#c8bca8"))
+      vector(hash-map("group" ui-view(s.ui)))
+
+# --- starting, continuing, ending
+
+defn start-run(s):
+  seed r =: roll-int(s 1 2000000000)
+  run =: new-run(seed s.meta.embers)
+  s =: assoc(r "run" run "saved" run "mapy" map-scroll-for(run))
+  =>: fx(assoc(scene-go(s "map") "ui" ui-new(UI-OPTS)) save-run(run) play-sound("win"))
+
+# Back to where the saved run was: at a node, or on the map.
+defn resume(s):
+  r =: s.run
+  p =: r.pending
+  t =: get(p "type")
+  s =: assoc(s "ui" ui-new(UI-OPTS) "mapy" map-scroll-for(r))
+  cond:
+    nil?(p): scene-go(s "map")
+    contains?(hash-set("fight" "elite" "boss") t): assoc(scene-go(s "fight") "fight" new-fight(r p.foes t p.seed))
+    else: scene-go(s t)
+
+# Saves the run and keeps it as the one Continue goes back to.
+defn keep(s run): fx(assoc(s "run" run "saved" run) save-run(run))
+
+defn done-node(s):
+  run =: assoc(s.run "pending" nil "todo" nil)
+  =>: keep(assoc(scene-go(s "map") "mapy" map-scroll-for(run)) run)
+
+defn won-fight(s):
+  f =: s.fight
+  r =: after-fight(s.run f)
+  cond:
+    (f.kind == "boss"): end-run(assoc(s "run" r) true)
+    else: keep(scene-go(assoc(s "ui" ui-new(UI-OPTS)) "reward") fight-reward(r f.kind))
+
+defn end-run(s won):
+  if s.auto:
+    then: scene-go(assoc(s "over" hash-map("won" won "embers" 0 "unlocked" vector())) "over")
+    else: end-run-saved(s won)
+
+defn end-run-saved(s won):
+  r =: s.run
+  m0 =: s.meta
+  m =: meta-after(m0 r won)
+  s =: assoc(s "meta" m "saved" nil "over" hash-map("won" won "embers" (m.embers - m0.embers) "unlocked" newly-unlocked(m0.embers m.embers)))
+  =>: fx(scene-go(assoc(s "ui" ui-new(UI-OPTS)) "over") clear-run() save-effect(m "meta") play-sound(if(won "win" "lose")))
+
+# --- the map
+
+defn node-xy(n): vector(((140 + (n.col * 58)) + n.jx) ((MAP-TOP + ((ROWS - n.row) * ROW-H)) + n.jy))
+
+defn map-height(): (MAP-TOP + ((ROWS + 1) * ROW-H)) + 20
+
+defn map-scroll-for(r):
+  y =: (MAP-TOP + ((ROWS - max(0 r.row)) * ROW-H)) - 220
+  =>: clamp(y 0 (map-height() - H))
+
+defn map-node-at(s x y):
+  =>: find-first(next-nodes(s.run) \(let-near(_ x (y + s.mapy))))
+
+defn let-near(n x y):
+  p =: node-xy(n)
+  =>: (abs(p.0 - x) < 12) && (abs(p.1 - y) < 12)
+
+defn map-update(s in):
+  act =: input-actions(in s.binds)
+  nexts =: next-nodes(s.run)
+  ki =: clamp(get(s "mk" 0) 0 max(0 (count(nexts) - 1)))
+  wheel =: (in.mouse.wheel * 30) + if(get(act.held "up") -4 0) + if(get(act.held "down") 4 0)
+  s =: assoc(s "mapy" clamp((s.mapy + wheel) 0 (map-height() - H)))
+  hit =: when(in.mouse.pressed map-node-at(s in.mouse.x in.mouse.y))
+  cond:
+    hit: go-node(s hit)
+    get(act.pressed "left"): assoc(s "mk" max(0 (ki - 1)))
+    get(act.pressed "right"): assoc(s "mk" min((count(nexts) - 1) (ki + 1)))
+    (get(act.pressed "confirm") && seq(nexts)): go-node(s nth(nexts ki))
+    get(act.pressed "pause"): push-pause(s)
+    get(act.pressed "deck"): open-pick(s "view")
+    else: hud-update(s in)
+
+defn go-node(s n):
+  r =: enter-node(s.run n)
+  t =: r.pending.type
+  s =: assoc(s "mk" 0 "ui" ui-new(UI-OPTS))
+  s =: if(contains?(hash-set("fight" "elite" "boss") t) assoc(scene-go(s "fight") "fight" new-fight(r r.pending.foes t r.pending.seed)) scene-go(s t))
+  =>: fx+(keep(s r) play-sound("click"))
+
+defn node-line(s a b):
+  p =: node-xy(a)
+  q =: node-xy(b)
+  =>: hash-map("line" vector(p.0 (p.1 - s.mapy) q.0 (q.1 - s.mapy)) "color" "#7a6a5288" "width" 2)
+
+defn node-lines(s n):
+  =>: mapv(\(node-line(s n map-node(s.run (n.row + 1) _))) n.next)
+
+defn node-view(s n nexts here ki):
+  p =: node-xy(n)
+  y =: p.1 - s.mapy
+  live =: some?(find-index(nexts \((_.row == n.row) && (_.col == n.col))))
+  big =: if(live (1.25 + (0.15 * clojure::math/sin(s.t * 5))) 1)
+  sz =: 16 * big
+  ring =: if(here vector(hash-map("circle" vector(p.0 y 13) "color" "#c04040" "fill" false "line" 2)) if(live vector(hash-map("circle" vector(p.0 y 13) "color" "#3a2a1a" "fill" false "line" 1)) vector()))
+  back =: hash-map("circle" vector(p.0 y (sz * 0.62)) "color" "#4a3826")
+  =>: vec(concat(ring vector(back icon(str("n-" n.type) (p.0 - (sz / 2)) (y - (sz / 2)) "w" sz "h" sz))))
+
+defn map-view(s):
+  r =: s.run
+  nodes =: sort-by(\(node-key(_.row _.col)) vals(r.map))
+  nexts =: next-nodes(r)
+  boss =: hash-map("row" ROWS "col" 3 "type" "boss" "jx" 0 "jy" 0)
+  bp =: node-xy(boss)
+  ki =: clamp(get(s "mk" 0) 0 max(0 (count(nexts) - 1)))
+  kn =: get(nexts ki)
+  kp =: when(kn node-xy(kn))
+  vec:
+    concat:
+      vector(hash-map("sprite" "parchment" "x" 0 "y" (- s.mapy) "w" W "h" map-height() "repeat" true))
+      mapcat(partial(node-lines s) nodes)
+      mapv(\(node-line(s _ boss)) filterv(\(_.row == (ROWS - 1)) nodes))
+      mapcat(\(node-view(s _ nexts (r.at == node-key(_.row _.col)) ki)) nodes)
+      vector(icon("n-boss" (bp.0 - 24) ((bp.1 - s.mapy) - 24) "w" 48 "h" 48))
+      if(kp vector(hash-map("circle" vector(kp.0 (kp.1 - s.mapy) 15) "color" "#ffd666" "fill" false "line" 2)) vector())
+      map-legend()
+      hud-view(s nil)
+
+defn map-legend():
+  items =: vector(["n-fight" "Fight"] ["n-elite" "Elite"] ["n-event" "Unknown"] ["n-rest" "Campfire"] ["n-shop" "Peddler"] ["n-chest" "Chest"])
+  vec:
+    concat:
+      panel(548 40 84 120)
+      apply(concat map-indexed(\(vector(icon(first(_2) 554 (46 + (_1 * 18))) txt(second(_2) 574 (49 + (_1 * 18)) 10 "#e8dcc8"))) items))
+
+# --- pause (over the map or a fight)
+
+defn push-pause(s): assoc(scene-push(s "pause") "ui" ui-focus(s.ui "pause-menu"))
+
+defn pause-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "pause-menu" [250 150 140 48] ["Resume" "Save and quit"] {"align" "center"})))
+  c =: ui-chosen(s.ui "pause-menu")
+  cond:
+    ((c == 0) || get(input-actions(in s.binds).pressed "pause")): scene-pop(s)
+    (c == 1): assoc(scene-go(s "title") "ui" ui-new(merge(UI-OPTS {"focus" "title-menu"})))
+    else: s
+
+defn pause-view(s):
+  vector:
+    dim("d8")
+    title-text("Paused" 100 24)
+    txt("The run is saved at the start of this step." (W / 2) 210 10 "#c8bca8" "align" "center")
+    hash-map("group" ui-view(s.ui))
+
+# --- the reward after a fight
+
+defn reward-update(s in):
+  r =: s.run
+  p =: r.pending
+  cards =: p.cards
+  n =: count(cards)
+  x0 =: 320 - ((n * 92) / 2)
+  hit =: when(in.mouse.pressed find-first(range(n) \(in-rect?(in.mouse.x in.mouse.y vector((x0 + (_ * 92)) 150 CW CH)))))
+  s =: assoc(s "hcard" find-first(range(n) \(in-rect?(in.mouse.x in.mouse.y vector((x0 + (_ * 92)) 150 CW CH)))))
+  s =: ui-step(s in \(reward-widgets(_ p)))
+  ui =: s.ui
+  cond:
+    (some?(hit) && not(p.tookcard)):
+      r =: assoc(add-card(r nth(cards hit)) "pending" assoc(p "tookcard" true))
+      =>: fx+(keep(s r) play-sound("cast"))
+    ui-clicked?(ui "gold"): fx+(keep(s assoc(r "gold" (r.gold + p.gold) "pending" assoc(p "tookgold" true))) play-sound("coin"))
+    ui-clicked?(ui "relic"): fx+(keep(s assoc(gain-relic(r p.relic) "pending" assoc(p "tookrelic" true))) play-sound("coin"))
+    ui-clicked?(ui "skip"): keep(s assoc(r "pending" assoc(p "tookcard" true)))
+    ui-clicked?(ui "go"): done-node(s)
+    else: hud-update(s in)
+
+defn reward-widgets(ui p):
+  ui =: if(((p.gold > 0) && not(p.tookgold)) ui-button(ui "gold" [220 60 200 22] str("Take " p.gold " gold")) ui)
+  ui =: if((p.relic && not(p.tookrelic)) ui-button(ui "relic" [220 86 200 22] str("Take " get-in(RELICS [p.relic "name"]))) ui)
+  ui =: if(not(p.tookcard) ui-button(ui "skip" [270 282 100 20] "Skip the card") ui)
+  =>: ui-button(ui "go" [270 312 100 24] "Onward")
+
+defn reward-view(s):
+  p =: s.run.pending
+  n =: count(p.cards)
+  x0 =: 320 - ((n * 92) / 2)
+  cards =: if(p.tookcard vector() map-indexed(\(card-view(hash-map("uid" 0 "id" _2 "up" false) (x0 + (_1 * 92)) if((_1 == s.hcard) 144 150) 1 hash-map("glow" (_1 == s.hcard)))) p.cards))
+  tips =: if((some?(s.hcard) && not(p.tookcard)) tips-view(min(500 ((x0 + (s.hcard * 92)) + 86)) 150 keyword-tips(hash-map("id" nth(p.cards s.hcard) "up" false))) vector())
+  vec:
+    concat:
+      vector(backdrop() dim("a0"))
+      vector(title-text("Spoils" 30 20))
+      if(p.tookcard vector() vector(txt("Choose a card for your deck" (W / 2) 128 11 "#d8ccb8" "align" "center")))
+      cards
+      vector(hash-map("group" ui-view(s.ui)))
+      tips
+      hud-view(s nil)
+
+# --- the campfire
+
+defn rest-update(s in):
+  r =: s.run
+  heal =: int(r.maxhp * 0.3)
+  s =: ui-step(s in \(rest-widgets(_ r heal)))
+  cond:
+    ui-clicked?(s.ui "rest"): fx+(done-node(assoc-in(s ["run" "hp"] min(r.maxhp (r.hp + heal)))) play-sound("heal"))
+    ui-clicked?(s.ui "smith"): open-pick(s "upgrade")
+    else: hud-update(s in)
+
+defn rest-widgets(ui r heal):
+  ui =: ui-button(ui "rest" [170 200 140 34] str("Rest (heal " heal ")"))
+  =>: ui-button(ui "smith" [330 200 140 34] "Smith (upgrade a card)" {"disabled" empty?(filterv(upgradable? r.deck))})
+
+defn rest-view(s):
+  vec:
+    concat:
+      vector(backdrop() dim("90"))
+      vector(icon("n-rest" 288 90 "w" 64 "h" 64) title-text("A campfire" 50 20))
+      vector(hash-map("group" ui-view(s.ui)))
+      hud-view(s nil)
+
+# --- the chest
+
+defn chest-update(s in):
+  r =: s.run
+  p =: r.pending
+  s =: ui-step(s in \(ui-button(_ "chest" [250 230 140 26] if(p.open "Onward" "Open the chest"))))
+  cond:
+    (ui-clicked?(s.ui "chest") && p.open): done-node(s)
+    ui-clicked?(s.ui "chest"): fx+(keep(s assoc(gain-relic(r p.relic) "pending" assoc(p "open" true))) play-sound("coin"))
+    else: hud-update(s in)
+
+defn chest-view(s):
+  p =: s.run.pending
+  got =: if(p.open if(p.relic vector(icon(get-in(RELICS [p.relic "icon"]) 304 150 "w" 32 "h" 32) txt(get-in(RELICS [p.relic "name"]) (W / 2) 190 12 "#ffd666" "align" "center") rich-text(get-in(RELICS [p.relic "text"]) hash-map("x" 220 "y" 206 "w" 200 "align" "center" "font" FONT "size" 9 "color" "#e8dcc8" "icons" ICONS))) vector(txt("Only 50 gold inside." (W / 2) 190 12 "#ffd666" "align" "center"))) vector(icon("n-chest" 288 120 "w" 64 "h" 64)))
+  vec:
+    concat:
+      vector(backdrop() dim("90") title-text("A mossy chest" 50 20))
+      got
+      vector(hash-map("group" ui-view(s.ui)))
+      hud-view(s nil)
+
+# --- events: the story in rich text with a typewriter, options as buttons
+# with rich text drawn over them (ui-button labels are plain text)
+
+defn event-def(s): get(EVENTS s.run.pending.id)
+
+defn option-ok?(r o):
+  need =: get(o "needs" {})
+  =>: (r.gold >= get(need "gold" 0)) && (r.hp >= get(need "hp" 0))
+
+defn event-update(s in):
+  r =: s.run
+  p =: r.pending
+  e =: event-def(s)
+  s =: assoc(s "chars" (get(s "chars" 0) + (60 * in.dt)))
+  picked =: p.picked
+  s =: ui-step(s in \(event-widgets(_ e r picked)))
+  i =: find-first(range(count(e.options)) \(ui-clicked?(s.ui str("opt" _))))
+  cond:
+    (some?(picked) && ui-clicked?(s.ui "go")): after-event(s)
+    (some?(i) && nil?(picked)):
+      o =: nth(e.options i)
+      r =: run-ops-run(assoc(r "got" []) o.do)
+      r =: assoc(r "pending" assoc(p "picked" i))
+      =>: fx+(keep(assoc(s "chars" 0) r) play-sound("cast"))
+    (get(input-actions(in s.binds).pressed "confirm") && (get(s "chars" 0) < 400)): assoc(s "chars" 400)
+    else: hud-update(s in)
+
+defn after-event(s):
+  r =: s.run
+  cond:
+    (r.todo == "remove"): open-pick(assoc-in(s ["run" "todo"] nil) "remove")
+    (r.todo == "card-reward"): keep(scene-go(s "reward") card-reward(assoc(r "todo" nil)))
+    else: done-node(s)
+
+defn event-widgets(ui e r picked):
+  if some?(picked):
+    then: ui-button(ui "go" [250 300 140 24] "Continue")
+    else: reduce(\(ui-button(_1 str("opt" _2) vector(70 (196 + (_2 * 34)) 500 28) "" {"disabled" not(option-ok?(r nth(e.options _2)))})) ui range(count(e.options)))
+
+defn event-view(s):
+  e =: event-def(s)
+  p =: s.run.pending
+  text =: if(some?(p.picked) get(nth(e.options p.picked) "after") e.text)
+  body =: rich-text(text hash-map("x" 80 "y" 74 "w" 480 "font" FONT "size" 12 "color" "#efe4cc" "t" s.t "chars" int(get(s "chars" 0)) "icons" ICONS))
+  labels =: if(some?(p.picked) vector() map-indexed(\(rich-text(_2.label hash-map("x" 82 "y" (204 + (_1 * 34)) "w" 480 "font" FONT "size" 10 "color" if(option-ok?(s.run _2) "#f2e8d4" "#7a7068") "icons" ICONS))) e.options))
+  vec:
+    concat:
+      vector(backdrop() dim("c0"))
+      panel(60 36 520 140)
+      vector(txt(e.title (W / 2) 44 14 "#ffd666" "align" "center"))
+      vector(body)
+      vector(hash-map("group" ui-view(s.ui)))
+      labels
+      hud-view(s nil)
+
+# --- the shop
+
+defn shop-cards-x(i): 60 + (i * 92)
+
+SHOP-Y =: 66
+
+defn shop-update(s in):
+  r =: s.run
+  p =: r.pending
+  m =: in.mouse
+  ci =: find-first(range(count(p.cards)) \(in-rect?(m.x m.y vector(shop-cards-x(_) SHOP-Y CW CH))))
+  ri =: find-first(range(count(p.relics)) \(in-rect?(m.x m.y vector((470 + (_ * 60)) 210 32 32))))
+  s =: assoc(s "hcard" ci "hrelic" ri)
+  s =: ui-step(s in \(shop-widgets(_ r p)))
+  cond:
+    (m.pressed && some?(ci)): buy-card(s ci)
+    (m.pressed && some?(ri)): buy-relic(s ri)
+    ui-clicked?(s.ui "remove"): open-pick(s "remove")
+    ui-clicked?(s.ui "leave"): done-node(s)
+    else: hud-update(s in)
+
+defn buy-card(s i):
+  r =: s.run
+  it =: nth(r.pending.cards i)
+  cond:
+    (it.sold || (r.gold < it.price)): fx(s play-sound("nope"))
+    else:
+      r =: assoc(add-card(r it.id) "gold" (r.gold - it.price))
+      r =: assoc-in(r ["pending" "cards" i "sold"] true)
+      =>: fx+(keep(s r) play-sound("coin"))
+
+defn buy-relic(s i):
+  r =: s.run
+  it =: nth(r.pending.relics i)
+  cond:
+    (it.sold || (r.gold < it.price)): fx(s play-sound("nope"))
+    else:
+      r =: assoc(gain-relic(r it.id) "gold" (r.gold - it.price))
+      r =: assoc-in(r ["pending" "relics" i "sold"] true)
+      =>: fx+(keep(s r) play-sound("coin"))
+
+defn shop-widgets(ui r p):
+  price =: p.remove
+  ui =: ui-button(ui "remove" [60 230 170 26] if(p.removed "Card removed" str("Remove a card (" price " gold)")) {"disabled" (p.removed || (r.gold < price))})
+  =>: ui-button(ui "leave" [270 310 100 24] "Leave")
+
+defn shop-view(s):
+  r =: s.run
+  p =: r.pending
+  cards =: map-indexed(\(if(_2.sold vector(txt("sold" (shop-cards-x(_1) + 40) 100 11 "#8a8074" "align" "center")) vector(card-view(hash-map("uid" 0 "id" _2.id "up" false) shop-cards-x(_1) if((_1 == s.hcard) (SHOP-Y - 6) SHOP-Y) 1 hash-map("price" _2.price "price-color" if((r.gold >= _2.price) "#ffd666" "#ff7a7a") "glow" (_1 == s.hcard)))))) p.cards)
+  relics =: map-indexed(\(if(_2.sold vector() vector(hash-map("rect" vector((466 + (_1 * 60)) 206 40 40) "color" "#2c2622") icon(get-in(RELICS [_2.id "icon"]) (470 + (_1 * 60)) 210 "w" 32 "h" 32) icon("gold" (466 + (_1 * 60)) 250) txt(str(_2.price) (484 + (_1 * 60)) 251 10 if((r.gold >= _2.price) "#ffd666" "#ff7a7a"))))) p.relics)
+  tips =: if(some?(s.hcard) tips-view(if((s.hcard > 3) (shop-cards-x(s.hcard) - 140) (shop-cards-x(s.hcard) + 86)) SHOP-Y keyword-tips(hash-map("id" get(nth(p.cards s.hcard) "id") "up" false))) if(some?(s.hrelic) tips-view(400 120 vector(relic-tip(get(nth(p.relics s.hrelic) "id")))) vector()))
+  vec:
+    concat:
+      vector(backdrop() dim("c0"))
+      vector(title-text("The peddler's cart" 30 18))
+      apply(concat cards)
+      apply(concat relics)
+      vector(hash-map("group" ui-view(s.ui)))
+      tips
+      hud-view(s nil)
+
+# --- the deck: look, upgrade or remove (pushed over the screen it's for)
+
+defn open-pick(s purpose):
+  =>: assoc(scene-push(s "pick") "pick" hash-map("purpose" purpose "scroll" 0) "pick-ui" s.ui "ui" ui-new(UI-OPTS))
+
+defn pick-cards(s):
+  d =: s.run.deck
+  =>: if((s.pick.purpose == "upgrade") filterv(upgradable? d) d)
+
+defn pick-xy(i): vector((40 + (rem(i 6) * 96)) (40 + (quot(i 6) * 124)))
+
+defn pick-update(s in):
+  p =: s.pick
+  cards =: pick-cards(s)
+  rows =: quot((count(cards) + 5) 6)
+  maxs =: max(0 (((rows * 124) + 50) - H))
+  sc =: clamp((p.scroll + (in.mouse.wheel * 30)) 0 maxs)
+  m =: in.mouse
+  hi =: find-first(range(count(cards)) \(in-rect?(m.x (m.y + sc) vector(first(pick-xy(_)) second(pick-xy(_)) CW CH))))
+  s =: assoc(s "pick" assoc(p "scroll" sc "hover" hi))
+  s =: ui-step(s in \(ui-button(_ "back" [540 330 90 22] if((p.purpose == "view") "Back" "Cancel"))))
+  back =: ui-clicked?(s.ui "back") || get(input-actions(in s.binds).pressed "cancel") || get(input-actions(in s.binds).pressed "deck")
+  cond:
+    back: close-pick(s)
+    (m.pressed && some?(hi) && (p.purpose == "upgrade")):
+      c =: nth(cards hi)
+      =>: fx+(done-under(close-pick(assoc(s "run" upgrade-card(s.run c.uid)))) play-sound("heal"))
+    (m.pressed && some?(hi) && (p.purpose == "remove")):
+      c =: nth(cards hi)
+      r =: remove-card(s.run c.uid)
+      r =: if(has?(scene-stack(s) "shop") shop-removed(r) r)
+      =>: fx+(done-under(close-pick(assoc(s "run" r))) play-sound("die"))
+    else: s
+
+defn shop-removed(r):
+  p =: r.pending
+  =>: assoc(r "gold" (r.gold - p.remove) "removes" (r.removes + 1) "pending" assoc(p "removed" true))
+
+defn close-pick(s): assoc(scene-pop(s) "ui" get(s "pick-ui" ui-new(UI-OPTS)))
+
+# After an upgrade or removal: the campfire and event are done; the shop
+# stays open (and saves).
+defn done-under(s):
+  cond:
+    (s.scene == "shop"): keep(s s.run)
+    else: done-node(s)
+
+defn pick-view(s):
+  p =: s.pick
+  cards =: pick-cards(s)
+  title =: get({"view" "Your deck" "upgrade" "Choose a card to upgrade" "remove" "Choose a card to remove"} p.purpose)
+  one =: \(card-view(if(((p.purpose == "upgrade") && (_ == p.hover)) assoc(nth(cards _) "up" true) nth(cards _)) first(pick-xy(_)) (second(pick-xy(_)) - p.scroll) 1 hash-map("glow" (_ == p.hover))))
+  vec:
+    concat:
+      vector(dim("e8"))
+      vector(hash-map("group" mapv(one range(count(cards))) "clip" [0 24 W 300]))
+      vector(hash-map("rect" vector(0 0 W 24) "color" "#140f0e"))
+      vector(txt(title (W / 2) 6 12 "#ffd666" "align" "center"))
+      vector(txt(str(count(s.run.deck) " cards") 20 336 10 "#a89c8c"))
+      vector(hash-map("group" ui-view(s.ui)))
+
+# --- the grimoire: what embers have unlocked, and past runs
+
+defn grimoire-update(s in):
+  s =: ui-step(s in \(ui-button(_ "back" [540 330 90 22] "Back")))
+  sc =: clamp((get(s "gscroll" 0) + (in.mouse.wheel * 30)) 0 400)
+  s =: assoc(s "gscroll" sc)
+  cond:
+    (ui-clicked?(s.ui "back") || get(input-actions(in s.binds).pressed "cancel")): assoc(scene-go(s "title") "ui" ui-new(merge(UI-OPTS {"focus" "title-menu"})))
+    else: s
+
+defn grimoire-ids():
+  =>: filterv(\(get-in(CARDS [_ "rarity"]) != "special") keys(CARDS))
+
+defn grim-card(s i id):
+  xy =: vector((24 + (rem(i 7) * 86)) ((40 + (quot(i 7) * 120)) - s.gscroll))
+  u =: get-in(CARDS [id "unlock"] 0)
+  locked =: u > s.meta.embers
+  c =: card-view(hash-map("uid" 0 "id" id "up" false) xy.0 xy.1 1 hash-map("dim" locked))
+  =>: if(locked vector(c hash-map("rect" vector(xy.0 (xy.1 + 40) CW 22) "color" "#000000c0") txt(str("unlocks at " u) (xy.0 + 40) (xy.1 + 46) 9 "#ffb070" "align" "center")) vector(c))
+
+defn grimoire-view(s):
+  m =: s.meta
+  ids =: grimoire-ids()
+  lr =: first(reverse(m.history))
+  vec:
+    concat:
+      vector(backdrop() dim("d8"))
+      vector(hash-map("group" vec(mapcat(\(grim-card(s _1 _2)) range(count(ids)) ids)) "clip" [0 24 W 300]))
+      vector(hash-map("rect" vector(0 0 W 24) "color" "#140f0e"))
+      vector(txt("The Grimoire" (W / 2) 5 13 "#ffd666" "align" "center"))
+      vector(icon("ember" 14 332) txt(str(m.embers " embers, " m.runs " runs, " m.wins " wins, best floor " m.best) 34 334 10 "#c8bca8"))
+      if(lr vector(txt(str("Last run, " if(lr.won "won" "fell") " on floor " lr.floor) 300 334 10 "#a89c8c")) vector())
+      vector(hash-map("group" ui-view(s.ui)))
+
+# --- the end of a run
+
+defn over-update(s in):
+  s =: ui-step(s in \(ui-button(_ "title" [260 300 120 26] "To the title")))
+  cond:
+    ui-clicked?(s.ui "title"): assoc(scene-go(s "title") "ui" ui-new(merge(UI-OPTS {"focus" "title-menu"})))
+    else: s
+
+defn over-view(s):
+  o =: s.over
+  r =: s.run
+  vec:
+    concat:
+      vector(backdrop() dim(if(o.won "60" "c0")))
+      vector(title-text(if(o.won "The Briar Heart is cut out" "The Thornwood takes you") 50 22))
+      vector(txt(str("Floor " r.floor ", " r.kills " foes, " count(r.deck) " cards, " count(r.relics) if((count(r.relics) == 1) " relic." " relics.")) (W / 2) 100 12 "#e8dcc8" "align" "center"))
+      vector(icon("ember" 250 130) txt(str("+" o.embers " embers") 270 132 12 "#ffb070"))
+      if(seq(o.unlocked) vector(txt("Unlocked:" (W / 2) 170 11 "#ffd666" "align" "center") txt(clojure::string/join(", " o.unlocked) (W / 2) 186 11 "#efe4cc" "align" "center")) vector())
+      vector(hash-map("group" ui-view(s.ui)))
+
+# fx with more effects, on a state or on what fx already returned. The
+# prelude has no documented way to do this (FRICTION.md), so it looks at
+# fx's own keys.
+defn fx+(r & effects):
+  if map?(r) && contains?(r "__state"):
+    then: apply(fx get(r "__state") concat(get(r "__fx") effects))
+    else: apply(fx r effects)
