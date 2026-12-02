@@ -1,0 +1,187 @@
+!ys-0
+
+# The field (what the build shows while you edit it) and the build's own
+# four scenes, played in the order the Scenes tab has them.
+
+WORLD =:: [12, 12, 384, 228]
+WX =: 12
+WY =: 12
+HERO0 =:: [64, 172]
+LANTERN =:: [328, 70]
+
+# What stands in the field: each has a checkered square until its sprite
+# is dropped on it.
+OBJS =::
+- {id: house, kind: house, x: 84, y: 70}
+- {id: tree1, kind: tree, x: 188, y: 52}
+- {id: tree2, kind: tree, x: 270, y: 168}
+- {id: lantern, kind: lantern, x: 328, y: 70}
+- {id: hero, kind: hero, x: 64, y: 172}
+
+# The speaker that takes the music, bottom right of the field.
+SPEAKER =:: [360, 208]
+
+
+defn obj-rect(o): vector(((WX + o.x) - 18) ((WY + o.y) - 18) 36 36)
+defn speaker-rect(): vector(((WX + SPEAKER.0) - 16) ((WY + SPEAKER.1) - 16) 32 32)
+
+defn in-rect?(r x y): (x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3))
+
+defn spr(region x y & more):
+  merge: hash-map("sprite" "sprites" "region" region "x" (WX + x) "y" (WY + y) "w" 32 "h" 32) apply(hash-map more)
+
+# ---- the field
+
+GRID =: vec(range(96))
+
+defn grass-quad(i): vector(((WX + 16) + (rem(i 12) * 32)) ((WY + 16) + (quot(i 12) * 32)) 32 32)
+defn grass-region(i): str("grass-" rem(((quot(i 12) * 7) + (rem(i 12) * 3)) 3))
+
+GRASS =: hash-map("sprites" vec(mapcat(grass-quad GRID)) "sprite" "sprites" "regions" mapv(grass-region GRID))
+
+defn grass-view(s): GRASS
+
+defn bob(s): if(beat-on?(s) (0 - (2 * abs(det-sin((s.mt * 6.2832))))) 0)
+
+defn obj-view(s o):
+  fixed =: get(s.build.art o.kind)
+  lit =: if(s.play get(s.play "lit") (s.build.lit || s.build.played))
+  region =:
+    cond:
+      not(fixed): if((o.kind == "hero") "hero-box" "missing")
+      (o.kind == "lantern"): if(lit "lantern-on" "lantern-off")
+      (o.kind == "hero"): "hero-0"
+      else: o.kind
+  =>: spr(region o.x o.y)
+
+defn todo-view(s):
+  done =: s.build.spirit
+  frame =: rem(int((s.t * 2)) 2)
+  base =: if(done str("spirit-" frame) str("todo-" frame))
+  y =: (136 + (3 * det-sin((s.t * 2)))) + bob(s)
+  glow =: when(done hash-map("circle" vector((WX + 200) (WY + y) 22) "color" "#ffd16640" "blend" "add"))
+  =>: remove(nil? vector(glow spr(base 200 y)))
+
+defn speaker-view(s):
+  waltz =: s.build.music == "waltz"
+  note =: when(waltz spr("note" (SPEAKER.0 - 20) ((SPEAKER.1 - 18) + bob(s)) "w" 20 "h" 20))
+  =>: remove(nil? vector(spr("speaker" SPEAKER.0 SPEAKER.1) note))
+
+# Squares the drag in flight can land on glow.
+defn targets-view(s):
+  drag =: ui-dragging(s.ui)
+  from =: get(drag "from")
+  rects =:
+    cond:
+      (from == "art"): conj(mapv(obj-rect remove(\(get(s.build.art get(_ "kind"))) OBJS)) speaker-rect())
+      else: vector()
+  =>: mapv(\(hash-map("rect" _ "color" "#ffd166" "fill" false "line" 2)) rects)
+
+defn field-view(s):
+  objs =: sort-by(\(get(_ "y")) OBJS)
+  =>: concat(vector(grass-view(s)) map(partial(obj-view s) objs) speaker-view(s) todo-view(s) targets-view(s))
+
+# ---- the build's scenes
+
+defn hero-view(s p):
+  frame =: if(p.moving rem(int((s.t * 8)) 2) 0)
+  =>: spr(if(get(s.build.art "hero") str("hero-" frame) "hero-box") p.hero.0 p.hero.1 "flip-x" p.left)
+
+defn village-view(s p):
+  objs =: remove(\(get(_ "id") == "hero") OBJS)
+  =>: concat(vector(grass-view(s)) map(partial(obj-view s) objs) vector(hero-view(s p)))
+
+defn title-view(s):
+  cx =: WX + 192
+  =>: vector(hash-map("rect" WORLD "color" "#1d2a3a") hash-map("text" tr("game") "x" cx "y" (WY + 70) "size" 36 "align" "center" "color" "#ffd166" "font" "draft") hash-map("text" tr("press") "x" cx "y" (WY + 140) "size" 16 "align" "center" "color" if((rem(int((s.t * 2)) 2) == 0) "#e8e6f0" "#8a86a0") "font" "draft") spr("lantern-on" 192 40))
+
+defn ending-view(s):
+  =>: vector(hash-map("rect" WORLD "color" "#2a2238") spr("lantern-on" 192 70 "w" 64 "h" 64) hash-map("text" tr("ending") "x" (WX + 192) "y" (WY + 130) "size" 16 "align" "center" "color" "#ffe8b0" "font" "draft"))
+
+defn credits-view(s p):
+  lines =: mapv(\(tr(str("credits.c" _))) range(4))
+  y0 =: (WY + 228) - (p.t * 40)
+  texts =: map-indexed(\(hash-map("text" _2 "x" (WX + 192) "y" (y0 + (_1 * 40)) "size" if((_1 == 0) 26 16) "align" "center" "color" "#e8e6f0" "font" "draft")) lines)
+  =>: concat(vector(hash-map("rect" WORLD "color" "#101018")) texts)
+
+defn play-scene-view(s):
+  p =: s.play
+  body =:
+    cond:
+      scene-is?(s "title"): title-view(s)
+      scene-is?(s "village"): village-view(s p)
+      scene-is?(s "ending"): ending-view(s)
+      else: credits-view(s p)
+  fade =: max(0 (1 - (p.t * 3)))
+  =>: concat(body vector(hash-map("rect" WORLD "color" vector(0 0 0 fade))))
+
+defn world-view(s):
+  inner =: if(scene-is?(s "edit") field-view(s) play-scene-view(s))
+  frame =: hash-map("rect" vector(10 10 388 232) "color" "#4a3f66" "fill" false "line" 2)
+  =>: vector(hash-map("group" vec(inner) "clip" WORLD) frame)
+
+# ---- playing the build
+
+defn play-start(s):
+  b =: s.build
+  p =: hash-map("i" 0 "t" 0 "hero" HERO0 "lit" b.lit "moving" false "left" false "since" 0)
+  # Enter starts the build's title, so the Play button lets go of the focus.
+  =>: scene-go(assoc(s "play" p "tab" 2 "ui" ui-focus(s.ui nil)) first(b.order))
+
+defn play-stop(s):
+  =>: scene-go(assoc(s "play" nil) "edit")
+
+defn next-scene(s):
+  i =: s.play.i + 1
+  if (i >= 4):
+    finish-play(s)
+    scene-go(assoc(s "play" assoc(s.play "i" i "t" 0)) get(s.build.order i))
+
+defn finish-play(s):
+  first-time =: not(s.build.played)
+  s =: play-stop(set-build(s "played" true))
+  =>: if(first-time say(send-fx(s play-sound("fixed")) "Done") s)
+
+defn walk-dir(in):
+  k =: in.keys
+  dx =: (if((get(k "right") || get(k "d")) 1 0) - if((get(k "left") || get(k "a")) 1 0))
+  dy =: (if((get(k "down") || get(k "s")) 1 0) - if((get(k "up") || get(k "w")) 1 0))
+  =>: vector(dx dy)
+
+defn village-step(s in p):
+  d =: walk-dir(in)
+  sp =: s.build.speed
+  moving =: (sp > 0) && ((d.0 != 0) || (d.1 != 0))
+  hx =: clamp((p.hero.0 + (d.0 * sp * in.dt)) 12 372)
+  hy =: clamp((p.hero.1 + (d.1 * sp * in.dt)) 20 212)
+  near =: v-dist(vector(hx hy) LANTERN) < 30
+  p =: assoc(p "hero" vector(hx hy) "moving" moving "left" if((d.0 == 0) p.left (d.0 < 0)))
+  p =: if((near && not(p.lit)) assoc(p "lit" true "since" p.t) p)
+  s =: assoc(s "play" p)
+  s =: if((near && (get(p "since") == p.t)) send-fx(s play-sound("fixed")) s)
+  cond:
+    (p.lit && ((p.t - get(p "since")) > 1.2)): next-scene(s)
+    ((sp <= 0) && (p.t > 2.5)): say(play-stop(set-build(s "frozen" true)) "Frozen")
+    else: s
+
+defn order-wrong(s):
+  o =: s.build.order
+  =>: dlg-set(s "first" first(o))
+
+defn play-step(s in):
+  p =: assoc(s.play "t" (s.play.t + in.dt))
+  s =: assoc(s "play" p)
+  go =: get(in.pressed "enter") || (get(in.mouse "pressed") && in-rect?(WORLD in.mouse.x in.mouse.y))
+  cond:
+    get(in.pressed "escape"): play-stop(s)
+    ((s.build.order != RIGHT-ORDER) && (p.t > 1.5)): say(play-stop(order-wrong(s)) "Played")
+    (s.build.order != RIGHT-ORDER): s
+    scene-is?(s "title"): if(go next-scene(s) s)
+    scene-is?(s "village"): village-step(s in p)
+    scene-is?(s "ending"): if((go || (p.t > 4)) next-scene(s) s)
+    scene-is?(s "credits"): if((go || (p.t > 7)) next-scene(s) s)
+    else: s
+
+defn play-update(s in):
+  s =: tray-step(s in)
+  =>: talk-step(if(s.play play-step(s in) s) in)

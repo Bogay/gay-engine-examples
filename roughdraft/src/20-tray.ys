@@ -1,0 +1,152 @@
+!ys-0
+
+# The dev tray on the right: Parts, Art, Scenes and Values, opening one by
+# one, and the drop zones in the field and under it that take what you drag.
+
+TRAY =:: [408, 12, 220, 336]
+UI-OPTS =: hash-map("theme" hash-map("font" "draft" "size" 14 "accent" "#ff40e0" "focus" "#ffd166") "binds" hash-map("confirm" ["enter"] "next" [] "prev" []))
+
+LANGS =:: ["en", "zh-TW"]
+LANG-NAMES =:: ["English", "繁體中文"]
+
+defn thumb(id label region): hash-map("id" id "label" label "image" "sprites" "region" region)
+
+defn part-items(): mapv(\(thumb(_ tr(str("parts." _)) str("part-" _))) PARTS)
+
+defn art-items():
+  sprites =: mapv(\(thumb(_ tr(str("art." _)) if((_ == "hero") "hero-0" if((_ == "lantern") "lantern-on" _)))) ART)
+  =>: conj(sprites thumb("waltz" tr("art.waltz") "note"))
+
+defn scene-items(b): mapv(\(hash-map("id" _ "label" tr(str("scenes." _)))) b.order)
+
+defn picked(s id): get(s.picked id [])
+
+defn from-parts?(drag): get(drag "from") == "parts"
+defn from-art?(drag): get(drag "from") == "art"
+
+defn label(ui text x y): ui-label(ui text x y {"color" "dim" "font" "draft" "size" 14})
+
+defn tab-ui(s ui name playing):
+  b =: s.build
+  cell =: hash-map("cell" 64 "drag" true "font" "draft" "size" 11)
+  cond:
+    (name == "parts"): ui-thumbs(ui "parts" [416 48 204 150] part-items() picked(s "parts") assoc(cell "disabled" playing))
+    (name == "art"): ui-thumbs(ui "art" [416 48 204 216] art-items() picked(s "art") assoc(cell "disabled" playing))
+    (name == "scenes"):
+      ui =: ui-list(ui "scenes" [416 48 204 120] scene-items(b) picked(s "scenes") {"drag" true "drop" true "disabled" playing "font" "draft" "size" 14 "row" 28})
+      =>: ui-button(ui "play" [416 178 204 30] if(playing tr("stop") tr("play")))
+    else:
+      ui =: label(ui "hero:" 416 54)
+      ui =: ui-number(ui "speed" [432 72 188 26] b.speed {"min" 0 "max" 400 "step" 10 "label" str(tr("speed") ":") "disabled" playing})
+      ui =: label(ui "game:" 416 110)
+      ui =: ui-dropdown(ui "lang" [432 128 188 26] LANG-NAMES max(0 index-of(LANGS locale())))
+      ui =: label(ui "lantern:" 416 166)
+      =>: ui-toggle(ui "lit" [432 184 188 26] str(tr("lit") ":") b.lit {"disabled" playing})
+
+defn index-of(xs x): first(keep-indexed(\(if((_2 == x) _1 nil)) xs)) || -1
+
+# The squares and the empty box space take drops only while you edit.
+defn zones-ui(s ui):
+  b =: s.build
+  open =: remove(\(get(b.art get(_ "kind"))) OBJS)
+  ui =: if(b.box ui ui-drop-zone(ui "slot-box" BOXR {"accept" from-parts?}))
+  ui =: reduce(\(ui-drop-zone(_1 str("slot-" get(_2 "id")) obj-rect(_2) {"accept" from-art?})) ui open)
+  =>: if((b.music == "waltz") ui ui-drop-zone(ui "slot-music" speaker-rect() {"accept" from-art?}))
+
+defn tray-step(s in):
+  b =: s.build
+  names =: tabs(b)
+  tab =: min(s.tab dec(count(names)))
+  playing =: not(scene-is?(s "edit"))
+  name =: get(names tab)
+  ui =: ui-begin(s.ui in)
+  ui =: ui-tabs(ui "tabs" [408 12 220 26] mapv(\(tr(str("tabs." _))) names) tab {"font" "draft" "size" 13})
+  ui =: tab-ui(s ui name playing)
+  ui =: if(playing ui zones-ui(s ui))
+  ui =: ui-button(ui "reset" [416 318 204 24] tr("reset") {"disabled" playing "font" "draft" "size" 13})
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui "tab" ui-value(ui "tabs" tab))
+  s =: assoc(s "picked" merge(s.picked hash-map(name ui-value(ui name picked(s name)))))
+  s =: tab-read(s ui name)
+  s =: if(playing s drops(s ui))
+  =>: if(ui-clicked?(ui "reset") reset-build(s) s)
+
+# ---- what the widgets did
+
+# Move the dragged items to where they landed; index is in the list as it
+# was, before the move.
+defn reorder(order items index):
+  keep? =: \(not(contains?(set(items) _)))
+  before =: filterv(keep? take(index order))
+  after =: filterv(keep? drop(index order))
+  =>: vec(concat(before items after))
+
+defn scenes-read(s ui):
+  drop =: ui-event(ui "scenes" "drop")
+  v =: get(drop "value")
+  s =: if(drop set-build(s "order" reorder(s.build.order get(v "items") get(v "index"))) s)
+  cond:
+    not(ui-clicked?(ui "play")): s
+    scene-is?(s "edit"): play-start(s)
+    else: play-stop(s)
+
+defn values-read(s ui):
+  b =: s.build
+  speed =: ui-value(ui "speed" b.speed)
+  lit =: ui-value(ui "lit" b.lit)
+  now =: max(0 index-of(LANGS locale()))
+  lang =: ui-value(ui "lang" now)
+  s =: if((speed != b.speed) say-soon(dlg-set(set-build(s "speed" speed) "speed" speed) "Speed" 0.6) s)
+  s =: if((lit != b.lit) say(dlg-set(set-build(s "lit" lit) "lit" lit) "Cheat") s)
+  =>: if((lang != now) say-soon(send-fx(s set-locale(get(LANGS lang))) "Language" 0.05) s)
+
+defn tab-read(s ui name):
+  cond:
+    (name == "scenes"): scenes-read(s ui)
+    (name == "values"): values-read(s ui)
+    else: s
+
+# ---- drops
+
+defn drop-box(s d):
+  part =: first(get(d "items"))
+  if (part == "box"):
+    say(assoc(send-fx(set-build(s "box" true) play-sound("fixed")) "tab" 1) "BoxIn")
+    say(send-fx(dlg-set(s "wrong" index-of(PARTS part)) play-sound("wrong")) "WrongPart")
+
+defn drop-art(s o d):
+  item =: first(get(d "items"))
+  if (item == o.kind):
+    then:
+      s =: send-fx(set-build(s "art" assoc(s.build.art item true)) play-sound("drop"))
+      =>: say(s if(art-done?(s.build) "NeedMusic" "ArtIn"))
+    else:
+      wrong =: if(((o.kind == "hero") && (item == "tree")) 1 0)
+      =>: say(send-fx(dlg-set(s "wrong" wrong) play-sound("wrong")) "WrongArt")
+
+defn drop-music(s d):
+  if (first(get(d "items")) == "waltz"):
+    say(assoc(send-fx(set-build(s "music" "waltz") play-sound("fixed")) "mt" 0 "tab" 2) "Waltz")
+    say(send-fx(s play-sound("wrong")) "WrongArt")
+
+defn drop-obj(s ui o):
+  d =: ui-dropped(ui str("slot-" o.id))
+  =>: if(d drop-art(s o d) s)
+
+defn drops(s ui):
+  box =: ui-dropped(ui "slot-box")
+  music =: ui-dropped(ui "slot-music")
+  s =: if(box drop-box(s box) s)
+  s =: if(music drop-music(s music) s)
+  =>: reduce(\(drop-obj(_1 ui _2)) s OBJS)
+
+defn reset-build(s):
+  s =: assoc(s "build" new-build() "dirty" true "tab" 0 "picked" hash-map() "mt" 0)
+  =>: say(scene-go(assoc(s "play" nil) "edit") "Start")
+
+# ---- drawing
+
+defn tray-view(s):
+  bg =: hash-map("rect" TRAY "color" "#1f1a2b")
+  toast =: when((s.toast > 0) hash-map("text" tr("saved") "x" 618 "y" 294 "size" 12 "align" "right" "color" vector(0.6 1 0.6 min(1 s.toast)) "font" "draft"))
+  =>: concat(vector(bg) remove(nil? vector(toast)) ui-view(s.ui))

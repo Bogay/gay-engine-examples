@@ -1,0 +1,99 @@
+# Rough Draft's tests: run with `gay-engine test roughdraft`.
+
+defn m(s x y down pressed released): test-step(s hash-map("mouse" hash-map("x" x "y" y "down" down "pressed" pressed "released" released)))
+
+# Press at a, move to b in steps, let go: a drag, as the mouse does it.
+defn drag(s a b):
+  s =: m(m(s a.0 a.1 false false false) a.0 a.1 true true false)
+  s =: m(m(s (a.0 + 6) (a.1 + 6) true false false) (a.0 + 40) (a.1 + 20) true false false)
+  =>: m(m(s b.0 b.1 true false false) b.0 b.1 false false true)
+
+defn line-id(s): get(dlg-line(s) "id")
+defn space(s): test-step(s {"pressed" ["space"]})
+# Show the whole line, then go on.
+defn next(s): space(space(s))
+
+fresh =: test-step(test-init(1) {"fs" {"load" {"error" "not found"}}})
+raw =: raw-view(fresh)
+boxed =: drag(fresh [448 80] [200 300])
+wrong-part =: drop-box(fresh {"items" ["bar"]})
+
+# The art, dropped straight on the squares (the drag itself is tested above).
+defn drop-on(s id item): drop-art(s first(filter(\(get(_ "id") == id) OBJS)) {"items" [item]})
+tree-on-hero =: drop-on(boxed "hero" "tree")
+hero =: drop-on(boxed "hero" "hero")
+all-art =: reduce(\(drop-on(_1 get(_2 "id") get(_2 "kind"))) boxed OBJS)
+waltz =: drop-music(all-art {"items" ["waltz"]})
+# The count: each word is typed, then waits for the beat.
+counting =: test-idle(waltz 24)
+two =: first(filter(\(line-id(_) == "line:two") iterate(\(test-step(_ {})) waltz)))
+
+# The scenes.
+shuffled =: test-idle(play-start(waltz) 100)
+ordered =: set-build(waltz "order" RIGHT-ORDER)
+on-title =: test-idle(play-start(ordered) 10)
+village =: test-step(on-title {"pressed" ["enter"]})
+frozen =: test-idle(village 160)
+defn speed-ui(s v): ui-end(ui-number(ui-begin(s.ui {}) "speed" [432 72 188 26] v))
+fast =: test-idle(values-read(frozen speed-ui(frozen 80)) 40)
+
+# The whole build, played through at speed 80.
+ready =: set-build(set-build(ordered "speed" 80) "frozen" true)
+defn hold(s key n): reduce(\(test-step(_1 hash-map("keys" hash-map(key true)))) s range(n))
+walked =: hold(hold(test-step(test-idle(play-start(ready) 5) {"pressed" ["enter"]}) "right" 200) "up" 80)
+ending =: test-idle(walked 80)
+done =: test-idle(ending 700)
+# Through TODO's last lines: <<become>> turns it into the spirit.
+became =: next(next(test-idle(done 5)))
+
+# Saving and loading.
+saves =: filter(\(get(_ "fs") == "write") test-effects(waltz {}))
+back =: test-step(test-init(1) {"fs" {"load" {"data" done.build}}})
+
+# Values: the cheat, and the language.
+defn values-ui(s f): ui-end(f(ui-begin(s.ui {})))
+cheat =: values-read(frozen values-ui(frozen \(ui-toggle(_ "lit" [432 184 188 26] "lit" true))))
+# The other language from the one running (English, or Chinese under --locale zh-TW).
+other =: if((locale() == "en") 1 0)
+to-zh =: values-read(frozen values-ui(frozen \(ui-dropdown(_ "lang" [432 128 188 26] LANG-NAMES other))))
+blips =: filter(\(get(_ "sound") == "blip") mapcat(\(test-effects(_ {})) take(30 iterate(\(test-step(_ {})) boxed))))
+
+=>: check(
+  expect("no saved build, TODO says hello" line-id(fresh) "line:hello")
+  expect("no box, one tab" tabs(fresh.build) ["parts"])
+  truthy("raw text keeps the markup" \(clojure::string/index-of(_ "[todo]")) get(second(raw) "text"))
+  truthy("the box is dragged in with the mouse" identity get(boxed.build "box"))
+  expect("and TODO can style its lines" line-id(boxed) "line:box-in")
+  expect("the art tab opens" tabs(boxed.build) ["parts" "art"])
+  expect("a health bar is the wrong part" line-id(wrong-part) "line:wrong-bar")
+  expect("a tree on the hero's square" line-id(tree-on-hero) "line:wrong-art-tree")
+  expect("is refused" get(tree-on-hero.build.art "tree") nil)
+  expect("the hero fits" get(hero.build.art "hero") true)
+  expect("all art in, the music next" vector(stage(all-art.build) line-id(all-art)) ["music" "line:need-music"])
+  expect("the waltz plays" last(test-effects(waltz {})) {"music" "waltz" "volume" 0.35})
+  expect("the count waits for the beat" dlg-status(counting) "wait")
+  truthy("two lands on a beat" \(_ < 0.02) min(rem(two.mt 0.5) (0.5 - rem(two.mt 0.5))))
+  expect("scenes after the waltz" tabs(waltz.build) ["parts" "art" "scenes"])
+  expect("the drop index is in the old order" reorder(["credits" "village" "title" "ending"] ["title"] 0) ["title" "credits" "village" "ending"])
+  expect("moving down" reorder(["title" "credits" "village" "ending"] ["credits"] 4) ["title" "village" "ending" "credits"])
+  expect("credits first, TODO stops it" vector(shuffled.scene line-id(shuffled)) ["edit" "line:first-credits"])
+  expect("in order, the title first" on-title.scene "title")
+  expect("enter, the village" village.scene "village")
+  expect("speed 0, the hero is frozen" vector(frozen.scene line-id(frozen) frozen.build.frozen) ["edit" "line:frozen" true])
+  expect("and the values open" tabs(frozen.build) ["parts" "art" "scenes" "values"])
+  expect("speed 80" vector(fast.build.speed line-id(fast)) [80 "line:speed-ok"])
+  expect("the line says it" get(dlg-line(fast) "text") "80. That should do. Play the build again.")
+  expect("walked to the lantern, it is lit" get(walked.play "lit") true)
+  expect("then the ending" ending.scene "ending")
+  expect("the credits roll and the build is played" vector(done.scene done.build.played line-id(done)) ["edit" true "line:done"])
+  expect("TODO becomes the lantern spirit" vector(became.build.spirit line-id(became)) [true "line:spirit"])
+  expect("a fix is saved to the player's folder" mapv(\(get(_ "path")) saves) ["user://build.yaml"])
+  expect("as the build's data" get(first(saves) "yaml") waltz.build)
+  expect("a saved build is picked up" vector(back.build line-id(back)) [done.build "line:back"])
+  expect("then where things stand" line-id(next(back)) "line:hint-done")
+  expect("half done, the hint fits" line-id(next(test-step(test-init(1) {"fs" {"load" {"data" waltz.build}}}))) "line:hint-scenes")
+  expect("the language menu asks for the other language" filter(\(contains?(_ "locale")) test-effects(to-zh {})) [{"locale" get(LANGS other)}])
+  expect("then TODO says so" line-id(test-idle(to-zh 5)) "line:lang")
+  expect("the cheat" vector(cheat.build.lit line-id(cheat)) [true "line:cheat-on"])
+  truthy("typing blips" \(_ >= 2) count(blips))
+  expect("blips change pitch" count(distinct(map(\(get(_ "pitch")) blips))) 3))
