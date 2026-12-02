@@ -13,9 +13,10 @@ Same machine as Sprout: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe)
 | Game size | 630 lines of YS, 56 KB of art and sound |
 | Load to first frame, headless | 0.51 s, 225 MB peak RSS (`shot --ticks 1`; the 128x96 ore map from `noise-grid` included) |
 | A small factory (6 buildings, 11 belts) | 1.6 ms per update; it delivers 27 circuits in a minute (`demos/circuits.jsonl`) |
-| Stress layout (2,400 belts, about 2,000 moving items) | 14.8 ms per update, 10.3 ms of it the belt step (`shot --profile`) |
+| Stress layout (2,400 belts, about 2,000 moving items) | 14.8 ms per update, 10.3 ms of it the belt step (`shot --profile`, the first 5 s after B; nothing refills the rows, so they drain into the hubs in about 40 s) |
 | Stress layout before drawing only the cells on screen | 22.6 ms per update |
-| Save of the stress layout | 114 KB of JSON in the `world` slot |
+| Save of the stress layout | 114 KB of JSON in the `world` slot; about 190 KB on disk, where `run` writes saves indented |
+| Web export (`bundle --web`, headless Chromium, WebGL2) | runs: title, play, the stress layout and the toolbar look as on desktop |
 | Memory over an hour | PENDING (soak run tonight) |
 
 At 60 updates a second the budget is 16.7 ms, so the YS belt step tops out at about
@@ -62,12 +63,21 @@ costs real time or needs a workaround in every game of this kind, **low** is pol
    docs/performance.md.
 6. **`shot --saves` never writes** (low, documented). To check a save, the test reads the
    copy in the state (`--state`), which works but took a search through the docs.
+7. **`"color" nil` in a ui-button's opts draws a white button** (low)
+   ([#364](https://github.com/Bogay/ysengine/issues/364)). The toolbar passed
+   `{"color" nil}` for "no highlight"; ui-button checks that the key is there, not that
+   it has a value, so every other button was white with near-white text. The fix in the
+   game is to leave the key out.
+8. **A click on the canvas drops the menu's keyboard focus** (low)
+   ([#366](https://github.com/Bogay/ysengine/issues/366)). The web page asks the player to
+   click the game first; that click lands outside the title menu, and Enter does nothing
+   until an arrow key brings the focus back.
 
 ## Scored against the readiness audit (v2)
 
 | Audit item | Seen in Foundry |
 |---|---|
 | 3 Memory limit | not hit with `memory-limit: 2048`; 234 MB peak with the stress layout |
-| 4 Saves in the user's data folder | not re-checked here (Sprout's bundle wrote to the data folder) |
+| 4 Saves in the user's data folder | not re-checked for a bundle (Sprout's bundle wrote to the data folder); `gay-engine run foundry` writes `foundry/saves/` next to the source, so a repo wants `saves/` in .gitignore |
 | 10 Soaks | PENDING (tonight) |
 | Known limits: a few thousand entities | confirmed: about 2,000 to 3,000 moving items in YS fill an update (friction 1) |
