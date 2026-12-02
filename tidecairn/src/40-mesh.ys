@@ -1,0 +1,135 @@
+!ys-0
+
+# Turning a chunk into something to draw. The engine has no draw command
+# that takes vertex data, so there are two ways:
+#
+# - boxes: one scaled `cube` command for each run of one block up a column
+#   (only the part of the column that can be seen), with runs that match
+#   their neighbour along x merged. Works everywhere, but costs a draw
+#   command per box.
+# - an .obj file: every face a player could see, written as OBJ text with
+#   vertex colours into assets/ with the fs effect, then drawn by name as one
+#   mesh. Fast to draw, but only works where the game's folder can be
+#   written (`run`, and the browser through serve.py), and every write makes
+#   the engine load all its assets again (see 45-bake.ys).
+#
+# Both look at a chunk with its four neighbours, so faces on its edges
+# are right; a chunk is only meshed once its neighbours are made.
+
+# Neighbour offsets: +x -x +y -y +z -z.
+DIRS =: vector(vector(1 0 0) vector(-1 0 0) vector(0 1 0) vector(0 -1 0) vector(0 0 1) vector(0 0 -1))
+
+# The four corners of each face of the unit block at the origin, counter-
+# clockwise seen from outside.
+CORNERS =:
+  vector:
+    vector(vector(1 0 0) vector(1 1 0) vector(1 1 1) vector(1 0 1))
+    vector(vector(0 0 1) vector(0 1 1) vector(0 1 0) vector(0 0 0))
+    vector(vector(0 1 0) vector(0 1 1) vector(1 1 1) vector(1 1 0))
+    vector(vector(0 0 0) vector(1 0 0) vector(1 0 1) vector(0 0 1))
+    vector(vector(1 0 1) vector(1 1 1) vector(0 1 1) vector(0 0 1))
+    vector(vector(0 0 0) vector(0 1 0) vector(1 1 0) vector(1 0 0))
+
+defn neighbours(chunks key):
+  cx cz =: key
+  =>: mapv(\(get(chunks _)) vector(key vector((cx + 1) cz) vector((cx - 1) cz) vector(cx (cz + 1)) vector(cx (cz - 1))))
+
+defn meshable?(chunks key): every?(identity neighbours(chunks key))
+
+# A block in or just outside the chunk (n is the chunk and its neighbours).
+defn mcell(n x y z):
+  cond:
+    (y < 0): SLATE
+    (y >= CH): AIR
+    (x < 0): cell-get(get(n 2).b (x + CS) y z)
+    (x >= CS): cell-get(get(n 1).b (x - CS) y z)
+    (z < 0): cell-get(get(n 4).b x y (z + CS))
+    (z >= CS): cell-get(get(n 3).b x y (z - CS))
+    else: cell-get(get(n 0).b x y z)
+
+defn mlow(n x z):
+  cond:
+    (x < 0): clow(get(n 2) col-idx((x + CS) z))
+    (x >= CS): clow(get(n 1) col-idx((x - CS) z))
+    (z < 0): clow(get(n 4) col-idx(x (z + CS)))
+    (z >= CS): clow(get(n 3) col-idx(x (z - CS)))
+    else: clow(get(n 0) col-idx(x z))
+
+# The lowest block of a column that can have air beside it (every block
+# under it is buried).
+defn col-bottom(n x z):
+  max(0 (min(mlow(n x z) mlow(n (x + 1) z) mlow(n (x - 1) z) mlow(n x (z + 1)) mlow(n x (z - 1))) - 1))
+
+defn col-top(n x z): ctop(get(n 0) col-idx(x z))
+
+# ---- boxes ----
+
+# Runs of one block up the seen part of a column: [y0 y1 b].
+defn col-runs(n x z):
+  top =: col-top(n x z)
+  blocks =: get(n 0).b
+  c =: col-idx(x z)
+  loop [y col-bottom(n x z), start nil, b AIR, out vector()]:
+    if (y > top):
+      then: if((b > 0) conj(out vector(start top b)) out)
+      else:
+        here =: bget(blocks c y)
+        cond:
+          (here == b): recur((y + 1) start b out)
+          (b > 0): recur((y + 1) y here conj(out vector(start (y - 1) b)))
+          else: recur((y + 1) y here out)
+
+# A box as draw command; boxes are kept as 6 numbers each (x0 x1 y0 y1
+# z block), since on ysc a map with three small vectors is about 12 KB.
+defn box-cmd(cx cz v):
+  x0 x1 y0 y1 z b =: v
+  x =: (cx * CS) + ((x0 + x1 + 1) / 2.0)
+  =>: hash-map("mesh" "cube" "pos" vector(x ((y0 + y1 + 1) / 2.0) ((cz * CS) + z + 0.5))
+               "scale" vector((1 + (x1 - x0)) (1 + (y1 - y0)) 1) "color" block-color(b) "unlit" glows?(b))
+
+defn boxes-draw(key nums): map(partial(box-cmd key.0 key.1) partition(6 nums))
+
+# One row of columns (fixed z): runs that carry on from the column before
+# grow; the rest become boxes.
+defn row-boxes(n z):
+  step =:
+    fn(acc x):
+      open out =: acc
+      runs =: if((x < CS) set(col-runs(n x z)) hash-set())
+      closed =: remove(\(contains?(runs key(_))) open)
+      out =: into(out mapcat(\(vector(val(_) (x - 1) key(_).0 key(_).1 z key(_).2)) closed))
+      open =: reduce(\(if(contains?(_1 _2) _1 assoc(_1 _2 x))) apply(dissoc open map(key closed)) runs)
+      =>: vector(open out)
+  =>: reduce(step vector(hash-map() vector()) range(CS + 1)).1
+
+defn chunk-boxes(chunks key):
+  n =: neighbours(chunks key)
+  =>: vec(mapcat(partial(row-boxes n) range(CS)))
+
+# ---- OBJ text ----
+
+# "v x y z r g b" lines need the colour of each block on each face; made once.
+FACE-RGB =:
+  mapv _ range(count(BLOCK-COLORS)):
+    fn(b):
+      mapv _ range(6):
+        fn(d):
+          c =: face-color(b d)
+          =>: str(" " c.0 " " c.1 " " c.2 "\n")
+
+defn face-text(x y z b d):
+  rgb =: get-in(FACE-RGB vector(b d))
+  vs =: map(\(str("v " (x + _.0) " " (y + _.1) " " (z + _.2) rgb)) nth(CORNERS d))
+  =>: str(apply(str vs) "f -4 -3 -2 -1\n")
+
+defn block-faces(n x z y):
+  b =: mcell(n x y z)
+  when (b > 0):
+    keep(\(when((mcell(n (x + nth(DIRS _).0) (y + nth(DIRS _).1) (z + nth(DIRS _).2)) == 0) face-text(x y z b _))) range(6))
+
+defn column-faces(n x z): mapcat(partial(block-faces n x z) range(col-bottom(n x z) (col-top(n x z) + 1)))
+
+defn chunk-obj(chunks key):
+  n =: neighbours(chunks key)
+  faces =: mapcat(identity for([x range(CS) z range(CS)] column-faces(n x z)))
+  =>: str("# Tidecairn chunk " key.0 " " key.1 "\n" apply(str faces))

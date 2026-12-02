@@ -1,0 +1,95 @@
+!ys-0
+
+# The title (the islands around the start, the camera slowly circling
+# them) and the pause screen.
+
+defn center-text(text y size color): hash-map("text" text "x" (W / 2) "y" y "size" size "align" "center" "color" color)
+
+defn shadowed(t):
+  text y size color =: t
+  =>: vector(assoc(center-text(text y size "#00000090") "x" ((W / 2) + size) "y" (y + size)) center-text(text y size color))
+
+defn shade-rect(a): hash-map("rect" vector(0 0 W H) "color" vector(0.02 0.06 0.1 a))
+
+# The bag and lit waystones from a save, and the edits from the world file,
+# before the world is made, so the title already shows the player's cairns.
+defn from-save(s saved):
+  if saved:
+    then:
+      inv =: into(hash-map() map(vector HOTBAR get(saved "inv")))
+      s =: assoc(s "inv" inv "lit" lit-in(get(saved "lit")) "play-t" get(saved "t" 0) "saved-at" get(saved "t" 0))
+      =>: load-world(s)
+    else: s
+
+defn title-orbit(s):
+  a =: s.t * 0.12
+  pos =: vector((8 + (44 * msin(a))) 30 (8 + (44 * mcos(a))))
+  =>: assoc(s "p" assoc(s.p "pos" pos "yaw" a "pitch" -0.42))
+
+defn title-update(s in):
+  s =: if((s.t == 0) from-save(s s.saved) s)
+  s =: assoc(s "t" (s.t + in.dt))
+  s =: title-orbit(s)
+  s =: world-step(s in vector(0 0))
+  pressed =: \(get-in(in ["pressed" _]))
+  cond:
+    pressed("escape"): flush(emit(s hash-map("quit" true)))
+    pressed("v"): flush(watch(s nil))
+    pressed("b"): flush(watch(s BENCH))
+    (pressed("n") && s.saved): flush(new-world(s))
+    (get(input-actions(in s.binds).pressed "confirm") || pressed("mouse-left")): flush(emit(start-play(s) input-cursor("lock")))
+    else: flush(s)
+
+# The autopilot: V watches a flight; B flies it for BENCH seconds and
+# quits (for timing a run with --profile).
+BENCH =: 40
+
+defn watch(s bench):
+  start-play: assoc(s "auto" true "bench" bench "inv" into(hash-map() map(\(vector(_ 99)) HOTBAR)))
+
+defn new-world(s):
+  seed =: mod(((s.seed * 31) + 7) 100000)
+  =>: assoc(s "seed" seed "saved" nil "chunks" hash-map() "boxes" hash-map() "edits" hash-map() "lit" hash-map() "inv" START-INV "play-t" 0 "saved-at" 0)
+
+# Into play: at the saved spot, or (a new world) on the highest ground of
+# the first chunk once it is made.
+defn start-play(s):
+  saved =: s.saved
+  p =: if(saved assoc(new-player(0 0 0) "pos" get(saved "pos") "yaw" get(saved "yaw")) new-player(8.5 (CH - 2) 8.5))
+  =>: assoc(scene-go(s "play") "p" p "spawned" boolean(saved) "msg" "Find a waystone and light it." "msg-t" 4)
+
+defn spawn(s):
+  c =: get(s.chunks vector(0 0))
+  if (s.spawned || not(c)):
+    then: s
+    else:
+      best =: apply(max-key \(ctop(c _)) range(CS * CS))
+      =>: assoc(s "spawned" true "p" assoc(s.p "pos" vector((quot(best CS) + 0.5) (ctop(c best) + 1.01) (rem(best CS) + 0.5))))
+
+defn title-view(s):
+  saved =: s.saved
+  lines =: vector(vector("TIDECAIRN" 70 5 "#f4f8f0")
+                  vector("Islands of chalk and peat. Dig, build, and light the waystones." 120 1 "#e8f0f0")
+                  vector(if(saved "Enter or click to carry on" "Enter or click to go ashore") 168 2 "#ffffff")
+                  vector(if(saved "N starts a new world      V watches a flight" "V watches a flight") 200 1 "#d8e4e8")
+                  vector("WASD walk  mouse looks  click digs  right click places  F flies  Esc quits" 218 1 "#c8d8dc"))
+  =>: concat(world-view(s) mapcat(shadowed lines))
+
+defn play-view(s):
+  hud =: if(s.spawned play-hud(s) vector(center-text("The tide brings the islands in..." 170 2 "#ffffff")))
+  =>: concat(world-view(s) pick-view(s) hud)
+
+
+defn pause-update(s in):
+  act =: input-actions(in s.binds)
+  pressed =: \(get-in(in ["pressed" _]))
+  cond:
+    (act.pressed.pause || act.pressed.confirm): flush(emit(scene-pop(s) if(s.auto input-cursor("default") input-cursor("lock"))))
+    pressed("q"): flush(scene-go(assoc(save-now(s) "t" 0.001 "auto" false "saved" if(s.auto s.saved save-data(s))) "title"))
+    else: s
+
+defn pause-view(s):
+  =>: concat(world-view(s) vector(shade-rect(0.55))
+             mapcat(shadowed vector(vector("PAUSED" 120 4 "#ffffff")
+                                    vector("Esc or Enter goes back to the islands" 170 1 "#e0e8ec")
+                                    vector("Q saves and goes to the title (it also saves every minute)" 186 1 "#e0e8ec"))))

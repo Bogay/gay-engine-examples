@@ -1,0 +1,151 @@
+!ys-0
+
+# One update of play, the autopilot that "watches a flight", and saving.
+
+AUTOSAVE =: 60      # seconds between autosaves
+BOX-PER-TICK =: 2   # chunks turned into boxes an update
+
+defn here-key(s): chunk-key(cell-of(s.p.pos.0) cell-of(s.p.pos.2))
+
+# Chunks whose boxes are out of date: the edited ones and, for an edit on
+# an edge, the neighbour across it.
+defn forget-boxes(s):
+  if empty?(s.dirty):
+    then: s
+    else: assoc(s "boxes" apply(dissoc s.boxes s.dirty) "dirty" hash-set())
+
+# Boxes for chunks in view that will be drawn as boxes, a couple an update.
+defn box-step(s here):
+  r =: if((s.mode == "obj") BOX-NEAR s.view-r)
+  want =: filter(\(not(contains?(s.boxes _)) && not(baked?(s _)) && meshable?(s.chunks _)) ring(here.0 here.1 r))
+  =>: reduce(\(assoc-in(_1 ["boxes" _2] chunk-boxes(_1.chunks _2))) s take(BOX-PER-TICK want))
+
+# The world's upkeep, in play and behind the title.
+defn world-step(s in here):
+  s =: assoc(s "clock" (s.clock + in.dt) "msg-t" max(0 (s.msg-t - in.dt)))
+  s =: bake-answers(s in)
+  s =: check-step(s in)
+  s =: world-answer(s in)
+  s =: if(s.edits-wait s stream(s here))
+  s =: forget-boxes(s)
+  s =: box-step(s here)
+  =>: bake-step(s here)
+
+defn view-range(s act):
+  r =: (s.view-r + if(act.pressed.farther 1 0)) - if(act.pressed.nearer 1 0)
+  =>: assoc(s "view-r" clamp(r 1 8))
+
+defn pick-slot(s act in):
+  digit =: first(filter(\(get-in(in ["pressed" str(_ + 1)])) range(count(HOTBAR))))
+  n =: count(HOTBAR)
+  cond:
+    digit: assoc(s "slot" digit)
+    act.pressed.next-block: assoc(s "slot" mod((s.slot + 1) n))
+    act.pressed.prev-block: assoc(s "slot" mod((s.slot + (n - 1)) n))
+    else: s
+
+# Is the ground under the player made yet? Until it is, they wait.
+defn ready?(s): loaded?(s.chunks cell-of(s.p.pos.0) cell-of(s.p.pos.2))
+
+defn play-update(s in):
+  real =: input-actions(in s.binds)
+  r =: if(s.auto bot-act(s) vector(s real))
+  s act =: r
+  s =: world-step(s in here-key(s))
+  s =: spawn(s)
+  s =: view-range(s act)
+  s =: if(act.pressed.details assoc(s "show-details" not(s.show-details)) s)
+  s =: pick-slot(s act in)
+  s =: if((s.spawned && ready?(s)) move-player(s act in) s)
+  s =: if(act.pressed.dig dig(s) s)
+  s =: if(act.pressed.place place(s) s)
+  s =: assoc(s "play-t" (s.play-t + in.dt))
+  s =: if((((s.play-t - s.saved-at) > AUTOSAVE) && not(s.auto)) save-now(s) s)
+  lock =: get-in(in ["pressed" "mouse-left"]) && not(mouse-locked?(in)) && not(s.auto)
+  s =: if(lock emit(s input-cursor("lock")) s)
+  cond:
+    (s.bench && (s.play-t > s.bench)): flush(emit(s hash-map("quit" true)))
+    (real.pressed.pause || (s.auto && real.pressed.confirm)): flush(emit(scene-push(s "pause") input-cursor("default")))
+    else: flush(s)
+
+# ---- saving ----
+# The save slot holds the seed, the player, the bag and the lit waystones.
+# The edits go to a file of their own in the player's folder,
+# user://world-SEED.json: a save slot reaches init inside env, which the
+# engine passes as YS source to compile, and a 3.5 MB slot took 1.1 GB to
+# load that way; a file read comes back as data (FRICTION.md).
+
+defn world-file(seed): str("user://world-" seed ".json")
+
+# Each chunk's edits with only the last one for each block, in block order.
+defn compact(flat):
+  last =: into(hash-map() map(vec partition(2 flat)))
+  =>: vec(mapcat(identity sort-by(key last)))
+
+defn edits-out(edits):
+  mapv(\(vector(key(_).0 key(_).1 compact(val(_)))) edits)
+
+defn edits-in(saved):
+  into(hash-map() map(\(vector(vector(_.0 _.1) vec(_.2))) saved))
+
+defn save-data(s):
+  hash-map("seed" s.seed "pos" s.p.pos "yaw" s.p.yaw "inv" mapv(\(get(s.inv _ 0)) HOTBAR)
+           "lit" vec(s.lit) "t" s.play-t "chunks-edited" count(s.edits))
+
+defn save-now(s):
+  s =: assoc(s "saved-at" s.play-t)
+  cond:
+    s.auto: s
+    else:
+      s =: emit(s save-effect(save-data(s)))
+      =>: emit(s fs-write-json("world-save" world-file(s.seed) edits-out(s.edits)))
+
+# Read the world file of a saved game; until it answers, no chunk is made
+# (it would be made without the edits).
+defn load-world(s):
+  emit: assoc(s "edits-wait" true) fs-read("world" world-file(s.seed) "json")
+
+defn world-answer(s in):
+  a =: fs-answer(in "world")
+  cond:
+    not(a): s
+    fs-ok?(in "world"): assoc(s "edits" edits-in(fs-data(in "world")) "edits-wait" false)
+    else: assoc(s "edits-wait" false)
+
+defn lit-in(saved): into(hash-map() map(vec saved))
+
+# ---- the autopilot ----
+# It flies a wide, wandering loop over the islands high enough to see
+# them, which makes the world stream in and out, and every two seconds
+# digs out the top block of the ground ahead or stacks one on it (not
+# through the crosshair: it flies too high to reach). It passes through
+# blocks, so its own stacks never hold it up. The demo, the tests
+# and the numbers in FRICTION.md use it.
+
+defn bot-act(s):
+  t =: s.play-t
+  turn =: if((msin(t * 0.05) > 0) 0.2 -0.2)
+  p =: assoc(s.p "fly" true "ghost" true "pitch" -0.32 "yaw" (s.p.yaw + (turn * (1 / 60.0))))
+  d =: look-dir(p)
+  ahead =: \(ground-at(s.chunks cell-of((p.pos.0 + (d.0 * _))) cell-of((p.pos.2 + (d.2 * _)))))
+  ground =: max(ahead(0) ahead(4) ahead(8) ahead(12) SEA)
+  want-y =: ground + 9
+  beat =: long(t * 2)
+  act =: hash-map("held" hash-map("forward" true "jump" (p.pos.1 < want-y) "sink" (p.pos.1 > (want-y + 3)))
+                  "pressed" hash-map() "released" hash-map() "strength" hash-map())
+  s =: assoc(s "p" p "slot" mod(quot(beat 4) 3))
+  s =: if((s.bot-beat != beat) bot-edit(s beat d) s)
+  =>: vector(assoc(s "bot-beat" beat) act)
+
+defn bot-edit(s beat d):
+  x =: cell-of((s.p.pos.0 + (d.0 * 14)))
+  z =: cell-of((s.p.pos.2 + (d.2 * 14)))
+  g =: ground-at(s.chunks x z)
+  b =: selected(s)
+  cond:
+    ((g < 1) || ((g + 1) >= CH) || not(loaded?(s.chunks x z))): s
+    (mod(beat 4) == 1):
+      was =: block-at(s.chunks x g z)
+      =>: if((was == WAYSTONE) s assoc(set-block(s x g z AIR) "dug" (s.dug + 1)))
+    (mod(beat 4) == 3): assoc(set-block(s x (g + 1) z b) "placed" (s.placed + 1))
+    else: s

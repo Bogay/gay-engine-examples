@@ -1,0 +1,236 @@
+!ys-0
+
+# The islands, made from the world seed: any chunk can be made at any time
+# and comes out the same, so only the player's edits are saved.
+#
+# Heights come from fractal noise sampled every 4 blocks and blended between
+# (a sample per block costs 16 times as much); chalk headlands, peat bogs
+# and beaches from a second noise; sea caves and arches from 3D noise, also
+# sampled every 4 blocks. Ember seams are scattered in the slate, and some
+# hilltops carry a waystone.
+
+CS =: 16       # a chunk is CS x CS columns
+CH =: 32       # of CH blocks
+CELLS =: CS * CS * CH
+LAT =: 4       # noise lattice spacing
+SEA =: 8       # mean sea level (the tide moves it)
+
+# The index of x y z inside a chunk (edits are kept under it): each column
+# is CH blocks in a row.
+defn idx(x y z): (((x * CS) + z) * CH) + y
+
+defn col-idx(x z): (x * CS) + z
+
+# Blocks are kept packed, 16 to a number (4 bits each), 2 numbers a
+# column: a chunk is 512 numbers instead of 8,192. On ysc every vector
+# holds 64-value blocks of about 4 KB, so 8,192 blocks took 512 KB a
+# chunk, and the engine's time-travel history (64 MB) filled up after a
+# hundred updates of flying, which made every update slow (FRICTION.md).
+WORDS =: CH / 16
+
+defn bget(b col y):
+  w =: nth(b ((col * WORDS) + bit-shift-right(y 4)))
+  =>: bit-and(unsigned-bit-shift-right(w (bit-and(y 15) * 4)) 15)
+
+defn bset(b col y v):
+  i =: (col * WORDS) + bit-shift-right(y 4)
+  sh =: bit-and(y 15) * 4
+  w =: bit-and(nth(b i) bit-not(bit-shift-left(15 sh)))
+  =>: assoc(b i bit-or(w bit-shift-left(v sh)))
+
+defn cell-get(b x y z): bget(b col-idx(x z) y)
+
+# A column (a vector of CH blocks) as WORDS numbers.
+defn pack-word(col k):
+  reduce(\(bit-or(_1 bit-shift-left(nth(col ((k * 16) + _2)) (_2 * 4)))) 0 range(16))
+
+defn pack-column(col): mapv(partial(pack-word col) range(WORDS))
+
+# Set a block by its edit index.
+defn bset-idx(b i v): bset(b quot(i CH) rem(i CH) v)
+
+defn hash3(seed a b c):
+  h =: mod(((a * 73856093) + (b * 19349663) + (c * 83492791) + (seed * 2654435761)) 2147483647)
+  =>: h
+
+defn unit-rand(seed a b c): mod(hash3(seed a b c) 10000) / 10000.0
+
+defn land-at(seed wx wz):
+  n =: noise-fbm(seed vector((wx * 0.011) (wz * 0.011)) 3)
+  m =: noise2((seed + 17) (wx * 0.05) (wz * 0.05))
+  =>: (SEA - 4) + ((n + 0.22) * 26) + (m * 2)
+
+defn rock-at(seed wx wz): noise2((seed + 5) (wx * 0.02) (wz * 0.02))
+
+# 0..1 across a lattice cell.
+defn lerp(a b t): a + ((b - a) * t)
+
+# A (LAT+1)-wide lattice of samples over a chunk: lat[i][k] at world
+# (cx * CS + i * LAT, cz * CS + k * LAT).
+defn lattice(f cx cz):
+  n =: (CS / LAT) + 1
+  mapv _ range(n):
+    fn(i): mapv(\(f(((cx * CS) + (i * LAT)) ((cz * CS) + (_ * LAT)))) range(n))
+
+defn sample2(lat x z):
+  i =: quot(x LAT)
+  k =: quot(z LAT)
+  tx =: rem(x LAT) / (LAT * 1.0)
+  tz =: rem(z LAT) / (LAT * 1.0)
+  row0 =: nth(lat i)
+  row1 =: nth(lat (i + 1))
+  a =: lerp(nth(row0 k) nth(row0 (k + 1)) tz)
+  b =: lerp(nth(row1 k) nth(row1 (k + 1)) tz)
+  =>: lerp(a b tx)
+
+# 3D lattice for caves: cave[i][j][k] at (i, j, k) * LAT.
+defn cave-lattice(seed cx cz):
+  n =: (CS / LAT) + 1
+  ny =: (CH / LAT) + 1
+  mapv _ range(n):
+    fn(i):
+      mapv _ range(n):
+        fn(k):
+          wx =: (cx * CS) + (i * LAT)
+          wz =: (cz * CS) + (k * LAT)
+          =>: mapv(\(noise3((seed + 31) (wx * 0.07) ((_ * LAT) * 0.11) (wz * 0.07))) range(ny))
+
+# The cave noise up one column: blend the 4 lattice columns around it
+# once, then each block only blends along y.
+defn cave-column(lat x z):
+  i =: quot(x LAT)
+  k =: quot(z LAT)
+  tx =: rem(x LAT) / (LAT * 1.0)
+  tz =: rem(z LAT) / (LAT * 1.0)
+  c00 =: get-in(lat vector(i k))
+  c01 =: get-in(lat vector(i (k + 1)))
+  c10 =: get-in(lat vector((i + 1) k))
+  c11 =: get-in(lat vector((i + 1) (k + 1)))
+  ys =: mapv(\(lerp(lerp(nth(c00 _) nth(c01 _) tz) lerp(nth(c10 _) nth(c11 _) tz) tx)) range(count(c00)))
+  =>: mapv(\(lerp(nth(ys quot(_ LAT)) nth(ys (quot(_ LAT) + 1)) (rem(_ LAT) / (LAT * 1.0)))) range(CH))
+
+defn deep-block(seed wx y wz):
+  cond:
+    (unit-rand(seed wx y wz) < 0.012): EMBER
+    (y < 5): SLATE
+    else: CHALK
+
+# The block at height y of a column whose ground is at h.
+defn strata(seed wx wz h rock y):
+  beach =: h <= (SEA + 1)
+  cond:
+    (y > h): AIR
+    (y == 0): SLATE
+    beach: SAND
+    (rock > 0.28): CHALK
+    (y == h): TURF
+    else: if((rock < -0.3) PEAT if((y > (h - 3)) PEAT CHALK))
+
+# A column without caves, built in runs (a block at a time is 5 times
+# slower): slate at the bottom, chalk, the top layers, then air. Some
+# columns have an ember in the chalk.
+defn plain-column(seed wx wz h rock):
+  deep =: max(0 (h - 6))
+  slate =: min(deep 4)
+  col =: vec(concat(repeat(slate SLATE) repeat((deep - slate) CHALK)
+                    map(partial(strata seed wx wz h rock) range(deep (h + 1))) repeat(((CH - 1) - h) AIR)))
+  ember =: ((deep > 2) && (unit-rand(seed wx 3 wz) < 0.06)) && (1 + mod(hash3(seed wx 5 wz) (deep - 1)))
+  =>: if(ember assoc(col ember EMBER) col)
+
+# Can this column have a cave? Only if one of the four lattice columns
+# around it goes over the threshold in the band (a blend never goes over
+# what it blends).
+defn cave-near?(lat x z lo hi):
+  i =: quot(x LAT)
+  k =: quot(z LAT)
+  over =: \(some(\(_ > CAVE) subvec(get-in(lat _) quot(lo LAT) min(count(get-in(lat _)) (quot(hi LAT) + 2)))))
+  =>: boolean(over(vector(i k)) || over(vector(i (k + 1))) || over(vector((i + 1) k)) || over(vector((i + 1) (k + 1))))
+
+CAVE =: 0.34
+
+# Carve sea caves and arches: in the band above the sea floor and under
+# the turf, where the 3D noise is high.
+defn carve(col holes lo hi):
+  reduce(\(if((nth(holes _2) > CAVE) assoc(_1 _2 AIR) _1)) col range(lo (hi + 1)))
+
+defn gen-column(seed cx cz land rocks cave x z):
+  wx =: (cx * CS) + x
+  wz =: (cz * CS) + z
+  h =: min((CH - 3) max(1 long(sample2(land x z))))
+  col =: plain-column(seed wx wz h sample2(rocks x z))
+  lo =: max(2 (SEA - 2))
+  hi =: h - 2
+  carved =: (hi >= lo) && cave-near?(cave x z lo hi)
+  =>: if(carved carve(col cave-column(cave x z) lo hi) col)
+
+# A waystone stands on the highest column of some chunks well above the sea.
+defn waystone-spot(seed cx cz blocks tops):
+  best =: apply(max-key \(nth(tops _)) range(CS * CS))
+  top =: nth(tops best)
+  when ((top > (SEA + 6)) && (top < (CH - 2)) && (unit-rand(seed cx 7 cz) < 0.3)):
+    vector(quot(best CS) (top + 1) rem(best CS))
+
+defn top-of(blocks x z):
+  c =: col-idx(x z)
+  loop [y (CH - 1)]:
+    cond:
+      (y < 0): -1
+      (bget(blocks c y) > 0): y
+      else: recur(y - 1)
+
+# The lowest air at or under the top of a column (top + 1 when there is none).
+defn low-of(blocks x z top):
+  c =: col-idx(x z)
+  loop [y 0]:
+    cond:
+      (y > top): (top + 1)
+      (bget(blocks c y) == 0): y
+      else: recur(y + 1)
+
+defn column-info(blocks):
+  tops =: vec(for([x range(CS) z range(CS)] top-of(blocks x z)))
+  lows =: vec(for([x range(CS) z range(CS)] low-of(blocks x z nth(tops col-idx(x z)))))
+  =>: vector(tops lows)
+
+# Tops and lows straight from the columns (before edits).
+defn col-low(col top):
+  loop [y 0]:
+    cond:
+      (y > top): (top + 1)
+      (nth(col y) == 0): y
+      else: recur(y + 1)
+
+# A chunk's edits are a flat list, index then block, in the order they
+# were made (a later one wins). As a map they took about 3 KB an edit on
+# ysc: 400,000 edits needed 1.5 GB (FRICTION.md).
+defn apply-edits(blocks edits):
+  reduce(\(bset-idx(_1 first(_2) second(_2))) blocks partition(2 edits))
+
+# Each column's top and low, packed into one number (two vectors of 256
+# would be 32 KB).
+defn tl(top low): (top + 1) + (low * 64)
+defn tl-top(v): mod(v 64) - 1
+defn tl-low(v): quot(v 64)
+defn ctop(c i): tl-top(nth(c.tl i))
+defn clow(c i): tl-low(nth(c.tl i))
+
+# A whole chunk: {"b" blocks "tl" tops-and-lows "ws" waystone}.
+# Columns go x-major, the same order as idx.
+defn gen-chunk(seed cx cz edits):
+  land =: lattice(partial(land-at seed) cx cz)
+  rocks =: lattice(partial(rock-at seed) cx cz)
+  cave =: cave-lattice(seed cx cz)
+  hs =: vec(for([x range(CS) z range(CS)] min((CH - 3) max(1 long(sample2(land x z))))))
+  cols =: vec(for([x range(CS) z range(CS)] gen-column(seed cx cz land rocks cave x z)))
+  blocks =: vec(mapcat(pack-column cols))
+  spot =: waystone-spot(seed cx cz blocks hs)
+  blocks =: if(spot bset(blocks col-idx(spot.0 spot.2) spot.1 WAYSTONE) blocks)
+  if empty?(edits):
+    then:
+      tops =: if(spot assoc(hs col-idx(spot.0 spot.2) spot.1) hs)
+      lows =: mapv(\(col-low(nth(cols _) nth(hs _))) range(CS * CS))
+      =>: hash-map("b" blocks "tl" mapv(tl tops lows) "ws" spot)
+    else:
+      blocks =: apply-edits(blocks edits)
+      tops lows =: column-info(blocks)
+      =>: hash-map("b" blocks "tl" mapv(tl tops lows) "ws" spot)

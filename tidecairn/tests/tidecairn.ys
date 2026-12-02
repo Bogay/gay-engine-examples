@@ -1,0 +1,115 @@
+!ys-0
+
+# Tidecairn's rules: making the islands, the packed blocks, meshing,
+# editing, walking and picking, lighting a waystone, baking and saving.
+
+s0 =: test-init(3)
+title =: test-idle(s0 30)
+
+# ---- the islands ----
+ka =: gen-chunk(3 0 0 nil)
+kb =: gen-chunk(3 0 0 nil)
+cols =: for([x range(CS) z range(CS)] vector(x z))
+top-right =: every?(\(ctop(ka col-idx(_.0 _.1)) == top-of(ka.b _.0 _.1)) cols)
+low-right =: every?(\(clow(ka col-idx(_.0 _.1)) == low-of(ka.b _.0 _.1 top-of(ka.b _.0 _.1))) cols)
+defn clear-above?(c xz):
+  x z =: xz
+  =>: every?(\(zero?(cell-get(c.b x _ z))) range((top-of(c.b x z) + 1) CH))
+nothing-above =: every?(partial(clear-above? ka) cols)
+bottoms =: map(\(cell-get(ka.b _.0 0 _.1)) cols)
+
+# ---- packed blocks ----
+packed =: pack-column(vec(map(\(mod(_ 9)) range(CH))))
+unpacked =: mapv(partial(bget packed 0) range(CH))
+reset =: bset(bset(packed 0 31 EMBER) 0 0 WAYSTONE)
+
+# ---- a world to walk in (the autopilot flies a while to make it) ----
+flown =: test-run(s0 cons({"pressed" ["v"]} repeat(240 {})))
+w =: assoc(flown "auto" false "bench" nil)
+key =: here-key(w)
+boxes =: chunk-boxes(w.chunks key)
+obj =: chunk-obj(w.chunks key)
+vs =: count(re-seq(re-pattern("(?m)^v ") obj))
+fs =: count(re-seq(re-pattern("(?m)^f ") obj))
+
+# Stand on the ground in the middle of the chunk the autopilot is over.
+mx =: (key.0 * CS) + 8
+mz =: (key.1 * CS) + 8
+g =: ground-at(w.chunks mx mz)
+standing =: assoc(w "p" assoc(new-player((mx + 0.5) (g + 1) (mz + 0.5)) "pitch" -1.5))
+fallen =: test-idle(assoc(standing "p" assoc(standing.p "pos" vector((mx + 0.5) (g + 4) (mz + 0.5)))) 90)
+jumped =: test-step(standing {"pressed" ["space"]})
+hit =: target(standing)
+
+# Dig the block underfoot, then put it back.
+dug =: dig(standing)
+put =: place(assoc(dug "p" assoc(dug.p "pos" vector((mx + 0.5) (g + 2) (mz + 0.5))) "slot" 0 "inv" hash-map(TURF 3)))
+
+# ---- lighting a waystone ----
+ws-key =: first(filter(\(get(get(w.chunks _) "ws")) keys(w.chunks)))
+ws =: get(get(w.chunks ws-key) "ws")
+wx =: (ws-key.0 * CS) + ws.0
+wz =: (ws-key.1 * CS) + ws.2
+wy =: ws.1
+cairn =: reduce(\(set-block(_1 wx (wy + _2) wz CHALK)) w range(1 5))
+short =: light-check(set-block(set-block(w wx (wy + 1) wz CHALK) wx (wy + 2) wz EMBER) vector(wx (wy + 2) wz))
+lit =: light-check(set-block(cairn wx (wy + 5) wz EMBER) vector(wx (wy + 5) wz))
+
+# ---- baking ----
+probed =: test-step(s0 {"fs" {"probe" {"ok" true}}})
+refused =: test-step(s0 {"fs" {"probe" {"error" "read-only"}}})
+drawn =: test-step(probed {"fs" {"probe-mesh" {"ok" true}} "picks" {"probe" ["tidecairn-probe"]}})
+unseen =: test-idle(test-step(probed {"fs" {"probe-mesh" {"ok" true}}}) 300)
+baking =: assoc(w "mode" "obj" "view-r" 1 "writing" hash-map() "baked-at" -100 "out" vector())
+baked-fx =: bake-step(baking here-key(baking)).out
+answered =: bake-answers(assoc(baking "writing" hash-map("chunks/x.obj" key)) {"fs" {"bake chunks/x.obj" {"ok" true}}})
+
+# ---- saving ----
+edited =: assoc(set-block(set-block(w mx 1 mz AIR) (mx + 1) (g + 1) mz TIMBER) "out" vector())
+saved =: save-data(edited)
+save-fx =: save-now(edited).out
+world =: get(first(filter(\(get(_ "fs")) save-fx)) "json")
+loading =: from-save(assoc(test-init(3) "edits" hash-map() "out" vector()) saved)
+waiting =: test-idle(loading 5)
+back =: test-step(waiting {"fs" {"world" {"data" world}}})
+regen =: gen-chunk(saved.seed key.0 key.1 get(back.edits key))
+
+=>: check(
+  expect("a chunk comes out the same every time" ka kb)
+  expect("512 numbers a chunk" count(ka.b) 512)
+  truthy("tops are right" true? top-right)
+  truthy("lows are right" true? low-right)
+  truthy("nothing floats over a column's top" true? nothing-above)
+  truthy("the bottom is slate" \(every?(\(_ == SLATE) _)) bottoms)
+  expect("a column packs and unpacks" unpacked vec(map(\(mod(_ 9)) range(CH))))
+  expect("setting a packed block" vector(bget(reset 0 0) bget(reset 0 1) bget(reset 0 31)) vector(WAYSTONE 1 EMBER))
+  truthy("the title makes chunks around the start" \(_ >= 9) count(title.chunks))
+  truthy("the autopilot streams chunks in" \(_ > 30) flown.made)
+  truthy("chunks far behind are dropped" \(_ <= 121) count(flown.chunks))
+  truthy("a chunk makes boxes, 6 numbers each" \(zero?(mod(count(_) 6)) && (count(_) > 0)) boxes)
+  expect("each obj face has 4 corners" vs (fs * 4))
+  truthy("and there are faces" pos? fs)
+  truthy("falling lands on the ground" \(abs(_ - (g + 1)) < 0.05) fallen.p.pos.1)
+  truthy("jumping goes up" pos? jumped.p.vel.1)
+  expect("looking down picks the block underfoot" hit.0 vector(mx g mz))
+  expect("digging takes it" block-at(dug.chunks mx g mz) AIR)
+  expect("into the bag" get(dug.inv block-at(w.chunks mx g mz)) (get(w.inv block-at(w.chunks mx g mz) 0) + 1))
+  expect("and drops the column's top" ground-at(dug.chunks mx mz) (g - 1))
+  expect("placing puts one back" block-at(put.chunks mx g mz) TURF)
+  expect("from the bag" get(put.inv TURF) 2)
+  truthy("an edit changes the chunk's version" \(_ != get(get(w.chunks key) "ver")) get(get(dug.chunks key) "ver"))
+  truthy("a short cairn doesn't light" empty? short.lit)
+  expect("a cairn of four with an ember lights the waystone" count(lit.lit) 1)
+  expect("writing works, so it checks the renderer" probed.mode "probe-mesh")
+  expect("the renderer drew the probe, so it bakes" drawn.mode "obj")
+  expect("baking draws farther" drawn.view-r OBJ-VIEW)
+  expect("the renderer never drew it, so boxes" unseen.mode "boxes")
+  expect("writing refused, so boxes" refused.mode "boxes")
+  truthy("bake writes chunk files" \(some(\(get(_ "fs") == "write") _)) baked-fx)
+  expect("a written file is drawn" get(answered.disk key) "chunks/x.obj")
+  expect("the save has the seed" saved.seed 3)
+  truthy("saving writes the slot and the world file" \(count(_) == 2) save-fx)
+  truthy("a saved game asks for its world file" \(some(\(get(_ "fs") == "read") _)) loading.out)
+  expect("and makes no chunk until it comes" waiting.made loading.made)
+  expect("edits come back from a save" get(back.edits key) compact(get(edited.edits key)))
+  expect("and remake the chunk as edited" regen.b get(get(edited.chunks key) "b")))
