@@ -1,0 +1,182 @@
+!ys-0
+
+# The player: walking and flying through the blocks, the block under the
+# crosshair (a ray stepped one block at a time), digging and placing, and
+# lighting waystones.
+
+WALK =: 4.6
+FLY =: 11
+SWIM =: 2.6
+GRAVITY =: 26
+JUMP =: 8.2
+HALF =: 0.3        # half the player's width
+TALL =: 1.7
+EYE =: 1.55
+REACH =: 6
+LOOK =: 0.0028     # radians a pixel of mouse motion
+TURN =: 2.4        # radians a second on keys and sticks
+CAIRN =: 4         # blocks between a waystone and the ember that lights it
+
+defn msin(a): clojure::math/sin(a)
+defn mcos(a): clojure::math/cos(a)
+defn clamp(v lo hi): max(lo min(hi v))
+
+defn new-player(x y z):
+  hash-map("pos" vector(x y z) "vel" vector(0 0 0) "yaw" 0.6 "pitch" -0.25 "fly" false "ground" false)
+
+defn eye(p): vector(p.pos.0 (p.pos.1 + EYE) p.pos.2)
+
+# Where the player looks: yaw 0 faces -z (as the camera does).
+defn look-dir(p):
+  cp =: mcos(p.pitch)
+  =>: vector(((- msin(p.yaw)) * cp) msin(p.pitch) ((- mcos(p.yaw)) * cp))
+
+# Solid for walking: blocks, and chunks not made yet (no falling out of
+# the world while it loads).
+defn wall?(chunks x y z):
+  cond:
+    (y < 0): true
+    (y >= CH): false
+    not(loaded?(chunks x z)): true
+    else: solid?(block-at(chunks x y z))
+
+# Does the player's box at pos touch a solid block?
+defn hits?(chunks pos):
+  x0 =: cell-of(pos.0 - HALF)
+  x1 =: cell-of((pos.0 + HALF) - 0.001)
+  y0 =: cell-of(pos.1)
+  y1 =: cell-of((pos.1 + TALL) - 0.001)
+  z0 =: cell-of(pos.2 - HALF)
+  z1 =: cell-of((pos.2 + HALF) - 0.001)
+  =>: boolean(some(identity for([x range(x0 (x1 + 1)) y range(y0 (y1 + 1)) z range(z0 (z1 + 1))] wall?(chunks x y z))))
+
+defn in-water?(s p): p.pos.1 < (tide(s) - 0.4)
+
+# Move along one axis; a blocked move stays put (and stops that axis).
+# Walking into a one-block step climbs it.
+defn move-axis(chunks p axis d):
+  pos =: p.pos
+  to =: assoc(pos axis (nth(pos axis) + d))
+  up =: assoc(to 1 (to.1 + 1.01))
+  cond:
+    zero?(d): p
+    p.ghost: assoc(p "pos" to)
+    not(hits?(chunks to)): assoc(p "pos" to)
+    ((axis != 1) && p.ground && not(hits?(chunks up))): assoc(p "pos" up)
+    else: assoc(p "pos" pos "vel" assoc(p.vel axis 0) "ground" ((axis == 1) && (d < 0)))
+
+defn steer(p act in dt):
+  mouse =: if(mouse-locked?(in) mouse-delta(in) vector(0 0))
+  keys-yaw =: (if(act.held.look-left 1 0) - if(act.held.look-right 1 0)) * TURN * dt
+  keys-pitch =: (if(act.held.look-up 1 0) - if(act.held.look-down 1 0)) * TURN * dt
+  yaw =: (p.yaw + keys-yaw) - (mouse.0 * LOOK)
+  pitch =: clamp(((p.pitch + keys-pitch) - (mouse.1 * LOOK)) -1.5 1.5)
+  =>: assoc(p "yaw" yaw "pitch" pitch)
+
+defn axis-of(act neg pos): if(get(act.held pos) 1 0) - if(get(act.held neg) 1 0)
+
+defn rise(p act wet dt):
+  cond:
+    p.fly: axis-of(act "sink" "jump") * FLY
+    wet: clamp(((p.vel.1 - (6 * dt)) + if(act.held.jump (14 * dt) 0)) -3 3)
+    (p.ground && act.held.jump): JUMP
+    else: max(-30 (p.vel.1 - (GRAVITY * dt)))
+
+# One update of moving: walk or fly where the camera faces, fall, jump,
+# swim in the sea.
+defn move-player(s act in):
+  dt =: min(in.dt 0.05)
+  p =: steer(s.p act in dt)
+  p =: if(act.pressed.fly assoc(p "fly" not(p.fly) "vel" vector(0 0 0)) p)
+  ahead =: axis-of(act "back" "forward")
+  side =: axis-of(act "left" "right")
+  fwx =: (- msin(p.yaw))
+  fz =: (- mcos(p.yaw))
+  mx =: (fwx * ahead) + (mcos(p.yaw) * side)
+  mz =: (fz * ahead) + ((- msin(p.yaw)) * side)
+  len =: max(1 clojure::math/sqrt((mx * mx) + (mz * mz)))
+  wet =: in-water?(s p)
+  speed =: if(p.fly FLY if(wet SWIM WALK))
+  vy =: rise(p act wet dt)
+  p =: assoc(p "vel" vector(((mx / len) * speed) vy ((mz / len) * speed)) "ground" false)
+  p =: move-axis(s.chunks p 0 (p.vel.0 * dt))
+  p =: move-axis(s.chunks p 2 (p.vel.2 * dt))
+  p =: move-axis(s.chunks p 1 (p.vel.1 * dt))
+  =>: assoc(s "p" p)
+
+# ---- the block under the crosshair ----
+
+# Step along the ray one block boundary at a time (a 3D grid walk) up to
+# REACH: [hit-cell before-cell] for the first solid block, or nil.
+defn ray-pick(chunks o d):
+  cells =: mapv(cell-of o)
+  step =: mapv(\(if((_ > 0) 1 -1)) d)
+  inv =: mapv(\(if(zero?(_) 1000000.0 abs(1.0 / _))) d)
+  first-t =: mapv(\(if(zero?(nth(d _)) 1000000.0 (if((nth(d _) > 0) ((nth(cells _) + 1) - nth(o _)) (nth(o _) - nth(cells _))) * nth(inv _)))) range(3))
+  loop [c cells, prev nil, t first-t, n 0]:
+    cond:
+      (n > (REACH * 3)): nil
+      solid?(block-at(chunks c.0 c.1 c.2)): when(prev vector(c prev))
+      else:
+        ax =: if((t.0 < t.1) if((t.0 < t.2) 0 2) if((t.1 < t.2) 1 2))
+        =>: if((nth(t ax) > REACH) nil recur(assoc(c ax (nth(c ax) + nth(step ax))) c assoc(t ax (nth(t ax) + nth(inv ax))) (n + 1)))
+
+defn target(s): ray-pick(s.chunks eye(s.p) look-dir(s.p))
+
+defn note(s text): assoc(s "msg" text "msg-t" 3)
+
+defn add-item(inv b n): assoc(inv b (get(inv b 0) + n))
+
+# Dig the block under the crosshair into the bag (not the waystones, and
+# not the bottom of the world).
+defn dig(s):
+  hit =: target(s)
+  c =: when(hit hit.0)
+  b =: when(c block-at(s.chunks c.0 c.1 c.2))
+  cond:
+    not(c): s
+    (b == WAYSTONE): note(s "Waystones can't be moved. Build a cairn on one.")
+    (c.1 == 0): note(s "The slate goes no deeper.")
+    else:
+      s =: set-block(s c.0 c.1 c.2 AIR)
+      s =: assoc(s "inv" add-item(s.inv b 1) "dug" (s.dug + 1))
+      =>: emit(s hash-map("sound" "dig" "volume" 0.5))
+
+defn selected(s): nth(HOTBAR s.slot)
+
+# Would a block at c overlap the player?
+defn in-player?(p c):
+  pos =: p.pos
+  =>: (c.0 < (pos.0 + HALF)) && ((c.0 + 1) > (pos.0 - HALF)) && (c.1 < (pos.1 + TALL)) && ((c.1 + 1) > pos.1) && (c.2 < (pos.2 + HALF)) && ((c.2 + 1) > (pos.2 - HALF))
+
+defn place(s):
+  hit =: target(s)
+  c =: when(hit hit.1)
+  b =: selected(s)
+  cond:
+    not(c): s
+    (get(s.inv b 0) <= 0): note(s str("No " nth(BLOCK-NAMES b) " left. Dig some."))
+    in-player?(s.p c): s
+    ((c.1 < 0) || (c.1 >= CH)): s
+    else:
+      s =: set-block(s c.0 c.1 c.2 b)
+      s =: assoc(s "inv" add-item(s.inv b -1) "placed" (s.placed + 1))
+      s =: emit(s hash-map("sound" "place" "volume" 0.5))
+      =>: if((b == EMBER) light-check(s c) s)
+
+# An ember on top of a cairn of at least CAIRN blocks standing on a
+# waystone lights it.
+defn light-check(s c):
+  below =: take-while(\(solid?(block-at(s.chunks c.0 _ c.2))) range((c.1 - 1) -1 -1))
+  ws =: first(filter(\(block-at(s.chunks c.0 _ c.2) == WAYSTONE) below))
+  stones =: when(ws ((c.1 - ws) - 1))
+  key =: when(ws str(c.0 "," ws "," c.2))
+  cond:
+    not(ws): s
+    contains?(s.lit key): s
+    (stones < CAIRN): note(s str("The cairn needs " (CAIRN - stones) " more blocks under the ember."))
+    else:
+      lit =: assoc(s.lit key vector(c.0 c.1 c.2))
+      s =: assoc(s "lit" lit)
+      s =: emit(s hash-map("sound" "light"))
+      =>: note(s if((count(lit) == 3) "Three tide-lights burn. The islands are yours." str("A waystone is lit (" count(lit) " of 3).")))

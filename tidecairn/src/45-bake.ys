@@ -1,0 +1,115 @@
+!ys-0
+
+# Baking chunks into .obj files (see 40-mesh.ys for why).
+#
+# At the start the game writes a small file into assets/chunks/. If that
+# works (`run`, the browser through serve.py) it bakes: it lists the
+# folder to find chunks baked in an earlier run, and from then on writes a
+# few chunks at a time, at most every BAKE-GAP seconds, because each write
+# makes the engine load every asset again. A chunk whose file isn't there
+# yet, or was just edited, is drawn as boxes meanwhile. If the write fails
+# (a bundle, `shot`, `test`) every chunk is drawn as boxes.
+#
+# A file is named by the seed, the chunk and its edit version, so a file
+# from an earlier run is only used when it shows the chunk as it is now.
+
+BAKE-DIR =: "assets/chunks"
+BAKE-GAP =: 0.5      # seconds between batches of writes
+BAKE-MAX =: 3        # chunks a batch
+EDIT-REST =: 1.5     # an edited chunk is baked once it was left alone this long
+OBJ-VIEW =: 4        # view distance in chunks with baked files
+BOX-VIEW =: 2        # and with boxes only (each box is a draw command)
+
+defn bake-start():
+  vector: fs-write-text("probe" str(BAKE-DIR "/probe.txt") "Tidecairn writes baked chunks here.\n")
+
+defn bake-name(seed key ver): str("chunks/" seed "_" key.0 "_" key.1 "_" ver ".obj")
+
+defn chunk-name(s key):
+  c =: get(s.chunks key)
+  =>: bake-name(s.seed key c.ver)
+
+# A file name from the folder listing as [key name], for this seed only.
+defn listed(seed entry):
+  name =: get(entry "name")
+  parts =: clojure::string/split(clojure::string/replace(str(name) ".obj" "") re-pattern("_"))
+  when ((count(parts) == 4) && (first(parts) == str(seed)) && clojure::string/ends-with?(str(name) ".obj")):
+    vector(vector(parse-long(nth(parts 1)) parse-long(nth(parts 2))) str("chunks/" name))
+
+# The answers this update brought: the probe, the listing, finished writes.
+defn bake-answers(s in):
+  probe =: fs-answer(in "probe")
+  s =: if(probe probe-answer(s in) s)
+  s =: if(fs-answer(in "probe-mesh") probe-mesh-answer(s in) s)
+  ents =: fs-data(in "list")
+  s =: if(ents assoc(s "disk" into(s.disk keep(partial(listed s.seed) get(ents "entries")))) s)
+  done =: filter(\(fs-answer(in str("bake " _))) keys(s.writing))
+  =>: reduce(bake-done s done)
+
+# The write worked. Now write a tiny mesh and see whether the renderer
+# draws it: in the browser a write lands in the page's own folder, but the
+# renderer fetches assets over HTTP and never sees it.
+defn probe-answer(s in):
+  if fs-ok?(in "probe"):
+    then: emit(assoc(s "mode" "probe-mesh")
+               fs-write-text("probe-mesh" str(BAKE-DIR "/probe.obj") PROBE-OBJ))
+    else: assoc(s "mode" "boxes" "why" fs-error(in "probe"))
+
+defn probe-mesh-answer(s in):
+  if fs-ok?(in "probe-mesh"):
+    then: assoc(s "mode" "check" "check-at" s.clock)
+    else: assoc(s "mode" "boxes" "why" fs-error(in "probe-mesh"))
+
+PROBE-OBJ =: "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3\nf 1 3 4\n"
+CHECK-WAIT =: 4      # seconds to wait for the renderer to load the probe mesh
+PROBE-ID =: "tidecairn-probe"
+
+# In "check" mode: pick the middle of the screen, where probe-view draws
+# the probe mesh. Picks use the mesh's bounds, which exist only once the
+# renderer loaded the file.
+defn check-step(s in):
+  seen =: some(\(_ == PROBE-ID) (picked(in "probe") || []))
+  cond:
+    (s.mode != "check"): s
+    seen: emit(assoc(s "mode" "obj" "view-r" OBJ-VIEW) fs-list("list" BAKE-DIR))
+    ((s.clock - s.check-at) > CHECK-WAIT):
+      assoc(s "mode" "boxes" "why" "the renderer did not load a written mesh")
+    else: emit(s pick-at(320 180 "probe"))
+
+# The probe mesh, a step in front of the eye, see-through.
+defn probe-view(s):
+  when (s.mode == "check"):
+    e =: eye(s.p)
+    at =: v3-add(e v3-scale(look-dir(s.p) 2))
+    vector: hash-map("mesh" "chunks/probe.obj" "pos" at "scale" vector(0.3 0.3 0.3) "color" vector(1 1 1 0) "id" PROBE-ID)
+
+defn bake-done(s name):
+  key =: get(s.writing name)
+  =>: assoc(s "writing" dissoc(s.writing name) "disk" assoc(s.disk key name))
+
+# Does this chunk need a file? (In view, meshable, not drawn from a file of
+# its current version, not edited a moment ago.)
+defn needs-bake?(s key):
+  c =: get(s.chunks key)
+  =>: c && (get(s.disk key) != chunk-name(s key)) && not(contains?(set(vals(s.writing)) key)) && ((s.clock - get(s.edited key -100)) > EDIT-REST) && meshable?(s.chunks key)
+
+# Write the next few chunks, nearest first. An older file of the same chunk
+# is deleted with it.
+defn bake-step(s here):
+  due =: (s.mode == "obj") && empty?(s.writing) && ((s.clock - s.baked-at) >= BAKE-GAP)
+  todo =: when(due take(BAKE-MAX filter(partial(needs-bake? s) ring(here.0 here.1 s.view-r))))
+  if empty?(todo):
+    then: s
+    else:
+      writes =: mapcat(partial(bake-write s) todo)
+      s =: assoc(s "writing" into(s.writing map(\(vector(chunk-name(s _) _)) todo)) "baked-at" s.clock "bakes" (s.bakes + count(todo)))
+      =>: reduce(emit s writes)
+
+defn bake-write(s key):
+  name =: chunk-name(s key)
+  old =: get(s.disk key)
+  w =: fs-write-text(str("bake " name) str("assets/" name) chunk-obj(s.chunks key))
+  =>: if(old vector(fs-delete(str("drop " old) str("assets/" old)) w) vector(w))
+
+# Draw a chunk from its file?
+defn baked?(s key): (s.mode == "obj") && (get(s.disk key) == chunk-name(s key))

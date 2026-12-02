@@ -1,0 +1,113 @@
+!ys-0
+
+# Drawing: the sea, the chunks (from their files, or as boxes), the block
+# under the crosshair, the lit cairns' beams, then the HUD over it all.
+
+TAU =: 6.283185307
+TIDE-PERIOD =: 150      # seconds from high water to high water
+
+# The sea's height: the tide rises and falls about a block and a half.
+defn tide(s): (SEA + 0.4) + (1.3 * msin((s.clock * TAU) / TIDE-PERIOD))
+
+defn camera(s):
+  e =: eye(s.p)
+  =>: hash-map("camera3d" e "target" v3-add(e look-dir(s.p)) "fov" 70 "near" 0.05 "far" ((s.view-r + 1.5) * CS))
+
+# Leave out chunks well behind the camera.
+defn facing?(e d key):
+  vx =: ((key.0 * CS) + (CS / 2)) - e.0
+  vz =: ((key.1 * CS) + (CS / 2)) - e.2
+  dist =: clojure::math/sqrt((vx * vx) + (vz * vz))
+  =>: (dist < (CS * 1.6)) || ((((vx * d.0) + (vz * d.2)) / dist) > -0.3)
+
+# While baking, a chunk with no file yet is drawn as boxes only near the
+# player; farther out it waits for its file.
+BOX-NEAR =: 2
+
+defn chunk-draw(s here key):
+  cond:
+    baked?(s key): vector(hash-map("mesh" get(s.disk key) "pos" vector((key.0 * CS) 0 (key.1 * CS))))
+    ((s.mode == "obj") && (cheb(key here) > BOX-NEAR)): nil
+    else: boxes-draw(key get(s.boxes key))
+
+defn visible-keys(s here):
+  e =: eye(s.p)
+  d =: look-dir(s.p)
+  =>: filter(partial(facing? e d) filter(\(contains?(s.chunks _)) ring(here.0 here.1 s.view-r)))
+
+defn sea-view(s here):
+  size =: ((s.view-r * 2) + 3) * CS
+  =>: hash-map("mesh" "plane" "pos" vector(s.p.pos.0 tide(s) s.p.pos.2) "scale" vector(size 1 size)
+               "color" vector(0.14 0.40 0.55 0.86) "unlit" true)
+
+# The block under the crosshair: its twelve edges as thin dark bars.
+EDGES =:
+  vector:
+    vector(vector(0.5 0 0) vector(1 0.025 0.025)) vector(vector(0.5 1 0) vector(1 0.025 0.025))
+    vector(vector(0.5 0 1) vector(1 0.025 0.025)) vector(vector(0.5 1 1) vector(1 0.025 0.025))
+    vector(vector(0 0.5 0) vector(0.025 1 0.025)) vector(vector(1 0.5 0) vector(0.025 1 0.025))
+    vector(vector(0 0.5 1) vector(0.025 1 0.025)) vector(vector(1 0.5 1) vector(0.025 1 0.025))
+    vector(vector(0 0 0.5) vector(0.025 0.025 1)) vector(vector(1 0 0.5) vector(0.025 0.025 1))
+    vector(vector(0 1 0.5) vector(0.025 0.025 1)) vector(vector(1 1 0.5) vector(0.025 0.025 1))
+
+defn pick-view(s):
+  hit =: target(s)
+  if hit:
+    then: mapv(\(hash-map("mesh" "cube" "pos" v3-add(hit.0 _.0) "scale" _.1 "color" vector(0.08 0.1 0.12) "unlit" true)) EDGES)
+    else: vector()
+
+defn beam-view(s pos):
+  pulse =: 0.8 + (0.2 * msin(s.clock * 3))
+  =>: hash-map("mesh" "cube" "pos" vector((pos.0 + 0.5) (pos.1 + 21) (pos.2 + 0.5)) "scale" vector(0.35 40 0.35)
+               "color" vector((0.9 * pulse) (0.45 * pulse) (0.12 * pulse)) "unlit" true "blend" "add")
+
+defn world-view(s):
+  here =: chunk-key(cell-of(s.p.pos.0) cell-of(s.p.pos.2))
+  keys =: visible-keys(s here)
+  =>: concat(vector(camera(s) hash-map("light3d" vector(-0.35 -1 -0.5) "ambient" vector(0.45 0.47 0.52)))
+             mapcat(partial(chunk-draw s here) keys)
+             vector(sea-view(s here))
+             probe-view(s)
+             map(partial(beam-view s) vals(s.lit)))
+
+# ---- HUD ----
+
+SLOT =: 34
+
+defn hud-text(text x y & opts): merge(hash-map("text" text "x" x "y" y "size" 1 "color" "#ffffff") apply(hash-map opts))
+
+defn slot-view(s x0 y i):
+  b =: nth(HOTBAR i)
+  x =: x0 + (i * SLOT)
+  sel =: i == s.slot
+  have =: get(s.inv b 0)
+  frame =: hash-map("rect" vector(x y (SLOT - 2) (SLOT - 2)) "color" if(sel vector(1 1 1 0.85) vector(0 0 0 0.45)))
+  swatch =: hash-map("rect" vector((x + 4) (y + 4) (SLOT - 10) (SLOT - 10)) "color" conj(block-color(b) if((have > 0) 1 0.3)))
+  label =: hud-text(str(have) ((x + SLOT) - 4) (y + (SLOT - 12)) "align" "right" "color" if(sel "#000000" "#ffffff"))
+  =>: vector(frame swatch label)
+
+defn hotbar(s):
+  n =: count(HOTBAR)
+  x0 =: (W - (n * SLOT)) / 2
+  y =: (H - SLOT) - 6
+  =>: mapcat(partial(slot-view s x0 y) range(n))
+
+defn crosshair():
+  c =: vector(1 1 1 0.8)
+  =>: vector(hash-map("rect" vector(((W / 2) - 6) ((H / 2) - 1) 12 2) "color" c)
+             hash-map("rect" vector(((W / 2) - 1) ((H / 2) - 6) 2 12) "color" c))
+
+defn details(s):
+  p =: s.p.pos
+  lines =: vector(str("at " long(p.0) " " long(p.1) " " long(p.2) "   chunks " count(s.chunks) "   view " s.view-r " (N M)")
+                  str("drawn as " s.mode (if(s.why str(" (" s.why ")") "")) "   files " count(s.disk) "   baked this run " s.bakes)
+                  str("made " s.made "   edits in " count(s.edits) " chunks   tide " (long(tide(s) * 10) / 10.0)))
+  =>: map-indexed(\(hud-text(_2 8 (24 + (_1 * 11)) "color" "#e8f4f8")) lines)
+
+defn play-hud(s):
+  head =: str("Tide-lights " count(s.lit) " of 3" if(s.p.fly "   flying (F)" ""))
+  msg =: when((s.msg-t > 0) hud-text(s.msg (W / 2) 40 "align" "center"))
+  =>: concat(crosshair() hotbar(s)
+             vector(hud-text(head 8 8) hud-text(str(nth(BLOCK-NAMES selected(s))) (W / 2) (H - SLOT - 20) "align" "center"))
+             if(s.show-details details(s) vector())
+             keep(identity vector(msg)))

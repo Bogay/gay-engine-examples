@@ -1,0 +1,111 @@
+!ys-0
+
+# The loaded world: chunks by [cx cz], made around the player as they move
+# and dropped far behind them, and the player's edits, which are all that
+# is saved. Reading and writing a block works in world coordinates.
+
+defn chunk-of(w): vector(floor-div(w CS) floor-div(w CS))
+
+defn floor-div(a b): long(clojure::math/floor(a / (b * 1.0)))
+
+defn cell-of(v): long(clojure::math/floor(v))
+
+defn chunk-key(wx wz): vector(floor-div(wx CS) floor-div(wz CS))
+
+defn local(w): mod(w CS)
+
+# The block at world x y z: air above and below the world, and in chunks
+# not made yet.
+defn block-at(chunks wx y wz):
+  if ((y < 0) || (y >= CH)):
+    then: AIR
+    else:
+      c =: get(chunks chunk-key(wx wz))
+      =>: if(c cell-get(c.b local(wx) y local(wz)) AIR)
+
+# Is the chunk under world x z made? (The player can't walk into one that
+# isn't.)
+defn loaded?(chunks wx wz): contains?(chunks chunk-key(wx wz))
+
+# Change one block: the chunk's blocks, that column's top and low, its edit
+# version, and the edit kept for saving.
+defn set-block(s wx y wz b):
+  key =: chunk-key(wx wz)
+  c =: get(s.chunks key)
+  x =: local(wx)
+  z =: local(wz)
+  i =: idx(x y z)
+  edits =: conj(get(s.edits key vector()) i b)
+  blocks =: bset-idx(c.b i b)
+  top =: top-of(blocks x z)
+  ci =: col-idx(x z)
+  c2 =: assoc(c "b" blocks "tl" assoc(c.tl ci tl(top low-of(blocks x z top))))
+  near =: keep(identity vector(key ((x == 0) && vector((key.0 - 1) key.1)) ((x == (CS - 1)) && vector((key.0 + 1) key.1))
+                               ((z == 0) && vector(key.0 (key.1 - 1))) ((z == (CS - 1)) && vector(key.0 (key.1 + 1)))))
+  s =: assoc(s "chunks" assoc(s.chunks key c2) "edits" assoc(s.edits key edits) "dirty" into(s.dirty near)
+             "edited" into(s.edited map(\(vector(_ s.clock)) near)))
+  =>: reduce(re-version s near)
+
+# A chunk's version names its baked file. It covers its own edits and the
+# edits on its neighbours' edges, which change its faces too.
+defn re-version(s key):
+  c =: get(s.chunks key)
+  =>: if(c assoc-in(s vector("chunks" key "ver") chunk-ver(s.edits key)) s)
+
+defn edge-edits(edits key dx dz):
+  e =: get(edits vector((key.0 + dx) (key.1 + dz)))
+  on-edge =:
+    fn(i):
+      x =: quot(i (CS * CH))
+      z =: rem(quot(i CH) CS)
+      cond:
+        (dx == 1): (x == 0)
+        (dx == -1): (x == (CS - 1))
+        (dz == 1): (z == 0)
+        else: (z == (CS - 1))
+  =>: when(e vec(mapcat(identity filter(\(on-edge(first(_))) partition(2 e)))))
+
+defn chunk-ver(edits key):
+  parts =: vector(get(edits key) edge-edits(edits key 1 0) edge-edits(edits key -1 0) edge-edits(edits key 0 1) edge-edits(edits key 0 -1))
+  =>: if(every?(empty? parts) 0 abs(hash(parts)))
+
+# The ground height under world x z (the top block's y), or -1.
+defn ground-at(chunks wx wz):
+  c =: get(chunks chunk-key(wx wz))
+  =>: if(c ctop(c col-idx(local(wx) local(wz))) -1)
+
+# Offsets of the chunks within r of a chunk, nearest first (sorted once
+# for each r: sorting them every update cost 0.7 ms).
+defn ring-offsets(r):
+  ks =: for([dx range((- r) (r + 1)) dz range((- r) (r + 1))] vector(dx dz ((dx * dx) + (dz * dz))))
+  =>: mapv(\(vector(_.0 _.1)) sort-by(\(_.2) ks))
+
+RINGS =: mapv(ring-offsets range(12))
+
+# Chunks within r of chunk [cx cz], nearest first.
+defn ring(cx cz r): mapv(\(vector((cx + _.0) (cz + _.1))) nth(RINGS r))
+
+defn cheb(a b): max(abs(a.0 - b.0) abs(a.1 - b.1))
+
+# Streaming, a little each update so the frame rate holds: make the nearest
+# missing chunk within the view distance + 1 (meshing a chunk needs its
+# neighbours), and drop chunks past the view distance + 3.
+defn stream(s here):
+  r =: s.view-r
+  want =: ring(here.0 here.1 (r + 1))
+  missing =: take(s.gen-per-tick remove(\(contains?(s.chunks _)) want))
+  s =: reduce(make-chunk s missing)
+  far =: filter(\(cheb(_ here) > (r + 3)) keys(s.chunks))
+  =>: if(empty?(far) s drop-chunks(s far))
+
+defn make-chunk(s key):
+  c =: assoc(gen-chunk(s.seed key.0 key.1 get(s.edits key)) "ver" chunk-ver(s.edits key))
+  =>: assoc(s "chunks" assoc(s.chunks key c) "made" (s.made + 1))
+
+defn drop-chunks(s ks):
+  =>: assoc(s "chunks" apply(dissoc s.chunks ks) "boxes" apply(dissoc s.boxes ks))
+
+# Effects pile up in s.out during an update and go out at its end (flush).
+defn emit(s e): assoc(s "out" conj(s.out e))
+
+defn flush(s): apply(fx assoc(s "out" vector()) s.out)
