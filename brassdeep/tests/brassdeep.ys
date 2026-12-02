@@ -1,0 +1,75 @@
+!ys-0
+
+# Pure parts of Brassdeep: loading a level, the grid and its rays, shooting,
+# items, gates, the foes and the exit.
+
+s0 =: test-init(1)
+lv =: scene-go(load-level(s0 0 new-player()) "play")
+
+# A clear room: the first level with nobody in it, the player at x 9 z 7
+# (cell 4,3) looking down +x along the open row 3.
+quiet =: merge(lv hash-map("foes" vector() "items" vector() "dt" (1 / 60)))
+here =: assoc(quiet "p" merge(quiet.p hash-map("x" 9 "z" 7 "yaw" -1.5707963)))
+
+defn ticker-at(x z): merge(foe-from(hash-map("id" "t1" "pos" vector(x 0 z) "props" hash-map("kind" "ticker"))) hash-map("state" "chase"))
+
+defn fire-once(s): test-step(s hash-map("keys" hash-map("space" true) "pressed" hash-map("space" true)))
+
+# Shooting a ticker 6 units ahead: one rivet takes 11 of its 20.
+shot =: fire-once(assoc(here "foes" vector(ticker-at(15 7))))
+# The scatter cannon's 7 pellets all land at close range and stop it.
+close =: assoc(here "foes" vector(ticker-at(12 7)) "p" merge(here.p hash-map("weapon" "scatter" "guns" vector("rivet" "scatter") "ammo" hash-map("rivets" 40 "shells" 5))))
+blast =: fire-once(close)
+# A ticker behind a wall can't be shot (the room's wall at x 18 to 20).
+walled =: fire-once(assoc(here "p" merge(here.p hash-map("x" 15 "z" 3)) "foes" vector(ticker-at(23 3))))
+# With no rivets the gun only clicks.
+empty =: fire-once(assoc-in(here ["p" "ammo" "rivets"] 0))
+
+# Items.
+hurt =: assoc-in(here ["p" "hp"] 50)
+tonic =: hash-map("id" "h" "kind" "tonic" "x" 9 "y" 0 "z" 7)
+healed =: test-step(assoc(hurt "items" vector(tonic)) hash-map())
+full =: test-step(assoc(here "items" vector(tonic)) hash-map())
+cog =: test-step(assoc(here "items" vector(hash-map("id" "r" "kind" "cog-red" "x" 9 "y" 0 "z" 7))) hash-map())
+
+# The red gate (cells 14,12 and 15,12): stand against it without and with the cog.
+at-gate =: assoc(quiet "p" merge(quiet.p hash-map("x" 29 "z" 23.5 "yaw" 3.14159)))
+locked =: test-step(at-gate hash-map())
+opening =: test-step(assoc-in(at-gate ["p" "keys"] vector("red")) hash-map())
+opened =: nth(iterate(\(test-step(_ hash-map())) opening) 70)
+
+# Foes: a ticker that sees the player comes closer; one beside them bites.
+seen =: test-step(assoc(here "foes" vector(assoc(ticker-at(17 7) "state" "idle"))) hash-map())
+bitten =: test-step(assoc(here "foes" vector(assoc(ticker-at(10 7) "cool" 0))) hash-map())
+gazer =: merge(foe-from(hash-map("id" "g1" "pos" vector(19 0 7) "props" hash-map("kind" "gazer"))) hash-map("state" "chase" "cool" 0))
+bolted =: test-step(assoc(here "foes" vector(gazer)) hash-map())
+
+# The exit: the hatch at cells 14,17 and 15,17 from the room above it.
+done =: test-step(assoc(quiet "p" merge(quiet.p hash-map("x" 29 "z" 33.5))) hash-map())
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("the first level is the intake" lv.name "intake")
+  expect("every foe in the scene is loaded" count(lv.foes) 7)
+  expect("the player starts on the start entity" vector(lv.p.x lv.p.z) vector(3 3))
+  truthy("only walls beside open floor are drawn" \(_ < 300) count(lv.walls))
+  expect("a ray down the row meets the far wall" ray-wall(lv.grid 9 7 1 0 100) 45)
+  expect("sliding into a wall stops at it" slide(lv.grid 3 3 -5 0 0.45) vector(3 3))
+  expect("sliding along a wall keeps the other axis" slide(lv.grid 3 3 -5 1 0.45) vector(3 4))
+  expect("a rivet takes 11" get-in(shot ["foes" 0 "hp"]) 9)
+  expect("a shot uses a rivet" get-in(shot ["p" "ammo" "rivets"]) 39)
+  expect("the scatter cannon stops a ticker" get-in(blast ["foes" 0 "state"]) "dead")
+  expect("a kill counts" blast.kills 1)
+  expect("walls stop shots" get-in(walled ["foes" 0 "hp"]) 20)
+  expect("no rivets, no shot" get-in(empty ["p" "ammo" "rivets"]) 0)
+  expect("a tonic heals" healed.p.hp 75)
+  expect("at full health it stays" count(full.items) 1)
+  expect("the red cog" cog.p.keys vector("red"))
+  expect("no cog, no gate" locked.gates hash-map())
+  truthy("says why" \(some?(_)) locked.msg)
+  expect("the cog opens both gate cells" count(opening.gates) 2)
+  expect("an open gate is floor" get-in(opened ["grid" 12 14]) nil)
+  truthy("a ticker that sees you comes" \(_ < 17) get-in(seen ["foes" 0 "x"]))
+  expect("a ticker beside you bites" bitten.p.hp 94)
+  expect("a gazer shoots a bolt" count(bolted.bolts) 1)
+  expect("the exit ends the level" done.scene "clear"))
