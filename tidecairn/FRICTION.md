@@ -35,7 +35,7 @@ chunks in Rust) would remove both workarounds.
 | The same flight on a local engine build with #428's one-line fix | 2,053 frames (not kept: no engine changes here) |
 | Headless (`shot`, autopilot, 600 ticks) | 11.9 ms per update, boxes only |
 | Web export (`bundle --web`, from an engine checkout, #355) | 14 MB. Headless Chromium: WebGL2 ready in 0.82 s, 14.5 ms per update; WebGPU ready in 0.75 s, 12.5 ms per update. Both fall back to boxes (2 chunks out) because written meshes don't reach the renderer (#430); the picture matches the desktop's boxes |
-| Saving a world with 400,000 edits | in the save slot: 1.45 GB peak to load, 2.3 s; 800,000 edits stopped the game (over the 1 GB YS heap). In a `user://` file: 304 MB, 0.55 s; 1,600,000 edits 606 MB, 0.8 s (#431) |
+| Saving a world with 400,000 edits | in the save slot: 1.45 GB peak to load, 2.3 s; 800,000 edits stopped the game (over the 1 GB YS heap). In a `user://` file: 304 MB, 0.55 s; 1,600,000 edits 606 MB, 0.8 s (#431). Playing on in that test world is slow (headless, 300 ticks: 72 ms an update with 4,000 edits a chunk, 22 ms with 400, 8 ms with none), because `tidecairn_bigsave.py` scatters the edits at random, which breaks every run of boxes; real edits are clustered |
 | Memory over an hour | not soaked yet; the autopilot (V on the title) is the soak driver, queued with the other soaks |
 
 ## What worked well

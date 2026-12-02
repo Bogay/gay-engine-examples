@@ -15,7 +15,7 @@ made from the seed as you walk, and your changes to it are saved.
 | Fly on and off | F, pad Y |
 | Dig | left click, X, pad RT |
 | Place | right click, C, pad LT |
-| Pick a block | wheel, Tab, pad bumpers |
+| Pick a block | 1 to 7, wheel, Tab, pad bumpers |
 | Draw distance | N nearer, M farther |
 | Details (chunks, files, how it is drawn) | G |
 | Pause | Esc, P, pad Start (then Q saves and goes back to the title) |
