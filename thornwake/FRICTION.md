@@ -13,7 +13,7 @@ examples: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe), no sound car
 | What | Measured |
 |---|---|
 | Install (`cargo install`) | 2 min 13 s with the cargo cache warm, a 53 MB binary |
-| Game size | 1,889 lines of YS code, 622 lines of content (cards, relics, foes, events) in YAML, 141 lines of tests; 612 KB of art, sound and font (the music WAV is 350 KB) |
+| Game size | 1,894 lines of YS code, 622 lines of content (cards, relics, foes, events) in YAML, 156 lines of tests; 612 KB of art, sound and font (the music WAV is 350 KB) |
 | Desktop bundle | 52 MB |
 | Web export | 11 MB (`bundle --web` from an engine checkout after `scripts/build-web.sh engine`, 3 min; see 7) |
 | Load to first frame, headless | 0.47 to 0.51 s (`shot --ticks 1`), 222 MB peak RSS |
@@ -48,7 +48,7 @@ examples: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe), no sound car
 - **Drawing**: `group` with `scale` for the lifted card, `clip` for the scrolling deck,
   `polyline` with round caps for the aiming arrow, a repeating sprite for the map's
   parchment. TTF text stays sharp at zoom 2 and in the browser.
-- **Tests**: 51 checks of cards, damage, statuses, turns, foe moves, relics, the map,
+- **Tests**: 55 checks of cards, damage, statuses, turns, foe moves, relics, the map,
   rewards, shops, events and unlocks, as plain YS.
 
 ## Friction
