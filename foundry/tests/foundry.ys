@@ -1,0 +1,55 @@
+!ys-0
+
+# Pure parts of Foundry: belts, buildings, recipes, laying a belt line,
+# and a save that loads back the same factory.
+
+w =: new-world(1)
+c =: cell-i(64 48)
+right =: step-i(c 0)
+
+# Three belts to the right into a hub, one plate on the first belt.
+line =: reduce(\(place-belt(_1 cell-i((64 + _2) 48) 0)) w range(3))
+line =: place-bld(line cell-i(67 48) "hub" 0)
+line =: assoc-in(line ["items" c] vector("plate" 0))
+moved =: nth(iterate(\(sim(_ (1 / 60))) line) 90)
+
+# A miner on the iron patch (center - 8) pushes ore onto a belt.
+iron =: cell-i(56 48)
+mined =: place-belt(place-bld(w iron "miner" 0) step-i(iron 0) 0)
+mined =: nth(iterate(\(sim(_ (1 / 60))) mined) 100)
+
+# A furnace takes ore and makes a plate.
+fb =: assoc(new-bld("furnace" 0) "buf" {"iron-ore" 1})
+furn =: assoc-in(w ["blds" c] fb)
+furn =: nth(iterate(\(sim(_ (1 / 60))) furn) 110)
+
+# Belt drag: a path around a building, each cell pointing at the next.
+blocked =: place-bld(w cell-i(66 48) "miner" 0)
+path =: belt-path(blocked cell-i(64 48) cell-i(68 48))
+laid =: lay-line(blocked path 0)
+
+# Saves: round trip.
+saved =: world-data(assoc(moved "delivered" {"circuit" 3}))
+back =: from-save(w saved)
+
+# Title: New factory starts playing.
+s0 =: test-init(1)
+play =: test-step(s0 {"pressed" ["enter"]})
+
+=>: check(
+  expect("step right" right cell-i(65 48))
+  expect("the plate reaches the hub" get(moved.delivered "plate") 1)
+  expect("no items left on the belt" count(moved.items) 0)
+  expect("iron under the start" ore-at(w iron) "iron")
+  expect("the miner put ore on its belt" nth(get(mined.items step-i(iron 0)) 0) "iron-ore")
+  expect("the furnace made a plate" get-in(furn ["blds" c "out"]) "plate")
+  truthy("a path was found" some? path)
+  expect("the path avoids the building" some?(some(\(_ == cell-i(66 48)) path)) false)
+  expect("the path ends at the target" last(path) cell-i(68 48))
+  expect("every path cell has a belt" count(laid.belts) count(path))
+  expect("delivered survives a save" get(back.delivered "circuit") 3)
+  expect("belts survive a save" back.belts moved.belts)
+  expect("starts on the title" s0.scene "title")
+  expect("New factory opens play" play.scene "play")
+  expect("assemblers default to gears" get(new-bld("assembler" 0) "r") "gear")
+  truthy("a stress row has 100 belts" \(_ >= 2400) count(stress-layout(w).belts)))

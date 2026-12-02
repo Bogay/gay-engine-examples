@@ -1,0 +1,80 @@
+!ys-0
+
+# Drawing a run: the ground as one repeating sprite, then the
+# shards, the gloom, the motes and the embers as one `sprites` batch each,
+# the wisp and its halo, and the effects, all through a camera on the wisp
+# (shaken by juice); the HUD on top.
+
+# The ground is one repeating image, anchored to the world.
+defn ground-view(s):
+  x =: s.wisp.x - (W / 2)
+  y =: s.wisp.y - (H / 2)
+  =>: hash-map("sprite" "ground" "repeat" true "offset" vector(x y) "x" x "y" y "w" W "h" H)
+
+defn foe-quad(f):
+  z =: get-in(KINDS [f.k "size"])
+  =>: vector(f.x f.y z z)
+
+defn foe-region(t f): str(f.k "-" rem(int((t * 4) + f.o) 2))
+
+defn foes-view(s):
+  when seq(s.foes):
+    =>: hash-map("sprites" vec(mapcat(foe-quad s.foes)) "sprite" "sprites" "regions" mapv(partial(foe-region s.time) s.foes))
+
+defn dot-quad(z p): vector(p.x p.y z z)
+
+defn motes-view(s):
+  when seq(s.motes):
+    =>: hash-map("sprites" vec(mapcat(partial(dot-quad 12) s.motes)) "sprite" "sprites" "region" "mote")
+
+defn shards-view(s):
+  when seq(s.shards):
+    =>: hash-map("sprites" vec(mapcat(partial(dot-quad 12) s.shards)) "sprite" "sprites" "regions" mapv(\(if((get(_ "v") > 1) "shard-big" "shard")) s.shards))
+
+defn ember-quad(s k):
+  p =: ember-pos(s k)
+  =>: vector(p.0 p.1 14 14)
+
+defn embers-view(s):
+  n =: up(s "embers")
+  when (n > 0):
+    =>: hash-map("sprites" vec(mapcat(partial(ember-quad s) range(n))) "sprite" "sprites" "region" "ember")
+
+defn wisp-view(s):
+  w =: s.wisp
+  blink =: (w.inv > 0) && flash(w.inv 12)
+  halo =: hash-map("sprite" "glow" "x" w.x "y" w.y "w" 96 "h" 96 "pivot" [0.5 0.5] "color" "#ffd66640" "blend" "add")
+  body =: hash-map("sprite" "sprites" "region" str("wisp-" rem(int(s.time * 6) 2)) "x" w.x "y" w.y "flip-x" (w.face < 0))
+  =>: if(blink vector(halo) vector(halo body))
+
+defn world-cmds(s):
+  base =: keep(identity vector(ground-view(s) shards-view(s) foes-view(s) motes-view(s) embers-view(s)))
+  =>: vec(concat(base wisp-view(s) vfx-view(s "world")))
+
+defn world-view(s):
+  cam =: hash-map("x" s.wisp.x "y" s.wisp.y)
+  =>: juice-view(s W H vector(camera-view(cam W H world-cmds(s))))
+
+# --- the HUD
+
+defn heart(k): hash-map("sprite" "sprites" "region" "heart" "x" (12 + (k * 14)) "y" 12)
+
+defn clock(t):
+  left =: max((DAWN - t) 0)
+  =>: str(int(left / 60) ":" if((rem(int(left) 60) < 10) "0" "") rem(int(left) 60))
+
+defn hud-lines(s):
+  bar =: min((s.xp / s.next) 1)
+  vector:
+    hash-map("rect" vector(0 (H - 6) W 6) "color" "#00000090")
+    hash-map("rect" vector(0 (H - 6) (W * bar) 6) "color" "#7fd8ff")
+    hash-map("text" clock(s.time) "x" (W / 2) "y" 6 "size" 2 "align" "center" "color" "#ffe9a8" "outline" [1 "#000000"])
+    hash-map("text" "until dawn" "x" (W / 2) "y" 24 "size" 1 "align" "center" "color" "#a0a8c0")
+    hash-map("text" str("level " s.lvl) "x" (W - 6) "y" 6 "size" 1 "align" "right" "color" "#e8e4d0")
+    hash-map("text" str(s.kills " gloom") "x" (W - 6) "y" 16 "size" 1 "align" "right" "color" "#a0a8c0")
+    hash-map("text" str(count(s.foes) " near") "x" (W - 6) "y" 26 "size" 1 "align" "right" "color" "#6c7488")
+
+defn hud-view(s): vec(concat(map(heart range(min(s.wisp.hp WISP-HP))) hud-lines(s)))
+
+defn play-view(s):
+  vec: concat(world-view(s) hud-view(s))
