@@ -34,12 +34,12 @@ app that keeps finished runs; the title shows the best five.
 ```bash
 cargo install --git https://github.com/Bogay/ysengine --rev 5611b6d gay-server --locked
 gay-server run gloamwell-hall          # http://127.0.0.1:8787, the address the game asks
-gay-server test gloamwell-hall --db    # its tests
+gay-server test gloamwell-hall --db    # its tests (8 checks)
 ```
 
 Online games can't make requests, so an online run is saved and sent the next time the game
-starts offline. Without the server the title says the hall is closed and everything else
-works.
+starts offline. The hall allows any origin (CORS), so a web export of the game reaches it too.
+Without the server the title says the hall is closed and everything else works.
 
 ## What it uses
 
@@ -56,7 +56,7 @@ works.
 
 ```bash
 gay-engine run gloamwell
-gay-engine test gloamwell     # 22 checks, online ones included
+gay-engine test gloamwell     # 25 checks, online and hall ones included
 ```
 
 `assets/` is made by `python3 tools/gloamwell_art.py gloamwell`.
