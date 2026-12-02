@@ -162,9 +162,10 @@ def speaker(d):
 
 
 def note(d):
-    d.ellipse((2, 10, 7, 14), fill=GOLD, outline=INK)
-    d.line((7, 12, 7, 2), fill=INK)
-    d.line((7, 2, 12, 4), fill=INK, width=2)
+    d.ellipse((2, 10, 7, 14), fill=GOLD, outline=GOLD_D)
+    d.line((7, 12, 7, 2), fill=GOLD_L)
+    d.line((7, 2, 12, 4), fill=GOLD_L, width=2)
+    d.line((12, 4, 12, 7), fill=GOLD_L)
 
 
 SPRITES = [
@@ -232,7 +233,6 @@ def write_sounds():
     write_wav("drop", tone(500, 900, 0.08, 0.2))
     write_wav("wrong", tone(140, 110, 0.18, 0.2, "square"))
     write_wav("fixed", tone(523, 523, 0.08, 0.2) + tone(659, 659, 0.08, 0.2) + tone(784, 1046, 0.25, 0.2))
-    write_wav("step", tone(300, 200, 0.03, 0.06, "noise"))
     # The placeholder music: a flat 1 kHz beep every half second, 4 s.
     beeps = []
     for _ in range(8):
