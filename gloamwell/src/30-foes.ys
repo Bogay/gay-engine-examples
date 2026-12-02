@@ -1,0 +1,85 @@
+!ys-0
+
+# The monsters. One flow field (tilemap-flow) from the cells of the standing
+# delvers tells every monster which way to go; it is rebuilt only when a
+# delver changes cell. Monsters within reach of the field walk to the centre
+# of their next cell; close to a delver they go straight at it, and a touch
+# costs the delver one light.
+
+FOES =::
+  rat: {speed: 46, hp: 2}
+  slime: {speed: 24, hp: 4}
+  skull: {speed: 34, hp: 3}
+
+defn new-foe(kind c):
+  m =: mid-of(c)
+  =>: hash-map("k" kind "x" m.0 "y" m.1 "hp" get-in(FOES [kind "hp"]) "inv" 0)
+
+defn standing(s): filterv(\(not(get(_ "down"))) s.delvers)
+
+defn goals(s): mapv(\(cell-of(get(_ "x") get(_ "y"))) standing(s))
+
+defn refresh-flow(s):
+  g =: goals(s)
+  cond:
+    (g == s.goals): s
+    empty?(g): assoc(s "goals" g "flow" nil)
+    else: assoc(s "goals" g "flow" tilemap-flow(s.grid g open? {"max" 22}))
+
+defn nearest-delver(s f): first(sort-by(partial(d2 f) standing(s)))
+
+defn toward(f tx ty step):
+  dx =: tx - f.x
+  dy =: ty - f.y
+  n =: max(clojure::math/sqrt(((dx * dx) + (dy * dy))) 0.001)
+  k =: min((step / n) 1)
+  =>: assoc(f "x" (f.x + (dx * k)) "y" (f.y + (dy * k)))
+
+defn foe-step(s dt f):
+  f =: assoc(f "inv" max((f.inv - dt) 0))
+  step =: get-in(FOES [f.k "speed"]) * dt
+  d =: nearest-delver(s f)
+  nxt =: when(s.flow flow-step(s.flow cell-of(f.x f.y)))
+  cond:
+    (f.inv > 0): f
+    nil?(d): f
+    within?(f 24 d): toward(f d.x d.y step)
+    nxt:
+      m =: mid-of(nxt)
+      =>: toward(f m.0 m.1 step)
+    else: f
+
+defn foes-step(s dt): assoc(s "foes" mapv(partial(foe-step s dt) s.foes))
+
+# Touches: a standing delver without its moment of safety loses one light.
+defn touched?(s d): (d.inv <= 0) && not(d.down) && some(partial(within? d 10) s.foes)
+
+defn hurt(d):
+  hp =: d.hp - 1
+  =>: merge(d hash-map("hp" hp "inv" 1.0 "down" (hp <= 0)))
+
+defn touches(s):
+  hit =: filterv(partial(touched? s) s.delvers)
+  s =: assoc(s "delvers" mapv(\(if(touched?(s _) hurt(_) _)) s.delvers))
+  =>: if(seq(hit) assoc(s "sfx" conj(s.sfx "hurt")) s)
+
+# Swings: every monster within REACH of a swing point takes one hit and is
+# pushed back. Dead ones drop nothing; the kills count for the run.
+defn swing-hits?(f d):
+  p =: swing-point(d)
+  =>: d.hit && within?(f REACH hash-map("x" p.0 "y" p.1))
+
+defn struck?(s f): some(partial(swing-hits? f) s.delvers)
+
+defn knock(s f):
+  d =: nearest-delver(s f)
+  m =: if(d toward(f d.x d.y (0 - 8)) f)
+  m =: if(wall-at?(s m.x m.y) f m)
+  =>: merge(f hash-map("x" m.x "y" m.y "hp" (f.hp - 1) "inv" 0.25))
+
+defn swings(s):
+  hits =: filterv(partial(struck? s) s.foes)
+  foes =: mapv(\(if(struck?(s _) knock(s _) _)) s.foes)
+  live =: filterv(\(get(_ "hp") > 0) foes)
+  s =: assoc(s "foes" live "kills" (s.kills + (count(foes) - count(live))))
+  =>: if(seq(hits) assoc(s "sfx" conj(s.sfx "hit")) s)

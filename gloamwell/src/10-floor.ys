@@ -1,0 +1,75 @@
+!ys-0
+
+# A floor: rooms and halls from the procgen package, on their own roll
+# stream per run and floor, so the same room seed makes the same well on every
+# machine. The delvers start in the first room; the stairs go in the cell
+# farthest from it; monsters, potions and coins are scattered away from the
+# start. The heartstone lies in the last room of the fourth floor.
+
+T =: 16
+COLS =: 48
+ROWS =: 32
+FLOORS =: 4
+
+defn open?(tile): tile != "#"
+
+defn tile-of(s c): get(get(s.grid c.1) c.0 "#")
+
+defn cell-of(x y): vector(int(floor(x / T)) int(floor(y / T)))
+
+defn mid-of(c): vector(((c.0 * T) + 8) ((c.1 * T) + 8))
+
+defn far-from?(a gap c):
+  dx =: c.0 - a.0
+  dy =: c.1 - a.1
+  =>: ((dx * dx) + (dy * dy)) >= (gap * gap)
+
+# Monster kinds by floor: rats from the first, slimes from the second,
+# skulls from the third.
+defn foe-kinds(n):
+  cond:
+    (n == 1): vector("rat")
+    (n == 2): vector("rat" "slime")
+    else: vector("rat" "slime" "skull")
+
+defn make-level(s n):
+  =>: roll-on(s str("run-" get(s "runs" 0) "-floor-" n) procgen-rooms COLS ROWS {"depth" 4 "min-room" 4 "max-room" 9})
+
+defn place(kind c):
+  m =: mid-of(c)
+  =>: hash-map("k" kind "x" m.0 "y" m.1)
+
+defn new-floor(s n):
+  d s =: make-level(s n)
+  g =: d.grid
+  start =: procgen-rect-center(first(d.rooms))
+  reach =: grid-flood(g start open?)
+  stairs =: last(reach)
+  spots =: filterv(partial(far-from? start 7) reach)
+  foe-cells s =: procgen-scatter(s spots (5 + (3 * n)) 3)
+  kinds =: foe-kinds(n)
+  foes =: map-indexed(\(new-foe(nth(kinds rem(_1 count(kinds))) _2)) foe-cells)
+  potion-cells s =: procgen-scatter(s spots 2 6)
+  coin-cells s =: procgen-scatter(s spots 8 3)
+  stone =: when((n == FLOORS) procgen-rect-center(last(d.rooms)))
+  items =: concat(map(partial(place "potion") potion-cells) map(partial(place "coin") coin-cells) if(stone vector(place("heartstone" stone)) vector()))
+  m =: mid-of(start)
+  s =: merge(s hash-map("floor" n "grid" g "tiles" tile-names(g stairs) "stairs" stairs "foes" vec(foes) "items" vec(items) "flow" nil "goals" nil "trail" vector()))
+  =>: assoc(s "delvers" mapv(\(at-start(_ m)) s.delvers))
+
+defn at-start(d m): merge(d hash-map("x" (m.0 + if((d.p == 0) (0 - 6) 6)) "y" m.1 "atk" 0 "inv" 1))
+
+# The tile names to draw, made once a floor: walls, three floors by a hash
+# of the cell, and the stairs.
+defn tile-name(stairs cx cy t):
+  h =: rem(((cx * 7) + (cy * 13)) 11)
+  cond:
+    (t == "#"): "wall"
+    (vector(cx cy) == stairs): "stairs"
+    (h == 0): "floor-2"
+    (h < 4): "floor-1"
+    else: "floor-0"
+
+defn tile-row(stairs cy row): vec(map-indexed(\(tile-name(stairs _1 cy _2)) row))
+
+defn tile-names(g stairs): vec(map-indexed(partial(tile-row stairs) g))
