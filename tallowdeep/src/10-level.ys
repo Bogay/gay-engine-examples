@@ -1,0 +1,65 @@
+!ys-0
+
+# A depth: rooms and halls from the procgen package on their own roll stream
+# (one per run and depth, so a saved run makes the same depth again), the
+# stairs at the far end, and monsters and things scattered where you can
+# walk. Depth 6 has no stairs; the Everflame waits in its last room.
+
+COLS =: 56
+ROWS =: 22
+DEPTHS =: 6
+
+# What lives where, by depth.
+FOES =::
+  rat:   {glyph: r, name: rat, hp: 3, atk: 1, color: '#c08a64'}
+  moth:  {glyph: m, name: moth, hp: 1, atk: 0, color: '#e6e0b0'}
+  shade: {glyph: S, name: shade, hp: 5, atk: 2, color: '#8a7ad8'}
+  hound: {glyph: h, name: bone hound, hp: 7, atk: 2, color: '#e0e0e0'}
+
+ITEMS =::
+  wax:   {glyph: '%', name: wax stub, color: '#f2d27a'}
+  salve: {glyph: '!', name: salve, color: '#e05a6a'}
+  coin:  {glyph: '$', name: old coin, color: '#e8b84a'}
+  flame: {glyph: '*', name: Everflame, color: '#ffffff'}
+
+defn open?(t): t != "#"
+
+defn foe-kinds(n):
+  cond:
+    (n == 1): vector("rat" "moth")
+    (n == 2): vector("rat" "moth" "rat")
+    (n == 3): vector("rat" "moth" "shade")
+    (n == 4): vector("moth" "shade" "hound")
+    else: vector("shade" "hound" "moth" "hound")
+
+defn make-level(s n):
+  =>: roll-on(s str("run-" s.run "-depth-" n) procgen-rooms COLS ROWS {"depth" 4 "min-room" 4 "max-room" 10})
+
+defn cheb(a b): max(abs(a.0 - b.0) abs(a.1 - b.1))
+
+defn far-from?(c d x): cheb(c x) >= d
+
+defn new-foe(kind c):
+  =>: hash-map("k" kind "c" c "hp" get-in(FOES [kind "hp"]) "awake" false)
+
+defn new-item(kind c): hash-map("k" kind "c" c)
+
+defn new-depth(s n):
+  d s =: make-level(s n)
+  g =: d.grid
+  start =: procgen-rect-center(first(d.rooms))
+  reach =: grid-flood(g start open?)
+  last-room =: procgen-rect-center(last(d.rooms))
+  stairs =: when((n < DEPTHS) last(reach))
+  spots =: filterv(partial(far-from? start 6) reach)
+  foe-cells s =: procgen-scatter(s spots (3 + (2 * n)) 3)
+  kinds =: foe-kinds(n)
+  foes =: map-indexed(\(new-foe(nth(kinds rem(_1 count(kinds))) _2)) foe-cells)
+  wax-cells s =: procgen-scatter(s reach max(3 (6 - quot(n 2))) 6)
+  salve-cells s =: procgen-scatter(s spots if((n > 2) 2 1) 8)
+  coin-cells s =: procgen-scatter(s spots 4 4)
+  flame =: when((n == DEPTHS) vector(new-item("flame" last-room)))
+  items =: concat(map(partial(new-item "wax") wax-cells) map(partial(new-item "salve") salve-cells) map(partial(new-item "coin") coin-cells) flame)
+  free =: \(not(contains?(set(cons(start stairs)) get(_ "c"))))
+  s =: merge(s hash-map("depth" n "grid" g "stairs" stairs "pos" start "nav" nav-grid(g ".") "foes" vec(foes) "items" filterv(free items) "mem" hash-set()))
+  =>: redraw(see(s))

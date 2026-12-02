@@ -1,0 +1,161 @@
+!ys-0
+
+# The screen as a tui tree: the map (cached in the state as styled runs of
+# characters, made again after each turn), the side panel, the log and the
+# key line, with the help and the end of a run as popups.
+
+INK =: '#c9bfa8'
+DIM =: '#6a6254'
+
+ST-YOU =:: {fg: '#ffe08a', bold: true}
+ST-WALL =:: {fg: '#9c8a6c'}
+ST-NEAR =:: {fg: '#c8a660'}
+ST-FAR =:: {fg: '#6e5e44'}
+ST-MEM-WALL =:: {fg: '#3e3a33'}
+ST-MEM =:: {fg: '#2c2924'}
+ST-STAIRS =:: {fg: '#ffffff', bold: true}
+ST-MEM-STAIRS =:: {fg: '#5a5650'}
+ST-NONE =:: {}
+
+defn item-style(k): hash-map("fg" get-in(ITEMS [k "color"]))
+
+defn foe-style(k): hash-map("fg" get-in(FOES [k "color"]) "bold" true)
+
+defn by-cell(xs): into(hash-map() map(\(vector(get(_ "c") _)) xs))
+
+defn tile-cell(s c t):
+  lit =: contains?(s.lit c)
+  seen =: contains?(s.mem c)
+  cond:
+    not(seen): vector(" " ST-NONE)
+    (c == s.stairs): vector(">" if(lit ST-STAIRS ST-MEM-STAIRS))
+    wall?(t): vector("#" if(lit ST-WALL ST-MEM-WALL))
+    not(lit): vector("." ST-MEM)
+    (cheb(c s.pos) <= 2): vector("." ST-NEAR)
+    else: vector("." ST-FAR)
+
+defn map-cell(s foes items y x):
+  c =: vector(x y)
+  f =: get(foes c)
+  it =: get(items c)
+  cond:
+    (c == s.pos): vector("@" ST-YOU)
+    (f && contains?(s.lit c)): vector(get-in(FOES [f.k "glyph"]) foe-style(f.k))
+    (it && contains?(s.mem c)): vector(get-in(ITEMS [it.k "glyph"]) if(contains?(s.lit c) item-style(it.k) ST-MEM-WALL))
+    else: tile-cell(s c grid-get(s.grid c))
+
+# Join cells that look the same into one span. (partition-by isn't in ysc.)
+defn add-cell(spans cell):
+  last-span =: peek(spans)
+  same =: (some?(last-span) && (second(last-span) == second(cell)))
+  =>: if(same assoc(spans dec(count(spans)) vector(str(first(last-span) first(cell)) second(cell))) conj(spans cell))
+
+defn map-row(s foes items y):
+  =>: reduce(add-cell vector() map(partial(map-cell s foes items y) range(COLS)))
+
+defn redraw(s):
+  foes =: by-cell(s.foes)
+  items =: by-cell(s.items)
+  =>: assoc(s "rows" mapv(partial(map-row s foes items) range(ROWS)))
+
+# --- Panels ---
+
+defn flash?(s): (s.tick - get(s "flash" (0 - 99))) < 6
+
+defn map-panel(s)::
+  paragraph:: s.rows
+  block:
+    borders: all
+    border-type: rounded
+    border-style:: hash-map("fg" if(flash?(s) "#e06060" "#5a4a36"))
+    title:: str(" Tallowdeep - depth " s.depth " of " DEPTHS " ")
+    title-style: {fg: '#f2d27a', bold: true}
+    title-bottom:: str(" turn " s.turn " ")
+    title-align: center
+
+defn near-row(f):
+  =>: vector(vector(get-in(FOES [f.k "glyph"]) foe-style(f.k)) foe-name(f) vector(str(f.hp) {"fg" "#a09880"}))
+
+defn seen-foes(s): filterv(\(contains?(s.lit get(_ "c"))) s.foes)
+
+defn stats(s):
+  r =: radius(s.wax)
+  =>: vector(vector(vector("Salves " {"fg" DIM}) vector(str(s.salves) {"fg" "#e05a6a" "bold" true}) vector("  E drinks" {"fg" DIM})) vector(vector("Coins  " {"fg" DIM}) vector(str(s.coins) {"fg" "#e8b84a"})) vector(vector("Snuffed " {"fg" DIM}) str(s.kills)) vector(vector("Light  " {"fg" DIM}) vector(str(r " cells") {"fg" if((r <= 3) "#e06060" "#f2d27a")})) vector(vector("Score  " {"fg" DIM}) vector(str(score(s)) {"bold" true})))
+
+defn side(s)::
+  rows: [3, 3, 7, fill, 6]
+  children:
+  - gauge:: (s.hp / MAX-HP)
+    label:: str("HP " max(0 s.hp) " / " MAX-HP)
+    bar: {fg: '#b8404a', bg: '#2a1618'}
+    style: {fg: white}
+    block: {borders: all, border-type: rounded, border-style: {fg: '#5a4a36'}}
+  - gauge:: (s.wax / MAX-WAX)
+    label:: str("Wax " s.wax)
+    bar: {fg: '#d8b45a', bg: '#2a2414'}
+    unicode: true
+    block: {borders: all, border-type: rounded, border-style: {fg: '#5a4a36'}}
+  - paragraph:: stats(s)
+    block: {borders: all, border-type: rounded, border-style: {fg: '#5a4a36'}, padding: [1, 0]}
+  - table:: mapv(near-row take(8 seen-foes(s)))
+    widths: [1, fill, 2]
+    header: ['', in sight, hp]
+    style: {fg: '#a09880'}
+    block: {borders: all, border-type: rounded, border-style: {fg: '#5a4a36'}, title: ' Near ', title-style: {fg: '#a09880'}}
+  - sparkline:: s.trail
+    max:: MAX-WAX
+    style: {fg: '#d8b45a'}
+    block: {borders: all, border-type: rounded, border-style: {fg: '#5a4a36'}, title: ' Candle ', title-style: {fg: '#a09880'}}
+
+defn log-line(m): vector(vector(first(m) {"fg" second(m)}))
+
+defn log-panel(s)::
+  paragraph:: mapv(log-line take-last(4 s.log))
+  block: {borders: [top], title: ' Log ', border-style: {fg: '#3e3428'}, title-style: {fg: '#6a6254'}}
+
+defn key-hint(k what): vector(vector(str(" " k " ") {"fg" "#0b0a09" "bg" "#a09070"}) vector(str(" " what " ") {"fg" DIM}))
+
+defn keys-line():
+  =>: vector(vec(concat(key-hint("arrows/hjkl" "move") key-hint("X" "explore") key-hint("spc" "wait") key-hint("E" "salve") key-hint("G" "down") key-hint("F" "help") key-hint("esc" "save"))))
+
+defn help-popup()::
+  paragraph:
+  - - ['How to stay lit', {fg: '#f2d27a', bold: true}]
+  - ''
+  - 'Your candle burns one wax a turn. Less wax, less light;'
+  - 'none, and the cold hurts you. Walk over % to melt it in.'
+  - ''
+  - - ['r ', {fg: '#c08a64', bold: true}]
+    - 'rats chase you once they see you.'
+  - - ['m ', {fg: '#e6e0b0', bold: true}]
+    - 'moths come to the light and eat wax.'
+  - - ['S ', {fg: '#8a7ad8', bold: true}]
+    - 'shades freeze in your light. Keep them lit.'
+  - - ['h ', {fg: '#e0e0e0', bold: true}]
+    - 'bone hounds are tough. Fight them in halls.'
+  - ''
+  - - ['! ', {fg: '#e05a6a', bold: true}]
+    - 'salve   '
+    - ['$ ', {fg: '#e8b84a', bold: true}]
+    - 'coin   '
+    - ['> ', {bold: true}]
+    - 'stairs   '
+    - ['* ', {fg: white, bold: true}]
+    - 'the Everflame'
+  - ''
+  - - ['Any key closes this.', {dim: true}]
+  area: [12, 6, 56, 18]
+  block: {borders: all, border-type: double, title: ' Help ', padding: [2, 1], style: {bg: '#18140f'}, border-style: {fg: '#f2d27a'}}
+
+defn over-popup(s)::
+  paragraph:: vector(vector(vector(if((s.over == "won") "The Everflame is lit." "The dark takes you.") hash-map("fg" if((s.over == "won") "#ffffff" "#e06060") "bold" true))) "" str("Depth " s.depth ", " s.turn " turns") str(s.kills " snuffed, " s.coins " coins") "" vector(vector("Score " {"fg" DIM}) vector(str(score(s)) {"fg" "#f2d27a" "bold" true})) vector(vector(if((score(s) > s.best-before) "A new best." "") {"fg" "#f2d27a"})) "" vector(vector("Enter goes back to the title." {"dim" true})))
+  align: center
+  area: [20, 8, 40, 13]
+  block: {borders: all, border-type: double, padding: [1, 1], style: {bg: '#18140f'}, border-style: {fg: '#f2d27a'}}
+
+defn play-screen(s)::
+  rows: [24, fill, 1]
+  children:: vector(hash-map("cols" [58 "fill"] "children" vector(map-panel(s) side(s))) log-panel(s) hash-map("paragraph" keys-line()) if((s.popup == "help") help-popup() nil) if(s.over over-popup(s) nil))
+
+defn screen(s):
+  if (s.scene == "title"): title-screen(s) play-screen(s)
