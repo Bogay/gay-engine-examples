@@ -1,0 +1,69 @@
+!ys-0
+
+# Drawing the street at dusk: one lit group whose ambient is the evening,
+# lit lamps as warm lights, each wick with a small lantern of its own.
+
+TILE =: 16
+OY =: 2
+DUSK =: "#4c5272"
+
+defn cell-mid(x y): vector(((x * TILE) + 8) (OY + ((y * TILE) + 8)))
+
+defn house-region(x y): str("house" rem(((x * 7) + (y * 13)) 3))
+
+defn near-street?(s x y):
+  some: \(walkable?(kind-at(s (x + _.0) (y + _.1)))) vector([0 1] [1 0] [-1 0] [0 -1] [1 1] [-1 1] [1 -1] [-1 -1])
+
+defn cell-region(s i t):
+  x =: cell-x(i)
+  y =: cell-y(i)
+  k =: kind-at(s x y)
+  cond:
+    ((k == "house") && near-street?(s x y)): house-region(x y)
+    (k == "house"): "yard"
+    (k == "canal"): str("canal" rem((quot(t 30) + x) 2))
+    (k == "lamp"): "street"
+    else: k
+
+defn ground-view(s):
+  cells =: range((W * H))
+  =>: hash-map("sprites" vec(mapcat(\(conj(cell-mid(cell-x(_) cell-y(_)) TILE TILE)) cells)) "sprite" "street" "regions" mapv(\(cell-region(s _ s.tick)) cells))
+
+defn lamps-view(s):
+  ls =: s.lamps
+  =>: hash-map("sprites" vec(mapcat(\(conj(cell-mid(cell-x(_) cell-y(_)) TILE TILE)) ls)) "sprite" "street" "regions" mapv(\(if(lit?(s _) "lamp-lit" "lamp")) ls))
+
+defn lamp-light(s i):
+  m =: cell-mid(cell-x(i) cell-y(i))
+  =>: hash-map("light2d" vector(m.0 (m.1 - 4)) "radius" 44 "color" "#ffcf7a")
+
+# How far the wicks are between their last cell and this one.
+defn beat-frac(s):
+  if (s.result || s.fault || s.preview): 1 (rem(s.tick BEAT-TICKS) / BEAT-TICKS)
+
+defn wick-pos(w f):
+  a =: cell-mid(w.px w.py)
+  b =: cell-mid(w.x w.y)
+  =>: vector((a.0 + ((b.0 - a.0) * f)) (a.1 + ((b.1 - a.1) * f)))
+
+defn wick-view(s f k):
+  w =: nth(s.wicks k)
+  p =: wick-pos(w f)
+  =>: hash-map("sprite" "street" "region" str("wick" k) "x" p.0 "y" p.1)
+
+defn wick-light(s f k):
+  p =: wick-pos(nth(s.wicks k) f)
+  =>: hash-map("light2d" vector(p.0 (p.1 - 6)) "radius" 22 "color" "#b8d0ff")
+
+defn view(s):
+  f =: beat-frac(s)
+  ks =: range(count(s.wicks))
+  world =:
+    concat:
+      vector(ground-view(s) lamps-view(s))
+      map(partial(lamp-light s) filter(\(lit?(s _)) s.lamps))
+      map(partial(wick-light s f) ks)
+      map(partial(wick-view s f) ks)
+  # What the wicks say is drawn by the game, over the viewport, in its
+  # code font (this machine has only the bitmap font).
+  vector: hash-map("group" vec(world) "ambient" DUSK)

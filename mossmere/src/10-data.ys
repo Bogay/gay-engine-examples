@@ -1,0 +1,123 @@
+!ys-0
+
+# The map, the items, the crops and the seasons: plain data the rest reads.
+
+MAP-TEXT =: |
+  TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+  TT............T..........,.........,.,TT
+  T..HHHH,....,......T.......SSS...,T.,..T
+  T..HHHH,........o....,.....SSS.........T
+  T..HHHHB................,......n.......T
+  T..,.=...L,........L......L......,..,..T
+  T.===================================..T
+  T.FFFFFFFF=FFFFFFFF...,.=,....,........T
+  T.F_______________F...b.=..............T
+  T.F_______________F.....=..............T
+  T.F_______________F...,.=........o....TT
+  T.F_______________F....L=..b......,....T
+  T.F_______________F.....=..........,...T
+  TTF_______________F.....=...,..,..T....T
+  T.F_______________F.....=.....~~~~~~..TT
+  T.F_______________F..T.,=...~~~~~~~~~..T
+  T.F_______________F.....=...~~~~~~~~~..T
+  T.F_______________F.,...=...~~~~~~~~~..T
+  T.F_______________F.....=...~~~~~~~~~..T
+  T.FFFFFFFFFFFFFFFFF....L=...~~~~~~~~~..T
+  TT.,....................=,..~~~~~~~~~,.T
+  T.,..b....,.............=,..~~~~~~~~~..T
+  T...T.......b..,....T...=...~~~~~~~~~..T
+  T...,..,.T...,..,....,..=....~~~~~~~.,.T
+  T.........,....o.....,..=======........T
+  T,....,......T.................L....T..T
+  TT....,...,..........................,TT
+  TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+
+TILE =: 16
+MW =: 40
+MH =: 28
+DAYS-PER-SEASON =: 7
+CAN-MAX =: 24          # waterings in a full can
+START-GOLD =: 300
+SEASONS =:: [spring, summer, autumn, winter]
+WEEKDAYS =:: [mon, tue, wed, thu, fri, sat, sun]
+
+# One character per 16 px cell:
+#   . grass   , grass with flowers   = path   ~ water   _ farmland
+#   T tree   F fence   o rock   b bush   L lamp post   n sign
+#   H the house   S the shop stall   B the shipping bin
+MAP =: tilemap-parse(MAP-TEXT)
+
+SOLID =: set(["T" "F" "o" "b" "L" "n" "H" "S" "B" "~"])
+
+defn tile(cx cy): tile-at(MAP cx cy)
+
+defn solid?(t): contains?(SOLID t)
+
+defn cell-i(cx cy): (cy * MW) + cx
+
+defn i-cell(i): vector(rem(i MW) quot(i MW))
+
+# Items: what they show as, what the shop asks and what shipping pays.
+ITEMS =::
+  hoe: {icon: hoe, kind: tool}
+  can: {icon: can, kind: tool}
+  cake: {icon: cake, kind: gift, buy: 120, sell: 40}
+  seeds-turnip: {icon: seeds-turnip, kind: seed, crop: turnip, buy: 20}
+  seeds-strawberry: {icon: seeds-strawberry, kind: seed, crop: strawberry, buy: 60}
+  seeds-tomato: {icon: seeds-tomato, kind: seed, crop: tomato, buy: 40}
+  seeds-sunflower: {icon: seeds-sunflower, kind: seed, crop: sunflower, buy: 35}
+  seeds-pumpkin: {icon: seeds-pumpkin, kind: seed, crop: pumpkin, buy: 90}
+  seeds-snowpea: {icon: seeds-snowpea, kind: seed, crop: snowpea, buy: 30}
+  turnip: {icon: item-turnip, kind: crop, sell: 45}
+  strawberry: {icon: item-strawberry, kind: crop, sell: 30}
+  tomato: {icon: item-tomato, kind: crop, sell: 25}
+  sunflower: {icon: item-sunflower, kind: crop, sell: 85}
+  pumpkin: {icon: item-pumpkin, kind: crop, sell: 260}
+  snowpea: {icon: item-snowpea, kind: crop, sell: 20}
+
+# Crops: days of watering to ripen, the seasons they grow in, and for the
+# ones that keep bearing, the days until the next picking.
+CROPS =::
+  turnip: {days: 4, seasons: [spring], yield: 1}
+  strawberry: {days: 7, seasons: [spring], regrow: 3, yield: 2}
+  tomato: {days: 8, seasons: [summer], regrow: 3, yield: 2}
+  sunflower: {days: 6, seasons: [summer, autumn], yield: 1}
+  pumpkin: {days: 10, seasons: [autumn], yield: 1}
+  snowpea: {days: 5, seasons: [winter], regrow: 2, yield: 3}
+
+defn item(k): get(ITEMS k)
+
+defn crop-info(k): get(CROPS k)
+
+defn grows-in?(crop season): some?(some(\(_ == season) get(crop-info(crop) "seasons")))
+
+# What the shop has: seeds that grow this season, and cake.
+defn shop-goods(season):
+  seeds =: filter(\(grows-in?(get(item(_) "crop") season)) ["seeds-turnip" "seeds-strawberry" "seeds-tomato" "seeds-sunflower" "seeds-pumpkin" "seeds-snowpea"])
+  =>: vec(concat(seeds ["cake"]))
+
+# Big things drawn over the ground, sorted by their feet: [region x y].
+# Trees, rocks, bushes, lamps and the sign come from the map; the house,
+# the stall and the bin have one cell each that names them.
+PROP-REGIONS =:: {"T": "tree", "o": "rock", "b": "bush", "L": "lamp", "n": "sign", "B": "bin"}
+
+defn prop-at(cx cy t):
+  base =: get(PROP-REGIONS t)
+  when base:
+    vector(base ((cx * TILE) + 8) if((t == "T") ((cy * TILE) + 15) ((cy * TILE) + 16)))
+
+defn row-props(cy): map(\(prop-at(_ cy tile(_ cy))) range(MW))
+
+MAP-PROPS =: vec(remove(nil? mapcat(row-props range(MH))))
+
+# The house covers cells 3-6 x 2-4 and the stall 27-29 x 2-3.
+HOUSE-AT =: vector(80 80)
+STALL-AT =: vector(456 64)
+LAMPS =: vec(map(\(vector(_.1 (_.2 - 28))) filter(\(_.0 == "lamp") MAP-PROPS)))
+WINDOWS =: vector(vector(62 57) vector(97 57))
+
+# Where people stand. Pip walks a loop around the big tree.
+WREN-AT =: vector(456 78)
+BRAM-AT =: vector(440 302)
+PIP-LOOP =: vector(vector(312 136) vector(344 136) vector(344 216) vector(312 216))
+START-AT =: vector(80 104)

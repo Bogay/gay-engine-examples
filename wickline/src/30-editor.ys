@@ -1,0 +1,260 @@
+!ys-0
+
+# The code editor: the prelude's text area with line numbers in the code
+# font, plus what a code editor needs and the text area leaves out: tab
+# and auto-indent, problems as you type (the engine's `fs` "code" lint),
+# completions (its "complete"), and the error line of the last run.
+#
+# The checks run on the street machine's code, not on this game's: at the
+# start the game reads machine/main.ys and machine/src/*.ys and hands them
+# to every request as unsaved files over its own (which it blanks), with
+# the player's program as src/player.ys. So unknown names, arity and
+# "this name is the machine's" are all checked against what will run.
+#
+# The text area's cursor isn't public, so this reads and sets it through
+# the prelude's ui-impl-fields-* helpers, as the scene editor's Code tool does.
+
+CODE-ID =: "code"
+CODE-RECT =: vector(8 34 520 404)
+CODE-OPTS =: hash-map("font" "code" "size" 16 "line-numbers" true)
+PLAYER-FILE =: "src/player.ys"
+LINT-WAIT =: 0.4
+COMP-WAIT =: 0.15
+COMP-ROWS =: 7
+
+# ---- the machine's files, for the checks
+
+# Ask for the files the checks need: the machine's and this game's src.
+defn code-base-requests():
+  vector:
+    fs-read("m-main" "machine/main.ys" "text")
+    fs-list("m-src" "machine/src")
+    fs-list("own-src" "src")
+
+defn ys-file?(e): (not(e.dir) && clojure::string/ends-with?(e.name ".ys") && (e.name != "bot.ys"))
+
+# Take the answers in: {"files" {path text} "want" n}. The machine's src
+# files go in as src/m-<name> and its main.ys over this game's main.ys;
+# this game's own src files are blanked.
+defn code-base-step(s in):
+  b =: s.base
+  b =: if(fs-text(in "m-main") assoc-in(b ["files" "main.ys"] fs-text(in "m-main")) b)
+  own =: fs-entries(in "own-src")
+  b =: if(own reduce(\(assoc-in(_1 ["files" str("src/" _2.name)] "!ys-0\n")) b filter(ys-file? own)) b)
+  ms =: when(fs-entries(in "m-src") filter(ys-file? fs-entries(in "m-src")))
+  b =: if(ms assoc(b "want" count(ms)) b)
+  reads =: mapv(\(fs-read(str("m-" _.name) str("machine/src/" _.name) "text")) (ms || vector()))
+  got =: keep(\(when(fs-text(in str("m-" _)) vector(str("src/m-" _) fs-text(in str("m-" _))))) get(b "names" vector()))
+  b =: if(ms assoc(b "names" mapv(\(_.name) ms)) b)
+  b =: reduce(\(assoc-in(_1 ["files" _2.0] _2.1)) b got)
+  =>: vector(assoc(s "base" b) reads)
+
+defn code-base-ready?(s):
+  b =: s.base
+  =>: some?(get(b "want")) && (count(filter(\(clojure::string/starts-with?(_ "src/m-")) keys(b.files))) == b.want)
+
+defn code-files(s text): assoc(s.base.files PLAYER-FILE text)
+
+# The program, and the machine's files: a clash with one of the machine's
+# names is reported on the machine's file (see machine-clash).
+defn lint-only(s): vec(cons(PLAYER-FILE filter(machine-file? keys(s.base.files))))
+
+defn machine-file?(f): (f == "main.ys") || clojure::string/starts-with?(str(f) "src/m-")
+
+# ---- text helpers
+
+defn lines-of(t): clojure::string/split(str(t) /\n/ -1)
+
+# [line col] (from 1) of index i.
+defn line-col(t i):
+  before =: subs(t 0 i)
+  nl =: clojure::string/last-index-of(before "\n")
+  =>: vector(inc(count(re-seq(/\n/ before))) inc(i - inc(or(nl -1))))
+
+# The index of line ln (from 1).
+defn line-start(t ln):
+  ls =: lines-of(t)
+  =>: reduce(+ 0 map(\(inc(count(_))) take(dec(clamp(ln 1 count(ls))) ls)))
+
+defn name-char?(c): boolean(re-matches(/[A-Za-z0-9_?!*+<>'-]/ str(c)))
+
+# Where the name that ends at index i starts.
+defn word-start(t i): i - count(take-while(name-char? reverse(subs(t max(0 (i - 60)) i))))
+
+defn indent-of(line): count(take-while(\(str(_) == " ") line))
+
+defn cursor(ui): get(ui-impl-fields-mem(ui CODE-ID) "cur" 0)
+
+# The cursor, inside the text (the area keeps it across programs).
+defn cursor-in(s): clamp(cursor(s.ui) 0 count(s.text))
+
+defn set-cursor(ui i): ui-impl-fields-keep(ui CODE-ID merge(ui-impl-fields-mem(ui CODE-ID) hash-map("cur" i "anc" i)))
+
+defn splice(t a b s): str(subs(t 0 a) s subs(t b))
+
+# After the text area put a newline in at index c - 1: the indent of the
+# line above, two more after a line ending in ":".
+defn auto-indent(t0 t1 c):
+  nl? =: (count(t1) == inc(count(t0))) && (c > 0) && (c <= count(t1)) && (subs(t1 (c - 1) c) == "\n") && (splice(t1 (c - 1) c "") == t0)
+  if nl?:
+    then:
+      lc =: line-col(t1 (c - 1))
+      above =: nth(lines-of(t1) (lc.0 - 1))
+      more =: if(clojure::string/ends-with?(clojure::string/trimr(above) ":") 2 0)
+      pad =: apply(str repeat((indent-of(above) + more) " "))
+      =>: vector(splice(t1 c c pad) (c + count(pad)))
+    else: nil
+
+# ---- input the editor takes before the ui sees it
+
+defn strip-keys(in ks):
+  without =: \(apply(dissoc _ ks))
+  =>: assoc(in "pressed" without(get(in "pressed" {})) "repeated" without(get(in "repeated" {})))
+
+defn key?(in k): boolean(get-in(in ["pressed" k]) || get-in(in ["repeated" k]))
+
+defn ctrl?(in): boolean(get-in(in ["keys" "ctrl"]) || get-in(in ["keys" "super"]))
+
+# ---- the editor, once an update
+
+defn comp-open?(s): seq(get(s.comp "items"))
+
+# Keys for the completion list (it takes up, down, enter, tab and escape
+# while open) and tab for two spaces; returns [s in].
+defn editor-keys(s in focused):
+  cond:
+    (focused && comp-open?(s)):
+      c =: s.comp
+      n =: count(c.items)
+      i =: c.i
+      i =: if(key?(in "down") rem((i + 1) n) i)
+      i =: if(key?(in "up") rem(((i + n) - 1) n) i)
+      take? =: key?(in "enter") || key?(in "tab")
+      c =: assoc(c "i" i)
+      c =: if(take? assoc(c "take" nth(c.items i)) c)
+      c =: if((take? || key?(in "escape")) assoc(c "items" vector()) c)
+      =>: vector(assoc(s "comp" c) strip-keys(in vector("up" "down" "enter" "tab" "escape")))
+    (focused && key?(in "tab")): vector(assoc(s "tab" true) strip-keys(in vector("tab")))
+    else: vector(s in)
+
+defn editor-widget(ui s): ui-text-area(ui CODE-ID CODE-RECT s.text CODE-OPTS)
+
+# After the frame: the new text, tab, auto-indent, a taken completion, and
+# when to ask for checks. Returns s with "ui" and "text".
+defn editor-after(s ui dt):
+  t0 =: s.text
+  t1 =: ui-value(ui CODE-ID t0)
+  c =: clamp(cursor(ui) 0 count(t1))
+  ai =: when((t1 != t0) auto-indent(t0 t1 c))
+  r =:
+    cond:
+      ai: ai
+      get(s "tab"): vector(splice(t1 c c "  ") (c + 2))
+      get(s.comp "take"):
+        it =: s.comp.take
+        a =: s.comp.a
+        =>: vector(splice(t1 a c it.name) (a + count(it.name)))
+      else: nil
+  t2 =: if(r r.0 t1)
+  ui =: if(r set-cursor(ui r.1) ui)
+  c2 =: if(r r.1 c)
+  changed =: (t2 != t0)
+  typed-name =: changed && (c2 > 0) && name-char?(subs(t2 (c2 - 1) c2)) && not(get(s.comp "take"))
+  s =: assoc(s "ui" ui "text" t2 "tab" false "comp" dissoc(s.comp "take"))
+  s =: if(changed assoc(s "lint-in" LINT-WAIT "err-line" nil) s)
+  s =: if(typed-name assoc-in(s ["comp" "in"] COMP-WAIT) s)
+  s =: if((changed && not(typed-name)) assoc-in(s ["comp" "items"] vector()) s)
+  =>: count-down(s dt)
+
+defn count-down(s dt):
+  s =: if(some?(get(s "lint-in")) assoc(s "lint-in" (s.lint-in - dt)) s)
+  =>: if(some?(get(s.comp "in")) assoc-in(s ["comp" "in"] (s.comp.in - dt)) s)
+
+# The check requests that are due, as [s effects].
+defn editor-requests(s):
+  ready =: code-base-ready?(s)
+  lint? =: ready && some?(get(s "lint-in")) && (s.lint-in <= 0)
+  comp? =: ready && some?(get(s.comp "in")) && (s.comp.in <= 0)
+  c =: cursor-in(s)
+  a =: word-start(s.text c)
+  prefix =: subs(s.text a c)
+  ask-comp =: comp? && (count(prefix) >= 2)
+  effs =:
+    concat:
+      when(lint? vector(hash-map("fs" "code" "id" "lint" "op" "lint" "files" code-files(s s.text) "only" lint-only(s))))
+      when(ask-comp vector(hash-map("fs" "code" "id" "comp" "op" "complete" "prefix" prefix "file" PLAYER-FILE "line" line-col(s.text c).0 "limit" 40 "files" code-files(s s.text))))
+  s =: if(lint? assoc(s "lint-in" nil) s)
+  s =: if(comp? assoc(s "comp" assoc(s.comp "in" nil "a" a "prefix" prefix)) s)
+  =>: vector(s vec(effs))
+
+# A name the program defines that the machine defines too. The check
+# reports it on the machine's file, the one that loads first ("light is
+# defined again in src/player.ys (line 3), which loads later and wins");
+# here it becomes a problem on the program's line.
+defn machine-clash(p):
+  m =: str(p.msg)
+  ln =: re-find(/src\/player\.ys \(line (\d+)\)/ m)
+  when ((p.kind == "duplicate") && machine-file?(p.file) && ln):
+    name =: first(re-seq(/\S+/ m))
+    =>: hash-map("file" PLAYER-FILE "line" parse-long(ln.1) "col" 1 "end" 1 "kind" "duplicate" "severity" "error" "msg" str(name " is one of the street machine's own names. Pick another, or the machine breaks."))
+
+defn blocking?(p): (p.kind == "duplicate") && re-find(/street machine/ p.msg)
+
+# Take the answers to checks in.
+defn editor-answers(s in):
+  lint =: fs-answer(in "lint")
+  comp =: fs-answer(in "comp")
+  all =: get(lint "problems" vector())
+  own =: filter(\(_.file == PLAYER-FILE) all)
+  probs =: when(lint vec(concat(keep(machine-clash all) own)))
+  items =: when(comp vec(take(COMP-ROWS remove(\(machine-file?(_.file) || (_.name == s.comp.prefix)) get(comp "items" vector())))))
+  s =: if(probs assoc(s "problems" probs) s)
+  # An answer for a name the cursor has since left is dropped.
+  c =: cursor-in(s)
+  fresh =: (subs(s.text word-start(s.text c) c) == s.comp.prefix) && (word-start(s.text c) == s.comp.a)
+  =>: if((items && fresh) assoc(s "comp" assoc(s.comp "items" items "i" 0)) s)
+
+# ---- drawing
+
+defn area-geom(s): ui-impl-fields-area-geom(s.ui CODE-RECT CODE-OPTS)
+
+# The screen point of index i in the text area (its top left), or nil when
+# it is scrolled out of view.
+defn text-point(s i):
+  g =: area-geom(s)
+  mem =: ui-impl-fields-mem(s.ui CODE-ID)
+  top =: get(mem "top" 0)
+  sx =: get(mem "sx" 0)
+  lc =: line-col(s.text i)
+  row =: (lc.0 - 1) - top
+  line =: nth(lines-of(s.text) (lc.0 - 1))
+  x =: (g.inner.0 + nth(ui-impl-fields-xs(line g.to) (lc.1 - 1))) - sx
+  when ((row >= 0) && (row < g.rows) && (x >= g.inner.0)):
+    =>: vector(x (g.inner.1 + (row * g.lh)) g.lh)
+
+# A wavy red line under line ln, from column col for n characters.
+defn squiggle(s ln col n color):
+  i =: line-start(s.text ln) + (col - 1)
+  p =: text-point(s min(i count(s.text)))
+  when p:
+    w =: max(8 (n * 8))
+    =>: hash-map("rect" vector(p.0 ((p.1 + p.2) - 2) min(w ((CODE-RECT.0 + CODE-RECT.2) - p.0)) 2) "color" color)
+
+defn problem-marks(s):
+  ps =: take(20 get(s "problems" vector()))
+  marks =: map(\(squiggle(s _.line _.col max(1 ((get(_ "end" _.col) - _.col) + 1)) if((_.severity == "error") "#ff5a5a" "#e0b040"))) ps)
+  err =: get(s "err-line")
+  =>: vec(keep(identity concat(marks vector(when(err squiggle(s err 1 40 "#ff5a5a"))))))
+
+defn comp-view(s):
+  c =: s.comp
+  when comp-open?(s):
+    p =: text-point(s c.a) || vector(CODE-RECT.0 CODE-RECT.1 16)
+    n =: count(c.items)
+    w =: 360
+    x =: min(p.0 ((CODE-RECT.0 + CODE-RECT.2) - w))
+    y0 =: p.1 + p.2 + 2
+    y =: if(((y0 + (n * 18)) > (CODE-RECT.1 + CODE-RECT.3)) ((p.1 - (n * 18)) - 2) y0)
+    row =: \(hash-map("text" str(get(_1 "sig") || get(_1 "name")) "x" (x + 6) "y" ((y + 1) + (_2 * 18)) "font" "code" "size" 16 "color" if((_2 == c.i) "#1a1408" "#e8e0c8")))
+    back =: vector(hash-map("rect" vector(x y w (n * 18)) "color" "#262a38") hash-map("rect" vector(x (y + (c.i * 18)) w 18) "color" "#ffcf7a"))
+    =>: vec(concat(back map-indexed(\(row(_2 _1)) c.items)))

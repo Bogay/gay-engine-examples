@@ -1,0 +1,110 @@
+!ys-0
+
+# The farm and the calendar: tilling, watering, planting, harvesting, what
+# happens overnight, the weather and the seasons.
+#
+# s.farm maps a cell index to a tilled tile: {"wet" bool, "crop" kind or
+# nil, "days" days of growth, "dead" bool}. Cells that aren't in it are
+# untouched farmland.
+
+MIN-START =: 360        # 6:00
+MIN-LATE =: 1560        # 2:00 the next morning: the farmer falls asleep where they stand
+NIGHT-FROM =: 1140      # 19:00
+NIGHT-UNTIL =: 390      # 6:30
+
+defn season-of(day): nth(SEASONS rem(quot((day - 1) DAYS-PER-SEASON) 4))
+
+# Seasons counted from the start, for "once a season" things.
+defn season-no(day): quot((day - 1) DAYS-PER-SEASON)
+
+defn day-of-season(day): rem((day - 1) DAYS-PER-SEASON) + 1
+
+defn year-of(day): quot((day - 1) (DAYS-PER-SEASON * 4)) + 1
+
+defn weekday(day): nth(WEEKDAYS rem((day - 1) 7))
+
+defn night?(min): (min >= NIGHT-FROM) || (min < NIGHT-UNTIL)
+
+defn farmland?(cx cy): tile(cx cy) == "_"
+
+defn tile-of(s cx cy): get(s.farm cell-i(cx cy))
+
+# A crop's look: 0 seeds, 1 sprout, 2 young, 3 grown, 4 ripe.
+defn crop-stage(t):
+  info =: crop-info(t.crop)
+  d =: t.days
+  cond:
+    (d >= info.days): 4
+    (d == 0): 0
+    else: min(3 (1 + quot((d * 3) info.days)))
+
+defn ripe?(t): t && t.crop && not(t.dead) && (crop-stage(t) == 4)
+
+#---------------------------------------------------------------- acting on a cell
+
+defn till(s cx cy):
+  t =: tile-of(s cx cy)
+  cond:
+    not(farmland?(cx cy)): nil
+    (t && t.dead): assoc-in(s ["farm" cell-i(cx cy)] dissoc(t "crop" "dead" "days"))
+    t: nil
+    else: assoc-in(s ["farm" cell-i(cx cy)] hash-map("wet" false))
+
+defn water(s cx cy):
+  t =: tile-of(s cx cy)
+  when t: assoc-in(s ["farm" cell-i(cx cy) "wet"] true)
+
+# Planting: nil when the tile can't take the seed, else the state.
+defn plant(s cx cy crop):
+  t =: tile-of(s cx cy)
+  when (t && not(t.crop)):
+    =>: assoc-in(s ["farm" cell-i(cx cy)] merge(t {"crop" crop "days" 0 "dead" false}))
+
+# Harvesting a ripe crop: [state item count], or nil.
+defn harvest(s cx cy):
+  t =: tile-of(s cx cy)
+  when ripe?(t):
+    info =: crop-info(t.crop)
+    regrow =: info.regrow
+    t2 =: if(regrow assoc(t "days" (info.days - regrow)) dissoc(t "crop" "days" "dead"))
+    =>: vector(assoc-in(s ["farm" cell-i(cx cy)] t2) t.crop info.yield)
+
+#---------------------------------------------------------------- overnight
+
+# One tile overnight: a watered crop grows a day; a crop out of its season
+# withers; the soil dries.
+defn grow-tile(t season):
+  c =: t.crop
+  cond:
+    not(c): assoc(t "wet" false)
+    t.dead: assoc(t "wet" false)
+    not(grows-in?(c season)): assoc(t "wet" false "dead" true)
+    t.wet: assoc(t "wet" false "days" min((t.days + 1) crop-info(c).days))
+    else: t
+
+defn grow-farm(farm season): into(hash-map() map(\(vector(key(_) grow-tile(val(_) season))) farm))
+
+defn rain-farm(farm): into(hash-map() map(\(vector(key(_) assoc(val(_) "wet" true))) farm))
+
+RAIN-CHANCE =:: {"spring": 25, "summer": 12, "autumn": 25, "winter": 30}
+
+# The next day's weather, on its own roll stream so nothing else shifts it.
+defn roll-weather(s day):
+  r s2 =: roll-on(s "weather" roll-int 1 100)
+  season =: season-of(day)
+  wet =: (day > 1) && (r <= get(RAIN-CHANCE season))
+  =>: assoc(s2 "weather" if(wet if((season == "winter") "snow" "rain") "sun"))
+
+# Paid for what's in the shipping bin.
+defn bin-value(bin): apply(+ 0 map(\(get(item(_.item) "sell" 0) * _.n) bin))
+
+# The night: crops grow (with the season of the day that starts), the
+# bin is paid, the weather is rolled, rain waters every tilled tile.
+defn new-day(s):
+  day =: s.day + 1
+  season =: season-of(day)
+  paid =: bin-value(s.bin)
+  s =: assoc(s "day" day "min" MIN-START "farm" grow-farm(s.farm season) "bin" vector()
+    "gold" (s.gold + paid) "shipped" (s.shipped + paid) "last-paid" paid "can" CAN-MAX)
+  s =: roll-weather(s day)
+  =>: if((s.weather == "sun") s assoc(s "farm" rain-farm(s.farm)))

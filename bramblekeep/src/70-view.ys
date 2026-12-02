@@ -1,0 +1,127 @@
+!ys-0
+
+# Drawing a run, through the camera: the ground (only the cells in view, as
+# one tilemap), the routes, the burrows and the keep, the plants and the bugs
+# as one sprites batch each, health bars, shots and effects; then the HUD.
+
+defn view-cells(s):
+  c =: s.cam
+  hw =: (W / 2) / c.zoom
+  hh =: (H / 2) / c.zoom
+  f =: s.field
+  x0 =: max(0 int(floor((c.x - hw) / T)))
+  y0 =: max(0 int(floor((c.y - hh) / T)))
+  x1 =: min(f.w (int(clojure::math/ceil((c.x + hw) / T)) + 1))
+  y1 =: min(f.h (int(clojure::math/ceil((c.y + hh) / T)) + 1))
+  =>: vector(x0 y0 x1 y1)
+
+defn ground-view(s):
+  v =: view-cells(s)
+  rows =: mapv(\(subvec(_ v.0 v.2)) subvec(s.field.grid v.1 v.3))
+  =>: hash-map("tilemap" rows "sheet" "tiles" "tile" 16 "x" (v.0 * T) "y" (v.1 * T))
+
+defn route-view(r): hash-map("polyline" mapv(ctr r) "color" "#f2e86d50" "width" 2)
+
+defn marks-view(s):
+  f =: s.field
+  k =: keep-xy(f)
+  gates =: vec(mapcat(\(concat(ctr(_.cell) vector(16 16))) f.gates))
+  =>: vector(hash-map("sprites" gates "sprite" "sprites" "region" "burrow") hash-map("sprite" "sprites" "region" "keep" "x" k.0 "y" k.1 "w" 32 "h" 32))
+
+# Made when the plants change (reflow, set-plant), not every frame.
+defn plants-view(f):
+  ps =: vals(f.plants)
+  when seq(ps):
+    =>: hash-map("sprites" vec(mapcat(\(vector(((_.x * T) + 8) ((_.y * T) + 8) 16 16)) ps)) "sprite" "sprites" "regions" mapv(\(str(_.k "-" _.lv)) ps))
+
+# Only what is in view is drawn: the bugs off screen cost a test each
+# instead of a quad, a region, a turn and a colour.
+defn view-box(s):
+  c =: s.cam
+  hw =: ((W / 2) / c.zoom) + 16
+  hh =: ((H / 2) / c.zoom) + 16
+  =>: vector((c.x - hw) (c.y - hh) (c.x + hw) (c.y + hh))
+
+defn seen(s xs):
+  v =: view-box(s)
+  =>: filterv(\((_.x > v.0) && (_.y > v.1) && (_.x < v.2) && (_.y < v.3)) xs)
+
+defn bug-quad(b): vector(b.x b.y b.m.z b.m.z)
+
+defn bugs-view(s bugs):
+  fr =: mod(int(s.time * 6) 2)
+  when seq(bugs):
+    =>: hash-map("sprites" vec(mapcat(bug-quad bugs)) "sprite" "sprites" "regions" mapv(\(nth(_.m.rg mod((fr + _.m.id) 2))) bugs) "rots" mapv(\(_.n.a) bugs) "colors" mapv(\(if((_.slow > 0) "#a8e8ff" "#ffffff")) bugs))
+
+defn bar-of(b): vector((b.x - 7) (b.y - 10) 14 2)
+
+defn fill-of(b): vector((b.x - 7) (b.y - 10) (14 * max((b.hp / b.m.max) 0)) 2)
+
+defn bars-view(bugs):
+  hurt =: filterv(\(_.hp < _.m.max) bugs)
+  when seq(hurt):
+    vector:
+      hash-map("rects" vec(mapcat(bar-of hurt)) "color" "#200808")
+      hash-map("rects" vec(mapcat(fill-of hurt)) "color" "#7ee06a")
+
+defn seed-pos(sd):
+  k =: sd.t / SEED-TIME
+  =>: vector((sd.x0 + ((sd.x1 - sd.x0) * k)) ((sd.y0 + ((sd.y1 - sd.y0) * k)) - (30 * msin(k * 3.14159))))
+
+defn shots-view(s):
+  bolts =: s.bolts
+  seeds =: map(seed-pos s.seeds)
+  vector:
+    when(seq(bolts) hash-map("sprites" vec(mapcat(\(vector(_.x _.y 12 12)) bolts)) "sprite" "sprites" "region" "thorn" "rots" mapv(\(atan2(_.vy _.vx)) bolts)))
+    when(seq(seeds) hash-map("sprites" vec(mapcat(\(vector(_.0 _.1 10 10)) seeds)) "sprite" "sprites" "region" "seed"))
+    when(seq(s.puffs) hash-map("circles" vec(mapcat(\(vector(_.x _.y (10 - (_.t * 20)))) s.puffs)) "color" "#ffffff60"))
+
+defn ring-view(r): hash-map("circle" vector(r.x r.y (r.r * (1 - r.t))) "color" r.c "fill" false "line" 2)
+
+defn zap-view(z): hash-map("polyline" z.pts "color" "#fff4a0" "width" 2 "blend" "add")
+
+defn range-view(c reach color):
+  p =: ctr(c)
+  =>: hash-map("circle" vector(p.0 p.1 reach) "color" color "fill" false "line" 1)
+
+defn ghost-view(s):
+  h =: s.hover
+  c =: s.mouse-cell
+  when (s.build && c && h && (h.cell == c)):
+    ok =: nil?(h.why)
+    p =: ctr(c)
+    st =: first(get(plant-info(s s.build) "lv"))
+    vector:
+      hash-map("sprite" "sprites" "region" str(s.build "-0") "x" p.0 "y" p.1 "color" if(ok "#ffffffb0" "#ff606090"))
+      hash-map("rect" vector((c.0 * T) (c.1 * T) T T) "color" if(ok "#80ff8080" "#ff4040a0") "fill" false "line" 1)
+      when(get(st "range") range-view(c get(st "range") if(ok "#ffffff70" "#ff606070")))
+
+defn sel-view(s):
+  p =: sel-plant(s)
+  when p:
+    r =: get(stat(s p) "range")
+    vector:
+      hash-map("rect" vector((p.x * T) (p.y * T) T T) "color" "#f2e86d" "fill" false "line" 1)
+      when(r range-view(vector(p.x p.y) r "#f2e86d90"))
+
+defn world-cmds(s):
+  routes =: if((s.build || not(s.live)) map(route-view s.field.routes) vector())
+  bugs =: seen(s s.bugs)
+  =>: vec(keep(identity concat(vector(ground-view(s)) routes marks-view(s) vector(s.field.pview bugs-view(s bugs)) bars-view(bugs) shots-view(s) map(ring-view s.rings) map(zap-view s.zaps) ghost-view(s) sel-view(s))))
+
+# --- the HUD
+
+defn hud-view(s):
+  waves =: wave-count(s)
+  vector:
+    hash-map("rect" vector(0 0 W TOP-H) "color" "#141a10e0")
+    hash-map("text" str("Wave " min(inc(s.wave) waves) "/" waves) "x" 6 "y" 7 "size" 1 "color" CREAM)
+    hash-map("text" str("Gold " int(s.gold)) "x" 92 "y" 7 "size" 1 "color" "#f2e86d")
+    hash-map("text" str("Keep " max(s.lives 0)) "x" 180 "y" 7 "size" 1 "color" "#ff9a8a")
+    hash-map("text" str(count(s.bugs) " bugs") "x" 290 "y" 7 "size" 1 "color" "#a0b090")
+    hash-map("rect" vector(0 (H - BAR-H) W BAR-H) "color" "#141a10e0")
+    when((s.msg-t > 0) hash-map("text" s.msg "x" (W / 2) "y" (TOP-H + 8) "size" 1 "align" "center" "color" "#ffd0a0" "outline" [1 "#000000"]))
+    when(s.auto hash-map("text" if((s.mode == "stress") "Stress test, the gardener plays" "The gardener plays") "x" 8 "y" ((H - BAR-H) + 13) "size" 1 "color" "#a0b090"))
+
+defn play-view(s):
+  vec: concat(vector(camera-view(s.cam W H world-cmds(s))) keep(identity hud-view(s)) ui-view(s.ui))

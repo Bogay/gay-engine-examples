@@ -1,0 +1,125 @@
+!ys-0
+
+# Running a program: the street machine (machine/) is a hosted game. Run
+# writes the program to machine/src/bot.ys, then opens the machine afresh
+# (a new process, so nothing from the last run is left in it) with the
+# street as its scene "level", and plays it. Every few updates the game
+# asks for its summary with host-state. It speeds the machine up with
+# host-step, and a machine that stops answering (a program in an endless
+# loop) is closed after STUCK-SECS.
+#
+# Phases: preview (the street, no program running), writing, running,
+# paused, lit, out (beats ran out), fault (a bad answer), error (the
+# program failed to load or threw), stuck.
+
+M =: "street"
+BOT-PATH =: "machine/src/bot.ys"
+# host-open's folder is relative to the directory `gay-engine run` was
+# started in (in the browser, to the page's root), not to this game's, so
+# try the usual places: run from this folder, from the examples repo, and
+# the browser pages under web/serve.py (games/<name>/).
+MACHINE-DIRS =: vector("machine" "wickline/machine" "games/wickline/machine")
+STUCK-SECS =: 2.5
+# Loading the machine takes a moment; a program that loops while it loads
+# (a loop outside any function) gets this long.
+LOAD-SECS =: 6
+POLL-TICKS =: 4
+SPEEDS =: vector(1 4 16 64)
+BEAT-TICKS =: 8
+
+defn level-scene(s preview):
+  hash-map("level" hash-map("n" s.street "tools" vec(tools-of(solved(s.progress))) "preview" preview))
+
+defn open-machine(s preview):
+  dir =: nth(MACHINE-DIRS s.dir-i)
+  s =: assoc(s "phase" if(preview "preview" "running") "sum" nil "err" nil "err-line" nil "busy-t" 0 "paused" false)
+  =>: vector(s vector(host-open(M dir hash-map("scenes" level-scene(s preview))) host-play(M)))
+
+# The street with no program running. The machine still gets a bot.ys (an
+# empty one): the browser loads its src/ from machine/sources.json, which
+# lists it.
+defn show-street(s):
+  s =: assoc(s "phase" "writing" "preview" true "sum" nil "err" nil "err-line" nil)
+  =>: vector(s vector(fs-write-text("bot" BOT-PATH "!ys-0\n")))
+
+defn run-program(s):
+  s =: assoc(s "phase" "writing" "preview" false "progress" keep-program(s.progress s.street s.text) "ran-lines" code-lines(s.text))
+  =>: vector(s vector(fs-write-text("bot" BOT-PATH s.text) progress-save(s) play-sound("run")))
+
+defn running?(s): contains?(set(vector("running" "paused")) s.phase)
+
+# The error text without the engine's own frames, with "your program" for
+# src/bot.ys, and the line it names.
+defn clean-error(e):
+  ls =: clojure::string/split-lines(clojure::string/replace(str(e) /^update\(\):\s/ ""))
+  keep? =: \(not(clojure::string/starts-with?(clojure::string/trim(_) "in ")) || clojure::string/includes?(_ "bot.ys"))
+  text =: clojure::string/join("\n" filter(keep? ls))
+  =>: clojure::string/replace(text "src/bot.ys" "your program")
+
+defn error-line(e):
+  m =: re-find(/src\/bot\.ys:(\d+)/ str(e))
+  =>: when(m parse-long(m.1))
+
+defn result-of(s sum):
+  cond:
+    get(sum "fault"): "fault"
+    (get(sum "result") == "lit"): "lit"
+    (get(sum "result") == "out"): "out"
+    else: nil
+
+# A run that just ended: remember a solve, and the sound.
+defn finish(s ph):
+  sum =: s.sum
+  s =: assoc(s "phase" ph)
+  cond:
+    (ph == "lit"):
+      s =: assoc(s "progress" solve(s.progress s.street sum.beat s.ran-lines))
+      =>: vector(s vector(play-sound("lit") progress-save(s) host-pause(M)))
+    (ph == "out"): vector(s vector(play-sound("out")))
+    else: vector(assoc(s "err" get(sum "fault")) vector(play-sound("fault")))
+
+# Once an update, while the workshop is open: returns [s effects].
+defn machine-step(s in):
+  st =: host-status(in M)
+  err =: host-error(in M)
+  got =: host-state-of(in M)
+  s =: if(got assoc(s "sum" get(got "sum")) s)
+  s =: assoc(s "mcfg" host-config(in M))
+  busy =: host-busy?(in M)
+  started =: (host-tick(in M) || 0) > 0
+  s =: assoc(s "busy-t" if((busy && (s.phase == "running")) (s.busy-t + in.dt) 0) "started" started)
+  ph =: s.phase
+  cond:
+    fs-error(in "bot"):
+      =>: vector(assoc(s "phase" "error" "err" str("Could not save your program to " BOT-PATH ". " fs-error(in "bot"))) vector(play-sound("fault")))
+    ((ph == "writing") && fs-ok?(in "bot")): open-machine(s s.preview)
+    (err && clojure::string/includes?(err "no game at") && (s.dir-i < (count(MACHINE-DIRS) - 1))):
+      open-machine(update-dir(s) s.preview)
+    (err && not(contains?(set(vector("error" "stuck")) ph))):
+      =>: vector(assoc(s "phase" "error" "err" clean-error(err) "err-line" error-line(err)) vector(play-sound("fault")))
+    (running?(s) && (s.busy-t > if(started STUCK-SECS LOAD-SECS))):
+      msg =: str("Your program stopped answering for " if(started STUCK-SECS LOAD-SECS) " seconds, so the street was shut down. Is there a loop that never ends?")
+      =>: vector(assoc(s "phase" "stuck" "err" msg) vector(host-close(M) play-sound("fault")))
+    (running?(s) && result-of(s s.sum)): finish(s result-of(s s.sum))
+    running?(s): vector(s poll(s))
+    ((ph == "preview") && zero?(rem(s.tick 15))): vector(s vector(host-state(M hash-map("sum" vector("sum")))))
+    else: vector(s vector())
+
+defn update-dir(s): assoc(s "dir-i" inc(s.dir-i))
+
+# Ask for the summary every few updates, and run extra updates for speed.
+defn poll(s):
+  ask =: zero?(rem(s.tick POLL-TICKS))
+  extra =: dec(nth(SPEEDS s.speed))
+  =>: vec(concat(when(ask vector(host-state(M hash-map("sum" vector("sum"))))) when(((extra > 0) && not(s.paused)) vector(host-step(M extra)))))
+
+# The run buttons.
+defn stop-run(s): show-street(s)
+
+defn toggle-pause(s):
+  if s.paused:
+    then: vector(assoc(s "paused" false "phase" "running") vector(host-play(M)))
+    else: vector(assoc(s "paused" true "phase" "paused") vector(host-pause(M)))
+
+# One beat on: pause and run the machine BEAT-TICKS updates.
+defn step-beat(s): vector(assoc(s "paused" true "phase" "paused") vector(host-pause(M) host-step(M BEAT-TICKS) host-state(M hash-map("sum" vector("sum")))))

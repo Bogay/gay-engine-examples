@@ -1,0 +1,105 @@
+!ys-0
+
+# The title, pause and results screens (ui kit menus).
+
+defn ui-step(s in f): assoc(s "ui" ui-end(f(ui-begin(s.ui in))))
+
+defn map-line(s name):
+  b =: get(s.best name)
+  cond:
+    nil?(b): ""
+    b.won: str(" (held, best wave " b.wave ")")
+    else: str(" (best wave " b.wave ")")
+
+# The title's items and what each does.
+defn title-items(s):
+  cont =: when(s.saved vector(str("Continue " s.saved.map ", wave " inc(s.saved.wave)) "continue"))
+  =>: vec(keep(identity vector(cont vector(str("Meadow" map-line(s "meadow")) "meadow") vector(str("Mire" map-line(s "mire")) "mire") vector("Watch the gardener" "watch") vector("Watch the gardener on the mire" "watch-mire") vector("Stress test" "stress") vector("Quit" "quit"))))
+
+defn begin(s mode):
+  s =: cond(
+    (mode == "continue") load-run(s s.saved)
+    (mode == "watch") new-run(s "meadow" "watch")
+    (mode == "watch-mire") new-run(s "mire" "watch")
+    (mode == "stress") start-stress(s)
+    true new-run(s mode "play"))
+  again =: if((mode == "continue") s.saved.map mode)
+  =>: fx(assoc(scene-go(s "play") "again" again "ui" ui-new(keep-ui-opts(nil))) play-sound("build"))
+
+defn title-update(s in):
+  items =: title-items(s)
+  n =: count(items)
+  s =: ui-step(s in \(ui-menu(_ "title-menu" vector(180 150 280 (n * 16)) mapv(first items) {"align" "center"})))
+  c =: ui-chosen(s.ui "title-menu")
+  mode =: when(c nth(nth(items c) 1))
+  cond:
+    nil?(mode): s
+    (mode == "quit"): fx(s {"quit" true})
+    else: begin(s mode)
+
+defn title-tile(x y):
+  k =: mod(((x * 7919) + (y * 104729) + ((x * y) * 31)) 23)
+  =>: if((k < 3) "flowers" if((k < 4) "rock" "grass"))
+
+defn title-ground(): vec(for([y range(23)] vec(for([x range(40)] title-tile(x y)))))
+
+TITLE-GROUND =: title-ground()
+
+defn title-view(s):
+  vector:
+    hash-map("rect" vector(0 0 W H) "color" "#1c2a18")
+    hash-map("tilemap" TITLE-GROUND "sheet" "tiles" "tile" 16 "x" 0 "y" 0 "color" "#ffffff50")
+    hash-map("sprite" "sprites" "region" "keep" "x" (W / 2) "y" 70 "w" 64 "h" 64)
+    hash-map("text" "BRAMBLEKEEP" "x" (W / 2) "y" 108 "size" 3 "align" "center" "color" CREAM "outline" [2 "#000000"])
+    hash-map("text" "grow a hedge maze, keep the bugs out" "x" (W / 2) "y" 134 "size" 1 "align" "center" "color" "#c8d8b0" "outline" [1 "#000000"])
+    hash-map("text" "click to plant, 1-5 pick, space sends the wave, wheel zooms, right-drag pans" "x" (W / 2) "y" 336 "size" 1 "align" "center" "color" "#a0b090")
+    hash-map("group" ui-view(s.ui))
+
+# --- pause
+
+defn to-title(s): assoc(scene-go(s "title") "ui" ui-new(keep-ui-opts("title-menu")))
+
+defn pause-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "pause-menu" vector(240 150 160 32) vector("Resume" "Leave for the title") {"align" "center"})))
+  c =: ui-chosen(s.ui "pause-menu")
+  act =: input-actions(in s.binds)
+  cond:
+    ((c == 0) || get(act.pressed "pause") || get(in.pressed "escape")): scene-pop(s)
+    (c == 1): to-title(s)
+    else: s
+
+defn pause-view(s):
+  vec: concat(play-view(s) pause-card(s))
+
+defn pause-card(s):
+  vector:
+    hash-map("rect" vector(0 0 W H) "color" "#05080490")
+    hash-map("text" "PAUSED" "x" (W / 2) "y" 110 "size" 2 "align" "center" "color" CREAM)
+    hash-map("text" if((s.mode == "play") "your garden was saved when the last wave ended" "") "x" (W / 2) "y" 132 "size" 1 "align" "center" "color" "#a0b090")
+    hash-map("group" ui-view(s.ui))
+
+# --- results
+
+defn finish(s won):
+  s =: assoc(s "won" won)
+  s =: assoc(s "best" best-after(s))
+  play =: (s.mode == "play")
+  s =: if(play assoc(s "saved" nil) s)
+  saves =: if(play vector(save-effect(nil "run") save-effect(s.best "best")) vector())
+  =>: apply(fx assoc(scene-go(s "over") "ui" ui-new(keep-ui-opts("over-menu"))) play-sound(if(won "win" "lose")) saves)
+
+defn over-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "over-menu" vector(240 220 160 32) vector("Again" "Title") {"align" "center"})))
+  c =: ui-chosen(s.ui "over-menu")
+  cond:
+    (c == 0): begin(s s.again)
+    (c == 1): to-title(s)
+    else: s
+
+defn over-view(s):
+  vector:
+    hash-map("rect" vector(0 0 W H) "color" if(s.won "#2a4020" "#2a1414"))
+    hash-map("text" if(s.won "THE KEEP HOLDS" "THE BUGS GOT IN") "x" (W / 2) "y" 70 "size" 3 "align" "center" "color" CREAM "outline" [1 "#000000"])
+    hash-map("text" str(s.kills " bugs squashed, " s.wave " of " wave-count(s) " waves cleared on " s.field.name ".") "x" (W / 2) "y" 120 "size" 1 "align" "center" "color" "#e8e4d0")
+    hash-map("text" str(count(s.field.plants) " plants in the garden, " int(s.earned) " gold earned.") "x" (W / 2) "y" 136 "size" 1 "align" "center" "color" "#e8e4d0")
+    hash-map("group" ui-view(s.ui))
