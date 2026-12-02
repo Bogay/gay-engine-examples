@@ -5,7 +5,7 @@
 // For each renderer it serves the export, opens it offscreen (?offscreen: the
 // container's Chromium loses the WebGPU device on the first frame shown on a
 // canvas), waits for the game, starts it paused with seed 1, presses the
-// keys given with --press on the first update, runs --ticks updates as fast
+// keys given with --press on the second update, runs --ticks updates as fast
 // as it can (timing them) and reads the last frame back from the GPU into
 // <out>/<renderer>.png. It prints the load time, the time per update and
 // any errors the page logged.

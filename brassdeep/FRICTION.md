@@ -11,7 +11,7 @@ cloud container, 4 cores, no GPU (lavapipe on the desktop, SwiftShader in Chromi
 
 | What | Measured |
 |---|---|
-| Game size | 951 lines of YS; 3.9 MB of assets: 2.9 MB of meshes (pixel art as geometry, see 1), 1.0 MB of sound (the music loop is most of it) |
+| Game size | 958 lines of YS (75 more in tests); 3.9 MB of assets: 2.9 MB of meshes (pixel art as geometry, see 1), 1.0 MB of sound (the music loop is most of it) |
 | Load to first frame, headless | 0.54 s, 227 MB peak RSS |
 | The autopilot's whole run (all three levels, about 7,500 updates) | 2.3 to 2.6 ms per update headless, view included; 2.1 ms of it YS; 237 MB peak RSS |
 | Where those 2.1 ms go | building the wall meshes 0.89 ms (about 200 a frame, 4.4 µs each, most of it the light tint), foes' paths 0.4 ms (`tilemap-path-points`, about once a second per foe), input actions 0.3 ms, the rest thin |
