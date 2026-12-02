@@ -1,0 +1,108 @@
+!ys-0
+
+# The autopilot behind "watch a run" (V on the title): it walks the level by
+# itself, for a demo, for the tests and for measuring the engine. It goes for
+# the cogs, then the gates they open, then the exit, picking up what it
+# needs on the way, and turns to shoot whatever it can see. It can't die.
+
+TAU =: 6.283185307179586
+
+defn wrap-angle(a): a - (TAU * clojure::math/floor((a + (TAU / 2)) / TAU))
+
+defn yaw-to(p x z): clojure::math/atan2((p.x - x) (p.z - z))
+
+defn turn-toward(yaw goal rate):
+  d =: wrap-angle(goal - yaw)
+  =>: yaw + clamp(d (- rate) rate)
+
+defn closest(p things): first(sort-by(\(dist(p.x p.z _.x _.z)) things))
+
+# A foe worth turning to: alive, awake or close, and in sight.
+defn bot-target(s):
+  p =: s.p
+  live =: filter(\((_.state != "dead") && (dist(p.x p.z _.x _.z) < 18)) s.foes)
+  =>: closest(p filter(\(sees?(s.grid p.x p.z _.x _.z)) live))
+
+defn open-side(s w):
+  sides =: vector(vector(1 0) vector(-1 0) vector(0 1) vector(0 -1))
+  cells =: filter(\(not(solid?(s (w.cx + _.0) (w.cz + _.1)))) sides)
+  # Aim a little into the wall, so the bot walks up against it.
+  =>: map(\(hash-map("x" (cell-mid(w.cx + _.0) - (_.0 * 0.9)) "z" (cell-mid(w.cz + _.1) - (_.1 * 0.9)))) cells)
+
+defn wants-item?(s it):
+  p =: s.p
+  k =: it.kind
+  must =: (k == "cog-red") || (k == "cog-blue") || (k == "scatter")
+  cond:
+    must: true
+    (k == "tonic"): p.hp < 60
+    (k == "rivets"): get(p.ammo "rivets") < 30
+    (k == "shells"): has-gun?(p "scatter") && (get(p.ammo "shells") < 10)
+    else: false
+
+defn gate-ready?(s w):
+  gate =: (w.kind == "gate-red") || (w.kind == "gate-blue")
+  =>: gate && not(contains?(s.gates w.key)) && boolean(some(\(_ == gate-key(w.kind)) s.p.keys))
+
+# Where to go, as groups of places, best group first: the items it wants,
+# then a gate it holds the cog for, then the exit. Gates and the exit can be
+# reached from any open side. It takes the nearest place (by path) of the
+# first group with any place it can walk to.
+defn bot-goals(s):
+  items =: filter(partial(wants-item? s) s.items)
+  gates =: filter(partial(gate-ready? s) s.walls)
+  exits =: filter(\(_.kind == "exit") s.walls)
+  =>: vector(items mapcat(partial(open-side s) gates) mapcat(partial(open-side s) exits))
+
+# The path runs cell centre to cell centre; the goal itself goes on the end.
+defn path-to(s g):
+  pts =: tilemap-path-points(s.grid vector(s.p.x s.p.z) vector(g.x g.z) CELL passable? hash-map("smooth" true "max" 2000))
+  =>: when(pts conj(vec(pts) vector(g.x g.z)))
+
+defn path-len(pts): reduce(+ 0 map(\(dist(_1.0 _1.1 _2.0 _2.1)) pts rest(pts)))
+
+defn best-path(s group): first(sort-by(path-len keep(partial(path-to s) group)))
+
+defn bot-path(s):
+  b =: s.bot
+  if ((b.think <= 0) || empty?(b.path)):
+    then:
+      pts =: some(partial(best-path s) bot-goals(s))
+      =>: assoc(s "bot" hash-map("path" vec(rest(pts || vector())) "think" 0.5))
+    else: s
+
+defn bot-next(s):
+  pt =: first(s.bot.path)
+  cond:
+    nil?(pt): s
+    (dist(s.p.x s.p.z pt.0 pt.1) < 0.4): bot-next(assoc-in(s ["bot" "path"] vec(rest(s.bot.path))))
+    else: s
+
+defn held(& names): hash-map("held" zipmap(names repeat(true)) "pressed" hash-map())
+
+# [state act]: the bot turns the player itself and returns the keys it holds.
+defn bot-act(s):
+  dt =: s.dt
+  s =: assoc-in(s ["bot" "think"] (s.bot.think - dt))
+  p =: s.p
+  foe =: bot-target(s)
+  rate =: TURN * 1.3 * dt
+  if foe:
+    then:
+      goal =: yaw-to(p foe.x foe.z)
+      yaw =: turn-toward(p.yaw goal rate)
+      d =: dist(p.x p.z foe.x foe.z)
+      gun =: if((has-gun?(p "scatter") && (get(p.ammo "shells") > 0) && (d < 8)) "scatter" "rivet")
+      aimed =: abs(wrap-angle(goal - yaw)) < 0.08
+      keys =: concat(if(aimed vector("fire") vector()) if((d > 7) vector("forward") if((d < 2.5) vector("back") vector())))
+      =>: vector(assoc(s "p" merge(p hash-map("yaw" yaw "weapon" gun))) apply(held keys))
+    else:
+      s =: bot-next(bot-path(s))
+      pt =: first(s.bot.path)
+      if pt:
+        then:
+          goal =: yaw-to(p pt.0 pt.1)
+          yaw =: turn-toward(p.yaw goal rate)
+          go =: abs(wrap-angle(goal - yaw)) < 0.7
+          =>: vector(assoc-in(s ["p" "yaw"] yaw) if(go held("forward") held()))
+        else: vector(s held())
