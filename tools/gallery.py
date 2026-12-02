@@ -19,7 +19,7 @@ engine/ and each game in games/<name>/ holds only its index.html and game/ (the 
 engine) keeps its whole export. --standalone keeps every export whole.
 
 Serve the folder with any static server (python3 -m http.server -d out/gallery) and
-open index.html.
+open index.html. --artifact writes the page as a fragment, for claude.ai artifacts.
 """
 
 import argparse
@@ -145,6 +145,9 @@ def main():
     ap.add_argument("--only", default="", help="comma-separated game folders")
     ap.add_argument("--no-shots", action="store_true", help="keep the screenshots already in --out")
     ap.add_argument("--standalone", action="store_true", help="keep each export whole")
+    ap.add_argument("--artifact", action="store_true",
+                    help="write index.html as a fragment (no <html>/<head>/<body>), for hosts such as claude.ai "
+                         "artifacts that wrap the page in their own document")
     a = ap.parse_args()
     out = Path(a.out).resolve()
     only = set(filter(None, a.only.split(",")))
@@ -196,6 +199,8 @@ def main():
     page = (HERE / "gallery.html").read_text()
     data = json.dumps({"games": cards, "engine": engine}, indent=1).replace("</", "<\\/")
     page = page.replace("/*GALLERY*/null", data, 1)
+    if a.artifact:
+        page = re.sub(r"(?im)^(<!doctype html>|</?html[^>]*>|</?head>|</?body>|<meta (charset|name=\"viewport\")[^>]*>)\n", "", page)
     (out / "index.html").write_text(page)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"\n{len(cards)} games in {out} ({size / 1e6:.1f} MB)"
