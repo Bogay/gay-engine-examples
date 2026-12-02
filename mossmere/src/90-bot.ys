@@ -1,0 +1,140 @@
+!ys-0
+
+# B: the farmhand, an autoplayer for long test runs. It plays through the
+# same actions a player has (it presses "use", walks with the arrows,
+# picks a slot), so a soak or a `shot` of many days exercises the real
+# game: it tills, plants, waters, harvests, ships, refills the can, buys
+# seeds from Wren, chats with Bram, goes to bed at 22:00, and lets the
+# clock run fast when there is nothing to do. B again (or Esc) stops it.
+
+FIELD =: vec(mapcat(\(map(vector range(4 18) repeat(_))) range(8 13)))
+BED-AT =: vector(5 5)
+BIN-AT =: vector(7 5)
+MERE-AT =: vector(27 15)
+WREN-STAND =: vector(28 5)
+BRAM-STAND =: vector(27 17)
+SEED-STOCK =: 24
+
+defn slot-with(s pred): find-index(s.inv \(_ && pred(_.item)))
+
+defn crop-item?(k): get(item(k) "kind") == "crop"
+
+defn season-seed?(season k): (get(item(k) "kind") == "seed") && grows-in?(get(item(k) "crop") season)
+
+defn cell-job(s c seed):
+  t =: tile-of(s c.0 c.1)
+  cond:
+    ripe?(t): "harvest"
+    not(t): "hoe"
+    t.dead: "hoe"
+    (not(t.crop) && some?(seed)): "plant"
+    (t.crop && not(t.wet)): "water"
+    else: nil
+
+# The next thing to do on the field: [cell job], or nil.
+defn job-at(s seed c):
+  j =: cell-job(s c seed)
+  =>: when(j vector(c j))
+
+defn field-job(s seed): first(remove(nil? map(partial(job-at s seed) FIELD)))
+
+defn talked?(s who): (dlg-var(s str("talked_" who)) || 0) >= s.day
+
+defn here?(s who): some?(first(filter(\(_.who == who) villagers(s))))
+
+# What to do now: {"go" cell "face" dir "slot" i "use" bool} or {"wait" true}.
+defn bot-goal(s):
+  season =: season-of(s.day)
+  seed =: slot-with(s partial(season-seed? season))
+  crop =: slot-with(s crop-item?)
+  can =: slot-with(s \(_ == "can"))
+  hoe =: slot-with(s \(_ == "hoe"))
+  seeds =: apply(+ 0 map(\(if((_ && season-seed?(season _.item)) _.n 0)) s.inv))
+  job =: field-job(s seed)
+  jc =: when(job job.0)
+  cond:
+    (s.min >= 1320): hash-map("go" BED-AT "face" "up")
+    some?(crop): hash-map("go" BIN-AT "face" "up" "slot" crop)
+    (here?(s "bram") && not(talked?(s "bram"))): hash-map("go" BRAM-STAND "face" "down")
+    (here?(s "wren") && (seeds < 6) && (s.gold >= 60) && not(talked?(s "wren"))): hash-map("go" WREN-STAND "face" "up")
+    (job && (job.1 == "water") && (s.can == 0)): hash-map("go" MERE-AT "face" "right" "slot" can)
+    job: hash-map("go" vector((jc.0 - 1) jc.1) "face" "right" "slot" get(hash-map("hoe" hoe "plant" seed "water" can "harvest" s.sel) job.1))
+    else: hash-map("wait" true)
+
+defn passable?(t): not(solid?(t))
+
+defn bot-path(s from to):
+  b =: s.bot
+  if ((get(b "to") == to) && some?(get(b "path"))):
+    then: b.path
+    else: tilemap-path(MAP from to passable?)
+
+# Arrow keys toward the middle of the next cell on the path, lining up
+# across the way first so the feet don't catch on a corner.
+defn steer(p cell):
+  tx =: (cell.0 * TILE) + 8
+  ty =: (cell.1 * TILE) + 11
+  dx =: tx - p.x
+  dy =: ty - p.y
+  across =: if((abs(dx) > abs(dy)) "y" "x")
+  cond:
+    ((across == "y") && (dy > 1.5)): hash-map("down" true)
+    ((across == "y") && (dy < -1.5)): hash-map("up" true)
+    ((across == "x") && (dx > 1.5)): hash-map("right" true)
+    ((across == "x") && (dx < -1.5)): hash-map("left" true)
+    (dx > 1.5): hash-map("right" true)
+    (dx < -1.5): hash-map("left" true)
+    (dy > 1.5): hash-map("down" true)
+    (dy < -1.5): hash-map("up" true)
+    else: nil
+
+defn bot-walk(s g):
+  p =: s.player
+  here =: feet-cell(p)
+  path =: bot-path(s here g.go)
+  i =: find-index(path \(_ == here))
+  next =: when(some?(i) get(path (i + 1)))
+  centred =: steer(p here)
+  keys =: cond(next steer(p next) centred centred :else nil)
+  s2 =: assoc(s "bot" assoc(s.bot "to" g.go "path" path))
+  =>: vector(s2 keys (nil?(next) && nil?(centred)))
+
+defn bot-press(s): get(s.bot "cool" 0) <= 0
+
+defn with-cool(s n): assoc-in(s ["bot" "cool"] n)
+
+# The farmhand's act for this update, and the state it changed.
+defn bot-act(s in):
+  s =: with-cool(s (get(s.bot "cool" 0) - 1))
+  press =: bot-press(s)
+  cond:
+    some?(s.sleep): vector(s hash-map())
+    dlg-running?(s): if(press vector(with-cool(s 8) {"pressed" {"use" true}}) vector(s hash-map()))
+    (s.panel == "shop"): bot-shop(s press)
+    some?(s.panel): vector(s hash-map("pressed" hash-map("bag" true)))
+    else: bot-field(s press)
+
+defn bot-field(s press):
+  g =: bot-goal(s)
+  if g.wait:
+    then: vector(assoc(s "fast" true) hash-map())
+    else:
+      w =: bot-walk(assoc(s "fast" false) g)
+      s2 =: w.0
+      there =: w.2
+      s3 =: if(there assoc-in(s2 ["player" "facing"] g.face) s2)
+      s3 =: if(some?(g.slot) assoc(s3 "sel" g.slot) s3)
+      use =: there && press
+      =>: vector(if(use with-cool(s3 6) s3) hash-map("held" (w.1 || {}) "pressed" if(use {"use" true} {})))
+
+# In the shop: buy the season's first seed until there are enough, then leave.
+defn bot-shop(s press):
+  season =: season-of(s.day)
+  rows =: shop-goods(season)
+  i =: find-index(rows \(get(item(_) "kind") == "seed"))
+  have =: if(some?(i) count-of(s.inv nth(rows i)) 0)
+  price =: if(some?(i) get(item(nth(rows i)) "buy") 0)
+  cond:
+    not(press): vector(s hash-map())
+    (some?(i) && (have < SEED-STOCK) && (s.gold >= (price + 40))): vector(with-cool(assoc(s "shop-mode" "buy" "shop-i" i) 3) {"pressed" {"use" true}})
+    else: vector(with-cool(s 6) {"pressed" {"back" true}})
