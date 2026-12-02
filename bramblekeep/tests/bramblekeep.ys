@@ -1,0 +1,93 @@
+!ys-0
+
+# Pure parts of Bramblekeep: the data, the field and its flow field,
+# planting and the path test, bugs walking and leaking, plants shooting,
+# waves, growing and digging up, and the saves.
+
+s0 =: test-init(1)
+run =: new-run(s0 "meadow" "play")
+f =: run.field
+
+# The data: plants and bugs from prefabs/, levels add up.
+thorn =: plant-info(run "thorn")
+thorn3 =: nth(get(thorn "lv") 2)
+
+# Every burrow's route ends at the keep.
+defn at-keep?(c): boolean(some(\(_ == c) f.goals))
+
+# Planting: refused on water and rock, next to a burrow and on the keep.
+water =: first(filter(\(ground-at(f _) == "water") for([y range(f.h) x range(f.w)] vector(x y))))
+grass =: vector((f.keep.0 - 4) f.keep.1)
+planted =: try-plant(assoc(run "build" "thorn") grass)
+poor =: try-plant(assoc(run "build" "firefly" "gold" 5) grass)
+
+# A ring of hedges around the keep would wall it off: the last one is
+# refused. (Hedges on every cell around the 2x2 keep, one at a time.)
+ring =: for([y range((f.keep.1 - 1) (f.keep.1 + 3)) x range((f.keep.0 - 1) (f.keep.0 + 3)) :when not(near-keep?(f vector(x y)))] vector(x y))
+walled =: reduce(\(try-plant(_1 _2)) assoc(run "build" "hedge" "gold" 1000) ring)
+
+defn test-steps-bugs(s n): reduce(\(move-bugs(_1 (1 / 60))) s range(n))
+
+# Bugs: a beetle walks toward the keep along the flow field; one put next
+# to the keep leaks and costs the keep its harm.
+b1 =: add-bug(merge(run hash-map("whp" 1 "wsp" 1)) "beetle" "west")
+bug =: first(b1.bugs)
+moved =: test-steps-bugs(b1 60)
+near-keep =: assoc-in(b1 ["bugs" 0] merge(bug hash-map("x" ctr(f.keep).0 "y" ctr(f.keep).1 "t" ctr(f.keep) "n" assoc(bug.n "cx" f.keep.0 "cy" f.keep.1))))
+leaked =: move-bugs(near-keep (1 / 60))
+
+
+# Shooting: a thornbush next to a beetle shoots, and its thorn hits.
+c2 =: cell-of(bug.x bug.y)
+site =: vector((c2.0 + 2) c2.1)
+f2 =: put-plant(f "thorn" site nav-set(f.nav site nil) nil)
+shoot0 =: plants-step(merge(b1 hash-map("field" f2 "time" 1)) (1 / 60))
+shot =: reduce(\(plants-step(_1 (1 / 60))) shoot0 range(30))
+
+# Waves: the first wave's groups, from the YAML; a wave ends when the last
+# bug is gone, and pays its bonus.
+w0 =: start-wave(run)
+spawned =: spawn-step(w0 2)
+done =: sim-step(merge(w0 hash-map("spawns" vector() "bugs" vector())) (1 / 60))
+
+# Growing and digging up a plant.
+sel =: assoc(planted "sel" grass "gold" 100)
+grown =: upgrade(sel)
+dug =: sell(grown)
+
+# Saves: a run with plants comes back from its save.
+saved =: run-save(planted)
+back =: load-run(s0 saved)
+
+# The stress test sets up.
+stress =: start-stress(s0)
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("both maps' waves are clean" vector(wave-problems(run f) wave-problems(run new-field(s0 "mire"))) vector(vector() vector()))
+  expect("five plants, in key order" run.data.order vector("hedge" "thorn" "gourd" "mint" "firefly"))
+  expect("a thornbush's third level" vector(get(thorn3 "damage") get(thorn3 "spent")) vector(11 58))
+  expect("every burrow's route ends at the keep" every?(\(at-keep?(last(_))) f.routes) true)
+  expect("nothing grows on water" site-why(f water) "nothing grows there")
+  expect("not on the keep" site-why(f f.keep) "that's the keep")
+  expect("not next to a burrow" site-why(f first(f.gates).cell) "too near a burrow")
+  expect("a thornbush is planted" get(plant-at(planted.field grass) "k") "thorn")
+  expect("it cost 10" planted.gold (run.gold - 10))
+  expect("planting changed the flow field" (planted.field.ver > f.ver) true)
+  expect("not without the gold" poor.msg "not enough gold")
+  expect("the last hedge of a ring is refused" walled.msg "that walls off the keep")
+  expect("all but one hedge went in" count(walled.field.plants) (count(ring) - 1))
+  truthy("a beetle walks toward the keep" \(_ < get-in(bug ["n" "d"])) get-in(first(moved.bugs) ["n" "d"]))
+  expect("a bug at the keep leaks" count(leaked.bugs) 0)
+  expect("and the keep loses its harm" leaked.lives (run.lives - 1))
+  truthy("a thorn flies" \(seq(_)) shoot0.bolts)
+  truthy("and the beetle is hurt" \(_ < bug.hp) get(first(shot.bugs) "hp"))
+  expect("the first wave is in the YAML" count(w0.spawns) 1)
+  expect("two seconds bring two beetles" count(spawned.bugs) 2)
+  expect("a cleared wave pays its bonus" vector(done.wave done.live done.gold) vector(1 false (run.gold + 10)))
+  expect("growing costs the next level" vector(get(plant-at(grown.field grass) "lv") grown.gold) vector(1 84))
+  expect("digging up pays back 70%" vector(plant-at(dug.field grass) dug.gold) vector(nil (84 + 18)))
+  expect("a save brings the plants back" get(plant-at(back.field grass) "k") "thorn")
+  expect("and closes their cells to bugs" nav-cost(back.field.nav grass) nil)
+  truthy("the stress test plants a big garden" \(_ > 200) count(stress.field.plants))
+  expect("and starts its wave" stress.live true))

@@ -1,0 +1,138 @@
+!ys-0
+
+# The field: the map's ground, the plants on it, the nav grid of where bugs
+# may walk (nav plugin), and one flow field toward the keep that every bug
+# reads. Planting or selling changes one cell with nav-set and makes the
+# flow field again; a plant that would wall the keep off is refused.
+
+T =: 16                    # cell size in world px
+NAV-OPTS =:: {diagonal: true}
+NEVER =: 1000000000000      # a hedge is ready to shoot then: never
+
+defn ctr(c): vector(((c.0 * T) + 8) ((c.1 * T) + 8))
+
+defn cell-of(x y): vector(int(floor(x / T)) int(floor(y / T)))
+
+defn slot(f c): (c.1 * f.w) + c.0
+
+defn ground-at(f c): get(get(f.grid c.1) c.0)
+
+defn tile-cost(t):
+  cond:
+    (t == "mud"): get(COSTS "mud")
+    some(\(_ == t) WALK): 1
+    else: nil
+
+defn cheb(a b): max(abs(a.0 - b.0) abs(a.1 - b.1))
+
+# --- the map file
+
+defn ent-tagged?(tag e): boolean(some(\(_ == tag) get(e "tags" vector())))
+
+defn ent-cell(e): get-in(e ["props" "cell"])
+
+defn tagged-ents(file tag): vec(filter(partial(ent-tagged? tag) scene-entities(file)))
+
+defn gate-of(e): hash-map("id" get(e "id") "cell" ent-cell(e))
+
+defn keep-cells(k): vector(k vector((k.0 + 1) k.1) vector(k.0 (k.1 + 1)) vector((k.0 + 1) (k.1 + 1)))
+
+defn new-field(s name):
+  file =: scene-file(s.data name)
+  grid =: get(first(scene-tilemaps(file)) "grid")
+  keep =: ent-cell(first(tagged-ents(file "keep")))
+  f =::
+    name:: name
+    grid:: grid
+    w:: count(first(grid))
+    h:: count(grid)
+    nav:: nav-grid(grid WALK {"cost" COSTS})
+    keep:: keep
+    goals:: keep-cells(keep)
+    gates:: mapv(gate-of tagged-ents(file "gate"))
+    plants: {}
+    ver: 0
+    start:: get(file "start")
+    waves:: get(file "waves")
+  =>: reflow(f nil)
+
+# The flow field toward the keep (flow is one already made, or nil), and
+# each burrow's route along it, for drawing and for the autopilot.
+defn reflow(f flow):
+  fl =: flow || nav-flow(f.nav f.goals NAV-OPTS)
+  f =: assoc(f "flow" fl "ver" (f.ver + 1))
+  routes =: mapv(partial(route f) f.gates)
+  cells =: concat(apply(concat routes) mapcat(corners routes))
+  =>: assoc(f "routes" routes "pview" plants-view(f) "on-route" set(map(partial(slot f) cells)))
+
+# The two cells beside each diagonal step of the routes: closing both would
+# close the step (nav never cuts a closed corner), so they count as on the
+# route too.
+defn corner-cells(a b): when(((a.0 != b.0) && (a.1 != b.1)) vector(vector(a.0 b.1) vector(b.0 a.1)))
+
+defn corners(r): apply(concat map(corner-cells r rest(r)))
+
+defn route(f g):
+  loop [c g.cell acc vector(g.cell) n 0]:
+    nx =: nav-step(f.flow c)
+    if (nil?(nx) || (nx == c) || (n > 6000)):
+      then: acc
+      else: recur(nx conj(acc nx) inc(n))
+
+# --- where a plant may go
+
+defn near-gate?(f c): boolean(some(\(cheb(_.cell c) <= 2) f.gates))
+
+defn near-keep?(f c): boolean(some(\(cheb(_ c) <= 0) f.goals))
+
+defn off-map?(f c): ((c.0 < 0) || (c.1 < 0) || (c.0 >= f.w) || (c.1 >= f.h))
+
+# Why a plant can't go at c (ignoring bugs and the path), or nil.
+defn site-why(f c):
+  cond:
+    off-map?(f c): "off the map"
+    get(f.plants slot(f c)): "taken"
+    nil?(tile-cost(ground-at(f c))): "nothing grows there"
+    near-keep?(f c): "that's the keep"
+    near-gate?(f c): "too near a burrow"
+    else: nil
+
+# The cells bugs stand on or walk into, which can't be planted.
+defn walker?(b): not(b.m.fly)
+
+defn bug-cells(bugs): set(mapcat(\(vector(cell-of(_.x _.y) vector(_.n.cx _.n.cy))) filter(walker? bugs)))
+
+defn bug-targets(bugs): set(map(\(vector(_.n.cx _.n.cy)) filter(walker? bugs)))
+
+# Close c and look again: [flow ok] where ok says every burrow, and every
+# cell a bug is walking into, still reaches the keep.
+defn close-test(f c bugs):
+  nav =: nav-set(f.nav c nil)
+  flow =: nav-flow(nav f.goals NAV-OPTS)
+  starts =: concat(map(\(_.cell) f.gates) bug-targets(bugs))
+  =>: vector(nav flow every?(\(nav-dist(flow _)) starts))
+
+# A hedge never shoots, so it is never ready ("at", the run time a plant
+# may shoot again, is far off).
+defn new-plant(k c)::
+  k:: k
+  lv: 0
+  x:: c.0
+  y:: c.1
+  at:: if((k == "hedge") NEVER 0)
+  aim: first
+
+# Put plant k at c, given the nav grid and flow field close-test made.
+defn put-plant(f k c nav flow):
+  f =: assoc(f "plants" assoc(f.plants slot(f c) new-plant(k c)) "nav" nav)
+  =>: reflow(f flow)
+
+defn remove-plant(f c):
+  f =: assoc(f "plants" dissoc(f.plants slot(f c)) "nav" nav-set(f.nav c tile-cost(ground-at(f c))))
+  =>: reflow(f nil)
+
+defn plant-at(f c): when(not(off-map?(f c)) get(f.plants slot(f c)))
+
+defn set-plant(f p):
+  f =: assoc(f "plants" assoc(f.plants slot(f vector(p.x p.y)) p))
+  =>: assoc(f "pview" plants-view(f) "ver" (f.ver + 1))

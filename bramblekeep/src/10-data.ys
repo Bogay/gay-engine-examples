@@ -1,0 +1,49 @@
+!ys-0
+
+# The game's data, all of it in YAML files the engine hands to init:
+#   scenes/<map>.yaml   a map: the ground layer, the burrows (entities tagged
+#                       gate) and the keep, plus `start` and `waves`
+#   prefabs/<plant>.yaml  a plant (tagged plant): name, key, shot and levels
+#   prefabs/<bug>.yaml    a bug (tagged bug): hp, speed, bounty, harm, ...
+# This file turns them into the tables the rest of the game reads.
+
+MAPS =: vector("meadow" "mire")
+
+# Ground tiles bugs walk on, and what entering them costs.
+WALK =: vector("grass" "flowers" "dirt" "mud")
+COSTS =:: {mud: 3}
+
+defn has-tag?(tag e): boolean(some(\(_ == tag) get(val(e) "tags" vector())))
+
+defn tagged(prefabs tag): into(hash-map() filter(partial(has-tag? tag) prefabs))
+
+# Each level of a plant is the levels before it merged with its own changes;
+# "spent" is what the plant cost up to that level.
+defn plant-levels(p):
+  steps =: get(p "levels")
+  =>: vec(rest(reductions(level-step hash-map("spent" 0) steps)))
+
+defn level-step(a b): merge(a b hash-map("spent" (get(a "spent") + get(b "cost"))))
+
+defn plant-table(prefabs):
+  ps =: tagged(prefabs "plant")
+  =>: into(hash-map() map(\(vector(key(_) merge(get(val(_) "props") hash-map("lv" plant-levels(get(val(_) "props")))))) ps))
+
+defn bug-table(prefabs):
+  into: hash-map() map(\(vector(key(_) get(val(_) "props"))) tagged(prefabs "bug"))
+
+# The plants in their key order, for the build bar.
+defn plant-order(plants): vec(sort-by(\(get(get(plants _) "order")) keys(plants)))
+
+defn game-data(env):
+  plants =: plant-table(env.prefabs)
+  =>: hash-map("plants" plants "order" plant-order(plants) "bugs" bug-table(env.prefabs) "scenes" env.scenes "prefabs" env.prefabs)
+
+defn stat(s p):
+  nth: get-in(s ["data" "plants" p.k "lv"]) p.lv
+
+defn plant-info(s k): get-in(s ["data" "plants" k])
+
+defn max-lv(s k): count(get(plant-info(s k) "lv"))
+
+defn bug-info(s k): get-in(s ["data" "bugs" k])
