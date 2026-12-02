@@ -1,0 +1,239 @@
+!ys-0
+
+# The street and its wicks, one beat at a time, with no engine in sight:
+# `beat(s f)` asks f (the player's `step`) what each wick does and does it.
+# The tests in ../tests/ drive it with their own programs.
+#
+# Cells are numbered i = y * W + x. lamps: the lamp cells, in order; lit:
+# {cell beat-lit}; wicks: [{"x" "y" "px" "py" "oil" "mem" "say"} ...].
+# A program sees `me` (see `sense`) and returns what to do (see `parse-act`).
+
+W =: 20
+H =: 11
+
+DIRS =::
+  north: [0, -1]
+  east: [1, 0]
+  south: [0, 1]
+  west: [-1, 0]
+
+DIR-NAMES =: vector("north" "east" "south" "west")
+
+KINDS =::
+  '#': house
+  '.': street
+  L: lamp
+  W: well
+  '~': canal
+  S: street
+  T: street
+
+defn idx(x y): (y * W) + x
+
+defn cell-x(i): rem(i W)
+
+defn cell-y(i): quot(i W)
+
+defn in-map?(x y): (x >= 0) && (x < W) && (y >= 0) && (y < H)
+
+# What is at x y: house, street, lamp, well, canal, or edge (off the map).
+defn kind-at(s x y):
+  if in-map?(x y):
+    then: get(KINDS str(nth(nth(s.rows y) x)) "house")
+    else: "edge"
+
+WALK =: set(vector("street" "lamp" "well"))
+
+defn walkable?(k): contains?(WALK k)
+
+defn cells-of(rows ch):
+  filter: \(str(nth(nth(rows cell-y(_)) cell-x(_))) == ch) range((W * H))
+
+defn new-wick(i oil)::
+  x:: cell-x(i)
+  y:: cell-y(i)
+  px:: cell-x(i)
+  py:: cell-y(i)
+  oil:: oil
+  mem: null
+  say: null
+
+# A street ready to run. n is the street's number (from 1), tools what the
+# player has unlocked.
+defn new-street(n tools):
+  st =: nth(STREETS (n - 1))
+  rows =: st.rows
+  starts =: concat(cells-of(rows "S") cells-of(rows "T"))
+  =>::
+    n:: n
+    rows:: rows
+    tools:: set(tools)
+    beats:: st.beats
+    oil:: get(st "oil")
+    wind:: get(st "wind")
+    lamps:: vec(cells-of(rows "L"))
+    lit: {}
+    wicks:: mapv(\(new-wick(_ get(st "oil"))) starts)
+    beat: 0
+    tick: 0
+    result: null
+    fault: null
+    best-lit: 0
+
+defn lit?(s i): contains?(s.lit i)
+
+defn dark(s): vec(remove(\(lit?(s _)) s.lamps))
+
+defn wick-at?(s x y): some(\((_.x == x) && (_.y == y)) s.wicks)
+
+# What a wick sees. Always: here, lit (on a lamp), beat, mem, and oil on
+# streets that have an oil limit. The rest comes with the tools.
+defn sense(s k):
+  w =: nth(s.wicks k)
+  here =: kind-at(s w.x w.y)
+  has =: \(contains?(s.tools _))
+  base =: hash-map("here" here "beat" s.beat "mem" w.mem)
+  base =: if((here == "lamp") assoc(base "lit" lit?(s idx(w.x w.y))) base)
+  base =: if(s.oil assoc(base "oil" w.oil) base)
+  base =: if((count(s.wicks) > 1) assoc(base "id" k) base)
+  base =: if(has("compass") assoc(base "x" w.x "y" w.y) base)
+  base =: if(has("eyes") assoc(base "look" look(s w)) base)
+  base =: if(has("ledger") assoc(base "dark" mapv(\(vector(cell-x(_) cell-y(_))) dark(s))) base)
+  base =: if(has("almanac") assoc(base "lit-lamps" almanac(s)) base)
+  =>: base
+
+defn look-at(s w d):
+  v =: get(DIRS d)
+  x =: w.x + v.0
+  y =: w.y + v.1
+  =>: if(wick-at?(s x y) "wick" kind-at(s x y))
+
+defn look(s w): into(hash-map() map(\(vector(_ look-at(s w _))) DIR-NAMES))
+
+# Lit lamps and how many beats each has before the wind puts it out (nil
+# when there is no wind).
+defn almanac(s):
+  left =: \(when(s.wind ((get(s.lit _) + s.wind) - s.beat)))
+  mapv: \(vector(cell-x(_) cell-y(_) left(_))) filter(\(lit?(s _)) s.lamps)
+
+# --- what a program returns
+
+ACTS =: set(vector("north" "east" "south" "west" "light" "fill" "wait"))
+
+# [act mem say] from what step returned, or a string saying what is wrong.
+defn parse-act(r old-mem):
+  cond:
+    string?(r): vector(r old-mem nil)
+    map?(r):
+      m =: if(contains?(r "mem") get(r "mem") old-mem)
+      =>: vector(get(r "do" "wait") m get(r "say"))
+    (vector?(r) && (first(r) == "go")): vector(r old-mem nil)
+    nil?(r): "step returned nothing (nil). Return what the wick should do, like \"east\"."
+    else: str("step returned " pr-str(r) ". Return a direction, \"light\", \"fill\", \"wait\" or a map with \"do\".")
+
+defn bad-act(s a):
+  cond:
+    (vector?(a) && (count(a) == 3) && number?(a.1) && number?(a.2)):
+      when not(contains?(s.tools "route")): "[\"go\" x y] needs the route tool, which a later street gives."
+    vector?(a): str("go takes two numbers, as in [\"go\" x y], not " pr-str(a))
+    not(contains?(ACTS a)): str("\"" a "\" is not something a wick can do. Try a direction, \"light\", \"fill\" or \"wait\".")
+    else: nil
+
+# The direction of the first step from the wick to x y, or nil when there
+# is no way.
+defn route-dir(s w tx ty):
+  ok =: \(walkable?(kind-at(s _.0 _.1)))
+  p =: grid-path(W H ok vector(w.x w.y) vector(int(tx) int(ty)))
+  when (p && (count(p) > 1)):
+    n =: nth(p 1)
+    =>: first(filter(\(get(DIRS _) == vector((n.0 - w.x) (n.1 - w.y))) DIR-NAMES))
+
+defn move(s k w d):
+  v =: get(DIRS d)
+  x =: w.x + v.0
+  y =: w.y + v.1
+  if (walkable?(kind-at(s x y)) && not(wick-at?(s x y))):
+    then: assoc(w "x" x "y" y)
+    else: assoc(w "say" (w.say || "bump"))
+
+defn light(s w):
+  i =: idx(w.x w.y)
+  cond:
+    (kind-at(s w.x w.y) != "lamp"): vector(s assoc(w "say" (w.say || "no lamp here")))
+    lit?(s i): vector(s w)
+    (s.oil && (w.oil <= 0)): vector(s assoc(w "say" (w.say || "no oil")))
+    else: vector(assoc-in(s ["lit" i] s.beat) if(s.oil assoc(w "oil" dec(w.oil)) w))
+
+defn fill(s w):
+  if (kind-at(s w.x w.y) == "well"):
+    then: assoc(w "oil" s.oil)
+    else: assoc(w "say" (w.say || "no well here"))
+
+# Wick k takes its turn with program f.
+defn wick-turn(f s k):
+  if s.fault: s wick-turn-ok(f s k)
+
+defn wick-turn-ok(f s k):
+  w0 =: nth(s.wicks k)
+  w =: assoc(w0 "px" w0.x "py" w0.y "say" nil)
+  r =: f(sense(s k))
+  p =: parse-act(r w.mem)
+  if string?(p):
+    then: assoc(s "fault" p)
+    else: wick-do(s k assoc(w "mem" p.1 "say" when(p.2 str(p.2))) p.0)
+
+defn wick-do(s k w a):
+  why =: bad-act(s a)
+  cond:
+    why: assoc(s "fault" why)
+    vector?(a):
+      d =: route-dir(s w a.1 a.2)
+      =>: assoc-in(s ["wicks" k] if(d move(s k w d) w))
+    contains?(DIRS a): assoc-in(s ["wicks" k] move(s k w a))
+    (a == "light"):
+      r =: light(s w)
+      =>: assoc-in(r.0 ["wicks" k] r.1)
+    (a == "fill"): assoc-in(s ["wicks" k] fill(s w))
+    else: assoc-in(s ["wicks" k] w)
+
+# The wind puts out lamps lit `wind` beats ago.
+defn blow(s):
+  if s.wind:
+    then: assoc(s "lit" into(hash-map() filter(\((val(_) + s.wind) > s.beat) s.lit)))
+    else: s
+
+defn all-lit?(s): (count(s.lit) == count(s.lamps))
+
+# One beat: every wick in turn, then the wind; done when every lamp is lit
+# or the beats run out.
+defn beat(s f):
+  if (s.result || s.fault): s beat-on(s f)
+
+defn beat-on(s f):
+  s =: reduce(partial(wick-turn f) s range(count(s.wicks)))
+  if s.fault: s beat-end(s)
+
+defn beat-end(s):
+  s =: assoc(blow(s) "beat" inc(s.beat))
+  s =: assoc(s "best-lit" max(s.best-lit count(s.lit)))
+  cond:
+    all-lit?(s): assoc(s "result" "lit")
+    (s.beat >= s.beats): assoc(s "result" "out")
+    else: s
+
+# Run program f until the street is done (for tests).
+defn run-street(s f): if((s.result || s.fault) s recur(beat(s f) f))
+
+# What the hosting game reads each few updates (one host-state path).
+defn summary(s)::
+  n:: s.n
+  beat:: s.beat
+  beats:: s.beats
+  lit:: count(s.lit)
+  lamps:: count(s.lamps)
+  best-lit:: s.best-lit
+  result:: s.result
+  fault:: s.fault
+  oil:: when(s.oil mapv(\(_.oil) s.wicks))
+  says:: mapv(\(_.say) s.wicks)
+  at:: mapv(\(vector(_.x _.y)) s.wicks)
