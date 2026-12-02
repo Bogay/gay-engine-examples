@@ -1,0 +1,85 @@
+!ys-0
+
+# The other screens: the title (the first level behind it, the camera
+# slowly turning), pause, a level's tally, being taken apart, and the end.
+
+defn center-text(text y size color): hash-map("text" text "x" (W / 2) "y" y "size" size "align" "center" "color" color)
+
+defn shadowed(t):
+  text y size color =: t
+  =>: vector(assoc(center-text(text y size "#000000c0") "x" ((W / 2) + size) "y" (y + size)) center-text(text y size color))
+
+defn shade-rect(a): hash-map("rect" vector(0 0 W H) "color" vector(0 0 0 a))
+
+defn confirm?(s in): boolean(get(input-actions(in s.binds).pressed "confirm") || get-in(in ["pressed" "mouse-left"]))
+
+# Start level idx with what the player carries.
+defn start-level(s idx carry):
+  s2 =: scene-go(load-level(s idx carry) "play")
+  =>: if(s.auto assoc(s2 "bot" hash-map("path" vector() "think" 0)) fx(s2 input-cursor("lock")))
+
+defn title-update(s in):
+  watch =: get-in(in ["pressed" "v"])
+  pick =: cond(get-in(in ["pressed" "2"]) 1 get-in(in ["pressed" "3"]) 2 watch 0 confirm?(s in) 0)
+  s =: assoc(s "t" (s.t + in.dt) "auto" boolean(watch))
+  =>: if(pick start-level(s pick new-player()) s)
+
+defn title-view(s):
+  yaw =: s.p.yaw + (s.t * 0.25)
+  # No dark veil over the level (the scene editor shows this screen), only
+  # shadows under the words.
+  head =: mapcat(shadowed vector(vector("BRASSDEEP" 60 5 "#f0c060")
+                                vector("The clockwork of the drowned works has turned." 112 1 "#e8d8c0")
+                                vector("Enter or click to go down" 160 2 "#ffffff")
+                                vector("2 or 3 start a later level      V watches a run" 192 1 "#c8c0b8")
+                                vector("WASD move  mouse turns  click fires  Esc pauses" 210 1 "#a8a098")))
+  =>: vec(concat(world-view(assoc(s "lit" true) s.p.x EYE s.p.z yaw) head))
+
+defn pause-update(s in):
+  act =: input-actions(in s.binds)
+  cond:
+    (act.pressed.pause || get-in(in ["pressed" "mouse-left"])): fx(scene-pop(s) input-cursor("lock"))
+    get-in(in ["pressed" "q"]): scene-go(assoc(s "t" 0) "title")
+    else: s
+
+defn pause-view(s):
+  vector: shade-rect(0.55) center-text("Paused" 110 3 "#f0c060") center-text("Esc, P or click to go on      Q to give up" 150 1 "#ffffff")
+
+defn pct(a b): if((b > 0) str(long((100 * a) / b) "%") "-")
+
+defn clear-update(s in):
+  nxt =: s.level + 1
+  s =: assoc(s "t" (s.t + in.dt))
+  go =: confirm?(s in) || (s.auto && (s.t > 3))
+  cond:
+    not(go): s
+    (nxt >= count(LEVELS)): scene-go(assoc(s "t" 0) "won")
+    else: start-level(s nxt s.p)
+
+defn tally(s):
+  foes =: str("Foes stopped  " s.kills " of " s.total-foes "   " pct(s.kills s.total-foes))
+  found =: str("Things found  " s.got " of " s.total-items "   " pct(s.got s.total-items))
+  =>: vector(center-text(foes 120 1 "#ffffff") center-text(found 138 1 "#ffffff") center-text(str("Time  " fmt-time(s.time)) 156 1 "#ffffff"))
+
+defn clear-view(s):
+  head =: vector(shade-rect(0.6) center-text(str(get(LEVEL-NAMES s.name) " cleared") 80 2 "#60ffa0"))
+  foot =: vector(center-text("Enter or click to go deeper" 200 1 "#f0c060"))
+  =>: vec(concat(player-world(s) head tally(s) foot))
+
+defn dead-update(s in):
+  if confirm?(s in):
+    then: start-level(s s.level s.carry)
+    else: s
+
+defn dead-view(s):
+  low =: player-world(assoc-in(s ["p" "walked"] 0))
+  =>: vec(concat(low vector(hash-map("rect" vector(0 0 W H) "color" vector(0.35 0 0 0.6)) center-text("Taken apart" 100 3 "#ff6050") center-text("Enter or click to try this level again" 160 1 "#ffffff"))))
+
+defn won-update(s in):
+  s =: assoc(s "t" (s.t + in.dt))
+  if (confirm?(s in) || (s.auto && (s.t > 4))):
+    then: scene-go(load-level(assoc(s "t" 0 "auto" false) 0 new-player()) "title")
+    else: s
+
+defn won-view(s):
+  vec: concat(player-world(s) vector(shade-rect(0.7) center-text("The mainspring is still" 80 3 "#60ffa0") center-text("The works fall quiet. The city above sleeps on." 130 1 "#ffffff")) tally(s) vector(center-text("Enter for the title" 220 1 "#f0c060")))

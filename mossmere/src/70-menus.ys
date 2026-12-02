@@ -1,0 +1,182 @@
+!ys-0
+
+# The bag (I or Tab), Wren's shop, and the title and pause menus.
+
+defn ui-opts(focus):
+  theme =: hash-map("font" "cubic" "size" 12 "accent" "#b0503c" "bg" "#f4e8d0" "hover" "#ffe9a8" "press" "#f0d890" "focus" "#b0503c" "text" "#3a2e2a" "border" "#7a5a40")
+  =>: hash-map("focus" focus "theme" theme)
+
+#---------------------------------------------------------------- the bag
+
+BAG-X =: (SW / 2) - 84
+BAG-Y =: 96
+
+defn open-bag(s): assoc(s "panel" "bag" "bag-i" s.sel "bag-hold" nil)
+
+defn bag-slot-at(x y):
+  cx =: quot(int((x - BAG-X)) 21)
+  cy =: quot(int((y - BAG-Y)) 21)
+  when ((x >= BAG-X) && (y >= BAG-Y) && (cx < 8) && (cy < 3)): (cy * 8) + cx
+
+defn bag-pick(s i):
+  h =: s.bag-hold
+  cond:
+    nil?(h): assoc(s "bag-hold" i "bag-i" i)
+    else: sfx(assoc(s "inv" inv-swap(s.inv h i) "bag-hold" nil "bag-i" i) "blip")
+
+defn bag-step(s in act):
+  i =: s.bag-i
+  p =: act.pressed
+  click =: when(in.mouse.pressed bag-slot-at(in.mouse.x in.mouse.y))
+  cond:
+    (p.bag || p.back): assoc(s "panel" nil "bag-hold" nil)
+    some?(click): bag-pick(s click)
+    p.use: bag-pick(s i)
+    p.left: assoc(s "bag-i" rem((i + 23) 24))
+    p.right: assoc(s "bag-i" rem((i + 1) 24))
+    p.up: assoc(s "bag-i" rem((i + 16) 24))
+    p.down: assoc(s "bag-i" rem((i + 8) 24))
+    else: s
+
+defn heart-row(s who x y):
+  n =: hearts(s who)
+  =>: map(\(hash-map("sprite" SHEET "region" if((_ < n) "heart" "heart-empty") "x" (x + (_ * 13)) "y" y)) range(5))
+
+defn bag-view(s):
+  slots =: mapcat(\(slot-view(nth(s.inv _) (BAG-X + (rem(_ 8) * 21)) (BAG-Y + (quot(_ 8) * 21)) ((_ == s.bag-i) || (_ == s.bag-hold)))) range(SLOTS))
+  hover =: nth(s.inv s.bag-i)
+  name =: if(hover item-title(hover.item) "")
+  people =: mapcat(\(friend-row(s _)) range(3))
+  =>: concat(panel((BAG-X - 12) 52 192 186) vector(label-at(tr("bag.title") (SW / 2) 58 "center") label-at(name (SW / 2) 78 "center")) slots people vector(label(tr("bag.shipped" "gold" fmt-int(s.shipped)) (BAG-X - 4) 222)))
+
+FRIENDS =:: [wren, bram, pip]
+
+defn friend-row(s k):
+  who =: nth(FRIENDS k)
+  y =: 166 + (k * 17)
+  =>: cons(label(tr(str("name." who)) (BAG-X - 4) (y + 2)) heart-row(s who (BAG-X + 64) y))
+
+#---------------------------------------------------------------- the shop
+
+SHOP-X =: (SW / 2) - 130
+SHOP-W =: 260
+SHOP-Y =: 52
+
+defn open-shop(s): assoc(s "panel" "shop" "shop-i" 0 "shop-mode" "buy")
+
+defn shop-rows(s):
+  if (s.shop-mode == "buy"):
+    then: shop-goods(season-of(s.day))
+    else: vec(distinct(filter(\(get(item(_) "sell")) map(\(get(_ "item")) remove(nil? s.inv)))))
+
+defn shop-row-at(s x y):
+  r =: quot(int((y - (SHOP-Y + 40))) 18)
+  when ((x >= SHOP-X) && (x < (SHOP-X + SHOP-W)) && (y >= (SHOP-Y + 40)) && (r < count(shop-rows(s)))): r
+
+defn buy(s k):
+  price =: get(item(k) "buy")
+  inv =: inv-add(s.inv k 1)
+  cond:
+    (s.gold < price): nope(s tr("msg.no-gold"))
+    not(inv): nope(s tr("msg.full"))
+    else: sfx(assoc(s "gold" (s.gold - price) "inv" inv) "coin")
+
+defn sell(s k):
+  price =: get(item(k) "sell")
+  inv =: inv-take(s.inv k 1)
+  if inv:
+    then: sfx(assoc(s "gold" (s.gold + price) "inv" inv "shipped" (s.shipped + price)) "coin")
+    else: s
+
+defn shop-act(s i):
+  rows =: shop-rows(s)
+  k =: get(rows i)
+  cond:
+    not(k): s
+    (s.shop-mode == "buy"): buy(assoc(s "shop-i" i) k)
+    else: sell(assoc(s "shop-i" i) k)
+
+defn shop-step(s in act):
+  p =: act.pressed
+  n =: max(1 count(shop-rows(s)))
+  i =: min(s.shop-i (n - 1))
+  click =: when(in.mouse.pressed shop-row-at(s in.mouse.x in.mouse.y))
+  other =: if((s.shop-mode == "buy") "sell" "buy")
+  cond:
+    p.back: assoc(s "panel" nil)
+    (p.left || p.right || p.bag): assoc(s "shop-mode" other "shop-i" 0)
+    some?(click): shop-act(s click)
+    p.use: shop-act(s i)
+    p.up: assoc(s "shop-i" rem(((i + n) - 1) n))
+    p.down: assoc(s "shop-i" rem((i + 1) n))
+    else: assoc(s "shop-i" i)
+
+defn shop-row(s k i on):
+  y =: SHOP-Y + 40 + (i * 18)
+  price =: get(item(k) if((s.shop-mode == "buy") "buy" "sell"))
+  have =: count-of(s.inv k)
+  hl =: when(on hash-map("rect" vector((SHOP-X + 4) (y - 1) (SHOP-W - 8) 18) "color" "#ffe9a8"))
+  =>: remove(nil? vector(hl hash-map("sprite" SHEET "region" get(item(k) "icon") "x" (SHOP-X + 8) "y" y) label(item-title(k) (SHOP-X + 28) (y + 2)) label(tr("shop.have" "n" have) (SHOP-X + 160) (y + 2)) label-at(str(price "g") ((SHOP-X + SHOP-W) - 10) (y + 2) "right")))
+
+defn shop-view(s):
+  rows =: shop-rows(s)
+  buying =: s.shop-mode == "buy"
+  tabs =: vector(label-at(tr("shop.buy") (SHOP-X + 80) (SHOP-Y + 22) "center") label-at(tr("shop.sell") (SHOP-X + 180) (SHOP-Y + 22) "center"))
+  tab-hl =: hash-map("rect" vector(if(buying (SHOP-X + 40) (SHOP-X + 140)) (SHOP-Y + 20) 80 16) "color" "#ffe9a8")
+  empty =: when(empty?(rows) label-at(tr("shop.nothing") (SW / 2) (SHOP-Y + 60) "center"))
+  body =: mapcat(\(shop-row(s nth(rows _) _ (_ == s.shop-i))) range(count(rows)))
+  =>: remove(nil? concat(panel(SHOP-X 52 SHOP-W 160) vector(tab-hl label-at(tr("shop.title") (SW / 2) (SHOP-Y + 4) "center")) tabs body vector(empty label-at(tr("shop.hint") (SW / 2) (SHOP-Y + 144) "center"))))
+
+#---------------------------------------------------------------- language
+
+# The next language in the list, saved as the player's setting.
+defn next-locale(s):
+  ls =: locales()
+  i =: find-index(ls \(_ == locale()))
+  code =: nth(ls rem((if(some?(i) i 0) + 1) count(ls)))
+  =>: vector(assoc(s "settings" assoc(s.settings "locale" code)) code)
+
+defn switch-locale(s):
+  r =: next-locale(s)
+  =>: fx(r.0 set-locale(r.1) save-effect(r.0.settings "settings"))
+
+#---------------------------------------------------------------- title
+
+defn title-items(s):
+  base =: vector(tr("menu.new") tr("menu.language" "name" locale-name(locale())) tr("menu.quit"))
+  =>: if(get(s.saves "farm") vec(cons(tr("menu.continue") base)) base)
+
+defn title-update(s in):
+  items =: title-items(s)
+  ui =: ui-end(ui-menu(ui-begin(s.ui in) "title-menu" vector(160 160 160 (count(items) * 18)) items hash-map("align" "center")))
+  c =: ui-chosen(ui "title-menu")
+  s =: assoc(s "ui" ui "t" (s.t + in.dt))
+  off =: if(get(s.saves "farm") 0 1)
+  pick =: when(some?(c) (c + off))
+  cond:
+    (pick == 0): scene-go(from-save(s get(s.saves "farm")) "play")
+    (pick == 1): scene-go(say(new-farm(s) "Intro") "play")
+    (pick == 2): switch-locale(s)
+    (pick == 3): fx(s {"quit" true})
+    else: s
+
+defn title-view(s):
+  bg =: hash-map("group" vector(world-view(merge(new-farm(s) hash-map("min" 1000 "t" s.t "player" hash-map("x" 200 "y" 190 "facing" "down" "walk" 0))))) "x" 0 "y" 0)
+  =>: vector(bg hash-map("rect" vector(0 0 SW SH) "color" "#00000050") merge(FONT hash-map("text" tr("title") "x" (SW / 2) "y" 60 "size" 36 "align" "center" "color" "#f4e8d0" "outline" vector(2 "#3a2e2a") "shadow" vector(2 3 "#00000080"))) merge(label-at(tr("subtitle") (SW / 2) 100 "center") hash-map("color" "#f4e8d0" "outline" vector(1 "#3a2e2a"))) hash-map("group" ui-view(s.ui)))
+
+#---------------------------------------------------------------- pause
+
+defn pause-update(s in):
+  items =: vector(tr("menu.resume") tr("menu.save") tr("menu.language" "name" locale-name(locale())) tr("menu.to-title"))
+  ui =: ui-end(ui-menu(ui-begin(s.ui in) "pause-menu" vector(170 110 140 72) items hash-map("align" "center")))
+  c =: ui-chosen(ui "pause-menu")
+  s =: assoc(s "ui" ui)
+  cond:
+    ((c == 0) || get(in.pressed "escape")): scene-pop(s)
+    (c == 1): assoc(toast(scene-pop(s) tr("msg.saved")) "save-now" true)
+    (c == 2): switch-locale(s)
+    (c == 3): scene-go(assoc(s "ui" ui-focus(ui "title-menu")) "title")
+    else: s
+
+defn pause-view(s):
+  vec: concat(play-view(s) vector(hash-map("rect" vector(0 0 SW SH) "color" "#00000070") merge(FONT hash-map("text" tr("menu.paused") "x" (SW / 2) "y" 84 "size" 24 "align" "center" "color" "#f4e8d0" "outline" vector(2 "#3a2e2a"))) hash-map("group" ui-view(s.ui))))

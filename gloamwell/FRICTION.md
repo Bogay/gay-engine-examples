@@ -16,7 +16,7 @@ x86_64 cloud container, 4 cores, no GPU (lavapipe).
 | Time per update | 0.8 ms headless while playing floor 1; 1.25 ms in a window (F1), 191 FPS on lavapipe |
 | Rollback of 8 ticks | 4.7 ms (load 0.01, 8 x (advance 0.57 + snap 0.04), render 0.19), from `bench --rollback` with the online match's recording as `bench.jsonl`; 1.2 ms on the title with no recording |
 | Online match, two desktops through `serve --lag 60 --jitter 20` | 5,701 ticks (about 95 s) of random input on both, no desync reported; both players' recordings replay to the same final state (only `net.me` differs) |
-| Memory over an hour | PENDING (soak run tonight) |
+| Memory over an hour | 197 MB at start, 216 to 227 MB from minute 5 to 60, delving and restarting runs: flat (11 MB more at the end than at minute 5, within the range it moved in) |
 
 ## What worked well
 
@@ -78,5 +78,5 @@ Severity as in Sprout's log.
 |---|---|
 | 3 Memory limit | not hit; 260 MB peak |
 | 7 Relay limits | not tested (a local relay with lag only) |
-| 10 Soaks | PENDING (tonight) |
+| 10 Soaks | done: one hour in a window, memory flat (216 to 227 MB after warm-up), no errors |
 | Known limits | rollback of 8 ticks at 4.7 ms, inside the 9 ms the docs give for the engine's own games |

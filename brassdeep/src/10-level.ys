@@ -1,0 +1,103 @@
+!ys-0
+
+# Levels come from scenes/<name>.yaml: the walls are a tilemap layer (one
+# cell is CELL x CELL world units), the rest are entities with [x y z]
+# positions. Loading one turns it into plain game data: the grid, the walls
+# worth drawing (with their light), the light of every cell, the foes, the
+# items and the lamps.
+
+CELL =: 2
+AMBIENT =: 0.32
+
+WALL-MESH =::
+  brass: wall-brass
+  rust: wall-rust
+  stone: wall-stone
+  pipes: wall-pipes
+  gate-red: gate-red
+  gate-blue: gate-blue
+  exit: exit
+
+defn tagged?(e tag): boolean(some(\(_ == tag) get(e "tags")))
+
+defn cell-of(v): long(clojure::math/floor(v / CELL))
+
+defn cell-mid(c): (c * CELL) + (CELL / 2)
+
+defn cell-key(cx cz): str(cx "," cz)
+
+defn new-player()::
+  x: 0
+  z: 0
+  yaw: 0
+  hp: 100
+  ammo: {rivets: 40, shells: 0}
+  weapon: rivet
+  guns: [rivet]
+  keys: []
+  cool: 0
+  fired: 0
+  hurt: 0
+  walked: 0
+
+# The light at a point: a dim ambient plus each lamp, fading out linearly over
+# its radius.
+defn lamp-light(x z acc l):
+  d =: clojure::math/sqrt(((x - l.x) * (x - l.x)) + ((z - l.z) * (z - l.z)))
+  =>: acc + (max(0 (1 - (d / l.r))) * 1.1)
+
+defn light-at(lamps x z): min(reduce(partial(lamp-light x z) AMBIENT lamps) 1.6)
+
+defn light-row(lamps w cz): mapv(\(light-at(lamps cell-mid(_) cell-mid(cz))) range(w))
+
+defn light-grid(lamps w h): mapv(partial(light-row lamps w) range(h))
+
+defn solid-at?(grid cx cz):
+  row =: get(grid cz)
+  =>: (nil? row) || (cx < 0) || (cx >= count(row)) || some?(get(row cx))
+
+# The wall cells next to an open cell: the only ones anyone can see.
+defn open-dir?(grid cx cz d): not(solid-at?(grid (cx + d.0) (cz + d.1)))
+
+defn seen-wall?(grid cx cz):
+  some: partial(open-dir? grid cx cz) vector(vector(1 0) vector(-1 0) vector(0 1) vector(0 -1))
+
+defn wall-entry(grid lights cx cz):
+  kind =: get-in(grid [cz cx])
+  if (kind && seen-wall?(grid cx cz)):
+    then: hash-map("x" cell-mid(cx) "z" cell-mid(cz) "cx" cx "cz" cz "kind" kind "mesh" get(WALL-MESH kind) "key" cell-key(cx cz) "light" get-in(lights [cz cx] AMBIENT))
+    else: nil
+
+defn wall-list(grid lights):
+  vec: keep(identity for([cz range(count(grid)) cx range(count(get(grid cz)))] wall-entry(grid lights cx cz)))
+
+defn foe-from(e):
+  kind =: get-in(e ["props" "kind"])
+  st =: get(FOES kind)
+  =>: hash-map("id" e.id "kind" kind "x" e.pos.0 "z" e.pos.2 "hp" st.hp "state" "idle"
+               "cool" 0.5 "t" 0 "hurt" 0 "act" 0 "path" vector() "think" 0)
+
+defn item-from(e): hash-map("id" e.id "kind" get-in(e ["props" "kind"]) "x" e.pos.0 "y" e.pos.1 "z" e.pos.2)
+
+defn lamp-from(e):
+  =>: hash-map("id" e.id "x" e.pos.0 "y" e.pos.1 "z" e.pos.2 "r" (get-in(e ["props" "radius"]) || 9))
+
+# Level idx as the state's "lvl", "foes", "items", ...; the player starts at
+# the start entity with what they carried in (their guns, ammo and health).
+defn load-level(s idx carry):
+  name =: nth(LEVELS idx)
+  file =: scene-file(s name)
+  grid =: get(first(scene-tilemaps(file)) "grid")
+  ents =: scene-entities(file)
+  start =: first(filter(\(tagged?(_ "start")) ents))
+  lamps =: mapv(lamp-from filter(\(tagged?(_ "lamp")) ents))
+  lights =: light-grid(lamps count(first(grid)) count(grid))
+  foes =: mapv(foe-from filter(\(tagged?(_ "foe")) ents))
+  items =: mapv(item-from filter(\(tagged?(_ "item")) ents))
+  p =: merge(carry hash-map("x" start.pos.0 "z" start.pos.2 "yaw" (get(start "rot") || 0)
+                            "keys" vector() "cool" 0 "fired" 0 "hurt" 0))
+  =>: merge(s hash-map("level" idx "name" name "grid" grid "lights" lights "walls" wall-list(grid lights)
+             "lamps" lamps "foes" foes "items" items "p" p "carry" carry
+             "bolts" vector() "sparks" vector() "gates" hash-map() "msg" nil "msg-t" 0
+             "time" 0 "kills" 0 "got" 0 "total-foes" count(foes) "total-items" count(items)
+             "out" vector()))

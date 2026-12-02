@@ -1,0 +1,121 @@
+!ys-0
+
+# The autopilot: "Watch the witch" on the title plays whole runs by itself,
+# one decision every AUTO-STEP seconds, and starts a new run when one ends.
+# It is for watching, for profiling (shot --profile) and for the soak test;
+# its runs don't earn embers. It calls the same rules the screens do.
+
+AUTO-STEP =: 0.12
+
+defn auto-update(s in):
+  s =: assoc(s "auto-t" (get(s "auto-t" 0) - in.dt))
+  quit =: get(input-actions(in s.binds).pressed "cancel")
+  cond:
+    quit: assoc(scene-go(dissoc(s "auto") "title") "ui" ui-new(merge(UI-OPTS {"focus" "title-menu"})))
+    (s.scene == "fight"): auto-fight(s in)
+    (s.auto-t > 0): s
+    else: auto-act(assoc(s "auto-t" AUTO-STEP))
+
+defn auto-fight(s in):
+  f =: fight-tick(s.fight in.dt)
+  s =: assoc(s "fight" assoc(f "sfx" vector()))
+  cond:
+    ((f.phase == "won") && (f.wait <= 0)): restore(won-fight(s))
+    ((f.phase == "lost") && (f.wait <= 0)): restore(end-run(s false))
+    ((f.phase == "player") && (s.auto-t <= 0)): assoc(s "auto-t" AUTO-STEP "fight" auto-play(s.fight))
+    else: s
+
+# Play the best card it can: block when a big hit is coming and there is
+# little block, else attack the weakest foe; end the turn when nothing fits.
+defn auto-play(f):
+  incoming =: sum-by(alive-foes(f) \(auto-incoming(f _)))
+  need =: incoming - get(unit(f "p") "block")
+  playable =: filterv(\(can-play?(f _)) f.hand)
+  score =: \(auto-score(f need _))
+  best =: last(sort-by(score playable))
+  tgt =: first(sort-by(\(get(unit(f _) "hp")) alive-foes(f)))
+  cond:
+    (nil?(best) || (score(best) < 0)): end-turn(f)
+    else: play-card(f best.uid tgt)
+
+defn auto-incoming(f id):
+  m =: move-of(f id)
+  hits =: filterv(\(first(_) == "dmg") m.do)
+  =>: sum-by(hits \(attack-dmg(f id "p" second(_)) * get(_ 2 1)))
+
+defn auto-score(f need c):
+  d =: card-def(c)
+  blocky =: some?(find-first(d.do \(contains?(hash-set("block" "double-block") first(_)))))
+  cond:
+    (d.type == "power"): 30
+    (blocky && (need > 0)): 20 + get(d.vals "block" 0)
+    (d.type == "attack"): 10 + get(d.vals "dmg" 0)
+    blocky: 1
+    else: 5
+
+# One decision outside fights.
+defn auto-act(s):
+  r =: s.run
+  p =: get(r "pending")
+  t =: get(p "type")
+  cond:
+    (s.scene == "title"): auto-start(s)
+    (s.scene == "over"): auto-start(s)
+    (s.scene == "map"): auto-map(s)
+    (s.scene == "reward"): auto-reward(s)
+    (s.scene == "rest"): if((r.hp < (r.maxhp * 0.6)) restore(done-node(assoc-in(s ["run" "hp"] min(r.maxhp (r.hp + int(r.maxhp * 0.3)))))) auto-upgrade(s))
+    (s.scene == "shop"): auto-shop(s)
+    (s.scene == "event"): auto-event(s)
+    (s.scene == "chest"): restore(done-node(assoc(s "run" assoc(gain-relic(r p.relic) "pending" assoc(p "open" true)))))
+    else: s
+
+# The autopilot ignores effects (saves and sounds): a watched run never
+# writes the player's save.
+defn restore(r): if((map?(r) && contains?(r "__state")) get(r "__state") r)
+
+defn auto-start(s):
+  seed r =: roll-int(s 1 2000000000)
+  run =: new-run(seed 999)
+  =>: assoc(scene-go(r "map") "run" run "mapy" map-scroll-for(run) "auto" true "runs" (get(s "runs" 0) + 1))
+
+defn auto-map(s):
+  r =: s.run
+  nexts =: next-nodes(r)
+  hurt =: r.hp < (r.maxhp * 0.5)
+  pref =: \(get(if(hurt {"rest" 0 "event" 1 "shop" 2 "chest" 0 "fight" 3 "elite" 9 "boss" 0} {"chest" 0 "elite" 1 "fight" 2 "event" 3 "shop" 4 "rest" 5 "boss" 0}) _.type 5))
+  n =: first(sort-by(pref nexts))
+  cond:
+    nil?(n): s
+    else: restore(go-node(s n))
+
+defn auto-reward(s):
+  r =: s.run
+  p =: r.pending
+  cond:
+    not(p.tookgold): assoc(s "run" assoc(r "gold" (r.gold + p.gold) "pending" assoc(p "tookgold" true)))
+    (p.relic && not(p.tookrelic)): assoc(s "run" assoc(gain-relic(r p.relic) "pending" assoc(p "tookrelic" true)))
+    (not(p.tookcard) && seq(p.cards)): assoc(s "run" assoc(add-card(r first(p.cards)) "pending" assoc(p "tookcard" true)))
+    else: restore(done-node(s))
+
+defn auto-upgrade(s):
+  c =: first(filterv(upgradable? s.run.deck))
+  =>: restore(done-node(assoc(s "run" if(c upgrade-card(s.run c.uid) s.run))))
+
+defn auto-shop(s):
+  r =: s.run
+  i =: find-index(r.pending.cards \(not(_.sold) && (r.gold >= _.price)))
+  cond:
+    some?(i): restore(buy-card(s i))
+    else: restore(done-node(s))
+
+defn auto-event(s):
+  r =: s.run
+  p =: r.pending
+  e =: event-def(s)
+  i =: find-index(e.options \(option-ok?(r _)))
+  cond:
+    some?(p.picked):
+      r =: if((r.todo == "remove") remove-card(r get(first(r.deck) "uid")) r)
+      r =: if((r.todo == "card-reward") add-card(r "pinecone") r)
+      =>: restore(done-node(assoc(s "run" assoc(r "todo" nil))))
+    else: assoc(s "run" assoc(run-ops-run(r get(nth(e.options i) "do")) "pending" assoc(p "picked" i)))

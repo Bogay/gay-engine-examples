@@ -1,0 +1,112 @@
+!ys-0
+
+# The villagers: where they are at each hour, and talking to them. The
+# dialogue is Yarn (dialogue/*.yarn, the yarn package); the game tells it
+# the day, the season and what the farmer holds before each talk, and the
+# script asks the game to open the shop, give and take items, pay and sleep
+# with commands.
+
+# What Pip hopes for each season.
+PIP-WANTS =:: {"spring": "strawberry", "summer": "sunflower", "autumn": "pumpkin", "winter": "snowpea"}
+
+# Pip walks this loop, 8 px a game minute, from 9:00 to 18:00.
+defn loop-at(pts d):
+  segs =: map(\(vector(nth(pts _) nth(pts rem((_ + 1) count(pts))))) range(count(pts)))
+  lens =: mapv(\(v-len(v-sub(_.1 _.0))) segs)
+  total =: apply(+ lens)
+  =>: walk-segs(segs lens (d - (total * floor((d / total)))))
+
+defn walk-segs(segs lens d):
+  seg =: first(segs)
+  l =: first(lens)
+  if (d <= l) || (count(segs) == 1):
+    then:
+      k =: if((l > 0) (d / l) 0)
+      dir =: v-sub(seg.1 seg.0)
+      =>: vector(v-add(seg.0 v-scale(dir min(k 1))) dir)
+    else: walk-segs(rest(segs) rest(lens) (d - l))
+
+defn facing-of(dir):
+  cond:
+    (abs(dir.0) > abs(dir.1)): if((dir.0 < 0) "left" "right")
+    (dir.1 < 0): "up"
+    else: "down"
+
+# Who is out now: [{"who" "wren" "x" .. "y" .. "facing" .. "walk" bool}].
+defn villagers(s):
+  m =: s.min
+  wet =: s.weather == "rain"
+  wren =: if(((m >= 480) && (m < 1080)) hash-map("who" "wren" "x" WREN-AT.0 "y" WREN-AT.1 "facing" "down" "walk" false) nil)
+  bram =: if(((m >= 390) && (m < 1140) && not(wet)) hash-map("who" "bram" "x" BRAM-AT.0 "y" BRAM-AT.1 "facing" "down" "walk" false) nil)
+  pip =: if(((m >= 540) && (m < 1080) && not(wet)) pip-at(m) nil)
+  =>: vec(remove(nil? vector(wren bram pip)))
+
+defn pip-at(m):
+  pd =: loop-at(PIP-LOOP ((m - 540) * 8))
+  p =: pd.0
+  =>: hash-map("who" "pip" "x" p.0 "y" p.1 "facing" facing-of(pd.1) "walk" true)
+
+#---------------------------------------------------------------- talking
+
+defn clock-text(m):
+  h =: rem(quot(int(m) 60) 24)
+  mm =: fmt-pad(rem(int(m) 60) 2 "0")
+  ap =: if((h < 12) "am" "pm")
+  h12 =: if((rem(h 12) == 0) 12 rem(h 12))
+  =>: tr(str("clock." ap) "h" h12 "m" mm "h24" h)
+
+defn item-name(k): if(k tr(str("item." k)) "")
+
+# For lists and labels: "Tomato" where a sentence says "a tomato".
+defn item-title(k):
+  n =: item-name(k)
+  =>: if(empty?(n) n str(clojure::string/upper-case(subs(n 0 1)) subs(n 1)))
+
+# The variables the scripts read, set just before a talk starts.
+defn talk-vars(s):
+  h =: held-item(s)
+  season =: season-of(s.day)
+  want =: get(PIP-WANTS season)
+  kind =: get(item(h) "kind")
+  =>: hash-map("day" double(s.day) "hour" double(quot(int(s.min) 60)) "season" season "season_no" double(season-no(s.day)) "season_name" tr(str("season." season)) "weather" s.weather "clock" clock-text(s.min) "held" (h || "") "held_name" item-name(h) "held_gift" ((kind == "crop") || (kind == "gift")) "want" want "want_name" item-name(want))
+
+defn set-vars(s vars): reduce(\(dlg-set(_1 key(_2) val(_2))) s vars)
+
+defn say(s node): dlg-start(set-vars(assoc(s "after" nil) talk-vars(s)) node DLG-OPTS)
+
+# The dialogue box, drawn by the yarn package (dlg-view) in the pixel font.
+BOX =: hash-map("show-disabled" false "box" vector(16 192 448 70) "font" "cubic" "size" 12 "pad" 8 "color" "#3a2e2a" "name-color" "#b0503c" "dim-color" "#a89880" "bg" "#f4e8d0" "border" "#7a5a40" "cps" 45)
+
+# Commands from the scripts.
+defn arg-n(a): if(number?(a) int(a) 1)
+
+defn toast(s text): assoc(s "msg" text "msg-t" 0)
+
+defn cmd-give(s c):
+  k =: str(first(c.args))
+  n =: arg-n(second(c.args))
+  inv =: inv-add(s.inv k n)
+  if inv:
+    then: assoc(toast(s tr("msg.got" "n" n "item" item-name(k))) "inv" inv)
+    else: toast(s tr("msg.full"))
+
+defn cmd-take(s c):
+  inv =: inv-take(s.inv str(first(c.args)) arg-n(second(c.args)))
+  if inv: assoc(s "inv" inv) s
+
+defn cmd-take-held(s c):
+  if held(s): assoc(s "inv" inv-take-at(s.inv s.sel 1)) s
+
+defn cmd-pay(s c):
+  n =: arg-n(first(c.args))
+  =>: assoc(toast(s tr("msg.paid" "n" n)) "gold" (s.gold + n) "sfx" conj(s.sfx "coin"))
+
+defn cmd-after(what):
+  fn(s c): assoc(s "after" what)
+
+defn fn-count-of(s args): double(count-of(s.inv str(first(args))))
+
+DLG-OPTS =: hash-map("commands" hash-map("shop" cmd-after("shop") "sleep" cmd-after("sleep") "give" cmd-give "take" cmd-take "take_held" cmd-take-held "pay" cmd-pay) "functions" hash-map("count_of" fn-count-of))
+
+# Friendship points live in the dialogue; five hearts at 100.
+defn hearts(s who): min(5 quot(int(dlg-var(s str("f_" who)) || 0) 20))

@@ -1,7 +1,8 @@
 !ys-0
 
 # The gloom. Three kinds; more of them, and tougher kinds, as the night goes
-# on, plus a surge (a whole ring at once) every minute. Each one heads for
+# on, plus a surge (a whole ring at once) every minute, with a warden: an
+# elite that carries a chest. Each one heads for
 # the wisp with a sideways wobble of its own, so the crowd spreads out
 # instead of piling on one point.
 
@@ -9,6 +10,7 @@ KINDS =::
   gloom: {speed: 34, hp: 3, size: 14, xp: 1}
   mite: {speed: 64, hp: 1, size: 12, xp: 1}
   brute: {speed: 22, hp: 16, size: 24, xp: 5}
+  warden: {speed: 26, hp: 80, size: 28, xp: 12}
 
 TAU =: 6.2831853
 
@@ -25,23 +27,32 @@ defn kind-weights(t):
 defn foe-at(kind x y o):
   =>: hash-map("k" kind "x" x "y" y "hp" get-in(KINDS [kind "hp"]) "o" o)
 
+# Gloom gets tougher as the night goes on: +1% hp every 6 seconds.
+defn toughness(t): 1 + (t / 600)
+
+# (Not update(f "hp" ...): the game's own update(s in) hides clojure's.)
+defn foe-at-t(kind x y o t):
+  f =: foe-at(kind x y o)
+  =>: assoc(f "hp" (f.hp * toughness(t)))
+
 defn spawn-one(r k):
   kind r =: roll-weighted(r kind-weights(r.time))
   a r =: roll-range(r 0 TAU)
   o r =: roll-range(r 0 TAU)
-  f =: foe-at(kind (r.wisp.x + (SPAWN-RING * mcos(a))) (r.wisp.y + (SPAWN-RING * msin(a))) o)
+  f =: foe-at-t(kind (r.wisp.x + (SPAWN-RING * mcos(a))) (r.wisp.y + (SPAWN-RING * msin(a))) o r.time)
   =>: assoc(r "foes" conj(r.foes f))
 
 # A surge: n gloom in an even ring around the wisp.
 defn ring-foe(r n k):
   a =: (TAU * k) / n
-  =>: foe-at("gloom" (r.wisp.x + (SPAWN-RING * mcos(a))) (r.wisp.y + (SPAWN-RING * msin(a))) a)
+  =>: foe-at-t("gloom" (r.wisp.x + (SPAWN-RING * mcos(a))) (r.wisp.y + (SPAWN-RING * msin(a))) a r.time)
 
 defn surge(r):
   n =: 30 + (20 * r.surge)
   room =: max((MAX-FOES - count(r.foes)) 0)
   ring =: map(partial(ring-foe r n) range(min(n room)))
-  =>: assoc(r "foes" into(r.foes ring) "surge" (r.surge + 1))
+  warden =: foe-at-t("warden" r.wisp.x (r.wisp.y - SPAWN-RING) 0.5 r.time)
+  =>: assoc(r "foes" conj(into(r.foes ring) warden) "surge" (r.surge + 1))
 
 defn spawn(r dt):
   acc =: r.spawn-t + (spawn-rate(r.time) * dt)

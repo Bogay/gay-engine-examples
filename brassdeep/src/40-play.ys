@@ -1,0 +1,215 @@
+!ys-0
+
+# One update of play: turn and walk, fire, the foes and their bolts, items,
+# gates and the exit. Sounds and other effects collect in s.out and go out
+# at the end of the update.
+
+SPEED =: 6.5
+TURN =: 2.6          # radians a second on the keys
+LOOK =: 0.0032       # radians a pixel of mouse motion
+PLAYER-R =: 0.45
+EYE =: 1.5
+
+GUNS =::
+  rivet:   {ammo: rivets, rate: 0.28, dmg: 11, pellets: 1, spread: 0.012}
+  scatter: {ammo: shells, rate: 0.85, dmg: 8,  pellets: 7, spread: 0.09}
+
+MAX-AMMO =::
+  rivets: 200
+  shells: 50
+
+ITEMS =::
+  tonic:    {hp: 25, say: 'Tonic, +25'}
+  rivets:   {ammo: rivets, n: 20, say: 'A box of rivets'}
+  shells:   {ammo: shells, n: 6, say: 'Scatter shells'}
+  scatter:  {gun: scatter, ammo: shells, n: 8, say: 'The scatter cannon!  Press 2'}
+  cog-red:  {key: red, say: 'The red cog'}
+  cog-blue: {key: blue, say: 'The blue cog'}
+
+defn note(s text): assoc(s "msg" text "msg-t" 2.5)
+
+defn act-on(act name): boolean(get(act.held name))
+
+defn axis(act neg pos): if(act-on(act pos) 1 0) - if(act-on(act neg) 1 0)
+
+# Turn (keys, or the mouse while the pointer is locked) and walk.
+defn move-player(s in act):
+  dt =: in.dt
+  p =: s.p
+  look =: if(mouse-locked?(in) (mouse-delta(in).0 * LOOK) 0)
+  yaw =: (p.yaw + (axis(act "turn-right" "turn-left") * TURN * dt)) - look
+  f =: fwd(yaw)
+  ahead =: axis(act "back" "forward")
+  side =: axis(act "strafe-left" "strafe-right")
+  mx =: (f.0 * ahead) + (mcos(yaw) * side)
+  mz =: (f.1 * ahead) + ((- msin(yaw)) * side)
+  len =: max(msqrt((mx * mx) + (mz * mz)) 1)
+  step =: SPEED * dt
+  to =: slide(s.grid p.x p.z ((mx / len) * step) ((mz / len) * step) PLAYER-R)
+  moved =: dist(p.x p.z to.0 to.1)
+  =>: assoc(s "p" merge(p hash-map("x" to.0 "z" to.1 "yaw" yaw "walked" (p.walked + moved))))
+
+defn has-gun?(p gun): boolean(some(\(_ == gun) p.guns))
+
+defn pick-gun(s act):
+  p =: s.p
+  other =: if((p.weapon == "rivet") "scatter" "rivet")
+  want =: if(act.pressed.weapon1 "rivet" if(act.pressed.weapon2 "scatter" if(act.pressed.next-weapon other nil)))
+  =>: if((want && has-gun?(p want) && (want != p.weapon)) assoc-in(s ["p" "weapon"] want) s)
+
+# One pellet: the closest foe it passes through before the first wall.
+# Returns [foe-index t] or [nil wall-t].
+defn hit-foe(s ox oz dx dz wall i):
+  f =: get(s.foes i)
+  st =: get(FOES f.kind)
+  t =: (f.state != "dead") && ray-disc(ox oz dx dz f.x f.z st.r)
+  =>: when((t && (t < wall)) vector(i t))
+
+defn pellet(s yaw):
+  p =: s.p
+  dx =: (- msin(yaw))
+  dz =: (- mcos(yaw))
+  wall =: ray-wall(s.grid p.x p.z dx dz 60)
+  hits =: keep(partial(hit-foe s p.x p.z dx dz wall) range(count(s.foes)))
+  best =: first(sort-by(second hits))
+  =>: if(best best vector(nil wall dx dz))
+
+# The spread of a gun's pellets: even across its width, so a shot is the
+# same every time (the replays and tests rely on it).
+defn pellet-yaws(yaw gun):
+  n =: gun.pellets
+  =>: if((n == 1) vector(yaw) mapv(\(yaw + (gun.spread * ((_ / (n - 1)) - 0.5) * 2)) range(n)))
+
+defn add-hit(s acc yaw):
+  r =: pellet(s yaw)
+  p =: s.p
+  i =: r.0
+  t =: r.1
+  hy =: if(i (EYE - 0.4) EYE)
+  at =: vector((p.x + ((- msin(yaw)) * (t - 0.05))) hy (p.z + ((- mcos(yaw)) * (t - 0.05))))
+  dmg =: acc.0
+  =>: vector(if(i assoc(dmg i (get(dmg i 0) + acc.2)) dmg) conj(acc.1 at) acc.2)
+
+defn fire(s act):
+  p =: s.p
+  gun =: get(GUNS p.weapon)
+  ammo =: get-in(p ["ammo" gun.ammo] 0)
+  want =: act-on(act "fire") && (p.cool <= 0)
+  cond:
+    (want && (ammo <= 0)):
+      queue-fx: assoc-in(s ["p" "cool"] 0.4) play-sound("click")
+    want:
+      r =: reduce(partial(add-hit s) vector(hash-map() vector() gun.dmg) pellet-yaws(p.yaw gun))
+      p2 =: merge(p hash-map("cool" gun.rate "fired" 0.12 "ammo" assoc(p.ammo gun.ammo (ammo - 1))))
+      s2 =: assoc(s "p" p2 "sparks" into(s.sparks map(\(spark-at(_.0 _.1 _.2)) r.1)))
+      =>: apply-damage(queue-fx(s2 play-sound(p.weapon "volume" 0.8)) r.0)
+    else: s
+
+defn spark-at(x y z): hash-map("x" x "y" y "z" z "t" 0)
+
+defn sparks-step(s):
+  dt =: s.dt
+  =>: assoc(s "sparks" filterv(\(_.t < 0.15) map(\(assoc(_ "t" (_.t + dt))) s.sparks)))
+
+# Items: walk over one to take it, unless it would do nothing.
+defn take?(p it):
+  cond:
+    it.hp: p.hp < 100
+    it.gun: true
+    it.ammo: get(p.ammo it.ammo 0) < get(MAX-AMMO it.ammo)
+    else: true
+
+defn take-item(p it):
+  p =: if(it.hp assoc(p "hp" min(100 (p.hp + it.hp))) p)
+  p =: if(it.ammo assoc-in(p ["ammo" it.ammo] min(get(MAX-AMMO it.ammo) (get(p.ammo it.ammo 0) + it.n))) p)
+  p =: if((it.gun && not(has-gun?(p it.gun))) merge(p hash-map("guns" conj(p.guns it.gun) "weapon" it.gun)) p)
+  =>: if(it.key assoc(p "keys" conj(p.keys it.key)) p)
+
+defn pickup-step(s item):
+  it =: get(ITEMS item.kind)
+  near =: dist(s.p.x s.p.z item.x item.z) < 1.1
+  if (near && take?(s.p it)):
+    then:
+      snd =: if(it.key "key" "pickup")
+      =>: queue-fx(note(assoc(s "p" take-item(s.p it) "got" (s.got + 1)) it.say) play-sound(snd))
+    else: assoc(s "items" conj(s.items item))
+
+defn items-step(s): reduce(pickup-step assoc(s "items" vector()) s.items)
+
+# Is the player within `reach` of a wall cell's sides?
+defn touching?(s w reach):
+  dx =: max(0 (abs(s.p.x - w.x) - (CELL / 2)))
+  dz =: max(0 (abs(s.p.z - w.z) - (CELL / 2)))
+  =>: msqrt((dx * dx) + (dz * dz)) < (PLAYER-R + reach)
+
+# Gates open when the player comes up to them with the right cog, rising
+# over a second; until then a "locked" note, now and then.
+defn gate-key(kind): if((kind == "gate-red") "red" "blue")
+
+defn near-gate(s w):
+  gate =: (w.kind == "gate-red") || (w.kind == "gate-blue")
+  =>: gate && not(contains?(s.gates w.key)) && touching?(s w 0.6)
+
+# A gate is a row of gate cells; they all open together.
+defn same-gate?(w o): (o.kind == w.kind) && ((abs(o.cx - w.cx) + abs(o.cz - w.cz)) <= 2)
+
+defn start-gate(s w):
+  cells =: filter(partial(same-gate? w) s.walls)
+  =>: reduce(\(assoc-in(_1 ["gates" _2.key] 0)) s cells)
+
+defn gate-step(s w):
+  key =: gate-key(w.kind)
+  has =: some(\(_ == key) s.p.keys)
+  cond:
+    has: queue-fx(note(start-gate(s w) "The gate grinds open") sound-from(s "gate" vector(w.x w.z)))
+    (s.msg-t <= 0): queue-fx(note(s str("This gate wants the " key " cog")) play-sound("locked"))
+    else: s
+
+defn open-gate(s k t):
+  t2 =: min(1 (t + s.dt))
+  w =: first(filter(\(_.key == k) s.walls))
+  s2 =: assoc-in(s ["gates" k] t2)
+  =>: if((t2 >= 1) assoc-in(s2 ["grid" w.cz w.cx] nil) s2)
+
+defn gates-step(s):
+  s =: reduce(gate-step s filter(partial(near-gate s) s.walls))
+  =>: reduce-kv(open-gate s s.gates)
+
+defn at-exit?(s):
+  some: \((_.kind == "exit") && touching?(s _ 0.25)) s.walls
+
+defn tick-player(s dt):
+  p =: s.p
+  =>: assoc(s "p" merge(p hash-map("cool" (p.cool - dt) "fired" max(0 (p.fired - dt)) "hurt" max(0 (p.hurt - dt)))))
+
+defn flush(s): apply(fx assoc(s "out" vector()) distinct(s.out))
+
+defn play-step(s in):
+  s =: assoc(s "dt" in.dt "time" (s.time + in.dt) "msg-t" (s.msg-t - in.dt) "out" vector())
+  r =: if(s.auto bot-act(s) vector(s input-actions(in s.binds)))
+  s act =: r
+  s =: tick-player(s in.dt)
+  s =: move-player(s in act)
+  s =: pick-gun(s act)
+  s =: fire(s act)
+  s =: foes-step(s)
+  s =: bolts-step(s)
+  s =: sparks-step(s)
+  s =: items-step(s)
+  s =: gates-step(s)
+  cond:
+    (s.auto && (s.p.hp <= 0)): assoc-in(s ["p" "hp"] 1)
+    (s.p.hp <= 0): queue-fx(scene-go(s "dead") play-sound("die") input-cursor("default"))
+    at-exit?(s): queue-fx(scene-go(assoc(s "t" 0) "clear") play-sound("exit") input-cursor("default"))
+    else: s
+
+# A click locks the pointer for mouse look (in a browser it only takes hold
+# after a click, so the first click locks rather than fires).
+defn play-update(s in):
+  act =: input-actions(in s.binds)
+  lock =: get-in(in ["pressed" "mouse-left"]) && not(mouse-locked?(in))
+  cond:
+    act.pressed.pause: flush(queue-fx(scene-push(s "pause") input-cursor("default")))
+    else:
+      s2 =: play-step(s in)
+      =>: flush(if(lock queue-fx(s2 input-cursor("lock")) s2))
