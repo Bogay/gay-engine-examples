@@ -3,7 +3,7 @@
 What building Sprout taught us about GAY Engine, used the way an outside developer would:
 the engine installed with `cargo install` from a git revision, the game in its own
 repository, nothing changed in the engine. Each gap that needs an engine change has an
-issue in Bogay/ysengine (linked below once filed).
+issue in Bogay/ysengine (linked below).
 
 Engine: `cargo install --git https://github.com/Bogay/ysengine --rev 5611b6d gay-engine --locked`
 (main on 2026-12-02; `gay-engine --version` says 0.1.0). Linux x86_64 cloud container, 4
@@ -51,59 +51,59 @@ needs a workaround in every game of this kind, **low** is polish.
 
 ### Setup and shipping
 
-1. **No release has ysc** (medium). The only tag is v0.1.0, which runs on libys. An outside
+1. **No release has ysc** (medium) (fixed by the 0.2.0 release once tagged). The only tag is v0.1.0, which runs on libys. An outside
    developer has to install from a git revision, and `--version` still says 0.1.0, so two
    builds months apart look the same. A 0.2.0 release (or the git revision in `--version`)
    fixes both.
-2. **The installed engine can't export to the web** (high). `bundle --web` needs
+2. **The installed engine can't export to the web** (high) ([#355](https://github.com/Bogay/ysengine/issues/355)). `bundle --web` needs
    `web/engine/pkg` and `web/physics/pkg`, which only exist in an engine checkout after
    `scripts/build-web.sh` (a wasm toolchain, about 6 minutes), and `bundle` only finds them
    in the current folder or within four folders above the binary. Workaround: clone the
    engine at the same revision, build the wasm there, and run `bundle --web` from inside the
    clone.
-3. **`gay-engine --help` is an error** (low): it prints `Error: usage: ...` (plus a Rust
+3. **`gay-engine --help` is an error** (low) ([#359](https://github.com/Bogay/ysengine/issues/359)): it prints `Error: usage: ...` (plus a Rust
    backtrace when `RUST_BACKTRACE` is set) and exits 1.
-4. **Bundles take every file** (low): `tests/`, `aseprite/` (the source exports) and
+4. **Bundles take every file** (low) ([#359](https://github.com/Bogay/ysengine/issues/359)): `tests/`, `aseprite/` (the source exports) and
    `demos/` all ship. There is no ignore list.
-5. **Docs assume the engine repo** (low): getting-started puts a new game in the engine's
+5. **Docs assume the engine repo** (low) ([#355](https://github.com/Bogay/ysengine/issues/355)): getting-started puts a new game in the engine's
    `games/` "so the browser pages can find it". Nothing says how a game in its own
    repository is served in the browser.
 
 ### Physics and the platformer
 
 6. **`phys-set` of `pos` is lost when `phys-move` follows in the same update** (high,
-   bug). The mover starts from the collider's position, which `phys-set` doesn't update
+   bug) ([#350](https://github.com/Bogay/ysengine/issues/350)). The mover starts from the collider's position, which `phys-set` doesn't update
    until the next step, so a respawn at a checkpoint (`phys-set pos`, then the usual
    `phys-move`) leaves the hero where it died. Workaround: skip the move for a few ticks
    after a respawn (`frozen` in `src/20-hero.ys`).
-7. **The character mover reports only "grounded"** (medium). No ceiling hit (the game
+7. **The character mover reports only "grounded"** (medium) ([#351](https://github.com/Bogay/ysengine/issues/351)). No ceiling hit (the game
    compares positions to stop a jump under a ceiling), no carrying by moving platforms (the
    game finds the lift under the feet and adds its velocity), no one-way platforms (planks
    are solid). `games/tumble` passes a `step` option the mover doesn't read.
-8. **No tiles-to-colliders helper** (medium). Every tile platformer has to turn its tilemap
+8. **No tiles-to-colliders helper** (medium) ([#352](https://github.com/Bogay/ysengine/issues/352)). Every tile platformer has to turn its tilemap
    into fixed bodies; Sprout merges each row's runs into boxes by hand (30 lines). A layer's
    tileset already says which tiles are `solid`.
-9. **Physics can't be unit-tested** (medium). `gay-engine test` has no physics world, so
+9. **Physics can't be unit-tested** (medium) ([#353](https://github.com/Bogay/ysengine/issues/353)). `gay-engine test` has no physics world, so
    movement and collisions are checked by replaying recordings with `shot --input
    --state`. Writing recordings by hand needed a script (`tools/make_input.py`), and
    finding a playthrough needed a search bot (`tools/sprout_bot.py`).
 
 ### Scenes, drawing and the editor
 
-10. **The editor shows the game's title screen, not the level** (high). The editor runs
+10. **The editor shows the game's title screen, not the level** (high) ([#354](https://github.com/Bogay/ysengine/issues/354)). The editor runs
     the game's `init`, so a game that starts on a menu shows the menu while you edit
     `level2`; there is no way for the game to know which scene the editor has open (for
     example `env.edit.scene`) and start in it.
-11. **Saving in the editor drops comments and reorders keys** (medium). A hand-written
+11. **Saving in the editor drops comments and reorders keys** (medium) ([#354](https://github.com/Bogay/ysengine/issues/354)). A hand-written
     scene file loses its header comment and gets its keys sorted.
-12. **Lit scenes and the game's own drawing** (low). `scene-draw` returns one lit group;
+12. **Lit scenes and the game's own drawing** (low) ([#359](https://github.com/Bogay/ysengine/issues/359)). `scene-draw` returns one lit group;
     to light the game's own sprites (seeds, slugs, the hero) the game splices them into
     that group by hand.
-13. **The game can't tell desktop from browser** (low), say to hide "Quit" on the web.
+13. **The game can't tell desktop from browser** (low) ([#359](https://github.com/Bogay/ysengine/issues/359)), say to hide "Quit" on the web.
 
 ### YAMLScript
 
-14. **Syntax traps cost the most time** (high for a newcomer). In order of time lost:
+14. **Syntax traps cost the most time** (high for a newcomer) ([#357](https://github.com/Bogay/ysengine/issues/357)). In order of time lost:
     - `vector((x0 * T) + (w / 2) cy)` compiles, without a warning, to a four-element
       vector; only the physics log (`bad pos [480, null, 40, 51]`) showed it.
     - A function's last line needs `=>:` when it is a bare call after a `name =:` line.
