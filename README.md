@@ -34,3 +34,6 @@ shot:                         # the screenshot: `gay-engine shot` after this inp
 
 The games share one copy of the engine's files (about 14 MB) in `engine/`; each game's folder
 holds only its page and `game/`.
+
+`--artifact` writes the page without its `<html>`, `<head>` and `<body>` wrapper, for hosts such as
+claude.ai artifacts that wrap a page in their own document.
