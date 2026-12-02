@@ -1,0 +1,99 @@
+!ys-0
+
+# TODO's dialogue: dialogue/todo.yarn through the yarn package. Until the
+# dialogue box is fixed, lines show as raw debug text at the top of the
+# field, markup and all. The waltz keeps a beat: <<wait {beat(n)}>> waits
+# for the nth beat from now, and the field bobs on it. Typing makes a blip
+# every third letter.
+
+BOXR =:: [12, 248, 384, 100]
+BEAT =: 0.5
+
+defn beat-on?(s): s.build.music == "waltz"
+
+# Seconds to the nth beat from now, counted from when the waltz started.
+defn beat-fn(s args): (first(args) * BEAT) - mod(s.mt BEAT)
+
+FUNS =: hash-map("beat" beat-fn)
+DLG =: hash-map("functions" FUNS)
+
+BOX =: hash-map("box" BOXR "pad" 10 "font" "draft" "size" 15 "color" "#ece8f4" "name-color" "#ff40e0" "dim-color" "#6a6480" "bg" "#221d2e" "border" "#4a3f66" "next" ["space" "z"])
+
+# The box's text settings, for measuring a line as the box types it.
+TYPE =: hash-map("w" 364 "font" "draft" "size" 15 "tags" rich-tags)
+
+defn box-opts(s): assoc(BOX "t" s.t "functions" FUNS)
+
+defn say(s node): absorb(dlg-start(dissoc(s "pending") node DLG))
+
+defn say-soon(s node secs): assoc(s "pending" hash-map("node" node "t" secs))
+
+defn pending-step(s dt):
+  p =: s.pending
+  cond:
+    not(p): s
+    ((p.t - dt) <= 0): say(s p.node)
+    else: assoc(s "pending" assoc(p "t" (p.t - dt)))
+
+# The box takes a click only inside itself: a press in the tray is a drag.
+defn box-input(in):
+  m =: in.mouse
+  if (get(m "pressed") && not(in-rect?(BOXR m.x m.y))):
+    assoc(in "mouse" assoc(m "pressed" false))
+    in
+
+defn raw-step(s in):
+  m =: in.mouse
+  go =: get(in.pressed "space") || get(in.pressed "z") || (get(m "pressed") && in-rect?(BOXR m.x m.y))
+  if (go && (dlg-status(s) == "line")): absorb(dlg-step(s DLG)) s
+
+defn blip(s before id):
+  shown =: int(get(s.dlg "shown" 0))
+  n =: quot(shown 3)
+  typing =: (dlg-status(s) == "line") && (get(dlg-line(s) "id") == id) && (shown < 100000) && (n > quot(int(before) 3))
+  =>: if(typing emit(s play-sound("blip" "pitch" (0.9 + (0.1 * rem(n 3))) "volume" 0.5)) s)
+
+# A line tagged #auto goes on by itself once it is typed out (the waltz's
+# count, where a <<wait {beat(n)}>> after it lands the next line on a beat).
+defn auto?(line): some(\(_ == "auto") get(line "tags" []))
+
+defn auto-step(s):
+  line =: dlg-line(s)
+  done =: line && (get(s.dlg "shown" 0) >= rich-length(get(line "rich") TYPE))
+  =>: if((done && auto?(line) && (dlg-status(s) == "line")) absorb(dlg-step(s DLG)) s)
+
+defn talk-step(s in):
+  s =: pending-step(s in.dt)
+  before =: get(s.dlg "shown" 0)
+  id =: get(dlg-line(s) "id")
+  s =: if(s.build.box absorb(dlg-update(s box-input(in) box-opts(s))) raw-step(s in))
+  =>: if(s.build.box auto-step(blip(s before id)) s)
+
+# <<become>> in the script has no handler in DLG, so the yarn package
+# queues it as the event "dlg.become": TODO turns into the lantern spirit.
+defn on-become(s ev): set-build(s "spirit" true)
+
+EVENTS =: hash-map("dlg.become" on-become)
+
+defn edit-update(s in):
+  r =: events-run(s EVENTS)
+  =>: talk-step(tray-step(r.0 in) in)
+
+defn music(s): play-music(if(beat-on?(s) "waltz" "beeps") 0.35)
+
+# ---- drawing
+
+defn raw-view(s):
+  line =: dlg-line(s)
+  text =: when(line text-wrap(str("[dlg] " get(line "speaker") ":" " " get(line "rich")) 372 {"font" "draft" "size" 12}))
+  h =: when(text (text-height(text {"font" "draft" "size" 12}) + 8))
+  =>: if(text vector(hash-map("rect" vector(12 12 384 h) "color" "#000000c8") hash-map("text" text "x" 18 "y" 16 "size" 12 "color" "#7dff8a" "font" "draft")) [])
+
+defn box-slot-view(s):
+  dragging =: from-parts?(ui-dragging(s.ui))
+  =>: vector(hash-map("rect" BOXR "color" if(dragging "#ffd166" "#4a3f66") "fill" false "line" 2) hash-map("text" tr("drop-box") "x" 204 "y" 290 "size" 14 "align" "center" "color" "#6a6480" "font" "draft"))
+
+defn talk-view(s):
+  if s.build.box:
+    dlg-view(s box-opts(s))
+    concat(box-slot-view(s) raw-view(s))

@@ -1,0 +1,64 @@
+# Rough Draft's tests: run with `gay-engine test roughdraft`.
+
+defn m(s x y down pressed released): test-step(s hash-map("mouse" hash-map("x" x "y" y "down" down "pressed" pressed "released" released)))
+
+# Press at a, move to b in steps, let go: a drag, as the mouse does it.
+defn drag(s a b):
+  s =: m(m(s a.0 a.1 false false false) a.0 a.1 true true false)
+  s =: m(m(s (a.0 + 6) (a.1 + 6) true false false) (a.0 + 40) (a.1 + 20) true false false)
+  =>: m(m(s b.0 b.1 true false false) b.0 b.1 false false true)
+
+defn line-id(s): get(dlg-line(s) "id")
+defn space(s): test-step(s {"pressed" ["space"]})
+# Show the whole line, then go on.
+defn next(s): space(space(s))
+
+fresh =: test-step(test-init(1) {"fs" {"load" {"error" "not found"}}})
+raw =: raw-view(fresh)
+boxed =: drag(fresh [448 80] [200 300])
+wrong-part =: drop-box(fresh {"items" ["bar"]})
+
+# The art, dropped straight on the squares (the drag itself is tested above).
+defn drop-on(s id item): drop-art(s first(filter(\(get(_ "id") == id) OBJS)) {"items" [item]})
+tree-on-hero =: drop-on(boxed "hero" "tree")
+hero =: drop-on(boxed "hero" "hero")
+all-art =: reduce(\(drop-on(_1 get(_2 "id") get(_2 "kind"))) boxed OBJS)
+waltz =: drop-music(all-art {"items" ["waltz"]})
+# The count: each word is typed, then waits for the beat.
+counting =: test-idle(waltz 24)
+two =: first(filter(\(line-id(_) == "line:two") iterate(\(test-step(_ {})) waltz)))
+
+# The scenes.
+shuffled =: test-idle(play-start(waltz) 100)
+ordered =: set-build(waltz "order" RIGHT-ORDER)
+on-title =: test-idle(play-start(ordered) 10)
+village =: test-step(on-title {"pressed" ["enter"]})
+frozen =: test-idle(village 160)
+defn speed-ui(s v): ui-end(ui-number(ui-begin(s.ui {}) "speed" [432 72 188 26] v))
+fast =: test-idle(values-read(frozen speed-ui(frozen 80)) 40)
+
+=>: check(
+  expect("no saved build, TODO says hello" line-id(fresh) "line:hello")
+  expect("no box, one tab" tabs(fresh.build) ["parts"])
+  truthy("raw text keeps the markup" \(clojure::string/index-of(_ "[todo]")) get(second(raw) "text"))
+  truthy("the box is dragged in with the mouse" identity get(boxed.build "box"))
+  expect("and TODO can style its lines" line-id(boxed) "line:box-in")
+  expect("the art tab opens" tabs(boxed.build) ["parts" "art"])
+  expect("a health bar is the wrong part" line-id(wrong-part) "line:wrong-bar")
+  expect("a tree on the hero's square" line-id(tree-on-hero) "line:wrong-art-tree")
+  expect("is refused" get(tree-on-hero.build.art "tree") nil)
+  expect("the hero fits" get(hero.build.art "hero") true)
+  expect("all art in, the music next" vector(stage(all-art.build) line-id(all-art)) ["music" "line:need-music"])
+  expect("the waltz plays" last(test-effects(waltz {})) {"music" "waltz" "volume" 0.35})
+  expect("the count waits for the beat" dlg-status(counting) "wait")
+  truthy("two lands on a beat" \(_ < 0.02) min(rem(two.mt 0.5) (0.5 - rem(two.mt 0.5))))
+  expect("scenes after the waltz" tabs(waltz.build) ["parts" "art" "scenes"])
+  expect("the drop index is in the old order" reorder(["credits" "village" "title" "ending"] ["title"] 0) ["title" "credits" "village" "ending"])
+  expect("moving down" reorder(["title" "credits" "village" "ending"] ["credits"] 4) ["title" "village" "ending" "credits"])
+  expect("credits first, TODO stops it" vector(shuffled.scene line-id(shuffled)) ["edit" "line:first-credits"])
+  expect("in order, the title first" on-title.scene "title")
+  expect("enter, the village" village.scene "village")
+  expect("speed 0, the hero is frozen" vector(frozen.scene line-id(frozen) frozen.build.frozen) ["edit" "line:frozen" true])
+  expect("and the values open" tabs(frozen.build) ["parts" "art" "scenes" "values"])
+  expect("speed 80" vector(fast.build.speed line-id(fast)) [80 "line:speed-ok"])
+  expect("the line says it" get(dlg-line(fast) "text") "80. That should do. Play the build again."))
