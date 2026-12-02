@@ -11,7 +11,7 @@ machine as the others: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe).
 
 | What | Measured |
 |---|---|
-| Game size | 786 lines of YS for the game, 487 for the street machine (130 of them street maps), 184 of tests; 1.1 MB code font, 92 KB of sound, 1 KB of tiles |
+| Game size | 786 lines of YS for the game, 480 for the street machine (130 of them street maps), 198 of tests; 1.1 MB code font, 77 KB of sound, 1 KB of tiles |
 | Load to first frame, headless | 0.41 s (`shot --ticks 1`) |
 | Run to first beat | 0.43 s: write `bot.ys`, start a new machine process, load it, 8 updates (0.13 s) to the first beat. So about 0.3 s of it is the new process and its load |
 | A beat | about 0.2 ms on Crooked Lanes, with an A* `["go" x y]` and the ledger every beat (2,000 beats in 0.4 s, in `gay-engine test`) |
@@ -19,7 +19,7 @@ machine as the others: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe).
 | Memory, in a window under Xvfb | game 291 MB RSS, machine process 66 MB; each Run replaces the machine process (ps shows one during play) |
 | An endless loop in `step` | caught after 2.5 s (the game's limit; the engine marks the viewport "not answering" at 2 s), the machine closed |
 | A loop at load (outside `step`) | caught after 6 s (opening a machine normally takes 0.3 s) |
-| Tests | 26 checks on the machine (all 8 streets lit by reference programs with their beats pinned, bad answers, mem, sensors, wind, determinism) and 25 on the game, 0.4 s each |
+| Tests | 26 checks on the machine (all 8 streets lit by reference programs with their beats pinned, bad answers, mem, sensors, wind, determinism) and 30 on the game (including the stuck-machine guard), 0.4 s each |
 | Web (`web/serve.py`, headless Chromium, WebGL2) | first state 0.8 s; a pasted program with CJK comments and strings runs and lights the street as on desktop |
 | Desktop bundle, static web export | **can't run a program** (friction 1) |
 | Memory over an hour | not soaked: the machine is a new process every run, and the game itself holds a program text and a summary |
@@ -104,6 +104,14 @@ costs real time or needs a workaround in every game of this kind, **low** is pol
 11. **Driving the editor from tests** (low). `xdotool` typed CJK as garbage on Xvfb, and
     Playwright's `insertText` reaches nothing (no IME, friction 4); both had to paste.
     `ctrl+a` from `xdotool key` arrives with ctrl already up; `keydown ctrl` first works.
+
+12. **A program can redefine the prelude's and core's names** (low, found in review). A
+    `defn assoc(...)` in `bot.ys` replaces `assoc` for the whole machine, prelude included
+    (it broke the engine's own state keeping), and Wickline's clash check only covers the
+    machine's names. It stays in the sandbox: a hosted game's effects other than sounds and
+    logs are dropped (`src/host.rs`), so a review probe that returned `fs-write-text` effects
+    this way wrote nothing. But a program could fake a "lit" summary, so a game with
+    leaderboards would want the engine to refuse those names in a hosted program.
 
 ## Scored against the readiness audit (v2)
 
