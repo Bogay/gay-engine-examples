@@ -17,15 +17,15 @@ defn glow-ui-opts(focus)::
 
 defn ui-step(s in f): assoc(s "ui" ui-end(f(ui-begin(s.ui in))))
 
-# mode: "play", "watch" (the autopilot plays) or "stress".
-defn start-run(s mode):
-  s =: assoc(merge(s new-run(s.seed)) "mode" mode "auto" (mode != "play"))
-  s =: if((mode == "stress") stress-foes(merge(s stress-run()) 2000) s)
+# mode: "play", "watch" (the autopilot plays) or "stress"; c the light.
+defn start-run(s mode c):
+  s =: assoc(merge(s new-run(s.seed c get(s.meta "ranks" {}))) "mode" mode "auto" (mode != "play"))
+  s =: if((mode == "stress") stress-foes(refresh-stats(merge(s stress-run())) 2000) s)
   =>: fx(scene-go(s "play") play-sound("level"))
 
-# The stress run: late in the night from the start, with upgrades, 2,000
-# gloom already around, and a wisp that can't go out, to measure the engine
-# with thousands of gloom.
+# The stress run: late in the night from the start, with every weapon,
+# 2,000 gloom already around, and a wisp that can't go out, to measure the
+# engine with thousands of gloom.
 defn stress-foe(s k):
   a s =: roll-range(s 0 TAU)
   d s =: roll-range(s 120 700)
@@ -38,19 +38,21 @@ defn stress-run()::
   stress: true
   time: 200
   surge: 4
-  wisp: {x: 0, y: 0, hp: 99999, inv: 0, face: 1}
-  ups: {motes: 4, rate: 4, pierce: 2, might: 3, embers: 3, pulse: 3, speed: 2, reach: 2, heal: 0}
+  wisp: {x: 0, y: 0, hp: 99999, inv: 0, face: 1, aim: [1, 0]}
+  weapons: {motes: 4, embers: 3, pulse: 3, lance: 3, sparks: 3}
+  passives: {bright: 3, halo: 2, swift: 2, lodestone: 2}
 
-defn title-items(): vector("Start the night" "Watch the wisp" "Stress test" "Quit")
+defn title-items(): vector("Start the night" "Lantern-keeper" "Watch the wisp" "Stress test" "Quit")
 
 defn title-update(s in):
-  s =: ui-step(s in \(ui-menu(_ "title-menu" [170 140 140 72] title-items() {"align" "center"})))
+  s =: ui-step(s in \(ui-menu(_ "title-menu" [170 130 140 90] title-items() {"align" "center"})))
   c =: ui-chosen(s.ui "title-menu")
   cond:
-    (c == 0): start-run(s "play")
-    (c == 1): start-run(s "watch")
-    (c == 2): start-run(s "stress")
-    (c == 3): fx(s {"quit" true})
+    (c == 0): assoc(scene-go(s "lights") "ui" ui-focus(s.ui "lights-menu"))
+    (c == 1): assoc(scene-go(s "shop") "ui" ui-focus(s.ui "shop-menu"))
+    (c == 2): start-run(s "watch" "wisp")
+    (c == 3): start-run(s "stress" "wisp")
+    (c == 4): fx(s {"quit" true})
     else: s
 
 defn best-line(b):
@@ -65,44 +67,49 @@ defn title-view(s):
     hash-map("sprite" "sprites" "region" str("wisp-" rem(int(get(s "clock" 0) * 4) 2)) "x" (W / 2) "y" 106 "w" 32 "h" 32)
     hash-map("text" "NIGHTGLOW" "x" (W / 2) "y" 40 "size" 4 "align" "center" "color" CREAM "outline" [2 "#000000"])
     hash-map("text" "hold out until dawn" "x" (W / 2) "y" 78 "size" 1 "align" "center" "color" "#a0a8c0")
-    hash-map("text" best-line(s.best) "x" (W / 2) "y" 220 "size" 1 "align" "center" "color" "#6c7488")
+    hash-map("text" best-line(s.best) "x" (W / 2) "y" 236 "size" 1 "align" "center" "color" "#6c7488")
+    hash-map("text" str(s.meta.glimmers " glimmers") "x" (W / 2) "y" 248 "size" 1 "align" "center" "color" "#ffd666")
     hash-map("group" ui-view(s.ui))
 
-# --- the upgrade choice
+# --- the upgrade choice (and rerolls, and skipping for glimmers)
 
-defn choice-label(s k):
-  u =: get(UPGRADES k)
-  lv =: if((k == "heal") "" str(" " (up(s k) + 1)))
-  =>: str(u.name lv " - " u.text)
-
-defn take-upgrade(s k):
-  cond:
-    (k == "heal"): assoc-in(s ["wisp" "hp"] WISP-HP)
-    else: assoc-in(s ["ups" k] (up(s k) + 1))
+defn level-items(s):
+  =>: vec(concat(map(partial(choice-label s) s.choices) vector(str("Reroll (" s.rerolls " left)") "Skip - 5 glimmers")))
 
 defn level-update(s in):
-  items =: mapv(partial(choice-label s) s.choices)
-  s =: ui-step(s in \(ui-menu(_ "upgrades" [90 110 300 54] items {"align" "center"})))
+  items =: level-items(s)
+  n =: count(s.choices)
+  s =: ui-step(s in \(ui-menu(_ "upgrades" vector(40 96 400 (count(items) * 18)) items {"align" "left"})))
   c =: ui-chosen(s.ui "upgrades")
-  if some?(c):
-    then: fx(scene-pop(take-upgrade(s nth(s.choices c))) play-sound("pickup"))
-    else: s
+  cond:
+    nil?(c): s
+    (c < n): fx(scene-pop(take-choice(s nth(s.choices c))) play-sound("pickup"))
+    (c == n): if((s.rerolls > 0) fx(roll-choices(assoc(s "rerolls" dec(s.rerolls))) play-sound("pickup")) s)
+    else: fx(scene-pop(assoc(s "glimmers" (s.glimmers + 5))) play-sound("coin"))
+
+defn choice-badge(s i c): hash-map("sprite" "sprites" "region" choice-icon(c) "x" 30 "y" (96 + (i * 18) + 9))
 
 defn dim(): hash-map("rect" vector(0 0 W H) "color" "#05070cb0")
 
 defn level-view(s): vec(concat(play-view(s) level-card(s)))
 
 defn level-card(s):
-  vector:
-        dim()
-        hash-map("text" str("Level " s.lvl) "x" (W / 2) "y" 70 "size" 2 "align" "center" "color" CREAM "outline" [1 "#000000"])
-        hash-map("text" "pick one" "x" (W / 2) "y" 92 "size" 1 "align" "center" "color" "#a0a8c0")
-        hash-map("group" ui-view(s.ui))
+  top =: vector(dim() hash-map("text" str("Level " s.lvl) "x" (W / 2) "y" 60 "size" 2 "align" "center" "color" CREAM "outline" [1 "#000000"]) hash-map("text" "pick one" "x" (W / 2) "y" 82 "size" 1 "align" "center" "color" "#a0a8c0") hash-map("group" ui-view(s.ui)))
+  =>: vec(concat(top map-indexed(partial(choice-badge s) s.choices)))
+
+# --- a chest
+
+defn chest-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "chest-menu" [190 170 100 18] ["Take it"] {"align" "center"})))
+  if some?(ui-chosen(s.ui "chest-menu")): scene-pop(s) s
+
+defn chest-view(s):
+  vec: concat(play-view(s) vector(dim() hash-map("sprite" "sprites" "region" "chest" "x" (W / 2) "y" 80 "w" 32 "h" 32) hash-map("text" "A chest!" "x" (W / 2) "y" 104 "size" 2 "align" "center" "color" CREAM "outline" [1 "#000000"]) hash-map("text" get(s "chest-note" "") "x" (W / 2) "y" 136 "size" 1 "align" "center" "color" "#ffd666") hash-map("group" ui-view(s.ui))))
 
 # --- pause
 
 defn pause-update(s in):
-  s =: ui-step(s in \(ui-menu(_ "pause-menu" [180 120 120 36] ["Resume" "Give up"] {"align" "center"})))
+  s =: ui-step(s in \(ui-menu(_ "pause-menu" [180 214 120 36] ["Resume" "Give up"] {"align" "center"})))
   c =: ui-chosen(s.ui "pause-menu")
   cond:
     ((c == 0) || get(input-actions(in s.binds).pressed "pause")): scene-pop(s)
@@ -112,10 +119,32 @@ defn pause-update(s in):
 defn pause-view(s): vec(concat(play-view(s) pause-card(s)))
 
 defn pause-card(s):
-  vector:
-        dim()
-        hash-map("text" "PAUSED" "x" (W / 2) "y" 90 "size" 2 "align" "center" "color" CREAM)
-        hash-map("group" ui-view(s.ui))
+  vec: concat(vector(dim() hash-map("text" "PAUSED" "x" (W / 2) "y" 30 "size" 2 "align" "center" "color" CREAM) hash-map("group" ui-view(s.ui))) sheet(s))
+
+# The wisp's sheet: every stat, and what it carries.
+SHEET-ORDER =:: [might, haste, area, speed, magnet, armor, max-hp, regen, luck, growth, greed, amount, duration]
+
+defn pct-stat?(k): contains?(set(vector("might" "area" "speed" "growth" "greed" "duration")) k)
+
+defn stat-text(s k):
+  v =: stat(s k)
+  cond:
+    pct-stat?(k): str(int(clojure::math/round(v * 100)) "%")
+    contains?(set(vector("haste" "armor" "luck")) k): str(int(clojure::math/round(v * 100)) "%")
+    else: str(clojure::math/round(v * 10) / 10)
+
+defn sheet-line(s i k):
+  y =: 56 + (i * 11)
+  =>: vector(hash-map("text" get-in(STATS [k "name"]) "x" 300 "y" y "size" 1 "color" "#a0a8c0") hash-map("text" stat-text(s k) "x" 440 "y" y "size" 1 "align" "right" "color" CREAM))
+
+defn carried-line(s i e):
+  k =: key(e)
+  nm =: get-in(WEAPONS [k "name"]) || get-in(PASSIVES [k "name"])
+  =>: vector(hash-map("sprite" "sprites" "region" str("icon-" k) "x" 48 "y" (60 + (i * 18))) hash-map("text" str(nm " " val(e)) "x" 60 "y" (56 + (i * 18)) "size" 1 "color" CREAM))
+
+defn sheet(s):
+  carried =: concat(sort-by(key s.weapons) sort-by(key s.passives))
+  =>: vec(concat(mapcat(partial(sheet-line s) range(count(SHEET-ORDER)) SHEET-ORDER) apply(concat map-indexed(partial(carried-line s) carried))))
 
 # --- results
 
@@ -123,7 +152,7 @@ defn over-update(s in):
   s =: ui-step(s in \(ui-menu(_ "over-menu" [180 190 120 36] ["Again" "Title"] {"align" "center"})))
   c =: ui-chosen(s.ui "over-menu")
   cond:
-    (c == 0): start-run(s s.mode)
+    (c == 0): start-run(s s.mode s.char)
     (c == 1): assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
     else: s
 
@@ -132,6 +161,72 @@ defn over-view(s):
     hash-map("rect" vector(0 0 W H) "color" if(s.won "#2a3550" "#0b0f16"))
     hash-map("text" if(s.won "DAWN" "THE LIGHT WENT OUT") "x" (W / 2) "y" 50 "size" 3 "align" "center" "color" CREAM "outline" [1 "#000000"])
     hash-map("text" str("You held out " best-clock(s.time) " and cleared " s.kills " gloom.") "x" (W / 2) "y" 100 "size" 1 "align" "center" "color" "#e8e4d0")
-    hash-map("text" str("Level " s.lvl ".") "x" (W / 2) "y" 116 "size" 1 "align" "center" "color" "#e8e4d0")
+    hash-map("text" str("Level " s.lvl ", " count(s.evolved) " evolved, " s.chests " chests.") "x" (W / 2) "y" 116 "size" 1 "align" "center" "color" "#e8e4d0")
+    hash-map("text" if(s.auto "The autopilot keeps no glimmers." str("+" s.banked " glimmers banked (" s.meta.glimmers " in all)")) "x" (W / 2) "y" 132 "size" 1 "align" "center" "color" "#ffd666")
     hash-map("text" best-line(s.best) "x" (W / 2) "y" 150 "size" 1 "align" "center" "color" "#a0a8c0")
+    hash-map("group" ui-view(s.ui))
+
+# --- choosing a light
+
+defn light-label(s c):
+  ch =: get(CHARS c)
+  st =: unlock-state(s.meta s.best c)
+  tail =: get(hash-map("ready" "" "earned" "  take it!" "buy" str("  unlock, " get(ch "cost")) "locked" if(get(ch "dawns") "  reach dawn" str("  " get(ch "cost") " glimmers"))) st)
+  =>: str(ch.name " (" ch.text ")" tail)
+
+defn lights-items(s): vec(concat(map(partial(light-label s) CHAR-ORDER) vector("Back")))
+
+defn lights-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "lights-menu" [40 100 400 72] lights-items(s) {"align" "left"})))
+  c =: ui-chosen(s.ui "lights-menu")
+  k =: when((some?(c) && (c < count(CHAR-ORDER))) nth(CHAR-ORDER c))
+  st =: when(k unlock-state(s.meta s.best k))
+  cond:
+    nil?(c): s
+    nil?(k): assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+    (st == "ready"): start-run(s "play" k)
+    (st == "locked"): s
+    else:
+      m =: unlock(s.meta s.best k)
+      =>: fx(assoc(s "meta" m) save-effect(m "meta") play-sound("chest"))
+
+defn light-badge(i c): hash-map("sprite" "sprites" "region" str(get-in(CHARS [c "sprite"]) "-0") "x" 30 "y" (100 + (i * 18) + 9))
+
+defn lights-view(s):
+  top =: vector(hash-map("rect" vector(0 0 W H) "color" "#0b0f16") hash-map("text" "Choose a light" "x" (W / 2) "y" 50 "size" 2 "align" "center" "color" CREAM) hash-map("text" str(s.meta.glimmers " glimmers") "x" (W / 2) "y" 74 "size" 1 "align" "center" "color" "#ffd666") hash-map("group" ui-view(s.ui)))
+  =>: vec(concat(top map-indexed(light-badge CHAR-ORDER)))
+
+# --- the Lantern-keeper
+
+defn shop-label(m k):
+  r =: get(SHOP k)
+  lv =: rank(m k)
+  price =: if((lv >= r.max) "max" str(rank-cost(m k)))
+  =>: str(r.name " " lv "/" r.max "  " r.text "  " price)
+
+defn shop-items(s): vec(concat(map(partial(shop-label s.meta) SHOP-ORDER) vector(str("Refund all (" s.meta.spent " back)") "Back")))
+
+defn shop-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "shop-menu" [30 70 420 180] shop-items(s) {"align" "left"})))
+  c =: ui-chosen(s.ui "shop-menu")
+  n =: count(SHOP-ORDER)
+  cond:
+    nil?(c): s
+    (c < n):
+      k =: nth(SHOP-ORDER c)
+      cond:
+        can-buy?(s.meta k):
+          m =: buy(s.meta k)
+          =>: fx(assoc(s "meta" m) save-effect(m "meta") play-sound("coin"))
+        else: s
+    (c == n):
+      m =: refund(s.meta)
+      =>: fx(assoc(s "meta" m) save-effect(m "meta") play-sound("pickup"))
+    else: assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+
+defn shop-view(s):
+  vector:
+    hash-map("rect" vector(0 0 W H) "color" "#0b0f16")
+    hash-map("text" "The Lantern-keeper" "x" (W / 2) "y" 24 "size" 2 "align" "center" "color" CREAM)
+    hash-map("text" str(s.meta.glimmers " glimmers to spend; prices on the right") "x" (W / 2) "y" 48 "size" 1 "align" "center" "color" "#ffd666")
     hash-map("group" ui-view(s.ui))

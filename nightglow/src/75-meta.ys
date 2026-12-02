@@ -1,0 +1,87 @@
+!ys-0
+
+# What lasts between nights, saved in the "meta" slot: the glimmers banked,
+# the ranks bought from the Lantern-keeper (each a modifier on a stat, like
+# a passive), and which lights are unlocked. A night banks the glimmers it
+# found, one more for each minute held out, and 50 at dawn.
+
+# The three lights. Each starts with its own weapon and modifiers.
+CHARS =::
+  wisp:
+    name: Wisp
+    sprite: wisp
+    weapon: motes
+    text: motes
+    mods: []
+  cinder:
+    name: Cinder
+    sprite: cinder
+    weapon: embers
+    text: embers, wide, slow
+    mods: [{stat: area, pct: 0.2}, {stat: speed, pct: -0.1}]
+    cost: 150
+  spark:
+    name: Spark
+    sprite: spark
+    weapon: sparks
+    text: sparks, lucky, frail
+    mods: [{stat: luck, flat: 0.15}, {stat: max-hp, flat: -1}]
+    dawns: 1
+
+CHAR-ORDER =:: [wisp, cinder, spark]
+
+# The Lantern-keeper's ranks: a modifier per rank, priced cost x rank.
+SHOP =::
+  might:   {name: Brighter flame, text: +5% might, stat: might, pct: 0.05, max: 5, cost: 30}
+  max-hp:  {name: Thicker tallow, text: +1 light, stat: max-hp, flat: 1, max: 3, cost: 60}
+  speed:   {name: Lighter step, text: +5% speed, stat: speed, pct: 0.05, max: 3, cost: 25}
+  magnet:  {name: Warm pull, text: shards from 10 px further, stat: magnet, flat: 10, max: 3, cost: 20}
+  growth:  {name: Quick study, text: +5% light from shards, stat: growth, pct: 0.05, max: 5, cost: 40}
+  greed:   {name: Keen eye, text: +10% glimmers, stat: greed, pct: 0.1, max: 5, cost: 30}
+  luck:    {name: Four leaves, text: +5% luck, stat: luck, flat: 0.05, max: 3, cost: 50}
+  rerolls: {name: Second thoughts, text: one more reroll, stat: rerolls, flat: 1, max: 3, cost: 45}
+
+SHOP-ORDER =:: [might, max-hp, speed, magnet, growth, greed, luck, rerolls]
+
+defn new-meta():: {glimmers: 0, ranks: {}, unlocked: [wisp], spent: 0}
+
+defn load-meta(env): load-save(env new-meta() "meta")
+
+defn rank(m k): get-in(m ["ranks" k] 0)
+
+defn rank-cost(m k): get-in(SHOP [k "cost"]) * inc(rank(m k))
+
+defn can-buy?(m k): (rank(m k) < get-in(SHOP [k "max"])) && (m.glimmers >= rank-cost(m k))
+
+defn buy(m k):
+  if can-buy?(m k):
+    then: merge(m hash-map("glimmers" (m.glimmers - rank-cost(m k)) "spent" (m.spent + rank-cost(m k)) "ranks" assoc(m.ranks k inc(rank(m k)))))
+    else: m
+
+# Every rank back, every glimmer back.
+defn refund(m): merge(m hash-map("glimmers" (m.glimmers + m.spent) "spent" 0 "ranks" {}))
+
+defn unlocked?(m c): some?(some(\(_ == c) m.unlocked))
+
+# A light is free, bought with glimmers, or earned by reaching dawn.
+defn unlock-state(m best c):
+  ch =: get(CHARS c)
+  cond:
+    unlocked?(m c): "ready"
+    get(ch "dawns"): if((best.dawns >= ch.dawns) "earned" "locked")
+    else: if((m.glimmers >= ch.cost) "buy" "locked")
+
+defn unlock(m best c):
+  st =: unlock-state(m best c)
+  ch =: get(CHARS c)
+  cond:
+    (st == "earned"): assoc(m "unlocked" conj(m.unlocked c))
+    (st == "buy"): assoc(m "unlocked" conj(m.unlocked c) "glimmers" (m.glimmers - ch.cost))
+    else: m
+
+# A night's glimmers, banked into the meta when it ends (not the autopilot's).
+defn night-glimmers(s won): int(s.glimmers + int(s.time / 60) + if(won 50 0))
+
+defn bank(s won):
+  g =: night-glimmers(s won)
+  =>: if(s.auto assoc(s "banked" 0) assoc(s "banked" g "meta" assoc(s.meta "glimmers" (s.meta.glimmers + g))))

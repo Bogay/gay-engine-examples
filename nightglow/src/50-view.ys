@@ -31,25 +31,36 @@ defn shards-view(s):
   when seq(s.shards):
     =>: hash-map("sprites" vec(mapcat(partial(dot-quad 12) s.shards)) "sprite" "sprites" "regions" mapv(\(if((get(_ "v") > 1) "shard-big" "shard")) s.shards))
 
-defn ember-quad(s k):
-  p =: ember-pos(s k)
-  =>: vector(p.0 p.1 14 14)
+defn orb-quad(z p): vector(p.0 p.1 z z)
 
 defn embers-view(s):
-  n =: up(s "embers")
-  when (n > 0):
-    =>: hash-map("sprites" vec(mapcat(partial(ember-quad s) range(n))) "sprite" "sprites" "region" "ember")
+  z =: get(s "orb-size" 14)
+  when seq(get(s "orbs")):
+    =>: hash-map("sprites" vec(mapcat(partial(orb-quad z) s.orbs)) "sprite" "sprites" "region" "ember")
+
+defn drops-view(s):
+  when seq(s.drops):
+    =>: hash-map("sprites" vec(mapcat(partial(dot-quad 14) s.drops)) "sprite" "sprites" "regions" mapv(\(get(_ "k")) s.drops))
+
+# Lances are a wide soft beam with a bright core; sparks a thin line.
+defn beam-view(b):
+  a =: min(1 (b.t / 0.15))
+  cond:
+    (b.k == "lance"): vector(hash-map("line" vector(b.x1 b.y1 b.x2 b.y2) "width" b.w "color" vector(1 0.85 0.4 (0.35 * a))) hash-map("line" vector(b.x1 b.y1 b.x2 b.y2) "width" 3 "color" vector(1 1 0.85 a)))
+    else: vector(hash-map("line" vector(b.x1 b.y1 b.x2 b.y2) "width" 2 "color" vector(0.6 0.95 1 a)))
+
+defn float-view(f): hash-map("text" str(f.v) "x" f.x "y" f.y "size" 1 "align" "center" "color" if(f.crit "#ffd666" "#ffffff") "outline" [1 "#000000"])
 
 defn wisp-view(s):
   w =: s.wisp
   blink =: (w.inv > 0) && flash(w.inv 12)
   halo =: hash-map("sprite" "glow" "x" w.x "y" w.y "w" 96 "h" 96 "pivot" [0.5 0.5] "color" "#ffd66640" "blend" "add")
-  body =: hash-map("sprite" "sprites" "region" str("wisp-" rem(int(s.time * 6) 2)) "x" w.x "y" w.y "flip-x" (w.face < 0))
+  body =: hash-map("sprite" "sprites" "region" str(get-in(CHARS [get(s "char" "wisp") "sprite"]) "-" rem(int(s.time * 6) 2)) "x" w.x "y" w.y "flip-x" (w.face < 0))
   =>: if(blink vector(halo) vector(halo body))
 
 defn world-cmds(s):
-  base =: keep(identity vector(ground-view(s) shards-view(s) foes-view(s) motes-view(s) embers-view(s)))
-  =>: vec(concat(base wisp-view(s) vfx-view(s "world")))
+  base =: keep(identity vector(ground-view(s) shards-view(s) drops-view(s) foes-view(s) motes-view(s) embers-view(s)))
+  =>: vec(concat(base mapcat(beam-view s.beams) wisp-view(s) vfx-view(s "world") map(float-view s.floats)))
 
 defn world-view(s):
   cam =: hash-map("x" s.wisp.x "y" s.wisp.y)
@@ -59,9 +70,7 @@ defn world-view(s):
 
 defn heart(k): hash-map("sprite" "sprites" "region" "heart" "x" (12 + (k * 14)) "y" 12)
 
-defn clock(t):
-  left =: max((DAWN - t) 0)
-  =>: str(int(left / 60) ":" if((rem(int(left) 60) < 10) "0" "") rem(int(left) 60))
+defn clock(t): fmt-time(clojure::math/ceil(max((DAWN - t) 0)))
 
 defn hud-lines(s):
   bar =: min((s.xp / s.next) 1)
@@ -74,7 +83,18 @@ defn hud-lines(s):
     hash-map("text" str(s.kills " gloom") "x" (W - 6) "y" 16 "size" 1 "align" "right" "color" "#a0a8c0")
     hash-map("text" str(count(s.foes) " near") "x" (W - 6) "y" 26 "size" 1 "align" "right" "color" "#6c7488")
 
-defn hud-view(s): vec(concat(map(heart range(min(s.wisp.hp WISP-HP))) hud-lines(s)))
+defn slot-badge(y i e): vector(hash-map("sprite" "sprites" "region" str("icon-" key(e)) "x" (12 + (i * 18)) "y" y) hash-map("text" str(val(e)) "x" (19 + (i * 18)) "y" (y + 2) "size" 1 "color" "#ffffff" "outline" [1 "#000000"]))
+
+defn slots-view(s):
+  =>: concat(apply(concat map-indexed(partial(slot-badge 32) sort-by(key s.weapons))) apply(concat map-indexed(partial(slot-badge 50) sort-by(key s.passives))))
+
+defn buff-view(s):
+  when seq(s.buffs):
+    =>: vector(hash-map("sprite" "sprites" "region" "oil" "x" 12 "y" 70) hash-map("text" "oil" "x" 22 "y" 66 "size" 1 "color" "#ffb070"))
+
+defn hud-view(s):
+  hearts =: map(heart range(min(int(s.wisp.hp) 20)))
+  =>: vec(concat(hearts hud-lines(s) slots-view(s) buff-view(s) vector(hash-map("text" str(s.glimmers) "x" (W - 18) "y" 36 "size" 1 "align" "right" "color" "#ffd666") hash-map("sprite" "sprites" "region" "glimmer" "x" (W - 10) "y" 40))))
 
 defn play-view(s):
   vec: concat(world-view(s) hud-view(s))

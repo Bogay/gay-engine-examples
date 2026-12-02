@@ -1,0 +1,73 @@
+!ys-0
+
+# Stats and modifiers. A stat is (base + every flat modifier) times
+# (1 + every percent modifier). Modifiers come from the character, the
+# passives (per level), the ranks bought from the Lantern-keeper, and timed
+# buffs (lantern oil). The stats are worked out once an update into s.stats,
+# so weapons read a plain map.
+
+STATS =::
+  might:    {name: Might, base: 1, text: damage}
+  haste:    {name: Haste, base: 0, text: weapons wait this much less}
+  area:     {name: Area, base: 1, text: size of rings, orbits, beams}
+  speed:    {name: Speed, base: 1, text: how fast the wisp moves}
+  magnet:   {name: Magnet, base: 40, text: shards fly to you from this far}
+  armor:    {name: Armor, base: 0, text: chance to shrug off a hit}
+  max-hp:   {name: Light, base: 5, text: hits you can take}
+  regen:    {name: Regen, base: 0, text: light back a minute}
+  luck:     {name: Luck, base: 0, text: crits, a fourth choice, drops}
+  growth:   {name: Growth, base: 1, text: light from shards}
+  greed:    {name: Greed, base: 1, text: glimmers found}
+  amount:   {name: Amount, base: 0, text: extra motes, embers and sparks}
+  duration: {name: Duration, base: 1, text: how long beams and buffs last}
+  rerolls:  {name: Rerolls, base: 1, text: new choices at a level up}
+
+# Passives: one modifier a level. pct is a fraction (0.1 is +10%).
+PASSIVES =::
+  bright:    {name: Bright, text: +10% might, stat: might, pct: 0.1, max: 5}
+  quickwick: {name: Quickwick, text: weapons 8% quicker, stat: haste, flat: 0.08, max: 5}
+  halo:      {name: Halo, text: +10% area, stat: area, pct: 0.1, max: 5}
+  swift:     {name: Swift, text: +10% speed, stat: speed, pct: 0.1, max: 5}
+  lodestone: {name: Lodestone, text: shards from 20 px further, stat: magnet, flat: 20, max: 5}
+  shell:     {name: Shell, text: +6% chance to shrug off a hit, stat: armor, flat: 0.06, max: 5}
+  tallow:    {name: Tallow heart, text: one more light, stat: max-hp, flat: 1, max: 5}
+  clover:    {name: Clover, text: +8% luck, stat: luck, flat: 0.08, max: 5}
+  wick:      {name: Long wick, text: +10% duration, stat: duration, pct: 0.1, max: 5}
+
+defn mod-of(stat flat pct): hash-map("stat" stat "flat" flat "pct" pct)
+
+defn scaled(m n): hash-map("stat" m.stat "flat" (get(m "flat" 0) * n) "pct" (get(m "pct" 0) * n))
+
+defn passive-mod(e):
+  p =: get(PASSIVES key(e))
+  =>: scaled(p val(e))
+
+defn rank-mod(e):
+  r =: get(SHOP key(e))
+  =>: scaled(r val(e))
+
+defn buff-live?(t b): get(b "until") > t
+
+# Every modifier on the wisp right now.
+defn mods(s):
+  =>: concat(get-in(CHARS [s.char "mods"]) map(passive-mod s.passives) map(rank-mod s.ranks) filter(partial(buff-live? s.time) s.buffs))
+
+defn add-mod(acc m):
+  k =: m.stat
+  cur =: get(acc k [0 0])
+  =>: assoc(acc k vector((cur.0 + get(m "flat" 0)) (cur.1 + get(m "pct" 0))))
+
+defn stat-value(sums k):
+  sp =: get(sums k [0 0])
+  =>: ((get-in(STATS [k "base"]) + sp.0) * (1 + sp.1))
+
+defn refresh-stats(s):
+  sums =: reduce(add-mod hash-map() mods(s))
+  =>: assoc(s "stats" into(hash-map() map(\(vector(_ stat-value(sums _))) keys(STATS))) "buffs" filterv(partial(buff-live? s.time) s.buffs))
+
+defn stat(s k): get(s.stats k)
+
+# A timed buff: pct on a stat for secs (times duration).
+defn add-buff(s k pct secs):
+  b =: hash-map("stat" k "pct" pct "until" (s.time + (secs * stat(s "duration"))))
+  =>: refresh-stats(assoc(s "buffs" conj(s.buffs b)))

@@ -123,6 +123,108 @@ def ground(seed):
     return f
 
 
+def warden(frame):
+    # An elite brute: gold-rimmed, carries a chest's glow.
+    base = blob(RED_D, (70, 20, 40, 255), frame, 15)
+    def f(d):
+        base(d)
+        d.arc((1, 2 + frame, 14, 15), 200, 340, fill=GOLD)
+        d.point((7, 4 + frame), fill=GOLD_L)
+    return f
+
+
+def chest(d):
+    d.rectangle((2, 5, 13, 13), fill=(120, 70, 30, 255), outline=INK)
+    d.rectangle((2, 5, 13, 8), fill=(150, 90, 40, 255), outline=INK)
+    d.rectangle((7, 7, 8, 10), fill=GOLD, outline=GOLD_D)
+    d.line((3, 4, 12, 4), fill=GOLD_L)
+
+
+def glimmer(d):
+    d.polygon([(7.5, 2), (9, 6), (13, 7.5), (9, 9), (7.5, 13), (6, 9), (2, 7.5), (6, 6)], fill=GOLD_L, outline=GOLD_D)
+
+
+def oil(d):
+    d.rectangle((6, 2, 9, 4), fill=GOLD_D, outline=INK)
+    d.polygon([(4, 5), (11, 5), (12, 13), (3, 13)], fill=(230, 120, 60, 255), outline=INK)
+    d.point((6, 8), fill=GOLD_L)
+
+
+def char_cinder(frame):
+    def f(d):
+        # A small brazier: a bowl with a big flame.
+        d.polygon([(3, 9), (12, 9), (10, 14), (5, 14)], fill=(90, 60, 50, 255), outline=INK)
+        top = 1 + frame
+        d.polygon([(7.5, top), (11, 9), (4, 9)], fill=(255, 140, 60, 255), outline=(160, 60, 30, 255))
+        d.polygon([(7.5, top + 3), (9.5, 9), (5.5, 9)], fill=GOLD)
+    return f
+
+
+def char_spark(frame):
+    def f(d):
+        # A glass bulb with a crackle inside.
+        d.ellipse((3, 1, 12, 11), fill=(40, 80, 110, 255), outline=INK)
+        d.rectangle((5, 11, 10, 14), fill=(120, 120, 130, 255), outline=INK)
+        pts = [(5, 4 + frame), (8, 6), (6, 7), (10, 9 - frame)]
+        d.line(pts, fill=(160, 240, 255, 255))
+    return f
+
+
+def icon(kind):
+    # 16 px badges for the weapons and passives.
+    def f(d):
+        d.rounded_rectangle((0, 0, 15, 15), 3, fill=(28, 34, 51, 255), outline=(90, 100, 130, 255))
+        c = GOLD
+        if kind == "motes":
+            for x, y in ((5, 5), (10, 7), (6, 10)):
+                d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=GOLD, outline=GOLD_D)
+        elif kind == "embers":
+            d.arc((3, 3, 12, 12), 0, 300, fill=GOLD_D)
+            d.ellipse((9, 2, 13, 6), fill=(255, 140, 60, 255))
+        elif kind == "pulse":
+            d.ellipse((3, 3, 12, 12), outline=GOLD)
+            d.ellipse((6, 6, 9, 9), outline=GOLD_D)
+        elif kind == "lance":
+            d.line((3, 12, 12, 3), fill=GOLD_L, width=2)
+            d.polygon([(12, 3), (8, 4), (11, 7)], fill=GOLD)
+        elif kind == "sparks":
+            d.line([(4, 3), (9, 7), (6, 9), (11, 13)], fill=(160, 240, 255, 255), width=2)
+        elif kind in ("starfall", "sunwheel", "dawnbreak", "dayspear", "stormlamp"):
+            d.rounded_rectangle((0, 0, 15, 15), 3, fill=(60, 44, 20, 255), outline=GOLD)
+            d.polygon([(7.5, 2), (9, 6), (13, 7.5), (9, 9), (7.5, 13), (6, 9), (2, 7.5), (6, 6)], fill=GOLD_L)
+        elif kind == "bright":
+            d.ellipse((5, 5, 10, 10), fill=GOLD)
+            for a in range(0, 360, 45):
+                r = math.radians(a)
+                d.point((7.5 + 6 * math.cos(r), 7.5 + 6 * math.sin(r)), fill=GOLD)
+        elif kind == "quickwick":
+            d.rectangle((6, 6, 9, 13), fill=(230, 220, 200, 255))
+            d.polygon([(7.5, 1), (10, 5), (5, 5)], fill=(255, 140, 60, 255))
+        elif kind == "halo":
+            d.ellipse((2, 4, 13, 11), outline=GOLD_L)
+        elif kind == "swift":
+            d.line([(3, 12), (12, 3)], fill=(200, 220, 255, 255), width=2)
+            d.line([(5, 12), (8, 9)], fill=(140, 160, 200, 255))
+        elif kind == "lodestone":
+            d.arc((3, 3, 12, 12), 180, 360, fill=RED, width=3)
+            d.line((4, 8, 4, 12), fill=RED, width=3)
+            d.line((11, 8, 11, 12), fill=(200, 200, 220, 255), width=3)
+        elif kind == "shell":
+            d.polygon([(7.5, 2), (13, 5), (11, 12), (7.5, 14), (4, 12), (2, 5)], fill=TEAL, outline=TEAL_D)
+        elif kind == "tallow":
+            heart(d)
+        elif kind == "clover":
+            for x, y in ((5, 5), (10, 5), (5, 10), (10, 10)):
+                d.ellipse((x - 3, y - 3, x + 2, y + 2), fill=(110, 200, 90, 255))
+        elif kind == "wick":
+            d.line((7, 14, 7, 6), fill=(230, 220, 200, 255), width=2)
+            d.arc((5, 1, 12, 8), 180, 90, fill=GOLD)
+    return f
+
+
+ICONS = ["motes", "embers", "pulse", "lance", "sparks", "starfall", "sunwheel", "dawnbreak", "dayspear", "stormlamp",
+         "bright", "quickwick", "halo", "swift", "lodestone", "shell", "tallow", "clover", "wick"]
+
 SPRITES = [
     ("wisp-0", wisp(0)), ("wisp-1", wisp(1)),
     ("gloom-0", blob(VIOLET, VIOLET_D, 0, 12)), ("gloom-1", blob(VIOLET, VIOLET_D, 1, 12)),
@@ -132,6 +234,11 @@ SPRITES = [
     ("shard", shard((120, 220, 255, 255), (40, 110, 170, 255))),
     ("shard-big", shard((180, 255, 160, 255), (60, 150, 70, 255))),
     ("heart", heart),
+    ("warden-0", warden(0)), ("warden-1", warden(1)),
+    ("chest", chest), ("glimmer", glimmer), ("oil", oil),
+    ("cinder-0", char_cinder(0)), ("cinder-1", char_cinder(1)),
+    ("spark-0", char_spark(0)), ("spark-1", char_spark(1)),
+] + [("icon-" + k, icon(k)) for k in ICONS] + [
     ("ground-0", ground(0)), ("ground-1", ground(1)), ("ground-2", ground(2)), ("ground-3", ground(3)),
 ]
 
@@ -213,6 +320,11 @@ def write_sounds():
     write_wav("level", tone(523, 523, 0.08, 0.2) + tone(659, 659, 0.08, 0.2) + tone(784, 1046, 0.2, 0.2))
     write_wav("pulse", tone(300, 900, 0.15, 0.2))
     write_wav("over", tone(392, 196, 0.6, 0.25, "square"))
+    write_wav("zap", tone(2400, 600, 0.06, 0.1, "noise"))
+    write_wav("lance", tone(900, 1500, 0.08, 0.12, "square"))
+    write_wav("chest", tone(392, 392, 0.1, 0.2) + tone(523, 523, 0.1, 0.2) + tone(659, 784, 0.1, 0.2) + tone(1046, 1046, 0.3, 0.2))
+    write_wav("evolve", tone(262, 1046, 0.5, 0.2) + tone(1046, 1568, 0.3, 0.2))
+    write_wav("coin", tone(1800, 2400, 0.05, 0.1))
     # A slow, quiet night loop: two soft notes over a hum, 8 seconds.
     n = 8 * RATE
     notes = [220, 262, 196, 247]

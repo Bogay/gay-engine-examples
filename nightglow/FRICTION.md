@@ -75,6 +75,55 @@ Severity as in Sprout's log.
    crawled with no hint why. A warning past some number of draw commands (or the count in
    `--profile`) would have pointed at it at once.
 
+## The survivor-like rework: RPG mechanics
+
+Nightglow was then grown into a survivor-like, to see how the engine takes the usual RPG
+parts, on 0.2.0 (`--rev 083fe44`). What was added, and what each part showed:
+
+| Mechanic | How it is built | What it showed |
+|---|---|---|
+| Stats and modifiers (`src/15-stats.ys`) | 14 stats; a modifier is `{stat flat pct}`; a stat is (base + flats) x (1 + pcts); modifiers come from the light, the passives (per level), the Lantern-keeper's ranks and timed buffs; worked out once an update into `s.stats` | plain maps were enough; 0.03 ms an update; no engine help needed. A candidate for an optional `stats` package |
+| Weapons as data (`src/35-arsenal.ys`) | 5 weapons in YAML tables, a row of numbers per level, each of a kind (volley, orbit, ring, lance, chain) with one function per kind | YAML data in `=::` blocks read well; the per-kind code costs under 0.1 ms an update even with all five, next to 3+ ms for moving and drawing 1,500 gloom |
+| Level-up choices | offers from what can grow or fit a free slot (4 weapons, 4 passives), shuffled, 3 shown (4 with luck), heal and glimmers when nothing is left; rerolls and skip | `roll-shuffle` and `roll-chance?` were all it took; the card wanted icons and a second line per item, which `ui-menu` can't do (friction 7) |
+| Evolutions and chests | a weapon at its top level plus its passive becomes the evolved weapon from the next chest; wardens (an elite each minute) drop chests | pure data and scene pushes; 9 test checks |
+| Crits and drops | per foe per update, from a stateless hash of the foe and the time | the prelude's rolls thread the state, which doesn't fit hundreds of rolls inside a damage `reduce` (friction 6) |
+| Damage numbers, beams, buffs | floats capped at 30 `text` commands; lance and spark beams as `line` commands; lantern oil a timed +50% might | cheap; nothing to report |
+| Enemy scaling | hp grows 1% every 6 s; an elite warden a minute | tuning the curve took three full-night runs of the autopilot (about 2 minutes each headless) |
+| Meta-progression (`src/75-meta.ys`) | glimmers banked at the end of a night into a `meta` save slot; 8 ranks bought with rising prices, refundable; 3 lights (Cinder bought, Spark earned by reaching dawn) | `load-save` with defaults merged old and new saves without migration code |
+| Stat sheet | the pause screen lists every stat and what the wisp carries | |
+
+Numbers after the rework:
+
+| What | Measured |
+|---|---|
+| Game size | 1,241 lines of YS (was 625), 524 KB of art and sound |
+| Load to first frame, headless | 0.48 s, 217 MB peak RSS |
+| A whole night with the autopilot | reaches dawn at level 40 with all four weapon slots at their top, one evolution (Starfall) and 4,493 kills; 6.4 ms per update on average over 18,000 updates headless |
+| Stress test (2,000 gloom, all five weapons) | 14.5 ms per update headless (13.6 before the rework); the weapons are not in the top of the profile |
+| Watching in a window (Xvfb, F1) | 288 FPS, 1.8 ms per update in the first minute |
+| Web export (`bundle --web` from an engine checkout at 083fe44) | 15 MB; ready 0.9 s after load in headless Chromium (WebGL2); the autopilot levels up and takes passives as on desktop |
+| Tests | 47 checks (was 20): stats, buffs, choices, slots, evolutions, chests, each weapon kind, the shop, refunds, unlocks and banking |
+
+Friction from the rework, continuing the list above:
+
+6. **No stateless roll for per-hit chances** (medium)
+   ([#392](https://github.com/Bogay/ysengine/issues/392)). Crits and drops use a home-made
+   hash of the foe index and the time.
+7. **`ui-menu` items are text only** (low) ([#393](https://github.com/Bogay/ysengine/issues/393)).
+   The level-up card, the shop and the light picker draw their icons beside the menu by
+   hand, and the shop can't grey out what the player can't afford.
+8. **The game's `update` hides `clojure.core/update`** (medium)
+   ([#383](https://github.com/Bogay/ysengine/issues/383#issuecomment-7354986437)).
+   `update(foe "hp" f)` failed with "wrong number of args (3) passed to update": every game
+   defines `update(s in)`, so no game can call the core one by that name.
+9. **The `": "` trap again** (low) ([#357](https://github.com/Bogay/ysengine/issues/357)):
+   a test named "nothing left: heal and glimmers" was a YAML error.
+10. **Found too late: `fmt-time` and the steering helpers** (low). The game had its own
+    m:ss clocks (now `fmt-time`) and a hand-made "push away from what's near" for the
+    autopilot (still there), written before finding `fmt-time` and
+    `steer-flee`/`steer-separate` in the prelude docs: the prelude is big enough that a
+    searchable index of its names would pay off.
+
 ## Scored against the readiness audit (v2)
 
 | Audit item | Seen in Nightglow |
