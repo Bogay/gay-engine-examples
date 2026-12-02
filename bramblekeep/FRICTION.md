@@ -22,8 +22,8 @@ saves. Same machine as the other games: Linux x86_64 cloud container, 4 cores, n
 | The wall-off test on the mire (`nav-set`, `nav-flow`, `nav-dist` per burrow and bug) | 3.6 ms, once per cell the mouse enters with a plant picked ([#401](https://github.com/Bogay/ysengine/issues/401)) |
 | Window (Xvfb, lavapipe), meadow and mire without bugs | 60 updates/s, tick 1.4 and 2.0 ms (F1) |
 | Window, stress test | about 20 updates/s; with F1 open 5/s, tick 256 ms of which YS 8 ms ([#408](https://github.com/Bogay/ysengine/issues/408)) |
-| Web export (`bundle --web`, 11 MB), headless Chromium, WebGL2 | ready 0.8 to 0.9 s; meadow 1.5 ms per tick at 60 fps; stress test 12.9 ms per tick (25 ms worst), 38 fps |
-| Memory over an hour | PENDING (soak run tonight) |
+| Web export (`bundle --web`, 11 MB), headless Chromium, WebGL2 | ready 0.8 to 0.9 s; meadow 1.5 ms per tick at 60 fps; stress test 12.9 ms per tick (25 ms worst), 38 fps; WebGPU (SwiftShader) runs it too, at 10.4 ms per update unthrottled (review, `tools/web_check.mjs`) |
+| Memory over an hour | PENDING (in `tools/soak.sh` since review; next soak run) |
 
 So headless, YS keeps a real tower defense at 60 updates a second with about 1,500 bugs
 and 240 plants on a 16,000-cell map, and the nav and spatial plugins are a small part of
