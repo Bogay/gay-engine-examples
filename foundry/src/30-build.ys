@@ -1,0 +1,98 @@
+!ys-0
+
+# Building and removing. A belt dragged from one cell to another is laid
+# along the cheapest path around buildings (grid-path, A*), each cell turned
+# toward the next.
+
+TOOLS =:: [belt, miner, furnace, assembler, hub, remove]
+
+defn free-cell?(s i): not(contains?(s.belts i)) && not(contains?(s.blds i))
+
+defn place-belt(s i d):
+  if contains?(s.blds i): s assoc(s "belts" assoc(s.belts i d))
+
+defn place-bld(s i kind d):
+  if free-cell?(s i):
+    then: assoc(s "blds" assoc(s.blds i new-bld(kind d)))
+    else: s
+
+defn remove-at(s i):
+  merge s: hash-map("belts" dissoc(s.belts i) "items" dissoc(s.items i) "blds" dissoc(s.blds i))
+
+defn dir-between(a b):
+  dx =: cell-x(b) - cell-x(a)
+  dy =: cell-y(b) - cell-y(a)
+  cond:
+    (dx > 0): 0
+    (dy > 0): 1
+    (dx < 0): 2
+    else: 3
+
+defn cell-of(c): cell-i(c.0 c.1)
+
+defn open-cell?(s box c):
+  =>: (c.0 >= box.0) && (c.1 >= box.1) && (c.0 <= box.2) && (c.1 <= box.3) && not(contains?(s.blds cell-i(c.0 c.1)))
+
+# Cells from a to b around buildings, inside a box around the two plus a
+# margin so the search stays small.
+defn belt-path(s a b):
+  x0 =: max((min(cell-x(a) cell-x(b)) - 12) 0)
+  y0 =: max((min(cell-y(a) cell-y(b)) - 12) 0)
+  x1 =: min((max(cell-x(a) cell-x(b)) + 12) (MW - 1))
+  y1 =: min((max(cell-y(a) cell-y(b)) + 12) (MH - 1))
+  p =: grid-path(MW MH partial(open-cell? s vector(x0 y0 x1 y1)) vector(cell-x(a) cell-y(a)) vector(cell-x(b) cell-y(b)))
+  =>: if(p mapv(cell-of p) nil)
+
+# Lay a belt along cells: each points at the next; the last keeps dir.
+defn lay-one(d acc pr):
+  place-belt: acc pr.0 if(some?(pr.1) dir-between(pr.0 pr.1) d)
+
+defn lay-line(s cells d):
+  pairs =: map(vector cells concat(rest(cells) [nil]))
+  =>: reduce(partial(lay-one d) s pairs)
+
+defn build-at(s i):
+  t =: s.tool
+  cond:
+    (t == "remove"): remove-at(s i)
+    (t == "belt"): place-belt(s i s.dir)
+    else: place-bld(s i t s.dir)
+
+defn cycle-recipe(s i):
+  b =: get(s.blds i)
+  if (b && (b.k == "assembler")):
+    then: assoc-in(s ["blds" i] merge(b hash-map("r" if((b.r == "gear") "circuit" "gear") "buf" hash-map() "make" nil)))
+    else: s
+
+# The cell under the mouse, or nil off the map.
+defn mouse-cell(s in):
+  x =: int(floor(((in.mouse.x / s.zoom) + s.cam.0) / CELL))
+  y =: int(floor(((in.mouse.y / s.zoom) + s.cam.1) / CELL))
+  when inside?(x y): cell-i(x y)
+
+defn tool-key(in):
+  first: keep(\(when(get(in.pressed str(_ + 1)) nth(TOOLS _))) range(6))
+
+defn on-toolbar?(in): in.mouse.y >= (SH - 22)
+
+# Mouse and keys while playing: [state effects].
+defn build-input(s in):
+  i =: mouse-cell(s in)
+  tk =: tool-key(in)
+  s =: if(tk assoc(s "tool" tk "drag" nil) s)
+  s =: if(in.pressed.r assoc(s "dir" rem((s.dir + 1) 4)) s)
+  s =: if((in.pressed.e && i) cycle-recipe(s i) s)
+  bar =: on-toolbar?(in)
+  down =: get(in.pressed "mouse-left") && i && not(bar)
+  up =: get(in.released "mouse-left")
+  rdown =: get(in.keys "mouse-right") && i && not(bar)
+  cond:
+    (down && (s.tool == "belt")): vector(assoc(s "drag" i) [])
+    (up && some?(s.drag) && i):
+      cells =: if((s.drag == i) vector(i) belt-path(s s.drag i))
+      s2 =: assoc(s "drag" nil)
+      =>: if(cells vector(lay-line(s2 cells s.dir) vector(play-sound("place"))) vector(s2 vector(play-sound("remove" "volume" 0.4))))
+    up: vector(assoc(s "drag" nil) [])
+    down: vector(build-at(s i) vector(play-sound("place")))
+    (rdown && not(free-cell?(s i))): vector(remove-at(s i) vector(play-sound("remove")))
+    else: vector(s [])
