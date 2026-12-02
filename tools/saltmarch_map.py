@@ -19,18 +19,19 @@ W, H = 80, 50
 
 AI_DEFAULT = """ai:
   # The computer opponent's plan, read by src/55-ai.ys. It thinks every
-  # `think` seconds and does the first thing of `order` it can afford, then
-  # loops over `then`. Names are prefabs (units it trains, buildings a raker
+  # `think` seconds and does the next thing of `order` once it can afford
+  # it, then loops over `then`. Names are prefabs (units it trains, buildings a raker
   # puts up near its hall).
   think: 0.5
   order: [rake, rake, rake, cairn, rake, rake, muster, pike, rake, pike, sling, cairn, pike, sling, rake, pike, muster, sling, cairn]
-  then: [pike, sling, pike, cairn, rake]
-  # Soldiers waiting at home before it sends them all at your hall; each
-  # wave needs `grow` more.
-  attack-at: 10
-  grow: 4
-  # Rakers it keeps on the salt before training more soldiers than workers.
-  rakers: 14
+  then: [pike, sling, pike, cairn, pike, sling, muster, cairn]
+  # Soldiers waiting at home before it sends them all at your nearest
+  # building; each wave needs `grow` more.
+  attack-at: 16
+  grow: 6
+  # The most rakers it trains; a cairn in the plan is skipped while there is
+  # room for eight more.
+  rakers: 20
 """
 
 
