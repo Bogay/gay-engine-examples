@@ -1,0 +1,118 @@
+!ys-0
+
+# Playing: the toolbar, the camera, building, the simulation, saving, and
+# the title and pause menus.
+
+GOAL =: 100
+PAN =: 320                 # pixels a second
+AUTOSAVE-SECS =: 120
+
+defn foundry-ui-opts(focus)::
+  focus:: focus
+  theme:
+    size: 1
+    accent: '#ffd54a'
+    bg: '#2c3140'
+    hover: '#3c4458'
+    press: '#4c5670'
+    focus: '#ffd54a'
+
+defn tool-button(s ui k):
+  t =: nth(TOOLS k)
+  label =: str((k + 1) " " t)
+  =>: ui-button(ui str("tool-" t) vector((4 + (k * 79)) (SH - 20) 76 16) label {"color" if((s.tool == t) "#5a6a3a" nil)})
+
+defn toolbar(s ui): reduce(partial(tool-button s) ui range(6))
+
+defn clicked-tool(ui): first(filter(\(ui-clicked?(ui str("tool-" _))) TOOLS))
+
+defn pan(s in):
+  act =: input-actions(in default-actions)
+  v =: input-vec(act.held "left" "right" "up" "down")
+  k =: (PAN * in.dt) / s.zoom
+  z =: if((in.mouse.wheel < 0) 2 if((in.mouse.wheel > 0) 1 s.zoom))
+  mx =: (MW * CELL) - (SW / z)
+  my =: (MH * CELL) - (SH / z)
+  cam =: vector(clamp((s.cam.0 + (v.0 * k)) 0 mx) clamp((s.cam.1 + (v.1 * k)) 0 my))
+  =>: assoc(s "cam" cam "zoom" z)
+
+defn won?(s): get(s.delivered "circuit" 0) >= GOAL
+
+defn play-step(s in):
+  ui =: ui-end(toolbar(s ui-begin(s.ui in)))
+  ct =: clicked-tool(ui)
+  s =: assoc(s "ui" ui "hover" mouse-cell(s in))
+  s =: if(ct assoc(s "tool" ct) s)
+  s =: pan(s in)
+  r =: build-input(s in)
+  s =: sim(r.0 in.dt)
+  s =: assoc(s "time" (s.time + in.dt) "autosave" (s.autosave + in.dt) "msg-t" (get(s "msg-t" 0) + in.dt))
+  s =: if((s.msg-t > 3) assoc(s "msg" nil "msg-t" 0) s)
+  fresh-win =: won?(s) && not(s.won)
+  s =: if(fresh-win assoc(s "won" true "msg" "100 circuits delivered. The foundry runs!") s)
+  extra =: if(fresh-win vector(play-sound("goal")) vector())
+  cond:
+    in.pressed.k: with-save(assoc(s "msg" "saved") concat(r.1 extra))
+    in.pressed.l: load-world(s)
+    in.pressed.b: apply(fx assoc(stress-layout(s) "msg" "stress layout built") r.1)
+    (s.autosave >= AUTOSAVE-SECS): with-save(assoc(s "msg" "autosaved") concat(r.1 extra))
+    in.pressed.escape: fx(assoc(scene-push(s "pause") "ui" ui-focus(s.ui "pause-menu")))
+    else: apply(fx s concat(r.1 extra))
+
+defn play-update(s in): play-step(s in)
+
+# --- title and pause
+
+defn title-update(s in):
+  has =: some?(get(s.saves "world"))
+  items =: if(has vector("Continue" "New factory" "Quit") vector("New factory" "Quit"))
+  ui =: ui-end(ui-menu(ui-begin(s.ui in) "title-menu" [180 150 120 54] items {"align" "center"}))
+  c =: ui-chosen(ui "title-menu")
+  s =: assoc(s "ui" ui)
+  pick =: when(some?(c) nth(items c))
+  cond:
+    (pick == "Continue"): scene-go(from-save(s get(s.saves "world")) "play")
+    (pick == "New factory"): scene-go(merge(s new-world(s.seed)) "play")
+    (pick == "Quit"): fx(s {"quit" true})
+    else: s
+
+defn title-view(s)::
+- rect: [0, 0, 480, 270]
+  color: '#1c2026'
+- text: FOUNDRY
+  x: 240
+  y: 60
+  size: 5
+  align: center
+  color: '#ffd54a'
+  outline: [2, '#000000']
+- text: mine, smelt, assemble, deliver
+  x: 240
+  y: 110
+  size: 1
+  align: center
+  color: '#a0a8b8'
+- group:: ui-view(s.ui)
+
+defn pause-update(s in):
+  items =: vector("Resume" "Save" "Load last save" "Quit to title")
+  ui =: ui-end(ui-menu(ui-begin(s.ui in) "pause-menu" [180 100 120 72] items {"align" "center"}))
+  c =: ui-chosen(ui "pause-menu")
+  s =: assoc(s "ui" ui)
+  cond:
+    ((c == 0) || in.pressed.escape): scene-pop(s)
+    (c == 1): with-save(assoc(scene-pop(s) "msg" "saved") [])
+    (c == 2): load-world(scene-pop(s))
+    (c == 3): scene-go(assoc(s "ui" ui-focus(ui "title-menu")) "title")
+    else: s
+
+defn pause-view(s)::
+- rect: [0, 0, 480, 270]
+  color: '#00000080'
+- text: PAUSED
+  x: 240
+  y: 76
+  size: 2
+  align: center
+  color: '#e8e4d0'
+- group:: ui-view(s.ui)

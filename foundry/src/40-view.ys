@@ -1,0 +1,87 @@
+!ys-0
+
+# Drawing: the ground of the cells in view as one tilemap, then belts,
+# buildings and items as three `sprites` batches, all in a camera group,
+# then the toolbar and the counters on top.
+
+ROTS =:: [0, 1.5707963, 3.1415927, 4.712389]
+ITEM-SIZE =: 10
+
+# The cells in view: [x0 y0 x1 y1], clamped to the map.
+defn view-cells(s):
+  vw =: SW / s.zoom
+  vh =: SH / s.zoom
+  x0 =: max(int(floor(s.cam.0 / CELL)) 0)
+  y0 =: max(int(floor(s.cam.1 / CELL)) 0)
+  =>: vector(x0 y0 min((x0 + int(vw / CELL) + 2) MW) min((y0 + int(vh / CELL) + 2) MH))
+
+defn in-view?(v i):
+  x =: cell-x(i)
+  y =: cell-y(i)
+  =>: (x >= v.0) && (x < v.2) && (y >= v.1) && (y < v.3)
+
+# The cells in view that m has, row by row: a lookup per cell on screen,
+# instead of a test per belt in the world.
+defn row-cells(v y): range(cell-i(v.0 y) cell-i(v.2 y))
+
+defn visible(v m): filter(\(contains?(m _)) mapcat(partial(row-cells v) range(v.1 v.3)))
+
+defn ground-view(s v):
+  rows =: mapv(\(subvec(nth(s.ore _) v.0 v.2)) range(v.1 v.3))
+  =>: hash-map("tilemap" rows "sheet" "tiles" "tile" CELL "x" (v.0 * CELL) "y" (v.1 * CELL))
+
+defn mid(i): vector(((cell-x(i) * CELL) + 8) ((cell-y(i) * CELL) + 8))
+
+defn quad(i):
+  m =: mid(i)
+  =>: vector(m.0 m.1 CELL CELL)
+
+defn belts-view(s v):
+  cells =: visible(v s.belts)
+  frame =: str("belt-" (int(s.time * 8) % 2))
+  when seq(cells):
+    =>: hash-map("sprites" vec(mapcat(quad cells)) "sprite" "tiles" "region" frame "rots" mapv(\(nth(ROTS get(s.belts _))) cells))
+
+defn blds-view(s v):
+  cells =: visible(v s.blds)
+  when seq(cells):
+    =>: hash-map("sprites" vec(mapcat(quad cells)) "sprite" "tiles" "regions" mapv(\(get(get(s.blds _) "k")) cells) "rots" mapv(\(if((get(get(s.blds _) "k") == "hub") 0 nth(ROTS get(get(s.blds _) "d")))) cells))
+
+# An item on a belt: from the cell's back edge (progress 0) to its front (1).
+defn item-quad(s i):
+  d =: get(s.belts i)
+  p =: nth(get(s.items i) 1)
+  m =: mid(i)
+  off =: (p - 0.5) * CELL
+  =>: vector((m.0 + (nth(DX d) * off)) (m.1 + (nth(DY d) * off)) ITEM-SIZE ITEM-SIZE)
+
+defn items-view(s v):
+  cells =: visible(v s.items)
+  when seq(cells):
+    =>: hash-map("sprites" vec(mapcat(partial(item-quad s) cells)) "sprite" "tiles" "regions" mapv(\(nth(get(s.items _) 0)) cells))
+
+defn ghost-view(s):
+  i =: s.hover
+  when i:
+    m =: mid(i)
+    region =: if((s.tool == "belt") "belt-0" if((s.tool == "remove") "cursor" s.tool))
+    =>: hash-map("sprite" "tiles" "region" region "x" m.0 "y" m.1 "rot" if((s.tool == "remove") 0 nth(ROTS s.dir)) "color" "#ffffff90")
+
+defn world-view(s):
+  v =: view-cells(s)
+  cmds =: keep(identity vector(ground-view(s v) belts-view(s v) blds-view(s v) items-view(s v) ghost-view(s)))
+  =>: hash-map("group" vec(cmds) "x" (0 - (s.cam.0 * s.zoom)) "y" (0 - (s.cam.1 * s.zoom)) "scale" s.zoom)
+
+defn count-line(s):
+  d =: s.delivered
+  =>: str("plates " get(d "plate" 0) "  wire " get(d "wire" 0) "  gears " get(d "gear" 0) "  circuits " get(d "circuit" 0) "/" GOAL)
+
+defn hud-view(s):
+  vector:
+    hash-map("rect" vector(0 0 SW 24) "color" "#00000090")
+    hash-map("text" count-line(s) "x" 4 "y" 3 "size" 1 "color" "#e8e4d0")
+    hash-map("text" str(count(s.belts) " belts  " count(s.items) " items  " count(s.blds) " buildings   tool " s.tool " " nth(["right" "down" "left" "up"] s.dir)) "x" 4 "y" 14 "size" 1 "color" "#a0a8b8")
+    when(s.msg hash-map("text" s.msg "x" (SW / 2) "y" 30 "size" 1 "align" "center" "color" "#ffd54a"))
+
+defn play-view(s):
+  vec: concat(vector(world-view(s)) keep(identity hud-view(s)) if(scene-is?(s "play") ui-view(s.ui) []))
