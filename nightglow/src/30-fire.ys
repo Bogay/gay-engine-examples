@@ -1,52 +1,62 @@
 !ys-0
 
-# The wisp's light: volleys of motes at the nearest gloom, embers that
-# circle it, and the pulse. All of them ask the spatial grid of the gloom
-# (built once an update) who is near, and add up damage by foe index; the
-# damage is applied once, after everything has hit.
+# The wisp's weapons, by kind: volleys of motes at the nearest gloom, orbits
+# of embers, rings of light, lances the way the wisp faces, and sparks that
+# jump. Each reads its level's row (src/35-arsenal.ys) and the wisp's stats.
+# They all ask the spatial grid of the gloom (built once an update) who is
+# near, and add up damage by foe index; the damage is applied once, after
+# everything has hit, with crits rolled per foe.
 
 MOTE-SPEED =: 260
 MOTE-LIFE =: 1.1
 MOTE-R =: 9
-EMBER-R =: 40
+MAX-FLOATS =: 30
 
 defn dist2(ax ay bx by):
   dx =: ax - bx
   dy =: ay - by
   =>: (dx * dx) + (dy * dy)
 
-defn fire-every(s): 0.45 / (1 + (0.25 * up(s "rate")))
+# Damage taken this update, by foe index.
+defn add-dmg(dmg i d): assoc(dmg i (get(dmg i 0) + d))
 
-defn mote-power(s): 2 + up(s "might")
+defn add-all(dmg ids d): reduce(\(add-dmg(_1 _2 d)) dmg ids)
 
-defn new-mote(s a):
-  w =: s.wisp
-  =>: hash-map("x" w.x "y" w.y "vx" (MOTE-SPEED * mcos(a)) "vy" (MOTE-SPEED * msin(a)) "life" MOTE-LIFE "p" up(s "pierce") "cd" 0)
+defn standing?(s dmg i): get(nth(s.foes i) "hp") > get(dmg i 0)
 
-defn volley(s target):
-  w =: s.wisp
-  f =: nth(s.foes target)
-  a =: clojure::math/atan2((f.y - w.y) (f.x - w.x))
-  n =: up(s "motes")
-  angles =: map(\(a + ((_ - ((n - 1) / 2)) * 0.14)) range(n))
-  =>: assoc(s "motes" into(s.motes map(partial(new-mote s) angles)) "fire-t" 0 "sfx" conj(s.sfx "shoot"))
+defn power(s d): d * stat(s "might")
+
+defn cooldown(s cd): cd * max(0.25 (1 - stat(s "haste")))
 
 defn nearest(s ids):
   w =: s.wisp
   =>: apply(min-key \(dist2(w.x w.y get(nth(s.foes _) "x") get(nth(s.foes _) "y"))) ids)
 
-defn fire(s g dt):
-  t =: s.fire-t + dt
-  ready =: t >= fire-every(s)
-  ids =: when(ready grid-near(g s.wisp.x s.wisp.y 220))
-  cond:
-    (ready && seq(ids)): volley(s nearest(s ids))
-    else: assoc(s "fire-t" min(t fire-every(s)))
+# A weapon's timer: [ready? new-s].
+defn tick-timer(s k cd dt):
+  t =: get(s.wt k 0) + dt
+  ready =: t >= cooldown(s cd)
+  =>: vector(ready assoc-in(s ["wt" k] if(ready 0 t)))
 
-# Damage taken this update, by foe index.
-defn add-dmg(dmg i d): assoc(dmg i (get(dmg i 0) + d))
+# --- volley: motes ---
 
-defn standing?(s dmg i): get(nth(s.foes i) "hp") > get(dmg i 0)
+defn new-mote(s row a):
+  w =: s.wisp
+  =>: hash-map("x" w.x "y" w.y "vx" (MOTE-SPEED * mcos(a)) "vy" (MOTE-SPEED * msin(a)) "life" MOTE-LIFE "p" row.pierce "d" power(s row.dmg) "cd" 0)
+
+defn volley(s row target):
+  w =: s.wisp
+  f =: nth(s.foes target)
+  a =: clojure::math/atan2((f.y - w.y) (f.x - w.x))
+  n =: row.n + int(stat(s "amount"))
+  angles =: map(\(a + ((_ - ((n - 1) / 2)) * 0.14)) range(n))
+  =>: assoc(s "motes" into(s.motes map(partial(new-mote s row) angles)) "sfx" conj(s.sfx "shoot"))
+
+defn fire-volley(s g dt dmg k row):
+  r =: tick-timer(s k row.cd dt)
+  s =: r.1
+  ids =: when(r.0 grid-near(g s.wisp.x s.wisp.y 220))
+  =>: vector(if(seq(ids) volley(s row nearest(s ids)) s) dmg)
 
 # One mote: move it, and hit the first gloom in reach that isn't already
 # dead from this update's damage. acc is [motes dmg].
@@ -54,59 +64,159 @@ defn mote-step(s g dt acc m):
   x =: m.x + (m.vx * dt)
   y =: m.y + (m.vy * dt)
   m =: merge(m hash-map("x" x "y" y "life" (m.life - dt) "cd" (m.cd - dt)))
-  hit =: when(((m.life > 0) && (m.cd <= 0)) first(filter(partial(standing? s acc.1) grid-near(g x y MOTE-R))))
+  hit =: when(((m.life > 0) && (m.cd <= 0)) first(filter(partial(standing? s acc.1) grid-near(g x y (MOTE-R * stat(s "area"))))))
   cond:
     (m.life <= 0): acc
     nil?(hit): vector(conj(acc.0 m) acc.1)
-    (m.p > 0): vector(conj(acc.0 assoc(m "p" (m.p - 1) "cd" 0.12)) add-dmg(acc.1 hit mote-power(s)))
-    else: vector(acc.0 add-dmg(acc.1 hit mote-power(s)))
+    (m.p > 0): vector(conj(acc.0 assoc(m "p" (m.p - 1) "cd" 0.12)) add-dmg(acc.1 hit m.d))
+    else: vector(acc.0 add-dmg(acc.1 hit m.d))
 
 defn motes-step(s g dt dmg):
   r =: reduce(partial(mote-step s g dt) vector(vector() dmg) s.motes)
   =>: vector(assoc(s "motes" r.0) r.1)
 
-# Embers circle the wisp and burn what they touch, 6 a second.
-defn ember-pos(s k):
-  n =: up(s "embers")
+# --- orbit: embers ---
+
+defn orb-pos(s n r k):
   a =: (s.time * 3) + ((TAU * k) / n)
-  =>: vector((s.wisp.x + (EMBER-R * mcos(a))) (s.wisp.y + (EMBER-R * msin(a))))
+  =>: vector((s.wisp.x + (r * mcos(a))) (s.wisp.y + (r * msin(a))))
 
-defn ember-burn(s g dt dmg k):
-  p =: ember-pos(s k)
-  =>: reduce(\(add-dmg(_1 _2 (6 * dt))) dmg grid-near(g p.0 p.1 12))
+defn orb-burn(g reach burn dmg p): add-all(dmg grid-near(g p.0 p.1 reach) burn)
 
-defn embers-step(s g dt dmg):
-  reduce: partial(ember-burn s g dt) dmg range(up(s "embers"))
+defn fire-orbit(s g dt dmg k row):
+  n =: row.n + int(stat(s "amount"))
+  r =: row.r * stat(s "area")
+  ps =: mapv(partial(orb-pos s n r) range(n))
+  burn =: power(s row.dps) * dt
+  reach =: 12 * stat(s "area")
+  dmg =: reduce(partial(orb-burn g reach burn) dmg ps)
+  =>: vector(assoc(s "orbs" into(s.orbs ps) "orb-size" (14 * stat(s "area"))) dmg)
 
-# The pulse: every few seconds, 3 damage to everything within its radius.
-defn pulse-radius(s): 60 + (15 * up(s "pulse"))
+# --- ring: the pulse ---
 
-defn pulse-step(s g dt dmg):
-  t =: s.pulse-t + dt
-  go =: (up(s "pulse") > 0) && (t >= (4.5 - (0.5 * up(s "pulse"))))
-  if go:
-    then:
-      hit =: grid-near(g s.wisp.x s.wisp.y pulse-radius(s))
-      s =: vfx-play(assoc(s "pulse-t" 0 "sfx" conj(s.sfx "pulse")) "pulse" s.wisp.x s.wisp.y {"scale" (pulse-radius(s) / 60)})
-      =>: vector(s reduce(\(add-dmg(_1 _2 3)) dmg hit))
-    else: vector(assoc(s "pulse-t" t) dmg)
+defn fire-ring(s g dt dmg k row):
+  t =: tick-timer(s k row.cd dt)
+  s =: t.1
+  r =: row.r * stat(s "area")
+  cond:
+    t.0:
+      s =: vfx-play(assoc(s "sfx" conj(s.sfx "pulse")) "pulse" s.wisp.x s.wisp.y {"scale" (r / 60)})
+      =>: vector(s add-all(dmg grid-near(g s.wisp.x s.wisp.y r) power(s row.dmg)))
+    else: vector(s dmg)
 
-# Apply the damage: the dead drop shards (or, past MAX-SHARDS, their light
-# goes straight to the wisp) and some of them pop.
-defn hurt-foe(foes e):
+# --- lance: a beam the way the wisp faces ---
+
+defn beam(x1 y1 x2 y2 w kind life): hash-map("x1" x1 "y1" y1 "x2" x2 "y2" y2 "w" w "k" kind "t" life)
+
+defn lance-point(w step i): vector((w.x + (w.aim.0 * (step * i))) (w.y + (w.aim.1 * (step * i))))
+
+defn near-point(g r p): grid-near(g p.0 p.1 r)
+
+defn fire-lance(s g dt dmg k row):
+  t =: tick-timer(s k row.cd dt)
+  s =: t.1
+  cond:
+    t.0:
+      w =: s.wisp
+      len =: row.len * stat(s "area")
+      half =: (row.w * stat(s "area")) / 2
+      steps =: max(1 int(len / half))
+      ax =: w.aim.0
+      ay =: w.aim.1
+      pts =: map(partial(lance-point w (len / steps)) range(1 inc(steps)))
+      ids =: distinct(mapcat(partial(near-point g half) pts))
+      b =: beam(w.x w.y (w.x + (ax * len)) (w.y + (ay * len)) (half * 2) "lance" (0.18 * stat(s "duration")))
+      s =: assoc(s "beams" conj(s.beams b) "sfx" conj(s.sfx "lance"))
+      =>: vector(s add-all(dmg ids power(s row.dmg)))
+    else: vector(s dmg)
+
+# --- chain: sparks ---
+
+defn next-jump(s g from hit range):
+  ids =: remove(partial(contains? hit) grid-near(g from.0 from.1 range))
+  =>: when(seq(ids) apply(min-key \(dist2(from.0 from.1 get(nth(s.foes _) "x") get(nth(s.foes _) "y"))) ids))
+
+defn foe-xy(s i): vector(get(nth(s.foes i) "x") get(nth(s.foes i) "y"))
+
+# acc: [last-point hit-set path]
+defn jump(s g range acc j):
+  nxt =: when(acc.0 next-jump(s g acc.0 acc.1 range))
+  =>: if(nxt vector(foe-xy(s nxt) conj(acc.1 nxt) conj(acc.2 foe-xy(s nxt))) vector(nil acc.1 acc.2))
+
+defn seg-beam(life pair):
+  a =: first(pair)
+  b =: second(pair)
+  =>: beam(a.0 a.1 b.0 b.1 2 "spark" life)
+
+defn spark-beams(path life): mapv(partial(seg-beam life) partition(2 1 path))
+
+defn fire-chain(s g dt dmg k row):
+  t =: tick-timer(s k row.cd dt)
+  s =: t.1
+  w =: s.wisp
+  first-ids =: when(t.0 grid-near(g w.x w.y 160))
+  cond:
+    seq(first-ids):
+      start =: nearest(s first-ids)
+      n =: row.jumps + int(stat(s "amount"))
+      r =: reduce(partial(jump s g row.range) vector(foe-xy(s start) hash-set(start) vector(vector(w.x w.y) foe-xy(s start))) range(n))
+      s =: assoc(s "beams" into(s.beams spark-beams(r.2 0.15)) "sfx" conj(s.sfx "zap"))
+      =>: vector(s add-all(dmg r.1 power(s row.dmg)))
+    else: vector(s dmg)
+
+# --- every weapon, once an update ---
+
+defn fire-one(g dt acc k):
+  s =: acc.0
+  row =: w-row(s k)
+  f =: get(hash-map("volley" fire-volley "orbit" fire-orbit "ring" fire-ring "lance" fire-lance "chain" fire-chain) get-in(WEAPONS [k "kind"]))
+  =>: f(s g dt acc.1 k row)
+
+defn age-beam(dt b): assoc(b "t" (b.t - dt))
+
+defn fire-all(s g dt):
+  s =: assoc(s "orbs" vector() "beams" filterv(\(get(_ "t") > 0) map(partial(age-beam dt) s.beams)))
+  r =: reduce(partial(fire-one g dt) vector(s hash-map()) sort(keys(s.weapons)))
+  =>: motes-step(r.0 g dt r.1)
+
+# --- damage, crits and drops ---
+
+# A cheap, repeatable roll per foe and update (no rng state to thread
+# through thousands of hits).
+defn hash01(i t): (mod(((i * 7919) + (int(t * 600) * 104729)) 10007) / 10007)
+
+defn crit?(s i): hash01(i s.time) < (stat(s "luck") * 0.5)
+
+defn hurt-foe(s foes e):
   i =: key(e)
-  =>: assoc-in(foes [i "hp"] (get(nth(foes i) "hp") - val(e)))
+  d =: if(crit?(s i) (val(e) * 2) val(e))
+  =>: assoc-in(foes [i "hp"] (get(nth(foes i) "hp") - d))
+
+defn crit-floats(s dmg):
+  cs =: take(6 filter(partial(crit? s) keys(dmg)))
+  =>: map(\(hash-map("x" get(nth(s.foes _) "x") "y" get(nth(s.foes _) "y") "v" int(get(dmg _) * 2) "t" 0.6 "crit" true)) cs)
 
 defn shard-of(f): hash-map("x" f.x "y" f.y "v" get-in(KINDS [f.k "xp"]))
 
-defn pop(s f): vfx-play(s "pop" f.x f.y {"params" {"color" if((f.k == "brute") "#ff6a7a" if((f.k == "mite") "#7fe0e8" "#b48cff"))}})
+# What else a dead foe leaves: a warden its chest; now and then a glimmer
+# (more with luck), rarely lantern oil.
+defn drop-of(s f):
+  h =: hash01(int(f.o * 1000) s.time)
+  cond:
+    (f.k == "warden"): hash-map("k" "chest" "x" f.x "y" f.y)
+    (h < (0.03 + (stat(s "luck") * 0.05))): hash-map("k" "glimmer" "x" f.x "y" f.y)
+    (h > 0.996): hash-map("k" "oil" "x" f.x "y" f.y)
+    else: nil
+
+defn pop(s f): vfx-play(s "pop" f.x f.y {"params" {"color" get(hash-map("brute" "#ff6a7a" "warden" "#ffd666" "mite" "#7fe0e8") f.k "#b48cff")}})
 
 defn apply-dmg(s dmg):
-  foes =: reduce(hurt-foe s.foes dmg)
+  foes =: reduce(partial(hurt-foe s) s.foes dmg)
   dead =: filterv(\(get(_ "hp") <= 0) map(\(nth(foes _)) keys(dmg)))
   room =: max((MAX-SHARDS - count(s.shards)) 0)
   drops =: map(shard-of take(room dead))
   extra =: apply(+ 0 map(\(get-in(KINDS [get(_ "k") "xp"])) drop(room dead)))
-  s =: assoc(s "foes" if(seq(dead) filterv(\(get(_ "hp") > 0) foes) foes) "kills" (s.kills + count(dead)) "shards" into(s.shards drops) "xp" (s.xp + extra))
+  floats =: vec(take-last(MAX-FLOATS concat(s.floats crit-floats(s dmg))))
+  s =: assoc(s "foes" if(seq(dead) filterv(\(get(_ "hp") > 0) foes) foes) "kills" (s.kills + count(dead)) "shards" into(s.shards drops) "xp" (s.xp + (extra * stat(s "growth"))) "drops" into(s.drops keep(partial(drop-of s) dead)) "floats" floats)
   s =: reduce(pop s take(6 dead))
   =>: if(seq(dead) assoc(s "sfx" conj(s.sfx "pop")) s)

@@ -1,0 +1,237 @@
+!ys-0
+
+# A run: the field, the bugs, the shots in flight and the purse. play-update
+# reads the mouse and keys (camera, build bar, the plant panel), then runs
+# the simulation once, twice or three times (the speed button).
+
+ZOOMS =: vector(0.5 0.75 1 1.5 2)
+PAN-SPEED =: 320
+BAR-H =: 34
+TOP-H =: 22
+
+defn new-run(s name mode):
+  f =: new-field(s name)
+  st =: f.start
+  k =: keep-xy(f)
+  run =::
+    field:: f
+    mode:: mode
+    auto:: (mode != "play")
+    wave: 0
+    live: false
+    spawns: []
+    wt: 0
+    whp: 1
+    wsp: 1
+    bugs: []
+    nbug: 0
+    bolts: []
+    seeds: []
+    rings: []
+    zaps: []
+    puffs: []
+    gold:: get(st "gold")
+    lives:: get(st "lives")
+    kills: 0
+    leaked: 0
+    earned: 0
+    build: null
+    sel: null
+    hover: null
+    speed: 1
+    msg: null
+    msg-t: 0
+    menu: false
+    sfx: []
+    auto-t: 0
+    time: 0
+    cam:: hash-map("x" k.0 "y" k.1 "zoom" 1)
+  =>: merge(s run)
+
+defn index-of(v x): first(keep-indexed(\(when((_2 == x) _1)) v)) || 0
+
+defn inside?(r x y): ((x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3)))
+
+defn say(s text): assoc(s "msg" text "msg-t" 2.5)
+
+# --- the camera
+
+defn clamp-axis(v view size):
+  if (size <= view): (size / 2) max((view / 2) min(v (size - (view / 2))))
+
+defn clamp-cam(s):
+  c =: s.cam
+  f =: s.field
+  vw =: W / c.zoom
+  vh =: (H - BAR-H - TOP-H) / c.zoom
+  =>: assoc(s "cam" assoc(c "x" clamp-axis(c.x vw (f.w * T)) "y" clamp-axis(c.y vh (f.h * T))))
+
+defn mouse-world(s in): camera-to-world(s.cam W H in.mouse.x in.mouse.y)
+
+defn zoom-at(s in dir):
+  c =: s.cam
+  i =: max(0 min((count(ZOOMS) - 1) (index-of(ZOOMS c.zoom) + dir)))
+  z =: nth(ZOOMS i)
+  p =: mouse-world(s in)
+  # keep the world point under the mouse where it is
+  k =: c.zoom / z
+  =>: assoc(s "cam" assoc(c "zoom" z "x" (p.0 + ((c.x - p.0) * k)) "y" (p.1 + ((c.y - p.1) * k))))
+
+defn pan(s in act):
+  v =: input-vec(act.held "pan-left" "pan-right" "pan-up" "pan-down")
+  c =: s.cam
+  sp =: (PAN-SPEED / c.zoom) * in.dt
+  drag =: get(in.keys "mouse-right") || get(in.keys "mouse-middle")
+  dx =: if(drag (in.mouse.dx / c.zoom) 0)
+  dy =: if(drag (in.mouse.dy / c.zoom) 0)
+  s =: assoc(s "cam" assoc(c "x" ((c.x + (v.0 * sp)) - dx) "y" ((c.y + (v.1 * sp)) - dy)))
+  w =: get(in.mouse "wheel" 0)
+  s =: if((w < 0) zoom-at(s in 1) if((w > 0) zoom-at(s in -1) s))
+  =>: clamp-cam(s)
+
+# --- planting, picking, upgrading, selling
+
+defn cost-of(s k): get(first(get(plant-info(s k) "lv")) "cost")
+
+defn over-hud?(s in):
+  y =: in.mouse.y
+  =>: ((y < TOP-H) || (y >= (H - BAR-H)) || (s.sel && inside?(panel-rect() in.mouse.x y)))
+
+# Why planting the chosen plant at c is refused, or nil; the path test is
+# kept by cell and field version, so it runs once per cell the mouse visits.
+defn hover-at(s c):
+  f =: s.field
+  why =: site-why(f c)
+  occupied =: some(\(_ == c) bug-cells(s.bugs))
+  h =: s.hover
+  cached =: h && (h.cell == c) && (h.ver == f.ver)
+  cond:
+    why: hash-map("cell" c "ver" f.ver "why" why)
+    occupied: hash-map("cell" c "ver" f.ver "why" "a bug is there")
+    (cached && nil?(h.why)): h
+    (cached && (h.why == "that walls off the keep")): h
+    else:
+      t =: close-test(f c s.bugs)
+      =>: hash-map("cell" c "ver" f.ver "why" if(t.2 nil "that walls off the keep"))
+
+defn try-plant(s c):
+  f =: s.field
+  k =: s.build
+  cost =: cost-of(s k)
+  why =: site-why(f c)
+  cond:
+    why: say(assoc(s "sfx" conj(s.sfx "no")) why)
+    (s.gold < cost): say(assoc(s "sfx" conj(s.sfx "no")) "not enough gold")
+    some(\(_ == c) bug-cells(s.bugs)): say(assoc(s "sfx" conj(s.sfx "no")) "a bug is there")
+    else:
+      t =: close-test(f c s.bugs)
+      if t.2:
+        then: assoc(s "field" put-plant(f k c t.0 t.1) "gold" (s.gold - cost) "sfx" conj(s.sfx "build") "hover" nil)
+        else: say(assoc(s "sfx" conj(s.sfx "no")) "that walls off the keep")
+
+defn sel-plant(s): when(s.sel plant-at(s.field s.sel))
+
+defn next-cost(s p):
+  lvs =: get(plant-info(s p.k) "lv")
+  =>: when((inc(p.lv) < count(lvs)) get(nth(lvs inc(p.lv)) "cost"))
+
+defn upgrade(s):
+  p =: sel-plant(s)
+  cost =: p && next-cost(s p)
+  cond:
+    nil?(cost): s
+    (s.gold < cost): say(assoc(s "sfx" conj(s.sfx "no")) "not enough gold")
+    else: assoc(s "field" set-plant(s.field assoc(p "lv" inc(p.lv))) "gold" (s.gold - cost) "sfx" conj(s.sfx "build"))
+
+defn refund(s p): int(get(stat(s p) "spent") * 0.7)
+
+defn sell(s):
+  p =: sel-plant(s)
+  if p:
+    then: assoc(s "field" remove-plant(s.field vector(p.x p.y)) "gold" (s.gold + refund(s p)) "sel" nil "sfx" conj(s.sfx "sell") "hover" nil)
+    else: s
+
+AIMS =: vector("first" "strong" "near")
+
+defn next-aim(a): nth(AIMS mod((index-of(AIMS a) + 1) 3))
+
+defn cycle-aim(s):
+  p =: sel-plant(s)
+  if (p && get(stat(s p) "range")):
+    then: assoc(s "field" set-plant(s.field assoc(p "aim" next-aim(p.aim))))
+    else: s
+
+defn pick-build(s k):
+  if (s.build == k): assoc(s "build" nil "hover" nil) assoc(s "build" k "sel" nil "hover" nil)
+
+defn click-map(s c):
+  cond:
+    s.build: try-plant(s c)
+    plant-at(s.field c): assoc(s "sel" c)
+    else: assoc(s "sel" nil)
+
+defn mouse-map(s in act):
+  m =: mouse-world(s in)
+  c =: cell-of(m.0 m.1)
+  over =: over-hud?(s in)
+  s =: assoc(s "mouse-cell" if(over nil c))
+  s =: if((s.build && not(over)) assoc(s "hover" hover-at(s c)) s)
+  cond:
+    (over || not(in.mouse.pressed)): s
+    else: click-map(s c)
+
+defn hotkeys(s act):
+  p =: act.pressed
+  k =: first(filter(\(get(p _)) s.data.order))
+  cond:
+    k: pick-build(s k)
+    get(p "cancel"): assoc(s "build" nil "sel" nil "hover" nil)
+    get(p "wave"): call-wave(s)
+    get(p "speed"): assoc(s "speed" inc(mod(s.speed 3)))
+    get(p "upgrade"): upgrade(s)
+    get(p "sell"): sell(s)
+    get(p "aim"): cycle-aim(s)
+    else: s
+
+defn call-wave(s):
+  if (s.live || (s.wave >= wave-count(s))): s start-wave(s)
+
+# --- the simulation
+
+defn end-wave(s):
+  w =: nth(s.field.waves s.wave)
+  s =: merge(s hash-map("live" false "wave" inc(s.wave) "gold" (s.gold + get(w "bonus" 0)) "bolts" vector() "seeds" vector() "auto-t" 0))
+  =>: assoc(s "cleared" true)
+
+defn sim-step(s dt):
+  s =: if(spawning?(s) spawn-step(s dt) s)
+  s =: plants-step(move-bugs(s dt) dt)
+  s =: assoc(s "time" (s.time + dt))
+  =>: if((s.live && not(spawning?(s)) && empty?(s.bugs)) end-wave(s) s)
+
+defn sim(s dt):
+  if s.live:
+    then: reduce(\(sim-step(_1 dt)) s range(s.speed))
+    else: s
+
+# --- one update
+
+defn sounds(s):
+  mapv: \(play-sound(_ "volume" if((_ == "thorn") 0.25 0.6))) distinct(s.sfx)
+
+defn play-update(s in):
+  act =: input-actions(in s.binds)
+  picking =: boolean(s.build || s.sel)
+  s =: assoc(s "sfx" vector() "cleared" false "msg-t" max((s.msg-t - in.dt) 0))
+  s =: pan(s in act)
+  s =: hud-step(s in)
+  s =: hotkeys(s act)
+  s =: if(s.auto s mouse-map(s in act))
+  s =: if(s.auto autopilot(s in.dt) s)
+  s =: sim(s in.dt)
+  fxs =: concat(sounds(s) ui-effects(s.ui) when((s.cleared && (s.mode == "play")) vector(save-effect(run-save(s) "run"))))
+  cond:
+    (s.lives <= 0): finish(s false)
+    ((s.wave >= wave-count(s)) && not(s.live)): finish(s true)
+    (s.menu || get(act.pressed "pause") || (get(in.pressed "escape") && not(picking))): fx(assoc(scene-push(s "pause") "menu" false "ui" ui-focus(s.ui "pause-menu")))
+    else: apply(fx s fxs)

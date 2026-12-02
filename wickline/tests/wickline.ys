@@ -1,0 +1,73 @@
+!ys-0
+
+# Wickline's own parts: streets and tools, progress, the editor's helpers,
+# reading run errors, and the way from the title to a street.
+
+prog =: "!ys-0\n# a comment\n\ndefn step(me):\n  \"east\"\n"
+p0 =: new-progress()
+p1 =: solve(solve(p0 1 30 5) 1 20 7)
+p2 =: solve(p1 2 25 6)
+
+# Auto-indent: a newline typed after "defn step(me):" (index 14).
+t0 =: "defn step(me):"
+ai =: auto-indent(t0 str(t0 "\n") 15)
+t1 =: "  x =: 1"
+ai2 =: auto-indent(t1 str(t1 "\n") 9)
+
+ERR =: "update(): src/bot.ys:4:19: index 5 out of bounds\n  4 |   x\n  in step, calling nth (src/bot.ys:4:19)\n  in update, calling step (main.ys:12:8)\n  in engine-tick, calling update"
+
+dup =: hash-map("file" "src/m-10-world.ys" "line" 140 "col" 6 "kind" "duplicate" "severity" "warning" "msg" "light is defined again in src/player.ys (line 3), which loads later and wins")
+
+# The machine's files arrive as fs answers.
+fake =: hash-map("fs" hash-map("m-main" hash-map("text" "!ys-0\n") "m-src" hash-map("entries" vector(hash-map("name" "10-world.ys" "dir" false) hash-map("name" "bot.ys" "dir" false))) "own-src" hash-map("entries" vector(hash-map("name" "50-work.ys" "dir" false)))))
+s0 =: test-init(1)
+b1 =: code-base-step(s0 test-input(fake))
+b2 =: code-base-step(b1.0 test-input(hash-map("fs" hash-map("m-10-world.ys" hash-map("text" "!ys-0\n# world\n")))))
+
+# Title -> streets -> street 1.
+streets =: test-step(s0 hash-map("pressed" vector("enter")))
+work =: test-update(streets hash-map("pressed" vector("enter")))
+stub =: first(filter(\(_ "path") work.1))
+shown =: test-update(work.0 hash-map("fs" hash-map("bot" hash-map("ok" true))))
+opened =: first(filter(\(_ "dir") shown.1))
+
+# A machine that stops answering: closed after STUCK-SECS once it has
+# started, after LOAD-SECS while it loads.
+run0 =: assoc(s0 "phase" "running" "busy-t" 0)
+busy =: \(test-input(hash-map("dt" _1 "games" hash-map("street" hash-map("status" "playing" "tick" _2 "busy" true)))))
+slow =: machine-step(run0 busy(2 10))
+stuck =: machine-step(slow.0 busy(1 10))
+loading =: machine-step(run0 busy(5 0))
+load-stuck =: machine-step(loading.0 busy(2 0))
+
+=>: check(
+  truthy("the starter has a step" \(clojure::string/includes?(_ "defn step(me):")) starter(1))
+  expect("two lines do something" code-lines(prog) 2)
+  expect("no tools at first" vec(tools-of(solved(p0))) vector())
+  expect("street 1 gives the compass" vec(tools-of(solved(p1))) vector("compass"))
+  expect("two streets, two tools" vec(tools-of(solved(p2))) vector("compass" "eyes"))
+  expect("best beats and lines are kept" get-in(p1 ["solved" "1"]) hash-map("beats" 20 "lines" 5))
+  expect("street 2 opens after 1" vector(open?(solved(p0) 2) open?(solved(p1) 2)) vector(false true))
+  expect("programs are kept per street" program-of(keep-program(p0 3 "x") 3) "x")
+  expect("indent after a colon" ai vector(str(t0 "\n  ") 17))
+  expect("keep the indent" ai2 vector(str(t1 "\n  ") 11))
+  expect("no indent for other edits" auto-indent("ab" "abc" 3) nil)
+  expect("the error line" error-line(ERR) 4)
+  truthy("errors name your program" \(clojure::string/starts-with?(_ "your program:4:19")) clean-error(ERR))
+  truthy("the engine's frames go" \(not(clojure::string/includes?(_ "engine-tick"))) clean-error(ERR))
+  truthy("a machine name is blocking" blocking? machine-clash(dup))
+  expect("on the program's line" machine-clash(dup).line 3)
+  expect("the base waits for the machine's files" code-base-ready?(b1.0) false)
+  expect("then it is ready" code-base-ready?(b2.0) true)
+  expect("bot.ys is not read" b1.1 vector(fs-read("m-10-world.ys" "machine/src/10-world.ys" "text")))
+  expect("its own src is blanked" get-in(b1.0 ["base" "files" "src/50-work.ys"]) "!ys-0\n")
+  expect("the street list" streets.scene "streets")
+  expect("street 1 opens" work.0.scene "work")
+  expect("an empty program for the street's preview" vector(get(stub "path") get(stub "text")) vector("machine/src/bot.ys" "!ys-0\n"))
+  expect("the machine opens from machine/" get(opened "dir") "machine")
+  expect("as a preview" get-in(opened ["scenes" "level" "preview"]) true)
+  expect("2 s busy is still running" slow.0.phase "running")
+  expect("past 2.5 s it is stuck" stuck.0.phase "stuck")
+  expect("and the machine is closed" some(\(_ == host-close(M)) stuck.1) true)
+  expect("loading gets longer" loading.0.phase "running")
+  expect("but not forever" load-stuck.0.phase "stuck"))

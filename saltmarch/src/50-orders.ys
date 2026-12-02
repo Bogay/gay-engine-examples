@@ -1,0 +1,234 @@
+!ys-0
+
+# Orders. Each human side's mouse and keys (net-input, so online both
+# players' inputs) become selections and orders in the state; every machine
+# runs the same code on the same inputs, so every machine gives the same
+# orders. The selection, the drag box and the mode (attack-move, placing a
+# building) are per player, in s.pls.
+
+QMAX =: 5
+DIGITS =: vector("1" "2" "3" "4" "5")
+
+defn pl(s p): nth(s.pls p)
+
+defn set-pl(s p k v): assoc-in(s ["pls" p k] v)
+
+defn tell(s t msg): assoc-in(s ["teams" t] merge(nth(s.teams t) hash-map("msg" msg "msg-t" 0)))
+
+defn by-ids(xs ids):
+  if seq(ids):
+    then:
+      want =: set(ids)
+      =>: filterv(\(contains?(want get(_ "id"))) xs)
+    else: vector()
+
+defn sel-units(s p): by-ids(s.units get(pl(s p) "sel"))
+
+defn sel-blds(s p): by-ids(s.blds get(pl(s p) "sel"))
+
+defn soldier?(u): get(u "k") != "rake"
+
+defn rakers-of(us): filterv(\(get(_ "k") == "rake") us)
+
+# --- giving orders to units
+
+defn order-ids(s ids f):
+  want =: set(ids)
+  =>: assoc(s "units" mapv(\(if(contains?(want get(_ "id")) f(_) _)) s.units))
+
+# A move to (x, y): when that cell is closed (rock, a pool, a building), to
+# the middle of the nearest open cell instead. The order keeps the key of
+# its flow field.
+defn move-order(s k x y n):
+  c =: cell-of(x y)
+  g =: open-near(s c) || c
+  m =: if((g == c) vector(x y) mid-of(g))
+  =>: hash-map("k" k "x" m.0 "y" m.1 "n" n "key" cell-key(g))
+
+defn stop-unit(u): merge(u hash-map("o" nil "tg" nil))
+
+defn move-units(s us k x y):
+  o =: move-order(s k x y count(us))
+  =>: order-ids(s map(\(get(_ "id")) us) \(merge(_ hash-map("o" o "tg" nil))))
+
+defn attack-units(s us tid): order-ids(s map(\(get(_ "id")) us) \(merge(_ hash-map("o" nil "tg" tid))))
+
+defn rake-units(s us c): order-ids(s map(\(get(_ "id")) us) \(merge(_ hash-map("o" gather-order(c) "tg" nil))))
+
+defn help-build(s us b): order-ids(s map(\(get(_ "id")) us) \(merge(_ hash-map("o" hash-map("k" "build" "b" b.id) "tg" nil))))
+
+# --- what is under a point
+
+defn unit-at(s x y pred):
+  us =: filter(\(pred(_) && (d2(get(_ "x") get(_ "y") x y) <= 49)) s.units)
+  =>: nearest-by(\(d2(get(_ "x") get(_ "y") x y)) us)
+
+defn bld-at(s x y pred): first(filter(\(pred(_) && (b-dist(_ x y) <= 0)) s.blds))
+
+# A right click: attack what is there, rake salt, help a site, or go there.
+# A building alone selected sets its rally point.
+defn smart(s p x y):
+  us =: sel-units(s p)
+  foe-u =: unit-at(s x y \((get(_ "t") != p) && seen?(s p get(_ "x") get(_ "y"))))
+  foe-b =: bld-at(s x y \((get(_ "t") != p) && explored?(s p x y)))
+  site =: bld-at(s x y \((get(_ "t") == p) && not(get(_ "done"))))
+  c =: cell-of(x y)
+  rk =: rakers-of(us)
+  cond:
+    empty?(us): rally(s p x y)
+    foe-u: fx-order(attack-units(s us foe-u.id) p)
+    foe-b: fx-order(attack-units(s us foe-b.id) p)
+    (site && seq(rk)): fx-order(move-units(help-build(s rk site) filterv(soldier? us) "move" x y) p)
+    ((salt-left(s c) > 0) && seq(rk)): fx-order(move-units(rake-units(s rk c) filterv(soldier? us) "move" x y) p)
+    else: fx-order(move-units(s us "move" x y) p)
+
+defn fx-order(s p): assoc(s "sfx" conj(s.sfx vector("order" p)))
+
+defn rally(s p x y):
+  ids =: set(map(\(get(_ "id")) sel-blds(s p)))
+  =>: assoc(s "blds" mapv(\(if(contains?(ids get(_ "id")) assoc(_ "rally" vector(x y)) _)) s.blds))
+
+# --- training and placing
+
+defn can-pay?(s t k): get-in(s ["teams" t "salt"]) >= stat(s k "cost")
+
+defn pay(s t k): assoc-in(s ["teams" t "salt"] (get-in(s ["teams" t "salt"]) - stat(s k "cost")))
+
+defn trains?(s b k): boolean(b.done && some(\(_ == k) stat(s b.k "trains")))
+
+defn queue-unit(s t bs k):
+  ok =: filter(\(trains?(s _ k) && (count(get(_ "q")) < QMAX)) bs)
+  b =: nearest-by(\(count(get(_ "q"))) ok)
+  cond:
+    nil?(b): s
+    not(can-pay?(s t k)): tell(s t "Not enough salt")
+    ((house(s t) - folk(s t) - queued(s t)) <= 0): tell(s t "Build more cairns")
+    else: assoc(pay(s t k) "blds" mapv(\(if((get(_ "id") == b.id) assoc(_ "q" conj(get(_ "q") k)) _)) s.blds))
+
+# The top-left cell of a building of kind k centred on (x, y).
+defn site-cell(s k x y):
+  c =: cell-of(x y)
+  h =: quot(stat(s k "size") 2)
+  =>: vector((c.0 - h) (c.1 - h))
+
+defn site-cells(s k c):
+  n =: stat(s k "size")
+  =>: for([y range(c.1 (c.1 + n)) x range(c.0 (c.0 + n))] vector(x y))
+
+defn site-free?(s k c):
+  cells =: site-cells(s k c)
+  n =: stat(s k "size")
+  x0 =: c.0 * T
+  y0 =: c.1 * T
+  x1 =: x0 + (n * T)
+  y1 =: y0 + (n * T)
+  clear =: every?(\(open-cell?(s _) && (marsh-tile(s _) != "salt")) cells)
+  =>: clear && not(some(\((get(_ "x") >= (x0 - 3)) && (get(_ "x") <= (x1 + 3)) && (get(_ "y") >= (y0 - 3)) && (get(_ "y") <= (y1 + 3))) s.units))
+
+defn place(s t k c builders):
+  cond:
+    not(site-free?(s k c)): tell(s t "Can't build there")
+    not(can-pay?(s t k)): tell(s t "Not enough salt")
+    else:
+      b =: new-building(s s.next-id t k c false)
+      s =: assoc(pay(s t k) "blds" conj(s.blds b) "next-id" (s.next-id + 1) "nav" nav-set(s.nav b-cells(b) nil) "flows" hash-map())
+      =>: fx-order(help-build(s builders b) t)
+
+# --- one player's input
+
+defn button-press(s p a):
+  t =: p
+  cond:
+    (a.0 == "train"): queue-unit(s t sel-blds(s p) a.1)
+    (a.0 == "place"): set-pl(s p "mode" a.1)
+    (a.0 == "amove"): set-pl(s p "mode" "amove")
+    (a.0 == "stop"): order-ids(s get(pl(s p) "sel") stop-unit)
+    else: s
+
+# The buttons the panel shows for a player's selection: [label action key].
+defn buttons(s p):
+  us =: sel-units(s p)
+  bs =: filterv(\(get(_ "done")) sel-blds(s p))
+  rk =: rakers-of(us)
+  places =: if(seq(rk) mapv(\(vector(_ vector("place" _) stat(s _ "key"))) BUILD-KINDS) vector())
+  kinds =: distinct(mapcat(\(stat(s get(_ "k") "trains")) bs))
+  trains =: if(empty?(us) mapv(\(vector(_ vector("train" _) stat(s _ "key"))) kinds) vector())
+  fights =: if(seq(us) vector(vector("amove" vector("amove") "a") vector("stop" vector("stop") "s")) vector())
+  =>: vec(concat(trains places fights))
+
+defn button-rect(i): vector((440 + (i * 94)) (MAP-H + 12) 88 56)
+
+defn in-rect?(r x y): (x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3))
+
+defn panel-click(s p m):
+  bs =: buttons(s p)
+  i =: first(filter(\(in-rect?(button-rect(_) m.x m.y)) range(count(bs))))
+  =>: if(i button-press(s p nth(nth(bs i) 1)) s)
+
+defn hotkey(s p pr held):
+  hit =: when(not(get(held "ctrl")) first(filter(\(get(pr nth(_ 2))) buttons(s p))))
+  =>: if(hit button-press(s p nth(hit 1)) s)
+
+defn group-keys(s p pr held):
+  d =: first(filter(\(get(pr _)) DIGITS))
+  cond:
+    nil?(d): s
+    get(held "ctrl"): assoc-in(s ["pls" p "groups" d] get(pl(s p) "sel"))
+    else:
+      alive =: set(concat(map(\(get(_ "id")) s.units) map(\(get(_ "id")) s.blds)))
+      =>: set-pl(s p "sel" filterv(\(contains?(alive _)) get(get(pl(s p) "groups") d vector())))
+
+defn pick-sel(s p b kind one boxed small):
+  mine =: \(get(_ "t") == p)
+  cond:
+    kind: filterv(\(mine(_) && (get(_ "k") == kind)) s.units)
+    one: vector(one)
+    seq(boxed): boxed
+    small: vec(keep(identity vector(bld-at(s b.0 b.1 mine))))
+    else: vector()
+
+# Box select (or a click) when the left button comes up.
+defn select-box(s p a b add clicks):
+  x0 =: min(a.0 b.0)
+  x1 =: max(a.0 b.0)
+  y0 =: min(a.1 b.1)
+  y1 =: max(a.1 b.1)
+  small =: ((x1 - x0) < 4) && ((y1 - y0) < 4)
+  mine =: \(get(_ "t") == p)
+  one =: when(small unit-at(s b.0 b.1 mine))
+  boxed =: if(small vector() filterv(\(mine(_) && (get(_ "x") >= x0) && (get(_ "x") <= x1) && (get(_ "y") >= y0) && (get(_ "y") <= y1)) s.units))
+  kind =: when((one && (clicks >= 2)) one.k)
+  picked =: pick-sel(s p b kind one boxed small)
+  ids =: mapv(\(get(_ "id")) picked)
+  sel =: if(add vec(distinct(concat(get(pl(s p) "sel") ids))) ids)
+  s =: set-pl(s p "sel" sel)
+  =>: if(seq(ids) assoc(s "sfx" conj(s.sfx vector("select" p))) s)
+
+defn map-point?(m): (m.y < MAP-H) && (m.x >= 0) && (m.y >= 0) && (m.x < W)
+
+defn left-press(s p m held):
+  mode =: get(pl(s p) "mode")
+  us =: sel-units(s p)
+  cond:
+    (mode == "amove"): set-pl(fx-order(move-units(s us "amove" m.x m.y) p) p "mode" nil)
+    mode:
+      rk =: rakers-of(us)
+      s =: place(s p mode site-cell(s mode m.x m.y) rk)
+      =>: if(get(held "shift") s set-pl(s p "mode" nil))
+    else: set-pl(s p "drag" vector(m.x m.y m.clicks))
+
+defn player-step(s p inp):
+  m =: inp.mouse
+  pr =: inp.pressed
+  held =: inp.keys
+  drag =: get(pl(s p) "drag")
+  s =: group-keys(hotkey(s p pr held) p pr held)
+  s =: if(get(pr "escape") set-pl(s p "mode" nil) s)
+  on-map =: map-point?(m)
+  cond:
+    (m.pressed && not(on-map)): panel-click(s p m)
+    (m.pressed && on-map): left-press(s p m held)
+    (drag && m.released): set-pl(select-box(s p drag vector(m.x m.y) get(held "shift") nth(drag 2)) p "drag" nil)
+    (get(pr "mouse-right") && get(pl(s p) "mode")): set-pl(s p "mode" nil)
+    (get(pr "mouse-right") && on-map): smart(s p m.x m.y)
+    else: s

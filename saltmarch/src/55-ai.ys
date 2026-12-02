@@ -1,0 +1,94 @@
+!ys-0
+
+# The computer. Its plan is data: the `ai:` block of scenes/marsh.yaml (a
+# build order, what to repeat after it, when to attack). Every `think`
+# seconds it puts idle rakers on the salt, does the next thing of the plan
+# if it can afford it, sends its soldiers to any enemy near its buildings,
+# and once enough soldiers wait at home sends them all at your nearest
+# building. It sees everything (no fog for the computer).
+
+defn plan-item(plan i):
+  order =: plan.order
+  again =: plan.then
+  =>: if((i < count(order)) nth(order i) nth(again rem((i - count(order)) count(again))))
+
+defn ai-step(s t dt):
+  tm =: nth(s.teams t)
+  think =: tm.think + dt
+  if (think < get(s.plan "think")):
+    then: assoc-in(s ["teams" t "think"] think)
+    else:
+      s =: assoc-in(s ["teams" t "think"] 0)
+      =>: ai-army(ai-build(ai-idle(s t) t) t)
+
+defn ai-idle(s t):
+  idle =: filterv(\((get(_ "t") == t) && (get(_ "k") == "rake") && nil?(get(_ "o")) && nil?(get(_ "tg"))) s.units)
+  if seq(idle):
+    then:
+      h =: first(halls(s t))
+      p =: if(h b-mid(h) vector(get(first(idle) "x") get(first(idle) "y")))
+      n =: nearest-salt(s p.0 p.1)
+      =>: if(n rake-units(s idle n) s)
+    else: s
+
+defn ai-next(s t): assoc-in(s ["teams" t "i"] (get-in(s ["teams" t "i"]) + 1))
+
+defn ai-build(s t):
+  k =: plan-item(s.plan get-in(s ["teams" t "i"]))
+  rakers =: count(filter(\(get(_ "k") == "rake") team-units(s t)))
+  full =: (house(s t) - folk(s t) - queued(s t)) <= 0
+  building =: some(\((get(_ "t") == t) && not(get(_ "done"))) s.blds)
+  cond:
+    ((k == "rake") && (rakers >= get(s.plan "rakers"))): ai-next(s t)
+    ((k == "cairn") && ((house(s t) - folk(s t) - queued(s t)) >= 8)): ai-next(s t)
+    (full && not(building) && some(\(_ == k) UNIT-KINDS)): ai-place(s t "cairn" false)
+    some(\(_ == k) BUILD-KINDS): ai-place(s t k true)
+    else: ai-train(s t k)
+
+defn ai-train(s t k):
+  bs =: filterv(\(trains?(s _ k) && (count(get(_ "q")) < 2)) team-blds(s t))
+  cond:
+    empty?(bs): if(some(\((get(_ "t") == t) && (get(_ "k") == stat(s k "from"))) s.blds) s ai-next(s t))
+    not(can-pay?(s t k)): s
+    ((house(s t) - folk(s t) - queued(s t)) <= 0): s
+    else: ai-next(queue-unit(s t bs k) t)
+
+# A free spot for a building: cells around the hall, nearest first.
+defn ai-spot(s t k):
+  h =: first(halls(s t))
+  when h:
+    c =: vector((h.cx + 1) (h.cy + 1))
+    spots =: for([r range(4 13) dy range((0 - r) (r + 1)) dx range((0 - r) (r + 1)) :when ((max(abs(dx) abs(dy)) == r) && (rem((dx + dy) 2) == 0))] vector((c.0 + dx) (c.1 + dy)))
+    =>: first(filter(partial(site-free? s k) spots))
+
+defn ai-place(s t k next?):
+  spot =: ai-spot(s t k)
+  rk =: take(2 filter(\((get(_ "t") == t) && (get(_ "k") == "rake")) s.units))
+  cond:
+    not(can-pay?(s t k)): s
+    (nil?(spot) || empty?(rk)): if(next? ai-next(s t) s)
+    else:
+      s2 =: place(s t k spot vec(rk))
+      =>: if(next? ai-next(s2 t) s2)
+
+defn soldiers(s t): filterv(\((get(_ "t") == t) && (get(_ "k") != "rake")) s.units)
+
+defn near-home?(home u): boolean(some(\(b-dist(_ get(u "x") get(u "y")) <= (8 * T)) home))
+
+defn idle?(u): nil?(get(u "o")) && nil?(get(u "tg"))
+
+defn ai-army(s t):
+  sol =: soldiers(s t)
+  home =: team-blds(s t)
+  intruder =: first(filter(\((get(_ "t") != t) && near-home?(home _)) s.units))
+  idle =: filterv(idle? sol)
+  wave =: get(s.plan "attack-at") + (get-in(s ["teams" t "wave"]) * get(s.plan "grow"))
+  h =: first(halls(s t))
+  from =: if(h b-mid(h) vector(0 0))
+  aim =: nearest-by(\(b-dist(_ from.0 from.1)) filter(\(get(_ "t") != t) s.blds))
+  cond:
+    (intruder && seq(idle)): move-units(s idle "amove" intruder.x intruder.y)
+    ((count(idle) >= wave) && aim):
+      m =: b-mid(aim)
+      =>: move-units(assoc-in(s ["teams" t "wave"] (get-in(s ["teams" t "wave"]) + 1)) idle "amove" m.0 m.1)
+    else: s

@@ -1,0 +1,172 @@
+!ys-0
+
+# The plants: each one with a shot waits out its cooldown, asks the spatial
+# grid of the bugs (spatial plugin, built once a step) who is in range, and
+# fires. Damage and chill add up by bug index in `a` (the step's tally) and
+# land once, after every plant, thorn and seed has had its go.
+#
+#   thorn  a thorn flies at one bug and hits the first bug it meets
+#   seed   lands where the bug was and bursts on every walker near it
+#   chill  hurts and slows every bug in range
+#   spark  hits one bug, then jumps to the nearest bug not yet hit
+
+BOLT-SPEED =: 300
+SEED-TIME =: 0.7
+
+defn dist2(ax ay bx by):
+  dx =: ax - bx
+  dy =: ay - by
+  =>: (dx * dx) + (dy * dy)
+
+defn add-dmg(s a i d):
+  =>: assoc-in(a ["dmg" i] (get(a.dmg i 0) + max((d - get-in(nth(s.bugs i) ["m" "ar"])) 1)))
+
+defn add-chill(a i sf t):
+  old =: get(a.chill i)
+  =>: assoc-in(a ["chill" i] if(old vector(min(old.0 sf) max(old.1 t)) vector(sf t)))
+
+defn standing?(s a i): (get(nth(s.bugs i) "hp") > get(a.dmg i 0))
+
+# Which bug a plant shoots at: the one nearest the keep, the toughest or the
+# nearest to the plant.
+defn pick(s p ids):
+  bugs =: s.bugs
+  px =: (p.x * T) + 8
+  py =: (p.y * T) + 8
+  cond:
+    (p.aim == "strong"): apply(max-key \(get(nth(bugs _) "hp")) ids)
+    (p.aim == "near"): apply(min-key \(dist2(px py get(nth(bugs _) "x") get(nth(bugs _) "y"))) ids)
+    else: apply(min-key \(get-in(nth(bugs _) ["n" "d"])) ids)
+
+defn walkers(s ids): filterv(\(not(get-in(nth(s.bugs _) ["m" "fly"]))) ids)
+
+defn shoot-thorn(s a p st ids):
+  b =: nth(s.bugs pick(s p ids))
+  px =: (p.x * T) + 8
+  py =: (p.y * T) + 8
+  d =: max(msqrt(dist2(px py b.x b.y)) 1)
+  bolt =: hash-map("x" px "y" py "vx" (((b.x - px) / d) * BOLT-SPEED) "vy" (((b.y - py) / d) * BOLT-SPEED) "life" ((get(st "range") + 24) / BOLT-SPEED) "dmg" get(st "damage"))
+  =>: assoc(a "bolts" conj(a.bolts bolt) "sfx" conj(a.sfx "thorn"))
+
+defn shoot-seed(s a p st ids):
+  w =: walkers(s ids)
+  if seq(w):
+    then:
+      b =: nth(s.bugs pick(s p w))
+      seed =: hash-map("x0" ((p.x * T) + 8) "y0" ((p.y * T) + 8) "x1" b.x "y1" b.y "t" 0 "dmg" get(st "damage") "r" get(st "splash"))
+      =>: assoc(a "seeds" conj(a.seeds seed))
+    else: nil
+
+defn shoot-chill(s a p st ids):
+  a =: reduce(\(add-chill(add-dmg(s _1 _2 get(st "damage")) _2 get(st "slow") get(st "chill"))) a ids)
+  ring =: hash-map("x" ((p.x * T) + 8) "y" ((p.y * T) + 8) "r" get(st "range") "t" 0.35 "c" "#bff4ff")
+  =>: assoc(a "rings" conj(a.rings ring) "sfx" conj(a.sfx "chill"))
+
+# A spark: from the first bug, jump to the nearest one not yet hit within 48
+# px, `jumps` times.
+defn spark-chain(s g first-id n):
+  loop [hit vector(first-id) k 1]:
+    at =: nth(s.bugs peek(hit))
+    near =: remove(set(hit) grid-near(g at.x at.y 48))
+    if ((k >= n) || empty?(near)):
+      then: hit
+      else: recur(conj(hit apply(min-key \(dist2(at.x at.y get(nth(s.bugs _) "x") get(nth(s.bugs _) "y"))) near)) inc(k))
+
+defn shoot-spark(s g a p st ids):
+  hit =: spark-chain(s g pick(s p ids) get(st "jumps"))
+  pts =: vec(cons(vector(((p.x * T) + 8) ((p.y * T) + 8)) map(\(vector(get(nth(s.bugs _) "x") get(nth(s.bugs _) "y"))) hit)))
+  a =: reduce(\(add-dmg(s _1 _2 get(st "damage"))) a hit)
+  =>: assoc(a "zaps" conj(a.zaps hash-map("pts" pts "t" 0.15)) "sfx" conj(a.sfx "zap"))
+
+defn shoot(s g a p st ids):
+  shot =: get(plant-info(s p.k) "shot")
+  cond:
+    (shot == "thorn"): shoot-thorn(s a p st ids)
+    (shot == "seed"): shoot-seed(s a p st ids)
+    (shot == "chill"): shoot-chill(s a p st ids)
+    (shot == "spark"): shoot-spark(s g a p st ids)
+    else: nil
+
+defn keep-plant(a f p): assoc-in(a ["plants" slot(f vector(p.x p.y))] p)
+
+# A plant is ready again at run time "at", so a plant waiting out its
+# cooldown costs one comparison and no change to the plants map.
+defn plant-fire(s now g a p):
+  cond:
+    (now < p.at): a
+    else:
+      st =: stat(s p)
+      reach =: get(st "range")
+      ids =: when(reach grid-near(g ((p.x * T) + 8) ((p.y * T) + 8) reach))
+      a2 =: when(seq(ids) shoot(s g a p st ids))
+      =>: if(a2 keep-plant(a2 s.field assoc(p "at" (now + get(st "every")))) a)
+
+defn new-tally(s)::
+  plants:: s.field.plants
+  dmg: {}
+  chill: {}
+  bolts: []
+  seeds: []
+  rings: []
+  zaps: []
+  sfx: []
+
+# --- thorns and seeds in flight
+
+defn bolt-step(s g dt a b):
+  x =: b.x + (b.vx * dt)
+  y =: b.y + (b.vy * dt)
+  hit =: first(filter(partial(standing? s a) grid-near(g x y 8)))
+  cond:
+    (b.life <= 0): a
+    hit: add-dmg(s a hit b.dmg)
+    else: assoc(a "bolts" conj(a.bolts assoc(b "x" x "y" y "life" (b.life - dt))))
+
+defn seed-step(s g dt a sd):
+  t =: sd.t + dt
+  if (t >= SEED-TIME):
+    then:
+      w =: walkers(s grid-near(g sd.x1 sd.y1 sd.r))
+      a =: reduce(\(add-dmg(s _1 _2 sd.dmg)) a w)
+      =>: assoc(a "rings" conj(a.rings hash-map("x" sd.x1 "y" sd.y1 "r" sd.r "t" 0.25 "c" "#ffb060")) "sfx" conj(a.sfx "boom"))
+    else: assoc(a "seeds" conj(a.seeds assoc(sd "t" t)))
+
+# --- one step of every plant and shot; then the damage lands
+
+defn hurt(a bugs e):
+  i =: key(e)
+  b =: nth(bugs i)
+  =>: assoc(bugs i assoc(b "hp" (b.hp - val(e))))
+
+defn chill-bug(bugs e):
+  i =: key(e)
+  b =: nth(bugs i)
+  v =: val(e)
+  sf =: if((b.slow > 0) min(b.n.sf v.0) v.0)
+  =>: assoc(bugs i assoc(b "slow" max(b.slow v.1) "n" assoc(b.n "sf" sf)))
+
+defn bounty-of(s b): get(bug-info(s b.m.k) "bounty")
+
+defn puff-of(b): hash-map("x" b.x "y" b.y "t" 0.3)
+
+defn land(s a):
+  bugs =: reduce(partial(hurt a) s.bugs a.dmg)
+  bugs =: reduce(chill-bug bugs a.chill)
+  dead =: filterv(\(_.hp <= 0) bugs)
+  s =: merge(s hash-map("bugs" if(seq(dead) filterv(\(_.hp > 0) bugs) bugs) "bolts" a.bolts "seeds" a.seeds "field" assoc(s.field "plants" a.plants)))
+  if seq(dead):
+    then:
+      gold =: apply(+ map(partial(bounty-of s) dead))
+      puffs =: vec(take(200 concat(map(puff-of take(40 dead)) s.puffs)))
+      =>: merge(s hash-map("gold" (s.gold + gold) "kills" (s.kills + count(dead)) "earned" (s.earned + gold) "puffs" puffs "sfx" conj(s.sfx "pop")))
+    else: s
+
+defn fade(dt xs): filterv(\(_.t > 0) map(\(assoc(_ "t" (_.t - dt))) xs))
+
+defn plants-step(s dt):
+  g =: spatial-grid(s.bugs 32)
+  a =: reduce(partial(plant-fire s s.time g) new-tally(s) vals(s.field.plants))
+  a =: reduce(partial(bolt-step s g dt) a s.bolts)
+  a =: reduce(partial(seed-step s g dt) a s.seeds)
+  s =: land(s a)
+  =>: merge(s hash-map("rings" into(fade(dt s.rings) a.rings) "zaps" into(fade(dt s.zaps) a.zaps) "puffs" fade(dt s.puffs) "sfx" into(s.sfx a.sfx)))

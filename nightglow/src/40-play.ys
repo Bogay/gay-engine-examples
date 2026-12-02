@@ -16,7 +16,7 @@ defn push-from(w acc f):
 defn autopilot(s g):
   w =: s.wisp
   near =: map(\(nth(s.foes _)) grid-near(g w.x w.y 90))
-  sh =: first(s.shards)
+  sh =: first(concat(filter(\(get(_ "k") == "chest") s.drops) s.shards))
   v =: reduce(partial(push-from w) vector(0 0) near)
   cond:
     seq(near): v-norm(v)
@@ -25,23 +25,34 @@ defn autopilot(s g):
 
 defn move-wisp(s act g dt):
   v =: if(s.auto autopilot(s g) input-vec(act.held "left" "right" "up" "down"))
-  sp =: (WISP-SPEED + (15 * up(s "speed"))) * dt
+  sp =: (WISP-SPEED * stat(s "speed")) * dt
   w =: s.wisp
   face =: if((v.0 == 0) w.face sign(v.0))
-  =>: assoc(s "wisp" merge(w hash-map("x" (w.x + (v.0 * sp)) "y" (w.y + (v.1 * sp)) "face" face "inv" max((w.inv - dt) 0))))
+  moving =: (v.0 != 0) || (v.1 != 0)
+  aim =: if(moving v-norm(v) w.aim)
+  =>: assoc(s "wisp" merge(w hash-map("x" (w.x + (v.0 * sp)) "y" (w.y + (v.1 * sp)) "face" face "aim" aim "inv" max((w.inv - dt) 0))))
 
-# Touching gloom costs one light, then a moment of safety.
+# Touching gloom costs one light, then a moment of safety; armor is a
+# chance to shrug the hit off (and still get the moment).
 defn contact(s g):
   w =: s.wisp
-  hit =: (w.inv <= 0) && seq(grid-near(g w.x w.y 10))
-  if hit:
-    then:
-      s =: assoc(s "wisp" merge(w hash-map("hp" (w.hp - 1) "inv" 1.0)) "sfx" conj(s.sfx "hurt"))
-      =>: juice-flash(juice-shake(s 5 0.3) "#ff4060" 0.15)
+  touching =: (w.inv <= 0) && seq(grid-near(g w.x w.y 10))
+  cond:
+    touching:
+      blocked s =: roll-chance?(s min(stat(s "armor") 0.6))
+      cond:
+        blocked: assoc-in(s ["wisp" "inv"] 0.5)
+        else:
+          s =: assoc(s "wisp" merge(w hash-map("hp" (w.hp - 1) "inv" 1.0)) "sfx" conj(s.sfx "hurt"))
+          =>: juice-flash(juice-shake(s 5 0.3) "#ff4060" 0.15)
     else: s
 
+defn regen(s dt):
+  hp =: min(stat(s "max-hp") (s.wisp.hp + ((stat(s "regen") / 60) * dt)))
+  =>: if((stat(s "regen") > 0) assoc-in(s ["wisp" "hp"] hp) s)
+
 # Shards within reach fly to the wisp; touching it they become light.
-defn reach(s): 40 + (25 * up(s "reach"))
+defn reach(s): stat(s "magnet")
 
 defn shard-step(s dt acc sh):
   w =: s.wisp
@@ -57,51 +68,62 @@ defn shard-step(s dt acc sh):
 
 defn shards-step(s dt):
   r =: reduce(partial(shard-step s dt) vector(vector() 0) s.shards)
-  s =: assoc(s "shards" r.0 "xp" (s.xp + r.1))
+  s =: assoc(s "shards" r.0 "xp" (s.xp + (r.1 * stat(s "growth"))))
   =>: if((r.1 > 0) assoc(s "sfx" conj(s.sfx "pickup")) s)
 
-# Three upgrades to pick from, none at its max; Rekindle only when hurt.
-# The autopilot takes the first at once.
-defn offer?(s k):
+# Drops: touch a glimmer, oil or a chest to take it.
+defn touching?(s d): dist2(s.wisp.x s.wisp.y d.x d.y) < 196
+
+defn take-drop(s d):
   cond:
-    (k == "heal"): s.wisp.hp < WISP-HP
-    else: up(s k) < get-in(UPGRADES [k "max"])
+    (d.k == "glimmer"): assoc(s "glimmers" (s.glimmers + max(1 int(stat(s "greed")))) "sfx" conj(s.sfx "coin"))
+    (d.k == "oil"): assoc(add-buff(s "might" 0.5 10) "oil-t" s.time "sfx" conj(s.sfx "pickup"))
+    else: assoc(s "chest-ready" true)
+
+defn drops-step(s):
+  got =: filter(partial(touching? s) s.drops)
+  s =: assoc(s "drops" vec(remove(partial(touching? s) s.drops)) "chest-ready" false)
+  =>: reduce(take-drop s got)
 
 defn level-up(s):
-  pool =: filterv(partial(offer? s) keys(UPGRADES))
-  picks s =: roll-shuffle(s pool)
-  s =: assoc(s "xp" (s.xp - s.next) "lvl" (s.lvl + 1) "next" xp-for(s.lvl + 1) "choices" vec(take(3 picks)))
-  =>: if(s.auto take-upgrade(s first(s.choices)) assoc(scene-push(s "level") "ui" ui-focus(s.ui "upgrades")))
+  s =: roll-choices(assoc(s "xp" (s.xp - s.next) "lvl" (s.lvl + 1) "next" xp-for(s.lvl + 1)))
+  =>: if(s.auto take-choice(s auto-choice(s)) assoc(scene-push(s "level") "ui" ui-focus(s.ui "upgrades")))
+
+defn chest(s):
+  s =: open-chest(s)
+  =>: if(s.auto s assoc(scene-push(s "chest") "ui" ui-focus(s.ui "chest-menu")))
 
 defn sounds(s): mapv(\(play-sound(_ "volume" if((_ == "shoot") 0.35 0.6))) distinct(s.sfx))
+
+defn age-float(dt f): assoc(f "t" (f.t - dt) "y" (f.y - (20 * dt)))
 
 defn run-step(s in):
   dt =: juice-dt(s in.dt)
   act =: input-actions(in s.binds)
-  s =: assoc(juice-tick(s in.dt) "sfx" vector())
+  s =: assoc(juice-tick(s in.dt) "sfx" vector() "floats" filterv(\(get(_ "t") > 0) map(partial(age-float dt) s.floats)))
+  s =: refresh-stats(s)
   g0 =: when(s.auto spatial-grid(s.foes 16))
   s =: move-wisp(s act g0 dt)
-  s =: assoc(s "time" (s.time + dt))
+  s =: regen(assoc(s "time" (s.time + dt)) dt)
   s =: move-foes(spawn(s dt) dt)
   g =: spatial-grid(s.foes 16)
-  s =: fire(s g dt)
-  r =: motes-step(s g dt hash-map())
-  r =: pulse-step(r.0 g dt embers-step(r.0 g dt r.1))
+  r =: fire-all(s g dt)
   s =: apply-dmg(r.0 r.1)
-  s =: shards-step(contact(s g) dt)
+  s =: drops-step(shards-step(contact(s g) dt))
   r =: vfx-step(s in.dt)
   vector: r.0 concat(sounds(r.0) r.2) act
 
 defn finish(s won):
-  s =: assoc(s "won" won "best" best-after(s.best s won))
-  =>: fx(assoc(scene-go(s "over") "ui" ui-focus(s.ui "over-menu")) play-sound(if(won "level" "over")) save-effect(s.best "best"))
+  s =: bank(assoc(s "won" won "best" best-after(s.best s won)) won)
+  =>: fx(assoc(scene-go(s "over") "ui" ui-focus(s.ui "over-menu")) play-sound(if(won "level" "over")) save-effect(s.best "best") save-effect(s.meta "meta"))
 
 defn play-update(s in):
   r =: run-step(s in)
   s =: r.0
   cond:
-    (s.wisp.hp <= 0): finish(s false)
+    (s.wisp.hp < 1): finish(s false)
     (s.time >= DAWN): finish(s true)
+    s.chest-ready: apply(fx chest(s) conj(vec(r.1) play-sound(if(some?(evolution(s)) "evolve" "chest"))))
     (s.xp >= s.next): apply(fx level-up(s) conj(vec(r.1) play-sound("level")))
     get(r.2.pressed "pause"): fx(assoc(scene-push(s "pause") "ui" ui-focus(s.ui "pause-menu")))
     else: apply(fx s r.1)

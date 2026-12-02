@@ -1,0 +1,95 @@
+!ys-0
+
+# The gardener: the autopilot behind "Watch the gardener" and the stress
+# test. Between waves it plants beside the bugs' routes (never on them, so
+# no plant can wall the keep off and no path test is needed), keeper-end
+# first, in a fixed mix, and grows plants when it has planted enough.
+
+PLAN =: vector("thorn" "thorn" "gourd" "thorn" "mint" "firefly" "thorn" "gourd" "firefly")
+
+NEAR =: vec(for([dy range(-2 3) dx range(-2 3) :when ((dx != 0) || (dy != 0))] vector(dx dy)))
+
+defn site-ok?(f c): nil?(site-why(f c)) && not(contains?(f.on-route slot(f c)))
+
+# Free cells beside the routes, those nearest the keep first (by steps
+# along their route, so every route gets its share).
+defn from-keep(r): map-indexed(\(vector(_2 _1)) reverse(r))
+
+defn auto-sites(f):
+  along =: map(first sort-by(second mapcat(from-keep f.routes)))
+  =>: vec(distinct(filter(partial(site-ok? f) for([c along d NEAR] vector((c.0 + d.0) (c.1 + d.1))))))
+
+# Plant k at c without a path test or a new flow field (auto-build makes
+# the flow field once at the end).
+defn raw-plant(f k c lv):
+  p =: assoc(new-plant(k c) "lv" lv)
+  =>: assoc(f "plants" assoc(f.plants slot(f c) p) "nav" nav-set(f.nav c nil))
+
+# Grow the plant that gains the most hurt per gold next (thorns lose to
+# armor, so gourds and firefly jars come first once there are snails).
+defn gain(s p):
+  lvs =: get(plant-info(s p.k) "lv")
+  now =: nth(lvs p.lv)
+  nx =: nth(lvs inc(p.lv))
+  =>: ((get(nx "damage" 0) - get(now "damage" 0)) + 0.1) / get(nx "cost")
+
+defn cheapest-growth(s):
+  ps =: filter(\(next-cost(s _)) vals(s.field.plants))
+  when seq(ps):
+    =>: apply(max-key partial(gain s) ps)
+
+defn auto-grow(s):
+  loop [s s]:
+    p =: cheapest-growth(s)
+    if (p && (s.gold >= next-cost(s p))):
+      then: recur(assoc(s "gold" (s.gold - next-cost(s p)) "field" set-plant(s.field assoc(p "lv" inc(p.lv)))))
+      else: s
+
+defn auto-plant(s cap sites):
+  loop [s s sites sites]:
+    n =: count(s.field.plants)
+    k =: nth(PLAN mod(n count(PLAN)))
+    if (seq(sites) && (n < cap) && (s.gold >= cost-of(s k))):
+      then: recur(assoc(s "gold" (s.gold - cost-of(s k)) "field" raw-plant(s.field k first(sites) 0)) rest(sites))
+      else: s
+
+defn auto-build(s):
+  s =: auto-plant(s (12 + (4 * s.wave)) auto-sites(s.field))
+  =>: auto-grow(assoc(s "field" reflow(s.field nil)))
+
+defn autopilot(s dt):
+  t =: s.auto-t + dt
+  cond:
+    (s.live || (s.wave >= wave-count(s))): s
+    (t < 1): assoc(s "auto-t" t)
+    else: start-wave(auto-build(assoc(s "auto-t" 0)))
+
+# --- the stress test: a hedge maze across the mire, 240 plants at full
+# growth along it, and the map's `stress` wave three times.
+
+MAZE-ROWS =: vector(10 20 46 56 74 86)
+
+defn maze-row(f y k):
+  gap =: if(even?(k) set(range(1 5)) set(range((f.w - 5) (f.w - 1))))
+  =>: vec(filter(\(nil?(site-why(f _))) for([x range(f.w) :when not(contains?(gap x))] vector(x y))))
+
+defn add-maze-row(f e):
+  cells =: maze-row(f e.1 e.0)
+  nav =: nav-set(f.nav cells nil)
+  flow =: nav-flow(nav f.goals NAV-OPTS)
+  ok =: every?(\(nav-dist(flow _.cell)) f.gates)
+  hedges =: into(hash-map() map(\(vector(slot(f _) new-plant("hedge" _))) cells))
+  =>: if(ok assoc(f "nav" nav "plants" merge(f.plants hedges)) f)
+
+defn stress-plants(s n):
+  f =: reflow(s.field nil)
+  sites =: take(n auto-sites(f))
+  f =: reduce(\(raw-plant(_1 nth(PLAN mod(_2.0 count(PLAN))) _2.1 2)) f map-indexed(vector sites))
+  =>: assoc(s "field" reflow(f nil))
+
+defn start-stress(s):
+  s =: new-run(s "mire" "stress")
+  f =: reduce(add-maze-row s.field map-indexed(vector MAZE-ROWS))
+  w =: get(scene-file(s.data "mire") "stress")
+  s =: stress-plants(assoc(s "field" assoc(f "waves" vector(w w w))) 240)
+  =>: start-wave(assoc(s "gold" 0 "lives" 999999 "speed" 1))

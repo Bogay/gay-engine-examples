@@ -1,0 +1,112 @@
+!ys-0
+
+# Mossmere's rules: crops, seasons, the bag, shipping, the villagers'
+# dialogue, the night, saves and the translations.
+
+s0 =: test-init(3)
+farm =: new-farm(s0)
+
+# Fields: till, plant, water, sleep; a turnip needs four watered nights.
+c =: vector(5 10)
+f1 =: plant(water(till(farm c.0 c.1) c.0 c.1) c.0 c.1 "turnip")
+f1 =: assoc-in(f1 ["farm" cell-i(c.0 c.1) "wet"] true)
+
+defn water-and-sleep(s): new-day(water(s c.0 c.1))
+
+grown =: nth(iterate(water-and-sleep f1) 4)
+dry =: new-day(assoc-in(new-day(f1) ["farm" cell-i(c.0 c.1) "wet"] false))
+picked =: harvest(grown c.0 c.1)
+
+# Strawberries keep bearing: picked, they need three more days.
+sb =: plant(till(farm c.0 c.1) c.0 c.1 "strawberry")
+sb-ripe =: assoc-in(sb ["farm" cell-i(c.0 c.1) "days"] 7)
+sb-picked =: harvest(sb-ripe c.0 c.1)
+
+# A spring crop withers when summer comes.
+late =: assoc(f1 "day" DAYS-PER-SEASON)
+withered =: new-day(late)
+
+# The bag stacks to 99 and says when it's full.
+inv =: new-inv()
+more =: inv-add(inv "turnip" 150)
+full =: reduce(\(assoc(_1 _2 hash-map("item" "cake" "n" 99))) inv range(SLOTS))
+
+# Shipping: what's in the bin is paid in the morning.
+to-ship =: assoc(farm "inv" assoc(farm.inv 0 hash-map("item" "pumpkin" "n" 2)) "sel" 0)
+shipped =: ship(to-ship)
+paid =: new-day(shipped)
+
+# Clock: past 2:00 the farmer falls asleep where they stand.
+late-night =: test-step(scene-go(assoc(farm "min" (MIN-LATE - 0.01)) "play") {})
+
+# Dialogue. Wren is at her stall from 8:00; her shop option opens the shop.
+at-wren =: scene-go(assoc(farm "min" 600 "player" hash-map("x" 456 "y" 94 "facing" "up" "walk" 0)) "play")
+talk =: test-step(at-wren {"pressed" ["space"]})
+lines =: test-run(talk [{"pressed" ["space"]} {} {"pressed" ["space"]}])
+shop =: test-run(lines [{} {"pressed" ["space"]} {}])
+bought =: test-step(shop {"pressed" ["space"]})
+
+# The gamepad's A (the "use" action) moves the dialogue on too.
+pad =: test-run(talk [{"pressed" ["pad-a"]} {} {"pressed" ["pad-a"]}])
+
+# The bag: pick a slot, then another, and they swap.
+bag =: test-run(at-wren [{"pressed" ["i"]} {"pressed" ["space"]} {"pressed" ["right"]} {"pressed" ["space"]}])
+
+# The farmhand (B) gets to work by itself.
+hand =: test-idle(test-step(scene-go(farm "play") {"pressed" ["b"]}) 900)
+
+# Bram's node group: the season picks the node, and he gives seeds once a season.
+bram =: say(assoc(farm "min" 600) "Bram")
+summer-bram =: say(assoc(farm "min" 600 "day" (DAYS-PER-SEASON + 1)) "Bram")
+
+defn talk-through(s):
+  cond:
+    dlg-done?(s): s
+    (dlg-status(s) == "options"): talk-through(dlg-choose(s (count(dlg-options(s)) - 1) DLG-OPTS))
+    else: talk-through(dlg-step(s DLG-OPTS))
+
+after-bram =: talk-through(bram)
+again =: talk-through(say(after-bram "Bram"))
+
+# Pip wants a strawberry in spring and pays 150 for it.
+with-berry =: assoc(farm "min" 600 "inv" inv-add(farm.inv "strawberry" 1))
+pip =: say(with-berry "Pip")
+pip-paid =: talk-through(dlg-choose(dlg-step(pip DLG-OPTS) 0 DLG-OPTS))
+
+# Saves keep the fields, the bag, the clock and the friendships.
+played =: assoc(grown "gold" 777 "min" 700)
+played =: dlg-set(played "f_wren" 42)
+back =: from-save(new-farm(s0) farm-data(played))
+
+=>: check(
+  expect("a turnip is ripe after four watered nights" crop-stage(tile-of(grown c.0 c.1)) 4)
+  expect("without water it doesn't grow" tile-of(dry c.0 c.1).days 1)
+  expect("the harvest is a turnip" picked.1 "turnip")
+  expect("the tile is free again" get(tile-of(picked.0 c.0 c.1) "crop") nil)
+  expect("strawberries give two" sb-picked.2 2)
+  expect("and grow back" tile-of(sb-picked.0 c.0 c.1).days 4)
+  expect("a spring crop withers in summer" tile-of(withered c.0 c.1).dead true)
+  expect("stacks of 99" mapv(\(get(_ "n")) take(5 more)) [1, 1, 8, 99, 51])
+  expect("a full bag takes nothing" inv-add(full "turnip" 1) nil)
+  expect("taking more than you have fails" inv-take(inv "turnip" 1) nil)
+  expect("the bin holds the pumpkins" count(shipped.bin) 1)
+  expect("and pays for them in the morning" paid.gold (START-GOLD + 520))
+  expect("the bin is empty again" paid.bin [])
+  truthy("past 2:00 the farmer sleeps" some? late-night.sleep)
+  expect("Wren talks" dlg-running?(talk) true)
+  expect("her shop opens" bought.panel "shop")
+  expect("a turnip seed costs 20" bought.gold (START-GOLD - 20))
+  expect("spring Bram talks about blossoms" get(dlg-line(bram) "id") "line:bram_spring")
+  expect("summer Bram talks about the heat" get(dlg-line(summer-bram) "id") "line:bram_summer")
+  expect("pad A reaches the options" dlg-status(pad) "options")
+  expect("the bag swaps slots" mapv(\(get(_ "item")) take(2 bag.inv)) ["can", "hoe"])
+  truthy("the farmhand tills" pos? count(hand.farm))
+  expect("Bram's seeds" count-of(after-bram.inv "seeds-strawberry") 3)
+  expect("only once a season" count-of(again.inv "seeds-strawberry") 3)
+  expect("Pip sees the strawberry" get(dlg-line(pip) "id") "line:pip_see")
+  expect("Pip pays" pip-paid.gold (START-GOLD + 150))
+  expect("and takes it" count-of(pip-paid.inv "strawberry") 0)
+  expect("saves keep the gold" back.gold 777)
+  expect("and the fields" tile-of(back c.0 c.1) tile-of(played c.0 c.1))
+  expect("and the friendships" dlg-var(back "f_wren") 42.0)
+  expect("every text has a Chinese translation" get(lang-missing() "zh-TW") nil))

@@ -1,0 +1,97 @@
+!ys-0
+
+# Fighting. A unit without a target looks around once every LOOK ticks (its
+# own tick, by id) with grid-near on the tick's spatial grid: the nearest
+# enemy unit in sight, else the nearest enemy building. In range it strikes
+# when its cooldown is over; out of range it walks after the target. Hits
+# are events, summed after every unit moved, so the order units move in
+# never matters.
+
+LOOK =: 10
+RECKON =: 12
+
+defn bld?(x): contains?(x "cx")
+
+defn sight-px(s k): stat(s k "sight") * T
+
+defn gap(u tgt):
+  if bld?(tgt):
+    then: b-dist(tgt u.x u.y)
+    else: dist(u.x u.y tgt.x tgt.y) - (UNIT-R * 2)
+
+defn look-turn?(cx u): (rem((cx.tick + u.id) LOOK) == 0)
+
+defn nearest-by(f xs): when(seq(xs) apply(min-key f xs))
+
+# Each side's units have their own grid (cx.foes for the other side), so
+# a look asks only about enemies.
+defn look-for(s cx u):
+  r =: sight-px(s u.k)
+  f =: nth(cx.foes u.t)
+  us =: f.us
+  ids =: grid-near(f.g u.x u.y r)
+  best =: nearest-by(\(d2(u.x u.y get(nth(us _) "x") get(nth(us _) "y"))) ids)
+  if best:
+    then: get(nth(us best) "id")
+    else:
+      bs =: filter(\((get(_ "t") != u.t) && (b-dist(_ u.x u.y) <= r)) s.blds)
+      =>: when(seq(bs) get(nearest-by(\(b-dist(_ u.x u.y)) bs) "id"))
+
+defn chase-goal(tgt):
+  if bld?(tgt):
+    then:
+      m =: b-mid(tgt)
+      =>: vector(m.0 m.1 bld-key(tgt))
+    else: vector(tgt.x tgt.y cell-key(cell-of(tgt.x tgt.y)))
+
+# Close to a unit it goes straight at it; further off, or after a
+# building, along a field.
+defn chase(s u tgt dt):
+  if (not(bld?(tgt)) && (d2(u.x u.y tgt.x tgt.y) < (9 * T * T))):
+    then: vector(toward(s u tgt.x tgt.y step-len(s u dt)) nil nil)
+    else:
+      g =: chase-goal(tgt)
+      r =: travel(s u g.0 g.1 g.2 dt)
+      =>: vector(r.0 r.1 nil)
+
+# Gives [unit key event].
+defn fight(s cx u tgt dt):
+  d =: gap(u tgt)
+  if (d <= stat(s u.k "range")):
+    then:
+      if (u.cd <= 0):
+        then: vector(assoc(u "cd" stat(s u.k "rate")) nil vector("hit" tgt.id stat(s u.k "damage") u.x u.y u.k u.t))
+        else: vector(u nil nil)
+    else: chase(s u tgt dt)
+
+# --- after the units moved: damage, the fallen, and the fallen buildings
+
+defn add-dmg(m ev): assoc(m nth(ev 1) (get(m nth(ev 1) 0) + nth(ev 2)))
+
+defn hurt(dmg x): if(contains?(dmg x.id) assoc(x "hp" (x.hp - get(dmg x.id))) x)
+
+defn shot-fx(cx ev):
+  tgt =: get(cx.ids nth(ev 1))
+  p =: if(bld?(tgt) b-mid(tgt) vector(tgt.x tgt.y))
+  =>: hash-map("k" "shot" "a" vector(nth(ev 3) nth(ev 4)) "b" p "t" 0.12 "team" nth(ev 6))
+
+defn fall-fx(u): hash-map("k" "fall" "a" vector(u.x u.y) "t" 0.5 "team" u.t)
+
+defn count-lost(teams xs): reduce(\(assoc-in(_1 [_2.t "lost"] (get(nth(_1 _2.t) "lost" 0) + 1))) teams xs)
+
+defn apply-hits(s cx evs):
+  hits =: filterv(\(nth(_ 0) == "hit") evs)
+  dmg =: reduce(add-dmg hash-map() hits)
+  us =: mapv(partial(hurt dmg) s.units)
+  bs =: mapv(partial(hurt dmg) s.blds)
+  dead =: filterv(\(get(_ "hp") <= 0) us)
+  gone =: filterv(\(get(_ "hp") <= 0) bs)
+  shots =: map(partial(shot-fx cx) filter(\(nth(_ 5) == "sling") hits))
+  s =: assoc(s "units" filterv(\(get(_ "hp") > 0) us) "blds" filterv(\(get(_ "hp") > 0) bs) "teams" count-lost(s.teams dead) "fx" vec(concat(s.fx shots map(fall-fx dead))))
+  s =: if(seq(hits) assoc(s "sfx" conj(s.sfx vector("clash" nil))) s)
+  s =: if(seq(dead) assoc(s "sfx" conj(s.sfx vector("fall" nil))) s)
+  =>: if(seq(gone) knock-down(s gone) s)
+
+defn knock-down(s gone):
+  nav =: reduce(\(nav-set(_1 b-cells(_2) 1)) s.nav gone)
+  =>: assoc(s "nav" nav "flows" hash-map() "fx" vec(concat(s.fx map(\(hash-map("k" "rubble" "a" b-mid(_) "n" _.n "t" 1.5 "team" _.t)) gone))) "sfx" conj(s.sfx vector("fall" nil)))

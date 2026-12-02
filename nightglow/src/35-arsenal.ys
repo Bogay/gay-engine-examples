@@ -1,0 +1,208 @@
+!ys-0
+
+# What the wisp can carry. Each weapon has a kind (how it fires, in
+# src/30-fire.ys) and a row of numbers per level; an evolved weapon has one
+# row. Level-up choices, chests and evolutions all work from these tables.
+
+WEAPONS =::
+  motes:
+    name: Motes
+    kind: volley
+    text: volleys at the nearest gloom
+    levels:
+    - {dmg: 2, n: 1, cd: 0.6, pierce: 0}
+    - {dmg: 2, n: 2, cd: 0.6, pierce: 0}
+    - {dmg: 3, n: 2, cd: 0.55, pierce: 1}
+    - {dmg: 3, n: 3, cd: 0.5, pierce: 1}
+    - {dmg: 4, n: 4, cd: 0.45, pierce: 2}
+  embers:
+    name: Embers
+    kind: orbit
+    text: embers circle you and burn
+    levels:
+    - {n: 1, dps: 6, r: 40}
+    - {n: 2, dps: 6, r: 40}
+    - {n: 2, dps: 9, r: 46}
+    - {n: 3, dps: 9, r: 46}
+    - {n: 4, dps: 12, r: 52}
+  pulse:
+    name: Pulse
+    kind: ring
+    text: a ring of light now and then
+    levels:
+    - {dmg: 3, r: 70, cd: 4}
+    - {dmg: 4, r: 80, cd: 3.6}
+    - {dmg: 5, r: 90, cd: 3.2}
+    - {dmg: 6, r: 100, cd: 2.8}
+    - {dmg: 8, r: 110, cd: 2.4}
+  lance:
+    name: Lance
+    kind: lance
+    text: a beam the way you face
+    levels:
+    - {dmg: 5, len: 120, w: 10, cd: 1.6}
+    - {dmg: 7, len: 140, w: 10, cd: 1.5}
+    - {dmg: 9, len: 160, w: 12, cd: 1.4}
+    - {dmg: 11, len: 180, w: 12, cd: 1.3}
+    - {dmg: 14, len: 200, w: 14, cd: 1.2}
+  sparks:
+    name: Sparks
+    kind: chain
+    text: a spark that jumps on
+    levels:
+    - {dmg: 3, jumps: 2, cd: 1.2, range: 70}
+    - {dmg: 4, jumps: 3, cd: 1.1, range: 70}
+    - {dmg: 5, jumps: 4, cd: 1.0, range: 80}
+    - {dmg: 6, jumps: 5, cd: 0.9, range: 80}
+    - {dmg: 7, jumps: 7, cd: 0.8, range: 90}
+  starfall:
+    name: Starfall
+    kind: volley
+    text: Motes and Bright, together
+    evolved: true
+    levels:
+    - {dmg: 6, n: 7, cd: 0.32, pierce: 99}
+  sunwheel:
+    name: Sunwheel
+    kind: orbit
+    text: Embers and Long wick, together
+    evolved: true
+    levels:
+    - {n: 6, dps: 20, r: 64}
+  dawnbreak:
+    name: Dawnbreak
+    kind: ring
+    text: Pulse and Halo, together
+    evolved: true
+    levels:
+    - {dmg: 12, r: 150, cd: 1.6}
+  dayspear:
+    name: Dayspear
+    kind: lance
+    text: Lance and Quickwick, together
+    evolved: true
+    levels:
+    - {dmg: 22, len: 320, w: 20, cd: 0.6}
+  stormlamp:
+    name: Stormlamp
+    kind: chain
+    text: Sparks and Clover, together
+    evolved: true
+    levels:
+    - {dmg: 10, jumps: 14, cd: 0.5, range: 110}
+
+# A weapon at its top level plus this passive becomes the evolved one, from
+# the next chest.
+EVOLUTIONS =::
+  motes: {needs: bright, into: starfall}
+  embers: {needs: wick, into: sunwheel}
+  pulse: {needs: halo, into: dawnbreak}
+  lance: {needs: quickwick, into: dayspear}
+  sparks: {needs: clover, into: stormlamp}
+
+defn w-max(k): count(get-in(WEAPONS [k "levels"]))
+
+defn w-row(s k): nth(get-in(WEAPONS [k "levels"]) (get(s.weapons k) - 1))
+
+defn evolved-from(k): first(filter(\(get-in(EVOLUTIONS [_ "into"]) == k) keys(EVOLUTIONS)))
+
+# Can this weapon evolve now?
+defn ready-to-evolve?(s k):
+  e =: get(EVOLUTIONS k)
+  =>: (e && (get(s.weapons k) == w-max(k)) && some?(get(s.passives e.needs)))
+
+defn evolution(s): first(filter(partial(ready-to-evolve? s) keys(s.weapons)))
+
+defn evolve(s k):
+  into =: get-in(EVOLUTIONS [k "into"])
+  ws =: assoc(dissoc(s.weapons k) into 1)
+  =>: assoc(s "weapons" ws "evolved" conj(s.evolved into) "wt" dissoc(s.wt k))
+
+# --- Level-up choices ---
+# A choice is {"t" "weapon"|"passive"|"heal"|"glimmers" "k" key}.
+
+defn choice(t k): hash-map("t" t "k" k)
+
+defn has-evolved?(s k): some?(get(s.weapons get-in(EVOLUTIONS [k "into"])))
+
+defn evolved?(k): boolean(get-in(WEAPONS [k "evolved"]))
+
+defn can-grow?(s k): not(evolved?(k)) && (get(s.weapons k) < w-max(k))
+
+defn can-add?(s k): not(evolved?(k) || contains?(s.weapons k) || has-evolved?(s k))
+
+defn weapon-offers(s):
+  owned =: filter(partial(can-grow? s) keys(s.weapons))
+  fresh =: when((count(s.weapons) < SLOTS) filter(partial(can-add? s) keys(WEAPONS)))
+  =>: map(partial(choice "weapon") concat(owned fresh))
+
+defn passive-offers(s):
+  owned =: filter(\(get(s.passives _) < get-in(PASSIVES [_ "max"])) keys(s.passives))
+  fresh =: when((count(s.passives) < SLOTS) remove(partial(contains? s.passives) keys(PASSIVES)))
+  =>: map(partial(choice "passive") concat(owned fresh))
+
+defn offers(s): vec(concat(weapon-offers(s) passive-offers(s)))
+
+# Three choices, four with luck; heal and glimmers fill in when nothing is left.
+defn roll-choices(s):
+  pool s =: roll-shuffle(s offers(s))
+  four s =: roll-chance?(s min(stat(s "luck") 0.6))
+  picks =: vec(take(if(four 4 3) pool))
+  fill =: vector(choice("heal" "heal") choice("glimmers" "glimmers"))
+  =>: assoc(s "choices" if((count(picks) < 2) vec(concat(picks fill)) picks))
+
+defn grant(s c):
+  k =: c.k
+  cond:
+    (c.t == "weapon"): assoc-in(s ["weapons" k] inc(get(s.weapons k 0)))
+    (c.t == "passive"): assoc-in(s ["passives" k] inc(get(s.passives k 0)))
+    (c.t == "heal"): assoc-in(s ["wisp" "hp"] stat(s "max-hp"))
+    else: assoc(s "glimmers" (s.glimmers + 10))
+
+defn take-choice(s c): refresh-stats(grant(s c))
+
+defn choice-label(s c):
+  k =: c.k
+  cond:
+    (c.t == "weapon"):
+      lv =: get(s.weapons k 0)
+      =>: str(get-in(WEAPONS [k "name"]) if((lv == 0) " (new)" str(" " lv " > " inc(lv))) " - " get-in(WEAPONS [k "text"]))
+    (c.t == "passive"):
+      lv =: get(s.passives k 0)
+      =>: str(get-in(PASSIVES [k "name"]) if((lv == 0) " (new)" str(" " lv " > " inc(lv))) " - " get-in(PASSIVES [k "text"]))
+    (c.t == "heal"): "Rekindle - all your light back"
+    else: "A handful of glimmers - 10 to spend later"
+
+defn choice-icon(c):
+  cond:
+    (c.t == "weapon"): str("icon-" c.k)
+    (c.t == "passive"): str("icon-" c.k)
+    (c.t == "heal"): "heart"
+    else: "glimmer"
+
+# The autopilot's pick: grow what it has toward an evolution first.
+defn choice-score(s c):
+  k =: c.k
+  cond:
+    (c.t == "weapon"): if(contains?(s.weapons k) 4 2)
+    (c.t == "passive"): if(some(\(get-in(EVOLUTIONS [_ "needs"]) == k) keys(s.weapons)) 3 1)
+    (c.t == "heal"): if((s.wisp.hp < 3) 5 0)
+    else: 0
+
+defn auto-choice(s): apply(max-key partial(choice-score s) reverse(s.choices))
+
+defn carried?(s c): contains?(merge(s.weapons s.passives) get(c "k"))
+
+# --- Chests ---
+# A chest evolves a weapon that is ready; otherwise it gives a level of
+# something the wisp carries, and glimmers either way.
+
+defn open-chest(s):
+  e =: evolution(s)
+  s =: assoc(s "chests" inc(s.chests) "glimmers" (s.glimmers + int(10 * stat(s "greed"))))
+  cond:
+    e: refresh-stats(assoc(evolve(s e) "chest-note" str(get-in(WEAPONS [e "name"]) " became " get-in(WEAPONS [get-in(EVOLUTIONS [e "into"]) "name"]) "!")))
+    else:
+      pool s =: roll-shuffle(s filterv(partial(carried? s) offers(s)))
+      c =: first(pool)
+      =>: if(c assoc(take-choice(s c) "chest-note" str("+1 " choice-label(s c))) assoc(s "chest-note" "Only glimmers inside."))

@@ -1,0 +1,74 @@
+!ys-0
+
+# The HUD's widgets (ui kit): the build bar along the bottom, the wave, speed
+# and menu buttons along the top, and the panel of the plant picked.
+
+CREAM =: '#f4ead0'
+
+defn keep-ui-opts(focus)::
+  focus:: focus
+  theme:
+    size: 1
+    accent: '#f2e86d'
+    bg: '#2c3a24'
+    hover: '#3d5232'
+    press: '#4f6a40'
+    focus: '#f2e86d'
+
+defn panel-rect(): vector((W - 196) ((H - BAR-H) - 92) 192 88)
+
+defn bar-rect(i): vector((4 + (i * 126)) ((H - BAR-H) + 5) 122 24)
+
+defn bar-button(s ui e):
+  i =: e.0
+  k =: e.1
+  info =: plant-info(s k)
+  opts =: merge(hash-map("disabled" (s.gold < cost-of(s k))) if((s.build == k) hash-map("color" "#6a5a20") hash-map()))
+  =>: ui-button(ui str("build-" k) bar-rect(i) str(get(info "name") " " cost-of(s k)) opts)
+
+defn wave-label(s):
+  cond:
+    s.live: str("Wave " inc(s.wave) " on")
+    (s.wave >= wave-count(s)): "Done"
+    else: str("Send wave " inc(s.wave))
+
+defn stat-line(s p):
+  st =: stat(s p)
+  cond:
+    nil?(get(st "range")): "blocks the way"
+    else: str(get(st "damage") " hurt  " get(st "range") " px  " get(st "every") "s")
+
+defn panel(s ui p):
+  r =: panel-rect()
+  x =: r.0
+  y =: r.1
+  info =: plant-info(s p.k)
+  nc =: next-cost(s p)
+  shoots =: boolean(get(stat(s p) "range"))
+  ui =: ui-draw(ui hash-map("rect" r "color" "#1a2216e8") hash-map("rect" r "color" "#6a8a50" "fill" false "line" 1))
+  ui =: ui-label(ui str(get(info "name") ", level " inc(p.lv)) (x + 6) (y + 6) {"color" CREAM})
+  ui =: ui-label(ui stat-line(s p) (x + 6) (y + 18) {"color" "dim"})
+  ui =: ui-label(ui if(shoots str("aims at the " p.aim) "") (x + 6) (y + 30) {"color" "dim"})
+  ui =: ui-button(ui "upgrade" vector((x + 4) (y + 46) 90 18) if(nc str("Grow " nc) "Full grown") hash-map("disabled" (nil?(nc) || (s.gold < nc))))
+  ui =: ui-button(ui "sell" vector((x + 98) (y + 46) 90 18) str("Dig up +" refund(s p)))
+  =>: ui-button(ui "aim" vector((x + 4) (y + 66) 184 18) "Change aim" hash-map("disabled" not(shoots)))
+
+defn hud-step(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: if(s.auto ui reduce(partial(bar-button s) ui map-indexed(vector s.data.order)))
+  ui =: if(s.auto ui ui-button(ui "wave" vector((W - 180) 2 96 18) wave-label(s) hash-map("disabled" (s.live || (s.wave >= wave-count(s))))))
+  ui =: ui-button(ui "speed" vector((W - 80) 2 36 18) str("x" s.speed))
+  ui =: ui-button(ui "menu" vector((W - 40) 2 36 18) "Menu")
+  p =: sel-plant(s)
+  ui =: ui-end(if(p panel(s ui p) ui))
+  s =: assoc(s "ui" ui)
+  k =: first(filter(\(ui-clicked?(ui str("build-" _))) s.data.order))
+  cond:
+    k: pick-build(s k)
+    ui-clicked?(ui "wave"): call-wave(s)
+    ui-clicked?(ui "speed"): assoc(s "speed" inc(mod(s.speed 3)))
+    ui-clicked?(ui "menu"): assoc(s "menu" true)
+    ui-clicked?(ui "upgrade"): upgrade(s)
+    ui-clicked?(ui "sell"): sell(s)
+    ui-clicked?(ui "aim"): cycle-aim(s)
+    else: s
