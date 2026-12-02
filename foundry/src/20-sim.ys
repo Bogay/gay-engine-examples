@@ -1,0 +1,151 @@
+!ys-0
+
+# The simulation, once per update:
+#   buildings: miners dig, furnaces smelt, assemblers assemble, and each
+#   pushes what it made onto the belt (or into the building) in front of it;
+#   belts: every item moves toward the end of its belt cell, then on to the
+#   next cell when that one is free.
+#
+# belts: {cell dir}; items: {cell [item progress]}, progress 0 (just came
+# in) to 1 (at the far edge); blds: {cell building}.
+
+BELT-SPEED =: 2.5          # cells a second
+MINE-SECS =: 1.5
+
+FURNACE =:: {"iron-ore": ["plate", 1, 1.6], "copper-ore": ["wire", 2, 1.2]}
+
+RECIPES =::
+  gear: {in: {plate: 2}, out: gear, n: 1, secs: 1.0}
+  circuit: {in: {plate: 1, wire: 2}, out: circuit, n: 1, secs: 2.0}
+
+ORE-ITEM =:: {"iron": "iron-ore", "copper": "copper-ore"}
+
+defn new-bld(kind d)::
+  k:: kind
+  d:: d
+  r:: when((kind == "assembler") "gear")
+  buf: {}
+  out: null
+  n: 0
+  t: 0
+  make: null
+
+defn buf-total(b): apply(+ 0 vals(b.buf))
+
+# --- what a building takes in
+
+defn accepts?(b item):
+  k =: b.k
+  cond:
+    (k == "hub"): true
+    (k == "furnace"):
+      contains?(FURNACE item) && (buf-total(b) < 4) && (empty?(b.buf) || contains?(b.buf item))
+    (k == "assembler"):
+      need =: get-in(RECIPES [b.r "in" item])
+      =>: some?(need) && (get(b.buf item 0) < (2 * need))
+    else: false
+
+defn deliver(s item):
+  assoc-in: s ["delivered" item] (get(s.delivered item 0) + 1)
+
+# Put item into the building at cell i (it accepts it).
+defn take-in(s i item):
+  b =: get(s.blds i)
+  if (b.k == "hub"): deliver(s item) assoc-in(s ["blds" i "buf" item] (get(b.buf item 0) + 1))
+
+# --- making things
+
+defn mine(s i b dt):
+  t =: b.t + dt
+  o =: ore-at(s i)
+  if (nil?(b.out) && some?(o) && (t >= MINE-SECS)):
+    then: merge(b hash-map("t" 0 "out" get(ORE-ITEM o) "n" 1))
+    else: assoc(b "t" min(t MINE-SECS))
+
+defn has-all?(buf need): every?(\(get(buf _1 0) >= get(need _1)) keys(need))
+
+defn use-up(buf need): reduce(\(assoc(_1 _2 (get(_1 _2) - get(need _2)))) buf keys(need))
+
+# A furnace or an assembler: finish what it is making, or start the next.
+defn craft(b dt):
+  cond:
+    some?(b.make):
+      t =: b.t + dt
+      if (t >= b.make.secs):
+        then: merge(b hash-map("t" 0 "make" nil "out" b.make.out "n" b.make.n))
+        else: assoc(b "t" t)
+    some?(b.out): b
+    (b.k == "furnace"): smelt-start(b)
+    else: assemble-start(b)
+
+defn smelt-start(b):
+  item =: first(filter(\(get(b.buf _ 0) > 0) keys(b.buf)))
+  if item:
+    then:
+      f =: get(FURNACE item)
+      merge b: hash-map("buf" assoc(b.buf item (get(b.buf item) - 1)) "make" hash-map("out" f.0 "n" f.1 "secs" f.2) "t" 0)
+    else: b
+
+defn assemble-start(b):
+  rc =: get(RECIPES b.r)
+  if has-all?(b.buf rc.in):
+    then: merge(b hash-map("buf" use-up(b.buf rc.in) "make" hash-map("out" rc.out "n" rc.n "secs" rc.secs) "t" 0))
+    else: b
+
+# Hand one finished item to what is in front: a free belt cell or a building
+# that takes it.
+defn push-out(s i b):
+  front =: step-i(i b.d)
+  item =: b.out
+  if (nil?(item) || nil?(front)):
+    then: assoc-in(s ["blds" i] b)
+    else:
+      b2 =: if((b.n > 1) assoc(b "n" (b.n - 1)) merge(b hash-map("n" 0 "out" nil)))
+      cond:
+        (contains?(s.belts front) && not(contains?(s.items front))):
+          assoc-in(assoc-in(s ["blds" i] b2) ["items" front] vector(item 0))
+        (contains?(s.blds front) && accepts?(get(s.blds front) item)):
+          take-in(assoc-in(s ["blds" i] b2) front item)
+        else: assoc-in(s ["blds" i] b)
+
+defn bld-tick(dt s i):
+  b =: get(s.blds i)
+  cond:
+    (b.k == "miner"): push-out(s i mine(s i b dt))
+    (b.k == "hub"): s
+    else: push-out(s i craft(b dt))
+
+# --- belts
+
+defn advance(adv m e):
+  v =: val(e)
+  p =: nth(v 1)
+  if (p >= 1): m assoc(m key(e) vector(nth(v 0) min((p + adv) 1)))
+
+defn pass-on(s i):
+  v =: get(s.items i)
+  when (v && (nth(v 1) >= 1)):
+    d =: get(s.belts i)
+    to =: step-i(i d)
+    item =: nth(v 0)
+    cond:
+      nil?(to): nil
+      (contains?(s.belts to) && not(contains?(s.items to)) && (get(s.belts to) != back-of(d))):
+        assoc(s "items" assoc(dissoc(s.items i) to vector(item 0)))
+      (contains?(s.blds to) && accepts?(get(s.blds to) item)):
+        take-in(assoc(s "items" dissoc(s.items i)) to item)
+      else: nil
+
+defn try-pass(s i): pass-on(s i) || s
+
+defn belts-tick(s dt):
+  adv =: BELT-SPEED * dt
+  items =: reduce(partial(advance adv) s.items s.items)
+  s =: assoc(s "items" items)
+  ready =: sort(keep(\(when((nth(val(_) 1) >= 1) key(_))) items))
+  s =: reduce(try-pass s ready)
+  =>: reduce(try-pass s reverse(ready))
+
+defn sim(s dt):
+  s =: reduce(partial(bld-tick dt) s sort(keys(s.blds)))
+  =>: belts-tick(s dt)

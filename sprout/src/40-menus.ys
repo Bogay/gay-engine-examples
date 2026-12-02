@@ -1,0 +1,217 @@
+!ys-0
+
+# The menus, built with the ui kit: title, level select, pause (pushed over
+# the level), options (pushed over the title or the pause menu), the
+# level-clear card (pushed over the level) and the ending.
+
+INK =: '#1a1c2c'
+CREAM =: '#ecd6a0'
+
+defn menu-ui-opts(focus)::
+  focus:: focus
+  theme:
+    size: 1
+    accent: '#ffd54a'
+    bg: '#2a2f4a'
+    hover: '#3b4470'
+    press: '#4a5590'
+    focus: '#ffd54a'
+    field: '#1e2236'
+
+defn ui-step(s in f):
+  ui =: ui-end(f(ui-begin(s.ui in)))
+  =>: assoc(s "ui" ui)
+
+defn chosen(s id): ui-chosen(s.ui id)
+
+defn go-to(s name focus):
+  fx: assoc(scene-go(s name) "ui" ui-focus(s.ui focus)) play-sound("select")
+
+defn push-to(s name focus):
+  fx: assoc(scene-push(s name) "ui" ui-focus(s.ui focus)) play-sound("select")
+
+defn pop-to(s focus):
+  fx: assoc(scene-pop(s) "ui" ui-focus(s.ui focus)) play-sound("select")
+
+defn cancel?(s in): boolean(get(input-actions(in s.binds).pressed "cancel"))
+
+# --- shared pictures
+
+defn sky-view():
+  vector:
+    hash-map("sprite" "hills-far" "x" 0 "y" 70)
+    hash-map("sprite" "hills-near" "x" 0 "y" 100)
+    hash-map("rect" vector(0 160 W 20) "color" "#62ba54")
+
+defn dim-view(): vector(hash-map("rect" vector(0 0 W H) "color" "#10101880"))
+
+defn panel(x y w h): hash-map("sprite" "ui" "region" "panel" "x" x "y" y "w" w "h" h)
+
+defn title-text(text y):
+  =>: hash-map("text" text "x" (W / 2) "y" y "size" 1 "align" "center" "color" CREAM "outline" [1 INK])
+
+defn ui-if-top(s name):
+  if scene-is?(s name): ui-view(s.ui) vector()
+
+# --- title
+
+defn title-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "title-menu" [120 112 80 42] ["Play" "Options" "Quit"] {"align" "center"})))
+  c =: chosen(s "title-menu")
+  cond:
+    (c == 0): go-to(s "select" "select-menu")
+    (c == 1): push-to(s "options" "master")
+    (c == 2): fx(s {"quit" true})
+    else: s
+
+defn title-view(s): vec(concat(sky-view() title-art() ui-if-top(s "title")))
+
+defn title-art()::
+- text: SPROUT
+  x:: W / 2
+  y: 30
+  size: 4
+  align: center
+  color: '#6ec85a'
+  outline:: vector(2 INK)
+  shadow: [2, 2, '#00000060']
+- sprite: hero
+  region: idle-0
+  x:: W / 2
+  y: 102
+  w: 32
+  h: 32
+- text: a seed's way home
+  x:: W / 2
+  y: 64
+  size: 1
+  align: center
+  color:: INK
+
+# --- level select
+
+defn level-items(s): mapv(partial(level-line s) range(1 (LEVELS + 1)))
+
+defn select-update(s in):
+  if scene-fading?(s):
+    then: s
+    else:
+      s =: ui-step(s in \(ui-menu(_ "select-menu" [40 50 240 54] level-items(s))))
+      c =: chosen(s "select-menu")
+      cond:
+        (some?(c) && ((c + 1) <= s.progress.unlocked)): begin-level(s (c + 1))
+        some?(c): fx(s play-sound("hurt" "volume" 0.4))
+        cancel?(s in): go-to(s "title" "title-menu")
+        else: s
+
+defn begin-level(s n):
+  r =: engine-split(start-level(s n))
+  =>: apply(fx scene-fade-to(r.0 "play" 0.5) play-sound("select") r.1)
+
+defn select-view(s):
+  vec:
+    concat:
+      sky-view()
+      vector(panel(30 20 260 96) title-text("Pick a level" 28))
+      ui-if-top(s "select")
+      vector(hash-map("text" "Esc to go back" "x" (W / 2) "y" 128 "size" 1 "align" "center" "color" INK))
+
+# --- pause
+
+defn pause-update(s in):
+  s =: ui-step(s in \(ui-menu(_ "pause-menu" [110 64 100 56] ["Resume" "Restart" "Options" "Quit to title"] {"align" "center"})))
+  c =: chosen(s "pause-menu")
+  act =: input-actions(in s.binds)
+  cond:
+    ((c == 0) || get(act.pressed "pause")): pop-to(s nil)
+    (c == 1): start-level(scene-go(s "play") s.lv.n)
+    (c == 2): push-to(s "options" "master")
+    (c == 3): go-to(s "title" "title-menu")
+    else: s
+
+defn pause-view(s):
+  vec:
+    concat:
+      dim-view()
+      vector(panel(100 40 120 88) title-text("Paused" 48))
+      ui-if-top(s "pause")
+
+# --- options: volumes and controls
+
+defn options-ui(s ui):
+  st =: s.settings
+  ui =: ui-label(ui "Master" 40 26 {"size" 1})
+  ui =: ui-slider(ui "master" [110 24 150 12] st.master)
+  ui =: ui-label(ui "Music" 40 42 {"size" 1})
+  ui =: ui-slider(ui "music" [110 40 150 12] st.music)
+  ui =: ui-label(ui "Sounds" 40 58 {"size" 1})
+  ui =: ui-slider(ui "sound" [110 56 150 12] st.sound)
+  r =: ui-rebind-list(ui "keys" [40 76 240 60] s.binds {"actions" ["left" "right" "jump" "pause"] "size" 1})
+  ui =: ui-button(r.0 "back" [130 144 60 14] "Back")
+  =>: vector(ui r.1)
+
+defn options-update(s in):
+  r =: options-ui(s ui-begin(s.ui in))
+  ui =: ui-end(r.0)
+  st =: hash-map("master" ui-value(ui "master" s.settings.master) "music" ui-value(ui "music" s.settings.music) "sound" ui-value(ui "sound" s.settings.sound))
+  s =: assoc(s "ui" ui "settings" st "binds" r.1)
+  vol =: ui-changed?(ui "master") || ui-changed?(ui "music") || ui-changed?(ui "sound")
+  keys =: ui-changed?(ui "keys")
+  back =: ui-clicked?(ui "back") || (cancel?(s in) && nil?(ui-rebind-waiting(ui "keys")))
+  fxs =:
+    concat:
+      if(vol vector(volume-effect(st) save-effect(st "settings")) vector())
+      if(keys vector(input-save-binds(r.1 hash-map("input" s.input-file))) vector())
+  cond:
+    back: apply(fx assoc(scene-pop(s) "ui" ui-focus(ui if((scene-under(s) == "title") "title-menu" "pause-menu"))) play-sound("select") fxs)
+    else: apply(fx s fxs)
+
+defn options-view(s):
+  vec:
+    concat:
+      dim-view()
+      vector(panel(30 8 260 164) title-text("Options" 12))
+      ui-if-top(s "options")
+
+# --- level clear
+
+defn clear-update(s in):
+  last =: s.lv.n >= LEVELS
+  s =: ui-step(s in \(ui-menu(_ "clear-menu" [110 104 100 42] vector(if(last "Finish" "Next level") "Retry" "Level select") {"align" "center"})))
+  c =: chosen(s "clear-menu")
+  cond:
+    ((c == 0) && last): go-to(s "ending" nil)
+    (c == 0): start-level(scene-go(s "play") (s.lv.n + 1))
+    (c == 1): start-level(scene-go(s "play") s.lv.n)
+    (c == 2): go-to(s "select" "select-menu")
+    else: s
+
+defn clear-view(s): vec(concat(dim-view() clear-card(s) ui-if-top(s "clear")))
+
+defn clear-card(s):
+  lv =: s.lv
+  b =: best-of(s.progress lv.n)
+  vector:
+    panel(70 30 180 124)
+    title-text(str(level-title(s lv.n) " clear!") 38)
+    title-text(str("Time " fmt-time(lv.time) "   Seeds " lv.got "/" lv.total) 58)
+    title-text(str("Best " fmt-time(b.time) "   Falls " lv.deaths) 74)
+
+# --- ending
+
+defn ending-update(s in):
+  act =: input-actions(in s.binds)
+  if get(act.pressed "confirm"): go-to(s "title" "title-menu") s
+
+defn total-seeds(s):
+  =>: apply(+ 0 map(\(get(best-of(s.progress _) "seeds" 0)) range(1 (LEVELS + 1))))
+
+defn ending-view(s): vec(concat(sky-view() ending-card(s)))
+
+defn ending-card(s):
+  vector:
+    hash-map("sprite" "hero" "region" "idle-0" "x" (W / 2) "y" 120 "w" 32 "h" 32)
+    title-text("Home at last." 40)
+    title-text(str("Seeds found " total-seeds(s)) 60)
+    title-text("Thanks for playing!" 80)
+    hash-map("text" "Press Enter for the title" "x" (W / 2) "y" 140 "size" 1 "align" "center" "color" INK)

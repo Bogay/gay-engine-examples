@@ -1,0 +1,109 @@
+!ys-0
+
+# Loading a level: scenes/levelN.yaml has three tilemap layers (back, ground
+# and the hidden "things" markers) and the entities with bodies (the hero,
+# crates, lifts). The ground layer becomes fixed physics boxes, one per run
+# of solid cells in a row; the markers become seeds, slugs, checkpoints and
+# the flag, which this game keeps in the state and moves itself.
+
+T =: 16
+LEVELS =: 3
+SOLID =:: [grass, dirt, stone, mossy, brick]
+
+defn level-name(n): str("level" n)
+
+defn level-title(s n):
+  get-in: s ["scenes" level-name(n) "props" "title"] str("Level " n)
+
+defn layer-of(file name):
+  first: filter(\(get(_ "tilemap") == name) scene-tilemaps(file))
+
+defn solid?(cell): boolean(some(\(_ == cell) SOLID))
+
+# One row's runs of cells that pass pred, as [from to) column pairs.
+defn run-step(pred acc pair):
+  x =: first(pair)
+  on =: pred(second(pair))
+  start =: acc.0
+  cond:
+    (on && nil?(start)): vector(x acc.1)
+    (not(on) && some?(start)): vector(nil conj(acc.1 vector(start x)))
+    else: acc
+
+defn row-runs(row pred):
+  r =: reduce(partial(run-step pred) vector(nil vector()) map-indexed(vector row))
+  =>: if(some?(r.0) conj(r.1 vector(r.0 count(row))) r.1)
+
+# A fixed box over cells x0..x1 of row y; planks are thin, at the top.
+defn run-body(kind y run):
+  x0 =: run.0
+  x1 =: run.1
+  w =: (x1 - x0) * T
+  plank =: kind == "plank"
+  h =: if(plank 6 T)
+  cy =: if(plank ((y * T) + 3) ((y * T) + (T / 2)))
+  phys-add: str(kind "-" y "-" x0)
+    hash-map("type" "fixed" "shape" "box" "pos" vector(((x0 * T) + (w / 2)) cy) "size" vector(w h) "friction" 0)
+
+defn row-bodies(y row):
+  solid =: mapv(partial(run-body "tile" y) row-runs(row solid?))
+  planks =: mapv(partial(run-body "plank" y) row-runs(row \(_ == "plank")))
+  =>: into(solid planks)
+
+defn ground-bodies(grid):
+  vec: apply(concat map-indexed(row-bodies grid))
+
+# Walls past the left and right edges, so nobody walks off the map.
+defn edge-bodies(w h):
+  vector:
+    phys-add("edge-l" hash-map("type" "fixed" "pos" vector(-8 (h / 2)) "size" vector(16 (h * 4))))
+    phys-add("edge-r" hash-map("type" "fixed" "pos" vector((w + 8) (h / 2)) "size" vector(16 (h * 4))))
+
+defn cell-mid(c): vector(((c.0 * T) + (T / 2)) ((c.1 * T) + (T / 2)))
+
+defn slug-at(c):
+  p =: cell-mid(c)
+  =>: hash-map("x" p.0 "y" p.1 "dir" -1 "alive" true "t" 0)
+
+# What the "things" markers hold, in world points.
+defn level-things(things)::
+  seeds:: mapv(cell-mid tilemap-find(things "seed"))
+  slugs:: mapv(slug-at tilemap-find(things "slug"))
+  checks:: mapv(cell-mid tilemap-find(things "check"))
+  flag:: cell-mid(first(tilemap-find(things "flag")))
+
+defn lift-of(e):
+  p =: get(e "props" hash-map())
+  =>: hash-map("id" e.id "home" e.pos "path" get(p "path" [0 -48]) "period" get(p "period" 2.5))
+
+# Start level n: drop the last level's entities and world, spawn this one.
+defn start-level(s n):
+  name =: level-name(n)
+  file =: scene-file(s name)
+  ground =: layer-of(file "ground")
+  things =: level-things(layer-of(file "things").grid)
+  size =: get(file "size")
+  s0 =: dissoc(s "entities" "scene-files" "physics" "grace" "act" "camera")
+  r =: engine-split(scene-spawn(s0 file))
+  s1 =: r.0
+  lv =: merge(things level-base(n s1 file ground))
+  s2 =: scene-camera-init(merge(s1 hash-map("lv" lv "hero" new-hero())) name W H)
+  world =: phys-world(hash-map("gravity" [0 900] "unit" 16))
+  =>: apply(fx s2 concat(vector(world) r.1 ground-bodies(ground.grid) edge-bodies(size.0 size.1)))
+
+defn level-base(n s file ground)::
+  n:: n
+  name:: level-name(n)
+  size:: get(file "size")
+  ground:: ground.grid
+  total:: count(level-things-seeds(file))
+  got: 0
+  check: null
+  start:: scene-entity(s "hero").pos
+  time: 0
+  deaths: 0
+  lifts:: mapv(lift-of scene-find(s "lift"))
+  dark:: contains?(file "ambient")
+  done: false
+
+defn level-things-seeds(file): tilemap-find(layer-of(file "things").grid "seed")

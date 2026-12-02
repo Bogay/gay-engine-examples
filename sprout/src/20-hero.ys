@@ -1,0 +1,99 @@
+!ys-0
+
+# The hero: a character body in the physics world. Gravity, running and
+# jumping are ours (phys-move only slides it along what it hits). Jumps are
+# buffered for 0.12 s and still work 0.1 s after running off a ledge; letting
+# go of jump early cuts the jump short.
+
+GRAVITY =: 900
+FALL-MAX =: 420
+RUN =: 110
+JUMP =: 320
+BOUNCE =: 230
+HALF-W =: 5
+HALF-H =: 6.5
+
+defn new-hero():
+  =>: hash-map("vx" 0 "vy" 0 "facing" 1 "py" nil "hurt" 0 "frozen" 0 "anim" hash-map("name" "hero-idle" "t" 0))
+
+# Where a lift is at time t, and how fast it moves: it eases out along its
+# path and back once per period.
+defn lift-phase(l t): (2 * clojure::math/PI * t) / l.period
+
+defn lift-pos(l t):
+  k =: 0.5 - (0.5 * clojure::math/cos(lift-phase(l t)))
+  vector: (l.home.0 + (l.path.0 * k)) (l.home.1 + (l.path.1 * k))
+
+defn lift-vel(l t):
+  dk =: (0.5 * clojure::math/sin(lift-phase(l t))) * ((2 * clojure::math/PI) / l.period)
+  vector: (l.path.0 * dk) (l.path.1 * dk)
+
+# The lift the hero stands on, if any: its velocity.
+defn under-lift(s b l):
+  p =: phys-body(s l.id)
+  when p:
+    top =: p.y - 3
+    feet =: b.y + HALF-H
+    when ((abs(feet - top) < 3) && (abs(b.x - p.x) < (24 + HALF-W))):
+      lift-vel: l s.lv.time
+
+defn lift-carry(s b ground):
+  if (ground && b):
+    then: first(keep(partial(under-lift s b) s.lv.lifts)) || vector(0 0)
+    else: vector(0 0)
+
+defn hero-anim(h ground):
+  cond:
+    (h.hurt > 0): "hero-hurt"
+    (not(ground) && (h.vy < 0)): "hero-jump"
+    not(ground): "hero-fall"
+    (abs(h.vx) > 10): "hero-run"
+    else: "hero-idle"
+
+# A move that went nowhere while rising: the head hit a ceiling.
+defn bonked?(h b):
+  boolean: (h.vy < 0) && b && some?(h.py) && (b.y >= (h.py - 0.01))
+
+# One update of the hero: [state effects].
+defn hero-update(s in act):
+  h =: s.hero
+  b =: phys-body(s "hero")
+  ground =: phys-grounded?(s "hero")
+  dt =: in.dt
+  dir =: input-axis(act.held "left" "right")
+  vx =: approach(h.vx (dir * RUN) (dt * if(ground 900 520)))
+  s =: grace-tick(s "ground" ground dt)
+  jump =: action-buffered?(act "jump" 0.12) && grace?(s "ground" 0.1)
+  act =: if(jump action-consume(act "jump") act)
+  s =: if(jump grace-end(s "ground") s)
+  vy =: if(bonked?(h b) 0 h.vy)
+  vy =: if((ground && (vy > 0)) 60 vy)
+  vy =: if(jump (- JUMP) vy)
+  vy =: if((get(act.released "jump") && (vy < -120)) -120 vy)
+  vy =: min((vy + (GRAVITY * dt)) FALL-MAX)
+  vy =: if((h.frozen > 0) 0 vy)
+  carry =: lift-carry(s b ground)
+  step =: vector(((vx * dt) + (carry.0 * dt)) ((vy * dt) + (carry.1 * dt)))
+  h2 =: merge(h hash-map("vx" vx "vy" vy "py" if(b b.y nil) "facing" if((dir == 0) h.facing dir) "hurt" max((h.hurt - dt) 0) "frozen" max((h.frozen - dt) 0)))
+  h3 =: assoc(h2 "anim" anim-step(anim-play(h2.anim hero-anim(h2 ground)) dt))
+  move =: phys-move("hero" step {"push" 1.5})
+  fxs =: if(jump vector(move play-sound("jump" "volume" 0.7)) vector(move))
+  # Just put back at a checkpoint: stand still a moment. (A phys-move in the
+  # same update as a phys-set of "pos" would undo the set; see FRICTION.md.)
+  fxs =: if((h.frozen > 0) vector() fxs)
+  =>: vector(assoc(s "hero" h3 "act" act) fxs)
+
+# Bounce off a slug.
+defn hero-bounce(s):
+  assoc-in: s ["hero" "vy"] (- BOUNCE)
+
+defn hero-rect(b):
+  =>: hash-map("x" (b.x - HALF-W) "y" (b.y - HALF-H) "w" (2 * HALF-W) "h" (2 * HALF-H))
+
+defn hero-view(s):
+  b =: phys-body(s "hero")
+  h =: s.hero
+  when b:
+    region =: anim-region(s.animations h.anim)
+    vector:
+      hash-map("sprite" "hero" "region" region "x" b.x "y" (b.y + HALF-H) "flip-x" (h.facing < 0))
