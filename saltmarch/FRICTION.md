@@ -88,6 +88,10 @@ Severity as in Sprout's log.
    unknown symbol at run time while `clojure::math/sqrt` and plain `join` work; a call-form
    `cond(...)` with a `(not(...))` test is "Unexpected end of input"; `": "` inside strings six
    more times; a negative literal as an argument again. Most showed up only when the line ran.
+   In review, the editor's lint (`edit --cmd '{cmd: lint}'`) found two silent shadows that
+   `run` and `test` never mention: the game's `pop` replaced clojure.core's for the prelude too,
+   and `tile-at` the prelude's ([#405](https://github.com/Bogay/ysengine/issues/405)); renamed
+   `folk` and `marsh-tile`.
 6. **Test errors point at the test helpers** (low)
    ([#421](https://github.com/Bogay/ysengine/issues/421)): a nil reaching `cell-of` was
    reported as `main.ys: ys:32:20` with a comment line of the test prelude quoted; only the
