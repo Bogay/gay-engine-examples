@@ -1,0 +1,87 @@
+!ys-0
+
+# Tallowdeep's rules: a depth, turns, the candle, the monsters, the stairs,
+# saving and loading a run, and the screen as text.
+
+s0 =: test-init(3)
+run =: test-step(s0 {"pressed" ["enter"]})
+p =: run.pos
+reach =: grid-flood(run.grid p open?)
+
+# An empty room around you: no monsters or things, walls only where they are.
+bare =: assoc(run "foes" [] "items" [])
+open-dirs =: filterv(\(open?(grid-get(run.grid add(p _)))) map(second KEYS))
+wall-dirs =: filterv(\(wall?(grid-get(run.grid add(p _)))) map(second KEYS))
+d1 =: first(open-dirs)
+moved =: walk(bare d1)
+bumped =: if(seq(wall-dirs) walk(bare first(wall-dirs)) bare)
+waited =: end-turn(bare)
+
+# A wax stub where you step.
+stub =: walk(assoc(bare "wax" 100 "items" vector(new-item("wax" add(p d1)))) d1)
+dark =: nth(iterate(end-turn assoc(bare "wax" 0)) 8)
+
+# A rat beside you: two or three hits snuff it.
+rat-at =: add(p d1)
+ratty =: assoc(bare "foes" vector(new-foe("rat" rat-at)))
+hit3 =: nth(iterate(\(walk(_ d1)) ratty) 3)
+
+# A shade in your light stays put; out of it, it comes.
+far =: first(filter(\(not(contains?(run.lit _)) && (cheb(_ p) <= 10)) reach))
+lit-cell =: first(filter(\((cheb(_ p) == 2) && contains?(run.lit _)) reach))
+shade-lit =: end-turn(assoc(bare "foes" vector(new-foe("shade" lit-cell))))
+shade-dark =: end-turn(assoc(bare "foes" vector(new-foe("shade" far))))
+
+# A moth on you eats wax instead of hurting.
+mothy =: assoc(bare "foes" vector(new-foe("moth" rat-at)) "seed" 1)
+mothed =: nth(iterate(end-turn mothy) 6)
+
+# The stairs, the last depth, and winning.
+on-stairs =: assoc(bare "pos" run.stairs)
+down =: descend(on-stairs)
+last-d =: new-depth(run DEPTHS)
+flame =: first(filter(\(get(_ "k") == "flame") last-d.items))
+won =: take-item(assoc(last-d "items" vector(flame)) 0)
+
+# Death, and the end of a run.
+dying =: end-turn(assoc(bare "hp" 1 "wax" 0 "turn" 5))
+ended =: engine-split(end-run(assoc(dying "best" {"best" 0 "deepest" 0 "wins" 0})))
+
+# Save and load.
+saved =: run-data(moved)
+loaded =: from-save(s0 json/load(json/dump(saved)))
+text =: tui-text(tui-buffer(screen(moved) OPTS))
+helped =: test-step(run {"pressed" ["f"]})
+
+defn str-has?(s x): some?(clojure::string/index-of(s x))
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("enter starts depth 1" run.depth 1)
+  expect("full wax and hp" vector(run.hp run.wax) vector(MAX-HP MAX-WAX))
+  truthy("the stairs can be reached" \(some(\(_ == run.stairs) _)) reach)
+  expect("monsters on depth 1" count(run.foes) 5)
+  truthy("you see around you" \(_ > 10) count(run.lit))
+  expect("a step moves you" moved.pos add(p d1))
+  expect("a step is a turn and burns wax" vector(moved.turn moved.wax) vector(1 (MAX-WAX - 1)))
+  expect("a wall takes no turn" bumped.turn 0)
+  expect("space waits a turn" waited.turn 1)
+  expect("a stub adds wax" stub.wax (99 + STUB))
+  expect("light shrinks with the wax" vector(radius(300) radius(100) radius(30) radius(0)) vector(6 4 3 1))
+  truthy("the dark is cold" \(_ < MAX-HP) dark.hp)
+  expect("three hits snuff a rat" count(hit3.foes) 0)
+  expect("the kill counts" hit3.kills 1)
+  expect("a shade in the light stays" get(first(shade-lit.foes) "c") lit-cell)
+  truthy("a shade in the dark comes" \(_ != far) get(first(shade-dark.foes) "c"))
+  expect("moths don't hurt" mothed.hp MAX-HP)
+  truthy("moths eat wax" \(_ < (MAX-WAX - 6)) mothed.wax)
+  expect("the stairs go down" down.depth 2)
+  expect("no stairs on the last depth" last-d.stairs nil)
+  truthy("the Everflame is there" some? flame)
+  expect("touching it wins" won.over "won")
+  expect("hp 0 ends the run" dying.over "dead")
+  expect("the end goes to the title and clears the save" vector(ended.0.scene ended.0.saved count(ended.1)) vector("title" nil 2))
+  expect("a save loads back" vector(loaded.pos loaded.depth loaded.grid loaded.mem loaded.foes) vector(moved.pos moved.depth moved.grid moved.mem moved.foes))
+  truthy("the screen shows the depth" \(str-has?(_ "depth 1 of 6")) text)
+  truthy("the screen shows you" \(str-has?(_ "@")) text)
+  expect("F opens the help" helped.popup "help"))

@@ -1,0 +1,144 @@
+!ys-0
+
+# The title (a banner, a menu and a candle on a canvas), starting and
+# continuing runs, saving, and the play scene's keys. The run is saved in
+# the "run" slot when you go down stairs or leave with Esc, and cleared
+# when it ends; the best score lives in the "best" slot.
+
+LETTERS =::
+  T: ['#####', '  #  ', '  #  ', '  #  ', '  #  ']
+  A: [' ### ', '#   #', '#####', '#   #', '#   #']
+  L: ['#    ', '#    ', '#    ', '#    ', '#####']
+  O: [' ### ', '#   #', '#   #', '#   #', ' ### ']
+  W: ['#   #', '#   #', '# # #', '## ##', '#   #']
+  D: ['#### ', '#   #', '#   #', '#   #', '#### ']
+  E: ['#####', '#    ', '#### ', '#    ', '#####']
+  P: ['#### ', '#   #', '#### ', '#    ', '#    ']
+
+defn banner-row(i):
+  parts =: map(\(nth(get(LETTERS str(_)) i)) "TALLOWDEEP")
+  =>: replace(join(" " parts) "#" "█")
+
+defn banner(): mapv(banner-row range(5))
+
+defn start(env):
+  best =: load-save(env {"best" 0 "deepest" 0 "wins" 0} "best")
+  =>: hash-map("scene" "title" "seed" env.seed "tick" 0 "sel" 0 "popup" nil "saved" saved-data(env "run") "best" best "runs" 0)
+
+# --- Runs and saves ---
+
+defn new-run(s):
+  n =: inc(s.runs)
+  base =: merge(s hash-map("scene" "play" "runs" n "run" n "hp" MAX-HP "wax" MAX-WAX "salves" 2 "coins" 0 "kills" 0 "turn" 0 "log" vector() "trail" vector() "over" nil "won" false "popup" nil "auto" false "bot" false "best-before" s.best.best))
+  =>: say(new-depth(base 1) "You light your candle and go down into the mines." "#f2d27a")
+
+defn run-data(s)::
+  format: 1
+  run:: s.run
+  depth:: s.depth
+  grid:: mapv(\(apply(str _)) s.grid)
+  stairs:: s.stairs
+  pos:: s.pos
+  hp:: s.hp
+  wax:: s.wax
+  salves:: s.salves
+  coins:: s.coins
+  kills:: s.kills
+  turn:: s.turn
+  foes:: s.foes
+  items:: s.items
+  mem:: vec(s.mem)
+  log:: s.log
+  trail:: s.trail
+
+defn from-save(s d):
+  parts =: dissoc(d "format" "grid" "mem")
+  g =: mapv(\(mapv(str _)) d.grid)
+  s =: merge(s parts hash-map("scene" "play" "grid" g "nav" nav-grid(g ".") "mem" set(map(vec d.mem)) "over" nil "won" false "popup" nil "auto" false "bot" false "best-before" s.best.best))
+  =>: redraw(see(say(s "You pick up where you left off." "#f2d27a")))
+
+defn save-run(s):
+  d =: run-data(s)
+  =>: fx(assoc(s "saved" d) save-effect(d "run"))
+
+# The run is over: clear its save and keep the best.
+defn end-run(s):
+  if s.bot:
+    then: assoc(new-run(s) "bot" true "bot-deepest" max(get(s "bot-deepest" 0) s.depth))
+    else: end-player-run(s)
+
+defn end-player-run(s):
+  b =: s.best
+  best =: hash-map("best" max(b.best score(s)) "deepest" max(b.deepest s.depth) "wins" (b.wins + if(s.won 1 0)))
+  s =: assoc(s "scene" "title" "sel" 0 "saved" nil "best" best "popup" nil)
+  =>: fx(s save-effect(nil "run") save-effect(best "best"))
+
+# --- Title ---
+
+defn title-items(s):
+  cont =: when(s.saved vector(str("Continue at depth " get(s.saved "depth"))))
+  =>: vec(concat(cont vector("New descent" "Watch the candle" "How to play" "Quit")))
+
+defn title-update(s in):
+  s =: assoc(s "tick" inc(s.tick))
+  p =: in.pressed
+  items =: title-items(s)
+  n =: count(items)
+  pick =: nth(items s.sel)
+  cond:
+    s.popup: if(seq(in.pressed) assoc(s "popup" nil) s)
+    (p.down || p.s || p.j): assoc(s "sel" mod(inc(s.sel) n))
+    (p.up || p.w || p.k): assoc(s "sel" mod((s.sel + n - 1) n))
+    not(p.enter || p.space): s
+    (pick == "New descent"): new-run(s)
+    (pick == "Watch the candle"): assoc(new-run(s) "bot" true)
+    (pick == "How to play"): assoc(s "popup" "help")
+    (pick == "Quit"): fx(s {"quit" true})
+    else: from-save(s s.saved)
+
+defn flame(t):
+  f =: (0.35 * clojure::math/sin(t * 7)) + (0.2 * clojure::math/sin(t * 13))
+  =>: vector(hash-map("rect" [4 0 2 6] "color" "#e8dcc0") hash-map("line" [5 6 5 7] "color" "#404040") hash-map("circle" vector(5 (8 + (f / 2)) (1.1 + (f / 3))) "color" "#f2d27a") hash-map("circle" vector(5 (8 + (f / 2)) 0.5) "color" "#ffffff"))
+
+defn best-line(s):
+  b =: s.best
+  =>: vector(vector("Best score " {"fg" DIM}) vector(str(b.best) {"fg" "#f2d27a" "bold" true}) vector("   deepest " {"fg" DIM}) vector(str(b.deepest) {"fg" INK}) vector("   Everflames lit " {"fg" DIM}) vector(str(b.wins) {"fg" "#ffffff"}))
+
+defn title-screen(s)::
+  rows: [3, 5, 2, 2, fill, 2, 1]
+  children::
+    vector(nil hash-map("paragraph" banner() "align" "center" "style" {"fg" "#f2d27a"}) nil hash-map("paragraph" "carry a candle down six depths of the old wax mines" "align" "center" "style" {"fg" DIM}) hash-map("cols" ["fill" 30 16 "fill"] "children" vector(nil hash-map("list" title-items(s) "selected" s.sel "symbol" "> " "highlight" {"fg" "#0b0a09" "bg" "#f2d27a" "bold" true} "style" {"fg" INK} "block" {"borders" "all" "border-type" "rounded" "border-style" {"fg" "#5a4a36"} "padding" [1 1]}) hash-map("canvas" flame(s.tick / 30) "x-bounds" [0 10] "y-bounds" [0 10] "marker" "braille"))) hash-map("paragraph" vector(best-line(s)) "align" "center") hash-map("paragraph" "up/down or W/S picks, Enter chooses" "align" "center" "style" {"fg" "#4a443a"}) if((s.popup == "help") help-popup() nil))
+
+# --- Playing ---
+
+defn play-keys(s in):
+  p =: in.pressed
+  d =: dir-of(in)
+  cond:
+    (p.escape && s.bot): assoc(s "scene" "title" "sel" 0 "bot" false)
+    p.escape: fx(assoc(s "scene" "title" "sel" 0 "saved" run-data(s)) save-effect(run-data(s) "run"))
+    s.bot: if(zero?(mod(s.tick 2)) bot-step(s) s)
+    p.f: assoc(s "popup" "help")
+    (s.auto && seq(in.pressed)): assoc(s "auto" false)
+    s.auto: if(zero?(mod(s.tick 3)) exploring(s) s)
+    p.x: exploring(s)
+    d: walk(s d)
+    p.space: end-turn(s)
+    p.e: drink(s)
+    (p.enter || p.g): descend(s)
+    else: s
+
+defn play-update(s in):
+  s =: assoc(s "tick" inc(s.tick))
+  cond:
+    (s.over && s.bot && in.pressed.escape): assoc(s "scene" "title" "sel" 0 "bot" false)
+    s.over: if((in.pressed.enter || in.pressed.escape || (s.bot && zero?(mod(s.tick 150)))) end-run(s) s)
+    s.popup: if(seq(in.pressed) assoc(s "popup" nil) s)
+    else: with-depth-save(s play-keys(s in))
+
+# Going down stairs saves the run. (fx wraps the state in a map; the
+# prelude's engine-split takes it apart.)
+defn with-depth-save(old r):
+  parts =: engine-split(r)
+  st =: parts.0
+  =>: if(((st.depth > old.depth) && empty?(parts.1) && not(st.bot)) save-run(st) r)
