@@ -16,10 +16,10 @@ cores, no GPU (lavapipe), no sound card, no gamepad.
 | Install (`cargo install`, cold) | 4 min, a 50 MB binary |
 | Game size | 430 KB of files (300 KB of it the music WAV); 1,250 lines of YS |
 | Desktop bundle | 50 MB (the engine binary plus the game) |
-| Web export | 13 MB (`bundle --web`, run from an engine checkout, see 2) |
+| Web export | 13 to 14 MB (`bundle --web`, run from an engine checkout, see 2) |
 | Load to first frame, headless | 0.42 s (`shot --ticks 1`, prelude and game compile included), 227 MB peak RSS |
 | Time per tick, headless | 0.8 ms per update, 0.73 ms of it in YS (`shot --profile`, level 1, 300 ticks) |
-| Window, software renderer | 53 FPS, 18.8 ms a frame (F1 overlay under Xvfb on lavapipe: the renderer, not the game) |
+| Window, software renderer | 53 to 100 FPS, 10 to 19 ms a frame, depending on the container's load (F1 overlay under Xvfb on lavapipe: the renderer, not the game; the tick stays near 1 ms) |
 | Memory over an hour | PENDING (soak run tonight) |
 | Browser | ready 1.3 s after load (headless Chromium, WebGL2 on SwiftShader); plays, physics included |
 
@@ -51,7 +51,7 @@ needs a workaround in every game of this kind, **low** is polish.
 
 ### Setup and shipping
 
-1. **No release has ysc** (medium) (fixed by the 0.2.0 release once tagged). The only tag is v0.1.0, which runs on libys. An outside
+1. **No release has ysc** (medium; the 0.2.0 release fixes it once tagged). The only tag is v0.1.0, which runs on libys. An outside
    developer has to install from a git revision, and `--version` still says 0.1.0, so two
    builds months apart look the same. A 0.2.0 release (or the git revision in `--version`)
    fixes both.
