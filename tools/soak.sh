@@ -1,0 +1,36 @@
+#!/bin/bash
+# One-hour soak of the four examples in windows under one display:
+#   xvfb-run -a -s "-screen 0 1920x1080x24" tools/soak.sh
+# Samples each game's RSS once a minute into out/soak/rss.csv.
+cd "$(dirname "$0")/.."
+D=${SOAK_DIR:-out/soak}; rm -rf $D; mkdir -p $D
+GE=${GE:-gay-engine}
+declare -A PID
+for g in sprout foundry nightglow gloamwell; do
+  $GE run $g > $D/$g.log 2>&1 & PID[$g]=$!
+  sleep 4
+done
+win() { xdotool search --name "$1" | head -1; }
+key() { W=$(win "$1"); [ -n "$W" ] && xdotool windowfocus --sync $W 2>/dev/null; shift; xdotool key "$@"; }
+# Start each: Sprout play level 1; Foundry new factory + stress; Nightglow watch; Gloamwell delve.
+key Sprout Return; sleep 1; key Sprout Return
+key Foundry Return; sleep 1; key Foundry b
+key Nightglow Down; sleep 0.5; key Nightglow Return
+key Gloamwell Return
+echo "minute,sprout,foundry,nightglow,gloamwell" > $D/rss.csv
+for m in $(seq 0 60); do
+  row="$m"
+  for g in sprout foundry nightglow gloamwell; do
+    r=$(awk '/VmRSS/{print $2}' /proc/${PID[$g]}/status 2>/dev/null); row="$row,${r:-dead}"
+  done
+  echo "$row" >> $D/rss.csv
+  # keep things going: Sprout walks right a bit, Nightglow/Gloamwell restart after a run ends
+  key Sprout --delay 0 Right Right space
+  key Nightglow Return
+  key Gloamwell Return
+  for i in 1 2; do sleep 25; key Gloamwell --delay 0 Right Down space; done
+  sleep 8
+done
+for g in sprout foundry nightglow gloamwell; do kill ${PID[$g]} 2>/dev/null; done
+wait
+echo done >> $D/rss.csv

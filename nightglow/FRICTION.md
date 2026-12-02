@@ -19,7 +19,7 @@ Same machine as Sprout and Foundry: Linux x86_64 cloud container, 4 cores, no GP
 | Stress test, about 1,600 gloom, 36 motes, 130 shards | 13.6 ms per update headless; 13.4 ms of it YS |
 | Where those 13.4 ms go | moving the gloom 4.1 ms (2.6 µs each), building their `sprites` batch 3.7 ms (2.3 µs each), the rest spread thin (motes, shards, effects, the grid) |
 | Stress test in a window (Xvfb, lavapipe) | about a quarter of real time; F1 showed tick 83 ms, YS 19 ms, GPU 3 ms ([#371](https://github.com/Bogay/ysengine/issues/371)) |
-| Memory over an hour | PENDING (soak run tonight) |
+| Memory over an hour | 200 MB on the title, 331 to 347 MB from minute 1 to 60 with the autopilot playing night after night: flat |
 
 So headless, YS keeps up with about 2,000 enemies at 60 updates a second, close to the
 "a few thousand entities" in the engine's known limits, and the cost is the per-entity
@@ -80,5 +80,5 @@ Severity as in Sprout's log.
 | Audit item | Seen in Nightglow |
 |---|---|
 | 3 Memory limit | not hit; about 220 MB peak |
-| 10 Soaks | PENDING (tonight) |
+| 10 Soaks | done: one hour in a window, autopilot restarting each night, memory flat (331 to 347 MB), no errors |
 | Known limits: a few thousand entities | confirmed headless (about 2,000 at 60 Hz); far fewer in a software-rendered window (2) |

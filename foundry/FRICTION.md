@@ -17,7 +17,7 @@ Same machine as Sprout: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe)
 | Stress layout before drawing only the cells on screen | 22.6 ms per update |
 | Save of the stress layout | 114 KB of JSON in the `world` slot; about 190 KB on disk, where `run` writes saves indented |
 | Web export (`bundle --web`, headless Chromium, WebGL2) | runs: title, play, the stress layout and the toolbar look as on desktop |
-| Memory over an hour | PENDING (soak run tonight) |
+| Memory over an hour | 316 MB at start and a 613 MB spike at minute 2 while the stress layout was built, then 257 to 268 MB from minute 5 to 60 with the stress layout draining: flat |
 
 At 60 updates a second the budget is 16.7 ms, so the YS belt step tops out at about
 2,000 to 3,000 moving items on this machine. A factory game wants tens of thousands.
@@ -79,5 +79,5 @@ costs real time or needs a workaround in every game of this kind, **low** is pol
 |---|---|
 | 3 Memory limit | not hit with `memory-limit: 2048`; 234 MB peak with the stress layout |
 | 4 Saves in the user's data folder | not re-checked for a bundle (Sprout's bundle wrote to the data folder); `gay-engine run foundry` writes `foundry/saves/` next to the source, so a repo wants `saves/` in .gitignore |
-| 10 Soaks | PENDING (tonight) |
+| 10 Soaks | done: one hour in a window with the stress layout, memory flat after the spike (257 to 268 MB), no errors |
 | Known limits: a few thousand entities | confirmed: about 2,000 to 3,000 moving items in YS fill an update (friction 1) |
