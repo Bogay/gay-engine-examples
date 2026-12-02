@@ -1,0 +1,101 @@
+!ys-0
+
+# The two delvers. Each moves on its own player's input (online) or, for
+# the companion offline, follows the trail the first delver left. They
+# slide along walls (x, then y, each checked at the box's corners) and swing
+# their lamp-staffs at whatever is in front of them.
+
+SPEED =: 72
+HALF =: 5
+MAX-HP =: 5
+SWING =: 0.18
+SWING-COOL =: 0.35
+REACH =: 13
+REVIVE-SECS =: 2
+
+defn new-delver(p)::
+  p:: p
+  x: 0
+  y: 0
+  hp:: MAX-HP
+  fx: 0
+  fy: 1
+  atk: 0
+  cd: 0
+  inv: 0
+  down: false
+  rev: 0
+  moving: false
+
+defn wall-at?(s x y): not(open?(tile-of(s cell-of(x y))))
+
+defn box-free?(s x y):
+  hit =: wall-at?(s (x - HALF) (y - HALF)) || wall-at?(s (x + HALF) (y - HALF)) || wall-at?(s (x - HALF) (y + HALF)) || wall-at?(s (x + HALF) (y + HALF))
+  =>: not(hit)
+
+# Move by dx, dy, one axis at a time, stopping at walls.
+defn slide(s d dx dy):
+  x =: if(box-free?(s (d.x + dx) d.y) (d.x + dx) d.x)
+  y =: if(box-free?(s x (d.y + dy)) (d.y + dy) d.y)
+  =>: assoc(d "x" x "y" y)
+
+# Facing: the stronger axis of the move, as -1, 0 or 1 on each.
+defn facing(d v):
+  ax =: abs(v.0)
+  ay =: abs(v.1)
+  cond:
+    ((ax == 0) && (ay == 0)): d
+    (ax >= ay): assoc(d "fx" sign(v.0) "fy" 0)
+    else: assoc(d "fx" 0 "fy" sign(v.1))
+
+defn unit(v):
+  n =: clojure::math/sqrt(((v.0 * v.0) + (v.1 * v.1)))
+  =>: if((n > 1) vector((v.0 / n) (v.1 / n)) v)
+
+# One delver for one update, on a move vector and whether it swings.
+defn delver-step(s d v swing dt):
+  d =: merge(d hash-map("atk" max((d.atk - dt) 0) "cd" max((d.cd - dt) 0) "inv" max((d.inv - dt) 0)))
+  cond:
+    d.down: d
+    else:
+      v =: unit(v)
+      d =: facing(slide(s d (v.0 * SPEED * dt) (v.1 * SPEED * dt)) v)
+      d =: assoc(d "moving" ((v.0 != 0) || (v.1 != 0)))
+      =>: if((swing && (d.cd <= 0)) merge(d hash-map("atk" SWING "cd" SWING-COOL "hit" true)) assoc(d "hit" false))
+
+# Where a swing lands: a point in front of the delver.
+defn swing-point(d): vector((d.x + (d.fx * 10)) (d.y + (d.fy * 10)))
+
+# The companion (offline): walk to where the first delver was 24 updates
+# ago, and swing at a monster close in front.
+defn companion-move(s d):
+  goal =: first(s.trail)
+  cond:
+    nil?(goal): vector(0 0)
+    else:
+      dx =: goal.0 - d.x
+      dy =: goal.1 - d.y
+      =>: if((((dx * dx) + (dy * dy)) < 36) vector(0 0) vector(dx dy))
+
+# Squared distance between two things with x and y.
+defn d2(a b):
+  dx =: a.x - b.x
+  dy =: a.y - b.y
+  =>: (dx * dx) + (dy * dy)
+
+defn within?(a r b): d2(a b) < (r * r)
+
+defn foe-near?(s d r): some(partial(within? d r) s.foes)
+
+# Getting a fallen delver up: the other, standing, within 20 px.
+defn helper?(d o): not(o.down) && (o.p != d.p) && within?(d 20 o)
+
+defn helped?(s d): some(partial(helper? d) s.delvers)
+
+defn revive-step(s dt d):
+  cond:
+    not(d.down): d
+    helped?(s d):
+      r =: d.rev + dt
+      =>: if((r >= REVIVE-SECS) merge(d hash-map("down" false "rev" 0 "hp" 2 "inv" 1.5)) assoc(d "rev" r))
+    else: assoc(d "rev" 0)

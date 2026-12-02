@@ -1,0 +1,107 @@
+!ys-0
+
+# One update of a run. Online, both delvers move on their players' inputs,
+# which every machine has (net-input); offline, the second delver is the
+# companion. Then swings, monsters, touches, getting up, pickups and the
+# stairs. Everything here depends only on the state and the inputs, so
+# every machine computes the same run, and rollback can run it again.
+
+TRAIL =: 24
+
+defn new-run(s)::
+  delvers:: vector(new-delver(0) new-delver(1))
+  kills: 0
+  gold: 0
+  stone: false
+  time: 0
+  sfx: []
+  msg: null
+  msg-t: 0
+  result: null
+
+defn begin-run(s):
+  s =: new-floor(merge(s new-run(s) hash-map("runs" (get(s "runs" 0) + 1))) 1)
+  =>: assoc(s "msg" "Floor 1. Find the stairs down." "msg-t" 0)
+
+defn player-input(s in p):
+  act =: input-actions(net-input(in p) s.binds)
+  =>: vector(input-vec(act.held "left" "right" "up" "down") boolean(get(act.pressed "attack")) boolean(get(act.pressed "back")))
+
+defn delver-input(s in d):
+  cond:
+    (net-online?(s) || (d.p == 0)): player-input(s in d.p)
+    else: vector(companion-move(s d) foe-near?(s d 18) false)
+
+defn move-delvers(s in dt):
+  ins =: mapv(partial(delver-input s in) s.delvers)
+  ds =: mapv(\(delver-step(s _1 nth(_2 0) nth(_2 1) dt)) s.delvers ins)
+  swung =: some(\(get(_ "hit")) ds)
+  lead =: first(ds)
+  trail =: vec(take-last(TRAIL conj(s.trail vector(lead.x lead.y))))
+  s =: assoc(s "delvers" ds "trail" trail "back" boolean(some(\(nth(_ 2)) ins)))
+  =>: if(swung assoc(s "sfx" conj(s.sfx "swing")) s)
+
+# --- pickups
+
+defn pick-by(s it): first(filter(partial(within? it 10) standing(s)))
+
+defn take-item(s it):
+  d =: pick-by(s it)
+  k =: it.k
+  cond:
+    nil?(d): vector(s true)
+    (k == "coin"): vector(assoc(s "gold" (s.gold + 1) "sfx" conj(s.sfx "coin")) false)
+    (k == "heartstone"): vector(assoc(s "stone" true "sfx" conj(s.sfx "win") "msg" "The heartstone! Now back up the stairs." "msg-t" 0) false)
+    (d.hp >= MAX-HP): vector(s true)
+    else:
+      ds =: mapv(\(if((get(_ "p") == d.p) assoc(_ "hp" min((get(_ "hp") + 2) MAX-HP)) _)) s.delvers)
+      =>: vector(assoc(s "delvers" ds "sfx" conj(s.sfx "drink")) false)
+
+defn item-step(acc it):
+  r =: take-item(acc.0 it)
+  =>: vector(r.0 if(r.1 conj(acc.1 it) acc.1))
+
+defn pickups(s):
+  r =: reduce(item-step vector(s vector()) s.items)
+  =>: assoc(r.0 "items" r.1)
+
+# --- stairs and the end
+
+defn on-stairs?(s d): cell-of(d.x d.y) == s.stairs
+
+defn all-down?(s): every?(\(get(_ "down")) s.delvers)
+
+defn all-on-stairs?(s): every?(\(not(get(_ "down")) && on-stairs?(s _)) s.delvers)
+
+defn stairs(s):
+  cond:
+    not(all-on-stairs?(s)): s
+    (s.floor < FLOORS):
+      n =: s.floor + 1
+      s =: new-floor(s n)
+      =>: assoc(s "msg" if((n == FLOORS) "The last floor. The heartstone is here somewhere." str("Floor " n ".")) "msg-t" 0 "sfx" conj(s.sfx "stairs"))
+    s.stone: assoc(s "result" "won")
+    (s.msg-t > 2): assoc(s "msg" "The heartstone is still down here." "msg-t" 0)
+    else: s
+
+defn sounds(s): mapv(play-sound distinct(s.sfx))
+
+defn run-step(s in):
+  dt =: in.dt
+  s =: assoc(s "sfx" vector() "time" (s.time + dt) "msg-t" (s.msg-t + dt))
+  s =: move-delvers(s in dt)
+  s =: swings(s)
+  s =: foes-step(refresh-flow(s) dt)
+  s =: touches(s)
+  s =: assoc(s "delvers" mapv(partial(revive-step s dt) s.delvers))
+  s =: stairs(pickups(s))
+  =>: if(all-down?(s) assoc(s "result" "lost") s)
+
+defn play-update(s in):
+  s =: run-step(s in)
+  fxs =: sounds(s)
+  cond:
+    s.result: finish(s fxs)
+    (s.back && net-online?(s)): apply(fx s conj(fxs lobby-leave()))
+    s.back: assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+    else: apply(fx s fxs)

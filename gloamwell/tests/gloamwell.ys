@@ -1,0 +1,79 @@
+!ys-0
+
+# Gloamwell's rules: floors, moving, swings, touches, getting up, the
+# stairs, and the same run on both machines online.
+
+s0 =: test-init(5)
+run =: test-step(s0 {"pressed" ["enter"]})
+reach =: grid-flood(run.grid procgen-rect-center(first(make-level(run 1).0.rooms)) open?)
+
+# Online: both machines start playing at once, as player 0 and player 1.
+on0 =: test-init-net(9 0 2)
+on1 =: test-init-net(9 1 2)
+moves =: vector({"keys" ["right"]} {"keys" ["down"]})
+a =: test-net-run(on0 repeat(30 moves))
+b =: test-net-run(on1 repeat(30 moves))
+d0 =: first(on0.delvers)
+d1 =: second(on0.delvers)
+
+# A rat right in front of a delver facing right, and a swing.
+d0 =: merge(d0 hash-map("fx" 1 "fy" 0 "inv" 0))
+lone =: assoc(on0 "foes" vector(new-foe("rat" cell-of(d0.x d0.y))) "delvers" vector(d0 assoc(d1 "x" 2000)))
+rat =: assoc(first(lone.foes) "x" (d0.x + 10) "y" d0.y)
+lone =: assoc(lone "foes" vector(rat))
+hit1 =: test-net-step(lone vector({"pressed" ["space"]} {}))
+hit2 =: test-net-step(assoc-in(hit1 ["delvers" 0 "cd"] 0) vector({"pressed" ["space"]} {}))
+
+# Touches, falling and getting up.
+weak =: assoc-in(lone ["delvers" 0 "hp"] 1)
+fallen =: touches(assoc(weak "foes" vector(assoc(rat "x" d0.x)) "sfx" []))
+helped =: assoc(fallen "foes" [] "delvers" vector(first(fallen.delvers) assoc(d1 "x" (d0.x + 8) "y" d0.y)))
+up =: nth(iterate(\(test-net-step(_ vector({} {}))) helped) 125)
+
+# The stairs: both delvers on them go to floor 2.
+st =: mid-of(on0.stairs)
+there =: assoc(on0 "foes" [] "delvers" mapv(\(merge(_ hash-map("x" st.0 "y" st.1))) on0.delvers))
+down =: test-net-step(there vector({} {}))
+
+# The last floor: the heartstone, then the stairs, wins.
+f4 =: new-floor(on0 4)
+gem =: first(filter(\(get(_ "k") == "heartstone") f4.items))
+holding =: test-net-step(assoc(f4 "foes" [] "delvers" mapv(\(merge(_ hash-map("x" gem.x "y" gem.y))) f4.delvers)) vector({} {}))
+st4 =: mid-of(f4.stairs)
+won =: test-net-step(assoc(holding "delvers" mapv(\(merge(_ hash-map("x" st4.0 "y" st4.1))) holding.delvers)) vector({} {}))
+no-stone =: test-net-step(assoc(f4 "foes" [] "delvers" mapv(\(merge(_ hash-map("x" st4.0 "y" st4.1))) f4.delvers)) vector({} {}))
+
+# Again: a new run makes new floors.
+again =: begin-run(run)
+
+# The hall: test-step passes an HTTP answer through in the input.
+best =: vector({"names" "ann and bo" "online" true "floor" 3 "won" false "gold" 7 "kills" 9 "secs" 200})
+open-hall =: test-step(s0 {"http" {"hall" {"ok" true "status" 200 "body" best}}})
+shut-hall =: test-step(s0 {"http" {"hall" {"ok" false "error" "connection refused"}}})
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("Delve starts floor 1" run.floor 1)
+  expect("two delvers" count(run.delvers) 2)
+  expect("eight monsters on floor 1" count(run.foes) 8)
+  truthy("the stairs can be reached" \(some(\(_ == run.stairs) _)) reach)
+  expect("online starts playing" on0.scene "play")
+  expect("both machines make the same floor" on0.grid on1.grid)
+  truthy("player 0 moved right" \(_ > d0.x) get(first(a.delvers) "x"))
+  truthy("player 1 moved down" \(_ > d1.y) get(second(a.delvers) "y"))
+  expect("both machines agree" dissoc(a "net") dissoc(b "net"))
+  expect("a swing hurts the rat" get(first(hit1.foes) "hp") 1)
+  expect("a second swing beats it" count(hit2.foes) 0)
+  expect("the kill counts" hit2.kills 1)
+  expect("out of light, the delver falls" get(first(fallen.delvers) "down") true)
+  expect("the other gets them up" get(first(up.delvers) "down") false)
+  expect("back up with 2 light" get(first(up.delvers) "hp") 2)
+  expect("the stairs go to floor 2" down.floor 2)
+  truthy("a new run, new floors" \(_ != run.grid) again.grid)
+  truthy("the heartstone is on floor 4" some? gem)
+  expect("picking it up" holding.stone true)
+  expect("the stairs with it win" won.result "won")
+  expect("the stairs without it don't" no-stone.result nil)
+  expect("the title shows the hall" open-hall.hall best)
+  expect("no server, the hall is closed" shut-hall.hall-note "the hall is closed (no server)")
+  expect("the hall line" get(hall-line(0 first(best)) "text") "1. ann and bo - floor 3, 7 gold"))

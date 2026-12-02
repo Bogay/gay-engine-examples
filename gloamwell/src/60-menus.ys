@@ -1,0 +1,109 @@
+!ys-0
+
+# The title, the relay's lobby (the lobby prelude's ready-made screen) and
+# the results. A game started with --relay can go online from the title;
+# when a room fills the engine restarts the game online, and init starts
+# the run at once.
+
+CREAM =: '#f0e6c8'
+
+defn gloam-ui-opts(focus)::
+  focus:: focus
+  theme:
+    size: 1
+    accent: '#ffd27a'
+    bg: '#1d1a26'
+    hover: '#2c2738'
+    press: '#3a3350'
+    focus: '#ffd27a'
+
+defn relay?(env): boolean(get-in(env ["lobby" "relay"]))
+
+defn start(env):
+  base =: hash-map("seed" env.seed "scene" "title" "binds" input-binds(env) "net" get(env "net") "relay" relay?(env) "room" get-in(env ["lobby" "room"]) "hall" nil "hall-note" "asking the hall..." "ui" ui-new(gloam-ui-opts("title-menu")))
+  base =: assoc(base "lobby" when(base.relay lobby-new({"players" 2 "delay" 2 "rect" [80 0 480 400] "title" "Gloamwell - find a friend"})))
+  cond:
+    net-online?(env): fx(assoc(begin-run(base) "scene" "play") play-music("deep" 0.5))
+    else: apply(fx base conj(hall-fx(env) play-music("deep" 0.5)))
+
+defn ui-step(s in f): assoc(s "ui" ui-end(f(ui-begin(s.ui in))))
+
+defn title-items(s):
+  if s.relay:
+    vector("Delve with a companion" "Play online" "Quit")
+    vector("Delve with a companion" "Quit")
+
+defn title-update(s in):
+  s =: hall-answers(s in)
+  items =: title-items(s)
+  s =: ui-step(s in \(ui-menu(_ "title-menu" [220 170 200 54] items {"align" "center"})))
+  c =: ui-chosen(s.ui "title-menu")
+  pick =: when(some?(c) nth(items c))
+  cond:
+    (pick == "Delve with a companion"): fx(scene-go(begin-run(s) "play") play-sound("stairs"))
+    (pick == "Play online"): fx(scene-go(s "lobby") lobby-list())
+    (pick == "Quit"): fx(s {"quit" true})
+    else: s
+
+defn hall-line(k r):
+  =>: hash-map("text" str((k + 1) ". " get(r "names") " - floor " get(r "floor") if(get(r "won") ", won" "") ", " get(r "gold") " gold") "x" (W / 2) "y" (270 + (k * 14)) "size" 1 "align" "center" "color" "#bfb7a0")
+
+defn hall-view(s):
+  head =: hash-map("text" "Hall of delvers" "x" (W / 2) "y" 250 "size" 1 "align" "center" "color" CREAM)
+  rows =: if(seq(s.hall) map-indexed(hall-line take(5 s.hall)) vector(hash-map("text" s.hall-note "x" (W / 2) "y" 270 "size" 1 "align" "center" "color" "#7a7364")))
+  =>: cons(head rows)
+
+defn title-view(s):
+  top =: vector(hash-map("rect" vector(0 0 W H) "color" "#07060b") hash-map("sprite" "glow" "x" (W / 2) "y" 110 "w" 300 "h" 300 "pivot" [0.5 0.5] "color" "#7ae8ff30" "blend" "add") hash-map("sprite" "tiles" "region" "heartstone" "x" (W / 2) "y" 120 "w" 40 "h" 40) hash-map("text" "GLOAMWELL" "x" (W / 2) "y" 40 "size" 4 "align" "center" "color" CREAM "outline" [2 "#000000"]) hash-map("text" "two delvers, four floors, one heartstone" "x" (W / 2) "y" 80 "size" 1 "align" "center" "color" "#9a927e"))
+  note =: if(s.relay vector() vector(hash-map("text" "Start with --relay ws://HOST:7878 to play online" "x" (W / 2) "y" (H - 20) "size" 1 "align" "center" "color" "#5a5448")))
+  =>: vec(concat(top hall-view(s) note vector(hash-map("group" ui-view(s.ui)))))
+
+# --- the lobby
+
+defn lobby-scene-update(s in):
+  lb =: lobby-update(s.lobby in)
+  s =: assoc(s "lobby" lb)
+  if lobby-back?(lb):
+    then: assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu"))
+    else: apply(fx s lobby-fx(lb))
+
+defn lobby-scene-view(s): vec(concat(vector(hash-map("rect" vector(0 0 W H) "color" "#07060b")) lobby-view(s.lobby)))
+
+# --- the end of a run
+
+defn finish(s fxs):
+  rec =: run-record(s)
+  s =: assoc(scene-go(s "over") "ui" ui-focus(s.ui "over-menu"))
+  sound =: play-sound(if((s.result == "won") "win" "down"))
+  =>: apply(fx s concat(fxs vector(sound) record-fx(s rec)))
+
+defn over-update(s in):
+  cond:
+    net-online?(s): online-over(s in)
+    else:
+      s =: hall-answers(s in)
+      s =: ui-step(s in \(ui-menu(_ "over-menu" [260 300 120 36] ["Again" "Title"] {"align" "center"})))
+      c =: ui-chosen(s.ui "over-menu")
+      =>: over-choice(s c)
+
+# Online, either player decides for both (every machine sees both inputs
+# and runs the same update): Enter goes again, Esc goes back to the lobby.
+defn pressed-by-any?(s in action):
+  boolean: some(\(get(get(input-actions(_ s.binds) "pressed") action)) net-inputs(in))
+
+defn online-over(s in):
+  cond:
+    pressed-by-any?(s in "confirm"): fx(scene-go(begin-run(s) "play") play-sound("stairs"))
+    (pressed-by-any?(s in "back") && s.room): fx(s lobby-leave())
+    else: s
+
+defn over-choice(s c):
+  cond:
+    (c == 0): fx(scene-go(begin-run(s) "play") play-sound("stairs"))
+    (c == 1): fx(assoc(scene-go(s "title") "ui" ui-focus(s.ui "title-menu")) hall-get())
+    else: s
+
+defn over-view(s):
+  won =: s.result == "won"
+  lines =: vector(hash-map("rect" vector(0 0 W H) "color" if(won "#14202a" "#0b0910")) hash-map("text" if(won "THE HEARTSTONE IS OURS" "THE LAMPS WENT OUT") "x" (W / 2) "y" 90 "size" 3 "align" "center" "color" CREAM "outline" [1 "#000000"]) hash-map("text" str("Floor " s.floor ", " s.gold " gold, " s.kills " beaten, " int(s.time) " seconds.") "x" (W / 2) "y" 150 "size" 1 "align" "center" "color" "#d8d0b8") hash-map("text" if(net-online?(s) "Either player - Enter to go again, Esc for the lobby" "") "x" (W / 2) "y" 300 "size" 1 "align" "center" "color" "#9a927e"))
+  =>: if(net-online?(s) lines conj(lines hash-map("group" ui-view(s.ui))))

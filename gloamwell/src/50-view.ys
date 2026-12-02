@@ -1,0 +1,89 @@
+!ys-0
+
+# Drawing a run: the cells around this machine's delver as one tilemap,
+# then items, monsters and the delvers, each a sprite batch or a few
+# sprites, with a glow around each lamp; the HUD on top. The camera follows
+# net-me's delver, which is the one thing that differs between machines,
+# and only the view reads it.
+
+defn me(s): nth(s.delvers net-me(s))
+
+defn view-box(s):
+  d =: cam(s)
+  x0 =: max((int(floor((d.x - (W / 2)) / T)) - 1) 0)
+  y0 =: max((int(floor((d.y - (H / 2)) / T)) - 1) 0)
+  =>: vector(x0 y0 min((x0 + (W / T) + 3) COLS) min((y0 + (H / T) + 3) ROWS))
+
+defn tiles-view(s b):
+  rows =: mapv(\(subvec(nth(s.tiles _) b.0 b.2)) range(b.1 b.3))
+  =>: hash-map("tilemap" rows "sheet" "tiles" "tile" T "x" (b.0 * T) "y" (b.1 * T))
+
+defn quad(e): vector(e.x e.y 16 16)
+
+defn items-view(s):
+  when seq(s.items):
+    =>: hash-map("sprites" vec(mapcat(quad s.items)) "sprite" "tiles" "regions" mapv(\(get(_ "k")) s.items))
+
+defn foe-region(t f): str(f.k "-" rem(int(t * 4) 2))
+
+defn foes-view(s):
+  when seq(s.foes):
+    =>: hash-map("sprites" vec(mapcat(quad s.foes)) "sprite" "tiles" "regions" mapv(partial(foe-region s.time) s.foes) "colors" mapv(\(if((get(_ "inv") > 0) "#ff9090" "#ffffff")) s.foes))
+
+defn delver-region(s d):
+  who =: str("p" (d.p + 1))
+  cond:
+    d.down: str(who "-down")
+    d.moving: str(who "-" rem(int(s.time * 6) 2))
+    else: str(who "-0")
+
+defn halo(d): hash-map("sprite" "glow" "x" d.x "y" d.y "w" 150 "h" 150 "pivot" [0.5 0.5] "color" "#ffd27a30" "blend" "add")
+
+defn swing-rot(d):
+  cond:
+    (d.fx > 0): 0
+    (d.fy > 0): 1.5707963
+    (d.fx < 0): 3.1415927
+    else: 4.712389
+
+defn delver-view(s d):
+  blink =: (d.inv > 0) && not(d.down) && flash(d.inv 10)
+  body =: hash-map("sprite" "tiles" "region" delver-region(s d) "x" d.x "y" d.y "flip-x" (d.fx < 0))
+  p =: swing-point(d)
+  slash =: when((d.atk > 0) hash-map("sprite" "tiles" "region" "slash" "x" p.0 "y" p.1 "rot" swing-rot(d)))
+  bar =: when((d.rev > 0) hash-map("rect" vector((d.x - 8) (d.y - 14) ((16 * d.rev) / REVIVE-SECS) 2) "color" "#ffd27a"))
+  =>: keep(identity vector(if(blink nil body) slash bar))
+
+defn world-cmds(s):
+  b =: view-box(s)
+  things =: keep(identity vector(items-view(s) foes-view(s)))
+  =>: vec(concat(vector(tiles-view(s b)) map(halo s.delvers) things mapcat(partial(delver-view s) s.delvers)))
+
+# The camera on this machine's delver, kept inside the map.
+defn cam(s):
+  d =: me(s)
+  =>: hash-map("x" clamp(d.x (W / 2) ((COLS * T) - (W / 2))) "y" clamp(d.y ((H / 2) - 40) ((ROWS * T) - (H / 2))))
+
+defn world-view(s): camera-view(cam(s) W H world-cmds(s))
+
+# --- HUD
+
+defn who(s p):
+  cond:
+    net-online?(s): str(net-name(s p) if((p == net-me(s)) " (you)" ""))
+    (p == 0): "You"
+    else: "Companion"
+
+defn heart(x y k): hash-map("sprite" "tiles" "region" "potion" "x" (x + (k * 12)) "y" y "w" 12 "h" 12)
+
+defn delver-hud(s d):
+  x =: 10 + (d.p * 180)
+  label =: hash-map("text" str(who(s d.p) if(d.down "  (down)" "")) "x" x "y" 8 "size" 1 "color" if((d.p == 0) "#8ec4ff" "#ffb27a"))
+  =>: cons(label map(partial(heart (x + 6) 26) range(max(d.hp 0))))
+
+defn hud-view(s):
+  lines =: vector(hash-map("rect" vector(0 0 W 38) "color" "#000000a0") hash-map("text" str("Floor " s.floor " of " FLOORS) "x" (W - 10) "y" 8 "size" 1 "align" "right" "color" "#e8e0c8") hash-map("text" str(s.gold " gold  " s.kills " beaten" if(s.stone "  heartstone" "")) "x" (W - 10) "y" 22 "size" 1 "align" "right" "color" "#bfb7a0"))
+  note =: when((s.msg && (s.msg-t < 4)) hash-map("text" s.msg "x" (W / 2) "y" (H - 24) "size" 1 "align" "center" "color" "#ffd27a" "outline" [1 "#000000"]))
+  =>: vec(concat(lines mapcat(partial(delver-hud s) s.delvers) keep(identity vector(note))))
+
+defn play-view(s): vec(concat(vector(world-view(s)) hud-view(s)))
