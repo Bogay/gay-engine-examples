@@ -1,0 +1,159 @@
+!ys-0
+
+# The workshop: the program on the left, the street on the right, the run
+# buttons under it, what the last run said, and what the wick can use.
+
+VIEWPORT =: vector(536 34 416 234)
+PROBLEMS-RECT =: vector(8 444 520 88)
+TEXT16 =: hash-map("font" "code" "size" 16)
+INK =: "#e8e0c8"
+DIM =: "#8a8aa0"
+GOLD =: "#ffcf7a"
+RED =: "#ff7a6a"
+
+BUTTONS =::
+- [run, Run, 536, 66]
+- [pause, Pause, 606, 70]
+- [step, Step, 680, 58]
+- [stop, Reset, 742, 64]
+- [speed, '', 810, 60]
+- [back, Streets, 874, 78]
+
+defn enter-street(s n):
+  s =: assoc(s "street" n "text" program-of(s.progress n) "problems" vector() "comp" hash-map("items" vector()) "lint-in" 0 "speed" 0 "err" nil "err-line" nil "ui" ui-impl-fields-keep(ui-focus(s.ui CODE-ID) CODE-ID hash-map()))
+  r =: show-street(s)
+  =>: vector(scene-go(r.0 "work") r.1)
+
+defn leave-work(s):
+  s =: assoc(s "progress" keep-program(s.progress s.street s.text))
+  =>: vector(assoc(scene-go(s "streets") "ui" ui-focus(s.ui "streets")) vector(host-close(M) progress-save(s)))
+
+defn speed-label(s): str(nth(SPEEDS s.speed) "x")
+
+defn button(s ui b):
+  label =: if((b.0 == "speed") speed-label(s) if(((b.0 == "pause") && s.paused) "Resume" b.1))
+  =>: ui-button(ui b.0 vector(b.2 296 b.3 24) label)
+
+defn clicked(ui): first(filter(\(ui-clicked?(ui _)) map(first BUTTONS)))
+
+defn act(s what):
+  cond:
+    ((what == "run") && some(blocking? s.problems)):
+      p =: first(filter(blocking? s.problems))
+      =>: vector(assoc(s "phase" "error" "err" str("Line " p.line ". " p.msg) "err-line" p.line) vector(play-sound("fault")))
+    (what == "run"): run-program(s)
+    ((what == "pause") && running?(s)): toggle-pause(s)
+    ((what == "step") && running?(s)): step-beat(s)
+    (what == "step"): vector(assoc(s "step-first" true) vector())
+    (what == "stop"): stop-run(s)
+    (what == "speed"): vector(assoc(s "speed" rem(inc(s.speed) count(SPEEDS))) vector())
+    (what == "back"): leave-work(s)
+    else: vector(s vector())
+
+defn work-update(s in):
+  s =: assoc(s "clock" (s.clock + in.dt) "tick" inc(s.tick))
+  s =: editor-answers(s in)
+  focused =: ui-focused?(s.ui CODE-ID)
+  esc =: key?(in "escape") && not(comp-open?(s))
+  k =: editor-keys(s in focused)
+  s =: k.0
+  run-key =: ctrl?(in) && key?(in "enter")
+  in2 =: if(run-key strip-keys(k.1 vector("enter")) k.1)
+  ui =: ui-begin(s.ui in2)
+  ui =: editor-widget(ui s)
+  ui =: reduce(partial(button s) ui BUTTONS)
+  ui =: ui-end(ui)
+  what =: if(run-key "run" if(esc "back" clicked(ui)))
+  s =: editor-after(s ui in.dt)
+  rq =: editor-requests(s)
+  m =: machine-step(rq.0 in)
+  a =: act(m.0 what)
+  s =: a.0
+  # Step before a run: run, then pause at the first beat.
+  sb =: if((get(s "step-first") && (s.phase == "running") && get(s.sum "beat")) step-beat(assoc(s "step-first" false)) vector(s vector()))
+  =>: vector(sb.0 vec(concat(rq.1 m.1 a.1 sb.1 ui-effects(ui))))
+
+# ---- drawing
+
+defn plural(n word): str(n " " word if((n == 1) "" "s"))
+
+defn status-line(s):
+  sum =: s.sum
+  if sum:
+    then:
+      oil =: when(get(sum "oil") str("   oil " clojure::string/join(" " sum.oil)))
+      =>: str("beat " sum.beat "/" sum.beats "   lamps " sum.lit "/" sum.lamps oil)
+    else: "opening the street..."
+
+defn phase-text(s):
+  sum =: s.sum
+  ph =: s.phase
+  cond:
+    (ph == "preview"): "Write step(me), then Run (ctrl+enter)."
+    (ph == "writing"): "Saving your program..."
+    ((ph == "running") && nil?(sum)): "Starting..."
+    (ph == "running"): "Running."
+    (ph == "paused"): "Paused. Step goes one beat on."
+    (ph == "lit"): str("Every lamp is lit! " get(sum "beat") " beats, " plural(s.ran-lines "line") ".")
+    (ph == "out"): str("Out of beats, with " get(sum "lit") " of " get(sum "lamps") " lamps lit at the end.")
+    (ph == "fault"): str("The wick didn't understand. " s.err)
+    (ph == "error"): str("Your program failed.\n" s.err)
+    (ph == "stuck"): s.err
+    else: ""
+
+defn phase-color(s):
+  ph =: s.phase
+  cond:
+    (ph == "lit"): GOLD
+    contains?(set(vector("fault" "error" "stuck" "out")) ph): RED
+    else: INK
+
+# t cut to fit w pixels, with "..." when it doesn't.
+defn fit(t w):
+  if (text-width(t TEXT16) <= w):
+    then: t
+    else: str(subs(t 0 max(0 (quot(int(w) 8) - 3))) "...")
+
+defn text-at(t x y color): merge(TEXT16 hash-map("text" t "x" x "y" y "color" color))
+
+defn wrapped(t x y w color max-lines):
+  ls =: take(max-lines clojure::string/split-lines(text-wrap(str(t) w TEXT16)))
+  =>: text-at(clojure::string/join("\n" ls) x y color)
+
+defn reference(s):
+  tools =: tools-of(solved(s.progress))
+  lines =: map(\(str(_ " - " get(TOOL-INFO _))) filter(set(tools) TOOL-ORDER))
+  =>: str(BASICS "\n" clojure::string/join("\n" lines))
+
+defn problems-view(s):
+  ps =: get(s "problems" vector())
+  r =: PROBLEMS-RECT
+  rows =: map-indexed(\(text-at(fit(str("line " _2.line "  " first(clojure::string/split-lines(_2.msg))) (r.2 - 12)) (r.0 + 6) ((r.1 + 4) + (_1 * 17)) if((_2.severity == "error") RED GOLD))) take(5 ps))
+  head =: if(empty?(ps) text-at(if(code-base-ready?(s) "No problems." "Reading the street machine...") (r.0 + 6) (r.1 + 4) DIM) nil)
+  =>: vec(keep(identity concat(vector(hash-map("rect" r "color" "#141722") head) rows)))
+
+# The wicks' "say" text, over the viewport: drawn here so it can use the
+# code font (the machine only has the bitmap font).
+defn says-view(s cfg):
+  sum =: s.sum
+  vp =: host-viewport(M VIEWPORT)
+  when (sum && seq(cfg)):
+    vec: remove(nil? map(\(when(_1 says-at(vp cfg _1 _2))) get(sum "says" vector()) get(sum "at" vector())))
+
+defn says-at(vp cfg say at):
+  p =: host-from-game(vp cfg vector(((at.0 * 16) + 8) ((at.1 * 16) - 2)))
+  =>: merge(TEXT16 hash-map("text" str(say) "x" p.0 "y" (p.1 - 18) "align" "center" "color" "#fff4d8" "outline" vector(1 "#000000")))
+
+defn work-view(s):
+  frame =:
+    vector:
+      hash-map("rect" vector(0 0 960 28) "color" "#141722")
+      text-at(str("WICKLINE   " street-name(s.street)) 10 6 GOLD)
+      text-at(get(street-info(s.street) "hint") 290 6 DIM)
+      hash-map("rect" vector((VIEWPORT.0 - 2) (VIEWPORT.1 - 2) (VIEWPORT.2 + 4) (VIEWPORT.3 + 4)) "color" "#2a2f40")
+      host-viewport(M VIEWPORT)
+      text-at(status-line(s) 536 274 INK)
+      hash-map("rect" vector(536 326 416 58) "color" "#141722")
+      wrapped(phase-text(s) 542 329 404 phase-color(s) 3)
+      wrapped(reference(s) 536 392 416 DIM 8)
+  =>: vec(concat(frame ui-view(s.ui) problem-marks(s) comp-view(s) problems-view(s) says-view(s get(s "mcfg"))))

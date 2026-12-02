@@ -1,0 +1,125 @@
+!ys-0
+
+# Every street can be lit with the tools the game has given by then, within
+# its beats; the machine says what is wrong with a bad answer; and the same
+# program lights a street the same way every time.
+
+ALL =: vector("compass" "eyes" "ledger" "route" "almanac")
+
+defn dark-here?(me): (me.here == "lamp") && not(me.lit)
+
+defn dist(me p): abs(p.0 - me.x) + abs(p.1 - me.y)
+
+defn nearest(me ps): first(sort-by(partial(dist me) ps))
+
+defn go-to(p): vector("go" p.0 p.1)
+
+defn sol1(me): if(dark-here?(me) "light" "east")
+
+defn sol2(me):
+  cond:
+    dark-here?(me): "light"
+    (me.x < 14): "east"
+    else: "south"
+
+defn sol3(me):
+  cond:
+    dark-here?(me): "light"
+    (me.y == 2): if((me.x < 17) "east" "south")
+    (me.y == 4): if((me.x > 1) "west" "south")
+    (me.y == 6): "east"
+    else: "south"
+
+defn sol4(me):
+  cond:
+    ((me.here == "well") && (me.oil < 3)): "fill"
+    (dark-here?(me) && (me.oil > 0)): "light"
+    (me.oil == 0): "west"
+    else: "east"
+
+defn sol5(me): if(dark-here?(me) "light" go-to(nearest(me me.dark)))
+
+defn side?(me p): if((me.id == 0) (p.0 < 10) (p.0 > 10))
+
+defn sol7(me):
+  mine =: filter(partial(side? me) me.dark)
+  cond:
+    dark-here?(me): "light"
+    seq(mine): go-to(nearest(me mine))
+    else: "wait"
+
+WELLS =: vector(vector(1 1) vector(18 3))
+
+defn sol8(me):
+  mine =: filter(partial(side? me) me.dark)
+  cond:
+    ((me.here == "well") && (me.oil < 4)): "fill"
+    (dark-here?(me) && (me.oil > 0)): "light"
+    empty?(mine): "wait"
+    (me.oil == 0): go-to(nth(WELLS me.id))
+    else:
+      p =: target(me mine)
+      =>: hash-map("do" go-to(p) "mem" p)
+
+# Keep going to the lamp picked before while it is still dark.
+defn target(me ps): if(some(\(_ == me.mem) ps) me.mem nearest(me ps))
+
+defn run(n tools f): run-street(new-street(n tools) f)
+
+r1 =: run(1 vector() sol1)
+r2 =: run(2 vector("compass") sol2)
+r3 =: run(3 take(2 ALL) sol3)
+r4 =: run(4 take(3 ALL) sol4)
+r5 =: run(5 take(4 ALL) sol5)
+r6 =: run(6 ALL sol5)
+r7 =: run(7 ALL sol7)
+r8 =: run(8 ALL sol8)
+
+# Bad answers.
+f-num =: run(1 vector() \(42))
+f-nil =: run(1 vector() \(nil))
+f-act =: run(1 vector() \("jump"))
+f-go =: run(1 vector() \(vector("go" 3 5)))
+
+# Memory, a map answer and what a wick sees.
+counter =: \(hash-map("do" if((me-n(_) < 2) "east" "wait") "mem" (me-n(_) + 1) "say" me-n(_)))
+defn me-n(me): me.mem || 0
+m =: nth(iterate(\(beat(_ counter)) new-street(1 vector())) 4)
+seen =: sense(new-street(3 ALL) 0)
+first-sight =: sense(new-street(1 vector()) 0)
+twins =: sense(new-street(7 vector()) 1)
+
+# Wind: a lamp lit on street 6 goes out 40 beats later.
+lit6 =: assoc-in(new-street(6 ALL) ["lit" 67] 0)
+blown =: nth(iterate(\(beat(_ \("wait"))) lit6) 41)
+
+# Same program, same street, same beats.
+again =: run(5 take(4 ALL) sol5)
+
+=>: check(
+  expect("street 1 lit" r1.result "lit")
+  expect("street 2 lit" r2.result "lit")
+  expect("street 3 lit" r3.result "lit")
+  expect("street 4 lit" r4.result "lit")
+  expect("street 5 lit" r5.result "lit")
+  expect("street 6 lit" r6.result "lit")
+  expect("street 7 lit" r7.result "lit")
+  expect("street 8 lit" r8.result "lit")
+  expect("beats on street 1" r1.beat 20)
+  truthy("a number is a fault" \(clojure::string/includes?(_ "42")) f-num.fault)
+  truthy("nil is a fault" \(clojure::string/includes?(_ "nil")) f-nil.fault)
+  truthy("jump is a fault" \(clojure::string/includes?(_ "jump")) f-act.fault)
+  truthy("go needs the route tool" \(clojure::string/includes?(_ "route")) f-go.fault)
+  expect("faults stop at once" f-num.beat 0)
+  expect("mem counts" get(nth(m.wicks 0) "mem") 4)
+  expect("two steps east, then waits" get(nth(m.wicks 0) "x") 3)
+  expect("say shows the count" get(nth(m.wicks 0) "say") "3")
+  expect("no tools, so here, beat and mem" set(keys(first-sight)) set(vector("here" "beat" "mem")))
+  expect("compass" vector(seen.x seen.y) vector(1 2))
+  expect("eyes" seen.look hash-map("north" "house" "east" "street" "south" "house" "west" "house"))
+  expect("ledger lists the dark lamps" count(seen.dark) 21)
+  expect("the second wick knows its id" twins.id 1)
+  expect("the wind blows a lamp out" contains?(blown.lit 67) false)
+  expect("a lamp stays lit before that" contains?(nth(iterate(\(beat(_ \("wait"))) lit6) 39).lit 67) true)
+  expect("the same run twice" again r5)
+  expect("beats used" mapv(\(_.beat) vector(r1 r2 r3 r4 r5 r6 r7 r8)) vector(20 25 71 61 100 38 45 76)))
