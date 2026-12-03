@@ -1,0 +1,86 @@
+!ys-0
+
+# Gaugeloft on its recorded feed (data/feed.yaml): the same samples every
+# run, so these hold on any machine. One input a second (dt 1) is one sample.
+
+s0 =: test-init(1)
+sec =: hash-map("dt" 1.0)
+fed =: test-run(s0 [{"pressed" ["d"]} sec sec sec])
+two =: test-run(fed [sec sec])
+rows =: get(fed.top "rows")
+cpus =: map(\(get(_ "cpu")) rows)
+
+screen-text =: fn([s] tui-text(tui-buffer(screen(s) OPTS)))
+
+procs =: test-run(fed [{"pressed" ["2"]} {"pressed" ["m"]} {"pressed" ["down"]} {"pressed" ["down"]}])
+picked =: get(get(procs.top "rows") procs.sel)
+later =: test-run(procs [sec sec sec])
+opened =: test-step(procs {"pressed" ["enter"]})
+closed =: test-step(opened {"pressed" ["escape"]})
+
+finding =: test-run(procs [{"pressed" ["slash"]} {"text" "gay"}])
+found =: test-step(finding {"pressed" ["enter"]})
+cleared =: test-run(procs [{"pressed" ["slash"]} {"text" "zzz"} {"pressed" ["escape"]}])
+
+# A click on the third tab's title, at its cell on the canvas.
+tabs-area =: get(fed.areas "tabs")
+click-x =: ((get(tabs-area 0) + 23) * 8) + 2
+clicked =: test-step(fed {"mouse" {"x" click-x "y" 2 "pressed" true}})
+
+# GitHub's answers, the way the engine hands them in.
+pulls =:: [{number: 7, title: Add a thing, state: closed, merged_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z', user: {login: ann}}]
+answered =: test-step(fed {"http" {"pulls Bogay/ysengine" {"ok" true "status" 200 "body" pulls} "commits Bogay/ysengine" {"ok" false "status" 403 "body" nil}}})
+repo-data =: get-in(answered.repos ["data" "Bogay/ysengine"])
+first-fx =: test-effects(s0 {})
+reading =: test-step(s0 {})
+no-token =: test-update(reading {"fs" {"token" {"error" "no such file"}}})
+asks =: second(no-token)
+with-token =: test-effects(reading {"fs" {"token" {"text" "ghp_x\n"}}})
+
+# T takes a token on the Repos tab and keeps it in user://github-token.
+on-repos =: test-step(reading {"pressed" ["3"]})
+typing =: test-run(on-repos [{"pressed" ["t"]} {"text" "ghp_secret1234"}])
+kept =: test-update(typing {"pressed" ["enter"]})
+
+# W while on the feed asks for live; the trim keeps the busiest processes.
+feed =: get(test-init(1) "feed")
+pids =: keep-pids(feed)
+trimmed =: trim-sample(pids first(feed))
+
+=>: check(
+  expect("starts live" s0.source "live")
+  expect("D plays the recorded feed" fed.source "feed")
+  expect("one sample a second, and one when D is pressed" fed.feed-i 4)
+  truthy("CPU use is a share" \(<= 0 _ 1) fed.cpu.total)
+  expect("a core each" count(fed.cpu.cores) count(get(fed.cur "cores")))
+  expect("busiest first" cpus reverse(sort(cpus)))
+  expect("history grows a point a sample" count(two.hist.cpu) (count(fed.hist.cpu) + 2))
+  expect("2 opens the processes" procs.tab 1)
+  expect("M sorts by memory" procs.by "mem")
+  expect("biggest first" map(\(get(_ "rss")) get(procs.top "rows")) reverse(sort(map(\(get(_ "rss")) get(procs.top "rows")))))
+  expect("the pick stays on its process" get(get(get(later.top "rows") later.sel) "pid") get(picked "pid"))
+  expect("enter opens its details" [opened.open opened.pick] [true get(picked "pid")])
+  expect("escape closes them" closed.open false)
+  expect("typing finds" finding.find "gay")
+  truthy("only matching names" \(every?(\(clojure::string/includes?(get(_ "name") "gay")) _)) get(finding.top "rows"))
+  truthy("gay-engine is in the feed" seq get(finding.top "rows"))
+  expect("enter keeps the find" [found.finding found.find] [false "gay"])
+  expect("escape clears it" [cleared.finding cleared.find] [false ""])
+  expect("a click on Repos opens it" clicked.tab 2)
+  expect("pull requests cut down" get(repo-data "pulls") [{"n" 7 "title" "Add a thing" "state" "merged" "who" "ann" "at" "2026-12-01T10:00:00Z"}])
+  expect("an error kept" get(repo-data "commits-error") "HTTP 403")
+  expect("first it reads the token file" map(\(get(_ "path")) first-fx) ["user://github-token"])
+  expect("then three asks a repo" map(\(get(_ "id")) asks) ["pulls Bogay/ysengine" "commits Bogay/ysengine" "runs Bogay/ysengine"])
+  expect("no token, no header" get-in(first(asks) ["headers" "Authorization"]) nil)
+  expect("a token goes in a header" get-in(first(with-token) ["headers" "Authorization"]) "Bearer ghp_x")
+  expect("T opens the token field" get(typing "token-edit") "ghp_secret1234")
+  truthy("the field hides it" \(clojure::string/includes?(_ "••••1234")) screen-text(typing))
+  expect("enter keeps it" get-in(first(kept) ["repos" "token"]) "ghp_secret1234")
+  expect("and writes it" filter(\(get(_ "fs")) second(kept)) [{"fs" "write" "id" "token-saved" "path" "user://github-token" "text" "ghp_secret1234"}])
+  expect("W needs live" get(test-step(fed {"pressed" ["w"]}) "msg") "switch to live (d) to record")
+  truthy("the trim keeps at most 50" \(<= _ 50) count(pids))
+  expect("a trimmed sample keeps its columns" count(get-in(trimmed ["procs" "name"])) count(get-in(trimmed ["procs" "pid"])))
+  truthy("the screen says what it is" \(clojure::string/includes?(_ "GAUGELOFT")) screen-text(fed))
+  truthy("the overview shows the busiest" \(clojure::string/includes?(_ "Busiest")) screen-text(fed))
+  truthy("the processes tab lists them" \(clojure::string/includes?(_ "sorted by mem")) screen-text(procs))
+  truthy("the repos tab shows the pull request" \(clojure::string/includes?(_ "Add a thing")) screen-text(assoc(answered "tab" 2))))

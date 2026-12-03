@@ -1,0 +1,106 @@
+!ys-0
+
+# The samples: one a second, from this machine (sys-sample, the sysstat
+# plugin) or from the recorded feed (data/feed.yaml, the same data). A
+# sample holds running totals, so what it means comes from it and the one
+# before: sys-cpu and sys-top work that out in Rust, the rest is here.
+
+KEEP =: 120         # seconds of history the charts show
+TOP-N =: 300        # rows the process table keeps
+
+# x added to the end of v, keeping its last n.
+defn push(v x n):
+  v =: conj(vec(v) x)
+  =>: if((count(v) > n) subvec(v (count(v) - n)) v)
+
+# Collect an effect for main.ys's update to return.
+defn out-fx(s e):
+  assoc(s "out" conj(get(s "out" []) e))
+
+defn top-opts(s):
+  hash-map("n" TOP-N "by" s.by "find" if(empty?(s.find) nil s.find))
+
+# The process table again, after a new sort or find, without a new sample.
+# The pick follows its process (by pid) when the rows move under it.
+defn retop(s):
+  top =: sys-top(s.prev s.cur top-opts(s))
+  rows =: get(top "rows")
+  at =: first(keep-indexed(fn([i r] if((get(r "pid") == get(s "sel-pid")) i nil)) rows))
+  =>: assoc(s "top" top "sel" (at || min(s.sel max(0 (count(rows) - 1)))))
+
+# Per second, from two samples: (b - a) / dt, never below 0 (a counter that
+# went back is a new feed loop or a reboot).
+defn per-sec(a b dt):
+  if((dt > 0) max(0 ((b - a) / dt)) 0)
+
+defn mem-use(smp):
+  m =: get(smp "mem" {})
+  total =: get(m "total" 0)
+  =>: if((total > 0) (1 - (get(m "available" 0) / total)) 0)
+
+# What the new sample says, kept in the state.
+defn absorb(s smp):
+  prev =: s.cur
+  dt =: if(prev (get(smp "time" 0) - get(prev "time" 0)) 0)
+  dt =: if((dt > 0) dt 0)
+  pr =: fn([k] if(prev per-sec(get-in(prev k 0) get-in(smp k 0) dt) 0))
+  cpu =: sys-cpu(prev smp)
+  rates =: hash-map("rx" pr(["net" "rx"]) "tx" pr(["net" "tx"]) "forks" pr(["tasks" "forks"]) "switches" pr(["tasks" "switches"]))
+  h =: s.hist
+  hist =::
+    cpu:: push(h.cpu cpu.total KEEP)
+    mem:: push(h.mem mem-use(smp) KEEP)
+    rx:: push(h.rx rates.rx KEEP)
+    tx:: push(h.tx rates.tx KEEP)
+    load:: push(h.load get-in(smp ["load" 0] 0) KEEP)
+  s =: assoc(s "prev" prev "cur" smp "cpu" cpu "rates" rates "hist" hist)
+  s =: retop(s)
+  =>: pick-follow(s)
+
+# The picked process's CPU over time, for its details.
+defn pick-follow(s):
+  row =: first(filter(\(get(_ "pid") == s.pick) get(s.top "rows")))
+  if (s.pick && row):
+    then: assoc(s "pick-hist" push(s.pick-hist get(row "cpu") KEEP))
+    else: s
+
+defn clear-samples(s):
+  merge s::
+    prev: null
+    cur: null
+    cpu: {total: 0, cores: []}
+    top: {rows: [], count: 0}
+    hist: {cpu: [], mem: [], rx: [], tx: [], load: []}
+    due:: s.t
+    pick-hist: []
+
+defn feed-next(s):
+  n =: count(s.feed)
+  if zero?(n):
+    then: assoc(s "msg" "no feed (data/feed.yaml has no samples)" "due" (s.t + 1))
+    else:
+      i =: mod(s.feed-i n)
+      # Back to the start of the feed: the totals go back, so forget the
+      # last sample rather than show a drop.
+      s =: if(zero?(i) assoc(s "cur" nil) s)
+      =>: assoc(absorb(s get(s.feed i)) "feed-i" inc(i))
+
+defn live-next(s):
+  smp =: sys-sample()
+  if get(smp "supported"):
+    then: absorb(s smp)
+    else:
+      why =: get(smp "error" str("no /proc here (" get(smp "os") ")"))
+      =>: assoc(clear-samples(s) "source" "feed" "msg" str(why ", so playing the recorded feed"))
+
+defn sample-update(s):
+  cond:
+    s.paused: s
+    (s.t < s.due): s
+    else:
+      s =: assoc(s "due" (max(s.due (s.t - 1)) + 1))
+      =>: if((s.source == "live") live-next(s) feed-next(s))
+
+defn toggle-source(s):
+  src =: if((s.source == "live") "feed" "live")
+  =>: assoc(clear-samples(s) "source" src "msg" str("source " src))

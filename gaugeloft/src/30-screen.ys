@@ -1,0 +1,301 @@
+!ys-0
+
+# The state as tui trees: a header with the tabs, one of three tabs, and a
+# key line. Colours are GitHub's dark theme.
+
+TABS =:: [' Overview ', ' Processes ', ' Repos ']
+
+C-BG =: '#0d1117'
+C-EDGE =: '#30363d'
+C-DIM =: '#6e7681'
+C-INK =: '#c9d1d9'
+C-ACCENT =: '#58a6ff'
+C-GOOD =: '#3fb950'
+C-WARN =: '#d29922'
+C-BAD =: '#f85149'
+C-PURPLE =: '#bc8cff'
+C-PICK =: '#1f2a3a'
+
+defn fg(c): hash-map("fg" c)
+
+defn panel(title & more):
+  base =: hash-map("borders" "all" "border-type" "rounded" "border-style" fg(C-EDGE) "title" title "title-style" hash-map("fg" C-ACCENT "bold" true))
+  =>: merge(base apply(hash-map more))
+
+# ---- numbers as text ----
+
+UNITS =:: [[1099511627776, ' TiB'], [1073741824, ' GiB'], [1048576, ' MiB'], [1024, ' KiB']]
+
+defn bytes(b):
+  u =: first(filter(\(b >= get(_ 0)) UNITS))
+  if u:
+    then:
+      v =: b / get(u 0)
+      =>: str(fmt-fixed(v if((v < 100) 1 0)) get(u 1))
+    else: str(fmt-int(b "") " B")
+
+defn rate(b): str(bytes(b) "/s")
+
+defn pct(f): fmt-percent(f 0)
+
+defn uptime(secs):
+  n =: int(secs)
+  d =: quot(n 86400)
+  h =: quot(rem(n 86400) 3600)
+  m =: quot(rem(n 3600) 60)
+  =>: if((d > 0) str(d "d " h "h") str(h "h " m "m"))
+
+# Green, yellow, red as a share of something climbs.
+defn heat(f):
+  cond:
+    (f >= 0.85): C-BAD
+    (f >= 0.6): C-WARN
+    else: C-GOOD
+
+# ---- the header and the key line ----
+
+defn badge(t bg): vector(str(" " t " ") hash-map("fg" C-BG "bg" bg "bold" true))
+
+defn header(s):
+  c =: s.cur
+  facts =: if(c str("  " get(c "host" "?") "  " get(c "os") "  up " uptime(get(c "time" 0)) "  " count(get(c "cores" [])) " cores  ") "  waiting for the first sample  ")
+  title =: vector(badge("GAUGELOFT" C-ACCENT) vector(facts fg(C-DIM)) badge(s.source if((s.source == "live") C-GOOD C-WARN)) if(s.paused badge("paused" C-PURPLE) ""))
+  tabs =: hash-map("id" "tabs" "tabs" TABS "selected" s.tab "style" fg(C-DIM) "highlight" hash-map("fg" C-INK "bg" "#21262d" "bold" true) "divider" " " "padding" ["" ""])
+  =>: hash-map("cols" ["fill" 36] "block" hash-map("borders" "bottom" "border-style" fg(C-EDGE)) "children" vector(hash-map("paragraph" vector(title)) tabs))
+
+defn key-span(k): vector(str(" " k " ") hash-map("fg" C-BG "bg" "#8b949e"))
+defn label(t): vector(str(" " t "  ") fg(C-DIM))
+
+HINTS-TOKEN =:: [[paste, or type a token], [enter, keep it], [esc, cancel]]
+HINTS-FIND =:: [[type, a name or PID], [enter, done], [esc, clear]]
+HINTS-OPEN =:: [[esc, close]]
+HINTS-PROCS =:: [[1-3, tabs], ['↑↓', pick], [c m p n, sort], [/, find], [enter, details], [space, pause]]
+HINTS-REPOS =:: [[1-3, tabs], ['↑↓', pick], ['←→', repo], [r, ask GitHub now], [t, token]]
+HINTS-OVERVIEW =:: [[1-3, tabs], [space, pause], [d, live / feed], [w, record a feed]]
+
+defn key-hints(s):
+  cond:
+    s.token-edit: HINTS-TOKEN
+    s.finding: HINTS-FIND
+    s.open: HINTS-OPEN
+    (s.tab == 1): HINTS-PROCS
+    (s.tab == 2): HINTS-REPOS
+    else: HINTS-OVERVIEW
+
+defn keyline(s):
+  spans =: mapcat(\(vector(key-span(get(_ 0)) label(get(_ 1)))) key-hints(s))
+  msg =: if(empty?(s.msg) [] vector(vector(s.msg fg(C-WARN))))
+  =>: hash-map("paragraph" vector(vec(concat(spans msg))))
+
+# ---- Overview ----
+
+defn cpu-chart(s):
+  h =: s.hist.cpu
+  off =: KEEP - count(h)
+  data =: vec(map-indexed(fn([i v] vector((off + i) (v * 100))) h))
+  load =: clojure::string/join(" " map(\(fmt-fixed(_ 2)) get(s.cur "load" [])))
+  =>: hash-map(
+        "id" "cpu"
+        "chart" vector(hash-map("name" "cpu" "type" "line" "style" fg(C-ACCENT) "data" data))
+        "x-axis" hash-map("bounds" vector(0 (KEEP - 1)) "labels" ["-2m" "-1m" "now"] "style" fg(C-DIM))
+        "y-axis" hash-map("bounds" [0 100] "labels" ["0%" "50%" "100%"] "style" fg(C-DIM))
+        "legend" "none"
+        "block" panel(str(" CPU " pct(s.cpu.total) " ") "title-bottom" str(" load " load " ")))
+
+defn core-bar(i f):
+  hash-map("label" str(i) "value" int((f * 100)) "style" fg(heat(f)) "text" "")
+
+defn cores-chart(s):
+  cores =: get(s.cpu "cores" [])
+  n =: max(1 count(cores))
+  w =: max(1 min(5 (quot(66 n) - 1)))
+  =>: hash-map(
+        "id" "cores"
+        "bar-chart" vec(map-indexed(core-bar cores))
+        "max" 100 "bar-width" w "bar-gap" 1
+        "label-style" fg(C-DIM)
+        "block" panel(str(" Cores (" count(cores) ") ")))
+
+defn gauge-line(f name):
+  hash-map("line-gauge" f "label" str(name " " pct(f)) "filled" fg(heat(f)) "unfilled" fg(C-EDGE))
+
+defn mem-panel(s):
+  m =: get(s.cur "mem" {})
+  total =: get(m "total" 0)
+  used =: total - get(m "available" 0)
+  st =: get(m "swap-total" 0)
+  su =: st - get(m "swap-free" 0)
+  sf =: if((st > 0) (su / st) 0)
+  text =: vector(str(bytes(used) " used of " bytes(total)) vector(str(bytes(get(m "cached" 0)) " cached, " bytes(su) " swap used") fg(C-DIM)))
+  =>: hash-map(
+        "rows" [1 1 "fill"]
+        "block" panel(" Memory ")
+        "children" vector(gauge-line(mem-use(s.cur) "mem ") gauge-line(sf "swap") hash-map("paragraph" text)))
+
+# Received over sent, on one scale (at least 64 KiB/s, so an idle line
+# stays flat rather than blowing up its noise).
+defn net-panel(s):
+  top =: int(apply(max 65536 concat(s.hist.rx s.hist.tx)))
+  spark =: fn([h c] hash-map("sparkline" mapv(int h) "max" top "style" fg(c)))
+  =>: hash-map(
+        "rows" ["fill" "fill"]
+        "block" panel(" Network " "title-bottom" str(" ↓ " rate(s.rates.rx) "   ↑ " rate(s.rates.tx) "   scale " rate(top) " "))
+        "children" vector(spark(s.hist.rx C-GOOD) spark(s.hist.tx C-ACCENT)))
+
+defn num-span(v c): vector(str(v) hash-map("fg" c "bold" true))
+
+defn tasks-panel(s):
+  t =: get(s.cur "tasks" {})
+  line1 =: vector(num-span(get(s.top "count" 0) C-INK) label("processes") num-span(get(t "running" 0) C-GOOD) label("running") num-span(get(t "blocked" 0) C-WARN) label("blocked"))
+  line2 =: vector(num-span(fmt-fixed(s.rates.forks 1) C-INK) label("forks/s") num-span(fmt-compact(s.rates.switches) C-INK) label("switches/s"))
+  =>: hash-map("block" panel(" Tasks ") "paragraph" vector(line1 line2))
+
+STATE-COLORS =:: {R: '#3fb950', D: '#d29922', Z: '#f85149', T: '#bc8cff'}
+
+defn state-style(st): fg(get(STATE-COLORS st C-DIM))
+
+defn cpu-color(cpu):
+  cond:
+    (cpu >= 0.5): C-WARN
+    (cpu > 0): C-INK
+    else: C-DIM
+
+defn proc-row(r):
+  cpu =: get(r "cpu" 0)
+  =>: vector(vector(str(get(r "pid")) fg(C-DIM)) vector(get(r "name") fg(C-INK)) vector(get(r "state") state-style(get(r "state"))) vector(fmt-fixed((cpu * 100) 1) fg(cpu-color(cpu))) bytes(get(r "rss" 0)) str(get(r "threads")))
+
+PROC-WIDTHS =:: [7, fill, 2, 6, 10, 4]
+
+defn sort-mark(s k t):
+  if((s.by == k) vector(str(t "▼") hash-map("fg" C-ACCENT "bold" true)) t)
+
+defn sort-header(s):
+  vector(sort-mark(s "pid" "PID") sort-mark(s "name" "NAME") "S" sort-mark(s "cpu" "CPU%") sort-mark(s "mem" "MEM") "THR")
+
+defn top-table(s):
+  hash-map(
+    "id" "toptable"
+    "table" mapv(proc-row take(10 get(s.top "rows")))
+    "header" sort-header(s)
+    "widths" PROC-WIDTHS
+    "column-spacing" 1
+    "block" panel(" Busiest " "title-bottom" " 2 lists every process "))
+
+defn overview(s):
+  left =: hash-map("rows" ["fill" 9] "children" vector(cpu-chart(s) cores-chart(s)))
+  right =: hash-map("rows" [6 "fill" 4] "children" vector(mem-panel(s) net-panel(s) tasks-panel(s)))
+  =>: hash-map("rows" ["fill" 13] "children" vector(hash-map("cols" ["58%" "fill"] "children" vector(left right)) top-table(s)))
+
+# ---- Processes ----
+
+defn find-line(s):
+  t =: str(s.find)
+  shown =: if((empty?(t) && not(s.finding)) "(press / to find a process by name or PID)" t)
+  line =: vector(vector(" find " fg(C-DIM)) vector(shown fg(if(empty?(t) C-DIM C-INK))) vector(str("   " get(s.top "count" 0) " shown") fg(C-DIM)))
+  =>: hash-map("paragraph" vector(line) "cursor" if(s.finding (6 + count(t)) nil))
+
+defn proc-table(s):
+  rows =: get(s.top "rows")
+  =>: hash-map(
+        "id" "procs"
+        "table" mapv(proc-row rows)
+        "header" sort-header(s)
+        "widths" PROC-WIDTHS
+        "column-spacing" 1
+        "selected" if(empty?(rows) nil s.sel)
+        "offset" s.off
+        "highlight" hash-map("bg" C-PICK "bold" true)
+        "symbol" "> "
+        "block" panel(" Processes " "title-bottom" str(" sorted by " s.by " ")))
+
+defn picked-row(s):
+  first(filter(\(get(_ "pid") == s.pick) get(s.top "rows")))
+
+defn details(s):
+  row =: picked-row(s)
+  head =: if(row str(" " get(row "name") " (" s.pick ") ") str(" " s.pick " has ended "))
+  facts =: if(row vector(vector(label("state") vector(get(row "state") state-style(get(row "state"))) label("  threads") str(get(row "threads"))) vector(label("CPU  ") str(fmt-fixed((get(row "cpu") * 100) 1) "%") label("  memory") bytes(get(row "rss" 0)))) ["it isn't in the latest sample"])
+  spark =: hash-map("sparkline" mapv(\(int((_ * 1000))) s.pick-hist) "max" 1000 "style" fg(C-PURPLE) "block" panel(" CPU while this is open "))
+  =>: hash-map(
+        "id" "details"
+        "area" [25 10 70 22]
+        "rows" [3 "fill" 1]
+        "margin" [1 0]
+        "block" merge(panel(head) hash-map("border-type" "double" "style" hash-map("bg" "#161b22")))
+        "children" vector(hash-map("paragraph" facts) spark hash-map("paragraph" vector(vector("Esc closes" fg(C-DIM))))))
+
+defn processes(s):
+  hash-map("rows" [1 "fill"] "children" vector(find-line(s) proc-table(s) if(s.open details(s) nil)))
+
+# ---- Repos ----
+
+PR-COLORS =:: {open: '#3fb950', merged: '#bc8cff', closed: '#f85149', draft: '#6e7681'}
+
+defn pr-style(st): fg(get(PR-COLORS st C-DIM))
+
+defn run-color(r):
+  res =: get(r "result")
+  cond:
+    nil?(res): C-WARN
+    (res == "success"): C-GOOD
+    (res == "skipped"): C-DIM
+    else: C-BAD
+
+defn pr-row(now p):
+  vector(vector(str("#" get(p "n")) fg(C-DIM)) vector(get(p "state") pr-style(get(p "state"))) get(p "title") vector(get(p "who") fg(C-ACCENT)) vector(ago(get(p "at") now) fg(C-DIM)))
+
+defn commit-row(now c):
+  vector(vector(get(c "sha") fg(C-WARN)) get(c "title") vector(get(c "who") fg(C-ACCENT)) vector(ago(get(c "at") now) fg(C-DIM)))
+
+defn run-row(now r):
+  vector(vector((get(r "result") || get(r "status")) fg(run-color(r))) get(r "name") vector(get(r "branch") fg(C-DIM)) vector(ago(get(r "at") now) fg(C-DIM)))
+
+# A table of what GitHub said, or why there's none yet.
+defn answer-table(d k id title cols widths row-fn more):
+  items =: get(d k)
+  err =: get(d str(k "-error"))
+  cond:
+    items: merge(hash-map("id" id "table" mapv(row-fn items) "header" cols "widths" widths "column-spacing" 1 "block" panel(title)) more)
+    err: hash-map("paragraph" vector(vector(str("GitHub says " err) fg(C-BAD)) vector(if(some(\(_ == err) ["HTTP 401" "HTTP 403" "HTTP 404"]) "A private repository, or too many asks? Press T to give a token." "") fg(C-DIM))) "block" panel(title))
+    else: hash-map("paragraph" vector(vector("asking GitHub..." fg(C-DIM))) "block" panel(title))
+
+defn repo-panels(s repo):
+  d =: get-in(s.repos ["data" repo] {})
+  now =: get(s.cur "clock")
+  pulls =: answer-table(d "pulls" "pulls" str(" Pull requests of " repo " ") ["PR" "STATE" "TITLE" "BY" "AGE"] [6 7 "fill" 14 12] partial(pr-row now) hash-map("selected" s.repos.pr "offset" s.repos.pr-off "highlight" hash-map("bg" C-PICK)))
+  commits =: answer-table(d "commits" "commits" " Commits " ["SHA" "MESSAGE" "AUTHOR" "AGE"] [8 "fill" 16 12] partial(commit-row now) hash-map())
+  runs =: answer-table(d "runs" "runs" " Workflow runs " ["RESULT" "WORKFLOW" "BRANCH" "AGE"] [10 "fill" 24 12] partial(run-row now) hash-map())
+  =>: hash-map("rows" ["fill" "fill" 8] "children" vector(pulls commits runs))
+
+defn repos-tab(s):
+  rs =: s.repos
+  list =: rs.list
+  next-in =: max(0 int((rs.due - s.t)))
+  watching =: hash-map("id" "repolist" "list" list "selected" if(empty?(list) nil rs.sel) "highlight" hash-map("fg" C-BG "bg" C-ACCENT) "block" panel(" Watching "))
+  tok =: if(token?(rs.token) "with a token" "no token")
+  note =: hash-map("paragraph" vector(vector(str("next ask in " next-in " s") fg(C-DIM)) vector(tok fg(C-DIM))) "block" panel(" GitHub "))
+  side =: hash-map("rows" ["fill" 4] "children" vector(watching note))
+  if empty?(list):
+    then: hash-map("paragraph" ["Nothing to watch. List repositories in data/watch.yaml, as repos [owner/name]."] "block" panel(" Repos "))
+    else: hash-map("cols" [24 "fill"] "children" vector(side repo-panels(s get(list rs.sel))))
+
+# The token field: shown as dots, with its last four characters.
+defn token-popup(s):
+  tok =: str(s.token-edit)
+  n =: count(tok)
+  shown =: if((n > 4) str(apply(str repeat(min(40 (n - 4)) "•")) subs(tok (n - 4))) tok)
+  help =: vector("A token with read access to these repositories, for private ones." fg(C-DIM))
+  where =: vector("It is kept in user://github-token, on this machine or in this browser." fg(C-DIM))
+  field =: hash-map("paragraph" shown "cursor" count(shown) "block" panel(" token "))
+  =>: hash-map(
+        "id" "token" "area" [20 14 80 11] "rows" [3 1 1] "margin" [1 1]
+        "block" merge(panel(" GitHub token ") hash-map("border-type" "double" "style" hash-map("bg" "#161b22")))
+        "children" vector(field hash-map("paragraph" vector(help)) hash-map("paragraph" vector(where))))
+
+defn screen(s):
+  body =:
+    cond:
+      (s.tab == 1): processes(s)
+      (s.tab == 2): repos-tab(s)
+      else: overview(s)
+  =>: hash-map("rows" [2 "fill" 1] "children" vector(header(s) body keyline(s) if(s.token-edit token-popup(s) nil)))

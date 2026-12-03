@@ -1,0 +1,83 @@
+!ys-0
+
+# GAUGELOFT: a system and repository monitor for the terminal that isn't
+# one. It is not a game: an app drawn with the tui plugin (ratatui's
+# widgets as data), fed by a small native plugin of its own, sysstat
+# (native/gay-sysstat: Linux's /proc through the procfs crate), and by
+# GitHub's REST API through the http effect.
+#
+#   1 2 3 / Tab        Overview, Processes, Repos
+#   Up Down PgUp PgDn  pick a process (or a repo's pull request)
+#   C M P N            sort processes by CPU, memory, PID or name
+#   /                  find a process by name or PID (Enter or Esc to stop)
+#   Enter              the picked process's details (Esc closes)
+#   Space              pause sampling
+#   D                  switch between this machine and the recorded feed
+#   R                  ask GitHub again now
+#   T                  give a GitHub token, for private repositories
+#   W                  record 60 s of samples to user://feed.yaml
+#   the mouse          click a tab, a row; the wheel scrolls
+#
+# src/10-sample.ys keeps the samples and what they mean (CPU, memory,
+# network rates, the process table), 20-repos.ys asks GitHub and keeps the
+# answers, 30-screen.ys turns the state into tui trees, 40-keys.ys reads
+# the keys and the mouse, 50-record.ys writes a feed.
+
+W =: 960
+H =: 540
+# The bitmap font at size 1: 8 x 8 glyphs in 8 x 12 cells, 120 x 45.
+OPTS =:: {cols: 120, rows: 45, cell: [8, 12], size: 1, bg: '#0d1117', fg: '#c9d1d9'}
+
+defn config()::
+  title: Gaugeloft
+  width:: W
+  height:: H
+  zoom: auto
+  tick-rate: 30
+  background: '#0d1117'
+  engine: "0.2"
+  requires: [tui, sysstat]
+  http: [api.github.com]
+
+defn init(env)::
+  tab: 0
+  t: 0
+  tick: 0
+  # live: sys-sample() every second; feed: data/feed.yaml's samples in turn
+  source: live
+  paused: false
+  feed:: get-in(env ["data" "feed" "samples"] [])
+  feed-i: 0
+  due: 0
+  prev: null
+  cur: null
+  cpu: {total: 0, cores: []}
+  hist: {cpu: [], mem: [], rx: [], tx: [], load: []}
+  rates: {rx: 0, tx: 0, forks: 0, switches: 0}
+  top: {rows: [], count: 0}
+  by: cpu
+  find: ''
+  finding: false
+  token-edit: null
+  sel: 0
+  sel-pid: null
+  off: 0
+  open: false
+  pick: null
+  pick-hist: []
+  rec: null
+  msg: ''
+  repos:: repos-init(get-in(env ["data" "watch"] {}))
+  over: []
+
+defn update(s in):
+  r =: tui(screen(s) OPTS)
+  s =: keys-update(s in r)
+  s =: assoc(s "tick" inc(s.tick) "t" (s.t + get(in "dt" 0)))
+  s =: record-update(repos-update(sample-update(s) in))
+  out =: get(s "out" [])
+  s =: dissoc(s "out")
+  =>: if(empty?(out) s apply(fx s out))
+
+defn view(s):
+  get(tui(screen(s) assoc(OPTS "t" s.t)) "view")
