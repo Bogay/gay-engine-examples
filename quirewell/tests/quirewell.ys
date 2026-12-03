@@ -1,0 +1,77 @@
+!ys-0
+
+# Quirewell's tests: run with `gay-engine test quirewell`. The fs answers
+# come in by hand, as the engine would deliver them.
+
+defn fsin(m): hash-map("fs" m)
+defn entry(n): hash-map("name" n "dir" false "size" 1)
+defn writes(fx): filter(\(get(_ "fs") == "write") fx)
+
+TEA =: "# 茶庭\n\n- [ ] 買**綠茶**\n- [x] water\n\nSee [[Garden]] and [[Missing note]].\n"
+
+# The first run: no notes folder, so the seed notes are copied.
+s0 =: test-init(1)
+r1 =: test-update(assoc(s0 "seed" {"Garden" "# Garden\n\nTea grows here. [[茶庭]]\n" "茶庭" TEA}) fsin({"list" {"error" "not found"}}))
+seeded =: r1.0
+real-seed =: test-update(s0 fsin({"list" {"entries" []}}))
+
+# Later runs read the notes that are there.
+l1 =: test-update(s0 fsin({"list" {"entries" [{"name" "Garden.md" "dir" false "size" 1}]}}))
+l2 =: test-step(l1.0 fsin({"read:Garden" {"text" "# G"}}))
+
+# A note that can't be read doesn't hold up the start.
+lb =: test-update(s0 fsin({"list" {"entries" [entry("A.md") entry("B.md")]}}))
+lb2 =: test-step(lb.0 fsin({"read:A" {"text" "# A"} "read:B" {"error" "not text"}}))
+
+# Typing: the note is dirty, then saved a second later.
+tea =: act(seeded {"open" "茶庭"}).0
+typed =: test-step(tea {"mouse" {"x" 500 "y" 300 "down" true "pressed" true}})
+typed =: test-step(typed {"text" "抹茶"})
+steps =: take(60 iterate(\(test-update(_.0 {})) vector(typed [])))
+wait =: count(take-while(\(empty?(writes(_.1))) steps))
+saving =: nth(steps wait)
+saved =: test-step(saving.0 fsin({"save:茶庭" {"ok" true}}))
+
+# Tasks and wiki links from the preview.
+ticked =: toggle-task(tea 3).0
+unticked =: toggle-task(tea 4).0
+followed =: follow-wiki(tea "garden").0
+created =: follow-wiki(tea "Missing note")
+
+# Search.
+found =: md-search(seeded.notes "綠茶")
+both =: md-search(seeded.notes "tea 茶庭")
+
+# The preview plan of the tea note: a task box to click, links to follow.
+planned =: ensure-plan(tea 500)
+hits =: mapcat(\(_.hits) planned.plan.items)
+re-planned =: ensure-plan(edited(planned str(planned.text "\nmore")) 500)
+
+# The stress note: 1,000 lines in three scripts.
+stress =: stress-text(1000)
+
+=>: check(
+  expect("seed notes are copied to user://notes" set(map(\(get(_ "path")) writes(r1.1))) set(["user://notes/Garden.md" "user://notes/茶庭.md"]))
+  expect("the game's own seed notes" sort(keys(real-seed.0.notes)) ["Welcome" "日本語メモ" "茶庭 Tea garden"])
+  expect("the first note opens" seeded.cur "Garden")
+  expect("notes read on a later run" vector(l2.cur l2.text) ["Garden" "# G"])
+  expect("a note that can't be read doesn't hold up the start" vector(lb2.ready lb2.cur get(lb2.toast "text")) [true "A" "Could not read B (not text)"])
+  expect("typing marks the note" boolean(typed.dirty) true)
+  truthy("typing lands in the note" \(clojure::string/includes?(_ "抹茶")) get(typed.notes "茶庭"))
+  expect("a second later it is written" map(\(get(_ "path")) writes(saving.1)) ["user://notes/茶庭.md"])
+  expect("about a second after the last key (30 updates a second)" wait 30)
+  expect("and is saved" unsaved?(saved) false)
+  expect("ticking a task" nth(clojure::string/split-lines(ticked.text) 2) "- [x] 買**綠茶**")
+  expect("unticking a task" nth(clojure::string/split-lines(unticked.text) 3) "- [ ] water")
+  expect("a wiki link opens the note, ignoring case" followed.cur "Garden")
+  expect("a link to no note makes it" vector(created.0.cur map(\(get(_ "path")) writes(created.1))) ["Missing note" ["user://notes/Missing note.md"]])
+  expect("search finds CJK" mapv(\(_.name) found) ["茶庭"])
+  expect("every word must be there; a name counts" mapv(\(_.name) both) ["Garden"])
+  expect("a hit's place" select-keys(found.0.hits.0 ["line" "col" "len"]) {"line" 3 "col" 9 "len" 2})
+  expect("the plan has every block" count(planned.plan.items) count(planned.doc.blocks))
+  expect("task boxes are on their lines" mapv(\(_.line) filter(\(_.kind == "task") hits)) [3 4])
+  expect("wiki links are clickable" mapv(\(_.href) filter(\(_.kind == "wiki") hits)) ["Garden" "Missing note"])
+  expect("an edit keeps the other blocks' layout" take(3 map(\(_.cmds) re-planned.plan.items)) take(3 map(\(_.cmds) planned.plan.items)))
+  expect("names lose slashes and leading dots" clean-name("../a/b:c") "a b c")
+  expect("the stress note has 1,000 lines and more" (count(clojure::string/split-lines(stress)) > 1000) true)
+  expect("backlinks" backlinks(assoc(seeded "cur" "茶庭")) ["Garden"]))
