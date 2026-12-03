@@ -1,0 +1,193 @@
+!ys-0
+
+# Drawing: the top bar, the tracks and the step grid, the selected track's
+# controls and its piano roll (or the drum kit).
+
+FONT =: "outfit"
+BG2 =: "#1f1b27"
+CELL-OFF =: "#2b2635"
+CELL-OFF2 =: "#231f2c"
+INK =: "#e9e3f0"
+DIM =: "#8d849b"
+
+defn R(x y w h color): hash-map("rect" vector(x y w h) "color" color)
+
+defn T(text x y size color & more):
+  =>: merge(hash-map("text" str(text) "x" x "y" y "size" size "color" color "font" FONT) apply(hash-map more))
+
+defn hover?(s c): inside?(c s.mouse.0 s.mouse.1)
+
+# A colour with a two-digit hex alpha on the end.
+defn alpha(color a): str(color a)
+
+# A colour mixed toward white by f (0 to 1).
+HEX =: "0123456789abcdef"
+
+defn hex-digit(c): or(clojure::string/index-of(HEX clojure::string/lower-case(c)) 0)
+
+defn channel(n i f):
+  v =: (hex-digit(subs(n (i * 2) ((i * 2) + 1))) * 16) + hex-digit(subs(n ((i * 2) + 1) ((i * 2) + 2)))
+  =>: min(255 int((v + ((255 - v) * f))))
+
+defn hex2(v): str(subs(HEX quot(v 16) (quot(v 16) + 1)) subs(HEX mod(v 16) (mod(v 16) + 1)))
+
+defn lighten(color f):
+  n =: subs(color 1 7)
+  =>: str("#" hex2(channel(n 0 f)) hex2(channel(n 1 f)) hex2(channel(n 2 f)))
+
+defn draw-all(s):
+  =>: vec(concat(draw-top(s) draw-tracks(s) draw-grid(s) draw-panel(s) draw-toast(s)))
+
+# ---- the top bar
+
+defn button-fill(s c on):
+  cond:
+    and(on get(c "red")): "#c8463c"
+    on: "#f0b25c"
+    get(c "box"): "#141119"
+    hover?(s c): "#3d3649"
+    else: "#302a3a"
+
+defn draw-button(s c):
+  on =: get(c "on")
+  fill =: button-fill(s c on)
+  ink =: if(and(on not(get(c "red"))) "#17141d" INK)
+  size =: if((c.h < 24) 12 14)
+  out =: vector(R(c.x c.y c.w c.h fill)
+                T(c.label (c.x + (c.w / 2)) (c.y + if((c.h < 24) 3 6)) size ink "align" "center"))
+  out =: if(get(c "cap") conj(out T(c.cap c.x (c.y - 13) 9 DIM)) out)
+  =>: if(get(c "lit") conj(out R(c.x ((c.y + c.h) + 2) c.w 3 "#5ce0c0")) out)
+
+defn draw-top(s):
+  =>: vec(cons(R(0 0 W 56 BG2) mapcat(\(draw-button(s _)) top-controls(s))))
+
+# ---- tracks and the grid
+
+defn draw-tracks(s):
+  song =: s.song
+  head =: vector(T(str(song.title "  ·  " key-name(song)) 14 54 12 DIM))
+  rows =: mapcat(\(draw-track-head(s _)) range(NT))
+  =>: into(head rows)
+
+defn draw-track-head(s tr):
+  tk =: track(s.song tr)
+  y =: row-y(tr)
+  col =: nth(TRACK-COLORS tr)
+  sel =: (s.sel == tr)
+  =>: vector(R(8 (y + 2) 196 (RH - 4) if(sel "#2e2839" "#1d1a24"))
+         R(8 (y + 2) 4 (RH - 4) col)
+         T(str((tr + 1) "  " tk.name) 20 (y + 8) 15 if(sel INK "#c3bacf"))
+         T(if(drum?(tk) tk.sample tk.wave) 104 (y + 10) 11 DIM)
+         R(150 (y + 6) 22 22 if(tk.mute "#e8735c" "#302a3a"))
+         T("M" 161 (y + 9) 12 if(tk.mute "#17141d" DIM) "align" "center")
+         R(176 (y + 6) 22 22 if(tk.solo "#f0d25c" "#302a3a"))
+         T("S" 187 (y + 9) 12 if(tk.solo "#17141d" DIM) "align" "center")
+         R(896 (y + 12) 48 8 "#141119")
+         R(896 (y + 12) (48 * min(1 nth(s.lvl tr))) 8 col))
+
+defn cell-base(col k v tk):
+  cond:
+    and(drum?(tk) (v == 2)): lighten(col 0.45)
+    and(drum?(tk) (v == 1)): col
+    and(not(drum?(tk)) (v >= 0)): col
+    even?(quot(k 4)): CELL-OFF
+    else: CELL-OFF2
+
+defn cell-color(s tr k v tk):
+  col =: nth(TRACK-COLORS tr)
+  here =: and(s.playing (s.ppat == s.pat) (s.pstep == k))
+  base =: cell-base(col k v tk)
+  on =: if(drum?(tk) (v > 0) (v >= 0))
+  c =: if(and(here on) lighten(base 0.6) base)
+  =>: if(and(tk.mute on) alpha(c "66") c)
+
+defn draw-grid(s):
+  song =: s.song
+  cells =: for([tr range(NT) k range(STEPS)] vector(tr k))
+  rects =: mapcat(\(vector(cell-x(_.1) (row-y(_.0) + 3) (CW - 4) (RH - 6))) cells)
+  colors =: mapv(\(cell-color(s _.0 _.1 cell(song s.pat _.0 _.1) track(song _.0))) cells)
+  nums =: mapv(\(T((_ + 1) (cell-x(_) + ((CW - 4) / 2)) 56 10 if((mod(_ 4) == 0) "#c3bacf" DIM) "align" "center")) range(STEPS))
+  notes =: keep(\(note-label(song s.pat _.0 _.1)) cells)
+  head =: if(and(s.playing (s.ppat == s.pat))
+             vector(R((cell-x(s.pstep) - 3) (RY0 + 1) (CW + 2) ((NT * RH) - 2) "#4a4258")
+                    R(cell-x(s.pstep) (RY0 - 4) (CW - 4) 3 "#f0b25c"))
+             vector())
+  =>: vec(concat(head vector(hash-map("rects" vec(rects) "colors" colors)) nums notes))
+
+defn note-label(song p tr k):
+  tk =: track(song tr)
+  v =: cell(song p tr k)
+  =>: if(and(not(drum?(tk)) (v >= 0))
+         T(note-name(note-semi(song tk v)) (cell-x(k) + ((CW - 4) / 2)) (row-y(tr) + 11) 10 "#17141d" "align" "center")
+         nil)
+
+# ---- the panel
+
+defn draw-panel(s):
+  tk =: track(s.song s.sel)
+  col =: nth(TRACK-COLORS s.sel)
+  hint =: if(drum?(tk) "A-L plays it live, R records while playing. Click a pad to change the sound."
+             "A-L plays the scale live, R records while playing. Wheel on a step moves its note.")
+  top =: vector(R(0 PANEL-Y W (H - PANEL-Y) BG2)
+                T(tk.name 12 (PANEL-Y + 6) 16 col)
+                T(hint 110 (PANEL-Y + 9) 11 DIM))
+  ctrls =: mapcat(\(draw-control(s tk _)) patch-controls(s))
+  right =: if(drum?(tk) draw-kit(s tk) draw-roll(s tk))
+  =>: vec(concat(top ctrls right))
+
+defn toggle-on?(v): or((v == true) and(string?(v) not(empty?(v))))
+
+defn control-share(c v):
+  cond:
+    get(c "cycle"): 1
+    get(c "toggle"): if(toggle-on?(v) 1 0)
+    else: slider-share(c v)
+
+defn draw-control(s tk c):
+  if (c.kind == "button"):
+    then: draw-button(s c)
+    else:
+      v =: get(tk c.key)
+      b =: bar-of(c)
+      col =: nth(TRACK-COLORS s.sel)
+      share =: control-share(c v)
+      =>: vector(T(c.label c.x (c.y + 2) 12 "#c3bacf")
+             R(b.x b.y b.w b.h if(hover?(s c) "#3d3649" "#141119"))
+             R(b.x b.y (b.w * share) b.h if(get(c "cycle") "#302a3a" alpha(col "cc")))
+             T(control-text(c v) if(get(c "cycle") (b.x + (b.w / 2)) ((b.x + b.w) + 6)) (c.y + 2) 12 INK
+               "align" if(get(c "cycle") "center" "left")))
+
+defn draw-roll(s tk):
+  song =: s.song
+  rows =: roll-rows(s)
+  n =: count(scale-of(song))
+  rh =: ROLL-H / rows
+  cw =: ROLL-W / STEPS
+  col =: nth(TRACK-COLORS s.sel)
+  row-y2 =: \(ROLL-Y + (((rows - 1) - _) * rh))
+  bands =: mapcat(\(vector(R(ROLL-X row-y2(_) ROLL-W (rh - 1) if((mod(_ n) == 0) "#2b2635" "#211d29"))
+                         T(note-name(note-semi(song tk _)) (ROLL-X - 6) (row-y2(_) + ((rh - 9) / 2)) 9
+                           if((mod(_ n) == 0) "#c3bacf" DIM) "align" "right")))
+                  range(rows))
+  beats =: mapv(\(R((ROLL-X + ((_ * 4) * cw)) ROLL-Y 1 ROLL-H "#3d3649")) range(1 4))
+  cells =: row(song s.pat s.sel)
+  notes =: mapcat(\(roll-notes(tk nth(cells _) _ rows cw rh col row-y2)) range(STEPS))
+  head =: if(and(s.playing (s.ppat == s.pat))
+             vector(R((ROLL-X + (s.pstep * cw)) ROLL-Y cw ROLL-H "#3d3649"))
+             vector())
+  =>: vec(concat(bands head beats notes))
+
+defn roll-notes(tk v k rows cw rh col row-y2):
+  ds =: if((v >= 0) filter(\(_ < rows) step-degrees(tk v)) vector())
+  =>: map(\(R(((ROLL-X + (k * cw)) + 1) (row-y2(_) + 1) (cw - 2) (rh - 3) if((_ == v) col alpha(col "88")))) ds)
+
+defn draw-kit(s tk):
+  col =: nth(TRACK-COLORS s.sel)
+  =>: mapcat(\(vector(R(_.x _.y _.w _.h if((_.id == tk.sample) alpha(col "dd") if(hover?(s _) "#3d3649" "#2b2635")))
+                  T(_.id (_.x + (_.w / 2)) (_.y + 24) 14 if((_.id == tk.sample) "#17141d" INK) "align" "center")))
+         kit-pads())
+
+defn draw-toast(s):
+  if (s.msg-t > 0):
+    then: vector(T(s.msg (W / 2) 340 12 alpha("#e9e3f0" if((s.msg-t > 0.5) "ff" "88")) "align" "center"))
+    else: vector()

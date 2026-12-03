@@ -1,0 +1,40 @@
+!ys-0
+
+# Saving and opening songs. The song is saved in the "song" slot a second
+# after the last change (and init carries on with it). Export writes it to
+# the player's folder as YAML, user://songs/<title>.yaml, in the same format
+# as data/demos.yaml; Open goes through the files there one by one.
+
+defn autosave(s):
+  if and(s.dirty ((s.now - s.edit-at) > 1.0)):
+    then: push-fx(assoc(s "dirty" false) save-effect(write-song(s.song) "song"))
+    else: s
+
+defn slug(title):
+  t =: clojure::string/replace(clojure::string/lower-case(str(title)) re-pattern("[^a-z0-9]+") "-")
+  t =: clojure::string/replace(t re-pattern("^-+|-+$") "")
+  =>: if(empty?(t) "untitled" t)
+
+defn export-song(s):
+  path =: str("user://songs/" slug(s.song.title) ".yaml")
+  =>: push-fx(s fs-write-yaml("export" path write-song(s.song) "A Reedloom song. Open it with Open, or add it to data/demos.yaml."))
+
+defn open-song(s): push-fx(s fs-list("songs" "user://songs"))
+
+defn handle-files(s in):
+  cond:
+    fs-error(in "export"): toast(s str("Couldn't export. " fs-error(in "export")))
+    fs-ok?(in "export"): toast(s str("Exported user://songs/" slug(s.song.title) ".yaml"))
+    fs-answer(in "songs"):
+      names =: vec(filter(\(clojure::string/ends-with?(_ ".yaml")) map(\(get(_ "name")) or(fs-entries(in "songs") vector()))))
+      if empty?(names):
+        then: toast(s "No songs in user://songs yet. Save one first.")
+        else:
+          name =: nth(names mod(s.open-i count(names)))
+          =>: push-fx(assoc(s "open-i" (s.open-i + 1)) fs-read("song" str("user://songs/" name) "yaml"))
+    fs-error(in "song"): toast(s str("Couldn't open it. " fs-error(in "song")))
+    fs-data(in "song"):
+      song =: read-song(fs-data(in "song"))
+      s =: if(s.playing stop-play(s) s)
+      =>: toast(assoc(edit(s song "open") "pat" 0) str("Opened " song.title))
+    else: s

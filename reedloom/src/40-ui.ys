@@ -1,0 +1,333 @@
+!ys-0
+
+# The layout and the mouse. The view (60-view.ys) and the mouse read the
+# same lists of controls, so what is drawn is what is clicked.
+
+GX =: 212      # the step grid
+CW =: 41
+GROUP-GAP =: 6
+RY0 =: 70
+RH =: 34
+PANEL-Y =: 356
+ROLL-X =: 484
+ROLL-W =: 464
+ROLL-Y =: 384
+ROLL-H =: 148
+
+defn cell-x(k): (GX + (k * CW)) + (quot(k 4) * GROUP-GAP)
+
+defn row-y(tr): RY0 + (tr * RH)
+
+defn inside?(c x y):
+  =>: and((x >= c.x) (x < (c.x + c.w)) (y >= c.y) (y < (c.y + c.h)))
+
+defn btn(id label x y w & more):
+  =>: merge(hash-map("id" id "kind" "button" "label" label "x" x "y" y "w" w "h" 28) apply(hash-map more))
+
+# ---- the top bar
+
+defn top-controls(s):
+  song =: s.song
+  pats =: mapv(\(btn(str("pat-" _) nth(PAT-NAMES _) (330 + (_ * 30)) 16 26 "on" (s.pat == _)
+                     "lit" and(s.playing (s.ppat == _))))
+               range(NP))
+  =>: into(vector(btn("play" if(s.playing "Stop" "Play") 12 16 58 "on" s.playing)
+                  btn("rec" "Rec" 74 16 42 "on" s.rec "red" true)
+                  btn("bpm-" "-" 126 16 20) btn("bpm" str(song.bpm) 148 16 40 "box" true "cap" "BPM") btn("bpm+" "+" 190 16 20)
+                  btn("swing-" "-" 220 16 20) btn("swing" str(int(clojure::math/round((song.swing * 100))) "%") 242 16 40 "box" true "cap" "SWING") btn("swing+" "+" 284 16 20)
+                  btn("song" "Song" 458 16 50 "on" song.song-mode)
+                  btn("chain" chain-text(song.chain) 512 16 104 "box" true "cap" "CHAIN")
+                  btn("root" nth(NOTE-NAMES song.root) 628 16 34 "cap" "KEY")
+                  btn("scale" song.scale 664 16 92)
+                  btn("demo" "Demo" 762 16 44 "cap" "SONGS")
+                  btn("open" "Open" 810 16 44)
+                  btn("export" "Save" 858 16 44)
+                  btn("undo" "Undo" 906 16 42))
+              pats)
+
+# ---- the track's own controls
+
+defn slider(key label x y lo hi & more):
+  =>: merge(hash-map("id" str("p-" key) "kind" "slider" "key" key "label" label
+                     "x" x "y" y "w" 200 "h" 20 "lo" lo "hi" hi)
+            apply(hash-map more))
+
+defn patch-controls(s):
+  tk =: track(s.song s.sel)
+  a =: 12
+  b =: 224
+  ys =: mapv(\(388 + (_ * 24)) range(6))
+  if drum?(tk):
+    then:
+      vector(slider("sample" "Sound" a ys.0 0 0 "cycle" KIT)
+             slider("tune" "Tune" a ys.1 -12 12 "int" true)
+             slider("vol" "Volume" a ys.2 0 1)
+             slider("pan" "Pan" a ys.3 -1 1)
+             slider("choke" "Choke" a ys.4 0 0 "toggle" "hh")
+             btn("euclid" "Spread hits (E)" b ys.0 200 "h" 20)
+             btn("rotate" "Shift right" b ys.1 200 "h" 20)
+             btn("accents" "Accent the downbeats" b ys.2 200 "h" 20)
+             btn("clear" "Clear the track" b ys.3 200 "h" 20)
+             btn("mute" if(tk.mute "Unmute (M)" "Mute (M)") b ys.4 200 "h" 20 "on" tk.mute))
+    else:
+      vector(slider("wave" "Wave" a ys.0 0 0 "cycle" WAVES)
+             slider("oct" "Octave" a ys.1 -2 2 "int" true)
+             slider("a" "Attack" a ys.2 0 1 "unit" "s")
+             slider("d" "Decay" a ys.3 0 2 "unit" "s")
+             slider("s" "Sustain" a ys.4 0 1)
+             slider("r" "Release" a ys.5 0 2 "unit" "s")
+             slider("gate" "Gate" b ys.0 0.25 16 "unit" " steps")
+             slider("vol" "Volume" b ys.1 0 1)
+             slider("pan" "Pan" b ys.2 -1 1)
+             slider("glide" "Glide" b ys.3 0 0 "toggle" true)
+             slider("chord" "Chords" b ys.4 0 0 "toggle" true)
+             btn("idea" "New idea (N)" b ys.5 98 "h" 20)
+             btn("clear" "Clear" (b + 102) ys.5 98 "h" 20))
+
+# Where a slider's bar is, and its value as a share of it.
+defn bar-of(c): hash-map("x" (c.x + 64) "y" (c.y + 5) "w" 96 "h" 10)
+
+defn slider-share(c v): min(1 max(0 ((v - c.lo) / (c.hi - c.lo))))
+
+defn slider-value(c x):
+  b =: bar-of(c)
+  f =: min(1 max(0 ((x - b.x) / b.w)))
+  v =: c.lo + (f * (c.hi - c.lo))
+  =>: if(get(c "int") int(clojure::math/round(v)) (clojure::math/round((v * 100)) / 100.0))
+
+defn control-text(c v):
+  cond:
+    get(c "cycle"): str(v)
+    get(c "toggle"): if(toggle-on?(v) "on" "off")
+    get(c "int"): str(if((v > 0) "+" "") v)
+    else: str((clojure::math/round((v * 100)) / 100.0) get(c "unit" ""))
+
+# ---- hits
+
+defn grid-hit(x y):
+  tr =: int(clojure::math/floor(((y - RY0) / RH)))
+  span =: (4 * CW) + GROUP-GAP
+  rel =: x - GX
+  g =: int(clojure::math/floor((rel / span)))
+  within =: rel - (g * span)
+  k =: (g * 4) + int(clojure::math/floor((within / CW)))
+  =>: if(and((tr >= 0) (tr < NT) (rel >= 0) (g < 4) (within < (4 * CW))) vector(tr k) nil)
+
+defn header-hit(x y):
+  tr =: int(clojure::math/floor(((y - RY0) / RH)))
+  =>: if(and((x >= 12) (x < 204) (tr >= 0) (tr < NT)) tr nil)
+
+defn roll-rows(s): deg-rows(s.song)
+
+defn roll-hit(s x y):
+  rows =: roll-rows(s)
+  col =: int(clojure::math/floor((((x - ROLL-X) * STEPS) / ROLL-W)))
+  r =: int(clojure::math/floor((((y - ROLL-Y) * rows) / ROLL-H)))
+  =>: if(and((col >= 0) (col < STEPS) (r >= 0) (r < rows)) vector(col ((rows - 1) - r)) nil)
+
+defn kit-pads():
+  =>: mapv(\(hash-map("id" nth(KIT _) "x" (ROLL-X + (mod(_ 4) * 116)) "y" (ROLL-Y + (quot(_ 4) * 74)) "w" 108 "h" 66))
+           range(count(KIT)))
+
+defn hit(cs x y): first(filter(\(inside?(_ x y)) cs))
+
+# ---- the mouse
+
+defn handle-mouse(s in):
+  x =: in.mouse.x
+  y =: in.mouse.y
+  left =: get(in.pressed "mouse-left")
+  right =: get(in.pressed "mouse-right")
+  held =: or(get(in.keys "mouse-left") get(in.keys "mouse-right"))
+  s =: buttons(s x y left right held)
+  s =: if(held s assoc(s "drag" nil))
+  w =: in.mouse.wheel
+  =>: if(zero?(w) s wheel(s x y if((w < 0) 1 -1)))
+
+defn buttons(s x y left right held):
+  cond:
+    or(left right): press(s x y boolean(right))
+    and(held s.drag): drag(s x y)
+    else: s
+
+defn press(s x y right):
+  top =: hit(top-controls(s) x y)
+  pc =: hit(patch-controls(s) x y)
+  g =: grid-hit(x y)
+  h =: header-hit(x y)
+  tk =: track(s.song s.sel)
+  cond:
+    top: top-action(s top.id right)
+    pc: patch-press(s pc x right)
+    g: grid-press(s g.0 g.1 right)
+    h: header-press(s h x)
+    and(drum?(tk) hit(kit-pads() x y)): kit-press(s get(hit(kit-pads() x y) "id"))
+    and(not(drum?(tk)) roll-hit(s x y)): roll-press(s roll-hit(s x y) right)
+    else: s
+
+defn drag(s x y):
+  d =: s.drag
+  cond:
+    (d.kind == "grid"):
+      g =: grid-hit(x y)
+      =>: if(and(g (g.0 == d.tr)) edit-quiet(s set-cell(s.song s.pat d.tr g.1 d.val)) s)
+    (d.kind == "roll"):
+      r =: roll-hit(s x y)
+      v =: if(and(r (d.val >= 0)) r.1 -1)
+      =>: if(r edit-quiet(s set-cell(s.song s.pat s.sel r.0 v)) s)
+    (d.kind == "slider"):
+      c =: first(filter(\(_.id == d.id) patch-controls(s)))
+      =>: if(c edit-quiet(s set-track(s.song s.sel c.key slider-value(c x))) s)
+    else: s
+
+# ---- the top bar
+
+defn bump(s k by lo hi):
+  v =: min(hi max(lo (get(s.song k) + by)))
+  =>: edit(s assoc(s.song k (clojure::math/round((v * 100)) / 100.0)) k)
+
+defn bump-bpm(s by): edit(s assoc(s.song "bpm" min(220 max(50 (s.song.bpm + by)))) "bpm")
+
+defn top-action(s id right):
+  song =: s.song
+  cond:
+    (id == "play"): if(s.playing stop-play(s) start-play(s))
+    (id == "rec"): toast(assoc(s "rec" not(s.rec)) if(s.rec "Recording off." "Recording. Play A S D F G H J K L while it runs."))
+    (id == "bpm-"): bump-bpm(s -1)
+    (id == "bpm+"): bump-bpm(s 1)
+    (id == "bpm"): bump-bpm(s if(right -5 5))
+    (id == "swing-"): bump(s "swing" -0.02 0 0.5)
+    (id == "swing+"): bump(s "swing" 0.02 0 0.5)
+    (id == "swing"): bump(s "swing" if(right -0.05 0.05) 0 0.5)
+    (id == "song"): edit(s assoc(song "song-mode" not(song.song-mode)) "song")
+    (id == "chain"):
+      c =: if(right if((count(song.chain) > 1) pop(song.chain) song.chain) if((count(song.chain) < 16) conj(song.chain s.pat) song.chain))
+      =>: edit(s assoc(song "chain" c) "chain")
+    (id == "root"): edit(s assoc(song "root" mod((song.root + if(right 11 1)) 12)) "root")
+    (id == "scale"): edit(s assoc(song "scale" cycle-in(SCALE-NAMES song.scale if(right -1 1))) "scale")
+    (id == "demo"): load-demo(s)
+    (id == "open"): open-song(s)
+    (id == "export"): export-song(s)
+    (id == "undo"): if(right redo(s) undo(s))
+    (id == "redo"): redo(s)
+    clojure::string/starts-with?(id "pat-"): pick-pattern(s clojure::string/index-of("0123" subs(id 4)))
+    else: s
+
+defn pick-pattern(s p):
+  =>: toast(assoc(s "pat" p) str("Pattern " nth(PAT-NAMES p) if(s.song.song-mode " (song mode plays the chain)" "")))
+
+defn load-demo(s):
+  i =: mod((s.demo-i + 1) count(s.demos))
+  d =: nth(s.demos i)
+  s =: if(s.playing stop-play(s) s)
+  =>: toast(assoc(edit(s d "demo") "demo-i" i "pat" 0) str("Demo song " d.title))
+
+# ---- tracks and steps
+
+defn header-press(s tr x):
+  tk =: track(s.song tr)
+  cond:
+    (x >= 176): edit(s set-track(s.song tr "solo" not(tk.solo)) "solo")
+    (x >= 150): edit(s set-track(s.song tr "mute" not(tk.mute)) "mute")
+    else: assoc(s "sel" tr)
+
+# What a click on a step sets it to: a drum toggles (right click: accent),
+# a synth step takes the last note used on the track, or is cleared.
+defn step-value(tk cur right last):
+  cond:
+    drum?(tk): if(right if((cur == 2) 1 2) if((cur > 0) 0 1))
+    right: -1
+    (cur >= 0): -1
+    else: last
+
+defn grid-press(s tr st right):
+  tk =: track(s.song tr)
+  cur =: cell(s.song s.pat tr st)
+  v =: step-value(tk cur right get(get(s "lastdeg" hash-map()) tr if(tk.chord 0 7)))
+  s =: assoc(edit(s set-cell(s.song s.pat tr st v) "step") "sel" tr
+             "drag" hash-map("kind" "grid" "tr" tr "val" v))
+  =>: audition(s tr v)
+
+# Let a placed note be heard while the song is stopped.
+defn audition(s tr v):
+  tk =: track(s.song tr)
+  cond:
+    or(s.playing (v < 0) (drum?(tk) && (v == 0))): s
+    drum?(tk): hit-drum(s tr tk (v == 2))
+    else: note-on(s tr tk step-degrees(tk v) s.now (s.now + (step-len(s.song) * max(1 min(4 tk.gate)))) nil)
+
+defn roll-press(s r right):
+  st =: r.0
+  d =: r.1
+  cur =: cell(s.song s.pat s.sel st)
+  v =: if(or(right (cur == d)) -1 d)
+  s =: edit(s set-cell(s.song s.pat s.sel st v) "note")
+  s =: assoc(s "drag" hash-map("kind" "roll" "val" v) "lastdeg" assoc(get(s "lastdeg" hash-map()) s.sel if((v >= 0) v d)))
+  =>: audition(s s.sel v)
+
+defn kit-press(s name):
+  s =: edit(s set-track(s.song s.sel "sample" name) "sound")
+  =>: hit-drum(s s.sel track(s.song s.sel) false)
+
+defn patch-press(s c x right):
+  tk =: track(s.song s.sel)
+  k =: get(c "key")
+  cond:
+    (c.kind == "button"): track-action(s c.id)
+    get(c "cycle"): edit(s set-track(s.song s.sel k cycle-in(c.cycle get(tk k) if(right -1 1))) k)
+    get(c "toggle"):
+      on =: get(tk k)
+      v =: if((c.toggle == true) not(on) if(empty?(on) c.toggle ""))
+      =>: edit(s set-track(s.song s.sel k v) k)
+    else:
+      s =: edit(s set-track(s.song s.sel k slider-value(c x)) k)
+      =>: assoc(s "drag" hash-map("kind" "slider" "id" c.id))
+
+defn track-action(s id):
+  song =: s.song
+  tr =: s.sel
+  tk =: track(song tr)
+  cells =: row(song s.pat tr)
+  cond:
+    (id == "euclid"): spread(s)
+    (id == "rotate"): edit(s set-row(song s.pat tr rotate-row(cells)) "rotate")
+    (id == "accents"): edit(s set-row(song s.pat tr mapv(\(if(and((_2 > 0) (mod(_1 4) == 0)) 2 _2)) range(STEPS) cells)) "accents")
+    (id == "clear"): edit(s set-row(song s.pat tr vec(repeat(STEPS empty-cell(tk)))) "clear")
+    (id == "mute"): edit(s set-track(song tr "mute" not(tk.mute)) "mute")
+    (id == "idea"): new-idea(s)
+    else: s
+
+defn spread(s):
+  tr =: s.sel
+  tk =: track(s.song tr)
+  if drum?(tk):
+    then:
+      k =: inc(mod(hits(row(s.song s.pat tr)) 8))
+      =>: toast(edit(s set-row(s.song s.pat tr euclid(k STEPS)) "euclid") str(k " hits spread over 16 steps"))
+    else: s
+
+defn new-idea(s):
+  tk =: track(s.song s.sel)
+  if drum?(tk):
+    then: spread(s)
+    else: toast(edit(s set-row(s.song s.pat s.sel idea(s s.sel)) "idea") str("A new idea for " tk.name))
+
+# ---- the wheel (dir 1 is up)
+
+defn wheel(s x y dir):
+  top =: hit(top-controls(s) x y)
+  pc =: hit(patch-controls(s) x y)
+  g =: grid-hit(x y)
+  cond:
+    and(top (top.id == "bpm")): bump-bpm(s dir)
+    and(top (top.id == "swing")): bump(s "swing" (dir * 0.01) 0 0.5)
+    and(pc (pc.kind == "slider") not(get(pc "cycle")) not(get(pc "toggle"))):
+      v =: get(track(s.song s.sel) pc.key)
+      step =: if(get(pc "int") 1 ((pc.hi - pc.lo) / 50))
+      v2 =: min(pc.hi max(pc.lo (v + (dir * step))))
+      =>: edit(s set-track(s.song s.sel pc.key if(get(pc "int") v2 (clojure::math/round((v2 * 100)) / 100.0))) pc.key)
+    and(g not(drum?(track(s.song g.0))) (cell(s.song s.pat g.0 g.1) >= 0)):
+      d =: min((deg-rows(s.song) - 1) max(0 (cell(s.song s.pat g.0 g.1) + dir)))
+      s =: edit(s set-cell(s.song s.pat g.0 g.1 d) "note")
+      =>: audition(assoc(s "sel" g.0 "lastdeg" assoc(get(s "lastdeg" hash-map()) g.0 d)) g.0 d)
+    else: s
