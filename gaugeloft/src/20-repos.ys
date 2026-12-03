@@ -1,0 +1,147 @@
+!ys-0
+
+# The Repos tab: pull requests, commits and workflow runs of the GitHub
+# repositories data/watch.yaml lists, asked for with the http effect every
+# `every` seconds (and on R). GitHub answers without a token for public
+# repositories, 60 requests an hour per address, which is three a repo a
+# poll: a 5-minute poll of three repos is 36 an hour.
+#
+# A private repository needs a token: T on the Repos tab takes one (a
+# fine-grained token with read access, or `gh auth token`) and keeps it in
+# the player's folder as user://github-token, a file of one line. The app
+# reads it with fs before its first ask and sends it as a header. It is kept in the state
+# (F1 shows it) and a `run --record` recording holds the fs answer, so don't
+# share a recording made with a token (FRICTION.md 4).
+
+API =: 'https://api.github.com/repos/'
+HEADERS =:: {Accept: application/vnd.github+json, User-Agent: gaugeloft, X-GitHub-Api-Version: '2022-11-28'}
+KINDS =:: [pulls, commits, runs]
+NO-TOKEN =:: [unread, reading, none]
+
+defn token?(tok): (string?(tok) && not(some(\(_ == tok) NO-TOKEN)))
+
+defn repos-init(w):
+  list =: vec(get(w "repos" []))
+  =>: hash-map("list" list "every" get(w "every" 300) "due" 0 "sel" 0 "pr" 0 "pr-off" 0 "data" hash-map() "asked" nil "token" "unread")
+
+defn headers(rs):
+  tok =: rs.token
+  =>: if(token?(tok) assoc(HEADERS "Authorization" str("Bearer " tok)) HEADERS)
+
+defn kind-url(repo k):
+  cond:
+    (k == "pulls"): str(API repo "/pulls?state=all&sort=updated&direction=desc&per_page=12")
+    (k == "commits"): str(API repo "/commits?per_page=12")
+    else: str(API repo "/actions/runs?per_page=8")
+
+defn req-id(repo k): str(k " " repo)
+
+# Each answer cut down to what the tab shows, so the state stays small
+# (a pull request's JSON is a few KB each).
+defn first-line(t): first(clojure::string/split-lines(str(t "")))
+
+defn pr-state(p):
+  cond:
+    get(p "merged_at"): "merged"
+    (get(p "state") == "closed"): "closed"
+    get(p "draft"): "draft"
+    else: "open"
+
+defn cut-pull(p)::
+  n:: get(p "number")
+  title:: str(get(p "title") "")
+  state:: pr-state(p)
+  who:: get-in(p ["user" "login"] "?")
+  at:: get(p "updated_at")
+
+defn cut-commit(c)::
+  sha:: subs(str(get(c "sha") "0000000") 0 7)
+  title:: first-line(get-in(c ["commit" "message"]))
+  who:: get-in(c ["commit" "author" "name"] "?")
+  at:: get-in(c ["commit" "author" "date"])
+
+defn cut-run(r)::
+  name:: str(get(r "name") "")
+  branch:: str(get(r "head_branch") "")
+  status:: get(r "status")
+  result:: get(r "conclusion")
+  at:: get(r "created_at")
+
+defn cut(k body):
+  cond:
+    (k == "pulls"): mapv(cut-pull body)
+    (k == "commits"): mapv(cut-commit body)
+    else: mapv(cut-run get(body "workflow_runs" []))
+
+# The answers in this input, if any, into the repo's data.
+defn repo-kinds(rs):
+  mapcat(fn([repo] map(fn([k] vector(repo k)) KINDS) ) rs.list)
+
+defn repos-take(rs in):
+  reduce _ rs repo-kinds(rs):
+    fn(rs rk):
+      repo k =: rk
+      a =: http-answer(in req-id(repo k))
+      cond:
+        not(a): rs
+        get(a "ok"): assoc-in(rs ["data" repo k] cut(k get(a "body")))
+        else: assoc-in(rs ["data" repo str(k "-error")] http-error(in req-id(repo k)))
+
+defn repos-ask(s):
+  rs =: s.repos
+  asks =: map(fn([rk] http-get(req-id(rk.0 rk.1) kind-url(rk.0 rk.1) headers(rs))) repo-kinds(rs))
+  s =: reduce(out-fx s asks)
+  =>: assoc(s "repos" assoc(rs "due" (s.t + rs.every) "asked" get(s.cur "clock")))
+
+# The token file's answer: its first line, or "none" when there is none.
+defn token-take(rs in):
+  cond:
+    (rs.token != "reading"): rs
+    fs-text(in "token"): assoc(rs "token" (clojure::string/trim(first-line(fs-text(in "token"))) || "none"))
+    fs-error(in "token"): assoc(rs "token" "none")
+    else: rs
+
+defn repos-update(s in):
+  s =: assoc(s "repos" token-take(repos-take(s.repos in) in))
+  cond:
+    empty?(s.repos.list): s
+    (s.repos.token == "unread"): out-fx(assoc-in(s ["repos" "token"] "reading") fs-read("token" "user://github-token" "text"))
+    (s.repos.token == "reading"): s
+    (s.t >= s.repos.due): repos-ask(s)
+    else: s
+
+defn repos-refresh(s):
+  assoc-in(s ["repos" "due"] 0)
+
+# ---- times ----
+
+# An ISO time from GitHub ("2026-12-03T01:22:33Z") as Unix seconds: days
+# from the civil date (Howard Hinnant's algorithm), then the clock.
+defn iso-secs(t):
+  m =: re-find(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/ str(t ""))
+  if m: civil-secs(mapv(parse-long rest(m))) nil
+
+defn civil-secs(v):
+  y mo d hh mm ss =: v
+  y2 =: if((mo <= 2) (y - 1) y)
+  era =: quot(y2 400)
+  yoe =: y2 - (era * 400)
+  mp =: mod((mo + 9) 12)
+  doy =: quot(((153 * mp) + 2) 5) + (d - 1)
+  doe =: ((yoe * 365) + quot(yoe 4) + doy) - quot(yoe 100)
+  days =: ((era * 146097) + doe) - 719468
+  =>: (days * 86400) + (hh * 3600) + (mm * 60) + ss
+
+# How long ago, from now (Unix seconds, or nil: then the date itself).
+defn ago(t now):
+  secs =: iso-secs(t)
+  cond:
+    not(secs): ""
+    not(now): str(subs(str(t) 5 10) " " subs(str(t) 11 16))
+    else:
+      d =: max(0 (now - secs))
+      cond:
+        (d < 60): "now"
+        (d < 3600): str(quot(int(d) 60) "m")
+        (d < 86400): str(quot(int(d) 3600) "h")
+        else: str(quot(int(d) 86400) "d")

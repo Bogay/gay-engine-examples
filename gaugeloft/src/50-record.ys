@@ -1,0 +1,49 @@
+!ys-0
+
+# W records the next 60 seconds of live samples and writes them to
+# user://feed.yaml: a feed for data/feed.yaml, which the tests, the shots
+# and the browser (no /proc there) play instead of this machine. A full
+# process table every second is a lot of YAML, so the feed keeps the 40
+# processes that used the most CPU over the minute and the 10 biggest.
+
+REC-SAMPLES =: 61
+
+defn record-start(s):
+  cond:
+    s.rec: assoc(s "msg" "already recording")
+    (s.source != "live"): assoc(s "msg" "switch to live (d) to record")
+    else: assoc(s "rec" [] "msg" "recording 60 s of samples...")
+
+defn proc-col(smp k): get-in(smp ["procs" k] [])
+
+defn tick-by-pid(smp):
+  zipmap(proc-col(smp "pid") proc-col(smp "ticks"))
+
+# The pids worth keeping: the 40 that used the most CPU over the minute,
+# counting the ones that started or ended in it, and the 10 biggest.
+defn keep-pids(samples):
+  firsts =: reduce(\(merge(tick-by-pid(_2) _1)) hash-map() samples)
+  lasts =: reduce(\(merge(_1 tick-by-pid(_2))) hash-map() samples)
+  busy =: take(40 sort-by(\(0 - (get(lasts _) - get(firsts _))) keys(lasts)))
+  z =: last(samples)
+  big =: take(10 sort-by(\(0 - get(_ 1)) map(vector proc-col(z "pid") proc-col(z "rss"))))
+  =>: set(concat(busy map(first big)))
+
+defn trim-sample(pids smp):
+  idx =: vec(keep-indexed(fn([i p] if(contains?(pids p) i nil)) proc-col(smp "pid")))
+  cols =: map(fn([k] vector(k mapv(\(get(proc-col(smp k) _)) idx))) ["pid" "name" "state" "ticks" "rss" "threads"])
+  =>: assoc(dissoc(smp "clock") "host" "demo-box" "procs" into(hash-map() cols))
+
+defn record-update(s):
+  rec =: s.rec
+  cur =: s.cur
+  fresh =: (rec && cur && (empty?(rec) || (get(last(rec) "time") != get(cur "time"))))
+  rec =: if(fresh conj(rec cur) rec)
+  cond:
+    not(rec): s
+    (count(rec) >= REC-SAMPLES):
+      pids =: keep-pids(rec)
+      feed =: hash-map("samples" mapv(partial(trim-sample pids) rec))
+      header =: "Gaugeloft's recorded feed, 61 samples from sys-sample, one a second (W in the app)."
+      =>: out-fx(assoc(s "rec" nil "msg" "wrote user://feed.yaml") fs-write-yaml("feed" "user://feed.yaml" feed header))
+    else: assoc(s "rec" rec)

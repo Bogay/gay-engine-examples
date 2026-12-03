@@ -1,0 +1,134 @@
+!ys-0
+
+# Keys and the mouse. update draws the screen first (tui), so a click is
+# read against what the person sees: tui-hit for the ids under it, tui-row
+# for a table's row.
+
+defn pressed?(in k): boolean(get-in(in ["pressed" k]))
+
+defn held-or-pressed?(in k):
+  boolean(get-in(in ["pressed" k]) || get-in(in ["repeated" k]))
+
+defn under?(ids id): boolean(some(\(_ == id) ids))
+
+# Which tab a click at column col of the tabs' area is on: each title is
+# its own width, with a one-cell divider between.
+defn tab-at(col):
+  ends =: reductions(+ map(\(count(_) + 1) TABS))
+  =>: first(keep-indexed(fn([i e] if((col < e) i nil)) ends))
+
+defn mouse-cell(in r):
+  hit =: tui-hit(r get(in.mouse "x" -1) get(in.mouse "y" -1))
+  =>: hit
+
+defn click?(in): boolean(get(in.mouse "pressed"))
+
+defn double-click?(in): (get(in.mouse "clicks" 0) == 2)
+
+defn wheel(in):
+  w =: get(in.mouse "wheel" 0)
+  cond:
+    (w > 0): 1
+    (w < 0): -1
+    else: 0
+
+# Up/down, page keys, home/end and the wheel as a move of the pick.
+defn pick-step(in page):
+  cond:
+    held-or-pressed?(in "down"): 1
+    held-or-pressed?(in "up"): -1
+    held-or-pressed?(in "pagedown"): page
+    held-or-pressed?(in "pageup"): (0 - page)
+    pressed?(in "home"): -100000
+    pressed?(in "end"): 100000
+    else: wheel(in)
+
+defn tab-key(s in hit):
+  ids =: get(hit "ids" [])
+  area =: get-in(s ["areas" "tabs"])
+  cond:
+    pressed?(in "1"): 0
+    pressed?(in "2"): 1
+    pressed?(in "3"): 2
+    pressed?(in "tab"): mod(inc(s.tab) count(TABS))
+    (click?(in) && under?(ids "tabs") && area): (tab-at((get(get(hit "cell") 0) - get(area 0))) || s.tab)
+    else: s.tab
+
+SORT-KEYS =:: {c: cpu, m: mem, p: pid, n: name}
+
+defn sort-key(in): first(keep(\(if(pressed?(in _) get(SORT-KEYS _) nil)) keys(SORT-KEYS)))
+
+defn open-pick(s):
+  row =: get(get(s.top "rows") s.sel)
+  =>: if(row assoc(s "open" true "pick" get(row "pid") "pick-hist" []) s)
+
+defn procs-keys(s in r ids):
+  n =: count(get(s.top "rows"))
+  row =: if(under?(ids "procs") tui-row(r "procs" in.mouse.x in.mouse.y) nil)
+  by =: sort-key(in)
+  s =: if(by retop(assoc(s "by" by "sel" 0)) s)
+  sel =: if((click?(in) && row) row (s.sel + pick-step(in 20)))
+  sel =: max(0 min((n - 1) sel))
+  s =: assoc(s "sel" sel "sel-pid" get(get(get(s.top "rows") sel) "pid"))
+  cond:
+    pressed?(in "slash"): assoc(s "finding" true)
+    pressed?(in "/"): assoc(s "finding" true)
+    (pressed?(in "enter") || (double-click?(in) && row)): open-pick(s)
+    else: s
+
+defn repos-keys(s in r ids):
+  rs =: s.repos
+  pulls =: count(get-in(rs ["data" get(rs.list rs.sel) "pulls"] []))
+  repo-row =: if(under?(ids "repolist") tui-row(r "repolist" in.mouse.x in.mouse.y) nil)
+  pr-row =: if(under?(ids "pulls") tui-row(r "pulls" in.mouse.x in.mouse.y) nil)
+  sel =: if((click?(in) && repo-row) repo-row rs.sel)
+  sel =: mod((sel + if(pressed?(in "right") 1 if(pressed?(in "left") -1 0)) + count(rs.list)) max(1 count(rs.list)))
+  pr =: if((click?(in) && pr-row) pr-row (rs.pr + pick-step(in 5)))
+  pr =: if((sel != rs.sel) 0 max(0 min((pulls - 1) pr)))
+  s =: if(pressed?(in "r") repos-refresh(s) s)
+  s =: if(pressed?(in "t") assoc(s "token-edit" "") s)
+  =>: assoc-in(s ["repos"] merge(s.repos hash-map("sel" sel "pr" pr "pr-off" get-in(r ["states" "pulls" "offset"] 0))))
+
+# The token field (T on the Repos tab): typed or pasted, kept as
+# user://github-token on Enter.
+defn token-keys(s in):
+  cond:
+    pressed?(in "escape"): assoc(s "token-edit" nil)
+    pressed?(in "enter"):
+      tok =: clojure::string/trim(s.token-edit)
+      s =: assoc(s "token-edit" nil "msg" if(empty?(tok) "token cleared" "token saved in user://github-token"))
+      s =: assoc-in(s ["repos" "token"] if(empty?(tok) "none" tok))
+      =>: out-fx(repos-refresh(s) fs-write-text("token-saved" "user://github-token" tok))
+    else: assoc(s "token-edit" type-into(s.token-edit in))
+
+defn finding-keys(s in):
+  find =: type-into(s.find in)
+  s =:
+    cond:
+      pressed?(in "escape"): assoc(s "find" "" "finding" false)
+      pressed?(in "enter"): assoc(s "finding" false)
+      else: assoc(s "find" find)
+  =>: if((s.find != get(s "last-find" "")) retop(assoc(s "sel" 0 "last-find" s.find)) s)
+
+defn main-keys(s in r hit):
+  ids =: get(hit "ids" [])
+  s =: assoc(s "tab" tab-key(s in hit))
+  s =: if(pressed?(in "space") assoc(s "paused" not(s.paused)) s)
+  s =: if(pressed?(in "d") toggle-source(s) s)
+  s =: if(pressed?(in "w") record-start(s) s)
+  cond:
+    (s.tab == 1): procs-keys(s in r ids)
+    (s.tab == 2): repos-keys(s in r ids)
+    else: s
+
+defn keys-update(s in r):
+  hit =: mouse-cell(in r)
+  ids =: get(hit "ids" [])
+  s =: assoc(s "areas" get(r "areas") "off" get-in(r ["states" "procs" "offset"] s.off))
+  cond:
+    s.token-edit: token-keys(s in)
+    s.finding: finding-keys(s in)
+    s.open:
+      close =: (pressed?(in "escape") || pressed?(in "enter") || (click?(in) && not(under?(ids "details"))))
+      =>: if(close assoc(s "open" false) s)
+    else: main-keys(s in r hit)
