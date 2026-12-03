@@ -1,0 +1,164 @@
+!ys-0
+
+# Files: the samples (data/sample-*.yaml), the player's graphs in
+# user://graphs/, saving, exporting and the dialogs that ask first.
+
+GRAPHS =: "user://graphs"
+EXPORTS =: "user://exports"
+
+defn slug(name):
+  t =: clojure::string/lower-case(str(name))
+  t =: clojure::string/replace(t /[^a-z0-9]+/ "-")
+  t =: clojure::string/replace(t /^-+|-+$/ "")
+  =>: if(empty?(t) "untitled" t)
+
+defn file-path-of(name): str(GRAPHS "/" slug(name) ".yaml")
+
+defn refresh(s): push-fx(s fs-list("ls" GRAPHS))
+
+# Start editing doc, as the file at path (nil: not saved anywhere yet).
+defn load-doc(s doc path):
+  s =: assoc(s "hist" undo-new(doc {"limit" 200}) "path" path "sel" vector() "drag" nil)
+  s =: assoc(s "hist" undo-mark-saved(s.hist))
+  =>: fit-view(s)
+
+defn new-doc():
+  hash-map("name" "Untitled" "next" 3 "wires" vector(hash-map("from" "n1.u" "to" "n2.color"))
+           "entities" hash-map("n1" hash-map("id" "n1" "type" "uv" "pos" vector(0 0))
+                               "n2" hash-map("id" "n2" "type" "output" "pos" vector(280 0))))
+
+defn open-item(s item):
+  cond:
+    clojure::string/starts-with?(item "data:"):
+      d =: file-doc(get(s.samples subs(item 5)))
+      if string?(d):
+        then: toast(s d)
+        else: toast(load-doc(s d nil) str("Opened the sample " get(d "name") ". Saving makes your own copy."))
+    clojure::string/starts-with?(item "user:"):
+      path =: str(GRAPHS "/" subs(item 5))
+      =>: assoc(push-fx(s fs-read("open" path "yaml")) "opening" path)
+    else: s
+
+defn save(s):
+  if s.path:
+    then: write-doc(s s.path)
+    else: assoc(s "dialog" hash-map("kind" "save-as" "name" get(undo-doc(s.hist) "name")))
+
+defn write-doc(s path):
+  doc =: undo-doc(s.hist)
+  head =: "A Weftwork graph. Open it in Weftwork, or export it for the weft plugin."
+  =>: assoc(push-fx(s fs-write-yaml("save" path doc-file(doc) head)) "saving" path)
+
+defn export(s):
+  doc =: undo-doc(s.hist)
+  pat =: doc-pattern(doc)
+  probs =: weft-check(pat)
+  path =: str(EXPORTS "/" slug(get(doc "name")) ".yaml")
+  head =: str("Exported from Weftwork. Draw it with the weft plugin" ":" " weft-pixels(pattern n).")
+  if empty?(probs):
+    then: assoc(push-fx(s fs-write-yaml("export" path pat head)) "exporting" path)
+    else: toast(s str("Can't export" ":" " " first(probs)))
+
+defn yaml-names(es):
+  files =: remove(\(get(_1 "dir")) (es || vector()))
+  names =: map(\(get(_1 "name")) files)
+  =>: vec(sort(filter(\(clojure::string/ends-with?(_1 ".yaml")) names)))
+
+# The answers to what the last update asked of the file system.
+defn fs-answers(s in):
+  s =: if(fs-answer(in "ls") assoc(s "files" yaml-names(fs-entries(in "ls"))) s)
+  s =: if(fs-answer(in "open") opened(s in) s)
+  s =: if(fs-answer(in "save") saved(s in) s)
+  =>: if(fs-answer(in "export") exported(s in) s)
+
+defn opened(s in):
+  d =: when(fs-ok?(in "open") file-doc(fs-data(in "open")))
+  path =: s.opening
+  s =: assoc(s "opening" nil)
+  cond:
+    fs-error(in "open"): toast(s str("Couldn't open " path ". " fs-error(in "open")))
+    string?(d): toast(s str("Couldn't open " path ". " d))
+    else: toast(load-doc(s d path) str("Opened " path))
+
+defn saved(s in):
+  path =: s.saving
+  s =: assoc(s "saving" nil)
+  if fs-ok?(in "save"):
+    then:
+      s =: assoc(s "path" path "hist" undo-mark-saved(s.hist))
+      s =: refresh(toast(s str("Saved " path)))
+      =>: if(s.quit-after-save push-fx(s {"quit" true}) s)
+    else: toast(assoc(s "quit-after-save" false) str("Couldn't save. " fs-error(in "save")))
+
+defn exported(s in):
+  path =: s.exporting
+  s =: assoc(s "exporting" nil)
+  if fs-ok?(in "export"):
+    then: toast(s str("Exported " path))
+    else: toast(s str("Couldn't export. " fs-error(in "export")))
+
+# Run action (a fn of s) now, or after asking when there are unsaved changes.
+defn unless-dirty(s label action):
+  if undo-dirty?(s.hist):
+    then: assoc(s "dialog" hash-map("kind" "discard" "label" label "then" action))
+    else: action(s)
+
+defn run-fn(f x): f(x)
+
+# ---- dialogs ----
+
+defn ask-rename(s id):
+  e =: ent(undo-doc(s.hist) id)
+  name =: if(frame?(e) get(e "title" "Frame") node-title(e))
+  =>: assoc(s "dialog" hash-map("kind" "rename" "id" id "name" name))
+
+defn dialog-view(s ui):
+  d =: s.dialog
+  scr =: s.screen
+  r =: fn([w h] ui-center(vector(0 0 scr.0 scr.1) w h))
+  k =: get(d "kind")
+  cond:
+    (k == "rename"): ui-modal(ui "rename" r(360 160) {"title" "Rename" "field" get(d "name") "max" 40 "buttons" ["Rename" "Cancel"]})
+    (k == "save-as"): ui-modal(ui "save-as" r(400 170) {"title" "Save as" "text" str("Saved in " GRAPHS) "field" get(d "name") "max" 40 "buttons" ["Save" "Cancel"]})
+    (k == "discard"): ui-modal(ui "discard" r(420 160) {"title" get(d "label") "text" "This graph has changes that aren't saved. Throw them away?" "buttons" ["Discard" "Cancel"]})
+    (k == "close"): ui-modal(ui "close" r(420 160) {"title" "Quit Weftwork" "text" "Save your changes first?" "buttons" ["Save" "Don't save" "Cancel"]})
+    else: ui
+
+defn dialog-react(s ui):
+  d =: s.dialog
+  k =: get(d "kind")
+  doc =: undo-doc(s.hist)
+  close =: assoc(s "dialog" nil)
+  cond:
+    ui-cancelled?(ui k): close
+    (k == "rename"):
+      d =: assoc(d "name" ui-value(ui "rename" get(d "name")))
+      ch =: ui-modal-choice(ui "rename")
+      id =: get(d "id")
+      cond:
+        (ch == 0): commit(close assoc-in(doc ["entities" id "title"] get(d "name")) "Rename" nil)
+        (ch == 1): close
+        else: assoc(s "dialog" d)
+    (k == "save-as"):
+      d =: assoc(d "name" ui-value(ui "save-as" get(d "name")))
+      ch =: ui-modal-choice(ui "save-as")
+      cond:
+        ((ch == 0) && not(clojure::string/blank?(get(d "name")))):
+          s =: commit(close assoc(doc "name" get(d "name")) "Rename graph" nil)
+          =>: write-doc(s file-path-of(get(d "name")))
+        (ch == 1): assoc(close "quit-after-save" false)
+        else: assoc(s "dialog" d)
+    (k == "discard"):
+      ch =: ui-modal-choice(ui "discard")
+      cond:
+        (ch == 0): run-fn(get(d "then") close)
+        (ch == 1): close
+        else: s
+    (k == "close"):
+      ch =: ui-modal-choice(ui "close")
+      cond:
+        (ch == 0): save(assoc(close "quit-after-save" true))
+        (ch == 1): push-fx(close {"quit" true})
+        (ch == 2): close
+        else: s
+    else: s

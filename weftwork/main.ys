@@ -1,0 +1,327 @@
+!ys-0
+
+# WEFTWORK: a node editor for woven patterns. Each node makes or changes a
+# field of numbers or colours over a square (UV, stripes, checks, rings,
+# noise, waves, gradients, mixes); wires carry them from node to node, and
+# the Output node's colour is the picture. Graphs save as YAML in the
+# player's folder, and Export writes the pattern alone, in the order it
+# runs, for any game that carries the weft plugin (plugins/weft).
+#
+#   Drag a node from the palette    add it (or double click it)
+#   Drag output port -> input port  wire them; drag a wired input away to unplug
+#   Click, shift-click, drag a box  select;  drag to move
+#   Drop nodes on a frame           put them in it (frames are parents)
+#   Wheel                           zoom at the mouse
+#   Middle drag, or space + drag    pan
+#   Right click                     add a node here / node and wire menu
+#   Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y   undo, redo
+#   Ctrl+S, Ctrl+Shift+S, Ctrl+E    save, save as, export
+#   Ctrl+D, Delete, Ctrl+G, L, F    duplicate, delete, frame, tidy, fit
+#
+# src/10-doc.ys is the document, 20-canvas.ys the canvas, 30-panels.ys the
+# panels, 40-edit.ys the editing commands, 50-files.ys files and dialogs.
+
+W =: 1280
+H =: 760
+
+defn config()::
+  title: Weftwork
+  width:: W
+  height:: H
+  tick-rate: 0
+  wake: [mouse-move]
+  resizable: true
+  filter: linear
+  background: '#12141c'
+  fonts: [outfit, mono]
+  icon: icon
+  engine: "0.2"
+
+shortcuts =:
+  merge ui-shortcut-defaults::
+    new: [mod+n]
+    save-as: [mod+shift+s]
+    export: [mod+e]
+    group: [mod+g]
+    layout: [l]
+    fit: [f]
+    rename: [f2]
+
+defn samples-of(env):
+  d =: get(env "data" hash-map())
+  ks =: filter(\(clojure::string/starts-with?(_1 "sample-")) keys(d))
+  =>: into(hash-map() map(\(vector(subs(_1 7) get(d _1))) ks))
+
+defn init(env):
+  s =::
+    ui:: ui-new({"theme" {"font" "outfit" "size" 15 "accent" "#f2b84b" "panel" "#1b1f2b" "divider" "#262b3a" "bg" "#262b3a" "hover" "#323849" "press" "#1d2130" "field" "#10121a"}})
+    screen:: vector(W H)
+    left: 210
+    right: 330
+    ltab: 0
+    rtab: 0
+    palsel: []
+    filesel: []
+    files: []
+    samples:: samples-of(env)
+    res: 48
+    tile: false
+    solo: false
+    yamlkind: 0
+    yaml: {}
+    eval: {}
+    sel: []
+    cam: {x: 0, y: 0, zoom: 1}
+    drag: null
+    dialog: null
+    asked: false
+  s =: assoc(s "canvas" get(layout(s) "canvas"))
+  first-doc =: file-doc(get(s.samples "tartan"))
+  s =: load-doc(s if(map?(first-doc) first-doc new-doc()) nil)
+  s =: re-eval(s)
+  =>: fx(s fs-list("ls" GRAPHS))
+
+# ---- update ----
+
+defn screen-of(s in):
+  sc =: get(in "screen")
+  if sc:
+    then: vector(get(sc "width") get(sc "height"))
+    else: s.screen
+
+defn update(s in):
+  s =: assoc(s "out" vector() "screen" screen-of(s in))
+  s =: fs-answers(s in)
+  L =: layout(s)
+  s =: assoc(s "canvas" L.canvas)
+  ui =: ui-begin(s.ui in)
+  ui =: ui-split(ui "lsplit" L.mid s.left {"min" 160})
+  ui =: ui-split(ui "rsplit" ui-split-rects(L.mid s.left {"min" 160}).1 s.right {"from" "end" "min" 260 "min-end" 240})
+  ui =: toolbar(s ui L.top)
+  ui =: left-panel(s ui L.left)
+  ui =: right-panel(s ui L.right)
+  ui =: status(s ui L.status)
+  ui =: ui-drop-zone(ui "canvas" L.canvas {"accept" \(get(_1 "from") == "palette")})
+  ui =: ui-context-menu(ui "ctx" nil ctx-labels(s) {"screen" s.screen})
+  ui =: if(s.dialog dialog-view(s ui) ui)
+  free =: not(ui-over?(ui)) && not(ui-claimed?(ui)) && not(s.dialog)
+  act =: ui-shortcuts(ui in shortcuts)
+  ui =: ui-toasts(ui (s.screen.0 - 16) (s.screen.1 - 36))
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui)
+  s =: keep-values(s ui)
+  s =: if(s.dialog dialog-react(s ui) react(s ui act in free))
+  s =: re-eval(s)
+  s =: yaml-cache(s)
+  s =: ask-close(s in)
+  s =: settle(s)
+  =>: apply(fx dissoc(s "out") concat(ui-effects(s.ui) s.out))
+
+# The panels are drawn before this update's clicks and keys change the
+# graph, so after a change the screen is one input behind. A change asks for
+# real-time updates until an update changes nothing (and the toasts are gone),
+# then goes back to updating only on input.
+defn settle-key(s):
+  vector: s.hist s.sel s.dialog s.ctx ui-menu-open?(s.ui "ctx") get(s.drag "kind") s.ltab s.rtab s.left s.right s.res s.tile s.solo s.yamlkind s.files s.path
+
+defn settle(s):
+  k =: settle-key(s)
+  busy =: (k != s.settled) || not(empty?(get(s.ui "toasts" [])))
+  rate =: if(busy 60 0)
+  s =: assoc(s "settled" k)
+  =>: if((rate != get(s "rate" 0)) assoc(push-fx(s hash-map("tick-rate" rate)) "rate" rate) s)
+
+defn keep-values(s ui):
+  merge s::
+    left:: ui-value(ui "lsplit" s.left)
+    right:: ui-value(ui "rsplit" s.right)
+    ltab:: ui-value(ui "ltab" s.ltab)
+    rtab:: ui-value(ui "rtab" s.rtab)
+    palsel:: ui-value(ui "palette" s.palsel)
+    filesel:: ui-value(ui "files" s.filesel)
+    res:: nth(res-options ui-value(ui "res" find-index(res-options \(_1 == s.res))))
+    tile:: ui-value(ui "tile" s.tile)
+    solo:: ui-value(ui "solo" s.solo)
+    yamlkind:: ui-value(ui "yaml-kind" s.yamlkind)
+
+defn ask-close(s in):
+  dirty =: undo-dirty?(s.hist)
+  s =: if((dirty != s.asked) assoc(push-fx(s {"ask-close" dirty}) "asked" dirty) s)
+  =>: if((get(in "close") && not(s.dialog)) assoc(s "dialog" hash-map("kind" "close")) s)
+
+defn clicked?(ui id): ui-clicked?(ui id)
+
+defn sel-all(s): assoc(s "sel" mapv(\(get(_1 "id")) nodes-in-order(undo-doc(s.hist))))
+
+defn undo(s):
+  if undo-can-undo?(s.hist):
+    then: toast(assoc(s "hist" undo-undo(s.hist)) str("Undo " undo-label(s.hist)))
+    else: s
+
+defn redo(s):
+  if undo-can-redo?(s.hist):
+    then: toast(assoc(s "hist" undo-redo(s.hist)) str("Redo " undo-redo-label(s.hist)))
+    else: s
+
+defn drop-nodes(s d):
+  at =: to-world(s vector(get(d "x") get(d "y")))
+  ts =: keep(\(when(clojure::string/starts-with?(_1 "t:") subs(_1 2))) get(d "items"))
+  =>: reduce(fn([s [i t]] add-node(s t v-add(at vector((i * 24) (i * 24))))) s map-indexed(vector ts))
+
+defn react(s ui act in free):
+  edit =: inspector-edit(s ui)
+  s =: if(edit commit(s edit.0 edit.1 edit.2) s)
+  s =: canvas-input(s in free)
+  doc =: undo-doc(s.hist)
+  one =: when((count(s.sel) == 1) first(s.sel))
+  pal-act =: get(ui-event(ui "palette" "activate") "value")
+  file-act =: get(ui-event(ui "files" "activate") "value") || when(clicked?(ui "f-open") first(s.filesel))
+  drop =: ui-dropped(ui "canvas")
+  ctx =: ui-chosen(ui "ctx")
+  cond:
+    (clicked?(ui "tb-new") || act.new): unless-dirty(s "New graph" \(load-doc(_1 new-doc() nil)))
+    (clicked?(ui "tb-save") || act.save): save(s)
+    (clicked?(ui "tb-save-as") || get(act "save-as")): assoc(s "dialog" hash-map("kind" "save-as" "name" get(doc "name")))
+    (clicked?(ui "tb-export") || act.export): export(s)
+    (clicked?(ui "tb-undo") || act.undo): undo(s)
+    (clicked?(ui "tb-redo") || act.redo): redo(s)
+    (clicked?(ui "tb-frame") || clicked?(ui "i-frame") || act.group): frame-sel(s)
+    (clicked?(ui "tb-layout") || clicked?(ui "i-tidy") || act.layout): tidy(s)
+    (clicked?(ui "tb-fit") || act.fit): fit-view(s)
+    (clicked?(ui "i-dup") || act.duplicate): duplicate(s)
+    (clicked?(ui "i-del") || act.delete): delete-sel(s)
+    clicked?(ui "i-fit"): commit(s fit-frame(doc one) "Fit frame" nil)
+    clicked?(ui "i-unframe"): assoc(commit(s unframe(doc one) "Remove frame" nil) "sel" vector())
+    get(act "select-all"): sel-all(s)
+    (act.rename && one): ask-rename(s one)
+    (act.cancel && not(s.drag)): assoc(s "sel" vector())
+    ctx: ctx-act(s ctx)
+    pal-act: if(clojure::string/starts-with?(pal-act "t:") add-node(s subs(pal-act 2) canvas-centre(s)) s)
+    drop: drop-nodes(s drop)
+    file-act: unless-dirty(s "Open a graph" \(open-item(_1 file-act)))
+    clicked?(ui "f-refresh"): refresh(s)
+    clicked?(ui "yaml-copy"): toast(push-fx(s hash-map("copy" get(s.yaml "text" ""))) "Copied the YAML")
+    else: s
+
+# ---- context menu ----
+
+defn ctx-items(s):
+  t =: s.ctx
+  doc =: undo-doc(s.hist)
+  e =: ent(doc get(t "id"))
+  k =: get(t "kind")
+  cond:
+    (k == "wire"): vector(vector("Unplug" "unplug"))
+    (e && frame?(e)):
+      vector(vector("Rename" "rename" "F2") vector("Duplicate" "dup" "Ctrl+D") vector("Delete" "del" "Del") vector("-")
+             vector("Fit to what is inside" "fit") vector("Remove frame, keep nodes" "unframe"))
+    e:
+      vector(vector("Rename" "rename" "F2") vector("Duplicate" "dup" "Ctrl+D") vector("Delete" "del" "Del") vector("-")
+             vector("Put in a new frame" "frame" "Ctrl+G") if(get(e "parent") vector("Take out of its frame" "detach") vector("Take out of its frame" nil)))
+    else:
+      adds =: for([g weft-groups t sort-by(\(get(get(weft-types _1) "label")) filter(\(get(get(weft-types _1) "group") == g) keys(weft-types)))] vector(str("Add " get(get(weft-types t) "label")) str("add:" t) g))
+      =>: vec(concat(adds vector(vector("-") vector("Add a frame here" "add-frame"))))
+
+defn ctx-labels(s):
+  for [it ctx-items(s)]:
+    cond:
+      (it.0 == "-"): "-"
+      nil?(get(it 1)): hash-map("label" it.0 "disabled" true)
+      else: hash-map("label" it.0 "hint" get(it 2 ""))
+
+defn ctx-act(s i):
+  it =: nth(ctx-items(s) i nil)
+  a =: get(it 1)
+  doc =: undo-doc(s.hist)
+  id =: get(s.ctx "id")
+  at =: get(s.ctx "at")
+  cond:
+    nil?(a): s
+    (a == "unplug"): delete-wire(s get(s.ctx "ref"))
+    (a == "rename"): ask-rename(s id)
+    (a == "dup"): duplicate(s)
+    (a == "del"): delete-sel(s)
+    (a == "fit"): commit(s fit-frame(doc id) "Fit frame" nil)
+    (a == "unframe"): assoc(commit(s unframe(doc id) "Remove frame" nil) "sel" vector())
+    (a == "frame"): frame-sel(s)
+    (a == "detach"): commit(s attach(doc id nil) "Take out of frame" nil)
+    (a == "add-frame"): add-frame(s at)
+    clojure::string/starts-with?(a "add:"): add-node(s subs(a 4) at)
+    else: s
+
+defn add-frame(s at):
+  doc =: undo-doc(s.hist)
+  res =: new-id(doc "f")
+  id =: res.0
+  doc =: res.1
+  col =: nth(frame-colors mod(count(frames(doc)) count(frame-colors)))
+  doc =: assoc-in(doc ["entities" id] hash-map("id" id "type" "frame" "title" "Frame" "color" col "pos" mapv(snap at) "size" vector(320 220)))
+  =>: assoc(commit(s doc "Add frame" nil) "sel" vector(id))
+
+# ---- evaluation ----
+
+# The node whose output the preview shows when "Selected" is on.
+defn solo-id(s doc):
+  one =: when((count(s.sel) == 1) ent(doc first(s.sel)))
+  when (s.solo && one && not(frame?(one)) && has-thumb?(one)): get(one "id")
+
+defn first-value(vals e):
+  v =: get(vals get(e "id"))
+  if (get(e "type") == "output"):
+    then: get(v "color")
+    else: get(v first(first(outs-of(e))))
+
+# Every k-th sample of an n x n field, as a (n / k) x (n / k) field.
+defn down(x n k):
+  m =: int(n / k)
+  h =: int(k / 2)
+  idx =: vec(for([y range(m) x range(m)] ((((y * k) + h) * n) + (x * k) + h)))
+  cond:
+    nil?(x): 0
+    number?(x): x
+    weft-color?(x): hash-map("rgb" mapv(\(down(_1 n k)) x.rgb))
+    else: mapv(\(nth(x _1)) idx)
+
+defn thumb-cmd(v n):
+  k =: int(n / 16)
+  px =: weft-value-pixels(down(v n k) (n / k))
+  =>: weft-draw(px (n / k) vector(0 0 THUMB THUMB))
+
+defn re-eval(s):
+  doc =: undo-doc(s.hist)
+  pat =: doc-pattern-all(doc)
+  so =: solo-id(s doc)
+  key =: vector(pat s.res so)
+  if (key == get(s.eval "key")):
+    then: s
+    else:
+      n =: s.res
+      run =: weft-run-cached(pat n get(s.eval "cache" hash-map()))
+      vals =: run.vals
+      main =: if(so first-value(vals ent(doc so)) get(get(vals output-id(doc)) "color"))
+      ns =: filter(\(contains?(vals get(_1 "id"))) nodes(doc))
+      thumbs =: into(hash-map() map(\(vector(get(_1 "id") thumb-cmd(first-value(vals _1) n))) ns))
+      ev =: hash-map("key" key "n" n "pixels" weft-value-pixels(if(some?(main) main 0) n) "thumbs" thumbs "types" port-types(doc) "cache" run.cache)
+      =>: assoc(s "eval" ev)
+
+defn yaml-cache(s):
+  if (s.rtab == 1):
+    then:
+      doc =: undo-doc(s.hist)
+      key =: vector(s.yamlkind if((s.yamlkind == 0) doc-pattern(doc) doc))
+      if (key == get(s.yaml "key")):
+        then: s
+        else: assoc(s "yaml" hash-map("key" key "text" yaml-of(s)))
+    else: s
+
+# ---- view ----
+
+defn preview-now(s cmd):
+  if (get(cmd "id") == "preview"):
+    then:
+      r =: get(cmd "rect")
+      =>: preview-cmd(s r)
+    else: cmd
+
+defn view(s):
+  concat: canvas-view(s) map(partial(preview-now s) ui-view(s.ui))

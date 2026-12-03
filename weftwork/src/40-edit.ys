@@ -1,0 +1,218 @@
+!ys-0
+
+# Editing commands: add, duplicate, delete, frames, tidy, fit the view.
+
+defn push-fx(s e): assoc(s "out" conj(get(s "out" []) e))
+
+defn bounds(rs):
+  if empty?(rs):
+    then: nil
+    else:
+      x0 =: apply(min map(\(_1.0) rs))
+      y0 =: apply(min map(\(_1.1) rs))
+      x1 =: apply(max map(\(_1.0 + _1.2) rs))
+      y1 =: apply(max map(\(_1.1 + _1.3) rs))
+      =>: vector(x0 y0 (x1 - x0) (y1 - y0))
+
+defn add-node(s t at):
+  doc =: undo-doc(s.hist)
+  res =: new-id(doc "n")
+  id =: res.0
+  doc =: res.1
+  doc =: assoc-in(doc ["entities" id] hash-map("id" id "type" t "pos" mapv(snap at)))
+  fr =: frame-at(doc world-all(doc) at set(vector(id)))
+  doc =: if(fr attach(doc id fr) doc)
+  =>: assoc(commit(s doc str("Add " get(weft-type(t) "label")) nil) "sel" vector(id))
+
+defn canvas-centre(s):
+  c =: s.canvas
+  =>: to-world(s vector((c.0 + (c.2 / 2)) (c.1 + (c.3 / 2))))
+
+# Copies of the selection (frames with what is in them), and the wires
+# between copied nodes, 24 px down and right.
+defn duplicate(s):
+  doc =: undo-doc(s.hist)
+  roots =: sel-roots(doc s.sel)
+  all =: vec(distinct(concat(roots mapcat(\(descendants(doc _1)) roots))))
+  if empty?(all):
+    then: s
+    else:
+      res =: reduce(dup-id vector(doc hash-map()) all)
+      doc2 =: res.0
+      m =: res.1
+      copy =:
+        fn [d id]:
+          e =: ent(doc id)
+          nid =: get(m id)
+          p =: get(e "parent")
+          e2 =: assoc(e "id" nid)
+          e2 =: if(contains?(m p) assoc(e2 "parent" get(m p)) e2)
+          e2 =: if(contains?(set(roots) id) assoc(e2 "pos" v-add(get(e "pos") [24 24])) e2)
+          =>: assoc-in(d ["entities" nid] e2)
+      doc2 =: reduce(copy doc2 all)
+      re-ref =: partial(dup-ref m)
+      inner =: filter(\(contains?(m node-of(get(_1 "from"))) && contains?(m node-of(get(_1 "to")))) wires(doc))
+      doc2 =: assoc(doc2 "wires" vec(concat(wires(doc2) map(\(hash-map("from" re-ref(get(_1 "from")) "to" re-ref(get(_1 "to")))) inner))))
+      =>: assoc(commit(s doc2 "Duplicate" nil) "sel" mapv(\(get(m _1)) roots))
+
+defn dup-id([d m] id):
+  r =: new-id(d re-find(/[a-z]+/ id))
+  =>: vector(r.1 assoc(m id r.0))
+
+defn dup-ref(m r):
+  p =: weft-ref(r)
+  =>: str(get(m p.0) "." p.1)
+
+defn delete-sel(s):
+  doc =: undo-doc(s.hist)
+  ids =: filter(\(ent(doc _1)) s.sel)
+  if empty?(ids):
+    then: s
+    else: toast(assoc(commit(s remove-ents(doc ids) "Delete" nil) "sel" vector()) str("Deleted " count(ids) if((count(ids) == 1) " item" " items")))
+
+defn delete-wire(s ref):
+  doc =: undo-doc(s.hist)
+  =>: commit(s disconnect(doc ref) "Unplug" nil)
+
+# ---- frames ----
+
+# Put the selection in a new frame, inside the frame they share if any.
+defn frame-sel(s):
+  doc =: undo-doc(s.hist)
+  roots =: sel-roots(doc s.sel)
+  wp =: world-all(doc)
+  b =: bounds(map(partial(ent-rect doc wp) roots))
+  if b:
+    then:
+      parents =: distinct(map(\(get(ent(doc _1) "parent")) roots))
+      outer =: when((count(parents) == 1) first(parents))
+      res =: new-id(doc "f")
+      id =: res.0
+      doc =: res.1
+      col =: nth(frame-colors mod(count(frames(doc)) count(frame-colors)))
+      pos =: vector((b.0 - 16) ((b.1 - FHEAD) - 12))
+      size =: vector((b.2 + 32) ((b.3 + FHEAD) + 28))
+      doc =: assoc-in(doc ["entities" id] hash-map("id" id "type" "frame" "title" "Frame" "color" col "pos" pos "size" size))
+      doc =: if(outer attach(doc id outer) doc)
+      doc =: reduce(fn([d k] attach(d k id)) doc roots)
+      =>: assoc(commit(s doc "Frame" nil) "sel" vector(id))
+    else: toast(s "Select some nodes to frame first")
+
+# Fit a frame round what is in it, leaving its contents where they are.
+defn fit-frame(doc id):
+  kids =: scene-children(as-scene(doc) id)
+  wp =: world-all(doc)
+  b =: bounds(map(partial(ent-rect doc wp) kids))
+  if b:
+    then:
+      doc =: set-world(doc id vector((b.0 - 16) ((b.1 - FHEAD) - 12)))
+      doc =: assoc-in(doc ["entities" id "size"] vector((b.2 + 32) ((b.3 + FHEAD) + 28)))
+      =>: reduce(fn([d k] set-world(d k get(wp k))) doc kids)
+    else: doc
+
+# Remove a frame and keep what was in it, in the frame around it if any.
+defn unframe(doc id):
+  outer =: get(ent(doc id) "parent")
+  kids =: scene-children(as-scene(doc) id)
+  doc =: reduce(fn([d k] attach(d k outer)) doc kids)
+  =>: assoc(doc "entities" dissoc(ents(doc) id))
+
+# ---- tidy: columns by how far each thing is from the sources ----
+# Frames are laid out inside first, then each frame moves as one block among
+# its siblings, so the frames never overlap.
+
+defn tidy(s):
+  doc =: undo-doc(s.hist)
+  one =: when((count(s.sel) == 1) ent(doc first(s.sel)))
+  target =: when((one && frame?(one)) get(one "id"))
+  =>: commit(s tidy-in(doc target) "Tidy" nil)
+
+defn kids-of(doc parent): map(\(get(_1 "id")) filter(\(get(_1 "parent") == parent) sort-by(\(sort-key(get(_1 "id"))) vals(ents(doc)))))
+
+# The item of items that is id or holds it.
+defn owner(doc items id):
+  loop [x id n 0]:
+    cond:
+      (nil?(x) || (n > 32)): nil
+      contains?(items x): x
+      else: recur(get(ent(doc x) "parent") (n + 1))
+
+defn tidy-in(doc container):
+  items =: vec(kids-of(doc container))
+  doc =: reduce(fn([d f] tidy-in(d f)) doc filter(\(frame?(ent(doc _1))) items))
+  iset =: set(items)
+  links =: distinct(keep(\(tidy-link(doc iset _1)) wires(doc)))
+  preds =: fn([id] map(first filter(\(_1.1 == id) links)))
+  layer =: reduce(partial(tidy-layer preds) hash-map() tidy-order(items links))
+  origin =: if(container vector(16 (FHEAD + 12)) tidy-origin(doc items))
+  res =: reduce(partial(tidy-place preds layer origin) vector(doc hash-map() origin.0) sort(distinct(vals(layer))))
+  doc =: res.0
+  =>: if(container size-frame(doc container) doc)
+
+defn tidy-link(doc iset w):
+  a =: owner(doc iset node-of(get(w "from")))
+  b =: owner(doc iset node-of(get(w "to")))
+  when (a && b && (a != b)): vector(a b)
+
+# Items in an order where what feeds an item comes first (loops between
+# frames go last).
+defn tidy-order(items links):
+  loop [done vector() left items]:
+    ready =: filter(fn([i] every?(\(contains?(set(done) _1)) map(first filter(\(_1.1 == i) links)))) left)
+    cond:
+      empty?(left): done
+      empty?(ready): into(done left)
+      else: recur(into(done ready) vec(remove(set(ready) left)))
+
+defn tidy-origin(doc items):
+  ps =: map(\(get(ent(doc _1) "pos")) items)
+  if empty?(ps):
+    then: vector(0 0)
+    else: vector(apply(min map(first ps)) apply(min map(second ps)))
+
+defn tidy-layer(preds m id):
+  ps =: filter(\(contains?(m _1)) preds(id))
+  =>: assoc(m id if(empty?(ps) 0 (1 + apply(max map(\(get(m _1 0)) ps)))))
+
+defn tidy-key(preds ys id):
+  ps =: filter(\(contains?(ys _1)) preds(id))
+  if empty?(ps):
+    then: 0
+    else: apply(+ map(\(get(ys _1 0)) ps)) / count(ps)
+
+defn tidy-place(preds layer origin [doc ys x] li):
+  col =: sort-by(partial(tidy-key preds ys) filter(\(get(layer _1) == li) keys(layer)))
+  w =: apply(max map(\(first(node-size(ent(doc _1)))) col))
+  step =:
+    fn [[d ys y] id]:
+      h =: second(node-size(ent(d id)))
+      =>: vector(assoc-in(d ["entities" id "pos"] vector(x y)) assoc(ys id y) (y + h + 24))
+  r =: reduce(step vector(doc ys origin.1) col)
+  =>: vector(r.0 r.1 (x + w + 56))
+
+defn local-rect(doc id):
+  e =: ent(doc id)
+  p =: get(e "pos")
+  sz =: node-size(e)
+  =>: vector(p.0 p.1 sz.0 sz.1)
+
+# A frame's size, to hold what is in it (its own space starts at its corner).
+defn size-frame(doc id):
+  rs =: map(partial(local-rect doc) kids-of(doc id))
+  b =: bounds(rs)
+  if b:
+    then: assoc-in(doc ["entities" id "size"] vector(max(240 ((b.0 + b.2) + 16)) max(120 ((b.1 + b.3) + 16))))
+    else: doc
+
+# ---- the view ----
+
+defn fit-view(s):
+  doc =: undo-doc(s.hist)
+  wp =: world-all(doc)
+  b =: bounds(map(\(ent-rect(doc wp get(_1 "id"))) vals(ents(doc))))
+  c =: s.canvas
+  if b:
+    then:
+      z =: clamp(min(((c.2 - 60) / max(b.2 1)) ((c.3 - 60) / max(b.3 1)) 1) ZMIN ZMAX)
+      =>: assoc(s "cam" hash-map("zoom" z "x" ((c.2 / 2) - ((b.0 + (b.2 / 2)) * z)) "y" ((c.3 / 2) - ((b.1 + (b.3 / 2)) * z))))
+    else: assoc(s "cam" hash-map("zoom" 1 "x" 40 "y" 40))
