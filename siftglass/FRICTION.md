@@ -3,9 +3,9 @@
 What building Siftglass showed about GAY Engine as an engine for a data tool rather than a
 game, used the way an outside developer would, with one exception: the data work needed a
 native plugin, and native plugins can only live in the engine repository (friction 1), so
-the `table` plugin is an engine PR,
-[Bogay/ysengine#483](https://github.com/Bogay/ysengine/pull/483), on main at
-[40d6fc3](https://github.com/Bogay/ysengine/commit/40d6fc3) (0.2.0 plus later main). The
+the `table` plugin went into the engine as
+[Bogay/ysengine#483](https://github.com/Bogay/ysengine/pull/483), merged as
+[e7f3f39](https://github.com/Bogay/ysengine/commit/e7f3f39) (0.2.0 plus later main). The
 app itself changes nothing in the engine. Same kind of machine as the others: a Linux x86_64
 cloud container, no GPU (lavapipe).
 

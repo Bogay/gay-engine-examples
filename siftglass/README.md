@@ -67,7 +67,7 @@ kit: lists, dropdowns, text fields, tabs, scroll views and a status bar.
 
 ## Running it
 
-It needs a GAY Engine with the `table` plugin ([Bogay/ysengine#483](https://github.com/Bogay/ysengine/pull/483), until it is in a release).
+It needs a GAY Engine with the `table` plugin: main from [e7f3f39](https://github.com/Bogay/ysengine/commit/e7f3f39) on (#483), until it is in a release.
 
 ```bash
 gay-engine run siftglass
