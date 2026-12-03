@@ -1,0 +1,233 @@
+!ys-0
+
+# Markdown decks to plain data.
+#
+# A deck file is Markdown with slides split by a line of three dashes. It may
+# start with a front matter block (Marp's form): a `---` line, `key: value`
+# lines (title, author, theme, transition, minutes), and another `---`.
+#
+#   # A heading           ## and ### too
+#   A paragraph, **bold**, *italic*, `code` and [links](https://...).
+#   - a bullet            (two spaces deeper nest it; 1. numbers it)
+#   + a build             (a bullet that appears on its own click)
+#   > a quote
+#   ```lang ... ```       a code block
+#   ![alt](name)          the image assets/name.png, filling what is left
+#   | a | b |             a table; the first row is its header
+#   ***                   the next column
+#   <!-- transition: push -->   per slide: transition, layout, bg
+#   Notes:                every line after it is the presenter's notes
+#
+# The parser is a reduce over the lines, one small state machine; inline
+# Markdown becomes the rich prelude module's BBCode-style tags.
+
+MD-HEAD =: /^(#{1,3})\s+(.*)$/
+MD-ITEM =: /^(\s*)([-+*]|\d+[.)])\s+(.*)$/
+MD-IMG =: /^!\[([^\]]*)\]\(([^)\s]+)\)\s*$/
+MD-DIR =: /^<!--\s*([a-z-]+)\s*:\s*(.*?)\s*-->$/
+MD-KV =: /^([A-Za-z-]+)\s*:\s*(.*)$/
+MD-LINK =: /\[([^\]]+)\]\(([^)\s]+)\)/
+MD-TABLE-RULE =: /^\|?[\s:|-]+\|?$/
+
+# --- Inline: Markdown to rich markup ---
+
+# **bold**, *italic* / _italic_ and [text](url), on text whose brackets are
+# already escaped for rich (so a link's brackets are \[ and \]).
+defn md-emph(t):
+  t =: replace(t /\*\*([^*]+)\*\*/ "[b]$1[/b]")
+  t =: replace(t /__([^_]+)__/ "[b]$1[/b]")
+  t =: replace(t /(^|[^\w*])\*([^*\s][^*]*?)\*/ "$1[i]$2[/i]")
+  t =: replace(t /(^|[^\w])_([^_\s][^_]*?)_/ "$1[i]$2[/i]")
+  =>: replace(t /\\\[([^\]]+?)\\\]\(([^)\s]+)\)/ "[link]$1[/link]")
+
+# Code spans first: what is between backticks stays as written.
+defn md-inline(text):
+  parts =: split(str(text " ") /`/)
+  joined =:
+    apply str:
+      map-indexed _ parts:
+        fn(i p):
+          if even?(i):
+            then: md-emph(rich-escape(p))
+            else: str("[code]" rich-escape(p) "[/code]")
+  =>: clojure::string/trimr(joined)
+
+# The text a heading or a list shows when tags are left out (for titles,
+# the overview and the presenter's list of slides).
+defn md-plain(text):
+  t =: replace(str(text) /\*\*|__|`/ "")
+  t =: replace(t MD-LINK "$1")
+  =>: replace(t /(^|\s)[*_]([^*_]+)[*_]/ "$1$2")
+
+# --- Blocks ---
+
+defn md-flush(acc):
+  para =: acc.para
+  cond:
+    empty?(para): acc
+    (acc.kind == "quote"):
+      assoc acc "para" vector() "blocks":
+        conj(acc.blocks hash-map("t" "quote" "text" md-inline(join(" " para))))
+    else:
+      assoc acc "para" vector() "blocks":
+        conj(acc.blocks hash-map("t" "p" "text" md-inline(join(" " para))))
+
+defn md-push(acc b): update-in(md-flush(acc) ["blocks"] conj b)
+
+defn md-cells(line):
+  t =: clojure::string/trim(line)
+  t =: replace(replace(t /^\|/ "") /\|$/ "")
+  =>: mapv(\(md-inline(clojure::string/trim(_))) split(t /\|/))
+
+# A table row joins the table just above it, or starts one.
+defn md-table-row(acc line):
+  acc =: md-flush(acc)
+  bs =: acc.blocks
+  prev =: peek(bs)
+  cond:
+    (prev && (prev.t == "table") && acc.in-table):
+      if re-matches(MD-TABLE-RULE clojure::string/trim(line)):
+        then: acc
+        else: assoc(acc "blocks" conj(pop(bs) update-in(prev ["rows"] conj md-cells(line))))
+    else:
+      assoc acc "in-table" true "blocks":
+        conj(bs hash-map("t" "table" "rows" vector(md-cells(line))))
+
+defn md-item(acc m):
+  indent =: count(m.1)
+  marker =: m.2
+  build =: (marker == "+")
+  step =: if(build inc(acc.step) acc.step)
+  num =: when(re-matches(/\d+[.)]/ marker) parse-long(replace(marker /[.)]/ "")))
+  item =: hash-map("t" "li" "depth" quot(indent 2) "num" num "text" md-inline(m.3) "step" if(build step 0))
+  =>: assoc(md-push(acc item) "step" step)
+
+# A line under a list item, indented, continues the item.
+defn md-continue?(acc line):
+  prev =: peek(acc.blocks)
+  =>: (empty?(acc.para) && prev && (prev.t == "li") && re-find(/^\s+\S/ line))
+
+defn md-continue(acc line):
+  prev =: peek(acc.blocks)
+  more =: md-inline(clojure::string/trim(line))
+  =>: assoc(acc "blocks" conj(pop(acc.blocks) assoc(prev "text" str(prev.text " " more))))
+
+defn md-para(acc kind text):
+  acc =: if(((acc.kind != kind) && seq(acc.para)) md-flush(acc) acc)
+  =>: assoc(acc "kind" kind "para" conj(acc.para text))
+
+defn md-body-line(acc line):
+  t =: clojure::string/trim(line)
+  acc =: if(clojure::string/starts-with?(t "|") acc dissoc(acc "in-table"))
+  head =: re-matches(MD-HEAD t)
+  item =: re-matches(MD-ITEM line)
+  img =: re-matches(MD-IMG t)
+  dir =: re-matches(MD-DIR t)
+  cond:
+    clojure::string/starts-with?(t "```"):
+      assoc md-flush(acc) "mode" "code" "code":
+        hash-map("t" "code" "lang" clojure::string/trim(subs(t 3)) "lines" vector())
+    ((t == "Notes:") || (t == "???")): assoc(md-flush(acc) "mode" "notes")
+    dir: assoc-in(md-flush(acc) ["dirs" dir.1] dir.2)
+    (t == ""): md-flush(acc)
+    head: md-push(acc hash-map("t" "h" "level" count(head.1) "text" md-inline(head.2) "plain" md-plain(head.2)))
+    ((t == "***") || (t == "___")): md-push(acc hash-map("t" "col"))
+    img: md-push(acc hash-map("t" "img" "alt" img.1 "src" img.2))
+    clojure::string/starts-with?(t "|"): md-table-row(acc t)
+    item: md-item(acc item)
+    md-continue?(acc line): md-continue(acc line)
+    clojure::string/starts-with?(t ">"): md-para(acc "quote" clojure::string/trim(subs(t 1)))
+    else: md-para(acc "p" t)
+
+defn md-line(acc line):
+  cond:
+    (acc.mode == "notes"): update-in(acc ["notes"] conj line)
+    (acc.mode == "code"):
+      if clojure::string/starts-with?(clojure::string/trim(line) "```"):
+        then: assoc(update-in(acc ["blocks"] conj acc.code) "mode" "body" "code" nil)
+        else: update-in(acc ["code" "lines"] conj line)
+    else: md-body-line(acc line)
+
+defn md-layout-of(blocks i):
+  kinds =: mapv(\(get(_ "t")) blocks)
+  heads =: filterv(\(get(_ "t") == "h") blocks)
+  cond:
+    empty?(blocks): "blank"
+    every?(\(_ == "img") kinds): "image"
+    ((i == 0) && (count(heads) >= 1) && every?(\(contains?(set(["h" "p"]) _)) kinds) && (count(blocks) <= 3)): "title"
+    ((count(blocks) == 1) && (first(kinds) == "h")): "section"
+    else: "content"
+
+defn md-tidy-notes(lines):
+  t =: clojure::string/trim(join("\n" lines))
+  =>: replace(t /\n{3,}/ "\n\n")
+
+# One slide's lines to {"blocks" "notes" "title" "steps" "transition" "layout" "bg"}.
+defn md-slide(lines i):
+  acc0 =: hash-map("blocks" vector() "para" vector() "kind" "p" "mode" "body" "notes" vector() "step" 0 "dirs" hash-map())
+  acc =: reduce(md-line acc0 lines)
+  acc =: if((acc.mode == "code") update-in(acc ["blocks"] conj acc.code) md-flush(acc))
+  blocks =: acc.blocks
+  head =: first(filter(\(get(_ "t") == "h") blocks))
+  dirs =: acc.dirs
+  =>::
+    blocks:: blocks
+    notes:: md-tidy-notes(acc.notes)
+    title:: if(head head.plain str("Slide " inc(i)))
+    steps:: acc.step
+    transition:: get(dirs "transition")
+    layout:: get(dirs "layout" md-layout-of(blocks i))
+    bg:: get(dirs "bg")
+
+# Lines to slides at each `---` line (outside code blocks).
+defn md-split(lines):
+  step =:
+    fn(acc line):
+      fence =: clojure::string/starts-with?(clojure::string/trim(line) "```")
+      code =: if(fence not(acc.code) acc.code)
+      if ((clojure::string/trim(line) == "---") && not(acc.code)):
+        then: assoc(acc "slides" conj(acc.slides acc.cur) "cur" vector())
+        else: assoc(acc "cur" conj(acc.cur line) "code" code)
+  acc =: reduce(step hash-map("slides" vector() "cur" vector() "code" false) lines)
+  =>: conj(acc.slides acc.cur)
+
+defn md-front(lines):
+  kvs =: keep(\(re-matches(MD-KV clojure::string/trim(_))) lines)
+  =>: into(hash-map() map(\(vector(clojure::string/lower-case(_.1) clojure::string/trim(_.2))) kvs))
+
+defn md-blank?(lines): every?(\(clojure::string/blank?(_)) lines)
+
+# The whole deck: {"title" "meta" "slides"}. name is the file's name, the
+# title when the front matter has none.
+defn md-deck(text name):
+  lines =: split(replace(replace(str(text) "\r" "") "\t" "  ") /\n/)
+  front =: (seq(lines) && (clojure::string/trim(first(lines)) == "---"))
+  parts =: md-split(if(front rest(lines) lines))
+  meta =: if(front md-front(first(parts)) hash-map())
+  bodies =: remove(md-blank? if(front rest(parts) parts))
+  slides =: vec(map-indexed(\(md-slide(_2 _1)) bodies))
+  =>: hash-map("title" get(meta "title" name) "meta" meta "slides" if(empty?(slides) vector(md-slide(vector("# (empty deck)") 0)) slides))
+
+# A YAML deck (data/<name>.yaml) to the same shape: each slide's `title`,
+# `body` (Markdown), `notes`, `transition`, `layout` and `bg`; the deck's
+# own keys are its meta. Or a whole Markdown deck as one string under
+# `markdown:`, for where a game reads no files of its own (online, and web
+# exports on a static host, which ship only main.ys, src/, data/ and assets).
+defn yaml-slide(i sl):
+  sl =: if(string?(sl) hash-map("body" sl) sl)
+  title =: get(sl "title")
+  text =: str(if(title str("# " title "\n\n") "") get(sl "body" ""))
+  lines =: split(replace(text "\r" "") /\n/)
+  parsed =: md-slide(lines i)
+  notes =: get(sl "notes")
+  =>: merge(parsed hash-map("notes" if(notes clojure::string/trim(str(notes)) parsed.notes) "transition" get(sl "transition" parsed.transition) "layout" get(sl "layout" parsed.layout) "bg" get(sl "bg" parsed.bg)))
+
+defn yaml-deck(d name):
+  if string?(get(d "markdown")):
+    then: md-deck(get(d "markdown") name)
+    else: yaml-slides-deck(d name)
+
+defn yaml-slides-deck(d name):
+  meta =: into(hash-map() map(\(vector(_.0 str(_.1))) remove(\(_.0 == "slides") d)))
+  slides =: vec(map-indexed(yaml-slide get(d "slides" vector())))
+  =>: hash-map("title" get(meta "title" name) "meta" meta "slides" if(empty?(slides) vector(md-slide(vector("# (empty deck)") 0)) slides))
