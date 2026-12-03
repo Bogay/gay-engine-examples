@@ -1,0 +1,184 @@
+!ys-0
+
+# Drawing: the sky (2D, behind), the desert, the track and its props, the
+# cars, the billboards, and the HUD (2D, on top).
+
+defn sky-view():
+  vector:
+    hash-map("rect" [0 0 640 90] "color" "#6fb0e0")
+    hash-map("rect" [0 90 640 70] "color" "#9cc8e6")
+    hash-map("rect" [0 160 640 200] "color" "#e9d3b0")
+
+LIGHT =:: {light3d: [0.5, -0.8, 0.35], color: '#fff1dc', ambient: '#7c7488'}
+
+TRACK-MESHES =::
+- {mesh: ground, texture: sand, color: '#f0dcc0'}
+- {mesh: road, texture: road}
+- {mesh: shoulder-l, texture: sand, color: '#e0c49a'}
+- {mesh: shoulder-r, texture: sand, color: '#e0c49a'}
+- {mesh: barrier-l, texture: barrier}
+- {mesh: barrier-r, texture: barrier}
+- {mesh: bank-l}
+- {mesh: bank-r}
+
+# Mesas far out: big striped cylinders.
+MESAS =: vec(for([k range(12)] hash-map("pos" vector((20 + ((230 + (50 * hrand((k + 50)))) * det-cos((k * 0.5236)))) 0 (20 + ((230 + (50 * hrand((k + 50)))) * det-sin((k * 0.5236))))) "w" (40 + (35 * hrand((k + 60)))) "h" (22 + (24 * hrand((k + 70)))))))
+
+defn mesa-view(m):
+  hash-map("mesh" "cylinder" "pos" vector(m.pos.0 (m.h / 2) m.pos.2) "scale" vector(m.w m.h m.w) "texture" "mesa")
+
+defn start-views():
+  s =: sample(0)
+  y =: s.p.1
+  l =: beside(0 (0 - (EDGE + 0.6)) 0)
+  r =: beside(0 (EDGE + 0.6) 0)
+  st =: beside((SAMPLE-N - 8) (0 - (EDGE + 9)) 0)
+  =>: vector(
+    hash-map("mesh" "plane" "pos" v3-add(s.p [0 0.03 0]) "scale" vector(ROAD-W 1 1.6) "rot" s.yaw "texture" "checker")
+    hash-map("mesh" "cube" "pos" vector(l.0 (y + 3) l.2) "scale" [0.8 6 0.8] "rot" s.yaw "color" "#d8d4cc")
+    hash-map("mesh" "cube" "pos" vector(r.0 (y + 3) r.2) "scale" [0.8 6 0.8] "rot" s.yaw "color" "#d8d4cc")
+    hash-map("mesh" "cube" "pos" vector(s.p.0 (y + 6.4) s.p.2) "scale" vector(((EDGE * 2) + 2) 1.2 0.8) "rot" s.yaw "texture" "checker")
+    hash-map("mesh" "cube" "pos" vector(st.0 2 st.2) "scale" [6 4 34] "rot" get(sample((SAMPLE-N - 8)) "yaw") "texture" "stand")
+    hash-map("mesh" "cube" "pos" vector(st.0 4.4 st.2) "scale" [7 0.4 35] "rot" get(sample((SAMPLE-N - 8)) "yaw") "color" "#c8463a"))
+
+defn pad-view(p):
+  i =: int(((p.d + (PAD-LEN / 2)) / SEG))
+  s =: sample(i)
+  =>: hash-map("mesh" "plane" "pos" beside(i p.side 0.04) "scale" vector(3.4 1 PAD-LEN) "rot" (s.yaw + 3.14159) "texture" "boost" "unlit" true)
+
+# Flags along the start straight.
+FLAGS =: vec(for([k range(-12 13 3) sd [-1 1]] beside(mod(k SAMPLE-N) (sd * (EDGE + 0.4)) 0)))
+
+# A car: a few boxes and four wheels, turned by its yaw; front wheels steer.
+CAR-PARTS =::
+- [[0, 0.5, 0], [1.8, 0.5, 3.7], body]
+- [[0, 0.95, -0.25], [1.4, 0.45, 1.7], '#26303c']
+- [[0, 1.05, -1.75], [1.8, 0.1, 0.45], body]
+- [[0, 0.85, -1.75], [0.2, 0.35, 0.2], '#26303c']
+- [[0, 0.78, 1.0], [1.5, 0.08, 1.2], '#ffffff']
+
+WHEELS =:: [[0.95, 0.35, 1.2, 1], [-0.95, 0.35, 1.2, 1], [0.95, 0.35, -1.2, 0], [-0.95, 0.35, -1.2, 0]]
+
+defn turned(car local):
+  c =: det-cos(car.yaw)
+  sn =: det-sin(car.yaw)
+  =>: v3-add(car.pos vector(((c * local.0) + (sn * local.2)) local.1 ((c * local.2) - (sn * local.0))))
+
+defn car-part(car part):
+  col =: if((part.2 == "body") car.color part.2)
+  =>: hash-map("mesh" "cube" "pos" turned(car part.0) "rot" car.yaw "scale" part.1 "color" col)
+
+defn wheel(car w):
+  steer =: w.3 * car.steer * -0.4
+  =>: hash-map("mesh" "cylinder" "pos" turned(car vector(w.0 w.1 w.2)) "rot" vector(0 (car.yaw + steer) 1.5708) "scale" [0.7 0.4 0.7] "color" "#1c1c1e")
+
+defn car-views(car):
+  shadow =: hash-map("mesh" "plane" "pos" v3-add(car.pos [0 0.05 0]) "rot" car.yaw "scale" [2.2 1 4.2] "color" [0 0 0 0.3] "unlit" true)
+  =>: concat(map(partial(car-part car) CAR-PARTS) map(partial(wheel car) WHEELS) vector(shadow))
+
+# Billboards near enough and not behind the camera: the engine has no
+# batch command for billboards, so each costs a command (FRICTION.md).
+defn seen?(cam p):
+  dx =: p.0 - cam.pos.0
+  dz =: p.2 - cam.pos.2
+  fx =: cam.target.0 - cam.pos.0
+  fz =: cam.target.2 - cam.pos.2
+  =>: (((dx * dx) + (dz * dz)) < 32400) && (((dx * fx) + (dz * fz)) > -20)
+
+BB-W =:: {cactus: 2.4, cactus-small: 1.5, bush: 1.8}
+
+defn prop-billboard(p):
+  hash-map("billboard" p.kind "pos" p.pos "w" (get(BB-W p.kind) * p.size) "pivot" [0.5 1] "lock" "y")
+
+defn billboards-view(cam):
+  props =: map(prop-billboard filter(\(seen?(cam _.pos)) BILLBOARD-PROPS))
+  flags =: map(\(hash-map("billboard" "flag" "pos" _ "w" 0.8 "pivot" [0.2 1] "lock" "y")) filter(partial(seen? cam) FLAGS))
+  =>: concat(props flags)
+
+defn sun-view(cam): hash-map("billboard" "sun" "pos" v3-add(cam.pos [-300 240 -210]) "w" 70 "unlit" true)
+
+defn solid-props-view(s):
+  =>: if(s.batched vector(hash-map("mesh" "props")) SOLID-CMDS)
+
+defn world-view(s cam):
+  concat:
+    sky-view()
+    vector(cam-view(cam) LIGHT)
+    TRACK-MESHES
+    map(mesa-view MESAS)
+    start-views()
+    map(pad-view PADS)
+    solid-props-view(s)
+    mapcat(car-views s.cars)
+    vector(sun-view(cam))
+    billboards-view(cam)
+
+# The HUD.
+defn ordinal(n): str(n get(["th" "st" "nd" "rd"] n "th"))
+
+MAP-PTS =: mapv(\(get(sample((_ * 4)) "p")) range(int((SAMPLE-N / 4))))
+MAP-MINX =: apply(min map(first MAP-PTS))
+MAP-MAXX =: apply(max map(first MAP-PTS))
+MAP-MINZ =: apply(min map(\(_.2) MAP-PTS))
+MAP-MAXZ =: apply(max map(\(_.2) MAP-PTS))
+MAP-K =: min((116 / (MAP-MAXX - MAP-MINX)) (84 / (MAP-MAXZ - MAP-MINZ)))
+
+# The minimap is seen from above with +x to the left, so the track turns
+# the way it looks from the car at the start.
+defn map-xy(p): vector((626 - ((p.0 - MAP-MINX) * MAP-K)) (104 - ((p.2 - MAP-MINZ) * MAP-K)))
+
+MAP-POLY =: mapv(map-xy MAP-PTS)
+
+defn minimap(s):
+  =>: concat(
+    vector(hash-map("poly" MAP-POLY "fill" false "line" 3 "color" [0 0 0 0.35])
+      hash-map("poly" MAP-POLY "fill" false "line" 1 "color" "#ffffff"))
+    reverse(map(\(hash-map("circles" vector(first(map-xy(_.pos)) second(map-xy(_.pos)) 3) "color" _.color)) s.cars)))
+
+defn hud-text(text x y size color & more):
+  merge: hash-map("text" text "x" x "y" y "size" size "color" color "shadow" [1 1 "#3a2a20"]) apply(hash-map more)
+
+# Speed lines at the edges of the screen when going fast.
+defn speed-lines(s):
+  car =: first(s.cars)
+  k =: (car.speed - (TOP * 0.75)) / (TOP * 0.5)
+  if (k > 0):
+    then:
+      n =: int(clojure::math/floor((s.t * 30)))
+      =>: map(\(speed-line(n _ k)) range(10))
+    else: vector()
+
+defn speed-line(n i k):
+  a =: hrand(((n * 13) + i)) * TAU
+  r0 =: 190 + (60 * hrand(((n * 7) + i)))
+  r1 =: r0 + (40 * k)
+  =>: hash-map("line" vector((320 + (r0 * det-cos(a))) (180 + (r0 * 0.6 * det-sin(a))) (320 + (r1 * det-cos(a))) (180 + (r1 * 0.6 * det-sin(a)))) "color" [1 1 1 (0.5 * min(1 k))] "width" 2)
+
+defn countdown-text(cd clock):
+  cond:
+    (cd > 3): ""
+    (cd > 0): str(int(clojure::math/ceil(cd)))
+    (clock < 1): "GO!"
+    else: ""
+
+defn hud-view(s):
+  car =: first(s.cars)
+  kmh =: int((abs(car.speed) * 3.6))
+  lap =: min(LAPS (car.lap + 1))
+  place =: s.place || rank(s.cars)
+  cd =: s.countdown
+  count-text =: countdown-text(cd s.clock)
+  =>: concat(speed-lines(s) minimap(s)
+    vector(
+      hud-text(ordinal(place) 16 12 5 "#fff4e0")
+      hud-text(str("/ " count(s.cars)) 16 56 2 "#fff4e0")
+      hud-text(str("LAP " lap "/" LAPS) 140 14 2 "#fff4e0")
+      hud-text(fmt-time(s.clock) 140 36 2 "#fff4e0")
+      hud-text(if(car.best str("best " fmt-time(car.best)) "") 140 56 1 "#ffe0a0")
+      hud-text(str(kmh) 624 276 5 "#ffffff" "align" "right")
+      hud-text("km/h" 624 322 2 "#ffffff" "align" "right")
+      hud-text(if((car.boost > 0) "BOOST" "") 624 254 2 "#ffd23c" "align" "right")
+      hud-text(count-text 320 120 8 "#ffe14a" "align" "center")
+      hud-text(if(s.bot "watching a race - Esc or Enter to stop" "") 320 344 1 "#ffffff" "align" "center")))
+
+defn race-view(s): concat(world-view(s s.cam) hud-view(s))

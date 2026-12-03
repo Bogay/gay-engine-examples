@@ -1,0 +1,148 @@
+!ys-0
+
+# The track. A loop of control points becomes a smooth centre line
+# (curve-catmull-points), cut into samples SEG metres apart. Each sample
+# knows its point (with the height of the road there), its heading, the
+# direction to its right and how hard the road bends, and the road, its
+# shoulders, barriers and the banks under it are built from the samples as
+# meshes made at run time (mesh-make).
+
+TAU =: 6.283185307179586
+
+ROAD-W =: 12
+SHOULDER =: 2.5
+EDGE =: (ROAD-W / 2) + SHOULDER
+SEG =: 3
+
+CONTROL =:: [[0, -60], [80, -72], [140, -44], [156, 18], [116, 62], [62, 46], [28, 92], [-34, 104], [-96, 72], [-118, 8], [-86, -44], [-42, -64]]
+
+defn bump(x): det-exp(0 - (x * x))
+
+# The road's height at distance d along a lap of length len: a long hill
+# on the far side and a crest before the last bend.
+defn road-height(d len):
+  k =: d / len
+  =>: 0.3 + (6 * bump(((k - 0.42) / 0.09))) + (3 * bump(((k - 0.8) / 0.045)))
+
+defn make-samples():
+  pts =: curve-catmull-points(CONTROL {"closed" true "n" 24})
+  baked =: curve-bake(pts)
+  len =: baked.length
+  n =: int(clojure::math/floor((len / SEG)))
+  step =: len / n
+  ats =: mapv(\(curve-at(baked (_ * step) {"loop" true})) range(n))
+  =>: vec(map-indexed(partial(sample-from len step) ats))
+
+defn sample-from(len step i at):
+  a =: at.angle
+  # curve-at's angle is in the x-y plane of the points; here y is z.
+  tx =: det-cos(a)
+  tz =: det-sin(a)
+  d =: i * step
+  =>: hash-map("i" i "d" d "p" vector(at.pos.0 road-height(d len) at.pos.1) "t" vector(tx tz) "r" vector((0 - tz) tx) "yaw" det-atan2(tx tz))
+
+SAMPLES =: make-samples()
+SAMPLE-N =: count(SAMPLES)
+LAP =: SAMPLE-N * get-in(SAMPLES [1 "d"])
+
+defn sample(i): get(SAMPLES mod(i SAMPLE-N))
+
+# How hard the road bends at sample i: the turn over the next 8 samples.
+defn bend(i):
+  a =: get(sample(i) "yaw")
+  b =: get(sample((i + 8)) "yaw")
+  =>: abs(angle-diff(a b))
+
+BENDS =: mapv(bend range(SAMPLE-N))
+
+# A point beside sample i: off metres to the right (negative: left), up above the road.
+defn beside(i off up):
+  s =: sample(i)
+  =>: vector((s.p.0 + (s.r.0 * off)) (s.p.1 + up) (s.p.2 + (s.r.1 * off)))
+
+# Two triangles for the k-th quad of four corners.
+defn quad-tris(k):
+  a =: k * 4
+  =>: vector(a (a + 2) (a + 1) (a + 1) (a + 2) (a + 3))
+
+# A strip along the track, one quad a sample: corners from (corner i side)
+# for side 0 and 1, at sample i and the next.
+defn strip(corner):
+  mapcat: \(concat(corner(_ 0) corner(_ 1) corner((_ + 1) 0) corner((_ + 1) 1))) range(SAMPLE-N)
+
+# The road: u across, v along; every quad takes half the texture, so the
+# centre line is dashed every other quad.
+defn road-uvs(i):
+  v0 =: 0.5 * rem(i 2)
+  =>: vector(0 v0 1 v0 0 (v0 + 0.5) 1 (v0 + 0.5))
+
+defn road-fx():
+  corner =: fn([i side] beside(i (if((side == 0) -1 1) * (ROAD-W / 2)) 0))
+  =>: hash-map("mesh-make" "road" "positions" vec(strip(corner)) "uvs" vec(mapcat(road-uvs range(SAMPLE-N))) "indices" vec(mapcat(quad-tris range(SAMPLE-N))))
+
+# Shoulders: sand strips either side of the road.
+defn shoulder-fx(name sgn):
+  corner =: fn([i side] beside(i (sgn * if((side == 0) (ROAD-W / 2) EDGE)) 0))
+  uvs =: mapcat(fn([_] vector(0 0 1 0 0 1 1 1)) range(SAMPLE-N))
+  =>: hash-map("mesh-make" name "positions" vec(strip(corner)) "uvs" vec(uvs) "indices" vec(mapcat(quad-tris range(SAMPLE-N))))
+
+BARRIER-H =: 0.9
+
+# Barriers: red and white walls at the shoulders' outer edges.
+defn barrier-fx(name sgn):
+  corner =: fn([i side] beside(i (sgn * EDGE) (side * BARRIER-H)))
+  uvs =: mapcat(fn([_] vector(0 1 0 0 1 1 1 0)) range(SAMPLE-N))
+  =>: hash-map("mesh-make" name "positions" vec(strip(corner)) "uvs" vec(uvs) "indices" vec(mapcat(quad-tris range(SAMPLE-N))))
+
+# Banks: from the barrier's foot down to the ground, where the road is
+# raised over the hills.
+defn bank-corner(sgn i side):
+  p =: beside(i (sgn * (EDGE + (side * 0.6 * get(sample(i) "p").1))) 0)
+  =>: if((side == 1) vector(p.0 0 p.2) p)
+
+BANK-COLOR =:: [0.62, 0.46, 0.3, 1]
+
+defn bank-fx(name sgn):
+  corner =: partial(bank-corner sgn)
+  =>: hash-map("mesh-make" name "positions" vec(strip(corner)) "colors" vec(apply(concat repeat((SAMPLE-N * 4) BANK-COLOR))) "indices" vec(mapcat(quad-tris range(SAMPLE-N))))
+
+# The desert floor: GROUND-N x GROUND-N tiles, the whole sand texture on each.
+GROUND-N =: 30
+GROUND-TILE =: 20
+GROUND-AT =: (0 - ((GROUND-N * GROUND-TILE) / 2))
+
+defn ground-fx():
+  sq =: for([j range(GROUND-N) i range(GROUND-N)] vector((GROUND-AT + (i * GROUND-TILE)) (GROUND-AT + (j * GROUND-TILE))))
+  g =: GROUND-TILE
+  pos =: mapcat(fn([p] vector(p.0 0 p.1 (p.0 + g) 0 p.1 p.0 0 (p.1 + g) (p.0 + g) 0 (p.1 + g))) sq)
+  uvs =: mapcat(fn([_] vector(0 0 1 0 0 1 1 1)) sq)
+  nrm =: mapcat(fn([_] vector(0 1 0 0 1 0 0 1 0 0 1 0)) sq)
+  =>: hash-map("mesh-make" "ground" "positions" vec(pos) "uvs" vec(uvs) "normals" vec(nrm) "indices" vec(mapcat(quad-tris range(count(sq)))))
+
+defn track-fx():
+  vector: ground-fx() road-fx() shoulder-fx("shoulder-l" -1) shoulder-fx("shoulder-r" 1)
+    barrier-fx("barrier-l" -1) barrier-fx("barrier-r" 1) bank-fx("bank-l" -1) bank-fx("bank-r" 1)
+
+# Where a point is on the track, searching samples near a guess: the
+# nearest sample, the distance along the lap, how far right of the centre
+# line, and the road's height there.
+defn locate(pos guess):
+  best =: apply(min-key \(sample-dist2(pos _)) range((guess - 4) (guess + 5)))
+  i =: mod(best SAMPLE-N)
+  s =: sample(i)
+  dx =: pos.0 - s.p.0
+  dz =: pos.2 - s.p.2
+  along =: (dx * s.t.0) + (dz * s.t.1)
+  k =: clamp((along / SEG) -1 1)
+  other =: get(sample(if((k > 0) (i + 1) (i - 1))) "p")
+  y =: s.p.1 + (abs(k) * (other.1 - s.p.1))
+  =>: hash-map("i" i "d" (s.d + along) "side" ((dx * s.r.0) + (dz * s.r.1)) "y" y)
+
+defn sample-dist2(pos i):
+  s =: sample(i)
+  dx =: pos.0 - s.p.0
+  dz =: pos.2 - s.p.2
+  =>: (dx * dx) + (dz * dz)
+
+# The nearest sample to a point, searching the whole lap (for placing props).
+defn nearest-sample(pos): apply(min-key \(sample-dist2(pos _)) range(0 SAMPLE-N 2))

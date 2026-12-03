@@ -1,0 +1,125 @@
+!ys-0
+
+# A race: a countdown, three laps against three rivals, the chase camera,
+# bumps, boosts and the engine's hum, and the finish.
+
+LAPS =: 3
+
+PLAYER-COLOR =: "#e24a33"
+
+# The grid: distance along the lap (behind the line), side, top-speed share, colour.
+defn grid():
+  vector:
+    new-car((LAP - 10) -3 1 PLAYER-COLOR)
+    new-car((LAP - 4) 3 0.94 "#3a7bd5")
+    new-car((LAP - 17) 3 0.965 "#2fa84f")
+    new-car((LAP - 23) -3 0.92 "#e8b62c")
+
+RIVAL-NAMES =:: [You, Bluebolt, Verdigris, Marigold]
+
+defn new-cam(car):
+  fw =: vector(det-sin(car.yaw) 0 det-cos(car.yaw))
+  =>: hash-map("yaw" car.yaw "pos" v3-add(car.pos v3-add(v3-scale(fw -7) [0 2.7 0])) "target" car.pos "fov" 58)
+
+defn start-race(s bot):
+  cars =: grid()
+  =>: scene-go(merge(s hash-map("cars" cars "cam" new-cam(first(cars)) "countdown" 3.5 "clock" 0
+    "bot" bot "place" nil "finish-t" nil "t" 0 "act" nil)) "race")
+
+defn ease-k(rate dt): 1 - det-exp(0 - (rate * dt))
+
+# The chase camera: behind and above the car, a little further back and
+# wider the faster it goes. Its heading eases after the car's, so it
+# swings round in turns; its place is worked out from the car each update,
+# so it never falls behind at speed.
+defn cam-step(cam car dt):
+  yaw =: angle-approach(cam.yaw car.yaw (abs(angle-diff(cam.yaw car.yaw)) * ease-k(5 dt)))
+  fw =: vector(det-sin(yaw) 0 det-cos(yaw))
+  sp =: max(0 car.speed)
+  pos =: v3-add(car.pos v3-add(v3-scale(fw (0 - (7 + (sp * 0.06)))) [0 2.7 0]))
+  fov =: cam.fov + (((58 + (20 * min(1.3 (sp / TOP)))) - cam.fov) * ease-k(3 dt))
+  =>: hash-map("yaw" yaw "pos" pos "target" v3-add(car.pos v3-add(v3-scale(fw 5) [0 1 0])) "fov" fov)
+
+defn cam-view(cam): hash-map("camera3d" cam.pos "target" cam.target "fov" cam.fov "far" 600)
+
+defn player-controls(act):
+  =>: hash-map("throttle" (action-strength-or(act "accelerate") - action-strength-or(act "brake")) "steer" input-axis(act.strength "left" "right"))
+
+defn action-strength-or(act name): get(act.strength name 0)
+
+# Each rival keeps to a lane that drifts across the road.
+defn rival-lane(s k): 3 * det-sin(((s.t * 0.15) + (k * 2.1)))
+
+defn controls(s k car):
+  cond:
+    (s.countdown > 0): hash-map("throttle" 0 "steer" 0)
+    (k > 0): ai-controls(car rival-lane(s k))
+    (s.bot || car.done): ai-controls(car 0)
+    else: player-controls(s.act)
+
+# Push every pair of cars that touch apart.
+defn bump-all(cars):
+  pairs =: for([a range(count(cars)) b range(count(cars)) :when (a < b)] vector(a b))
+  =>: reduce(bump-one vector(cars false) pairs)
+
+defn bump-one(acc ab):
+  cars =: first(acc)
+  r =: bump-pair(get(cars ab.0) get(cars ab.1))
+  hit =: r.2 && (ab.0 == 0)
+  =>: vector(assoc(cars ab.0 r.0 ab.1 r.1) (second(acc) || hit))
+
+defn rank(cars): inc(count(filter(\(progress(_) > progress(first(cars))) rest(cars))))
+
+defn mark-done(clock car): if((nil?(car.done) && (car.lap >= LAPS)) assoc(car "done" clock) car)
+
+EVENT-SOUNDS =:: {boost: boost, bump: bump, lap: lap}
+
+defn countdown-fx(before after):
+  cond:
+    ((before > 0) && (after <= 0)): vector(play-sound("go" "volume" 0.8))
+    ((before > 0.5) && (int(clojure::math/ceil(before)) != int(clojure::math/ceil(after))) && (after < 3)): vector(play-sound("beep" "volume" 0.7))
+    else: vector()
+
+defn engine-fx(car):
+  sp =: abs(car.speed)
+  =>: play-sound("engine" "id" "engine" "loop" true "pitch" (0.65 + (1.1 * (sp / TOP))) "volume" (0.25 + (0.25 * min(1 (sp / TOP)))))
+
+defn race-step(s in):
+  dt =: in.dt
+  cd =: max(0 (s.countdown - dt))
+  s =: assoc(s "t" (s.t + dt) "countdown" cd "clock" if((s.countdown > 0) s.clock (s.clock + dt)))
+  driven =: map-indexed(\(drive(_2 controls(s _1 _2) dt)) s.cars)
+  bumped =: bump-all(mapv(first driven))
+  cars =: mapv(partial(mark-done s.clock) first(bumped))
+  me =: first(cars)
+  evs =: second(first(driven))
+  evs =: if((second(bumped) && not(some?(first(filter(\(_ == "bump") evs))))) conj(vec(evs) "bump") evs)
+  sounds =: map(\(play-sound(get(EVENT-SOUNDS _) "volume" 0.7)) evs)
+  just-done =: me.done && nil?(get(first(s.cars) "done"))
+  place =: if(just-done rank(cars) s.place)
+  s2 =: assoc(s "cars" cars "cam" cam-step(s.cam me dt) "place" place "finish-t" if(just-done s.clock s.finish-t))
+  fxs =: concat(countdown-fx(s.countdown cd) sounds vector(engine-fx(me)) if(just-done vector(play-sound("finish" "volume" 0.8)) vector()))
+  =>: vector(s2 fxs)
+
+defn race-update(s in):
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  cond:
+    (s.bot && (act.pressed.pause || act.pressed.confirm)): fx(scene-go(s "title") stop-sound("engine" 0.3))
+    act.pressed.pause: fx(scene-go(s "pause") stop-sound("engine" 0.2))
+    act.pressed.toggle-props: assoc(s "batched" not(s.batched))
+    else:
+      r =: race-step(s in)
+      s2 =: r.0
+      # Two seconds after the line, the results come up over the race.
+      s3 =: if((s2.finish-t && ((s2.clock - s2.finish-t) > 2)) scene-go(s2 "results") s2)
+      =>: apply(fx s3 r.1)
+
+defn results-update(s in):
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  if act.pressed.confirm:
+    then: fx(scene-go(s "title") stop-sound("engine" 0.5))
+    else:
+      r =: race-step(s in)
+      =>: apply(fx r.0 r.1)
