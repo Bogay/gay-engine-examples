@@ -3,7 +3,7 @@
 What building Quirewell showed about GAY Engine as a toolkit for a **text-heavy
 application**, used the way an outside developer would, with one exception: Markdown
 needed a native plugin, and native plugins live in the engine (#489), so
-`crates/gay-markdown` (pulldown-cmark) was added to Bogay/ysengine alongside this example ([#511](https://github.com/Bogay/ysengine/pull/511)).
+`crates/gay-markdown` (pulldown-cmark) was added to Bogay/ysengine alongside this example ([#514](https://github.com/Bogay/ysengine/pull/514)).
 Engine 0.2.0 from Bogay/ysengine main at 9e1b2af plus that plugin. The questions: can a
 game engine carry a notes app with CJK text, how does its text input hold up as an IME and
 text stress test, and how fast is the editor on a long note? Linux x86_64 cloud container,

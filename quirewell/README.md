@@ -30,7 +30,7 @@ gay-engine bundle quirewell --web --out out/quirewell-web
 ```
 
 It needs the engine's `markdown` native plugin (`requires: [markdown]`), which comes with the
-engine from [ysengine #511](https://github.com/Bogay/ysengine/pull/511) on.
+engine from [ysengine #514](https://github.com/Bogay/ysengine/pull/514) on.
 
 ## How it is made
 
