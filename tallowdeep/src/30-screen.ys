@@ -1,7 +1,8 @@
 !ys-0
 
-# The screen as a tui tree: the map (cached in the state as styled runs of
-# characters, made again after each turn), the side panel, the log and the
+# The screen as a tui tree: the map (a tui cells node: rows of characters
+# and of style indices, kept in the state and made again after each turn),
+# the side panel, the log and the
 # key line, with the help and the end of a run as popups.
 
 INK =: '#c9bfa8'
@@ -20,6 +21,11 @@ ST-NONE =:: {}
 defn item-style(k): hash-map("fg" get-in(ITEMS [k "color"]))
 
 defn foe-style(k): hash-map("fg" get-in(FOES [k "color"]) "bold" true)
+
+# Every style a map cell can have; a cell names its style by its index here.
+STYLES =: vec(distinct(concat([ST-NONE ST-YOU ST-WALL ST-NEAR ST-FAR ST-MEM-WALL ST-MEM ST-STAIRS ST-MEM-STAIRS] map(item-style keys(ITEMS)) map(foe-style keys(FOES)))))
+
+STYLE-INDEX =: zipmap(STYLES range(count(STYLES)))
 
 defn by-cell(xs): into(hash-map() map(\(vector(get(_ "c") _)) xs))
 
@@ -44,23 +50,25 @@ defn map-cell(s foes items y x):
     (it && contains?(s.mem c)): vector(get-in(ITEMS [it.k "glyph"]) if(contains?(s.lit c) item-style(it.k) ST-MEM-WALL))
     else: tile-cell(s c grid-get(s.grid c))
 
-# A run of cells that look the same, as one span.
-defn join-cells(cells): vector(apply(str map(first cells)) second(first(cells)))
-
+# A row of the map: [characters style-indices].
 defn map-row(s foes items y):
-  =>: mapv(join-cells partition-by(second map(partial(map-cell s foes items y) range(COLS))))
+  cells =: map(partial(map-cell s foes items y) range(COLS))
+  =>: vector(apply(str map(first cells)) mapv(\(STYLE-INDEX second(_)) cells))
 
 defn redraw(s):
   foes =: by-cell(s.foes)
   items =: by-cell(s.items)
-  =>: assoc(s "rows" mapv(partial(map-row s foes items) range(ROWS)))
+  rows =: mapv(partial(map-row s foes items) range(ROWS))
+  =>: assoc(s "map" mapv(first rows) "map-styles" mapv(second rows))
 
 # --- Panels ---
 
 defn flash?(s): (s.tick - get(s "flash" (0 - 99))) < 6
 
 defn map-panel(s)::
-  paragraph:: s.rows
+  cells:: s.map
+  styles:: s.map-styles
+  palette:: STYLES
   block:
     borders: all
     border-type: rounded
