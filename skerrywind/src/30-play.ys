@@ -1,0 +1,128 @@
+!ys-0
+
+# One update of play: the planks, the hero, the camera, kites, cairns,
+# falling in the sea and the win.
+
+defn no-kites(): vec(repeat(count(KITES) false))
+
+defn start-run(s bot):
+  pos =: v3-add(cairn-pos(first(CAIRNS)) vector(0 0.8 0))
+  s2 =: merge(dissoc(s "physics" "grace") hash-map("hero" new-hero(pos) "cam" assoc(new-cam(pos) "yaw" 0.9) "act" nil
+    "t" 0 "clock" 0 "got" no-kites() "cairn" 0 "falls" 0 "toast" nil "sink" nil
+    "bot" if(bot new-bot() nil)))
+  =>: apply(fx scene-go(s2 "play") concat(bodies-fx(0) vector(hero-body(pos))))
+
+defn plank-pos(s p):
+  b =: phys-body(s p.id)
+  =>: if(b b.pos platform-at(p s.t))
+
+# Steer each plank toward where it should be at t + dt: a velocity, so the
+# engine moves it smoothly and can carry the hero on it.
+defn plank-fx(s p dt):
+  goal =: platform-at(p (s.t + dt))
+  =>: phys-set(p.id {"vel" v3-scale(v3-sub(goal plank-pos(s p)) (1 / dt))})
+
+defn planks-fx(s dt): mapv(\(plank-fx(s _ dt)) PLATFORMS)
+
+defn planks-stop(): mapv(\(phys-set(_.id {"vel" [0 0 0]})) PLATFORMS)
+
+defn toast(s text): assoc(s "toast" hash-map("text" text "t" 2.2))
+
+defn toast-step(s dt):
+  t =: s.toast
+  =>: if((t && (t.t > dt)) assoc-in(s ["toast" "t"] (t.t - dt)) assoc(s "toast" nil))
+
+defn kite-near?(s i):
+  p =: s.hero.pos
+  =>: not(get(s.got i)) && (v3-dist(p get(KITES i)) < 1.2)
+
+defn kites-step(s):
+  new =: filter(partial(kite-near? s) range(count(KITES)))
+  if empty?(new):
+    then: vector(s vector())
+    else:
+      got =: reduce(\(assoc(_1 _2 true)) s.got new)
+      left =: count(filter(not got))
+      msg =: if((left == 0) "All five kites! Light the lighthouse." str("A kite! " left " still out"))
+      =>: vector(toast(assoc(s "got" got) msg) vector(play-sound("kite" "volume" 0.8)))
+
+defn cairn-near?(s i):
+  p =: s.hero.pos
+  c =: cairn-pos(get(CAIRNS i))
+  dx =: p.0 - c.0
+  dz =: p.2 - c.2
+  =>: (i > s.cairn) && (((dx * dx) + (dz * dz)) < 2.6) && (abs((p.1 - c.1)) < 1.6)
+
+defn cairns-step(s):
+  i =: first(filter(partial(cairn-near? s) range(count(CAIRNS))))
+  if i:
+    then: vector(toast(assoc(s "cairn" i) "A cairn - you will come back here") vector(play-sound("check" "volume" 0.7)))
+    else: vector(s vector())
+
+defn on-gallery?(s):
+  p =: s.hero.pos
+  dx =: p.0 - TOWER.x
+  dz =: p.2 - TOWER.z
+  =>: (p.1 > GALLERY.top) && (((dx * dx) + (dz * dz)) < (GALLERY.r * GALLERY.r))
+
+defn all-kites?(s): every?(true? s.got)
+
+# Into the sea: a splash, a moment under, then back at the last cairn.
+SINK-TIME =: 1.0
+
+defn sink-start(s):
+  vector: assoc(s "sink" SINK-TIME "falls" (s.falls + 1)) vector(play-sound("splash" "volume" 0.9))
+
+defn respawn(s):
+  c =: get(CAIRNS s.cairn)
+  pos =: v3-add(cairn-pos(c) vector(0 0.8 0))
+  hero =: merge(s.hero hash-map("pos" pos "vel" [0 0 0] "air" 0))
+  bot =: if(s.bot bot-restart(s.bot c.wp) nil)
+  =>: vector(assoc(s "hero" hero "sink" nil "bot" bot) vector(phys-set("hero" {"pos" pos "vel" [0 0 0]})))
+
+defn play-step(s in):
+  dt =: in.dt
+  act =: s.act
+  planks =: planks-fx(s dt)
+  sinking =: s.sink
+  ib =: if(s.bot bot-intent(s dt) vector(player-intent(s act) nil))
+  intent =: if(sinking hash-map("move" [0 0] "jump" false "hold" false) ib.0)
+  s =: if(s.bot assoc(s "bot" ib.1) s)
+  h =: if(sinking vector(s vector()) hero-step(s in intent))
+  s =: h.0
+  turn =: if(s.bot bot-turn(s) player-turn(in act))
+  c =: cam-step(s in turn)
+  s =: assoc(c.0 "t" (s.t + dt) "clock" (s.clock + dt))
+  s =: toast-step(s dt)
+  k =: kites-step(s)
+  ca =: cairns-step(k.0)
+  s =: ca.0
+  fxs =: concat(planks h.1 vector(c.1) k.1 ca.1)
+  cond:
+    (sinking && ((sinking - dt) <= 0)):
+      r =: respawn(s)
+      =>: vector(r.0 concat(fxs r.1))
+    sinking: vector(assoc(s "sink" (sinking - dt)) fxs)
+    (s.hero.pos.1 < -0.6):
+      r =: sink-start(s)
+      =>: vector(r.0 concat(fxs r.1))
+    (on-gallery?(s) && all-kites?(s)): win(s fxs)
+    (on-gallery?(s) && not(s.toast)):
+      vector: toast(s str(count(filter(false? s.got)) " kites still out on the stacks")) fxs
+    else: vector(s fxs)
+
+defn win(s fxs):
+  best =: if(s.bot s.best if(s.best min(s.best s.clock) s.clock))
+  s2 =: assoc(scene-go(s "won") "best" best "won-t" 0)
+  =>: vector(s2 concat(fxs planks-stop() vector(play-sound("win" "volume" 0.9))))
+
+defn play-update(s in):
+  s =: phys-sync(s in)
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  cond:
+    (s.bot && (act.pressed.pause || act.pressed.confirm)): scene-go(s "title")
+    act.pressed.pause: apply(fx scene-go(s "pause") planks-stop())
+    else:
+      r =: play-step(s in)
+      =>: apply(fx r.0 r.1)
