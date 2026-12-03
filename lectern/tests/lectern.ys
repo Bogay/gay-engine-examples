@@ -1,0 +1,63 @@
+!ys-0
+
+# Lectern's rules: Markdown to slides, moving through a deck with builds and
+# transitions, the overview, the presenter's screen as text, the pen, and a
+# deck written as YAML.
+
+MD =: "---\ntitle: Test deck\nminutes: 2\n---\n# Hello\nBy **me**\n\n---\n\n## List\n- one `a[1]`\n  - two [link](http://x)\n+ build a\n+ build b\n1. num\n\n> said\n> twice\n\n```ys\nx = 1\n---\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<!-- transition: push -->\nNotes:\nSay hi\n\n---\n# Section\n"
+
+deck =: md-deck(MD "test")
+s1 =: deck.slides.1
+kinds =: mapv(\(get(_ "t")) s1.blocks)
+
+s0 =: test-init(1)
+shown =: show(s0 deck)
+next1 =: test-step(shown {"pressed" ["right"]})
+done1 =: test-idle(next1 40)
+built =: test-run(done1 [{"pressed" ["space"]} {"pressed" ["space"]}])
+past =: test-step(built {"pressed" ["right"]})
+back =: test-step(test-idle(past 40) {"pressed" ["left"]})
+typed =: test-run(shown [{"pressed" ["3"]} {"pressed" ["enter"]}])
+ov =: test-step(shown {"pressed" ["o"]})
+ov-pick =: test-run(ov [{"pressed" ["right"]} {"pressed" ["right"]} {"pressed" ["enter"]}])
+pres =: test-step(done1 {"pressed" ["p"]})
+grid =: tui-text(tui-buffer(presenter-ui(pres) p-opts()))
+inked =: test-run(test-step(shown {"pressed" ["d"]}) [{"pressed" ["mouse-left"] "mouse" {"x" 10 "y" 10 "down" true "pressed" true}} {"keys" ["mouse-left"] "mouse" {"x" 50 "y" 20 "down" true}} {"keys" ["mouse-left"] "mouse" {"x" 90 "y" 40 "down" true}}])
+yd =: yaml-deck(get(s0.data "standup") "standup")
+ym =: yaml-deck({"markdown" MD} "inline")
+
+=>: check(
+  expect("front matter" deck.meta {"title" "Test deck" "minutes" "2"})
+  expect("three slides" count(deck.slides) 3)
+  expect("a title slide first" deck.slides.0.layout "title")
+  expect("a lone heading is a section" deck.slides.2.layout "section")
+  expect("blocks in order" kinds ["h" "li" "li" "li" "li" "li" "quote" "code" "table"])
+  expect("bold becomes a rich tag" get(deck.slides.0.blocks.1 "text") "By [b]me[/b]")
+  expect("code keeps its brackets" get(s1.blocks.1 "text") "one [code]a\\[1\\][/code]")
+  expect("nested and linked" [get(s1.blocks.2 "depth") get(s1.blocks.2 "text")] [1 "two [link]link[/link]"])
+  expect("+ items are builds 1 and 2" mapv(\(get(_ "step")) filter(\(get(_ "t") == "li") s1.blocks)) [0 0 1 2 0])
+  expect("numbered" get(s1.blocks.5 "num") 1)
+  expect("quote lines join" get(s1.blocks.6 "text") "said twice")
+  expect("--- inside code stays code" get(s1.blocks.7 "lines") ["x = 1" "---"])
+  expect("table rows, rule dropped" get(s1.blocks.8 "rows") [["a" "b"] ["1" "2"]])
+  expect("directive" s1.transition "push")
+  expect("notes" s1.notes "Say hi")
+  expect("steps counted" s1.steps 2)
+  expect("plain title" s1.title "List")
+  expect("starts on the picker" s0.scene "pick")
+  expect("the YAML deck is listed" s0.decks [{"name" "standup" "kind" "yaml"}])
+  expect("right goes on" [next1.i next1.b] [1 0])
+  truthy("with a transition starting" \(_ < 0.1) next1.tt)
+  expect("the transition ends" done1.tt 1)
+  expect("space brings out the builds" [built.i built.b] [1 2])
+  expect("after the last build, the next slide" past.i 2)
+  expect("back lands on the slide before, fully built" [back.i back.b back.dir] [1 2 -1])
+  expect("3 Enter goes to slide 3" typed.i 2)
+  expect("O opens the overview" ov.mode "overview")
+  expect("the overview picks a slide" [ov-pick.mode ov-pick.i] ["slides" 2])
+  truthy("the presenter sees the notes panel" \(clojure::string/includes?(_ "Notes")) grid)
+  truthy("and the next slide's title" \(clojure::string/includes?(_ "Next - Section")) grid)
+  expect("the pen draws one stroke of three points" get(inked.ink "0") [[[10 10] [50 20] [90 40]]])
+  expect("YAML deck" [yd.title count(yd.slides) get(yd.slides.1 "steps") get(yd.slides.0 "layout")] ["Weekly standup" 4 2 "title"])
+  expect("a YAML deck may hold a Markdown deck" [ym.title count(ym.slides)] ["Test deck" 3])
+  truthy("every slide of both decks lays out" \(every?(seq _)) mapv(\(slide-draw(_ theme-of("dusk"))) concat(deck.slides yd.slides))))
