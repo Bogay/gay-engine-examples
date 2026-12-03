@@ -1,0 +1,119 @@
+!ys-0
+
+# A shared board on the board server (../quillmoot-server, a gay-server app).
+#
+# The server keeps every change in one order. This client keeps:
+#   confirmed  the board the server's changes add up to, up to seq "since"
+#   pending    its own changes the server hasn't echoed back yet, in order
+# and shows confirmed + pending. A change goes on screen at once, is sent
+# (in batches, one request at a time), and leaves pending when it comes back
+# in the server's order, so every client ends up with the same board even
+# when two people change the same thing at once.
+#
+# One long poll is always out: the server answers it as soon as there is a
+# change, or someone else's pointer moved, or after about 3 s. Pointers go
+# up at most 10 times a second.
+
+SERVER =: 'http://localhost:8790'
+SEND-MAX =: 24
+HERE-EVERY =: 6
+RETRY-TICKS =: 90
+
+defn sync-new(board client)::
+  board:: board
+  client:: client
+  cid: 0
+  since: 0
+  seen: 0
+  confirmed:: board-new()
+  pending: []
+  unsent: []
+  sending: false
+  polling: false
+  loaded: false
+  posting-here: false
+  here-tick: 0
+  here-at: null
+  here: []
+  status: connecting
+  retry: null
+  errors: 0
+
+defn board-url(sy path): str(SERVER "/boards/" sy.board path)
+
+defn poll-fx(sy wait?):
+  url =: board-url(sy str("/changes?since=" sy.since "&seen=" sy.seen "&me=" sy.client if(wait? "" "&wait=0")))
+  =>: http-get("poll" url)
+
+# Start: fetch the whole log, a page at a time, without waiting.
+defn sync-open(sy): vector(assoc(sy "polling" true) vector(poll-fx(sy false)))
+
+# Our own changes: on screen now, sent soon.
+defn sync-local(sy ops):
+  es =: map-indexed(\(hash-map("cid" (sy.cid + _1 + 1) "op" _2)) ops)
+  =>: assoc(sy "cid" (sy.cid + count(ops)) "pending" into(sy.pending es) "unsent" into(sy.unsent es))
+
+# The board to show.
+defn sync-board(sy): apply-ops(sy.confirmed map(\(_.op) sy.pending))
+
+defn mine?(sy e): (e.client == sy.client)
+
+defn took-poll(sy body):
+  ops =: get(body "ops" vector())
+  done =: set(map(\(_.cid) filter(partial(mine? sy) ops)))
+  sy =: assoc(sy "confirmed" apply-ops(sy.confirmed map(\(_.op) ops)) "since" get(body "last" sy.since) "seen" get(body "seen" sy.seen))
+  sy =: assoc(sy "pending" vec(remove(\(contains?(done _.cid)) sy.pending)) "here" vec(remove(partial(mine? sy) get(body "here" vector()))))
+  more? =: get(body "more")
+  sy =: assoc(sy "loaded" (sy.loaded || not(more?)) "status" "synced" "errors" 0)
+  =>: vector(sy boolean(seq(ops)))
+
+defn failed(sy what):
+  assoc(sy what false "status" "offline" "errors" (sy.errors + 1))
+
+# One tick: read answers, send what waits, keep a poll out, show our pointer.
+# Returns [sync effects board-changed?].
+defn sync-step(sy in tick w name color):
+  r =: answers(sy in)
+  sy =: r.0
+  changed =: r.1
+  fxs =: vector()
+  sy =: if((sy.retry && (tick >= sy.retry)) assoc(sy "retry" nil) sy)
+  r2 =: if((not(sy.polling) && nil?(sy.retry)) vector(assoc(sy "polling" true) vector(poll-fx(sy sy.loaded))) vector(sy vector()))
+  sy =: r2.0
+  fxs =: into(fxs r2.1)
+  sending? =: not(sy.sending) && seq(sy.unsent) && nil?(sy.retry)
+  batch =: vec(take(SEND-MAX sy.unsent))
+  sy =: if(sending? assoc(sy "sending" true "unsent" vec(drop(SEND-MAX sy.unsent)) "batch" batch) sy)
+  fxs =: if(sending? conj(fxs http-post("send" board-url(sy "/ops") hash-map("client" sy.client "ops" batch))) fxs)
+  here? =: not(sy.posting-here) && sy.loaded && ((tick - sy.here-tick) >= HERE-EVERY) && (w != sy.here-at)
+  sy =: if(here? assoc(sy "posting-here" true "here-tick" tick "here-at" w) sy)
+  fxs =: if(here? conj(fxs http-post("here" board-url(sy "/here") hash-map("client" sy.client "name" name "color" color "x" w.0 "y" w.1))) fxs)
+  =>: vector(sy fxs changed)
+
+defn retry-at(sy in): assoc(sy "retry" (get(in "tick" 0) + RETRY-TICKS))
+
+defn poll-answer(sy in):
+  cond:
+    http-ok?(in "poll"): took-poll(assoc(sy "polling" false) http-body(in "poll"))
+    http-answer(in "poll"): vector(retry-at(failed(sy "polling") in) false)
+    else: vector(sy false)
+
+defn send-answer(sy in):
+  cond:
+    http-ok?(in "send"): assoc(sy "sending" false "batch" nil)
+    http-answer(in "send"): retry-at(assoc(failed(sy "sending") "unsent" into(get(sy "batch" vector()) sy.unsent) "batch" nil) in)
+    else: sy
+
+defn answers(sy in):
+  r =: poll-answer(sy in)
+  sy =: send-answer(r.0 in)
+  sy =: if(http-answer(in "here") assoc(sy "posting-here" false) sy)
+  =>: vector(sy r.1)
+
+defn sync-status(sy):
+  n =: count(sy.pending)
+  cond:
+    (sy.status == "offline"): str("offline, " n " change(s) waiting - trying again")
+    not(sy.loaded): "loading the board..."
+    (n > 0): str("saving " n "...")
+    else: str("saved - " (count(sy.here) + 1) " here")

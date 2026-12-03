@@ -1,0 +1,144 @@
+!ys-0
+
+# QUILLMOOT'S SERVER: shared whiteboards as a log of changes.
+#
+#   GET  /boards                       -> [{"board" "changes" "at"} ...], the latest first
+#   GET  /boards/:b/changes?since=N&seen=T&me=C[&wait=0]
+#        -> {"ops" [{"seq" "client" "cid" "op"} ...] "last" N "more" bool
+#            "here" [{"client" "name" "color" "x" "y" "at"} ...] "seen" T}
+#        Waits up to about 3 s for a change after seq N, or for someone other than C
+#        to move after T (a long poll), unless wait=0. At most 200 changes a time.
+#   POST /boards/:b/ops    {"client" C "ops" [{"cid" n "op" {...}} ...]} -> {"took" n}
+#   POST /boards/:b/here   {"client" C "name" "color" "x" "y"} -> {"at" ms}
+#
+#   gay-server dev quillmoot-server      # http://127.0.0.1:8790
+#   gay-server test quillmoot-server --db
+#
+# The server never reads what a change does; it only keeps the order. Every
+# client folds the same log in seq order, so every client sees the same board.
+
+routes =::
+- [GET,  /,                   home]
+- [GET,  /boards,             boards]
+- [GET,  /boards/:b/changes,  changes]
+- [POST, /boards/:b/ops,      add-ops]
+- [POST, /boards/:b/here,     here]
+
+# The browser build of the app asks from another origin.
+middleware =:: [cors]
+
+PAGE =: 200
+WAITS =: 20
+NAP-MS =: 150
+ALIVE-MS =: 15000
+KINDS =:: [add, del, move, edit]
+
+defn home(req): text("Quillmoot's boards. GET /boards, GET /boards/:b/changes, POST /boards/:b/ops, POST /boards/:b/here\n")
+
+defn board-name(req):
+  b =: req.params.b
+  =>: when(re-matches(/^[a-z0-9][a-z0-9-]{0,39}$/ b) b)
+
+defn client?(c): string?(c) && boolean(re-matches(/^[a-z0-9]{1,24}$/ c))
+
+defn num-param(req k):
+  v =: get(req.query k "0")
+  =>: if(re-matches(/^[0-9]{1,15}$/ v) parse-long(v) 0)
+
+defn bad(msg): json(422 hash-map("error" msg))
+
+defn broken(): json(500 hash-map("error" "the board's book is closed"))
+
+# --- the list of boards
+
+defn boards(req):
+  q =: 'SELECT board, COUNT(*) AS n, MAX(at) AS at FROM ops GROUP BY board ORDER BY MAX(at) DESC LIMIT 20'
+  ask sql(q):
+    fn(r):
+      if r.ok:
+        json(mapv(\(hash-map("board" _.board "changes" _.n "at" _.at)) r.rows))
+        broken()
+
+# --- reading a board: its changes, and who is here
+
+OPS-Q =: 'SELECT seq, client, cid, op FROM ops WHERE board = ? AND seq > ? ORDER BY seq LIMIT ?'
+HERE-Q =: 'SELECT client, name, color, x, y, at FROM here WHERE board = ? AND at > ? ORDER BY client'
+
+defn changes(req):
+  b =: board-name(req)
+  look =::
+    board:: b
+    since:: num-param(req "since")
+    seen:: num-param(req "seen")
+    me:: get(req.query "me" "")
+    alive:: req.now - ALIVE-MS
+  if b:
+    then: poll(look if((get(req.query "wait") == "0") 0 WAITS))
+    else: bad("a board's name is 1 to 40 of a-z, 0-9 and -")
+
+defn poll(look left):
+  asks =: vector(sql(OPS-Q look.board look.since PAGE) sql(HERE-Q look.board look.alive))
+  =>: ask-all(asks \(answer(look left _)))
+
+defn op-out(r)::
+  seq:: r.seq
+  client:: r.client
+  cid:: r.cid
+  op:: json/load(r.op)
+
+defn moved-since?(look r): (r.at > look.seen) && (r.client != look.me)
+
+defn answer(look left rs):
+  ops =: rs.0
+  people =: rs.1
+  fresh =: (ops.ok && people.ok) && (seq(ops.rows) || some(partial(moved-since? look) people.rows))
+  cond:
+    not((ops.ok && people.ok)): broken()
+    (not(fresh) && (left > 0)): ask(sleep(NAP-MS) \(poll(look (left - 1))))
+    else: json(reply-of(look ops.rows people.rows))
+
+defn reply-of(look rows people)::
+  ops:: mapv(op-out rows)
+  last:: if(seq(rows) last(rows).seq look.since)
+  more:: count(rows) == PAGE
+  here:: people
+  seen:: reduce(max look.seen map(\(_.at) people))
+
+# --- writing: changes and pointers
+
+INS-Q =: 'INSERT OR IGNORE INTO ops (board, client, cid, op, at) VALUES (?, ?, ?, ?, ?)'
+
+defn op-ok?(e):
+  op =: get(e "op")
+  =>: map?(e) && int?(get(e "cid")) && map?(op) && some(\(_ == get(op "op")) KINDS) && (count(json/dump(op)) <= 65536)
+
+defn add-ops(req):
+  b =: board-name(req)
+  body =: req.body
+  es =: get(body "ops")
+  ok =: b && map?(body) && client?(get(body "client")) && vector?(es) && (count(es) >= 1) && (count(es) <= 64)
+  if (ok && every?(op-ok? es)):
+    then:
+      rows =: mapv(\(vector(INS-Q b body.client get(_ "cid") json/dump(get(_ "op")) req.now)) es)
+      ask sql-batch(rows):
+        fn(r):
+          if r.ok:
+            json(hash-map("took" count(es)))
+            broken()
+    else: bad("send a client (a-z and 0-9) and 1 to 64 ops, each with a cid and an op of add, del, move or edit")
+
+HERE-UP =: 'INSERT INTO here (board, client, name, color, x, y, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (board, client) DO UPDATE SET name = excluded.name, color = excluded.color, x = excluded.x, y = excluded.y, at = excluded.at'
+
+defn here(req):
+  b =: board-name(req)
+  p =: req.body
+  ok =: b && map?(p) && client?(get(p "client")) && string?(get(p "name")) && (count(get(p "name")) <= 32)
+  ok =: ok && string?(get(p "color")) && (count(get(p "color")) <= 16) && number?(get(p "x")) && number?(get(p "y"))
+  if ok:
+    then:
+      ask sql(HERE-UP b p.client p.name p.color p.x p.y req.now):
+        fn(r):
+          if r.ok:
+            json(hash-map("at" req.now))
+            broken()
+    else: bad("send client, name, color, x and y")
