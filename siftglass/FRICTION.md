@@ -4,8 +4,9 @@ What building Siftglass showed about GAY Engine as an engine for a data tool rat
 game, used the way an outside developer would, with one exception: the data work needed a
 native plugin, and native plugins can only live in the engine repository (friction 1), so
 the `table` plugin is an engine PR,
-[Bogay/ysengine#483](https://github.com/Bogay/ysengine/pull/483), on main at
-[40d6fc3](https://github.com/Bogay/ysengine/commit/40d6fc3) (0.2.0 plus later main). The
+[Bogay/ysengine#483](https://github.com/Bogay/ysengine/pull/483), built on main at
+[40d6fc3](https://github.com/Bogay/ysengine/commit/40d6fc3) (0.2.0 plus later main) and merged as
+[e7f3f39](https://github.com/Bogay/ysengine/commit/e7f3f39). The
 app itself changes nothing in the engine. Same kind of machine as the others: a Linux x86_64
 cloud container, no GPU (lavapipe).
 
@@ -13,7 +14,7 @@ cloud container, no GPU (lavapipe).
 
 | What | Measured |
 |---|---|
-| App size | 1,086 lines of YS (data 124, query 101, grid 153, chart 316, side panels 145, app 200, main 47), 17 checks in `tests/`; the `table` plugin is 2,000 lines of Rust with 9 unit tests, 2 YS tests and a fuzz case; 340 KB of fonts |
+| App size | 1,086 lines of YS (data 124, query 101, grid 153, chart 316, side panels 145, app 200, main 47), 19 checks in `tests/`; the `table` plugin is 2,000 lines of Rust with 9 unit tests, 2 YS tests and a fuzz case; 340 KB of fonts |
 | Open `weather.csv` (2,193 rows), headless | 5 updates in 16 ms, 3.2 ms an update, reading the file included |
 | Open a 12 MB CSV (200,000 rows, `--big 200000`), headless | 4 updates in 425 ms: `table-csv` is 0.3 s of it, then the index, the column summary and the chart's numbers |
 | The plugin on 200,000 rows | filter 12 ms, sort 28 to 40 ms, search 27 ms, stats 28 to 53 ms, group by month 32 ms, histogram 3 ms, a page of 30 rows 0.1 ms, writing 125,000 rows as CSV 72 ms (the whole table in docs/table.md) |
@@ -44,7 +45,7 @@ cloud container, no GPU (lavapipe).
 Severity as in Sprout's log.
 
 1. **Native plugins only come from the engine repository** (high for tools)
-   ([#101](https://github.com/Bogay/ysengine/issues/101), WASM components later). A data
+   ([#489](https://github.com/Bogay/ysengine/issues/489); #101 built the compiled-in kind, WASM components later). A data
    explorer needs a CSV parser and fast columnar work, which YS can't do at this size. The
    only way was a crate in the engine's workspace, registered in `crates/ysc-host`, behind a
    cargo feature, with an `InputKind` and a fuzz case: an engine PR (#483), not something an

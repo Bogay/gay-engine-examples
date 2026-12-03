@@ -51,7 +51,7 @@ The engine's [`table` native plugin](https://github.com/Bogay/ysengine/blob/main
 does the data work in Rust, in the same update: `table-csv` reads CSV with the csv crate and
 types each column, `table-query` filters, searches and sorts into an index vector, and
 `table-page`, `table-stats`, `table-group`, `table-hist`, `table-xy` and `table-csv-out` page,
-summarise, chart and export from it. The app is YS (about 900 lines) and the prelude's ui
+summarise, chart and export from it. The app is YS (about 1,100 lines) and the prelude's ui
 kit: lists, dropdowns, text fields, tabs, scroll views and a status bar.
 
 | File | |
@@ -67,7 +67,8 @@ kit: lists, dropdowns, text fields, tabs, scroll views and a status bar.
 
 ## Running it
 
-It needs a GAY Engine with the `table` plugin ([Bogay/ysengine#483](https://github.com/Bogay/ysengine/pull/483), until it is in a release).
+It needs a GAY Engine with the `table` plugin ([Bogay/ysengine#483](https://github.com/Bogay/ysengine/pull/483)): engine main from
+[e7f3f39](https://github.com/Bogay/ysengine/commit/e7f3f39) on, until it is in a release.
 
 ```bash
 gay-engine run siftglass
@@ -79,5 +80,5 @@ gay-engine bundle siftglass --web --out out/siftglass-web   # from an engine che
 A web export has only the JSON and YAML datasets (`data/` goes to the browser as one
 `data.json`, FRICTION.md item 3), so it opens `ferries` first; paste CSV text to bring your own.
 
-Fonts: Outfit (SIL Open Font License, `assets/outfit-OFL.txt`) and JetBrains Mono (Apache
-2.0, `assets/mono-LICENSE.txt`).
+Fonts: Outfit (SIL Open Font License, `assets/outfit-OFL.txt`) and JetBrains Mono (SIL Open
+Font License, `assets/mono-OFL.txt`).
