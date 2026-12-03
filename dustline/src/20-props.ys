@@ -1,0 +1,121 @@
+!ys-0
+
+# Props: a few hundred cacti, bushes, rocks and tyre stacks round the track,
+# placed by a fixed pattern (the same every run, whatever the seed), mesas
+# far out, and the start: arch, grandstand and flags.
+#
+# Rocks and tyre stacks can be drawn two ways (B toggles it in play): one
+# `mesh` command each, built-in sphere and cylinders, or all of them baked
+# into a single mesh made at run time. FRICTION.md compares the two.
+
+defn hrand(k):
+  x =: det-sin(((k * 12.9898) + 78.233)) * 43758.5453
+  =>: x - clojure::math/floor(x)
+
+# Far enough off the track, the banks under a raised road included?
+defn clear-of-track?(pos):
+  i =: nearest-sample(pos)
+  h =: get(sample(i) "p").1
+  =>: clojure::math/sqrt(sample-dist2(pos i)) > (EDGE + 3 + (0.6 * h))
+
+defn prop-kind(r):
+  cond:
+    (r < 0.42): "cactus"
+    (r < 0.62): "cactus-small"
+    (r < 0.8): "bush"
+    else: "rock"
+
+defn prop-from(k):
+  i =: rem((k * 37) SAMPLE-N)
+  side =: if((hrand(k) < 0.5) -1 1)
+  dist =: EDGE + 4 + (hrand((k + 1000)) * 50)
+  p =: beside(i (side * dist) 0)
+  pos =: vector(p.0 0 p.2)
+  =>: if(clear-of-track?(pos) hash-map("kind" prop-kind(hrand((k + 2000))) "pos" pos "size" (0.7 + (0.8 * hrand((k + 3000)))) "turn" (TAU * hrand((k + 4000)))) nil)
+
+PROPS =: vec(keep(prop-from range(420)))
+
+# Tyre stacks just past the barrier on the outside of the sharper bends.
+defn tyres-at(i):
+  s =: sample(i)
+  turn =: angle-diff(s.yaw get(sample((i + 8)) "yaw"))
+  # A turn to the left (yaw up) has its outside on the right.
+  side =: if((turn > 0) -1 1)
+  p =: beside(i (side * (EDGE + 1.2)) 0)
+  =>: hash-map("kind" "tyres" "pos" vector(p.0 s.p.1 p.2) "size" 1 "turn" 0)
+
+TYRES =: mapv(tyres-at filter(\((get(BENDS _) > 0.5) && (rem(_ 3) == 0)) range(SAMPLE-N)))
+
+BILLBOARD-PROPS =: filterv(\(_.kind != "rock") PROPS)
+SOLID-PROPS =: vec(concat(filter(\(_.kind == "rock") PROPS) TYRES))
+
+ROCK-COLORS =:: [[0.6, 0.42, 0.3, 1], [0.52, 0.36, 0.26, 1], [0.68, 0.5, 0.36, 1]]
+
+# A rock as one command: a squashed sphere.
+defn rock-cmd(p):
+  s =: p.size * 1.6
+  =>: hash-map("mesh" "sphere" "pos" v3-add(p.pos vector(0 (s * 0.25) 0)) "scale" vector(s (s * 0.7) (s * 1.2)) "rot" p.turn "color" "#9a6c4c")
+
+# A tyre stack as commands: three black cylinders and a white top.
+defn tyre-cmds(p):
+  vector:
+    hash-map("mesh" "cylinder" "pos" v3-add(p.pos [0 0.2 0]) "scale" [1 0.4 1] "color" "#262628")
+    hash-map("mesh" "cylinder" "pos" v3-add(p.pos [0 0.62 0]) "scale" [1 0.4 1] "color" "#e84a3a")
+    hash-map("mesh" "cylinder" "pos" v3-add(p.pos [0 1.04 0]) "scale" [1 0.4 1] "color" "#262628")
+
+defn prop-cmds(p): if((p.kind == "rock") vector(rock-cmd(p)) tyre-cmds(p))
+
+SOLID-CMDS =: vec(mapcat(prop-cmds SOLID-PROPS))
+
+# The same, baked into one mesh: a rock is an eight-faced lump, a tyre
+# stack three six-sided drums. Faces are shaded flat (no normals), and
+# with no indices every three points are a triangle.
+defn rock-ring-pt(p k s m):
+  a =: p.turn + (m * (TAU / 4))
+  jx =: 0.75 + (0.5 * hrand((k + m + 2)))
+  jz =: 0.75 + (0.5 * hrand((k + m + 6)))
+  =>: v3-add(p.pos vector((det-cos(a) * s * jx * 1.2) (s * 0.3) (det-sin(a) * s * jz)))
+
+defn rock-face(top bot ring m):
+  a =: get(ring m)
+  b =: get(ring rem((m + 1) 4))
+  =>: vector(top a b bot b a)
+
+defn rock-tris(p k):
+  s =: p.size * 0.8
+  top =: v3-add(p.pos vector(0 (s * 1.1 * (0.75 + (0.5 * hrand((k + 1))))) 0))
+  ring =: mapv(partial(rock-ring-pt p k s) range(4))
+  bot =: v3-add(p.pos vector(0 (s * -0.2) 0))
+  =>: mapcat(partial(rock-face top bot ring) range(4))
+
+defn drum-pt(c r i): vector((c.0 + (r * det-cos((i * (TAU / 6))))) (c.2 + (r * det-sin((i * (TAU / 6))))))
+
+defn drum-face(c h0 h1 pts m):
+  a =: get(pts m)
+  b =: get(pts rem((m + 1) 6))
+  =>: vector(vector(a.0 h0 a.1) vector(b.0 h0 b.1) vector(a.0 h1 a.1) vector(b.0 h0 b.1) vector(b.0 h1 b.1) vector(a.0 h1 a.1) vector(c.0 h1 c.2) vector(a.0 h1 a.1) vector(b.0 h1 b.1))
+
+defn drum-tris(c r h0 h1):
+  pts =: mapv(partial(drum-pt c r) range(6))
+  =>: mapcat(partial(drum-face c h0 h1 pts) range(6))
+
+TYRE-COLORS =:: [[0.15, 0.15, 0.16, 1], [0.91, 0.29, 0.23, 1], [0.15, 0.15, 0.16, 1]]
+
+defn drum-part(p n):
+  y =: p.pos.1 + (n * 0.42)
+  pts =: drum-tris(p.pos 0.5 y (y + 0.4))
+  =>: vector(pts repeat(count(pts) get(TYRE-COLORS n)))
+
+# [points colours] of one prop.
+defn solid-part(k p):
+  if (p.kind == "rock"):
+    then:
+      pts =: rock-tris(p k)
+      =>: vector(pts repeat(count(pts) get(ROCK-COLORS rem(k 3))))
+    else:
+      parts =: map(partial(drum-part p) range(3))
+      =>: vector(mapcat(first parts) mapcat(second parts))
+
+defn props-mesh-fx():
+  parts =: map-indexed(solid-part SOLID-PROPS)
+  =>: hash-map("mesh-make" "props" "positions" vec(apply(concat mapcat(first parts))) "colors" vec(apply(concat mapcat(second parts))))

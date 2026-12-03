@@ -1,0 +1,127 @@
+!ys-0
+
+# Cars. Every car, the player's and the three rivals', is driven by the same
+# arcade model from a control map {"throttle" -1..1 "steer" -1..1}: speed
+# along the heading, steering that weakens with speed, sand shoulders that
+# hold you back, barriers you scrape along, and boost pads. The rivals and
+# the autopilot make their controls with `ai-controls`, so they drive by
+# the same rules as the player. No physics engine: the track is a line of
+# samples, and `locate` says where a car is on it.
+
+TOP =: 40            # top speed on the road, m/s (144 km/h)
+BOOST-TOP =: 54
+ACCEL =: 22
+BRAKE =: 34
+REVERSE =: 8
+STEER =: 2.1         # radians a second at low speed
+CAR-R =: 1.1         # cars bump as circles this big
+
+# Boost pads: distance along the lap, side (m right of centre), 6 m long.
+PADS =:: [{d: 60, side: 0}, {d: 330, side: -3}, {d: 520, side: 3}]
+PAD-LEN =: 6
+
+defn new-car(d side top color)::
+  pos:: beside(int((d / SEG)) side 0)
+  yaw:: get(sample(int((d / SEG))) "yaw")
+  speed: 0
+  i:: int((d / SEG))
+  d:: d
+  side:: side
+  lap: 0
+  half: false
+  boost: 0
+  steer: 0
+  top:: top
+  color:: color
+  done: null
+  best: null
+  lap-t: 0
+  bump: 0
+
+defn wrap-d(d): if((d >= LAP) (d - LAP) if((d < 0) (d + LAP) d))
+
+defn on-pad?(loc):
+  some?: first(filter(\((abs((loc.side - _.side)) < 2.2) && (wrap-d((loc.d - _.d)) < PAD-LEN)) PADS))
+
+defn next-speed(car ctl top dt):
+  sp =: car.speed
+  t =: ctl.throttle
+  cond:
+    (sp > top): max(top (sp - (30 * dt)))
+    (t > 0): sp + (ACCEL * t * (1 - (sp / top)) * dt)
+    ((t < 0) && (sp > 0)): max(0 (sp + (BRAKE * t * dt)))
+    (t < 0): max((0 - REVERSE) (sp + (10 * t * dt)))
+    else: sp * (1 - (0.6 * dt))
+
+# One update of a car: returns [car events], events being names like
+# "boost", "bump", "lap".
+defn drive(car ctl dt):
+  loc =: locate(car.pos car.i)
+  shoulder =: abs(loc.side) > (ROAD-W / 2)
+  top =: (if((car.boost > 0) BOOST-TOP TOP) * car.top) * if(shoulder 0.55 1)
+  sp =: next-speed(car ctl top dt)
+  grip =: clamp((sp / 8) -1 1) * (1 - (0.45 * min(1 (abs(sp) / TOP))))
+  yaw =: car.yaw - (ctl.steer * STEER * grip * dt)
+  moved =: v3-add(car.pos vector((det-sin(yaw) * sp * dt) 0 (det-cos(yaw) * sp * dt)))
+  loc2 =: locate(moved loc.i)
+  over =: abs(loc2.side) - (EDGE - CAR-R)
+  s2 =: sample(loc2.i)
+  # Into a barrier: pushed back onto the track, slowed, turned along it.
+  wall =: over > 0
+  back =: if((loc2.side > 0) -1 1) * max(0 over)
+  pos =: vector((moved.0 + (s2.r.0 * back)) loc2.y (moved.2 + (s2.r.1 * back)))
+  sp =: if(wall (sp * (1 - (2.5 * dt))) sp)
+  yaw =: if(wall angle-approach(yaw if((sp >= 0) s2.yaw (s2.yaw + 3.14159)) (1.5 * dt)) yaw)
+  pad =: on-pad?(loc2) && (car.boost < 1.2)
+  boost =: if(pad 1.5 max(0 (car.boost - dt)))
+  # Laps: over the line forwards, having been halfway round since.
+  half =: car.half || ((loc2.d > (LAP * 0.45)) && (loc2.d < (LAP * 0.55)))
+  crossed =: (car.d > (LAP - 30)) && (loc2.d < 30)
+  backwards =: (car.d < 30) && (loc2.d > (LAP - 30))
+  lap? =: crossed && half
+  lap-t =: car.lap-t + dt
+  best =: if(lap? if(car.best min(car.best lap-t) lap-t) car.best)
+  car2 =: merge(car hash-map("pos" pos "yaw" yaw "speed" sp "i" loc2.i "d" loc2.d "side" loc2.side "boost" boost
+    "steer" ctl.steer "half" if((lap? || backwards) false half) "lap" if(lap? (car.lap + 1) car.lap)
+    "lap-t" if(lap? 0 lap-t) "best" best "bump" if((wall && (abs(sp) > 6) && (car.bump <= 0)) 0.4 max(0 (car.bump - dt)))))
+  events =: keep(identity vector(if(pad "boost" nil) if((car2.bump == 0.4) "bump" nil) if(lap? "lap" nil)))
+  =>: vector(car2 events)
+
+defn progress(car): (car.lap * LAP) + car.d
+
+# How fast to take the road ahead: slower before sharp bends.
+defn safe-speed(car):
+  ahead =: apply(max map(\(get(BENDS mod((car.i + _) SAMPLE-N))) vector(4 8 12 16)))
+  =>: TOP * car.top * (1 - (0.42 * min(1 (ahead / 0.9))))
+
+defn ai-throttle(sp safe):
+  cond:
+    (sp < (safe - 2)): 1
+    (sp > (safe + 3)): -0.7
+    else: 0.3
+
+# The controls a driver would use: steer at a point down the road, in a
+# lane, and ease off before bends.
+defn ai-controls(car lane):
+  look =: 3 + int((max(0 car.speed) / 7))
+  target =: beside((car.i + look) lane 0)
+  want =: det-atan2((target.0 - car.pos.0) (target.2 - car.pos.2))
+  turn =: angle-diff(car.yaw want)
+  safe =: safe-speed(car)
+  =>: hash-map("throttle" ai-throttle(car.speed safe) "steer" clamp((0 - (turn * 3)) -1 1))
+
+# Two cars that touch push apart; the one behind loses some speed.
+defn bump-pair(a b):
+  dx =: b.pos.0 - a.pos.0
+  dz =: b.pos.2 - a.pos.2
+  d =: clojure::math/sqrt((dx * dx) + (dz * dz))
+  if ((d < (CAR-R * 2)) && (d > 0.001)):
+    then:
+      push =: ((CAR-R * 2) - d) / 2
+      nx =: dx / d
+      nz =: dz / d
+      behind-a =: progress(a) < progress(b)
+      a2 =: merge(a hash-map("pos" vector((a.pos.0 - (nx * push)) a.pos.1 (a.pos.2 - (nz * push))) "speed" if(behind-a (a.speed * 0.97) a.speed)))
+      b2 =: merge(b hash-map("pos" vector((b.pos.0 + (nx * push)) b.pos.1 (b.pos.2 + (nz * push))) "speed" if(behind-a b.speed (b.speed * 0.97))))
+      =>: vector(a2 b2 true)
+    else: vector(a b false)

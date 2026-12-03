@@ -1,0 +1,71 @@
+!ys-0
+
+# Pure parts of Dustline: the track and its meshes, the props, one car's
+# driving (speed, steering, barriers, shoulders, boost pads, laps), bumps,
+# the countdown and the finish. Everything is plain YS (no physics engine),
+# so the test runner checks it all.
+
+s0 =: test-init(1)
+race =: test-step(s0 hash-map("pressed" ["enter"]))
+
+# A car alone on the start straight, at speed.
+defn car-at(d side speed): assoc(new-car(d side 1 "#fff") "speed" speed)
+
+defn steps(car ctl n): nth(iterate(\(first(drive(_ ctl (1 / 60)))) car) n)
+
+full =: hash-map("throttle" 1 "steer" 0)
+coast =: hash-map("throttle" 0 "steer" 0)
+
+# Driving itself (as the rivals do) down the road from a standstill.
+fast =: nth(iterate(\(first(drive(_ ai-controls(_ 0) (1 / 60)))) car-at(30 0 0)) 300)
+turned =: steps(car-at(30 0 20) hash-map("throttle" 1 "steer" 1) 20)
+# Steering hard right for two seconds runs into the barrier.
+walled =: steps(car-at(30 0 30) hash-map("throttle" 1 "steer" 1) 120)
+# On the sand shoulder the top speed drops.
+sandy =: steps(car-at(100 7.4 0) full 900)
+# Over a boost pad (the first is at 60 m, in the middle).
+boosted =: first(drive(car-at(58 0 20) coast (1 / 60)))
+padded =: nth(iterate(\(first(drive(_ coast (1 / 60)))) car-at(57 0 20)) 10)
+
+# Laps: over the line having been halfway round counts, else not.
+lapped =: first(drive(assoc(car-at((LAP - 2) 0 30) "half" true) coast (1 / 15)))
+not-lapped =: first(drive(car-at((LAP - 2) 0 30) coast (1 / 15)))
+
+# Two cars on top of each other are pushed apart.
+pushed =: bump-pair(car-at(100 0 30) car-at(101 0.5 30))
+
+# The countdown: holding up does nothing for three seconds.
+held =: nth(iterate(\(test-step(_ hash-map("keys" ["up"]))) race) 120)
+going =: nth(iterate(\(test-step(_ hash-map("keys" ["up"]))) race) 260)
+
+# The finish: the player's car over the line on the last lap.
+last =: assoc(race "countdown" 0 "cars" assoc(race.cars 0 assoc(car-at((LAP - 3) 0 35) "half" true "lap" (LAPS - 1))))
+done =: nth(iterate(\(test-step(_ hash-map())) last) 12)
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("Enter starts a race" race.scene "race")
+  expect("four cars on the grid" count(race.cars) 4)
+  truthy("the lap is the samples end to end" \(abs((_ - (SAMPLE-N * SEG))) < 3) LAP)
+  truthy("the road is never under the ground" \(_ >= 0.3) apply(min map(\(_.p.1) SAMPLES)))
+  expect("a sample is where locate finds it" get(locate(get(sample(40) "p") 38) "i") 40)
+  truthy("and 4 m to its right is side 4" \(abs((_ - 4)) < 0.01) get(locate(beside(40 4 0) 40) "side"))
+  expect("the road has four corners a sample" count(get(nth(track-fx() 1) "positions")) (SAMPLE-N * 12))
+  expect("two triangles a sample" count(get(nth(track-fx() 1) "indices")) (SAMPLE-N * 6))
+  truthy("a few hundred props" \(_ > 250) count(PROPS))
+  truthy("none of them on the track" \(every?(clear-of-track? _)) map(\(_.pos) PROPS))
+  expect("the baked props are whole triangles" rem(count(get(props-mesh-fx() "positions")) 9) 0)
+  truthy("a car gets up to speed, never past the top" \((_ > 25) && (_ <= TOP)) fast.speed)
+  truthy("steering right turns right (yaw down)" \(_ < get(car-at(30 0 20) "yaw")) turned.yaw)
+  truthy("a barrier keeps the car on the track" \(abs(_) <= EDGE) walled.side)
+  truthy("and slows it" \(_ < 30) walled.speed)
+  truthy("the shoulder holds the car back" \(_ < (TOP * 0.6)) sandy.speed)
+  truthy("a boost pad boosts" \(_ > 0) get(padded "boost"))
+  expect("not before it" boosted.boost 0)
+  expect("over the line after halfway is a lap" lapped.lap 1)
+  expect("over the line without it is not" not-lapped.lap 0)
+  truthy("touching cars are pushed apart" \(_ > ((CAR-R * 2) - 0.001)) v3-dist(pushed.0.pos pushed.1.pos))
+  truthy("no driving in the countdown" zero? get-in(held ["cars" 0 "speed"]))
+  truthy("then away" \(_ > 5) get-in(going ["cars" 0 "speed"]))
+  truthy("the last lap finishes the race" \(some?(_)) get-in(done ["cars" 0 "done"]))
+  expect("in first place, nobody else done" done.place 1))
