@@ -1,0 +1,124 @@
+!ys-0
+
+# ---- files: finding them, reading them, turning them into tables ----
+#
+# A source is a file in the game's data/ folder, a file in the player's own
+# folder (user://), or text pasted with Ctrl+V. Its id is its path
+# ("data/weather.csv", "user://sales.csv") or "paste:1". Files are read with
+# the fs effect (the answer comes in the next update) and handed to the table
+# plugin: table-csv for CSV and TSV text, table-of for JSON and YAML data.
+
+EXTS =:: [".csv", ".tsv", ".txt", ".json", ".yaml", ".yml"]
+SEPS =:: [",", "\t", ";", "|"]
+
+defn lower(x): clojure::string/lower-case(str(x))
+
+defn ends?(s suffix): clojure::string/ends-with?(lower(s) suffix)
+
+defn data-file?(e):
+  =>: not(get(e "dir")) && some(partial(ends? get(e "name")) EXTS)
+
+defn read-as(path):
+  cond:
+    ends?(path ".json"): "json"
+    ends?(path ".yaml") || ends?(path ".yml"): "yaml"
+    else: "text"
+
+# The effects that list both folders and watch the player's for new files.
+defn list-effects():
+  vector: fs-list("list-data" "data") fs-list("list-user" "user://") fs-watch("watch-user" ["user://"])
+
+defn file-source(where e):
+  name =: get(e "name")
+  path =: if((where == "user") str("user://" name) str("data/" name))
+  =>: hash-map("id" path "name" name "where" where "size" get(e "size" 0))
+
+defn paste-source(p):
+  =>: hash-map("id" get(p "id") "name" get(p "name") "where" "paste" "size" count(get(p "text" "")))
+
+# Every source, in the order the Files list shows them.
+defn sources(s):
+  data =: map(partial(file-source "data") filter(data-file? get-in(s ["files" "data"])))
+  user =: map(partial(file-source "user") filter(data-file? get-in(s ["files" "user"])))
+  =>: vec(concat(data user map(paste-source get(s "pasted"))))
+
+defn source-by-id(s id): first(filter(\(get(_ "id") == id) sources(s)))
+
+# Take the folder listings when they come, and list again when a file
+# appears in the player's folder.
+defn take-listing(s in):
+  data =: fs-entries(in "list-data")
+  user =: fs-entries(in "list-user")
+  s =: if(data assoc-in(s ["files" "data"] data) s)
+  s =: if(user assoc-in(s ["files" "user"] user) s)
+  # The player's folder doesn't exist until something is written there.
+  s =: if(fs-error(in "list-user") assoc-in(s ["files" "user"] vector()) s)
+  =>: s
+
+defn user-changed?(in): boolean(fs-changed(in "watch-user"))
+
+# Start reading a source; a pasted one is there already.
+defn load-source(s id):
+  s =: assoc(s "src" id "selected-row" nil)
+  if clojure::string/starts-with?(id "paste:"):
+    then: vector(open-table(s make-table(id hash-map("text" get(pasted-by-id(s id) "text")))) vector())
+    else: vector(assoc(s "loading" id "msg" str("Reading " id " ...")) vector(fs-read("load" id read-as(id))))
+
+defn pasted-by-id(s id): first(filter(\(get(_ "id") == id) get(s "pasted")))
+
+# A file's answer, or pasted text, as a table: {"table" t} or {"error" msg}.
+defn make-table(id answer):
+  =>: try(make-table-impl(id answer) catch(Exception e hash-map("error" ex-message(e))))
+
+defn make-table-impl(id answer):
+  text =: get(answer "text")
+  cond:
+    get(answer "error"): hash-map("error" get(answer "error"))
+    string?(text) && ends?(id ".tsv"): hash-map("table" table-csv(text {"sep" "tab"}))
+    string?(text): hash-map("table" table-csv(text))
+    else: hash-map("table" table-of(records-of(get(answer "data"))))
+
+# JSON and YAML files hold records (a list of maps), rows (a list of lists),
+# columns (a map of lists), or a map with the records under one key
+# ({"rows": [...]}): that list is the table.
+defn records-of(d):
+  inner =: when(map?(d) first(filter(\(sequential?(_) && coll?(first(_))) vals(d))))
+  =>: inner || d
+
+# Take the answer to "load" when it comes.
+defn take-load(s in):
+  a =: fs-answer(in "load")
+  if a:
+    then: open-first(s make-table(get(s "loading") a))
+    else: s
+
+# The file opened at the start may not be there (a web export ships only
+# data/'s JSON and YAML files, FRICTION.md): then open the first one listed.
+defn open-first(s made):
+  auto =: get(s "auto")
+  s =: open-table(dissoc(s "auto") made)
+  =>: if((auto && get(made "error")) assoc(s "auto-failed" true) s)
+
+defn take-fallback(s):
+  srcs =: sources(s)
+  if (get(s "auto-failed") && seq(srcs) && not(get(s "loading"))):
+    then: out-fx-pair(load-source(dissoc(s "auto-failed") get(first(srcs) "id")))
+    else: s
+
+defn out-fx-pair(r): update-in(r.0 ["out"] \(vec(concat(_ r.1))))
+
+# ---- pasting ----
+
+# Text that looks like a table: at least two lines, the first with a
+# separator in it.
+defn table-text?(t):
+  lines =: clojure::string/split-lines(str(t))
+  first-line =: first(lines) || ""
+  =>: (count(lines) >= 2) && some(\(clojure::string/includes?(first-line _)) SEPS)
+
+defn take-paste(s text):
+  n =: count(get(s "pasted")) + 1
+  id =: str("paste:" n)
+  p =: hash-map("id" id "name" str("pasted " n) "text" text)
+  s =: update-in(s ["pasted"] fnil(conj vector()) p)
+  =>: first(load-source(s id))

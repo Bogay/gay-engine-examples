@@ -1,0 +1,153 @@
+!ys-0
+
+# ---- the table view ----
+#
+# A header row and a scroll view of rows. Only the rows in sight are asked
+# for (table-page gives them as display text), so a table of 200,000 rows
+# draws as fast as one of 20. Columns are as wide as their longest value in
+# the first 300 rows, within limits; numbers are right-aligned.
+
+RH =: 24
+HH =: 30
+MONO =:: {"font": "mono", "size": 13}
+MONO-B =:: {"font": "mono", "size": 13, "bold": true}
+
+TYPE-COLORS =::
+  number: '#7cb7ff'
+  text: '#a9b1c3'
+  date: '#8fd694'
+  bool: '#f0c36a'
+  empty: '#5b6274'
+
+defn type-color(t): get(TYPE-COLORS t "#a9b1c3")
+
+# The width of one character of the table's font.
+defn adv(): text-width("0000000000" MONO) / 10
+
+defn column-widths(t):
+  cols =: get(t "columns")
+  page =: table-page(t nil 0 300)
+  a =: adv()
+  =>: mapv(partial(col-width a cols page) range(count(cols)))
+
+defn col-width(a cols page i):
+  head =: count(nth(cols i)) + 3
+  longest =: reduce(max 0 map(\(count(nth(_ i))) page))
+  chars =: clamp(max(head longest) 4 34)
+  =>: (chars * a) + 20
+
+# Each column's left edge, and the total width.
+defn col-xs(widths): vec(reductions(+ 0 widths))
+
+defn col-at(widths x):
+  xs =: col-xs(widths)
+  =>: first(filter(\((x >= nth(xs _)) && (x < nth(xs (_ + 1)))) range(count(widths))))
+
+defn fit-text(text w a):
+  n =: max(1 int(((w - 16) / a)))
+  if (count(text) > n):
+    then: str(subs(text 0 max(0 (n - 1))) "…")
+    else: text
+
+# The grid's widgets and drawing, in rect r. Returns [s ui].
+defn grid-ui(s ui r):
+  t =: get(s "table")
+  widths =: get(s "widths")
+  xs =: col-xs(widths)
+  tw =: last(xs)
+  idx =: get(s "idx")
+  n =: count(idx)
+  body =: vector(r.0 (r.1 + HH) r.2 (r.3 - HH))
+  ui =: ui-draw(ui hash-map("rect" r "color" "#151922"))
+  ui =: ui-scroll-begin(ui "grid" body get(s "scroll") {"content" [tw (n * RH)] "step" (RH * 3)})
+  b =: ui-body(ui "grid")
+  ui =: apply(ui-draw ui grid-rows(s t idx widths xs b))
+  ui =: ui-scroll-end(ui)
+  scroll =: ui-value(ui "grid" get(s "scroll"))
+  ui =: apply(ui-draw ui grid-header(s r widths xs scroll))
+  ui =: if(zero?(n) ui-label(ui if(get(s "query-error") str("Query error  " get(s "query-error")) "No rows match.") (r.0 + 20) (r.1 + 50) {"color" "dim"}) ui)
+  =>: vector(assoc(s "scroll" scroll) ui)
+
+defn grid-rows(s t idx widths xs b):
+  a =: adv()
+  first-row =: int((b.1 / RH))
+  cnt =: int((b.3 / RH)) + 2
+  page =: table-page(t idx first-row cnt)
+  cols =: range(count(widths))
+  shown =: filterv(\((nth(xs (_ + 1)) > b.0) && (nth(xs _) < (b.0 + b.2))) cols)
+  types =: get(t "types")
+  sel =: get(s "selected-row")
+  rows =: map-indexed(vector page)
+  zebra =: vec(mapcat(\(vector(b.0 ((first-row + _) * RH) b.2 RH)) filter(odd? map(\(+ first-row _) range(count(page))))))
+  sel-pos =: when(sel first(keep-indexed(\(when((_2 == sel) _1)) page-ids(idx first-row count(page)))))
+  bg =: vector(hash-map("rects" zebra "color" "#181d27"))
+  hi =: if(sel-pos vector(hash-map("rect" vector(b.0 ((first-row + sel-pos) * RH) b.2 RH) "color" "#28406a")) vector())
+  bottom =: min((b.1 + b.3) (count(idx) * RH))
+  lines =: mapv(\(hash-map("line" vector(nth(xs (_ + 1)) b.1 nth(xs (_ + 1)) bottom) "color" "#202634" "width" 1)) shown)
+  cells =: mapcat(partial(row-cells first-row widths xs types shown a) rows)
+  =>: vec(concat(bg hi lines cells))
+
+defn page-ids(idx from n): subvec(idx from min(count(idx) (from + n)))
+
+defn row-cells(first-row widths xs types shown a pair):
+  i =: pair.0
+  row =: pair.1
+  y =: ((first-row + i) * RH) + 5
+  =>: keep(partial(cell-cmd row y widths xs types a) shown)
+
+defn cell-cmd(row y widths xs types a c):
+  v =: nth(row c)
+  w =: nth(widths c)
+  x =: nth(xs c)
+  num =: nth(types c) == "number"
+  cond:
+    (v == ""): hash-map("text" "·" "x" (x + 10) "y" y "font" "mono" "size" 13 "color" "#3c4354")
+    num: hash-map("text" fit-text(v w a) "x" ((x + w) - 10) "y" y "font" "mono" "size" 13 "color" "#d6e6ff" "align" "right")
+    else: hash-map("text" fit-text(v w a) "x" (x + 10) "y" y "font" "mono" "size" 13 "color" "#dfe3ec")
+
+defn grid-header(s r widths xs scroll):
+  t =: get(s "table")
+  cols =: get(t "columns")
+  types =: get(t "types")
+  srt =: get(s "sort")
+  a =: adv()
+  cells =: mapcat(partial(head-cell cols types srt widths xs a get(s "col")) range(count(cols)))
+  bar =: hash-map("rect" vector(r.0 r.1 r.2 HH) "color" "#1d2330")
+  edge =: hash-map("line" vector(r.0 (r.1 + HH) (r.0 + r.2) (r.1 + HH)) "color" "#2c3446" "width" 1)
+  inner =: hash-map("group" vec(cells) "x" (r.0 - scroll.0) "y" r.1 "clip" vector(r.0 r.1 r.2 HH))
+  =>: vector(bar inner edge)
+
+defn head-cell(cols types srt widths xs a sel-col c):
+  name =: nth(cols c)
+  x =: nth(xs c)
+  w =: nth(widths c)
+  arrow =:
+    cond:
+      (srt.0 != name): ""
+      (srt.1 == "asc"): " ↑"
+      else: " ↓"
+  on =: name == sel-col
+  label =: fit-text(str(name arrow) w a)
+  =>: vector(
+       hash-map("rect" vector(x 0 w HH) "color" if(on "#262f42" "#1d2330"))
+       hash-map("rect" vector((x + 4) 12 4 6) "color" type-color(nth(types c)))
+       hash-map("text" label "x" (x + 12) "y" 7 "font" "mono" "size" 13 "bold" true "color" if(on "#ffffff" "#c4cad8"))
+       hash-map("line" vector((x + w) 4 (x + w) (HH - 4)) "color" "#2c3446" "width" 1))
+
+# Clicks on the grid: a header sorts by its column (and selects it), a row
+# is selected and shown whole on the right. Returns s.
+defn grid-click(s ui in r):
+  m =: in.mouse
+  mx =: m.x
+  my =: m.y
+  scroll =: get(s "scroll")
+  inside =: (mx >= r.0) && (mx < ((r.0 + r.2) - 12)) && (my >= r.1) && (my < ((r.1 + r.3) - 12))
+  free =: m.pressed && inside && not(ui-over?(ui)) && not(ui-claimed?(ui))
+  c =: when(free col-at(get(s "widths") ((mx - r.0) + scroll.0)))
+  name =: when(c nth(columns(s) c))
+  pos =: int((((my - r.1) - HH) + scroll.1) / RH)
+  cond:
+    not(name): s
+    (my < (r.1 + HH)): assoc(cycle-sort(s name) "col" name)
+    (pos < count(get(s "idx"))): assoc(s "selected-row" nth(get(s "idx") pos) "col" name)
+    else: s

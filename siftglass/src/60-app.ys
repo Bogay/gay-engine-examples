@@ -1,0 +1,200 @@
+!ys-0
+
+# ---- the app: state, one update, the screen ----
+
+THEME =::
+  font: outfit
+  size: 15
+  text: '#e8eaf0'
+  dim: '#7a8197'
+  bg: '#232a3a'
+  hover: '#2f3850'
+  press: '#1a1f2c'
+  accent: '#7cb7ff'
+  focus: '#7cb7ff'
+  field: '#0f1218'
+
+# The side panels' widths: narrower in a small window.
+defn left-w(w): if((w < 1150) 200 240)
+defn right-w(w): if((w < 1150) 250 300)
+TOP =: 48
+STATUS =: 26
+
+defn app-init(env):
+  sess =: get-in(env ["saves" "session"])
+  s =: hash-map("ui" ui-new({"theme" THEME}) "files" hash-map("data" vector() "user" vector()) "pasted" vector()
+                "filters" vector() "search" "" "sort" nil "tab" 0 "scroll" [0 0]
+                "draft" {"col" 0 "op" 0 "value" ""} "pending" sess "saved" sess
+                "msg" "Reading data/ ..." "w" env.width "h" env.height)
+  start =: get(sess "src")
+  start =: if((start && not(clojure::string/starts-with?(start "paste:"))) start "data/weather.csv")
+  r =: load-source(assoc(s "auto" true) start)
+  =>: apply(fx r.0 concat(list-effects() r.1))
+
+defn app-update(s in):
+  scr =: get(in "screen")
+  s =: assoc(s "in" in "w" get(scr "width" s.w) "h" get(scr "height" s.h) "out" vector())
+  s =: take-listing(s in)
+  s =: take-load(s in)
+  s =: take-export(s in)
+  s =: take-fallback(s)
+  s =: if(user-changed?(in) out-fx(s list-effects()) s)
+  ui =: ui-begin(s.ui in)
+  typing =: ui-focused?(ui "search") || ui-focused?(ui "fval")
+  s =: take-keys(s in typing)
+  res =: screen-ui(s ui)
+  s =: res.0
+  ui =: ui-end(res.1)
+  s =: assoc(s "ui" ui)
+  s =: if((asked-of(s) != get(s "asked")) requery(s) s)
+  s =: save-session(s)
+  out =: concat(get(s "out") ui-effects(ui))
+  =>: apply(fx dissoc(s "in" "out") out)
+
+defn out-fx(s effects): update-in(s ["out"] \(vec(concat(_ effects))))
+
+defn take-keys(s in typing):
+  p =: get(in "paste")
+  ctrl =: get-in(in ["keys" "ctrl"]) || get-in(in ["pressed" "ctrl"])
+  cond:
+    (p && not(typing) && table-text?(p)): take-paste(s p)
+    (p && not(typing)): assoc(s "msg" "That doesn't look like a table. Paste CSV or TSV text with a header line.")
+    (ctrl && get-in(in ["pressed" "f"])): assoc(s "focus-search" true)
+    get-in(in ["pressed" "escape"]): assoc(s "selected-row" nil)
+    else: s
+
+# ---- the screen ----
+
+defn screen-ui(s ui):
+  w =: s.w
+  h =: s.h
+  lw =: left-w(w)
+  rw =: right-w(w)
+  cx =: lw
+  cw =: (w - lw) - rw
+  ui =: top-bar(s ui w)
+  res =: left-ui(s ui vector(0 TOP lw ((h - TOP) - STATUS)))
+  lev =: left-events(res.0 res.1)
+  s =: lev.0
+  ui =: res.1
+  s =: if(ui-clicked?(ui "refresh") out-fx(s list-effects()) s)
+  s =: if((lev.1 && (lev.1 != get(s "src"))) open-source(s lev.1) s)
+  res =: right-ui(s ui vector((w - rw) TOP rw ((h - TOP) - STATUS)))
+  s =: res.0
+  ui =: res.1
+  res =: main-ui(s ui vector(cx TOP cw ((h - TOP) - STATUS)))
+  s =: res.0
+  ui =: res.1
+  s =: if(ui-clicked?(ui "export") export(s) s)
+  ui =: ui-status-bar(ui "status" [0 (h - STATUS) w STATUS] vector(get(s "msg" "")) {"size" 13})
+  =>: vector(s ui)
+
+defn open-source(s id):
+  r =: load-source(s id)
+  =>: out-fx(r.0 r.1)
+
+defn top-bar(s ui w):
+  t =: get(s "table")
+  shown =: count(get(s "idx"))
+  total =: get(t "rows" 0)
+  src =: source-by-id(s get(s "src"))
+  what =:
+    cond:
+      get(s "loading"): "reading ..."
+      t: str(fmt-int(shown) " of " fmt-int(total) " rows")
+      else: ""
+  ui =: ui-draw(ui hash-map("rect" [0 0 w TOP] "color" "#0c0f15") hash-map("line" vector(0 TOP w TOP) "color" "#232a38" "width" 1))
+  ui =: ui-draw(ui hash-map("text" "Siftglass" "x" 18 "y" 11 "font" "outfit" "size" 22 "bold" true "color" "#7cb7ff"))
+  ui =: ui-label(ui get(src "name" "") (left-w(w) + 12) 14 {"size" 17})
+  ui =: ui-label(ui what ((left-w(w) + 24) + text-width(get(src "name" "") {"font" "outfit" "size" 17})) 16 {"color" "dim" "size" 14})
+  =>: ui-button(ui "export" [(w - 170) 9 156 30] "Export rows (CSV)" {"size" 14 "disabled" not(t)})
+
+# The search, the filter builder and its chips, the tabs, then the table
+# or the chart.
+defn main-ui(s ui r):
+  x =: r.0 + 12
+  y =: r.1 + 10
+  cols =: columns(s)
+  ui =: ui-text-field(ui "search" [x y 200 30] get(s "search") {"placeholder" "Search every column"})
+  ui =: if(get(s "focus-search") ui-focus(ui "search") ui)
+  s =: dissoc(s "focus-search")
+  s =: assoc(s "search" ui-value(ui "search" get(s "search")))
+  d =: get(s "draft")
+  wrap =: r.2 < 720
+  fx0 =: if(wrap (x - 44) (x + 212))
+  y =: if(wrap (y + 38) y)
+  ui =: if(wrap ui ui-label(ui "Filter" fx0 (y + 6) {"color" "dim"}))
+  ui =: ui-dropdown(ui "fcol" [(fx0 + 44) y 140 30] cols min(get(d "col") max(0 (count(cols) - 1))))
+  ui =: ui-dropdown(ui "fop" [(fx0 + 190) y 104 30] OP-LABELS get(d "op"))
+  op =: nth(OPS get(d "op"))
+  ui =: ui-text-field(ui "fval" [(fx0 + 300) y 120 30] get(d "value") {"placeholder" "value" "disabled" not(needs-value?(op))})
+  ui =: ui-button(ui "fadd" [(fx0 + 426) y 50 30] "Add" {"disabled" empty?(cols)})
+  d =: assoc(d "col" ui-value(ui "fcol" get(d "col")) "op" ui-value(ui "fop" get(d "op")) "value" ui-value(ui "fval" get(d "value")))
+  s =: assoc(s "draft" d)
+  add =: (ui-clicked?(ui "fadd") || ui-submitted?(ui "fval")) && seq(cols)
+  s =: if(add add-filter(s nth(cols get(d "col")) nth(OPS get(d "op")) get(d "value")) s)
+  res =: chips-ui(s ui vector(x (y + 38) (r.2 - 24) 28))
+  s =: res.0
+  ui =: res.1
+  ty =: y + 74
+  ui =: ui-tabs(ui "tabs" [x ty 220 30] ["Table" "Chart"] get(s "tab"))
+  s =: assoc(s "tab" ui-value(ui "tabs" get(s "tab")))
+  body =: vector(x (ty + 34) (r.2 - 24) (((r.1 + r.3) - ty) - 42))
+  cond:
+    not(get(s "table")): vector(s ui-label(ui get(s "msg" "") (x + 10) (body.1 + 20) {"color" "dim"}))
+    (get(s "tab") == 1): chart-ui(s ui body)
+    else: table-ui(s ui body)
+
+defn table-ui(s ui r):
+  res =: grid-ui(s ui r)
+  =>: vector(grid-click(res.0 res.1 get(s "in") r) res.1)
+
+# The filters as chips: click one to drop it.
+defn chips-ui(s ui r):
+  fs =: get(s "filters")
+  texts =: mapv(\(str(chip-text(_) "  ×")) fs)
+  ws =: mapv(\(text-width(_ {"font" "outfit" "size" 14}) + 22) texts)
+  xs =: vec(reductions(fn([a b] ((a + b) + 8)) r.0 ws))
+  ui =: if(empty?(fs) ui-label(ui "No filters, so every row is in." r.0 (r.1 + 6) {"color" "dim" "size" 14}) ui)
+  ui =: reduce(partial(chip r texts ws xs) ui range(count(fs)))
+  gone =: first(filter(\(ui-clicked?(ui str("chip" _))) range(count(fs))))
+  clear =: seq(fs) && ui-clicked?(ui "clear")
+  ui =: if(seq(fs) ui-button(ui "clear" [(nth(xs count(fs)) + 4) r.1 70 r.3] "Clear" {"size" 14}) ui)
+  s =:
+    cond:
+      gone: drop-filter(s gone)
+      clear: assoc(s "filters" vector() "scroll" [0 0])
+      else: s
+  =>: vector(s ui)
+
+defn chip(r texts ws xs ui i):
+  ui-button: ui str("chip" i) vector(nth(xs i) r.1 nth(ws i) r.3) nth(texts i) {"size" 14 "color" "#24324c"}
+
+# ---- export and the session ----
+
+defn export(s):
+  t =: get(s "table")
+  id =: str(get(s "src"))
+  name =: last(clojure::string/split(id re-pattern("[/:]")))
+  dot =: clojure::string/last-index-of(name ".")
+  base =: if(dot subs(name 0 dot) name)
+  path =: str("user://exports/" base "-" count(get(s "idx")) "-rows.csv")
+  text =: table-csv-out(t get(s "idx"))
+  s =: assoc(s "exporting" path)
+  =>: out-fx(s vector(fs-write-text("export" path text)))
+
+defn take-export(s in):
+  cond:
+    fs-ok?(in "export"): assoc(s "msg" str("Wrote " get(s "exporting")) "exporting" nil)
+    fs-error(in "export"): assoc(s "msg" str("Couldn't write " get(s "exporting") " (" fs-error(in "export") ")") "exporting" nil)
+    else: s
+
+# The query and the open file, kept in a save slot so the next start
+# opens them again.
+defn save-session(s):
+  sess =: hash-map("src" get(s "src") "filters" get(s "filters") "search" get(s "search") "sort" get(s "sort") "chart" get(s "chart") "tab" get(s "tab"))
+  if ((sess != get(s "saved")) && get(s "table") && not(get(s "loading"))):
+    then: out-fx(assoc(s "saved" sess) vector(hash-map("save" sess "slot" "session")))
+    else: s
+
+defn app-view(s): ui-view(s.ui)

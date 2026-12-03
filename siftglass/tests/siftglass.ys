@@ -1,0 +1,60 @@
+!ys-0
+
+# Siftglass's logic without a window: files come in as fs answers, the
+# filters, sort and search pick rows, charts and summaries follow, pasting
+# and exporting work. The table plugin does the sums; these check the app
+# asks it the right things.
+
+CSV =: "town,temp,day,wet\nAsh,12.5,2025-01-01,true\nBay,9,2025-01-02,false\nAsh,14,2025-02-01,false\nCrag,,2025-02-03,true\n"
+
+defn answers(fs): hash-map("fs" fs)
+
+s0 =: test-init(1)
+asked =: test-update(s0 answers({"list-data" {"entries" [{"name" "towns.csv" "size" 90} {"name" "notes.md" "size" 3} {"name" "extra" "dir" true}]}
+                                  "list-user" {"error" "no such folder"}}))
+s1 =: test-step(asked.0 answers({"load" {"text" CSV}}))
+t =: s1.table
+
+# Filters, search and sort.
+hot =: test-step(add-filter(s1 "temp" ">" "10") {})
+bay =: test-step(assoc(s1 "search" "bay") {})
+by-temp =: test-step(assoc(s1 "sort" ["temp" "desc"]) {})
+dropped =: test-step(drop-filter(hot 0) {})
+wet =: test-step(add-filter(s1 "wet" "=" "true") {})
+blank =: test-step(add-filter(s1 "temp" "empty" nil) {})
+
+# The chart: a line of mean temp by month, then bars by town.
+line =: s1.chart-data
+bars =: test-step(assoc-in(s1 ["chart"] merge(s1.chart {"kind" "bars" "by" "town" "agg" "count"})) {})
+hist =: test-step(assoc-in(s1 ["chart"] merge(s1.chart {"kind" "hist" "value" "temp" "bins" 2})) {})
+clicked =: filter-to-group(s1 {"kind" "line" "by" "day" "step" "month"} "2025-02")
+
+# Pasting a table, and text that isn't one.
+pasted =: test-step(s1 {"paste" "a;b\n1;x\n2;y\n"})
+not-table =: test-step(s1 {"paste" "hello"})
+
+# Export writes the rows the query keeps.
+down =: test-step(hot {"mouse" {"x" 1200 "y" 20 "pressed" true "down" true}})
+ex =: test-update(down {"mouse" {"x" 1200 "y" 20 "released" true}})
+ex-write =: first(filter(\(get(_ "fs") == "write") ex.1))
+
+=>: check(
+  expect("lists the data files it can read" mapv(\(get(_ "name")) sources(asked.0)) ["towns.csv"])
+  expect("the table's types" t.types ["text" "number" "date" "bool"])
+  expect("every row at first" s1.idx [0 1 2 3])
+  expect("a filter keeps rows" hot.idx [0 2])
+  expect("search looks in every column" bay.idx [1])
+  expect("sort descending, missing last" by-temp.idx [2 0 1 3])
+  expect("dropping the filter brings them back" dropped.idx [0 1 2 3])
+  expect("bools filter by text" wet.idx [0 3])
+  expect("empty finds missing values" blank.idx [3])
+  expect("the default chart is a line by month" [line.kind line.keys] ["line" ["2025-01" "2025-02"]])
+  near("mean temp per month" line.values [10.75 14])
+  expect("bars count rows per town" [bars.chart-data.keys bars.chart-data.values] [["Ash" "Bay" "Crag"] [2 1 1]])
+  expect("a histogram of temp" hist.chart-data.counts [1 2])
+  expect("clicking a month filters to it" clicked.filters [{"col" "day" "op" "starts" "value" "2025-02"}])
+  expect("the column summary follows the selection" get(test-step(assoc(s1 "col" "temp") {}).stats "count") 3)
+  expect("pasted text becomes a table" [pasted.src pasted.table.columns pasted.table.rows] ["paste:1" ["a" "b"] 2])
+  truthy("other text is refused" \(clojure::string/includes?(_ "look like a table")) not-table.msg)
+  expect("export writes the kept rows" [ex-write.path ex-write.text] ["user://exports/weather-2-rows.csv" "town,temp,day,wet\nAsh,12.5,2025-01-01,true\nAsh,14,2025-02-01,false\n"])
+  expect("the query is saved for next time" mapv(\(get(_ "slot")) filter(\(get(_ "save")) test-effects(add-filter(s1 "town" "=" "Bay") {}))) ["session"]))
