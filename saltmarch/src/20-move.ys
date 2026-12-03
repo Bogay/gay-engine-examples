@@ -5,8 +5,9 @@
 # unit asks for a field by its key and follows nav-step to the middle of
 # the next cell; the last cell or so it walks straight. Fields nobody asked
 # for in a tick are dropped; a missing one is made after the units moved
-# (those units wait a tick). Then the spatial plugin finds the units that
-# stand on each other and pushes them apart.
+# (those units wait a tick). nav-move does the step along a field, and the
+# spatial plugin's grid-separate pushes apart the units that stand on each
+# other.
 
 SEP =: 7
 FLOW-OPTS =:: {diagonal: true}
@@ -62,58 +63,30 @@ defn step-len(s u dt):
 
 # Go toward (gx, gy) along the field `key`. Gives [unit key]: the key is
 # the field this unit used (or needs), nil when it walked straight. The
-# next cell's middle is kept in the unit as its waypoint ("wp", for field
-# "wk", looked up in cell "wc") and looked up again only when the unit is
-# in another cell: in a crowd nobody gets to the exact middle.
+# last cell and a half needs no field.
 defn travel(s u gx gy key dt):
   step =: step-len(s u dt)
   f =: get(s.flows key)
   cond:
     (d2(u.x u.y gx gy) < (2.25 * T * T)): vector(toward(s u gx gy step) nil)
     nil?(f): vector(u key)
-    ((u.wk == key) && (u.wc == slot-at(u.x u.y))): vector(toward(s u u.wp.0 u.wp.1 step) key)
-    else: vector(next-wp(s u f key step) key)
-
-defn next-wp(s u f key step):
-  n =: nav-step(f cell-of(u.x u.y))
-  if n:
-    then:
-      m =: mid-of(n)
-      =>: toward(s merge(u hash-map("wp" m "wk" key "wc" slot-at(u.x u.y))) m.0 m.1 step)
-    else: u
+    else:
+      p =: nav-move(s.nav f u.x u.y step {"cell" T "goal" vector(gx gy)})
+      =>: vector(if(p assoc(u "x" p.0 "y" p.1) u) key)
 
 # Pushing apart: every unit moves away from the ones closer than SEP, half
-# the overlap, but never into a closed cell. Half the units (by id) take
-# their push on even ticks, the other half on odd ones.
+# the overlap, but never into a closed cell. Half the units take their push
+# on even ticks, the other half on odd ones.
 defn separate(s us):
-  g =: spatial-grid(us SEP)
-  odd =: rem(s.tick 2)
-  =>: mapv(partial(push-unit s g us odd) range(count(us)) us)
+  pushes =: grid-separate(spatial-grid(us SEP) SEP {"nudge" 0.4 "every" [2 rem(s.tick 2)]})
+  =>: mapv(partial(push-unit s) us pushes)
 
-defn push-unit(s g us odd i u):
-  near =: when((rem(u.id 2) == odd) grid-near(g u.x u.y SEP))
-  if (count(near) < 2):
-    then: u
-    else:
-      p =: reduce(partial(push-from u us i) vector(0 0) near)
-      x =: u.x + p.0
-      y =: u.y + p.1
-      cond:
-        open-at?(s x y): assoc(u "x" x "y" y)
-        open-at?(s x u.y): assoc(u "x" x)
-        open-at?(s u.x y): assoc(u "y" y)
-        else: u
-
-defn push-from(u us i acc j):
-  if (j == i):
-    then: acc
-    else:
-      v =: nth(us j)
-      dx =: u.x - v.x
-      dy =: u.y - v.y
-      d =: clojure::math/sqrt(((dx * dx) + (dy * dy)))
-      if (d < 0.01):
-        then: vector((acc.0 + if((i < j) (0 - 0.4) 0.4)) acc.1)
-        else:
-          k =: ((SEP - d) / d) * 0.5
-          =>: vector((acc.0 + (dx * k)) (acc.1 + (dy * k)))
+defn push-unit(s u p):
+  x =: u.x + p.0
+  y =: u.y + p.1
+  cond:
+    ((p.0 == 0) && (p.1 == 0)): u
+    open-at?(s x y): assoc(u "x" x "y" y)
+    open-at?(s x u.y): assoc(u "x" x)
+    open-at?(s u.x y): assoc(u "y" y)
+    else: u
