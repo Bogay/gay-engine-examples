@@ -103,14 +103,27 @@ defn answer-of(pre kv):
 defn take-reads(s in):
   got =: answers(in "read:")
   s2 =: reduce(\(add-note(_1 _2.0 _2.1)) s got)
-  =>: vector(s2 [])
+  bad =: filter(\(and(starts?(_ "read:") fs-error(in _))) keys(get(in "fs" {})))
+  s3 =: reduce(\(read-failed(_1 _2 fs-error(in _2))) s2 bad)
+  =>: vector(s3 [])
+
+# A read that failed (a file that isn't UTF-8 text, or gone since the list)
+# still counts, so the first run doesn't wait for it forever. At the start
+# it says so; later (a watched file deleted, by us or another program) not.
+defn read-failed(s id err):
+  s2 =: if(s.ready s toast(s str("Could not read " subs(id 5) " (" err ")")))
+  settle: s2
 
 # A note's text came from its file.
 defn add-note(s name text):
   s =: assoc-in(s ["notes" name] text)
   s =: assoc-in(s ["saved" name] text)
+  s =: if(and((s.cur == name) not(s.dirty) (s.text != text)) reparse(assoc(s "text" text)) s)
+  settle: s
+
+# One file fewer to wait for; when none are left, open a note.
+defn settle(s):
   s =: assoc(s "pending" max(0 (s.pending - 1)))
-  s =: if(((s.cur == name) && not(s.dirty)) assoc(s "text" text) s)
   if ((s.pending == 0) && not(s.ready)): open-first(assoc(s "ready" true)) s
 
 defn note-names(s): vec(sort(keys(s.notes)))
@@ -206,9 +219,10 @@ defn delete-note(s):
   =>: vector(toast(s2 str("Deleted " old)) [fs-delete("del" note-path(old))])
 
 # Export the note as HTML beside the notes: user://export/<name>.html.
+# Names have no < > or quotes (clean-name), so only & needs escaping.
 defn export-note(s):
   body =: md-html(s.text)
-  page =: str("<!doctype html>\n<meta charset=\"utf-8\">\n<title>" s.cur "</title>\n<style>body{font-family:sans-serif;max-width:46em;margin:2em auto;line-height:1.6}</style>\n" body)
+  page =: str("<!doctype html>\n<meta charset=\"utf-8\">\n<title>" clojure::string/replace(s.cur "&" "&amp;") "</title>\n<style>body{font-family:sans-serif;max-width:46em;margin:2em auto;line-height:1.6}</style>\n" body)
   path =: str("user://export/" s.cur ".html")
   =>: vector(toast(s str("Exported to " path)) [fs-write-text("export" path page)])
 

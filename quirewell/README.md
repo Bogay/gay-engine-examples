@@ -30,7 +30,7 @@ gay-engine bundle quirewell --web --out out/quirewell-web
 ```
 
 It needs the engine's `markdown` native plugin (`requires: [markdown]`), which comes with the
-engine from [ysengine #511](https://github.com/Bogay/ysengine/pull/511) on.
+engine from [ysengine #514](https://github.com/Bogay/ysengine/pull/514) on.
 
 ## How it is made
 
@@ -59,7 +59,7 @@ Fonts: [Huninn](https://github.com/justfont/Huninn) (OFL 1.1, Chinese and Japane
 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (OFL 1.1) for code; their licences
 are in `assets/`.
 
-`tests/quirewell.ys` checks the first-run copy, reading notes on a later run, typing and the
+`tests/quirewell.ys` checks the first-run copy, reading notes on a later run (an unreadable one doesn't stop the start), typing and the
 autosave a second later, ticking tasks, following and making wiki links, CJK search and its hit
 positions, the preview's click targets, that an edit reuses the other blocks' layouts, name
 cleaning and backlinks. See [FRICTION.md](FRICTION.md) for what building it showed.

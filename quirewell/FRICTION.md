@@ -3,8 +3,8 @@
 What building Quirewell showed about GAY Engine as a toolkit for a **text-heavy
 application**, used the way an outside developer would, with one exception: Markdown
 needed a native plugin, and native plugins live in the engine (#489), so
-`crates/gay-markdown` (pulldown-cmark) was added to Bogay/ysengine alongside this example ([#511](https://github.com/Bogay/ysengine/pull/511)).
-Engine 0.2.0 from Bogay/ysengine main at 9e1b2af plus that plugin. The questions: can a
+`crates/gay-markdown` (pulldown-cmark) was added to Bogay/ysengine alongside this example ([#514](https://github.com/Bogay/ysengine/pull/514)).
+Engine 0.2.0 from Bogay/ysengine main at a590ad0 (that plugin merged). The questions: can a
 game engine carry a notes app with CJK text, how does its text input hold up as an IME and
 text stress test, and how fast is the editor on a long note? Linux x86_64 cloud container,
 4 cores, no GPU (lavapipe).
@@ -23,14 +23,14 @@ pasting. That is the one gap that stops this app being real for its own audience
 
 | What | Measured |
 |---|---|
-| Size | 900 lines of YS in 5 files, 72 lines of tests, three seed notes in `data/seed.yaml`; the `markdown` plugin in the engine is 973 lines of Rust |
+| Size | 914 lines of YS in 5 files, 77 lines of tests, three seed notes in `data/seed.yaml`; the `markdown` plugin in the engine is 973 lines of Rust |
 | Load to first frame, headless (`shot`) | 0.98 s, 263 MB peak RSS (Huninn is a 4.5 MB font) |
 | Native plugin | `md-parse` of a 1,000-line note about 6 ms, `md-search` over it under 1 ms (desktop, release build) |
 | A keystroke in the 1,000-line stress note (13,720 CJK characters) | about 12 ms: parse, layout of the changed block only, draw. Laying out the whole preview again took about 100 ms, so each block's layout is kept by its text and width |
 | Window under Xvfb, stress note open | 7.4 ms a tick, 55 frames a second; RSS 362 MB idle, 376 MB with the stress note, 381 MB after typing in it |
 | Replaying the tour (`shot --input demos/tour.jsonl`, 598 updates) | 2.4 ms an update |
 | Web export (`bundle --web`) | 20 MB. Headless Chromium, WebGL2: notes ready in 1.7 s; opening a note, typing, ticking tasks and searching all work, and the notes are in OPFS. WebGPU wasn't checked: in this container its device is lost on the first frame shown (see the engine's CLAUDE.md) |
-| Tests | 23 checks (`gay-engine test quirewell`) |
+| Tests | 24 checks (`gay-engine test quirewell`) |
 
 ## What worked well
 
@@ -106,4 +106,4 @@ Severity as in Sprout's log: **high** blocks or badly slows an app of this kind,
 | Saves and files | `user://` files, autosave and watching work on desktop and web; getting files out does not (#480) |
 | Web export | WebGL2 works with notes in OPFS; non-code folders are dropped (#508) |
 | Native plugins | easy to write, but only inside the engine (#489) |
-| Tests | 23 checks; a recorded tour replays with its file answers |
+| Tests | 24 checks; a recorded tour replays with its file answers |
