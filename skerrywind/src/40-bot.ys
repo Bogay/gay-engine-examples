@@ -1,0 +1,102 @@
+!ys-0
+
+# The autopilot behind "watch a run" (V on the title): it runs the course by
+# itself along a fixed route, for the demo, the checks and the numbers in
+# FRICTION.md. It plays through the same intent as the keyboard (a move, a
+# jump press, jump held), so it can fall in the sea like anyone; after a
+# fall it takes up the route again at the cairn's step.
+#
+# Steps: "go" runs to a point; "leap" runs at a point and jumps when it is
+# "at" metres from it (or the moment the ground runs out), and is done on
+# landing; "board" waits until the plank is at its "from" end and runs onto
+# it; "ride" keeps to the plank's middle until it reaches its "to" end.
+
+BOT-ROUTE =::
+- {go: [-6, -5]}
+- {go: [9.4, -0.3]}
+- {leap: [13, 0], at: 2.7}
+- {leap: [16.8, 1.2], at: 2.5}
+- {leap: [20.4, -0.6], at: 2.6}
+- {board: p1}
+- {ride: p1}
+- {leap: [34.8, -0.6], at: 2.8}
+- {board: p2}
+- {ride: p2}
+- {leap: [34.8, 7.4], at: 2.6}
+- {leap: [31.2, 9.6], at: 2.6}
+- {leap: [28.0, 11.8], at: 2.4}
+- {board: p3}
+- {ride: p3}
+- {leap: [28.0, 24.6], at: 2.6}
+- {leap: [24.6, 26.4], at: 2.4}
+- {leap: [20.4, 27.6], at: 3.4}
+- {board: p4}
+- {ride: p4}
+- {go: [19.6, 29.5]}
+- {go: [19.6, 28.4]}
+
+defn new-bot()::
+  wp: 0
+  jumped: false
+  going: false
+  airt: 0
+
+defn bot-restart(b wp): merge(b hash-map("wp" wp "jumped" false "going" false "airt" 0))
+
+defn plank-by-id(id): first(filter(\(_.id == id) PLATFORMS))
+
+# Run toward [x z]: full speed, or easing off over the last metre if slow.
+defn steer(pos to slow):
+  dx =: to.0 - pos.0
+  dz =: to.1 - pos.2
+  d =: clojure::math/sqrt((dx * dx) + (dz * dz))
+  k =: if((d < 0.001) 0 (if(slow min(1 (d / 1.0)) 1) / d))
+  =>: vector((dx * k) (dz * k))
+
+defn flat-dist(pos to):
+  dx =: to.0 - pos.0
+  dz =: to.1 - pos.2
+  =>: clojure::math/sqrt((dx * dx) + (dz * dz))
+
+defn idle-intent(): hash-map("move" [0 0] "jump" false "hold" false)
+
+defn next-wp(b): merge(b hash-map("wp" (b.wp + 1) "jumped" false "going" false "airt" 0))
+
+# [intent bot] for this update.
+defn bot-intent(s dt):
+  b =: s.bot
+  step =: get(BOT-ROUTE b.wp)
+  pos =: s.hero.pos
+  ground =: phys-grounded?(s "hero")
+  cond:
+    nil?(step): vector(idle-intent() b)
+    step.go:
+      done =: flat-dist(pos step.go) < 0.45
+      =>: vector(hash-map("move" steer(pos step.go true) "jump" false "hold" false) if(done next-wp(b) b))
+    step.leap:
+      to =: step.leap
+      airt =: if(ground 0 (b.airt + dt))
+      go =: not(b.jumped) && ((ground && (flat-dist(pos to) <= step.at)) || not(ground))
+      landed =: b.jumped && ground && (b.airt > 0.1)
+      b2 =: merge(b hash-map("jumped" (b.jumped || go) "airt" airt))
+      =>: vector(hash-map("move" steer(pos to false) "jump" go "hold" true) if(landed next-wp(b2) b2))
+    step.board:
+      p =: plank-by-id(step.board)
+      at =: plank-pos(s p)
+      ready =: b.going || (v3-dist(at p.from) < 0.4)
+      on =: phys-ground(s "hero") == p.id
+      jump =: ready && not(ground) && not(b.jumped)
+      b2 =: assoc(b "going" ready "jumped" (b.jumped || jump))
+      move =: if(ready steer(pos vector(at.0 at.2) false) vector(0 0))
+      =>: vector(hash-map("move" move "jump" jump "hold" true) if((on && ground) next-wp(b2) b2))
+    step.ride:
+      p =: plank-by-id(step.ride)
+      at =: plank-pos(s p)
+      =>: vector(hash-map("move" steer(pos vector(at.0 at.2) true) "jump" false "hold" false) if((v3-dist(at p.to) < 0.3) next-wp(b) b))
+    else: vector(idle-intent() b)
+
+# The camera swings round behind the hero.
+defn bot-turn(s):
+  goal =: s.hero.yaw + 3.14159
+  d =: angle-diff(s.cam.yaw goal)
+  =>: vector(clamp((d * 2) -2 2) ((0.42 - s.cam.pitch) * 2))

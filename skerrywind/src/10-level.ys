@@ -1,0 +1,181 @@
+!ys-0
+
+# The course. Units are metres, +Y is up, the sea is at y 0. The island is a
+# grid of heights made into a mesh at run time (mesh-make) and into a fixed
+# triangle-mesh body for physics; everything else is built-in shapes:
+# stacks are cylinders, rocks and planks are boxes.
+
+TAU =: 6.283185307179586
+
+# The island: ISLE-N x ISLE-N heights, one metre apart, its corner at ISLE-AT.
+ISLE-N =: 29
+ISLE-AT =:: [-14, 0, -14]
+
+defn smooth01(x):
+  k =: clamp(x 0 1)
+  =>: k * k * (3 - (2 * k))
+
+# The height of vertex (i j): a low dome with a hill on its west side, and
+# some noise so the beach isn't round. Below 0 is under the sea.
+defn isle-height(i j):
+  dx =: (i - 14) / 13.5
+  dz =: (j - 14) / 12.5
+  r =: clojure::math/sqrt((dx * dx) + (dz * dz))
+  dome =: clamp((2.2 * (1 - r)) 0 1)
+  hx =: i - 8
+  hz =: j - 9
+  hill =: 1.7 * det-exp(0 - (((hx * hx) + (hz * hz)) / 14))
+  bumps =: 0.35 * noise2(11 (i * 0.3) (j * 0.3))
+  =>: -1 + (2.2 * smooth01(dome)) + (hill * dome) + (bumps * dome)
+
+ISLE-HEIGHTS =: vec(for([j range(ISLE-N) i range(ISLE-N)] isle-height(i j)))
+
+defn isle-h(i j): get(ISLE-HEIGHTS ((j * ISLE-N) + i))
+
+# The world point of vertex (i j).
+defn isle-point(i j): vector((ISLE-AT.0 + i) isle-h(i j) (ISLE-AT.2 + j))
+
+# Sand at the shore, grass above it, darker grass on the hill (sRGB 0..1).
+defn isle-color(h):
+  cond:
+    (h < 0.35): vector(0.93 0.84 0.62 1)
+    (h < 0.55): vector(0.72 0.78 0.48 1)
+    (h < 1.6): vector(0.48 0.72 0.36 1)
+    else: vector(0.38 0.6 0.3 1)
+
+# The island's mesh: every square has its own four corners, so each can take
+# a quarter of the ground texture (uvs 0..0.5 or 0.5..1 by its parity): the
+# texture repeats every 2 m. The engine clamps uvs, so a mesh can't tile a
+# texture with uvs past 1 (FRICTION.md 2). No normals: shaded flat.
+defn quad-corners(q):
+  i =: q.0
+  j =: q.1
+  =>: concat(isle-point(i j) isle-point((i + 1) j) isle-point(i (j + 1)) isle-point((i + 1) (j + 1)))
+
+defn quad-uvs(q):
+  u0 =: 0.5 * rem(q.0 2)
+  v0 =: 0.5 * rem(q.1 2)
+  =>: vector(u0 v0 (u0 + 0.5) v0 u0 (v0 + 0.5) (u0 + 0.5) (v0 + 0.5))
+
+defn quad-colors(q):
+  i =: q.0
+  j =: q.1
+  =>: concat(isle-color(isle-h(i j)) isle-color(isle-h((i + 1) j)) isle-color(isle-h(i (j + 1))) isle-color(isle-h((i + 1) (j + 1))))
+
+# Two triangles for the k-th square of four corners.
+defn quad-tris(k):
+  a =: k * 4
+  =>: vector(a (a + 2) (a + 1) (a + 1) (a + 2) (a + 3))
+
+defn isle-mesh-fx():
+  n =: ISLE-N - 1
+  quads =: for([j range(n) i range(n)] vector(i j))
+  pos =: mapcat(quad-corners quads)
+  idx =: mapcat(quad-tris range(count(quads)))
+  =>: hash-map("mesh-make" "isle" "positions" vec(pos) "uvs" vec(mapcat(quad-uvs quads)) "colors" vec(mapcat(quad-colors quads)) "indices" vec(idx))
+
+# Two triangles of the grid square at q, by vertex index.
+defn grid-tris(q):
+  n =: ISLE-N
+  a =: (q.1 * n) + q.0
+  =>: vector(vector(a (a + n) (a + 1)) vector((a + 1) (a + n) (a + n + 1)))
+
+# The same surface for physics: shared corners, two triangles a square.
+defn isle-body():
+  n =: ISLE-N
+  pts =: vec(for([j range(n) i range(n)] vector(i isle-h(i j) j)))
+  faces =: vec(mapcat(grid-tris for([j range((n - 1)) i range((n - 1))] vector(i j))))
+  =>: phys-add("isle" {"type" "fixed" "shape" "mesh" "points" pts "faces" faces "pos" ISLE-AT "friction" 0.2})
+
+# The sea: SEA-N x SEA-N squares of SEA-CELL metres, each with the whole
+# water texture, so it repeats. The view slides it a little for waves.
+SEA-N =: 20
+SEA-CELL =: 12
+
+defn sea-mesh-fx():
+  sq =: for([j range(SEA-N) i range(SEA-N)] vector((i * SEA-CELL) (j * SEA-CELL)))
+  pos =: mapcat(fn([p] vector(p.0 0 p.1 (p.0 + SEA-CELL) 0 p.1 p.0 0 (p.1 + SEA-CELL) (p.0 + SEA-CELL) 0 (p.1 + SEA-CELL))) sq)
+  uvs =: mapcat(fn([_] vector(0 0 1 0 0 1 1 1)) sq)
+  nrm =: mapcat(fn([_] vector(0 1 0 0 1 0 0 1 0 0 1 0)) sq)
+  idx =: mapcat(quad-tris range(count(sq)))
+  =>: hash-map("mesh-make" "sea" "positions" vec(pos) "uvs" vec(uvs) "normals" vec(nrm) "indices" vec(idx))
+
+SEA-AT =:: [-110, 0, -110]
+
+# Sea stacks: cylinders standing in the sea, "top" is the height you stand on.
+STACKS =::
+- {id: a, x: 13, z: 0, r: 1.3, top: 1.2}
+- {id: b, x: 16.8, z: 1.2, r: 1.1, top: 2.2}
+- {id: c, x: 20.4, z: -0.6, r: 1.2, top: 3.1}
+- {id: d, x: 34.8, z: -0.6, r: 1.6, top: 3.1}
+- {id: e, x: 34.8, z: 7.4, r: 1.3, top: 7.6}
+- {id: f, x: 19.6, z: 28.4, r: 2.6, top: 4.2}
+
+STACK-FOOT =: -3
+
+# Floating rocks: boxes, "top" is where you stand.
+ROCKS =::
+- {id: r1, x: 31.2, z: 9.6, w: 2, d: 2, top: 8.0}
+- {id: r2, x: 28.0, z: 11.8, w: 2, d: 2, top: 7.4}
+- {id: r3, x: 28.0, z: 24.6, w: 2.4, d: 2.4, top: 7.0}
+- {id: r4, x: 24.6, z: 26.4, w: 2, d: 2, top: 5.6}
+
+ROCK-H =: 1.2
+
+# The lighthouse on stack f: a tower and the gallery you stand on.
+TOWER =:: {x: 19.6, z: 28.4, r: 1.1, foot: 4.2, top: 10.1}
+GALLERY =:: {r: 1.9, h: 0.3, top: 10.4}
+
+# Moving planks (kinematic bodies): centres "from" and "to", a there-and-back
+# trip every "period" seconds, easing at both ends.
+PLANK =:: [2.4, 0.4, 2.4]
+
+PLATFORMS =::
+- {id: p1, from: [23.6, 2.9, -0.6], to: [31.4, 2.9, -0.6], period: 7}
+- {id: p2, from: [34.8, 2.9, 3.0], to: [34.8, 7.4, 3.0], period: 8}
+- {id: p3, from: [28.0, 6.8, 14.4], to: [28.0, 6.8, 21.8], period: 7}
+- {id: p4, from: [19.6, 4.0, 31.6], to: [19.6, 10.2, 31.6], period: 9}
+
+defn platform-at(p t):
+  k =: 0.5 - (0.5 * det-cos((TAU * t) / p.period))
+  =>: v3-lerp(p.from p.to k)
+
+# The five kites, where they hang.
+KITES =:: [[-6, 3.3, -5], [20.4, 4.0, -0.6], [34.8, 8.5, 7.4], [28.0, 7.9, 24.6], [19.6, 11.3, 29.5]]
+
+# Cairns: where the hero comes back after a fall. "wp" is where the
+# autopilot picks up its route again.
+CAIRNS =::
+- {pos: [-2, 0, 3], wp: 0}
+- {pos: [34.8, 3.1, -1.2], wp: 7}
+- {pos: [31.2, 8.0, 9.6], wp: 11}
+- {pos: [20.4, 4.2, 27.4], wp: 17}
+
+defn cairn-pos(c):
+  p =: c.pos
+  =>: if((p.1 == 0) vector(p.0 isle-h((p.0 - ISLE-AT.0) (p.2 - ISLE-AT.2)) p.2) p)
+
+# Grass tufts on the island: every vertex high and dry enough, picked by a
+# fixed pattern so the layout never changes.
+TUFTS =: vec(for([j range(ISLE-N) i range(ISLE-N) :when (rem(((i * 7) + (j * 13)) 9) == 0) :when (isle-h(i j) > 0.5)] isle-point(i j)))
+
+defn stack-center(st): vector(st.x ((st.top + STACK-FOOT) / 2) st.z)
+defn stack-height(st): st.top - STACK-FOOT
+defn rock-center(r): vector(r.x (r.top - (ROCK-H / 2)) r.z)
+
+defn static-bodies():
+  stacks =: map(fn([st] phys-add(str("stack-" st.id) {"type" "fixed" "shape" "cylinder" "radius" st.r "height" stack-height(st) "pos" stack-center(st)})) STACKS)
+  rocks =: map(fn([r] phys-add(str("rock-" r.id) {"type" "fixed" "shape" "box" "size" vector(r.w ROCK-H r.d) "pos" rock-center(r)})) ROCKS)
+  tower =: phys-add("tower" {"type" "fixed" "shape" "cylinder" "radius" TOWER.r "height" (TOWER.top - TOWER.foot) "pos" vector(TOWER.x ((TOWER.top + TOWER.foot) / 2) TOWER.z)})
+  gallery =: phys-add("gallery" {"type" "fixed" "shape" "cylinder" "radius" GALLERY.r "height" GALLERY.h "pos" vector(TOWER.x (GALLERY.top - (GALLERY.h / 2)) TOWER.z)})
+  =>: concat(vector(isle-body() tower gallery) stacks rocks)
+
+defn platform-bodies(t):
+  map: fn([p] phys-add(p.id {"type" "kinematic" "shape" "box" "size" PLANK "pos" platform-at(p t)})) PLATFORMS
+
+# A fresh world: gravity, the course, the planks where they are at time t.
+defn bodies-fx(t):
+  concat: vector(phys-world({"dim" 3 "gravity" [0 -22 0]})) static-bodies() platform-bodies(t)
+
+# Everything init sends: the two meshes and the physics.
+defn world-fx(): concat(vector(isle-mesh-fx() sea-mesh-fx()) bodies-fx(0))

@@ -1,0 +1,130 @@
+!ys-0
+
+# The hero and the camera. The hero is a `character` capsule moved with
+# phys-move every update: gravity, jumping (buffered, with coyote time and a
+# shorter hop when the button is let go) and running are worked out here,
+# and the engine slides it along whatever it hits. `ride: true` carries it
+# on the moving planks.
+
+HERO-R =: 0.35
+HERO-H =: 1.2
+HALF-H =: 0.6
+RUN =: 5.2
+JUMP =: 8.6
+GRAVITY =: 22
+FALL-MAX =: 24
+
+defn hero-body(pos):
+  =>: phys-add("hero" {"type" "character" "shape" "capsule" "radius" HERO-R "height" HERO-H "pos" pos "friction" 0})
+
+# The hero's own numbers (the body's place comes from physics).
+defn new-hero(pos)::
+  pos:: pos
+  vel: [0, 0, 0]
+  yaw: 0
+  air: 0
+  landed: 0
+
+defn hero-pos(s):
+  b =: phys-body(s "hero")
+  =>: if(b b.pos s.hero.pos)
+
+# What the player asks for this update, the same shape the autopilot gives:
+# "move" [x z] on the ground in world axes (length up to 1), "jump" (a press,
+# buffered) and "hold" (still holding jump).
+defn player-intent(s act):
+  ax =: input-axis(act.strength "left" "right")
+  ay =: input-axis(act.strength "back" "forward")
+  cy =: s.cam.yaw
+  # Forward is away from the camera; right is its right.
+  fx =: 0 - det-sin(cy)
+  fz =: 0 - det-cos(cy)
+  rx =: det-cos(cy)
+  rz =: 0 - det-sin(cy)
+  mx =: (rx * ax) + (fx * ay)
+  mz =: (rz * ax) + (fz * ay)
+  len =: clojure::math/sqrt((mx * mx) + (mz * mz))
+  k =: if((len > 1) (1 / len) 1)
+  =>: hash-map("move" vector((mx * k) (mz * k)) "jump" action-buffered?(act "jump" 0.12) "hold" true?(get(act.held "jump")))
+
+# Move a value toward a goal by at most step.
+defn toward(v goal step): if((v < goal) min((v + step) goal) max((v - step) goal))
+
+# The hero's new upward speed.
+defn next-vy(vy jump ground touch hold dt):
+  cond:
+    jump: JUMP
+    (ground && (vy <= 0)): 0
+    (touch && get(touch "up") && (vy > 0)): 0
+    (not(hold) && (vy > 0)): vy - (GRAVITY * 2.6 * dt)
+    else: max((vy - (GRAVITY * dt)) (0 - FALL-MAX))
+
+# One update of the hero: returns [s effects].
+defn hero-step(s in intent):
+  dt =: in.dt
+  h =: s.hero
+  ground =: phys-grounded?(s "hero")
+  touch =: phys-touching(s "hero")
+  s =: grace-tick(s "ground" ground dt)
+  v =: h.vel
+  jump =: intent.jump && grace?(s "ground" 0.1)
+  s =: if(jump grace-end(assoc(s "act" action-consume(s.act "jump")) "ground") s)
+  vy =: next-vy(v.1 jump ground touch intent.hold dt)
+  acc =: if(ground 42 16) * dt
+  goal =: intent.move
+  vx =: toward(v.0 (goal.0 * RUN) acc)
+  vz =: toward(v.2 (goal.1 * RUN) acc)
+  speed =: clojure::math/sqrt((vx * vx) + (vz * vz))
+  yaw =: if((speed > 0.6) angle-approach(h.yaw clojure::math/atan2(vx vz) (12 * dt)) h.yaw)
+  # Landing: was in the air for a while, now on the ground.
+  landed =: ground && (h.air > 0.25)
+  air =: if(ground 0 (h.air + dt))
+  pos =: hero-pos(s)
+  hero =: merge(h hash-map("vel" vector(vx vy vz) "yaw" yaw "air" air "pos" pos "landed" if(landed 0.15 max(0 (h.landed - dt)))))
+  fxs =: vector(phys-move("hero" vector((vx * dt) (vy * dt) (vz * dt)) {"ride" true "snap" 0.3})
+    phys-ray("shadow" pos v3-add(pos [0 -40 0]) {"exclude" ["hero"]}))
+  fxs =: if(jump conj(fxs play-sound("jump" "volume" 0.5)) fxs)
+  fxs =: if(landed conj(fxs play-sound("land" "volume" 0.6)) fxs)
+  =>: vector(assoc(s "hero" hero) fxs)
+
+# The camera circles a focus point that follows the hero, at "yaw" and
+# "pitch" set by the player. A ray from the focus to where the camera wants
+# to be pulls it in when a stack or the tower is in the way.
+CAM-DIST =: 7.5
+
+defn new-cam(pos)::
+  yaw: 0
+  pitch: 0.38
+  dist:: CAM-DIST
+  focus:: pos
+
+defn cam-want(c): v3-add(c.focus v3-scale(vector((det-sin(c.yaw) * det-cos(c.pitch)) det-sin(c.pitch) (det-cos(c.yaw) * det-cos(c.pitch))) CAM-DIST))
+
+defn ease-k(rate dt): 1 - det-exp(0 - (rate * dt))
+
+# turn: [yaw pitch] in radians per second from the player (or the autopilot).
+defn cam-step(s in turn):
+  c =: s.cam
+  dt =: in.dt
+  p =: v3-add(s.hero.pos vector(0 0.5 0))
+  f =: c.focus
+  kx =: ease-k(9 dt)
+  ky =: ease-k(4 dt)
+  focus =: vector((f.0 + ((p.0 - f.0) * kx)) (f.1 + ((p.1 - f.1) * ky)) (f.2 + ((p.2 - f.2) * kx)))
+  yaw =: c.yaw + (turn.0 * dt)
+  pitch =: clamp((c.pitch + (turn.1 * dt)) 0.05 1.2)
+  hit =: phys-hit(s "cam")
+  limit =: if(hit max(1.5 ((hit.dist * CAM-DIST) - 0.4)) CAM-DIST)
+  # Pull in at once, let out slowly.
+  dist =: if((limit < c.dist) limit (c.dist + ((limit - c.dist) * ease-k(2 dt))))
+  c2 =: merge(c hash-map("focus" focus "yaw" yaw "pitch" pitch "dist" dist))
+  =>: vector(assoc(s "cam" c2) phys-ray("cam" focus cam-want(c2) {"exclude" ["hero"]}))
+
+defn player-turn(in act):
+  drag =: if(get(in.keys "mouse-left") mouse-delta(in) vector(0 0))
+  ty =: (input-axis(act.strength "cam-right" "cam-left") * 2.4) - (drag.0 * 0.4)
+  tp =: (input-axis(act.strength "cam-down" "cam-up") * 1.2) + (drag.1 * 0.25)
+  =>: vector(ty tp)
+
+defn cam-view(c):
+  merge: cam3-orbit(c.focus c.yaw c.pitch c.dist) {"fov" 60 "far" 400}

@@ -1,0 +1,78 @@
+!ys-0
+
+# Pure parts of Skerrywind: the course data, the island mesh, the planks,
+# the hero's jump, kites, cairns, falling in and the win. The test runner
+# has no physics engine, so these set what physics would report ("physics"
+# in the state: the hero's body and whether it stands on something) by hand;
+# the whole course with real physics is checked with the autopilot under
+# `gay-engine shot` (see README.md).
+
+s0 =: test-init(1)
+play =: test-step(s0 hash-map("pressed" ["enter"]))
+
+# The state as physics would leave it: the hero's body at pos, on the
+# ground or not.
+defn at(s pos ground):
+  phys =: hash-map("bodies" hash-map("hero" hash-map("pos" pos)) "grounded" hash-map("hero" ground))
+  =>: assoc(s "physics" phys "hero" assoc(s.hero "pos" pos))
+
+isle =: isle-mesh-fx()
+body =: isle-body()
+
+# Jumping: from the ground, and not from mid-air once coyote time is gone.
+standing =: at(play [-2 2 3] true)
+jumped =: test-step(standing hash-map("pressed" ["space"]))
+falling =: assoc(at(play [-2 5 3] false) "grace" hash-map("ground" 0.5))
+no-jump =: test-step(falling hash-map("pressed" ["space"]))
+# Coyote time: just off a ledge, a jump still works.
+coyote =: test-step(assoc(at(play [-2 5 3] false) "grace" hash-map("ground" 0.05)) hash-map("pressed" ["space"]))
+# Running: W runs away from the camera (yaw 0 looks down -z).
+run =: test-step(assoc-in(at(play [-2 2 3] true) ["cam" "yaw"] 0) hash-map("keys" ["w"]))
+
+# Kites and cairns.
+kited =: test-step(at(play get(KITES 1) true) hash-map())
+cairned =: test-step(at(play v3-add(cairn-pos(get(CAIRNS 1)) [0 0.6 0]) true) hash-map())
+
+# Into the sea, then back at the last cairn after SINK-TIME.
+splash =: test-step(at(assoc(play "cairn" 1) [25 -1 0] false) hash-map())
+back =: first(filter(\(nil?(_.sink)) iterate(\(test-step(_ hash-map())) splash)))
+
+# On the gallery: with every kite it's won, without them it says so.
+gallery =: vector(TOWER.x 11 (TOWER.z + 0.5))
+won =: test-step(at(assoc(play "got" vec(repeat(5 true))) gallery true) hash-map())
+not-yet =: test-step(at(play gallery true) hash-map())
+
+# The autopilot: on the shore it runs at stack a and jumps once in reach.
+bot =: test-step(s0 hash-map("pressed" ["v"]))
+far =: bot-intent(at(assoc(bot "bot" assoc(bot.bot "wp" 2)) [9.5 0.6 0] true) 1/60)
+near =: bot-intent(at(assoc(bot "bot" assoc(bot.bot "wp" 2)) [10.6 0.6 0] true) 1/60)
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("Enter starts a run" play.scene "play")
+  expect("a run starts with no kites" play.got vector(false false false false false))
+  expect("the island has a height per vertex" count(ISLE-HEIGHTS) (ISLE-N * ISLE-N))
+  truthy("the hill stands out of the sea" \(_ > 1.5) isle-h(8 9))
+  truthy("the corners are under the sea" \(_ < 0) isle-h(0 0))
+  expect("four corners a square" count(isle.positions) ((ISLE-N - 1) * (ISLE-N - 1) * 4 * 3))
+  expect("a colour per corner" count(isle.colors) ((ISLE-N - 1) * (ISLE-N - 1) * 4 * 4))
+  expect("two triangles a square" count(isle.indices) ((ISLE-N - 1) * (ISLE-N - 1) * 6))
+  expect("the physics island shares corners" count(body.points) (ISLE-N * ISLE-N))
+  expect("a plank starts at its from end" platform-at(first(PLATFORMS) 0) get(first(PLATFORMS) "from"))
+  expect("and is at its to end half a trip later" platform-at(first(PLATFORMS) 3.5) get(first(PLATFORMS) "to"))
+  expect("Space on the ground jumps" get-in(jumped ["hero" "vel" 1]) JUMP)
+  truthy("Space long after leaving the ground doesn't" \(_ < 0) get-in(no-jump ["hero" "vel" 1]))
+  expect("Space just after leaving the ground still jumps" get-in(coyote ["hero" "vel" 1]) JUMP)
+  truthy("W runs away from the camera" \(_ < 0) get-in(run ["hero" "vel" 2]))
+  expect("a kite is picked up" kited.got vector(false true false false false))
+  truthy("and says how many are left" \(some?(_)) kited.toast)
+  expect("a cairn is where you come back" cairned.cairn 1)
+  expect("falling in counts" splash.falls 1)
+  truthy("and sinks for a moment" \(some?(_)) splash.sink)
+  expect("then you are back at the cairn" get-in(back ["hero" "pos"]) v3-add(cairn-pos(get(CAIRNS 1)) [0 0.8 0]))
+  expect("all five kites on the gallery win" won.scene "won")
+  expect("without them, no win" not-yet.scene "play")
+  truthy("and it says why" \(some?(_)) not-yet.toast)
+  expect("V starts the autopilot" bot.bot.wp 0)
+  expect("out of reach, it runs" get-in(far [0 "jump"]) false)
+  expect("in reach, it jumps" get-in(near [0 "jump"]) true))
