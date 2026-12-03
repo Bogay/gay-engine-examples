@@ -2,6 +2,7 @@
 """Write an input recording for `gay-engine shot --input` / `replay` / `movie`.
 
     python3 tools/make_input.py OUT.jsonl "30" "1 enter" "60 right" "20 right+space" ...
+    python3 tools/make_input.py --rate 120 OUT.jsonl ...   (a game with tick-rate 120)
 
 Each argument is "TICKS [key+key...] [@X,Y] [wheel=N]": hold those keys for
 that many ticks (no keys: idle), with the mouse at X,Y (canvas pixels; it
@@ -15,7 +16,7 @@ import sys
 DT = 1 / 60
 
 
-def main(out, steps, seed=1):
+def main(out, steps, seed=1, dt=DT):
     lines = [json.dumps({"seed": seed})]
     tick = 0
     prev = set()
@@ -36,7 +37,7 @@ def main(out, steps, seed=1):
             pressed = (keys - prev) if i == 0 else set()
             released = (prev - keys) if i == 0 else set()
             lines.append(json.dumps({
-                "dt": DT, "tick": tick,
+                "dt": dt, "tick": tick,
                 "keys": {k: True for k in sorted(keys)},
                 "pressed": {k: True for k in sorted(pressed)},
                 "released": {k: True for k in sorted(released)},
@@ -51,4 +52,9 @@ def main(out, steps, seed=1):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2:])
+    args = sys.argv[1:]
+    rate = 60
+    if args and args[0] == "--rate":
+        rate = float(args[1])
+        args = args[2:]
+    main(args[0], args[1:], dt=1 / rate)

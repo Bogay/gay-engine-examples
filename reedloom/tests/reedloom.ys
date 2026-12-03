@@ -1,0 +1,169 @@
+!ys-0
+
+# Reedloom's rules: the song file format, the clock, the voices and their
+# envelopes, glide and choke, mute and solo, editing with the mouse and the
+# keys, undo, recording, saving, exporting and opening.
+
+DT =: 1 / 60.0
+
+defn fx-step(acc opts):
+  r =: test-update(acc.s opts)
+  log =: into(acc.log map(\(assoc(_ "tick" acc.i)) or(r.1 vector())))
+  =>: hash-map("s" r.0 "log" log "i" (acc.i + 1))
+
+# Run the state through the inputs, keeping every effect with its tick.
+defn run-fx(s inputs): reduce(fx-step hash-map("s" s "log" vector() "i" 0) inputs)
+
+defn idle(n): vec(repeat(n hash-map()))
+
+defn sounds(log name): filter(\(get(_ "sound") == name) log)
+
+defn click(x y & more):
+  =>: hash-map("pressed" vec(cons("mouse-left" more)) "mouse" hash-map("x" x "y" y "down" true "pressed" true))
+
+defn with-song(s song): assoc(s "song" song "pat" 0)
+
+s0 =: test-init(1)
+song0 =: s0.song
+
+# ---- the file format
+
+trips =: map(\(read-song(write-song(_)) == _) s0.demos)
+drums =: parse-row("drum" "x.X.o")
+notes =: parse-row("synth" "0..a.k")
+written =: write-song(song0)
+
+# ---- the clock: one bar of Lantern Walk (96 BPM, swing 14%)
+
+played =: run-fx(s0 cons(hash-map("pressed" vector("space")) idle(330)))
+log =: played.log
+kicks =: map(\(_.tick) sounds(log "kick"))
+step1 =: (60.0 / (96 * 4)) * 1.14
+# The second kick is on step 7 (index 6): three long and three short steps.
+kick2 =: (3 * ((60.0 / (96 * 4)) * 1.14)) + (3 * ((60.0 / (96 * 4)) * 0.86))
+late =: (nth(kicks 1) * DT) - kick2
+
+# ---- envelopes: the bass's first note
+
+bass =: filter(\(and(string?(get(_ "id")) clojure::string/starts-with?(get(_ "id") "v5-"))) log)
+bass-id =: get(first(bass) "id")
+of-id =: filter(\(or((get(_ "id") == bass-id) (get(_ "sound-stop") == bass-id))) log)
+start =: first(of-id)
+decay =: second(of-id)
+stop =: nth(of-id 2)
+tk5 =: track(song0 5)
+step-s =: 60.0 / (96 * 4)
+
+# ---- glide: two lead notes back to back slide, under one id
+
+glide-song =: set-row(set-row(set-track(song0 6 "gate" 1.5) 0 6 parse-row("synth" "07..............")) 0 5 parse-row("synth" "................"))
+glided =: run-fx(with-song(s0 assoc(glide-song "song-mode" false)) cons(hash-map("pressed" vector("space")) idle(60)))
+lead =: filter(\(and(string?(get(_ "id")) clojure::string/starts-with?(get(_ "id") "v6-"))) glided.log)
+lead-ids =: distinct(map(\(get(_ "id")) lead))
+pitches =: map(\(get(_ "pitch")) lead)
+
+# ---- choke: a closed hat cuts the open hat
+
+hats =: filter(\(or((get(_ "sound-stop") == "choke-hh") (get(_ "id") == "choke-hh"))) log)
+
+# ---- mute and solo
+
+muted =: run-fx(with-song(s0 set-track(song0 0 "mute" true)) cons(hash-map("pressed" vector("space")) idle(120)))
+soloed =: run-fx(with-song(s0 set-track(song0 5 "solo" true)) cons(hash-map("pressed" vector("space")) idle(120)))
+solo-sounds =: distinct(keep(\(get(_ "sound")) soloed.log))
+
+# ---- the mouse: steps, the header, the top bar
+
+kick-x =: cell-x(2) + 10
+kick-y =: row-y(0) + 10
+clicked =: test-step(s0 click(kick-x kick-y))
+dragged =: test-run(s0 vector(click(kick-x kick-y)
+                              hash-map("keys" vector("mouse-left") "mouse" hash-map("x" (cell-x(3) + 10) "y" kick-y "down" true))
+                              hash-map("keys" vector("mouse-left") "mouse" hash-map("x" (cell-x(4) + 10) "y" kick-y "down" true))))
+accent =: test-step(s0 hash-map("pressed" vector("mouse-right") "mouse" hash-map("x" (cell-x(0) + 10) "y" kick-y)))
+lead-click =: test-step(s0 click((cell-x(1) + 10) (row-y(6) + 10)))
+muted-head =: test-step(s0 click(160 (row-y(1) + 10)))
+bpm-up =: test-step(s0 click(200 30))
+scale-next =: test-step(s0 click(700 30))
+chain-add =: test-step(test-step(s0 click(360 30)) click(560 30))
+chain-drop =: test-step(s0 hash-map("pressed" vector("mouse-right") "mouse" hash-map("x" 560 "y" 30)))
+wheel-note =: test-step(s0 hash-map("mouse" hash-map("x" (cell-x(0) + 10) "y" (row-y(5) + 10) "wheel" -1)))
+
+# ---- undo, redo, copy and paste
+
+undone =: test-step(clicked hash-map("keys" vector("ctrl") "pressed" vector("z")))
+redone =: test-step(undone hash-map("keys" vector("ctrl") "pressed" vector("y")))
+copied =: test-step(s0 hash-map("keys" vector("ctrl") "pressed" vector("c")))
+pasted =: test-step(test-step(copied hash-map("pressed" vector("tab"))) hash-map("keys" vector("ctrl") "pressed" vector("v")))
+
+# ---- generating: even hits and ideas
+
+spread =: test-step(s0 hash-map("pressed" vector("e")))
+idea1 =: test-step(assoc(s0 "sel" 6) hash-map("pressed" vector("n")))
+idea2 =: test-step(assoc(s0 "sel" 6) hash-map("pressed" vector("n")))
+
+# ---- recording: A on the bass while it plays
+
+rec0 =: test-run(assoc(with-song(s0 set-row(song0 0 5 vec(repeat(16 -1)))) "sel" 5)
+                 vector(hash-map("pressed" vector("r")) hash-map("pressed" vector("space"))))
+rec1 =: test-run(rec0 concat(idle(18) vector(hash-map("pressed" vector("a")))))
+rec-row =: row(rec1.song 0 5)
+
+# ---- live notes play until the key is let go
+
+live =: run-fx(assoc(s0 "sel" 6) concat(vector(hash-map("pressed" vector("d"))) idle(10) vector(hash-map("released" vector("d")))))
+live-start =: first(filter(\(get(_ "id")) live.log))
+live-stop =: first(filter(\(get(_ "sound-stop")) live.log))
+
+# ---- saving, exporting, opening
+
+saved =: run-fx(s0 cons(click(kick-x kick-y) idle(130)))
+save-fx =: first(filter(\(get(_ "save")) saved.log))
+export =: run-fx(s0 vector(click(880 30)))
+write-fx =: first(filter(\(get(_ "fs")) export.log))
+listed =: test-update(s0 hash-map("fs" hash-map("songs" hash-map("entries" vector(hash-map("name" "a.yaml" "dir" false "size" 10) hash-map("name" "notes.txt" "dir" false "size" 3))))))
+opened =: test-step(s0 hash-map("fs" hash-map("song" hash-map("data" write-song(assoc(new-song() "title" "Mine" "bpm" 140))))))
+
+=>: check(
+  expect("every demo survives a save and a load" every?(true? trips) true)
+  expect("drum rows read x, X and o" take(6 drums) [1, 0, 2, 0, 1, 0])
+  expect("synth rows read 0-9 and a-k" take(6 notes) [0, -1, -1, 10, -1, 20])
+  expect("a written song keeps its rows" get-in(written ["patterns" "A" 0]) "X.....x...X..x..")
+  expect("the root is written by name" written.root "A")
+  expect("space starts on the downbeat with a kick" first(kicks) 0)
+  truthy("the second kick lands within a tick of its swung time" \(and((_ >= 0) (_ < DT))) late)
+  expect("a step lasts a sixteenth with swing" near("" step1 0.178125) nil)
+  expect("the bass note starts by fading in over the attack" [start.sound start.loop start.fade] ["square" true 0.005])
+  near("then ramps to the sustain level over the decay" [decay.volume decay.fade] [(tk5.vol * tk5.s) tk5.d])
+  near("and stops at the end of the gate, fading over the release" get(stop "fade") tk5.r)
+  truthy("the stop comes at the gate" \(and((_ >= (tk5.gate * step-s)) (_ < ((tk5.gate * step-s) + (2 * DT))))) ((stop.tick - start.tick) * DT))
+  expect("a glide keeps one voice" count(lead-ids) 1)
+  truthy("and slides the pitch up over several ticks" \(> _ 4) count(distinct(pitches)))
+  near("to a fifth above (7 scale steps is an octave)" last(pitches) (2 * first(pitches)))
+  expect("a hat stops the open hat before it plays" first(hats) {"sound-stop" "choke-hh" "fade" 0.02 "tick" 0})
+  expect("a muted kick is silent" count(sounds(muted.log "kick")) 0)
+  expect("solo plays only that track" solo-sounds ["square"])
+  expect("a click turns a step on" cell(clicked.song 0 0 2) 1)
+  expect("a drag paints the row" row(dragged.song 0 0) [2, 0, 1, 1, 1, 0, 1, 0, 0, 0, 2, 0, 0, 1, 0, 0])
+  expect("right click turns an accent off and on" cell(accent.song 0 0 0) 1)
+  expect("a click on an empty synth step puts the last note there" cell(lead-click.song 0 6 1) 7)
+  expect("M mutes a track" track(muted-head.song 1).mute true)
+  expect("+ raises the tempo" bpm-up.song.bpm 97)
+  expect("the scale button goes to the next scale" scale-next.song.scale "major")
+  expect("a click on the chain adds the pattern being edited" chain-text(chain-add.song.chain) "AABACB")
+  expect("a right click drops the last one" chain-text(chain-drop.song.chain) "AABA")
+  expect("the wheel moves a note up the scale" cell(wheel-note.song 0 5 0) 1)
+  expect("ctrl+z undoes" cell(undone.song 0 0 2) 0)
+  expect("ctrl+y redoes" cell(redone.song 0 0 2) 1)
+  expect("ctrl+c, tab, ctrl+v copies pattern A to B" nth(pasted.song.patterns 1) nth(song0.patterns 0))
+  expect("E spreads one more hit than the track had (4 to 5)" row(spread.song 0 0) [1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0])
+  expect("euclid(3 8)" euclid(3 8) [1, 0, 0, 1, 0, 0, 1, 0])
+  expect("N is the same idea for the same moment" row(idea1.song 0 6) row(idea2.song 0 6))
+  truthy("and has notes in it" \(> _ 2) count(filter(\(_ >= 0) row(idea1.song 0 6))))
+  expect("recording writes a live note into the nearest step" count(filter(\(_ >= 0) rec-row)) 1)
+  expect("a live note plays the lead's wave" get(live-start "sound") "reed")
+  expect("and stops when the key is let go" get(live-stop "sound-stop") get(live-start "id"))
+  expect("an edit is saved a second later" get(save-fx "slot") "song")
+  expect("Save exports the song as YAML" [write-fx.fs write-fx.path] ["write" "user://songs/lantern-walk.yaml"])
+  expect("Open reads the first .yaml in user://songs" first(listed.1) {"fs" "read" "id" "song" "path" "user://songs/a.yaml" "as" "yaml"})
+  expect("an opened song replaces this one" [opened.song.title opened.song.bpm] ["Mine" 140]))

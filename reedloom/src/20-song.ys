@@ -1,0 +1,243 @@
+!ys-0
+
+# The song: tempo, swing, key, eight tracks and four patterns, and the
+# file format it is saved in (the save slot, exported files and
+# data/demos.yaml all use it). A pattern is one flat list of NT * STEPS
+# numbers, track by track: 0 / 1 / 2 (off, on, accent) for a drum, -1 or
+# a scale degree for a synth. In a file each track's row is a string of
+# sixteen characters: `.` is off, `x` on and `X` an accent for a drum, and
+# 0-9 then a-k a scale degree for a synth.
+
+DIGITS =: "0123456789abcdefghijk"
+PAT-NAMES =: vector("A" "B" "C" "D")
+
+DEFAULT-TRACKS =::
+- name: Kick
+  kind: drum
+  sample: kick
+  vol: 0.95
+  pan: 0
+  tune: 0
+  choke: ''
+- name: Snare
+  kind: drum
+  sample: snare
+  vol: 0.7
+  pan: 0.05
+  tune: 0
+  choke: ''
+- name: Clap
+  kind: drum
+  sample: clap
+  vol: 0.6
+  pan: -0.1
+  tune: 0
+  choke: ''
+- name: Hat
+  kind: drum
+  sample: hat
+  vol: 0.5
+  pan: 0.25
+  tune: 0
+  choke: hh
+- name: Open hat
+  kind: drum
+  sample: openhat
+  vol: 0.45
+  pan: 0.25
+  tune: 0
+  choke: hh
+- name: Bass
+  kind: synth
+  wave: square
+  vol: 0.6
+  pan: 0
+  oct: -1
+  a: 0.005
+  d: 0.18
+  s: 0.55
+  r: 0.06
+  gate: 0.8
+  glide: false
+  chord: false
+- name: Lead
+  kind: synth
+  wave: saw
+  vol: 0.42
+  pan: -0.2
+  oct: 0
+  a: 0.01
+  d: 0.3
+  s: 0.5
+  r: 0.25
+  gate: 0.9
+  glide: true
+  chord: false
+- name: Chords
+  kind: synth
+  wave: pad
+  vol: 0.4
+  pan: 0.2
+  oct: 0
+  a: 0.12
+  d: 0.6
+  s: 0.7
+  r: 0.5
+  gate: 7
+  glide: false
+  chord: true
+
+defn empty-cell(tk): if(drum?(tk) 0 -1)
+
+defn empty-pattern(tracks):
+  =>: vec(mapcat(\(repeat(STEPS empty-cell(_))) tracks))
+
+defn new-song()::
+  title: Untitled
+  bpm: 112
+  swing: 0.1
+  root: 9
+  scale: minor
+  chain: [0]
+  song-mode: false
+  tracks:: DEFAULT-TRACKS
+  patterns:: vec(repeat(NP empty-pattern(DEFAULT-TRACKS)))
+
+defn cell-i(tr st): (tr * STEPS) + st
+
+defn cell(song p tr st): nth(nth(song.patterns p) cell-i(tr st))
+
+defn set-cell(song p tr st v): assoc-in(song vector("patterns" p cell-i(tr st)) v)
+
+defn track(song tr): nth(song.tracks tr)
+
+defn set-track(song tr k v): assoc-in(song vector("tracks" tr k) v)
+
+defn row(song p tr): subvec(nth(song.patterns p) cell-i(tr 0) cell-i(tr STEPS))
+
+defn set-row(song p tr cells):
+  =>: reduce(\(set-cell(_1 p tr _2 nth(cells _2))) song range(STEPS))
+
+# ---- the file format
+
+defn cell-of(kind c):
+  if (kind == "drum"):
+    then: if((c == "X") 2 if(((c == "x") || (c == "o")) 1 0))
+    else: or(clojure::string/index-of(DIGITS c) -1)
+
+defn cell-char(kind v):
+  if (kind == "drum"):
+    then: nth(vector("." "x" "X") v)
+    else: if((v < 0) "." subs(DIGITS v (v + 1)))
+
+defn parse-row(kind text):
+  padded =: str(text "................")
+  =>: mapv(\(cell-of(kind subs(padded _ (_ + 1)))) range(STEPS))
+
+defn row-text(kind cells): apply(str map(\(cell-char(kind _)) cells))
+
+defn root-of(r):
+  cond:
+    number?(r): mod(int(r) 12)
+    string?(r): or(first(keep-indexed(\(if((_2 == r) _1)) NOTE-NAMES)) 9)
+    else: 9
+
+defn chain-of(c):
+  if string?(c):
+    then: vec(keep(\(clojure::string/index-of("ABCD" _)) map(str seq(clojure::string/upper-case(c)))))
+    else: vec(or(c vector(0)))
+
+defn chain-text(chain): apply(str map(\(nth(PAT-NAMES _)) chain))
+
+defn read-pat(tracks pats name):
+  rows =: or(get(pats name) vector())
+  =>: vec(mapcat(\(parse-row(get(_1 "kind") or(get(rows _2) ""))) tracks range(NT)))
+
+# A song from file data (string keys), filling in what it leaves out.
+defn read-song(data):
+  tracks =: vec(map-indexed(\(merge(_2 or(get(get(data "tracks") _1) hash-map()))) DEFAULT-TRACKS))
+  pats =: or(get(data "patterns") hash-map())
+  chain =: chain-of(get(data "chain"))
+  =>: hash-map("title" or(get(data "title") "Untitled")
+               "bpm" min(220 max(50 or(get(data "bpm") 112)))
+               "swing" min(0.5 max(0 or(get(data "swing") 0)))
+               "root" root-of(get(data "root"))
+               "scale" if(contains?(SCALES get(data "scale")) get(data "scale") "minor")
+               "chain" if(empty?(chain) vector(0) chain)
+               "song-mode" boolean(get(data "song-mode"))
+               "tracks" tracks
+               "patterns" mapv(partial(read-pat tracks pats) PAT-NAMES))
+
+defn pat-rows(song p):
+  =>: mapv(\(row-text(get(track(song _) "kind") row(song p _))) range(NT))
+
+defn write-song(song):
+  =>: hash-map("title" song.title "bpm" song.bpm "swing" song.swing
+               "root" nth(NOTE-NAMES song.root) "scale" song.scale
+               "chain" chain-text(song.chain) "song-mode" song.song-mode
+               "tracks" song.tracks
+               "patterns" zipmap(PAT-NAMES mapv(partial(pat-rows song) range(NP))))
+
+defn demo-songs(env):
+  demos =: get-in(env vector("data" "demos" "songs"))
+  =>: if(empty?(demos) vector(new-song()) mapv(read-song demos))
+
+# ---- editing, with undo
+
+UNDO-MAX =: 64
+
+defn edit(s song2 what):
+  if (song2 == s.song):
+    then: s
+    else:
+      undo =: vec(take-last(UNDO-MAX conj(s.undo s.song)))
+      =>: assoc(s "song" song2 "undo" undo "redo" vector() "dirty" true "edit-at" s.now)
+
+# Like edit, for the later moves of one drag: the drag's first edit already
+# kept the song before it on the undo list.
+defn edit-quiet(s song2):
+  if (song2 == s.song):
+    then: s
+    else: assoc(s "song" song2 "dirty" true "edit-at" s.now)
+
+defn undo(s):
+  if empty?(s.undo):
+    then: toast(s "Nothing to undo.")
+    else: assoc(s "song" peek(s.undo) "undo" pop(s.undo) "redo" conj(s.redo s.song) "dirty" true "edit-at" s.now)
+
+defn redo(s):
+  if empty?(s.redo):
+    then: toast(s "Nothing to redo.")
+    else: assoc(s "song" peek(s.redo) "redo" pop(s.redo) "undo" conj(s.undo s.song) "dirty" true "edit-at" s.now)
+
+defn toast(s text): assoc(s "msg" text "msg-t" 3)
+
+# k hits spread as evenly as they go over n steps (a Euclidean rhythm).
+defn euclid(k n):
+  =>: mapv(\(if((mod((_ * k) n) < k) 1 0)) range(n))
+
+defn hits(cells): count(filter(pos? cells))
+
+# Rotate a row by one step to the right.
+defn rotate-row(cells): vec(cons(last(cells) butlast(cells)))
+
+# A number from 0 to 999 for (seed i salt), the same everywhere.
+defn rnd(seed i salt):
+  x =: mod((((seed * 7919) + (i * 104729)) + (salt * 1299709)) 2147483647)
+  y =: mod(((x * 1103515245) + 12345) 2147483648)
+  =>: mod(quot(y 65536) 1000)
+
+defn idea-step(seed tk n acc i):
+  prev =: or(last(filter(\(_ >= 0) acc)) n)
+  on =: if(tk.chord (mod(i 8) == 0) (rnd(seed i 1) < if((mod(i 2) == 0) 700 380)))
+  jump =: nth(vector(-2 -1 -1 0 1 1 2 3 -3 4) mod(rnd(seed i 2) 10))
+  d =: if(tk.chord nth(vector(0 3 5 4 0 5 3 4) mod(rnd(seed i 3) 8)) min((2 * n) max(0 (prev + jump))))
+  =>: conj(acc if(on d -1))
+
+# A new idea for synth track tr: a walk through the scale with rests. Its
+# seed is the time it was asked for, which a replay repeats.
+defn idea(s tr):
+  tk =: track(s.song tr)
+  n =: count(scale-of(s.song))
+  seed =: int((s.now * 1000)) + (tr * 31)
+  =>: reduce(partial(idea-step seed tk n) vector() range(STEPS))
