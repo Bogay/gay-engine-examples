@@ -1,0 +1,99 @@
+!ys-0
+
+# The audience's screen: the slide at its current build, the transition from
+# the slide before, the build that is fading in, ink, the laser and the
+# footer.
+#
+# A group can't be drawn half transparent (Bogay/ysengine#TBD-ALPHA), so a
+# fade walks the commands and sets the alpha of every colour in them.
+
+HEX =: "0123456789abcdef"
+TRANS-SECS =: 0.5
+BUILD-SECS =: 0.3
+
+defn hex2(n):
+  v =: max(0 min(255 int(n)))
+  =>: str(nth(HEX quot(v 16)) nth(HEX rem(v 16)))
+
+defn hex-digit(ch): (clojure::string/index-of(HEX clojure::string/lower-case(str(ch))) || 0)
+
+defn unhex2(s): (hex-digit(first(s)) * 16) + hex-digit(second(s))
+
+defn fade-color(c a):
+  cond:
+    (string?(c) && (count(c) == 7)): str(c hex2(a * 255))
+    (string?(c) && (count(c) == 9)): str(subs(c 0 7) hex2((a * unhex2(subs(c 7)))))
+    (vector?(c) && (count(c) == 4)): assoc(c 3 (c.3 * a))
+    (vector?(c) && (count(c) == 3)): conj(c a)
+    else: c
+
+defn fade-cmd(a cmd):
+  cmd =: if(contains?(cmd "color") assoc(cmd "color" fade-color(cmd.color a)) cmd)
+  cmd =: if(contains?(cmd "colors") assoc(cmd "colors" mapv(\(fade-color(_ a)) cmd.colors)) cmd)
+  cond:
+    contains?(cmd "group"): assoc(cmd "group" mapv(partial(fade-cmd a) cmd.group))
+    (contains?(cmd "sprite") && not(contains?(cmd "color"))): assoc(cmd "color" fade-color("#ffffff" a))
+    else: cmd
+
+defn fade-all(cmds a):
+  if (a >= 0.999):
+    then: cmds
+    else: mapv(partial(fade-cmd a) cmds)
+
+defn ease-out(t): 1 - pow((1 - t) 3)
+
+defn ease-in-out(t):
+  if (t < 0.5):
+    then: 4 * t * t * t
+    else: 1 - (pow(((-2 * t) + 2) 3) / 2)
+
+# The commands of slide i at build b, the newest build fading in.
+defn slide-at(s i b bt):
+  slide =: nth(s.deck.slides i)
+  th =: theme-of(s.theme)
+  pairs =: slide-draw(slide th)
+  old =: vec(keep(\(when(((_.0 < b) || (_.0 == 0)) _.1)) pairs))
+  new =: vec(keep(\(when(((_.0 == b) && (b > 0)) _.1)) pairs))
+  a =: ease-out(min(1 bt))
+  =>: if(empty?(new) old vec(concat(old vector(hash-map("group" fade-all(new a) "y" (14 * (1 - a)))))))
+
+defn transition-of(s i):
+  slide =: nth(s.deck.slides i)
+  =>: (slide.transition || get(s.deck.meta "transition") || "fade")
+
+# The slide, with the transition from the slide before while it runs.
+defn slide-view(s):
+  now =: slide-at(s s.i s.b s.bt)
+  tt =: s.tt
+  if ((tt >= 1) || nil?(s.from)):
+    then: now
+    else:
+      before =: slide-at(s s.from.i s.from.b 1)
+      kind =: transition-of(s if((s.dir > 0) s.i s.from.i))
+      e =: ease-in-out(tt)
+      d =: s.dir
+      cond:
+        (kind == "none"): now
+        (kind == "push"): vector(hash-map("group" before "x" ((0 - d) * e * W)) hash-map("group" now "x" (d * (1 - e) * W)))
+        (kind == "cover"): vector(hash-map("group" before) hash-map("group" now "x" (d * (1 - e) * W)))
+        (kind == "zoom"): vector(hash-map("group" before) hash-map("group" fade-all(now e) "scale" (0.86 + (0.14 * e)) "origin" vector((W / 2) (H / 2))))
+        (kind == "wipe"): vector(hash-map("group" before) hash-map("group" now "clip" if((d > 0) vector(0 0 (e * W) H) vector(((1 - e) * W) 0 (e * W) H))))
+        else: vector(hash-map("group" before) hash-map("group" fade-all(now e)))
+
+defn ink-view(strokes color):
+  =>: vec(keep(\(when((count(_) > 1) hash-map("polyline" _ "color" color "width" 5 "joint" "round" "cap" "round"))) strokes))
+
+defn footer(s th):
+  n =: count(s.deck.slides)
+  =>: vector(hash-map("text" s.deck.title "x" MX "y" (H - 40) "font" "sans" "size" 16 "color" th.dim) hash-map("text" str(inc(s.i) " / " n) "x" (W - MX) "y" (H - 40) "font" "sans" "size" 16 "color" th.dim "align" "right") hash-map("rect" vector(0 (H - 4) (W * (inc(s.i) / n)) 4) "color" th.accent))
+
+defn laser-view(m):
+  =>: vector(hash-map("circle" vector(m.x m.y 16) "color" "#ff303040" "blend" "add") hash-map("circle" vector(m.x m.y 7) "color" "#ff3b30") hash-map("circle" vector(m.x m.y 3) "color" "#ffd0d0"))
+
+defn audience-view(s mouse):
+  th =: theme-of(s.theme)
+  slide =: nth(s.deck.slides s.i)
+  foot =: if(((s.tt >= 1) && (slide.layout == "content")) footer(s th) vector())
+  ink =: ink-view(get(s.ink str(s.i) vector()) th.accent2)
+  laser =: if((s.laser && mouse) laser-view(mouse) vector())
+  =>: if(s.black vector(hash-map("rect" vector(0 0 W H) "color" "#000000")) vec(concat(slide-view(s) foot ink laser)))

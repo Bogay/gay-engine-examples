@@ -1,0 +1,137 @@
+!ys-0
+
+# The presenter's screen, drawn with the tui plugin: the clock, the slide now
+# and the next one (the real slides, scaled into the panels), the notes and
+# every slide with the time spent on it. Online it is what player 2 sees;
+# alone, P shows it in place of the slides, to rehearse.
+
+# JetBrains Mono at 17 px: about 125 x 32 cells. Worked out on first use,
+# because a src/ file loads before the engine has handed over font metrics.
+defn p-opts():
+  f =: hash-map("font" "mono" "size" 17)
+  cw =: text-width("M" f)
+  ch =: text-line-height(f)
+  =>: hash-map("font" "mono" "size" 17 "cell" vector(cw ch) "cols" int((W / cw)) "rows" int((H / ch)) "bg" "#0d0e13" "fg" "#d6d1c4")
+P-INK =: '#d6d1c4'
+P-DIM =: '#6d6a78'
+P-GOLD =: '#f0b35e'
+P-BORDER =:: {fg: '#3a3d4e'}
+
+defn mmss(secs):
+  t =: int(max(0 secs))
+  m =: quot(t 60)
+  sec =: rem(t 60)
+  =>: str(m ":" if((sec < 10) "0" "") sec)
+
+defn target-secs(s):
+  m =: parse-double(str(get(s.deck.meta "minutes" "0")))
+  =>: if(m (m * 60) 0)
+
+defn panel(title)::
+  borders: all
+  border-type: rounded
+  border-style:: P-BORDER
+  title:: str(" " title " ")
+  title-style:: hash-map("fg" P-DIM)
+
+defn header-line(s):
+  n =: count(s.deck.slides)
+  over =: ((target-secs(s) > 0) && (s.clock > target-secs(s)))
+  goto =: if(seq(s.typed) vector(str("  go to " s.typed "_") {"fg" "#0d0e13" "bg" P-GOLD}) vector("" {}))
+  =>: vector(vector(vector(" LECTERN " {"fg" "#0d0e13" "bg" P-GOLD "bold" true}) vector(str(" " s.deck.title) {"fg" P-INK "bold" true}) goto vector(str("   slide " inc(s.i) "/" n) {"fg" P-DIM}) vector(if((s.steps > 0) str("  build " s.b "/" s.steps) "") {"fg" P-DIM}) vector(str("   " mmss(s.clock)) {"fg" if(over "#ff6b5b" P-GOLD) "bold" true}) vector(if((target-secs(s) > 0) str(" / " mmss(target-secs(s))) "") {"fg" P-DIM})))
+
+defn notes-text(s):
+  slide =: nth(s.deck.slides s.i)
+  =>: if(seq(slide.notes) slide.notes "(no notes for this slide)")
+
+defn slide-rows(s):
+  =>: vec(map-indexed(\(vector(str(inc(_1)) rich-plain(get(_2 "title")) if((get(s.spent str(_1) 0) > 0) mmss(get(s.spent str(_1))) ""))) s.deck.slides))
+
+defn keys-row():
+  hint =: \(vector(vector(str(" " _1 " ") {"fg" "#0d0e13" "bg" "#8a8696"}) vector(str(" " _2 "  ") {"fg" P-DIM})))
+  =>: vector(vec(concat(hint("<- ->" "slides") hint("O" "overview") hint("B" "black") hint("L" "laser") hint("D" "pen") hint("R" "clock") hint("P" "slides"))))
+
+defn presenter-ui(s):
+  last =: dec(count(s.deck.slides))
+  next-title =: if((s.i < last) rich-plain(get(nth(s.deck.slides inc(s.i)) "title")) "(the end)")
+  target =: target-secs(s)
+  =>::
+    rows: [1, fill, 2, 1]
+    children:
+    - paragraph:: header-line(s)
+    - cols: ['60%', fill]
+      children:
+      - rows: [fill, 11]
+        children:
+        - paragraph: ''
+          id: now
+          block:: assoc(panel(str("Now - " rich-plain(get(nth(s.deck.slides s.i) "title")))) "title-style" hash-map("fg" P-GOLD "bold" true))
+        - paragraph: ''
+          id: notes
+          block:: panel("Notes")
+      - rows: [14, fill]
+        children:
+        - paragraph: ''
+          id: next
+          block:: panel(str("Next - " next-title))
+        - table:: slide-rows(s)
+          id: list
+          widths: [3, fill, 6]
+          selected:: s.i
+          offset:: max(0 (s.i - 6))
+          highlight:: hash-map("fg" "#0d0e13" "bg" P-GOLD)
+          style:: hash-map("fg" P-DIM)
+          block:: panel("Slides")
+    - line-gauge:: if((target > 0) min(1 (s.clock / target)) (inc(s.i) / count(s.deck.slides)))
+      label:: if((target > 0) str(" time " mmss(s.clock) " of " mmss(target) " ") str(" slide " inc(s.i) " of " count(s.deck.slides) " "))
+      filled:: hash-map("fg" if(((target > 0) && (s.clock > target)) "#ff6b5b" P-GOLD))
+      unfilled:: hash-map("fg" "#2a2c38")
+      line: thick
+    - paragraph:: keys-row()
+
+defn presenter-tui(s): tui(presenter-ui(s) p-opts())
+
+# A slide scaled into a panel's inside, kept 16:9 and centred.
+defn thumb(cmds area cell):
+  px =: ((area.0 + 1) * cell.0)
+  py =: ((area.1 + 1) * cell.1)
+  pw =: ((area.2 - 2) * cell.0)
+  ph =: ((area.3 - 2) * cell.1)
+  k =: min((pw / W) (ph / H))
+  ox =: (px + ((pw - (k * W)) / 2))
+  oy =: (py + ((ph - (k * H)) / 2))
+  =>: hash-map("group" cmds "x" ox "y" oy "scale" k "clip" vector(ox oy (k * W) (k * H)))
+
+# The notes in a proportional font, bigger than the grid's, wrapped to the
+# panel: what the presenter reads most.
+defn notes-view(s area cell):
+  x =: ((area.0 + 1) * cell.0)
+  y =: ((area.1 + 1) * cell.1)
+  w =: ((area.2 - 2) * cell.0)
+  h =: ((area.3 - 2) * cell.1)
+  paras =: split(notes-text(s) /\n\s*\n/)
+  text =: join("\n" map(\(md-inline(join(" " map(clojure::string/trim split(_ /\n/))))) paras))
+  opts =: hash-map("font" "sans" "bold-font" "sans-bold" "size" 21 "w" (w - 16) "color" P-INK "tags" text-tags(THEMES.dusk))
+  =>: hash-map("group" vector(rich-draw(rich-layout(text opts) hash-map("x" (x + 8) "y" (y + 4)))) "clip" vector(x y w h))
+
+defn presenter-view(s mouse):
+  r =: presenter-tui(s)
+  cell =: r.cell
+  last =: dec(count(s.deck.slides))
+  now =: thumb(audience-view(s nil) get(r.areas "now") cell)
+  nxt =:
+    if (s.i < last):
+      then: thumb(slide-cmds(nth(s.deck.slides inc(s.i)) theme-of(s.theme) 0) get(r.areas "next") cell)
+      else: nil
+  notes =: notes-view(s get(r.areas "notes") cell)
+  =>: vec(remove(nil? concat(vector(hash-map("rect" vector(0 0 W H) "color" "#0d0e13")) get(r "view") vector(now nxt notes))))
+
+# A click on the list of slides goes there; on the next slide, goes on.
+defn presenter-click(s m):
+  r =: presenter-tui(s)
+  row =: tui-row(r "list" m.x m.y)
+  hit =: tui-hit(r m.x m.y)
+  cond:
+    row: go-to(s row)
+    (hit && some(\(_ == "next") hit.ids)): forward(s)
+    else: s
