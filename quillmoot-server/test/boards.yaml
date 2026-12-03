@@ -1,0 +1,104 @@
+# gay-server test quillmoot-server --db: one database for the file, in order.
+- name: no boards yet
+  request: {path: /boards}
+  reply: {status: 200, json: []}
+
+- name: an empty board, without waiting
+  request: {path: "/boards/team/changes?since=0&seen=0&wait=0", now: 1000}
+  reply: {status: 200, json: {ops: [], last: 0, more: false, here: [], seen: 0}}
+
+- name: ann draws a line
+  request:
+    method: POST
+    path: /boards/team/ops
+    now: 2000
+    body: {client: ann, ops: [{cid: 1, op: {op: add, item: {id: ann.1, kind: pen, color: "#222222", width: 3, pts: [[0, 0], [10, 5]]}}}]}
+  reply: {status: 200, json: {took: 1}}
+
+- name: a resend of the same change is kept once
+  request:
+    method: POST
+    path: /boards/team/ops
+    now: 2100
+    body: {client: ann, ops: [{cid: 1, op: {op: add, item: {id: ann.1, kind: pen, color: "#222222", width: 3, pts: [[0, 0], [10, 5]]}}}]}
+  reply: {status: 200, json: {took: 1}}
+
+- name: bo moves it and leaves a note
+  request:
+    method: POST
+    path: /boards/team/ops
+    now: 3000
+    body: {client: bo, ops: [{cid: 1, op: {op: move, ids: [ann.1], d: [5, 5]}}, {cid: 2, op: {op: add, item: {id: bo.2, kind: note, color: "#ffe680", at: [40, 40], text: "hi"}}}]}
+  reply: {status: 200, json: {took: 2}}
+
+- name: everything, in the server's order
+  request: {path: "/boards/team/changes?since=0&seen=0&wait=0", now: 4000}
+  reply:
+    json:
+      ops:
+      - {seq: 1, client: ann, cid: 1, op: {op: add, item: {id: ann.1, kind: pen, color: "#222222", width: 3, pts: [[0, 0], [10, 5]]}}}
+      - {seq: 3, client: bo, cid: 1, op: {op: move, ids: [ann.1], d: [5, 5]}}
+      - {seq: 4, client: bo, cid: 2, op: {op: add, item: {id: bo.2, kind: note, color: "#ffe680", at: [40, 40], text: "hi"}}}
+      last: 4
+      more: false
+      here: []
+      seen: 0
+
+- name: only what came after seq 3 (no wait needed, there is one)
+  request: {path: "/boards/team/changes?since=3&seen=0", now: 4000}
+  reply:
+    json:
+      ops:
+      - {seq: 4, client: bo, cid: 2, op: {op: add, item: {id: bo.2, kind: note, color: "#ffe680", at: [40, 40], text: "hi"}}}
+      last: 4
+      more: false
+      here: []
+      seen: 0
+
+- name: ann's pointer
+  request: {method: POST, path: /boards/team/here, now: 5000, body: {client: ann, name: Ann, color: "#e0457b", x: 12, y: 30.5}}
+  reply: {status: 200, json: {at: 5000}}
+
+- name: bo sees ann move at once
+  request: {path: "/boards/team/changes?since=4&seen=0&me=bo", now: 6000}
+  reply:
+    json:
+      ops: []
+      last: 4
+      more: false
+      here: [{client: ann, name: Ann, color: "#e0457b", x: 12, y: 30.5, at: 5000}]
+      seen: 5000
+
+- name: ann's own move doesn't wake ann, so the answer comes after 20 naps
+  request: {path: "/boards/team/changes?since=4&seen=0&me=ann", now: 6000}
+  answers: [{answer: null}, {answer: null}, {answer: null}, {answer: null}, {answer: null},
+            {answer: null}, {answer: null}, {answer: null}, {answer: null}, {answer: null},
+            {answer: null}, {answer: null}, {answer: null}, {answer: null}, {answer: null},
+            {answer: null}, {answer: null}, {answer: null}, {answer: null}, {answer: null}]
+  reply:
+    json:
+      ops: []
+      last: 4
+      more: false
+      here: [{client: ann, name: Ann, color: "#e0457b", x: 12, y: 30.5, at: 5000}]
+      seen: 5000
+
+- name: the board in the list
+  request: {path: /boards}
+  reply: {json: [{board: team, changes: 3, at: 3000}]}
+
+- name: a bad board name
+  request: {path: "/boards/No%20Way/changes"}
+  reply: {status: 422}
+
+- name: an op the server doesn't know
+  request: {method: POST, path: /boards/team/ops, body: {client: ann, ops: [{cid: 9, op: {op: explode}}]}}
+  reply: {status: 422}
+
+- name: no client
+  request: {method: POST, path: /boards/team/ops, body: {ops: [{cid: 9, op: {op: del, ids: []}}]}}
+  reply: {status: 422}
+
+- name: the browser app may ask from another origin
+  request: {method: OPTIONS, path: /boards/team/ops, headers: {origin: "http://localhost:8000", access-control-request-method: POST}}
+  reply: {status: 204}

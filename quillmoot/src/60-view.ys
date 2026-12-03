@@ -1,0 +1,100 @@
+!ys-0
+
+# Drawing a board for one desk: the paper and its dots, the items (each
+# item's draw command was made once, when it went on the board), what is
+# being drawn or dragged right now, other people's pointers, and the bars.
+
+PAPER-BG =: '#f7f5ef'
+DOT =: 32
+
+# The paper's dots: one repeating sprite (assets/dot.png, one dot per 32 px
+# tile) over the part of the board on screen, inside the zoomed group.
+defn dots(d):
+  cam =: d.cam
+  z =: cam.2
+  x0 =: DOT * clojure::math/floor((((BAR-W - cam.0) / z) / DOT))
+  y0 =: DOT * clojure::math/floor((((TOP-H - cam.1) / z) / DOT))
+  x1 =: (d.screen.0 - cam.0) / z
+  y1 =: (d.screen.1 - cam.1) / z
+  if (z < 0.5):
+    then: vector()
+    else: vector(hash-map("sprite" "dot" "repeat" true "x" (x0 - 1) "y" (y0 - 1) "w" ((x1 - x0) + DOT) "h" ((y1 - y0) + DOT) "filter" "nearest"))
+
+defn caret-on?(s): (mod(quot(s.t 30) 2) == 0)
+
+defn editing-cmd(s d b):
+  e =: d.edit
+  it =: if(e.new e.item board-item(b e.id))
+  it =: assoc(bare(it) "text" str(e.text if(caret-on?(s) "|" "")))
+  =>: hash-map("group" vector(item-cmd(it) hash-map("rect" item-box(it) "fill" false "line" 1.5 "color" "#2f6fde")))
+
+# What this desk is doing right now: a stroke, a shape, a rubber band.
+defn drag-cmds(d):
+  dr =: d.drag
+  k =: get(dr "k")
+  z =: d.cam.2
+  cond:
+    (k == "ink"): vector(item-cmd(dr.it))
+    (k == "shape"): vector(item-cmd(dr.it))
+    (k == "marquee"):
+      bx =: rect-box(dr.a dr.b)
+      =>: vector(hash-map("rect" vector(bx.0 bx.1 (bx.2 - bx.0) (bx.3 - bx.1)) "color" "#2f6fde18") hash-map("rect" vector(bx.0 bx.1 (bx.2 - bx.0) (bx.3 - bx.1)) "fill" false "line" (1 / z) "color" "#2f6fde"))
+    else: vector()
+
+defn sel-cmds(d b off):
+  z =: d.cam.2
+  boxes =: keep(\(get(board-item(b _) "box")) d.sel)
+  =>: mapv(\(hash-map("rect" vector(((_.0 + off.0) - (3 / z)) ((_.1 + off.1) - (3 / z)) ((_.2 - _.0) + (6 / z)) ((_.3 - _.1) + (6 / z))) "fill" false "line" (1.5 / z) "color" "#2f6fde")) boxes)
+
+# Items drawn elsewhere for now: being rubbed out, moved, or typed into.
+defn hidden-ids(d):
+  k =: get(d.drag "k")
+  cond:
+    (k == "erase"): d.drag.ids
+    (k == "move"): set(d.sel)
+    d.edit: hash-set(d.edit.id)
+    else: hash-set()
+
+# The board as this desk sees it. others: [{"name" "color" "w" [x y] "drag" ..}].
+defn board-cmds(s d b others):
+  dr =: d.drag
+  k =: get(dr "k")
+  hidden =: hidden-ids(d)
+  shown =: if(empty?(hidden) mapv(\(_.cmd) board-items(b)) mapv(\(_.cmd) remove(\(contains?(hidden _.id)) board-items(b))))
+  off =: if((k == "move") dr.d vector(0 0))
+  moving =: if((k == "move") vector(hash-map("group" mapv(\(_.cmd) keep(\(board-item(b _)) d.sel)) "x" off.0 "y" off.1)) vector())
+  theirs =: mapcat(\(drag-cmds(assoc(d "drag" _.drag))) filter(\(_.drag) others))
+  mine =: drag-cmds(d)
+  note =: if(d.edit vector(editing-cmd(s d b)) vector())
+  =>: vec(concat(shown moving theirs mine note sel-cmds(d b off)))
+
+defn pointer-cmd(d o):
+  cam =: d.cam
+  x =: cam.0 + (o.w.0 * cam.2)
+  y =: cam.1 + (o.w.1 * cam.2)
+  tag =: o.name
+  tw =: text-width(tag {"font" "cubic" "size" 12}) + 10
+  =>: hash-map("group" vector(hash-map("poly" vector(vector(0 0) vector(0 15) vector(4 11) vector(7 18) vector(9 17) vector(6 10) vector(11 10)) "color" o.color) hash-map("rect" vector(10 16 tw 16) "color" o.color) hash-map("text" tag "x" 15 "y" 18 "font" "cubic" "size" 12 "color" "#ffffff")) "x" x "y" y)
+
+defn top-bar(s d status):
+  sw =: d.screen.0
+  =>: vector(hash-map("rect" vector(0 0 sw TOP-H) "color" "#ffffff") hash-map("rect" vector(0 TOP-H sw 1) "color" "#e2ddd1") hash-map("text" "Quillmoot" "x" 12 "y" 12 "font" "cubic" "size" 12 "color" "#26231f" "bold" true) hash-map("text" str(s.name "  -  " status) "x" 104 "y" 12 "font" "cubic" "size" 12 "color" "#6f6a60"))
+
+defn hint-text(d):
+  t =: d.tool
+  cond:
+    d.edit: "Typing a note. Esc or Ctrl+Enter finishes it, and pasting works (typing with an IME does not yet)"
+    (t == "select"): "Click or drag a box to select, drag to move, Delete removes, double-click a note to edit"
+    (t == "hand"): "Drag to pan. Space, the middle or the right button pan with any tool; the wheel zooms"
+    (t == "note"): "Click to put a note down and type"
+    (t == "eraser"): "Drag over strokes and shapes to rub them out"
+    else: "P M E R O A N V H tools, 1-8 inks, [ ] size, Ctrl+Z / Ctrl+Y undo and redo, 0 resets the view"
+
+defn hint-line(d):
+  =>: hash-map("text" hint-text(d) "x" (BAR-W + 12) "y" (d.screen.1 - 22) "font" "cubic" "size" 12 "color" "#a39d90")
+
+defn desk-view(s d b others status):
+  cam =: d.cam
+  world =: hash-map("group" vec(concat(dots(d) board-cmds(s d b others))) "x" cam.0 "y" cam.1 "scale" cam.2)
+  area =: hash-map("group" vec(concat(vector(world) mapv(partial(pointer-cmd d) others))) "clip" vector(BAR-W TOP-H (d.screen.0 - BAR-W) (d.screen.1 - TOP-H)))
+  =>: vec(concat(vector(hash-map("rect" vector(0 0 d.screen.0 d.screen.1) "color" PAPER-BG) area hint-line(d)) top-bar(s d status) ui-view(d.ui)))
