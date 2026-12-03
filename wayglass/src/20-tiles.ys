@@ -1,0 +1,161 @@
+!ys-0
+
+# Tiles: which ones the screen needs, asking the atlas server for them over
+# HTTP, and keeping the answers in a cache.
+#
+# A tile is the JSON that tools/wayglass_tiles.py cut from Natural Earth.
+# Zoom 0 to 2 come with the app (data/basemap.json), so the map works with
+# no server; deeper tiles come from wayglass-atlas when it answers. The
+# cache maps "z/x/y" to {"d" tile "at" update}; a tile the server has
+# nothing for (open sea) is cached with "d" nil. Above CACHE-MAX entries the
+# least recently drawn go.
+
+ATLAS =: 'http://127.0.0.1:8790'
+MAX-OUT =: 6          # requests out at once (the engine allows 8)
+CACHE-MAX =: 96
+RETRY-UPDATES =: 300  # updates between tries while the server is away
+
+defn tkey(z x y): str(z "/" x "/" y)
+
+defn new-server()::
+  url:: ATLAS
+  state: asking         # asking | online | offline
+  max-z: 2              # deepest zoom the server has (2: only the basemap)
+  fails: 0
+  tried: 0
+
+defn ask-server(s):
+  send: assoc-in(s ["server" "tried"] s.n) http-get("meta" str(s.server.url "/"))
+
+# The bundled tiles, by key.
+defn basemap-tiles(base):
+  into hash-map():
+    map \(vector(tkey(_.z _.x _.y) prep-tile(_))): get(base "tiles" vector())
+
+# The zoom whose tiles are drawn at camera zoom z: the nearest level, a
+# little sharper than half way, no deeper than what there is.
+defn tile-zoom(s z):
+  deepest =: if((s.server.state == "online") s.server.max-z s.base-z)
+  =>: clamp(long(clojure::math/floor((z + 0.4))) 0 deepest)
+
+# The tiles across the screen at zoom tz: [tz x y] with x unwrapped (it
+# can be below 0 or past the last column when the map wraps around).
+defn screen-tiles(cam tz):
+  n =: pow2(tz)
+  a =: to-world(cam 0 0)
+  b =: to-world(cam W H)
+  x0 =: long(clojure::math/floor((a.0 * n)))
+  x1 =: long(clojure::math/floor((b.0 * n)))
+  y0 =: max(0 long(clojure::math/floor((a.1 * n))))
+  y1 =: min((n - 1) long(clojure::math/floor((b.1 * n))))
+  =>: for([y range(y0 (y1 + 1)) x range(x0 (x1 + 1))] vector(tz x y))
+
+defn wrap-x(x n): mod(x long(n))
+
+# The cache entry for a tile ({"d" tile-or-nil}), or nil when it isn't known.
+# Basemap levels know every tile: a missing one is open sea.
+defn tile-entry(s z x y):
+  k =: tkey(z x y)
+  cond:
+    (z <= s.base-z): hash-map("d" get(s.base k))
+    else: get(s.cache k)
+
+# The best tile there is for a place: the tile itself or the nearest
+# ancestor that is loaded, as [z x y entry] (x unwrapped), or nil.
+defn best-tile(s z x y):
+  n =: pow2(z)
+  e =: tile-entry(s z wrap-x(x n) y)
+  cond:
+    e: vector(z x y e)
+    (z == 0): nil
+    else: best-tile(s (z - 1) long(clojure::math/floor((x / 2))) quot(y 2))
+
+# ---- asking ----
+
+defn known?(s z x y): boolean(tile-entry(s z x y))
+
+# While the camera flies, ask for where it lands, not what it passes.
+defn wanted(s):
+  cam =: if(s.fly cam-fix(s.fly.to) s.cam)
+  tz =: tile-zoom(s cam.z)
+  n =: pow2(tz)
+  mid =: to-world(cam (W / 2) (H / 2))
+  tiles =: distinct(map(\(vector(_.0 wrap-x(_.1 n) _.2)) screen-tiles(cam tz)))
+  missing =: remove(\(known?(s _.0 _.1 _.2) || contains?(s.out-tiles tkey(_.0 _.1 _.2))) tiles)
+  dist =: \(abs((((_.1 + 0.5) / n) - mid.0)) + abs((((_.2 + 0.5) / n) - mid.1)))
+  =>: sort-by(dist missing)
+
+# Send requests for the missing tiles nearest the middle first.
+defn request-tiles(s):
+  room =: MAX-OUT - count(s.out-tiles)
+  if (s.server.state == "online") && (room > 0):
+    then:
+      reduce _ s take(room wanted(s)):
+        fn(s t):
+          k =: tkey(t.0 t.1 t.2)
+          s =: assoc-in(s ["out-tiles" k] s.n)
+          send: s http-get(str("t/" k) str(s.server.url "/tiles/" k ".json"))
+    else: s
+
+# Try the server again now and then while it's away.
+defn retry-server(s):
+  srv =: s.server
+  if (srv.state == "offline") && ((s.n - srv.tried) >= RETRY-UPDATES):
+    then: ask-server(assoc-in(s ["server" "state"] "asking"))
+    else: s
+
+# ---- answers ----
+
+defn server-gone(s why):
+  srv =: s.server
+  =>: assoc(s "server" assoc(srv "state" "offline" "fails" (srv.fails + 1) "why" why))
+
+defn took-meta(s a):
+  if get(a "ok"):
+    then:
+      mz =: parse-long(str(get-in(a ["body" "meta" "max_zoom"] "2")))
+      srv =: assoc(s.server "state" "online" "max-z" clamp(mz s.base-z 12) "fails" 0 "why" nil)
+      =>: assoc(s "server" srv)
+    else: server-gone(s get(a "error" str("HTTP " get(a "status"))))
+
+defn took-tile(s k a):
+  s =: assoc(s "out-tiles" dissoc(s.out-tiles k))
+  st =: get(a "status" 0)
+  cond:
+    get(a "ok"): assoc-in(s ["cache" k] hash-map("d" prep-tile(get(a "body")) "at" s.n))
+    (st == 404): assoc-in(s ["cache" k] hash-map("d" nil "at" s.n))
+    (st == 0): server-gone(s get(a "error" "no answer"))
+    else: s
+
+defn take-answers(s in):
+  answers =: get(in "http")
+  if answers:
+    then:
+      reduce _ s answers:
+        fn(s kv):
+          id a =: kv
+          cond:
+            (id == "meta"): took-meta(s a)
+            (id == "search"): took-search(s a)
+            clojure::string/starts-with?(id "t/"): took-tile(s subs(id 2) a)
+            else: s
+    else: s
+
+# ---- the cache ----
+#
+# Every [x y] point is a ysc vector, and each takes about 4 KB
+# (Bogay/ysengine#429), so a tile of 2,000 points is about 8 MB: the cache
+# stays small.
+
+# Note the update a tile was last drawn in.
+defn touch-tiles(s ks):
+  cache =: reduce(\(if(get(_1 _2) assoc-in(_1 [_2 "at"] s.n) _1)) s.cache ks)
+  =>: assoc(s "cache" cache)
+
+defn trim-cache(s):
+  c =: s.cache
+  if (count(c) > CACHE-MAX):
+    then:
+      old =: take((count(c) - CACHE-MAX) sort-by(\(get(val(_) "at")) c))
+      =>: assoc(s "cache" apply(dissoc c map(key old)))
+    else: s

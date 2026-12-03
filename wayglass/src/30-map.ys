@@ -1,0 +1,222 @@
+!ys-0
+
+# Drawing the map: tiles layer by layer, the graticule and place names.
+#
+# Each tile is drawn in a group scaled from its own units (0..EXTENT) to
+# the screen. A place whose tile hasn't come yet shows the nearest loaded
+# ancestor, scaled up and clipped to the place, so zooming in is never a
+# blank screen. Layers go one at a time across all tiles (all land, then
+# all lakes, then the lines), so one tile's land never covers its
+# neighbour's coastline.
+
+THEMES =::
+  paper:
+    sea: '#a8c8da'
+    land: '#f3eee0'
+    lake: '#a8c8da'
+    coast: '#5f8aa3'
+    river: '#7aa6c2'
+    border: '#b4687e'
+    grid: '#5f8aa366'
+    text: '#2c2a26'
+    halo: '#f7f3e8'
+    capital: '#1a1815'
+    dot: '#5a4a3a'
+    panel: '#fbf8f0ee'
+    panel-line: '#c9bfa8'
+    accent: '#c0392b'
+    muted: '#6d655a'
+  night:
+    sea: '#0f1c2b'
+    land: '#1f2a33'
+    lake: '#0f1c2b'
+    coast: '#4f8fb0'
+    river: '#2f6a8e'
+    border: '#c77d93'
+    grid: '#ffffff1c'
+    text: '#e6e1d3'
+    halo: '#0f1c2b'
+    capital: '#ffffff'
+    dot: '#e8c170'
+    panel: '#16222ded'
+    panel-line: '#3b4b58'
+    accent: '#ff7a59'
+    muted: '#9aa7b0'
+
+defn pal(s k): get(get(THEMES s.theme) k)
+
+# The tiles across the screen, each with what to draw there: [slot best],
+# slot = [z x y] (x unwrapped) and best = [z x y entry] (see best-tile).
+defn screen-slots(s):
+  cam =: s.cam
+  tz =: tile-zoom(s cam.z)
+  =>: keep(partial(slot-of s) screen-tiles(cam tz))
+
+defn slot-of(s t):
+  b =: best-tile(s t.0 t.1 t.2)
+  =>: when(b vector(t b))
+
+defn slot-keys(slots):
+  distinct: map(\(tkey(_.1.0 wrap-x(_.1.1 pow2(_.1.0)) _.1.2)) slots)
+
+# The screen rect of tile [z x y] (x unwrapped): [x y size].
+defn tile-rect(cam z x y):
+  n =: pow2(z)
+  p =: to-screen(cam (x / n) (y / n))
+  =>: vector(p.0 p.1 (scale-at(cam.z) / n))
+
+# One layer of one slot: a group of commands from f(tile, units per pixel).
+defn slot-layer(s slot best f):
+  cam =: s.cam
+  tile =: get(best.3 "d")
+  when tile:
+    r =: tile-rect(cam best.0 best.1 best.2)
+    k =: r.2 / EXTENT
+    cmds =: f(tile (1 / k))
+    when seq(cmds):
+      g =: hash-map("group" cmds "x" r.0 "y" r.1 "scale" k)
+      if (best.0 == slot.0):
+        then: g
+        else:
+          sr =: tile-rect(cam slot.0 slot.1 slot.2)
+          =>: hash-map("group" vector(g) "clip" vector(sr.0 sr.1 sr.2 sr.2))
+
+defn layer(s slots f):
+  =>: keep(\(slot-layer(s _.0 _.1 f)) slots)
+
+defn polys(pts color): mapv(\(hash-map("poly" _ "color" color)) pts)
+
+defn strokes(pts color width):
+  mapv(\(hash-map("polyline" _ "color" color "width" width "joint" "bevel")) pts)
+
+# The coast is stretches of the land rings ([ring from to closed]), so its
+# points aren't kept twice: prep-tile makes each stretch a list of the same
+# [x y] points once, when the tile arrives (only the list is new).
+defn prep-tile(tile):
+  when tile:
+    land =: get(tile "land" vector())
+    stretch =: \(vector(vec(subvec(get(land _.0) _.1 _.2)) _.3))
+    =>: assoc(tile "coast" mapv(stretch get(tile "coast" vector())))
+
+defn coastline(tile color width):
+  mapv(\(hash-map("polyline" _.0 "color" color "width" width "joint" "bevel" "closed" _.1)) get(tile "coast" vector()))
+
+defn map-view(s):
+  slots =: screen-slots(s)
+  on =: s.layers
+  land =: \(concat(polys(get(_1 "land" vector()) pal(s "land")) polys(get(_1 "hole" vector()) pal(s "sea"))))
+  lakes =: \(polys(get(_1 "lake" vector()) pal(s "lake")))
+  rivers =: \(strokes(get(_1 "river" vector()) pal(s "river") (0.9 * _2)))
+  borders =: \(strokes(get(_1 "border" vector()) pal(s "border") (1.4 * _2)))
+  coast =: \(coastline(_1 pal(s "coast") _2))
+  =>: concat(layer(s slots land)
+             layer(s slots lakes)
+             if(get(on "rivers") layer(s slots rivers) vector())
+             if(get(on "grid") graticule(s) vector())
+             if(get(on "borders") layer(s slots borders) vector())
+             layer(s slots coast)
+             if(get(on "tiles") tile-debug(s slots) vector())
+             if(get(on "labels") labels(s slots) vector()))
+
+# ---- the graticule: lines of latitude and longitude ----
+
+defn grid-step(z):
+  cond:
+    (z < 1.5): 30
+    (z < 3): 15
+    (z < 4.5): 10
+    (z < 6): 5
+    (z < 7.5): 2
+    else: 1
+
+defn graticule(s):
+  cam =: s.cam
+  step =: grid-step(cam.z)
+  a =: to-world(cam 0 0)
+  b =: to-world(cam W H)
+  lon0 =: step * clojure::math/floor((mx-lon(a.0) / step))
+  lon1 =: mx-lon(b.0)
+  lat-top =: my-lat(clamp(a.1 0 1))
+  lat-bot =: my-lat(clamp(b.1 0 1))
+  lat0 =: step * clojure::math/floor((lat-bot / step))
+  col =: pal(s "grid")
+  meridians =: map(partial(meridian cam col) range(lon0 (lon1 + step) step))
+  parallels =: map(partial(parallel cam col) range(lat0 (lat-top + step) step))
+  =>: concat(meridians parallels)
+
+defn meridian(cam col lon):
+  x =: to-screen(cam lon-mx(lon) 0).0
+  =>: hash-map("line" vector(x 0 x H) "color" col "width" 1)
+
+defn parallel(cam col lat):
+  y =: to-screen(cam 0 lat-my(lat)).1
+  =>: hash-map("line" vector(0 y W y) "color" col "width" if((lat == 0) 2 1))
+
+# ---- tile outlines (G), to see the streaming ----
+
+defn tile-debug(s slots):
+  cam =: s.cam
+  mapcat _ slots:
+    fn(sb):
+      slot best =: sb
+      r =: tile-rect(cam slot.0 slot.1 slot.2)
+      lent =: best.0 < slot.0
+      vector:
+        hash-map("rect" vector(r.0 r.1 r.2 r.2) "fill" false "line" 1 "color" if(lent "#e67e22" "#2c7fb8"))
+        hash-map("text" str(slot.0 "/" wrap-x(slot.1 pow2(slot.0)) "/" slot.2 if(lent str("  (from z" best.0 ")") ""))
+                 "x" (r.0 + 4) "y" (r.1 + 3) "size" 12 "font" "sans" "color" if(lent "#e67e22" "#2c7fb8"))
+
+# ---- place names ----
+
+# Every place in the tiles on screen, as [sx sy name rank pop].
+defn screen-places(s slots):
+  cam =: s.cam
+  z =: cam.z
+  tiles =: vals(into(hash-map() map(\(vector(vector(_.1.0 _.1.1 _.1.2) _.1)) slots)))
+  =>: mapcat(partial(tile-places cam z) tiles)
+
+defn tile-places(cam z b):
+  n =: pow2(b.0)
+  ps =: filter(\(_.3 <= (z + 1.2)) get(get(b.3 "d") "place" vector()))
+  =>: map(partial(place-on-screen cam n b) ps)
+
+defn place-on-screen(cam n b p):
+  sp =: to-screen(cam ((b.1 + (p.0 / EXTENT)) / n) ((b.2 + (p.1 / EXTENT)) / n))
+  =>: vector(sp.0 sp.1 p.2 p.3 p.4)
+
+defn label-style(rank):
+  if (rank == 0):
+    then: hash-map("font" "sans-bold" "size" 16)
+    else: hash-map("font" "sans" "size" if((rank <= 4) 15 13))
+
+defn overlaps?(a b):
+  (a.0 < (b.0 + b.2)) && (b.0 < (a.0 + a.2)) && (a.1 < (b.1 + b.3)) && (b.1 < (a.1 + a.3))
+
+# Greedy placement: biggest places first, each label to the right of its
+# dot (or the left, near the screen's right edge), skipped when it would
+# cover one already placed.
+defn labels(s slots):
+  ps =: sort-by(\(vector(_.3 (0 - _.4))) screen-places(s slots))
+  on-screen =: filter(\((_.0 > -40) && (_.0 < (W + 40)) && (_.1 > -20) && (_.1 < (H + 20))) ps)
+  placed =:
+    reduce _ mapv(\(vector(_ nil)) hud-boxes(s)) take(160 on-screen):
+      fn(acc p):
+        st =: label-style(p.3)
+        w =: text-width(p.2 st)
+        h =: get(st "size")
+        right =: (p.0 + w + 8) < W
+        bx =: if(right (p.0 + 5) ((p.0 - w) - 5))
+        box =: vector(bx (p.1 - (h * 0.6)) w (h * 1.1))
+        if some(\(overlaps?(box _.0)) acc):
+          then: acc
+          else: conj(acc vector(box p st right))
+  placed =: filter(\(_.1) placed)
+  dots =: mapv(\(hash-map("circle" vector(_.1.0 _.1.1 if((_.1.3 == 0) 3 2.2)) "color" pal(s "dot"))) placed)
+  texts =:
+    mapv _ placed:
+      fn(e):
+        box p st right =: e
+        merge st:
+          hash-map("text" p.2 "x" box.0 "y" box.1 "color" pal(s if((p.3 == 0) "capital" "text"))
+                   "outline" vector(2 pal(s "halo")))
+  =>: concat(dots texts)

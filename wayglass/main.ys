@@ -1,0 +1,172 @@
+!ys-0
+
+# WAYGLASS: a map viewer. Pan and zoom a world map drawn from vector tiles,
+# search for places, measure great-circle distances and drop pins.
+#
+# Zoom 0 to 2 come with the app (data/basemap.json, cut from Natural Earth
+# by tools/wayglass_tiles.py), so it works offline. Closer in, the tiles
+# stream from wayglass-atlas, a gay-server app, over the http effect:
+#
+#   python3 tools/wayglass_tiles.py       # once: build the atlas
+#   gay-server run wayglass-atlas         # http://127.0.0.1:8790
+#   gay-engine run wayglass
+#
+#   drag / arrows        pan            wheel / + - / double click   zoom
+#   /                    search         Home                         whole world
+#   1-5                  layers         T                            night
+#   M                    measure        P                            pin (or unpin)
+#   C                    copy the position under the cursor
+#
+# It is an app, not a game: turn-based (tick-rate 0), so it only updates
+# when something happens (a key, the mouse, an answer), and it runs at 60
+# updates a second only while the camera flies.
+#
+# src/10-geo.ys is the projection and the sphere, 20-tiles.ys streams and
+# caches tiles, 30-map.ys draws them, 40-tools.ys has flying, search,
+# measuring and pins, and 50-hud.ys the panels.
+
+W =: 960
+H =: 600
+MIN-Z =: 1
+MAX-Z =: 9
+
+defn config()::
+  title: Wayglass
+  width:: W
+  height:: H
+  zoom: auto
+  tick-rate: 0
+  wake: [mouse-move]
+  filter: linear
+  background: '#a8c8da'
+  fonts: [sans, sans-bold, sans-italic]
+  http: [127.0.0.1:8790, localhost:8790]
+  engine: "0.2"
+
+EXTENT =: 512
+
+defn init(env):
+  base =: game-data(env "basemap")
+  s =::
+    n: 0
+    cam:: cam-fix(hash-map("cx" lon-mx(12) "cy" lat-my(22) "z" 1.6))
+    base:: basemap-tiles(base)
+    base-z:: get(base "max-z" 2)
+    places:: get(base "places" vector())
+    cache: {}
+    out-tiles: {}
+    server:: new-server()
+    search:: new-search()
+    layers: {borders: true, rivers: true, labels: true, grid: false, tiles: false}
+    theme: paper
+    measure: {on: false, pts: []}
+    pins:: vec(saved-data(env "pins") || vector())
+    mouse: [480, 300]
+    rate: 0
+    out: []
+  =>: flush(ask-server(s))
+
+# ---- effects ----
+
+defn send(s & es): assoc(s "out" into(s.out es))
+
+defn flush(s):
+  out =: s.out
+  s =: assoc(s "out" vector())
+  =>: if(empty?(out) s apply(fx s out))
+
+# ---- update ----
+
+defn update(s in):
+  m =: in.mouse
+  s =: assoc(s "n" (s.n + 1) "mouse" vector(m.x m.y))
+  s =: take-answers(s in)
+  s =: if(s.search.open search-keys(s in) map-keys(s in))
+  s =: mouse-input(s in)
+  s =: step-fly(s in)
+  s =: request-tiles(retry-server(s))
+  s =: trim-cache(touch-tiles(s slot-keys(screen-slots(s))))
+  =>: flush(pace(s))
+
+# 60 updates a second while the camera flies, none otherwise.
+defn pace(s):
+  want =: if(s.fly 60 0)
+  if (want != s.rate):
+    then: send(assoc(s "rate" want) input-tick-rate(want))
+    else: s
+
+defn pan(s dx dy):
+  k =: scale-at(s.cam.z)
+  c =: s.cam
+  =>: assoc(s "cam" cam-fix(assoc(c "cx" (c.cx + (dx / k)) "cy" (c.cy + (dy / k)))))
+
+defn map-keys(s in):
+  p =: \(get-in(in ["pressed" _]))
+  pr =: \(get-in(in ["pressed" _]) || get-in(in ["repeated" _]))
+  mx my =: s.mouse
+  cond:
+    (p("/") || p("f")): open-search(s)
+    pr("left"): pan(s -120 0)
+    pr("right"): pan(s 120 0)
+    pr("up"): pan(s 0 -120)
+    pr("down"): pan(s 0 120)
+    p("="): fly-zoom(s (W / 2) (H / 2) 1)
+    p("-"): fly-zoom(s (W / 2) (H / 2) -1)
+    p("home"): fly-to(s hash-map("cx" 0.5 "cy" 0.5 "z" MIN-Z))
+    p("1"): toggle(s "borders")
+    p("2"): toggle(s "rivers")
+    p("3"): toggle(s "labels")
+    p("4"): toggle(s "grid")
+    p("5"): toggle(s "tiles")
+    p("t"): toggle(s "night")
+    p("m"): toggle(s "measure")
+    p("p"): toggle-pin(s mx my)
+    p("c"): send(s input-copy(fmt-latlon(screen-latlon(s.cam mx my))))
+    p("r"): retry-now(s)
+    (p("backspace") && s.measure.on): measure-undo(s)
+    (p("escape") && s.measure.on): assoc(s "measure" hash-map("on" false "pts" vector()))
+    p("escape"): dissoc(s "found")
+    else: s
+
+defn mouse-input(s in):
+  m =: in.mouse
+  x =: m.x
+  y =: m.y
+  hud =: hud-at(s x y)
+  pressed =: get-in(in ["pressed" "mouse-left"])
+  held =: get-in(in ["keys" "mouse-left"])
+  released =: get-in(in ["released" "mouse-left"])
+  wheel =: get(m "wheel" 0)
+  drag =: s.drag
+  cond:
+    (pressed && hud): hud-click(s hud)
+    (pressed && (m.clicks == 2) && not(s.measure.on)): fly-zoom(dissoc(s "drag") x y 1)
+    (pressed && released): click(close-search(s) x y)
+    pressed:
+      w =: to-world(s.cam x y)
+      =>: assoc(close-search(s) "drag" hash-map("wx" w.0 "wy" w.1 "sx" x "sy" y "moved" false))
+    (held && drag):
+      moved =: drag.moved || (v-dist(vector(x y) vector(drag.sx drag.sy)) > 4)
+      k =: scale-at(s.cam.z)
+      cam =: assoc(s.cam "cx" (drag.wx - ((x - (W / 2)) / k)) "cy" (drag.wy - ((y - (H / 2)) / k)))
+      s =: assoc(s "drag" assoc(drag "moved" moved) "fly" nil)
+      =>: if(moved assoc(s "cam" cam-fix(cam)) s)
+    (released && drag):
+      s =: dissoc(s "drag")
+      =>: if(drag.moved s click(s x y))
+    (not(zero?(wheel)) && not(hud)):
+      z =: clamp((s.cam.z - (wheel * 0.25)) MIN-Z MAX-Z)
+      =>: assoc(s "cam" cam-fix(zoom-at(s.cam x y z)) "fly" nil)
+    else: s
+
+# A click on the map that didn't drag it: a point for the measure.
+defn click(s x y):
+  if s.measure.on:
+    then: measure-add(s screen-latlon(s.cam x y))
+    else: s
+
+# ---- view ----
+
+defn view(s):
+  sea =: hash-map("rect" vector(0 0 W H) "color" pal(s "sea"))
+  =>: concat(vector(sea) map-view(s) found-view(s) measure-view(s) pins-view(s) hud-view(s))

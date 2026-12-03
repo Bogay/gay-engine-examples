@@ -1,0 +1,138 @@
+!ys-0
+
+# Geography: Web Mercator, distances on the sphere, and numbers as text.
+#
+# The map is the Web Mercator square, x from 0 (180 W) to 1 (180 E) and
+# y from 0 (85.05 N) to 1 (85.05 S). At zoom z it is 256 * 2^z pixels
+# across, like every slippy map. A camera is {"cx" "cy" "z"}: the point
+# at the middle of the screen and the zoom.
+
+PI =: 3.141592653589793
+MAX-LAT =: 85.05112878
+R-EARTH =: 6371008.8
+
+defn rad(d): d * (PI / 180)
+defn deg(r): r * (180 / PI)
+
+defn lon-mx(lon): (lon + 180) / 360
+defn mx-lon(mx): (mx * 360) - 180
+
+defn lat-my(lat):
+  r =: rad(clamp(lat (0 - MAX-LAT) MAX-LAT))
+  t =: clojure::math/tan(r) + (1 / clojure::math/cos(r))
+  =>: (1 - (clojure::math/log(t) / PI)) / 2
+
+defn my-lat(my):
+  n =: PI * (1 - (2 * my))
+  e =: clojure::math/exp(n)
+  =>: deg(clojure::math/atan(((e - (1 / e)) / 2)))
+
+defn pow2(z): clojure::math/pow(2 z)
+
+# Pixels across the whole map at zoom z.
+defn scale-at(z): 256 * pow2(z)
+
+defn to-screen(cam mx my):
+  k =: scale-at(cam.z)
+  vector: ((W / 2) + ((mx - cam.cx) * k)) ((H / 2) + ((my - cam.cy) * k))
+
+defn to-world(cam sx sy):
+  k =: scale-at(cam.z)
+  vector: (cam.cx + ((sx - (W / 2)) / k)) (cam.cy + ((sy - (H / 2)) / k))
+
+# [lat lon] under a point of the screen (lon wrapped into -180..180).
+defn screen-latlon(cam sx sy):
+  p =: to-world(cam sx sy)
+  =>: vector(my-lat(clamp(p.1 0 1)) mx-lon(wrap(p.0 0 1)))
+
+# The camera that shows the same map point under (sx, sy) at zoom z.
+defn zoom-at(cam sx sy z):
+  p =: to-world(cam sx sy)
+  k =: scale-at(z)
+  =>: hash-map("cx" (p.0 - ((sx - (W / 2)) / k)) "cy" (p.1 - ((sy - (H / 2)) / k)) "z" z)
+
+# Keep the camera on the map: x wraps around, y stops at the top and bottom
+# edges (or the middle, when the map is smaller than the screen).
+defn cam-fix(cam):
+  z =: clamp(cam.z MIN-Z MAX-Z)
+  k =: scale-at(z)
+  half =: (H / 2) / k
+  cy =: if((half >= 0.5) 0.5 clamp(cam.cy half (1 - half)))
+  =>: hash-map("cx" wrap(cam.cx 0 1) "cy" cy "z" z)
+
+# ---- the sphere ----
+
+# Great-circle distance in metres between [lat lon] points.
+defn gc-dist(a b):
+  p1 =: rad(a.0)
+  p2 =: rad(b.0)
+  dp =: p2 - p1
+  dl =: rad((b.1 - a.1))
+  s1 =: clojure::math/sin((dp / 2))
+  s2 =: clojure::math/sin((dl / 2))
+  h =: (s1 * s1) + ((clojure::math/cos(p1) * clojure::math/cos(p2)) * (s2 * s2))
+  h =: clamp(h 0 1)
+  =>: (2 * R-EARTH) * clojure::math/atan2(clojure::math/sqrt(h) clojure::math/sqrt((1 - h)))
+
+defn unit-vec(ll):
+  p =: rad(ll.0)
+  l =: rad(ll.1)
+  =>: vector((clojure::math/cos(p) * clojure::math/cos(l)) (clojure::math/cos(p) * clojure::math/sin(l)) clojure::math/sin(p))
+
+defn vec-latlon(v):
+  vector: deg(clojure::math/atan2(v.2 clojure::math/sqrt(((v.0 * v.0) + (v.1 * v.1))))) deg(clojure::math/atan2(v.1 v.0))
+
+# n + 1 points along the great circle from a to b ([lat lon] each).
+defn gc-points(a b n):
+  va =: unit-vec(a)
+  vb =: unit-vec(b)
+  d =: gc-dist(a b) / R-EARTH
+  if (d < 0.000001):
+    then: vector(a b)
+    else:
+      sd =: clojure::math/sin(d)
+      mapv _ range((n + 1)):
+        fn(i):
+          t =: i / n
+          ka =: clojure::math/sin(((1 - t) * d)) / sd
+          kb =: clojure::math/sin((t * d)) / sd
+          vec-latlon: vector(((ka * va.0) + (kb * vb.0)) ((ka * va.1) + (kb * vb.1)) ((ka * va.2) + (kb * vb.2)))
+
+# Map points for [lat lon] points, with x kept continuous across 180
+# degrees so a line over the Pacific doesn't jump across the map.
+defn unwrap-path(lls):
+  reduce _ vector() lls:
+    fn(acc ll):
+      x =: lon-mx(ll.1)
+      y =: lat-my(ll.0)
+      if empty?(acc):
+        then: conj(acc vector(x y))
+        else:
+          px =: peek(acc).0
+          k =: clojure::math/round((px - x))
+          conj: acc vector((x + k) y)
+
+# Metres per screen pixel at a latitude.
+defn metres-per-px(lat z): ((2 * PI) * (R-EARTH * clojure::math/cos(rad(lat)))) / scale-at(z)
+
+# ---- as text ----
+
+defn fmt-deg(v pos neg):
+  str: fmt-fixed(abs(v) 3) "°" if((v >= 0) pos neg)
+
+defn fmt-latlon(ll): str(fmt-deg(ll.0 "N" "S") "  " fmt-deg(ll.1 "E" "W"))
+
+defn fmt-dist(m):
+  cond:
+    (m < 1000): str(fmt-int(m) " m")
+    (m < 100000): str(fmt-fixed((m / 1000) 1) " km")
+    else: str(fmt-int((m / 1000)) " km")
+
+# A round length (1, 2 or 5 times a power of ten metres) whose bar is at
+# most max-px long: [metres pixels].
+defn scale-bar(lat z max-px):
+  mpp =: metres-per-px(lat z)
+  most =: mpp * max-px
+  p =: clojure::math/pow(10 clojure::math/floor(clojure::math/log10(most)))
+  m =: last(filter(\(_ <= most) vector(p (2 * p) (5 * p))))
+  =>: vector(m (m / mpp))
