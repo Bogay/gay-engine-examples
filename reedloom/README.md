@@ -14,7 +14,7 @@ It opens on the first of three demo songs (Demo goes through them).
 | Play / stop | Space, the Play button (Esc stops) |
 | Steps | click turns a step on or off, drag paints the row; right click toggles an accent on a drum and clears a synth step |
 | Notes | the wheel on a synth step moves its note up or down the scale; the piano roll below edits the selected synth track |
-| Tracks | 1-8 or up / down picks one; click its name; M mutes, S solos |
+| Tracks | 1-8 or up / down picks one, or click its name; its M and S buttons mute and solo it, and the M key mutes the selected track |
 | Play live | A S D F G H J K L play the selected track (the scale from its lowest note, or the drum) |
 | Record | R (or Rec), then play live while the song runs: notes land on the nearest step |
 | Patterns | A B C D, Tab for the next one; Ctrl+C / Ctrl+V copy one into another |
