@@ -3,7 +3,9 @@
 # The canvas: a camera over the graph, hit tests, dragging (nodes, frames,
 # wires, a selection box, the view) and drawing it all.
 #
-# A point on screen is canvas origin + cam + world * zoom.
+# s.cam is a prelude camera over the canvas (its "x" "y" are the world point
+# at the canvas's centre); camera-pan-zoom moves it. A point on screen is
+# canvas origin + offset + world * zoom, with the offset from cam(s).
 
 ZMIN =: 0.2
 ZMAX =: 2.5
@@ -22,7 +24,24 @@ type-colors =::
   num: '#9fb3c8'
   color: '#f2b84b'
 
-defn cam(s): s.cam
+# {"x" "y" "zoom"}: where world 0,0 sits in the canvas, and the zoom.
+defn cam(s):
+  c =: s.canvas
+  k =: s.cam
+  =>: hash-map("x" ((c.2 / 2) - (k.x * k.zoom)) "y" ((c.3 / 2) - (k.y * k.zoom)) "zoom" k.zoom)
+
+# The camera that puts world 0,0 at canvas point (ox, oy) at zoom z.
+defn cam-at(s ox oy z):
+  c =: s.canvas
+  =>: hash-map("x" (((c.2 / 2) - ox) / z) "y" (((c.3 / 2) - oy) / z) "zoom" z)
+
+# A new canvas rect (the window or a panel split changed): the graph stays
+# where it was on screen, as it did before the camera was a prelude camera.
+defn set-canvas(s r):
+  moved =: s.cam && s.canvas && (r != s.canvas)
+  k =: if(moved cam(s) nil)
+  s =: assoc(s "canvas" r)
+  =>: if(moved assoc(s "cam" merge(s.cam cam-at(s get(k "x") get(k "y") get(k "zoom")))) s)
 
 defn to-world(s p):
   c =: s.canvas
@@ -129,24 +148,27 @@ defn seal(s): assoc(s "hist" undo-seal(s.hist))
 
 defn toast(s text): assoc(s "ui" ui-toast(s.ui text))
 
-defn zoom-at(s p k2):
+# Wheel zoom at the pointer, and panning with the middle button or Space and
+# the left button. The camera works in the canvas's own coordinates. A pan
+# that started on the canvas goes on over panels and widgets until release.
+defn pan-zoom(s in free):
   c =: s.canvas
-  wpt =: to-world(s p)
-  z =: clamp(k2 ZMIN ZMAX)
-  =>: assoc(s "cam" hash-map("zoom" z "x" ((p.0 - c.0) - (wpt.0 * z)) "y" ((p.1 - c.1) - (wpt.1 * z))))
+  m =: get(in "mouse" {})
+  in =: assoc(in "mouse" assoc(m "x" (get(m "x" 0) - c.0) "y" (get(m "y" 0) - c.1)))
+  opts =: hash-map("zoom" vector(ZMIN ZMAX) "pan" ["mouse-middle"] "space" true "area" vector(0 0 c.2 c.3) "on" (free || get(s.cam "panning")))
+  =>: assoc(s "cam" camera-pan-zoom(s.cam in c.2 c.3 opts))
 
 # One update of the canvas. free: the mouse isn't on a widget or a popup.
 defn canvas-input(s in free):
   p =: mouse-p(in)
   on =: free && point-in-rect?(p s.canvas)
-  wheel =: get-in(in ["mouse" "wheel"] 0)
-  s =: if((on && not(zero?(wheel))) zoom-at(s p (s.cam.zoom * clojure::math/pow(1.15 (- wheel)))) s)
+  s =: pan-zoom(s in free)
   s =: assoc(s "mouse-world" to-world(s p))
   d =: s.drag
   pressed =: get(in "pressed" hash-map())
   cond:
     d: drag-step(s in p)
-    (on && (get(pressed "mouse-middle") || (get(pressed "mouse-left") && key?(in "space")))): assoc(s "drag" hash-map("kind" "pan"))
+    s.cam.panning: s
     (on && get(pressed "mouse-left")): press(s in p)
     (on && get(pressed "mouse-right")): context(s p)
     else: hover(s p on)
@@ -196,10 +218,6 @@ defn drag-step(s in p):
   kind =: get(d "kind")
   done =: released?(in) || get-in(in ["pressed" "escape"])
   cond:
-    (kind == "pan"):
-      k =: cam(s)
-      s =: assoc(s "cam" merge(k hash-map("x" (k.x + get-in(in ["mouse" "dx"] 0)) "y" (k.y + get-in(in ["mouse" "dy"] 0)))))
-      =>: if(done assoc(s "drag" nil) s)
     (kind == "move"): if(done end-move(s w) move-step(s w))
     (kind == "resize"): if(done assoc(seal(s) "drag" nil) resize-step(s w))
     (kind == "wire"): if(done end-wire(s w) assoc(s "drag" assoc(d "at" w)))
