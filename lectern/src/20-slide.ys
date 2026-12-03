@@ -1,0 +1,235 @@
+!ys-0
+
+# A slide's blocks to draw commands, on a 1280 x 720 canvas.
+#
+# slide-draw(slide theme) gives [step cmd] pairs: a command with step k shows
+# once the slide's k-th build is out (0: from the start). Text is laid out by
+# the rich prelude module; a slide whose body doesn't fit is laid out again at
+# smaller sizes until it does. Laying a slide out takes a few milliseconds, so
+# results are kept by (slide theme) in a small cache and a frame only draws.
+
+W =: 1280
+H =: 720
+MX =: 96
+SIZES =: vector(34 30 27 24 21 18)
+
+THEMES =::
+  dusk:
+    bg: '#15171f'
+    fg: '#e8e3d5'
+    dim: '#8e8a9a'
+    accent: '#f0b35e'
+    accent2: '#7cc4e8'
+    code-bg: '#1f2230'
+    code-fg: '#d9d3c1'
+    string: '#9fd38a'
+    rule: '#2c3040'
+    row: '#1b1e29'
+  paper:
+    bg: '#f5f0e6'
+    fg: '#2b2723'
+    dim: '#7d7368'
+    accent: '#c2482e'
+    accent2: '#2b6ea6'
+    code-bg: '#e9e1d1'
+    code-fg: '#3a342e'
+    string: '#4c7d2a'
+    rule: '#d9cfbd'
+    row: '#ede6d8'
+
+defn theme-of(name): get(THEMES name THEMES.dusk)
+
+defn text-tags(th):
+  =>: hash-map("code" hash-map("font" "mono" "color" th.accent2) "link" hash-map("color" th.accent2))
+
+defn text-opts(th size w)::
+  font: sans
+  bold-font: sans-bold
+  size:: size
+  w:: w
+  color:: th.fg
+  tags:: text-tags(th)
+
+defn at(step cmd): vector(step cmd)
+
+defn rich-at(l x y color): rich-draw(l hash-map("x" x "y" y "color" color))
+
+# --- Blocks: each returns {"h" height "cmds" [[step cmd] ...]} at (x y) ---
+
+defn lay-p(b x y w fs th):
+  l =: rich-layout(b.text text-opts(th fs w))
+  =>: hash-map("h" (l.h + (fs * 0.55)) "cmds" vector(at(0 rich-at(l x y th.fg))))
+
+defn lay-h(b x y w fs th):
+  size =: if((b.level <= 2) (fs * 1.35) (fs * 1.12))
+  l =: rich-layout(b.text merge(text-opts(th size w) hash-map("font" "outfit")))
+  =>: hash-map("h" (l.h + (fs * 0.4)) "cmds" vector(at(0 rich-at(l x y th.accent))))
+
+defn bullet-mark(b fs th x y)::
+  text:: if(b.num str(b.num ".") if((b.depth == 0) "•" "–"))
+  x:: x
+  y:: y
+  font: sans-bold
+  size:: fs
+  color:: if((b.depth == 0) th.accent th.dim)
+
+defn lay-li(b x y w fs th):
+  ind =: (b.depth * fs * 1.4)
+  tx =: (x + ind + (fs * 1.25))
+  l =: rich-layout(b.text text-opts(th if((b.depth == 0) fs (fs * 0.9)) (w - (tx - x))))
+  cmds =: vector(at(b.step bullet-mark(b fs th (x + ind) y)) at(b.step rich-at(l tx y if((b.depth == 0) th.fg th.dim))))
+  =>: hash-map("h" (l.h + (fs * 0.35)) "cmds" cmds)
+
+defn lay-quote(b x y w fs th):
+  l =: rich-layout(str("[i]" b.text "[/i]") text-opts(th (fs * 1.05) (w - (fs * 1.4))))
+  bar =: hash-map("rect" vector(x (y + 2) 5 (l.h - 4)) "color" th.accent)
+  =>: hash-map("h" (l.h + (fs * 0.6)) "cmds" vector(at(0 bar) at(0 rich-at(l (x + (fs * 1.2)) y th.dim))))
+
+# Code: a line at a time, comments dimmed and strings coloured.
+defn code-markup(line):
+  t =: rich-escape(line)
+  cond:
+    re-find(/^\s*(#|\/\/|--|;)/ line): str("[dim]" t "[/dim]")
+    else: replace(t /("[^"]*"|'[^']*')/ "[str]$1[/str]")
+
+defn lay-code(b x y w fs th):
+  size =: (fs * 0.78)
+  pad =: (fs * 0.6)
+  opts =: hash-map("font" "mono" "size" size "color" th.code-fg "tags" hash-map("dim" hash-map("color" th.dim) "str" hash-map("color" th.string)))
+  lh =: text-line-height(opts)
+  lines =: if(empty?(b.lines) vector("") b.lines)
+  h =: ((count(lines) * lh) + (2 * pad))
+  texts =: vec(map-indexed(\(rich-draw(rich-layout(code-markup(_2) opts) hash-map("x" (x + pad) "y" (y + pad + (_1 * lh))))) lines))
+  box =: hash-map("rect" vector(x y w h) "color" th.code-bg)
+  label =: when(seq(b.lang) hash-map("text" b.lang "x" ((x + w) - 10) "y" (y + 6) "font" "mono" "size" (fs * 0.5) "align" "right" "color" th.dim))
+  body =: hash-map("group" texts "clip" vector(x y (w - 4) h))
+  =>: hash-map("h" (h + (fs * 0.6)) "cmds" vec(remove(nil? vector(at(0 box) when(label at(0 label)) at(0 body)))))
+
+defn lay-table(b x y w fs th):
+  rows =: b.rows
+  n =: max(1 apply(max map(count rows)))
+  cw =: (w / n)
+  pad =: (fs * 0.4)
+  size =: (fs * 0.85)
+  row-cmds =:
+    fn(acc [i row]):
+      head =: (i == 0)
+      ls =: mapv(\(rich-layout(if(head str("[b]" _ "[/b]") _) text-opts(th size (cw - (2 * pad))))) row)
+      rh =: (apply(max (size * 1.2) map(\(get(_ "h")) ls)) + (2 * pad))
+      ry =: acc.y
+      shade =: when((not(head) && odd?(i)) at(0 hash-map("rect" vector(x ry w rh) "color" th.row)))
+      rule =: when(head at(0 hash-map("rect" vector(x ((ry + rh) - 2) w 2) "color" th.accent)))
+      cells =: map-indexed(\(at(0 rich-at(_2 (x + (_1 * cw) + pad) (ry + pad) if(head th.accent th.fg)))) ls)
+      =>: hash-map("y" (ry + rh) "cmds" vec(concat(acc.cmds remove(nil? vector(shade rule)) cells)))
+  r =: reduce(row-cmds hash-map("y" y "cmds" vector()) map-indexed(vector rows))
+  =>: hash-map("h" ((r.y - y) + (fs * 0.6)) "cmds" r.cmds)
+
+defn lay-img(b x y w h fs th):
+  cmd =: hash-map("sprite" b.src "x" x "y" y "w" w "h" h "fit" true "filter" "linear")
+  =>: hash-map("h" (h + (fs * 0.4)) "cmds" vector(at(0 cmd)))
+
+defn lay-block(b x y w fs th img-h):
+  cond:
+    (b.t == "p"): lay-p(b x y w fs th)
+    (b.t == "h"): lay-h(b x y w fs th)
+    (b.t == "li"): lay-li(b x y w fs th)
+    (b.t == "quote"): lay-quote(b x y w fs th)
+    (b.t == "code"): lay-code(b x y w fs th)
+    (b.t == "table"): lay-table(b x y w fs th)
+    (b.t == "img"): lay-img(b x y w img-h fs th)
+    else: hash-map("h" 0 "cmds" vector())
+
+# One column of blocks from y; images share what the other blocks leave.
+defn lay-column(blocks x y w avail fs th):
+  imgs =: count(filter(\(get(_ "t") == "img") blocks))
+  others =: reduce(\(_1 + get(lay-block(_2 0 0 w fs th 0) "h")) 0 remove(\(get(_ "t") == "img") blocks))
+  img-h =: if((imgs > 0) max(120 ((avail - others) / imgs)) 0)
+  step =:
+    fn(acc b):
+      r =: lay-block(b x acc.y w fs th img-h)
+      =>: hash-map("y" (acc.y + r.h) "cmds" vec(concat(acc.cmds r.cmds)))
+  r =: reduce(step hash-map("y" y "cmds" vector()) blocks)
+  =>: hash-map("h" (r.y - y) "cmds" r.cmds)
+
+defn split-columns(blocks):
+  step =:
+    fn(acc b):
+      if (b.t == "col"):
+        then: conj(acc vector())
+        else: conj(pop(acc) conj(peek(acc) b))
+  =>: filterv(seq reduce(step vector(vector()) blocks))
+
+defn lay-body(blocks y fs th):
+  cols =: split-columns(blocks)
+  n =: max(1 count(cols))
+  gap =: 56
+  cw =: (((W - (2 * MX)) - (gap * (n - 1))) / n)
+  avail =: ((H - 64) - y)
+  laid =: map-indexed(\(lay-column(_2 (MX + (_1 * (cw + gap))) y cw avail fs th)) cols)
+  =>: hash-map("h" apply(max 0 map(\(get(_ "h")) laid)) "cmds" vec(mapcat(\(get(_ "cmds")) laid)))
+
+defn bg-cmd(slide th): hash-map("rect" vector(0 0 W H) "color" (slide.bg || th.bg))
+
+defn lay-content(slide th):
+  blocks =: slide.blocks
+  head =: first(blocks)
+  titled =: (head && (head.t == "h") && (head.level <= 2))
+  hl =: when(titled rich-layout(head.text merge(text-opts(th 50 (W - (2 * MX))) hash-map("font" "outfit"))))
+  y0 =: if(titled (64 + hl.h + 34) 64)
+  title-cmds =:
+    if titled:
+      then: vector(at(0 rich-at(hl MX 56 th.fg)) at(0 hash-map("rect" vector(MX (56 + hl.h + 10) 72 5) "color" th.accent)))
+      else: vector()
+  body =: if(titled vec(rest(blocks)) blocks)
+  avail =: ((H - 64) - y0)
+  fits =: first(filter(\(get(lay-body(body y0 _ th) "h") <= avail) SIZES))
+  laid =: lay-body(body y0 (fits || last(SIZES)) th)
+  =>: vec(concat(vector(at(0 bg-cmd(slide th))) title-cmds laid.cmds))
+
+defn lay-title(slide th):
+  heads =: filter(\(get(_ "t") == "h") slide.blocks)
+  ps =: filter(\(get(_ "t") == "p") slide.blocks)
+  h1 =: first(heads)
+  hl =: rich-layout(h1.text merge(text-opts(th 84 (W - 200)) hash-map("font" "outfit")))
+  sub =: when(seq(ps) rich-layout(join("\n" map(\(get(_ "text")) ps)) text-opts(th 30 (W - 300))))
+  sub-h =: if(sub sub.h 0)
+  total =: (hl.h + 48 + sub-h)
+  y =: ((H - total) / 2)
+  =>: vec(remove(nil? vector(at(0 bg-cmd(slide th)) at(0 rich-draw(hl hash-map("x" (W / 2) "y" y "align" "center" "color" th.fg))) at(0 hash-map("rect" vector(((W / 2) - 60) (y + hl.h + 18) 120 5) "color" th.accent)) when(sub at(0 rich-draw(sub hash-map("x" (W / 2) "y" (y + hl.h + 48) "align" "center" "color" th.dim)))))))
+
+defn lay-section(slide th):
+  h1 =: first(slide.blocks)
+  hl =: rich-layout(h1.text merge(text-opts(th 72 (W - 240)) hash-map("font" "outfit")))
+  y =: ((H - hl.h) / 2)
+  =>: vector(at(0 bg-cmd(slide th)) at(0 hash-map("rect" vector(MX (y - 6) 10 (hl.h + 12)) "color" th.accent)) at(0 rich-draw(hl hash-map("x" (MX + 40) "y" y "color" th.fg))))
+
+defn lay-image(slide th):
+  b =: first(slide.blocks)
+  =>: vector(at(0 bg-cmd(slide th)) at(0 hash-map("sprite" b.src "x" 48 "y" 36 "w" (W - 96) "h" (H - 72) "fit" true "filter" "linear")))
+
+defn lay-slide(slide th):
+  lay =: slide.layout
+  cond:
+    (lay == "title"): lay-title(slide th)
+    (lay == "section"): lay-section(slide th)
+    (lay == "image"): lay-image(slide th)
+    (lay == "blank"): vector(at(0 bg-cmd(slide th)))
+    else: lay-content(slide th)
+
+slide-cache =: atom(hash-map())
+
+# [[step cmd] ...] for a slide in a theme, from the cache when it was laid out
+# before. The cache forgets everything once it holds 200 slides.
+defn slide-draw(slide th):
+  k =: vector(slide th)
+  hit =: get(deref(slide-cache) k)
+  if hit:
+    then: hit
+    else:
+      r =: lay-slide(slide th)
+      swap!: slide-cache fn([c] assoc(if((count(c) >= 200) hash-map() c) k r))
+      =>: r
+
+# The commands showing at build b.
+defn slide-cmds(slide th b):
+  =>: vec(keep(\(when((_.0 <= b) _.1)) slide-draw(slide th)))

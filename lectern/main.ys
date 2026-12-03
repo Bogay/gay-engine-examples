@@ -1,0 +1,255 @@
+!ys-0
+
+# LECTERN: a slide deck presenter. Write a talk in Markdown (decks/*.md) or
+# YAML (data/*.yaml), pick it, and present: transitions, builds, an overview,
+# a laser pointer and a pen, a clock, and presenter notes on a second screen.
+#
+#   Right, Space, PgDn, click    next build or slide
+#   Left, PgUp, Backspace,       the one before
+#     right click
+#   Home / End                   first / last slide
+#   12 Enter                     go to slide 12
+#   O or Tab                     overview of every slide
+#   P                            presenter view (notes, next slide, clock)
+#   B                            black screen
+#   T                            light or dark theme
+#   L / D / C                    laser pointer / pen / clear the ink
+#   R                            restart the clock
+#   F                            fullscreen
+#   Esc                          back (overview, presenter, the deck picker)
+#
+# Two screens: start a relay and run Lectern twice in the same room. Player 1
+# is the audience's screen, player 2 the presenter's, and keys on either move
+# both (see README.md). Online games read no files, so online only the YAML
+# decks in data/ are there.
+#
+# src/10-md.ys reads a deck, 20-slide.ys lays a slide out, 30-show.ys draws
+# it with its transition, 40-presenter.ys is the presenter's screen and
+# 50-screens.ys the overview and the deck picker.
+
+defn config()::
+  title: Lectern
+  width: 1280
+  height: 720
+  tick-rate: 60
+  background: '#15171f'
+  filter: linear
+  fonts: [sans, sans-bold, outfit, mono]
+  engine: "0.2"
+  requires: [tui]
+
+defn yaml-decks(data):
+  deck? =: \(map?(_) && (sequential?(get(_ "slides")) || string?(get(_ "markdown"))))
+  ok =: filter(\(deck?(second(_))) sort(data))
+  =>: mapv(\(hash-map("name" first(_) "kind" "yaml")) ok)
+
+defn init(env):
+  online =: net-online?(env)
+  s =::
+    scene: pick
+    decks:: yaml-decks(env.data)
+    data:: env.data
+    sel: 0
+    theme: dusk
+    net:: env.net
+    online:: online
+    status:: when(online "Online, so only the YAML decks in data/ (online games read no files).")
+  =>: if(online s fx(s fs-list("decks" "decks")))
+
+# --- Opening a deck ---
+
+defn push-fx(s e): assoc(s "out" conj(get(s "out" vector()) e))
+
+defn steps-of(s i): get(nth(s.deck.slides i) "steps" 0)
+
+defn show(s deck):
+  =>: merge(s hash-map("scene" "show" "deck" deck "i" 0 "b" 0 "steps" get(first(deck.slides) "steps" 0) "tt" 1 "bt" 1 "from" nil "dir" 1 "clock" 0 "spent" hash-map() "mode" "slides" "ov" 0 "typed" "" "black" false "laser" false "pen" false "ink" hash-map() "theme" get(deck.meta "theme" s.theme) "status" nil))
+
+defn open-deck(s d):
+  cond:
+    nil?(d): s
+    (d.kind == "yaml"): show(s yaml-deck(get(s.data d.name) d.name))
+    else: push-fx(push-fx(assoc(s "status" str("Opening " d.name "...") "path" d.path) fs-read("deck" d.path "text")) fs-watch("watch" vector(d.path)))
+
+# The same deck after its file changed: the same slide (or the last one).
+defn reload-deck(s text):
+  deck =: md-deck(text deck-name(s.path))
+  i =: min(s.i dec(count(deck.slides)))
+  steps =: get(nth(deck.slides i) "steps" 0)
+  =>: assoc(s "deck" deck "i" i "b" min(s.b steps) "steps" steps "from" nil "tt" 1 "ov" min(s.ov dec(count(deck.slides))) "toast" vector("Reloaded" 2))
+
+defn deck-name(path): replace(replace(str(path) /^.*\// "") /\.md$/ "")
+
+defn md-entry(e): hash-map("name" deck-name(e.name) "kind" "md" "path" str("decks/" e.name))
+
+# Answers from fs: the decks folder listed, a deck read, a watched file changed.
+defn files(s in):
+  listed =: fs-entries(in "decks")
+  read =: fs-text(in "deck")
+  again =: fs-text(in "again")
+  changed =: fs-changed(in "watch")
+  err =: (fs-error(in "deck") || fs-error(in "again"))
+  s =: if(listed assoc(s "decks" vec(concat(mapv(md-entry filter(\(clojure::string/ends-with?(get(_ "name") ".md")) listed)) s.decks))) s)
+  s =: if(read show(assoc(s "path" s.path) md-deck(read deck-name(s.path))) s)
+  s =: if(again reload-deck(s again) s)
+  s =: if(err assoc(s "status" err "toast" vector(err 4)) s)
+  =>: if((seq(changed) && (s.scene == "show")) push-fx(s fs-read("again" s.path "text")) s)
+
+# --- Moving through the deck ---
+
+defn go(s j b dir):
+  =>: assoc(s "from" hash-map("i" s.i "b" s.b) "i" j "b" b "steps" steps-of(s j) "tt" 0 "bt" 1 "dir" dir "ov" j)
+
+defn forward(s):
+  last =: dec(count(s.deck.slides))
+  cond:
+    (s.b < s.steps): assoc(s "b" inc(s.b) "bt" 0)
+    (s.i < last): go(s inc(s.i) 0 1)
+    else: s
+
+defn backward(s):
+  cond:
+    (s.b > 0): assoc(s "b" dec(s.b) "bt" 1)
+    (s.i > 0): go(s dec(s.i) steps-of(s dec(s.i)) -1)
+    else: s
+
+defn go-to(s j):
+  j =: max(0 min(j dec(count(s.deck.slides))))
+  =>: if((j == s.i) s go(s j 0 if((j > s.i) 1 -1)))
+
+# --- Input ---
+
+DIGITS =: vector("0" "1" "2" "3" "4" "5" "6" "7" "8" "9")
+
+defn pressed?(inp k): get-in(inp ["pressed" k])
+
+defn any-pressed?(inp ks): some(\(pressed?(inp _)) ks)
+
+defn presenter-of?(s p): if(s.online (p == 1) (s.mode == "presenter"))
+
+defn pick-input(s inp):
+  n =: count(s.decks)
+  m =: inp.mouse
+  hit =: when(get(m "pressed") pick-hit(s m))
+  cond:
+    (n == 0): s
+    any-pressed?(inp ["down" "j"]): assoc(s "sel" rem(inc(s.sel) n))
+    any-pressed?(inp ["up" "k"]): assoc(s "sel" rem((s.sel + n) - 1) n)
+    any-pressed?(inp ["enter" "space" "right"]): open-deck(s nth(s.decks s.sel))
+    hit: open-deck(assoc(s "sel" hit) nth(s.decks hit))
+    else: s
+
+defn overview-input(s inp):
+  n =: count(s.deck.slides)
+  m =: inp.mouse
+  hit =: when(get(m "pressed") ov-hit(s m))
+  mv =: \(assoc(s "ov" max(0 min(dec(n) (s.ov + _)))))
+  cond:
+    hit: assoc(go-to(s hit) "mode" "slides")
+    pressed?(inp "right"): mv(1)
+    pressed?(inp "left"): mv(-1)
+    pressed?(inp "down"): mv(OV-COLS)
+    pressed?(inp "up"): mv((0 - OV-COLS))
+    any-pressed?(inp ["enter" "space"]): assoc(go-to(s s.ov) "mode" "slides")
+    any-pressed?(inp ["escape" "o" "tab"]): assoc(s "mode" "slides")
+    else: s
+
+# The pen: a press starts a stroke on this slide, dragging adds to it.
+defn pen(s m):
+  k =: str(s.i)
+  strokes =: get(s.ink k vector())
+  pt =: vector(m.x m.y)
+  cond:
+    get(m "pressed"): assoc-in(s ["ink" k] conj(strokes vector(pt)))
+    (get(m "down") && seq(strokes)):
+      stroke =: peek(strokes)
+      if (peek(stroke) == pt):
+        then: s
+        else: assoc-in(s ["ink" k] conj(pop(strokes) conj(stroke pt)))
+    else: s
+
+defn digit-of(inp): first(filter(\(pressed?(inp _)) DIGITS))
+
+defn show-input(s inp p):
+  m =: inp.mouse
+  presenter =: presenter-of?(s p)
+  d =: digit-of(inp)
+  cond:
+    (s.mode == "overview"): overview-input(s inp)
+    d: assoc(s "typed" str(s.typed d))
+    (pressed?(inp "enter") && seq(s.typed)): assoc(go-to(s (parse-long(s.typed) - 1)) "typed" "")
+    (pressed?(inp "backspace") && seq(s.typed)): assoc(s "typed" subs(s.typed 0 dec(count(s.typed))))
+    any-pressed?(inp ["right" "space" "pagedown" "down" "enter"]): forward(s)
+    any-pressed?(inp ["left" "pageup" "up" "backspace"]): backward(s)
+    pressed?(inp "home"): go-to(s 0)
+    pressed?(inp "end"): go-to(s dec(count(s.deck.slides)))
+    any-pressed?(inp ["o" "tab"]): assoc(s "mode" "overview" "ov" s.i)
+    pressed?(inp "p"): if(s.online s assoc(s "mode" if((s.mode == "presenter") "slides" "presenter")))
+    any-pressed?(inp ["b" "."]): assoc(s "black" not(s.black))
+    pressed?(inp "t"): assoc(s "theme" if((s.theme == "dusk") "paper" "dusk"))
+    pressed?(inp "l"): assoc(s "laser" not(s.laser) "pen" false)
+    pressed?(inp "d"): assoc(s "pen" not(s.pen) "laser" false)
+    pressed?(inp "c"): assoc-in(s ["ink" str(s.i)] vector())
+    pressed?(inp "r"): assoc(s "clock" 0 "spent" hash-map())
+    pressed?(inp "f"): push-fx(s hash-map("fullscreen" "toggle"))
+    pressed?(inp "escape"):
+      cond:
+        seq(s.typed): assoc(s "typed" "")
+        (s.mode != "slides"): assoc(s "mode" "slides")
+        else: assoc(s "scene" "pick" "status" nil)
+    presenter: if(get(m "pressed") presenter-click(s m) s)
+    s.pen: pen(s m)
+    s.laser: s
+    get(m "pressed"): forward(s)
+    pressed?(inp "mouse-right"): backward(s)
+    else: s
+
+defn player-input(s [p inp]):
+  cond:
+    (s.scene == "pick"):
+      if pressed?(inp "t"):
+        then: assoc(s "theme" if((s.theme == "dusk") "paper" "dusk"))
+        else: pick-input(s inp)
+    else: show-input(s inp p)
+
+# The laser follows the mouse of whoever sees the slides: you alone, or
+# player 1 online.
+defn pointer(s in):
+  m =: get(net-input(in 0) "mouse")
+  =>: if((s.laser && not(presenter-of?(s 0))) hash-map("x" m.x "y" m.y) nil)
+
+defn tick(s dt):
+  if (s.scene == "show"):
+    then:
+      k =: str(s.i)
+      toast =: get(s "toast")
+      merge s::
+        tt:: min(1 (s.tt + (dt / TRANS-SECS)))
+        bt:: min(1 (s.bt + (dt / BUILD-SECS)))
+        clock:: s.clock + dt
+        spent:: assoc(s.spent k (get(s.spent k 0) + dt))
+        toast:: when((toast && (toast.1 > 0)) vector(toast.0 (toast.1 - dt)))
+    else: s
+
+defn update(s in):
+  s =: if(s.online s files(s in))
+  s =: reduce(player-input s map-indexed(vector net-inputs(in)))
+  s =: tick(s in.dt)
+  s =: if((s.scene == "show") assoc(s "pointer" pointer(s in)) s)
+  out =: get(s "out" vector())
+  s =: dissoc(s "out")
+  =>: if(empty?(out) s apply(fx s out))
+
+defn toast-view(s):
+  t =: get(s "toast")
+  when t:
+    a =: min(1 t.1)
+    =>: vector(fade-cmd(a hash-map("rect" vector(((W / 2) - 110) (H - 92) 220 44) "color" "#000000c0")) fade-cmd(a hash-map("text" t.0 "x" (W / 2) "y" (H - 80) "font" "sans-bold" "size" 18 "color" "#ffffff" "align" "center")))
+
+defn view(s):
+  =>:
+    cond:
+      (s.scene == "pick"): pick-view(s)
+      presenter-of?(s net-me(s)): vec(concat(presenter-view(s nil) toast-view(s)))
+      (s.mode == "overview"): overview-view(s)
+      else: vec(concat(audience-view(s s.pointer) toast-view(s)))
