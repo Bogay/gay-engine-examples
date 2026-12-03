@@ -1,0 +1,429 @@
+!ys-0
+
+# The canvas: a camera over the graph, hit tests, dragging (nodes, frames,
+# wires, a selection box, the view) and drawing it all.
+#
+# A point on screen is canvas origin + cam + world * zoom.
+
+ZMIN =: 0.2
+ZMAX =: 2.5
+PORT-R =: 6
+
+group-colors =::
+  Input: '#4c6a92'
+  Math: '#5b5f7a'
+  Wave: '#3f7d74'
+  Pattern: '#7a5c8e'
+  Coordinates: '#6f7a3c'
+  Colour: '#9a6440'
+  Output: '#a0434f'
+
+type-colors =::
+  num: '#9fb3c8'
+  color: '#f2b84b'
+
+defn cam(s): s.cam
+
+defn to-world(s p):
+  c =: s.canvas
+  k =: cam(s)
+  =>: vector((((p.0 - c.0) - k.x) / k.zoom) (((p.1 - c.1) - k.y) / k.zoom))
+
+defn to-screen(s p):
+  c =: s.canvas
+  k =: cam(s)
+  =>: vector(((c.0 + k.x) + (p.0 * k.zoom)) ((c.1 + k.y) + (p.1 * k.zoom)))
+
+defn inside?(r p): (p.0 >= r.0) && (p.1 >= r.1) && (p.0 < (r.0 + r.2)) && (p.1 < (r.1 + r.3))
+
+defn rects-meet?(a b):
+  (a.0 < (b.0 + b.2)) && (b.0 < (a.0 + a.2)) && (a.1 < (b.1 + b.3)) && (b.1 < (a.1 + a.3))
+
+defn ent-rect(doc wp id):
+  e =: ent(doc id)
+  p =: get(wp id)
+  sz =: node-size(e)
+  =>: vector(p.0 p.1 sz.0 sz.1)
+
+# Frames by depth (outer first), then by id, the order they draw in.
+defn depth(doc id):
+  loop [d 0 e ent(doc id)]:
+    if (get(e "parent") && (d < 32)):
+      recur: (d + 1) ent(doc get(e "parent"))
+      =>: d
+
+defn frames-in-order(doc):
+  sort-by: \(vector(depth(doc get(_1 "id")) sort-key(get(_1 "id")))) frames(doc)
+
+defn nodes-in-order(doc): sort-by(\(sort-key(get(_1 "id"))) nodes(doc))
+
+# ---- hit tests (world points) ----
+
+defn port-hit(doc wp p r):
+  hits =:
+    for [e nodes-in-order(doc) [side specs] vector(vector("in" ins-of(e)) vector("out" outs-of(e))) [i sp] map-indexed(vector specs)]:
+      ref =: str(get(e "id") "." sp.0)
+      at =: port-world(doc wp ref side)
+      =>: when((v-len(v-sub(at p)) <= r) hash-map("kind" side "ref" ref "at" at "d" v-len(v-sub(at p))))
+  hs =: filter(some? hits)
+  =>: when(not(empty?(hs)) min-by(hs \(get(_1 "d"))))
+
+defn node-hit(doc wp p):
+  last: filter(\(inside?(ent-rect(doc wp get(_1 "id")) p)) nodes-in-order(doc))
+
+# A frame's title bar or its resize corner; the deepest frame wins.
+defn frame-hit(doc wp p):
+  fs =: reverse(frames-in-order(doc))
+  hit =:
+    fn [f]:
+      r =: ent-rect(doc wp get(f "id"))
+      grip =: vector(((r.0 + r.2) - GRIP) ((r.1 + r.3) - GRIP) GRIP GRIP)
+      cond:
+        inside?(grip p): hash-map("kind" "grip" "id" get(f "id"))
+        inside?(vector(r.0 r.1 r.2 FHEAD) p): hash-map("kind" "frame" "id" get(f "id"))
+        else: nil
+  =>: first(keep(hit fs))
+
+defn hit-test(s doc wp p):
+  r =: PORT-R + (4 / s.cam.zoom)
+  ph =: port-hit(doc wp p r)
+  nh =: node-hit(doc wp p)
+  cond:
+    ph: ph
+    nh: hash-map("kind" "node" "id" get(nh "id"))
+    else: frame-hit(doc wp p)
+
+# The innermost frame whose box holds point p, leaving out the frames in skip.
+defn frame-at(doc wp p skip):
+  fs =: remove(\(contains?(skip get(_1 "id"))) frames-in-order(doc))
+  =>: get(last(filter(\(inside?(ent-rect(doc wp get(_1 "id")) p)) fs)) "id")
+
+# ---- selection ----
+
+defn selected?(s id): some(\(_1 == id) s.sel)
+
+# The selected ids whose frame isn't also selected: moving those moves the rest.
+defn sel-roots(doc sel):
+  ss =: set(sel)
+  under? =:
+    fn [id]:
+      loop [e ent(doc id) n 0]:
+        p =: get(e "parent")
+        cond:
+          (nil?(p) || (n > 32)): false
+          contains?(ss p): true
+          else: recur(ent(doc p) (n + 1))
+  =>: vec(remove(under? filter(\(ent(doc _1)) sel)))
+
+# ---- input ----
+
+defn mouse-p(in): vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+
+defn key?(in k): boolean(get-in(in ["keys" k]))
+
+defn mods?(in): key?(in "shift") || key?(in "ctrl")
+
+defn commit(s doc label key):
+  h =: if(key undo-do(s.hist doc label {"merge" key}) undo-do(s.hist doc label))
+  =>: assoc(s "hist" h)
+
+defn seal(s): assoc(s "hist" undo-seal(s.hist))
+
+defn toast(s text): assoc(s "ui" ui-toast(s.ui text))
+
+defn zoom-at(s p k2):
+  c =: s.canvas
+  wpt =: to-world(s p)
+  z =: clamp(k2 ZMIN ZMAX)
+  =>: assoc(s "cam" hash-map("zoom" z "x" ((p.0 - c.0) - (wpt.0 * z)) "y" ((p.1 - c.1) - (wpt.1 * z))))
+
+# One update of the canvas. free: the mouse isn't on a widget or a popup.
+defn canvas-input(s in free):
+  p =: mouse-p(in)
+  on =: free && inside?(s.canvas p)
+  wheel =: get-in(in ["mouse" "wheel"] 0)
+  s =: if((on && not(zero?(wheel))) zoom-at(s p (s.cam.zoom * clojure::math/pow(1.15 (- wheel)))) s)
+  s =: assoc(s "mouse-world" to-world(s p))
+  d =: s.drag
+  pressed =: get(in "pressed" hash-map())
+  cond:
+    d: drag-step(s in p)
+    (on && (get(pressed "mouse-middle") || (get(pressed "mouse-left") && key?(in "space")))): assoc(s "drag" hash-map("kind" "pan"))
+    (on && get(pressed "mouse-left")): press(s in p)
+    (on && get(pressed "mouse-right")): context(s p)
+    else: hover(s p on)
+
+defn hover(s p on):
+  doc =: undo-doc(s.hist)
+  h =: when(on hit-test(s doc world-all(doc) to-world(s p)))
+  =>: assoc(s "hover" h)
+
+defn press(s in p):
+  doc =: undo-doc(s.hist)
+  wp =: world-all(doc)
+  w =: to-world(s p)
+  h =: hit-test(s doc wp w)
+  kind =: get(h "kind")
+  clicks =: get-in(in ["mouse" "clicks"] 0)
+  cond:
+    (kind == "out"): assoc(s "drag" hash-map("kind" "wire" "from" get(h "ref") "at" w))
+    ((kind == "in") && wire-into(doc get(h "ref"))):
+      old =: wire-into(doc get(h "ref"))
+      s =: commit(s disconnect(doc get(h "ref")) "Connect" "wire")
+      =>: assoc(s "drag" hash-map("kind" "wire" "from" get(old "from") "at" w "was" get(h "ref")))
+    (kind == "in"): assoc(s "drag" hash-map("kind" "wire" "to" get(h "ref") "at" w))
+    (kind == "grip"): assoc(s "sel" vector(get(h "id")) "drag" hash-map("kind" "resize" "id" get(h "id")))
+    ((kind == "node") || (kind == "frame")):
+      id =: get(h "id")
+      sel =:
+        cond:
+          mods?(in): if(selected?(s id) vec(remove(\(_1 == id) s.sel)) conj(vec(s.sel) id))
+          selected?(s id): s.sel
+          else: vector(id)
+      s =: assoc(s "sel" sel)
+      if ((clicks == 2) && (count(sel) == 1)):
+        then: ask-rename(s id)
+        else:
+          roots =: sel-roots(doc sel)
+          orig =: into(hash-map() map(\(vector(_1 get(wp _1))) roots))
+          =>: assoc(s "drag" hash-map("kind" "move" "start" w "orig" orig "moved" false))
+    else:
+      =>: assoc(s "sel" if(mods?(in) s.sel vector()) "drag" hash-map("kind" "box" "from" w "at" w "base" if(mods?(in) s.sel vector())))
+
+defn released?(in): not(key?(in "mouse-left") || key?(in "mouse-middle"))
+
+defn drag-step(s in p):
+  d =: s.drag
+  w =: to-world(s p)
+  kind =: get(d "kind")
+  done =: released?(in) || get-in(in ["pressed" "escape"])
+  cond:
+    (kind == "pan"):
+      k =: cam(s)
+      s =: assoc(s "cam" merge(k hash-map("x" (k.x + get-in(in ["mouse" "dx"] 0)) "y" (k.y + get-in(in ["mouse" "dy"] 0)))))
+      =>: if(done assoc(s "drag" nil) s)
+    (kind == "move"): if(done end-move(s w) move-step(s w))
+    (kind == "resize"): if(done assoc(seal(s) "drag" nil) resize-step(s w))
+    (kind == "wire"): if(done end-wire(s w) assoc(s "drag" assoc(d "at" w)))
+    (kind == "box"): if(done end-box(s w) assoc(s "drag" assoc(d "at" w)))
+    else: assoc(s "drag" nil)
+
+defn snap(x): 8 * clojure::math/round(x / 8.0)
+
+defn move-step(s w):
+  d =: s.drag
+  doc =: undo-doc(s.hist)
+  dv =: v-sub(w get(d "start"))
+  far =: get(d "moved") || (v-len(dv) > (3 / s.cam.zoom))
+  if far:
+    then:
+      orig =: get(d "orig")
+      step =: fn([doc id] set-world(doc id mapv(snap v-add(get(orig id) dv))))
+      doc2 =: reduce(step doc keys(orig))
+      =>: assoc(commit(s doc2 "Move" "move") "drag" assoc(d "moved" true))
+    else: s
+
+# After a move, whatever was dragged goes into the frame it was dropped on
+# (or out of its frame, onto the canvas), keeping where it is.
+defn end-move(s w):
+  d =: s.drag
+  if get(d "moved"):
+    then:
+      doc =: undo-doc(s.hist)
+      ids =: keys(get(d "orig"))
+      doc2 =: reduce(partial(refile ids) doc ids)
+      s =: if((doc2 == doc) s commit(s doc2 "Move" "move"))
+      =>: assoc(seal(s) "drag" nil)
+    else: assoc(s "drag" nil)
+
+defn refile(ids doc id):
+  wp =: world-all(doc)
+  r =: ent-rect(doc wp id)
+  centre =: vector((r.0 + (r.2 / 2)) (r.1 + (min(r.3 80) / 2)))
+  skip =: set(concat(ids mapcat(\(descendants(doc _1)) ids)))
+  target =: frame-at(doc wp centre skip)
+  if (target == get(ent(doc id) "parent")):
+    then: doc
+    else: attach(doc id target)
+
+defn resize-step(s w):
+  id =: get(s.drag "id")
+  doc =: undo-doc(s.hist)
+  p =: world-pos(doc id)
+  sz =: vector(max(snap(w.0 - p.0) 120) max(snap(w.1 - p.1) 80))
+  =>: commit(s assoc-in(doc ["entities" id "size"] sz) "Resize frame" "resize")
+
+defn end-wire(s w):
+  d =: s.drag
+  doc =: undo-doc(s.hist)
+  h =: port-hit(doc world-all(doc) w (PORT-R + (8 / s.cam.zoom)))
+  from =: get(d "from") || when((h && (get(h "kind") == "out")) get(h "ref"))
+  to =: get(d "to") || when((h && (get(h "kind") == "in")) get(h "ref"))
+  ok =: from && to && h && (get(h "kind") == if(get(d "from") "in" "out")) && (node-of(from) != node-of(to))
+  doc2 =: when(ok connect(doc from to))
+  s =: assoc(s "drag" nil)
+  cond:
+    doc2: seal(commit(s doc2 "Connect" "wire"))
+    ok: seal(toast(s "That wire would make a loop"))
+    get(d "was"): seal(s)
+    else: s
+
+defn end-box(s w):
+  d =: s.drag
+  doc =: undo-doc(s.hist)
+  wp =: world-all(doc)
+  a =: get(d "from")
+  box =: vector(min(a.0 w.0) min(a.1 w.1) abs(w.0 - a.0) abs(w.1 - a.1))
+  inside-box? =:
+    fn [e]:
+      r =: ent-rect(doc wp get(e "id"))
+      if frame?(e):
+        then: inside?(box vector(r.0 r.1)) && inside?(box vector(((r.0 + r.2) - 1) ((r.1 + r.3) - 1)))
+        else: rects-meet?(box r)
+  picked =: map(\(get(_1 "id")) filter(inside-box? vals(ents(doc))))
+  =>: assoc(s "drag" nil "sel" vec(distinct(concat(get(d "base") picked))))
+
+defn context(s p):
+  doc =: undo-doc(s.hist)
+  w =: to-world(s p)
+  h =: hit-test(s doc world-all(doc) w)
+  id =: get(h "id")
+  ref =: get(h "ref")
+  target =:
+    cond:
+      (id && (get(h "kind") != "grip")): hash-map("kind" "ent" "id" id)
+      (ref && (get(h "kind") == "in") && wire-into(doc ref)): hash-map("kind" "wire" "ref" ref)
+      else: hash-map("kind" "canvas" "at" w)
+  s =: if((id && not(selected?(s id))) assoc(s "sel" vector(id)) s)
+  =>: assoc(s "ctx" target "ui" ui-open-menu(s.ui "ctx" p.0 p.1))
+
+# ---- view ----
+
+defn grid-view(s):
+  c =: s.canvas
+  k =: cam(s)
+  step =: 32 * k.zoom
+  ox =: mod(k.x step)
+  oy =: mod(k.y step)
+  xs =: take-while(\(_1 < c.2) iterate(\(_1 + step) ox))
+  ys =: take-while(\(_1 < c.3) iterate(\(_1 + step) oy))
+  lines =: concat(mapcat(\(vector((c.0 + _1) c.1 1 c.3)) xs) mapcat(\(vector(c.0 (c.1 + _1) c.2 1)) ys))
+  =>: vector(hash-map("rect" c "color" "#12141c") hash-map("rects" vec(lines) "color" "#1b1e2a"))
+
+defn wire-points(a b):
+  dx =: max(40 (abs(b.0 - a.0) * 0.5))
+  c0 =: vector((a.0 + dx) a.1)
+  c1 =: vector((b.0 - dx) b.1)
+  =>: mapv(\(bezier-at(a c0 c1 b (_1 / 24.0))) range(25))
+
+defn wire-view(doc wp types w):
+  a =: port-world(doc wp get(w "from") "out")
+  b =: port-world(doc wp get(w "to") "in")
+  col =: get(type-colors get(types get(w "from")) "num")
+  when (a && b):
+    =>: hash-map("polyline" wire-points(a b) "width" 3 "color" col "cap" "round")
+
+defn frame-view(s doc wp f):
+  id =: get(f "id")
+  r =: ent-rect(doc wp id)
+  col =: get(f "color" "#3d5a80")
+  on =: selected?(s id)
+  hv =: (get(s.hover "id") == id)
+  gx =: (r.0 + r.2)
+  gy =: (r.1 + r.3)
+  =>: vector(
+       hash-map("rect" r "color" str(col "33"))
+       hash-map("rect" vector(r.0 r.1 r.2 FHEAD) "color" str(col "cc"))
+       hash-map("text" str(get(f "title" "Frame")) "x" (r.0 + 10) "y" (r.1 + 5) "font" "outfit" "size" 15 "color" "#f0f2f8")
+       hash-map("text" str(count(scene-children(as-scene(doc) id)) " inside") "x" ((r.0 + r.2) - 10) "y" (r.1 + 7) "font" "outfit" "size" 12 "align" "right" "color" "#ffffffa0")
+       hash-map("poly" vector(vector(gx (gy - GRIP)) vector(gx gy) vector((gx - GRIP) gy)) "color" str(col if(hv "ff" "aa")))
+       hash-map("rect" r "fill" false "line" if(on 2 1) "color" if(on "#ffffff" str(col "aa"))))
+
+defn fmt-param(v):
+  cond:
+    (number?(v) && not(integer?(v))): ui-format-number(v 2)
+    else: str(v)
+
+defn port-dot(at col on):
+  vector(hash-map("circle" vector(at.0 at.1 (PORT-R + if(on 2 0))) "color" "#12141c")
+         hash-map("circle" vector(at.0 at.1 if(on (PORT-R + 1) (PORT-R - 1))) "color" col))
+
+defn node-view(s doc wp types thumbs e):
+  id =: get(e "id")
+  p =: get(wp id)
+  sz =: node-size(e)
+  t =: weft-type(get(e "type"))
+  hcol =: get(group-colors get(t "group") "#555")
+  on =: selected?(s id)
+  hv =: s.hover
+  ps =: merge(weft-defaults(get(e "type")) get(e "params" hash-map()))
+  ins =: ins-of(e)
+  outs =: outs-of(e)
+  in-at =: fn([i] v-add(p in-port-pos(e i)))
+  out-at =: fn([i] v-add(p out-port-pos(e i)))
+  hot =: fn([ref] (get(hv "ref") == ref))
+  in-one =:
+      fn [[i sp]]:
+        ref =: str(id "." sp.0)
+        at =: in-at(i)
+        linked =: wire-into(doc ref)
+        dv =: get(ps sp.0 sp.2)
+        txt =: if((linked || (dv == "u") || (dv == "v")) sp.0 str(sp.0 "  " fmt-param(dv)))
+        concat:
+          port-dot(at get(type-colors if(linked get(types get(linked "from") "num") if((string?(dv) && clojure::string/starts-with?(dv "#")) "color" "num"))) hot(ref))
+          vector(hash-map("text" txt "x" (at.0 + 12) "y" (at.1 - 8) "font" "outfit" "size" 13 "color" "#c8cede"))
+  in-cmds =: mapcat(in-one map-indexed(vector ins))
+  out-one =:
+      fn [[i sp]]:
+        ref =: str(id "." sp.0)
+        at =: out-at(i)
+        concat:
+          port-dot(at get(type-colors get(types ref "num")) hot(ref))
+          vector(hash-map("text" sp.0 "x" (at.0 - 12) "y" (at.1 - 8) "font" "outfit" "size" 13 "align" "right" "color" "#c8cede"))
+  out-cmds =: mapcat(out-one map-indexed(vector outs))
+  py =: (p.1 + HEAD + 6) + (port-rows(e) * ROW)
+  par-one =: fn([i sp] hash-map("text" str(sp.0 "  " fmt-param(get(ps sp.0))) "x" (p.0 + 12) "y" (py + (i * PROW)) "font" "outfit" "size" 13 "color" "#8d94a8"))
+  par-cmds =: map-indexed(par-one params-of(e))
+  ty =: (py + (count(params-of(e)) * PROW)) + 2
+  th =: get(thumbs id)
+  thumb =:
+    if (has-thumb?(e) && th):
+      then: vector(hash-map("group" vector(th) "x" (p.0 + ((NW - THUMB) / 2)) "y" ty) hash-map("rect" vector((p.0 + ((NW - THUMB) / 2)) ty THUMB THUMB) "fill" false "line" 1 "color" "#00000080"))
+      else: vector()
+  =>: concat(
+       vector(hash-map("rect" vector((p.0 + 3) (p.1 + 4) sz.0 sz.1) "color" "#00000060")
+              hash-map("rect" vector(p.0 p.1 sz.0 sz.1) "color" "#232838" "id" id)
+              hash-map("rect" vector(p.0 p.1 sz.0 HEAD) "color" hcol)
+              hash-map("text" node-title(e) "x" (p.0 + 10) "y" (p.1 + 5) "font" "outfit" "size" 15 "color" "#f6f7fb"))
+       thumb in-cmds out-cmds par-cmds
+       vector(hash-map("rect" vector(p.0 p.1 sz.0 sz.1) "fill" false "line" if(on 2 1) "color" if(on "#ffd166" "#3a4057"))))
+
+defn drag-view(s doc wp):
+  d =: s.drag
+  kind =: get(d "kind")
+  cond:
+    (kind == "wire"):
+      a =: if(get(d "from") port-world(doc wp get(d "from") "out") get(d "at"))
+      b =: if(get(d "from") get(d "at") port-world(doc wp get(d "to") "in"))
+      =>: vector(hash-map("polyline" wire-points(a b) "width" 3 "color" "#ffffffb0" "cap" "round"))
+    (kind == "box"):
+      a =: get(d "from")
+      w =: get(d "at")
+      r =: vector(min(a.0 w.0) min(a.1 w.1) abs(w.0 - a.0) abs(w.1 - a.1))
+      =>: vector(hash-map("rect" r "color" "#7cc4ff18") hash-map("rect" r "fill" false "line" 1 "color" "#7cc4ff"))
+    else: vector()
+
+defn canvas-view(s):
+  doc =: undo-doc(s.hist)
+  wp =: world-all(doc)
+  types =: get(s.eval "types" hash-map())
+  thumbs =: get(s.eval "thumbs" hash-map())
+  c =: s.canvas
+  k =: cam(s)
+  body =:
+    concat:
+      mapcat(partial(frame-view s doc wp) frames-in-order(doc))
+      keep(partial(wire-view doc wp types) wires(doc))
+      mapcat(partial(node-view s doc wp types thumbs) nodes-in-order(doc))
+      drag-view(s doc wp)
+  =>: concat(grid-view(s) vector(hash-map("group" vec(body) "x" (c.0 + k.x) "y" (c.1 + k.y) "scale" k.zoom "clip" c)))

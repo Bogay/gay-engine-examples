@@ -1,0 +1,104 @@
+!ys-0
+
+# Weftwork: the sample loads and runs, wiring by mouse, frames as parents,
+# undo, duplicate, tidy, saving and exporting.
+
+s0 =: test-init(1)
+d0 =: undo-doc(s0.hist)
+
+# A mouse event at screen point p.
+defn at(p extra): merge(hash-map("mouse" hash-map("x" p.0 "y" p.1)) extra)
+defn down-at(p): at(p {"pressed" ["mouse-left"] "keys" ["mouse-left"]})
+defn drag-to(p): at(p {"keys" ["mouse-left"]})
+defn up-at(p): at(p {"released" ["mouse-left"]})
+defn port-screen(s ref side):
+  doc =: undo-doc(s.hist)
+  =>: to-screen(s port-world(doc world-all(doc) ref side))
+defn ent-screen(s id dx dy):
+  doc =: undo-doc(s.hist)
+  =>: to-screen(s v-add(world-pos(doc id) vector(dx dy)))
+defn drag(s a b): test-run(s vector(down-at(a) drag-to(v-add(a [5 5])) drag-to(b) up-at(b)))
+
+# ---- wiring ----
+# Plug the UV node's v into the warp stripes' u (it had u).
+w1 =: drag(s0 port-screen(s0 "n1.v" "out") port-screen(s0 "n2.u" "in"))
+# A wire that would loop: the output mix back into the first mix's t.
+w2 =: drag(s0 port-screen(s0 "n12.out" "out") port-screen(s0 "n6.t" "in"))
+# Drag the wired input n6.t away onto the empty canvas: unplugged.
+w3 =: drag(s0 port-screen(s0 "n6.t" "in") ent-screen(s0 "n1" -200 -200))
+
+# ---- frames are parents ----
+# Move the warp frame by its title bar: its nodes go with it.
+f1-before =: world-pos(d0 "n2")
+m1 =: drag(s0 ent-screen(s0 "f1" 40 10) ent-screen(s0 "f1" 140 70))
+f1-after =: world-pos(undo-doc(m1.hist) "n2")
+f1-moved =: v-sub(world-pos(undo-doc(m1.hist) "f1") world-pos(d0 "f1"))
+# Drag the UV node into the weft frame: it becomes its child.
+m2 =: drag(s0 ent-screen(s0 "n1" 40 10) ent-screen(s0 "f2" 300 300))
+# ... and out again onto the canvas.
+m3 =: drag(m2 ent-screen(m2 "n1" 40 10) ent-screen(m2 "n8" 0 -200))
+
+# ---- undo, delete, duplicate, frame, tidy ----
+u1 =: test-step(w1 {"pressed" ["ctrl" "z"] "keys" ["ctrl" "z"]})
+sel =: assoc(s0 "sel" ["n2" "n4"])
+del =: test-step(sel {"pressed" ["delete"]})
+dup =: test-step(sel {"pressed" ["ctrl" "d"] "keys" ["ctrl" "d"]})
+fr =: test-step(assoc(s0 "sel" ["n10" "n13"]) {"pressed" ["ctrl" "g"] "keys" ["ctrl" "g"]})
+fid =: first(fr.sel)
+td =: test-step(s0 {"pressed" ["l"]})
+td-doc =: undo-doc(td.hist)
+
+# ---- files ----
+saving =: test-effects(s0 {"pressed" ["ctrl" "s"] "keys" ["ctrl" "s"]})
+s-as =: test-step(s0 {"pressed" ["ctrl" "s"] "keys" ["ctrl" "s"]})
+exp =: test-effects(s0 {"pressed" ["ctrl" "e"] "keys" ["ctrl" "e"]})
+pat =: doc-pattern(d0)
+# Unsaved work asks before closing; "Don't save" quits.
+edited =: test-update(sel {"pressed" ["delete"]})
+closing =: test-step(edited.0 {"close" true})
+# Opening a file from the player's folder: the read's answer loads it.
+asked =: open-item(s0 "user:mine.yaml")
+mine =: assoc(doc-file(d0) "name" "Mine")
+got =: test-step(asked {"fs" {"open" {"data" mine}}})
+bad =: test-step(asked {"fs" {"open" {"data" {"kind" "something-else"}}}})
+listed =: test-step(s0 {"fs" {"ls" {"entries" [{"name" "b.yaml" "dir" false} {"name" "a.yaml" "dir" false} {"name" "notes.txt" "dir" false}]}}})
+round =: file-doc(doc-file(d0))
+
+=>: check(
+  expect("the sample loads" get(d0 "name") "Tartan")
+  expect("14 nodes, 2 frames" vector(count(nodes(d0)) count(frames(d0))) [14 2])
+  expect("it runs" weft-check(pat) [])
+  expect("48 x 48 preview" count(get(s0.eval "pixels")) 2304)
+  expect("a thumbnail per node" count(get(s0.eval "thumbs")) 14)
+  expect("colour wires are typed" get(get(s0.eval "types") "n6.out") "color")
+  expect("wire replaced" wire-into(undo-doc(w1.hist) "n2.u") {"from" "n1.v" "to" "n2.u"})
+  expect("loop refused" wire-into(undo-doc(w2.hist) "n6.t") {"from" "n2.out" "to" "n6.t"})
+  expect("unplugged" wire-into(undo-doc(w3.hist) "n6.t") nil)
+  expect("one undo step per drag" count(get(w3.hist "past")) 1)
+  expect("children move with the frame" v-sub(f1-after f1-before) f1-moved)
+  truthy("the frame moved" \(_1 > 50) f1-moved.0)
+  expect("local pos kept" get(ent(undo-doc(m1.hist) "n2") "pos") [24 44])
+  expect("dropped into a frame" get(ent(undo-doc(m2.hist) "n1") "parent") "f2")
+  expect("and out again" get(ent(undo-doc(m3.hist) "n1") "parent") nil)
+  expect("undo" wire-into(undo-doc(u1.hist) "n2.u") {"from" "n1.u" "to" "n2.u"})
+  expect("delete takes wires" count(wires-of(undo-doc(del.hist) "n2")) 0)
+  expect("deleted" vector(ent(undo-doc(del.hist) "n2") ent(undo-doc(del.hist) "n4")) [nil nil])
+  expect("duplicate" count(nodes(undo-doc(dup.hist))) 16)
+  expect("duplicate keeps the inner wire" count(filter(\(get(_1 "to") == str(first(dup.sel) ".t")) wires(undo-doc(dup.hist)))) 0)
+  expect("framed" get(ent(undo-doc(fr.hist) "n10") "parent") fid)
+  truthy("frame holds them" \(_1 >= 2) count(scene-children(as-scene(undo-doc(fr.hist)) fid)))
+  expect("tidy keeps every wire" wires(td-doc) wires(d0))
+  truthy("tidy moved things" \(_1 != (world-all(d0))) world-all(td-doc))
+  expect("save asks for a name first" get(s-as.dialog "kind") "save-as")
+  expect("no write before a name" filter(\(get(_1 "fs")) saving) [])
+  expect("export writes the pattern" mapv(\(vector(get(_1 "fs") get(_1 "path"))) filter(\(get(_1 "fs")) exp)) [["write" "user://exports/tartan.yaml"]])
+  truthy("an edit asks before closing" \(some(fn([e] (get(e "ask-close") == true)) _1)) edited.1)
+  expect("closing asks" get(closing.dialog "kind") "close")
+  expect("graph opened" get(undo-doc(got.hist) "name") "Mine")
+  expect("its path" got.path "user://graphs/mine.yaml")
+  expect("a wrong file is refused" get(undo-doc(bad.hist) "name") "Tartan")
+  expect("the file list" listed.files ["a.yaml" "b.yaml"])
+  expect("the export draws what the editor shows" weft-pixels(pat 48) get(s0.eval "pixels"))
+  expect("pattern in run order" first(map(\(get(_1 "id")) get(pat "nodes"))) "n1")
+  expect("file round trip" get(round "wires") wires(d0))
+  expect("yaml text" first(clojure::string/split-lines(yaml-text(pat))) str("name" ":" " Tartan")))

@@ -1,0 +1,429 @@
+!ys-0
+
+# WEFT: run a pattern graph. A pattern is a list of nodes, each with a type
+# from weft-types, its params and where its inputs come from:
+#
+#   format: 1
+#   kind: weft-pattern
+#   output: n9                 # the node whose colour is the picture
+#   nodes:                     # any order; weft-order sorts them
+#   - {id: n1, type: uv}
+#   - id: n2
+#     type: checker
+#     params: {cells: 8}
+#     in: {u: n1.u, v: n1.v}   # an input names "<node>.<output port>"
+#
+# Every node works on a whole field of samples at once: a field is a number
+# (the same everywhere) or a vector with one number per sample, and a colour
+# is {"rgb" [r g b]} with a field per channel, each 0..1. So a node costs one
+# call per sample at most, and a constant costs nothing.
+#
+#   weft-run(pattern n)       every node's outputs on an n x n grid
+#   weft-pixels(pattern n)    the output node's colours, "#rrggbb", row by row
+#   weft-draw(pixels n rect)  one `rects` command that draws them
+#   weft-order(nodes)         ids in an order that evaluates, and the ids in a loop
+#   weft-check(pattern)       problems, as strings (empty when it runs)
+
+# ---- node types ----
+# in:     [name kind default]  kind num | color | any; default a number,
+#                              a colour, or "u" / "v" (the sample's place)
+# out:    [name kind]          kind any follows the inputs (colour if any is)
+# params: [name kind default]  kind num | int | color | angle
+
+weft-types =::
+  uv:
+    label: UV
+    group: Input
+    in: []
+    out: [[u, num], [v, num]]
+    params: []
+  value:
+    label: Value
+    group: Input
+    in: []
+    out: [[out, num]]
+    params: [[value, num, 0.5]]
+  color:
+    label: Colour
+    group: Input
+    in: []
+    out: [[out, color]]
+    params: [[color, color, '#e07a5f']]
+  add:
+    label: Add
+    group: Math
+    in: [[a, any, 0], [b, any, 0]]
+    out: [[out, any]]
+    params: []
+  multiply:
+    label: Multiply
+    group: Math
+    in: [[a, any, 1], [b, any, 1]]
+    out: [[out, any]]
+    params: []
+  mix:
+    label: Mix
+    group: Math
+    in: [[a, any, 0], [b, any, 1], [t, num, 0.5]]
+    out: [[out, any]]
+    params: []
+  invert:
+    label: Invert
+    group: Math
+    in: [[x, num, 0]]
+    out: [[out, num]]
+    params: []
+  step:
+    label: Step
+    group: Math
+    in: [[x, num, 0]]
+    out: [[out, num]]
+    params: [[edge, num, 0.5], [soft, num, 0.05]]
+  repeat:
+    label: Repeat
+    group: Math
+    in: [[x, num, u]]
+    out: [[out, num]]
+    params: [[times, num, 4]]
+  sine:
+    label: Sine wave
+    group: Wave
+    in: [[x, num, u]]
+    out: [[out, num]]
+    params: [[freq, num, 3], [phase, num, 0]]
+  checker:
+    label: Checker
+    group: Pattern
+    in: [[u, num, u], [v, num, v]]
+    out: [[out, num]]
+    params: [[cells, int, 8]]
+  stripes:
+    label: Stripes
+    group: Pattern
+    in: [[u, num, u], [v, num, v]]
+    out: [[out, num]]
+    params: [[count, num, 8], [angle, angle, 0], [width, num, 0.5]]
+  rings:
+    label: Rings
+    group: Pattern
+    in: [[u, num, u], [v, num, v]]
+    out: [[out, num]]
+    params: [[count, num, 6], [cx, num, 0.5], [cy, num, 0.5]]
+  noise:
+    label: Noise
+    group: Pattern
+    in: [[u, num, u], [v, num, v]]
+    out: [[out, num]]
+    params: [[scale, num, 6], [octaves, int, 2], [seed, int, 1]]
+  rotate:
+    label: Rotate
+    group: Coordinates
+    in: [[u, num, u], [v, num, v]]
+    out: [[u, num], [v, num]]
+    params: [[angle, angle, 45]]
+  polar:
+    label: Polar
+    group: Coordinates
+    in: [[u, num, u], [v, num, v]]
+    out: [[angle, num], [dist, num]]
+    params: []
+  gradient:
+    label: Gradient
+    group: Colour
+    in: [[t, num, u]]
+    out: [[out, color]]
+    params: [[from, color, '#264653'], [to, color, '#e9c46a']]
+  output:
+    label: Output
+    group: Output
+    in: [[color, any, '#000000']]
+    out: []
+    params: []
+
+weft-groups =: vector("Input" "Math" "Wave" "Pattern" "Coordinates" "Colour" "Output")
+
+defn weft-type(t): get(weft-types t)
+
+# The params a new node of type t starts with.
+defn weft-defaults(t):
+  into: hash-map() map(\(vector(_1.0 _1.2)) get(weft-type(t) "params" []))
+
+# ---- fields ----
+
+defn weft-f1(f a): if(number?(a) f(a) mapv(f a))
+
+defn weft-f2(f a b):
+  cond:
+    (number?(a) && number?(b)): f(a b)
+    number?(a): mapv(\(f(a _1)) b)
+    number?(b): mapv(\(f(_1 b)) a)
+    else: mapv(f a b)
+
+defn weft-f3(f a b c):
+  cond:
+    (number?(a) && number?(b) && number?(c)): f(a b c)
+    else:
+      n =: first(keep(\(when(vector?(_1) count(_1))) vector(a b c)))
+      wide =: \(if(number?(_1) repeat(n _1) _1))
+      =>: mapv(f wide(a) wide(b) wide(c))
+
+defn weft-color?(x): map?(x)
+
+# "#rrggbb" (or any colour the engine draws) as a colour value.
+defn weft-color(c):
+  v =: color-rgba(c)
+  =>: hash-map("rgb" vector((v.0 / 255.0) (v.1 / 255.0) (v.2 / 255.0)))
+
+# Any value as a colour: a field becomes grey.
+defn weft-as-color(x): if(weft-color?(x) x hash-map("rgb" vector(x x x)))
+
+# Any value as a field: a colour becomes its brightness.
+defn weft-as-num(x):
+  if weft-color?(x):
+    then:
+      c =: x.rgb
+      weft-f3: \(((0.299 * _1) + (0.587 * _2)) + (0.114 * _3)) c.0 c.1 c.2
+    else: x
+
+# f over two values: fields stay fields, a colour on either side makes both colours.
+defn weft-op2(f a b):
+  if (weft-color?(a) || weft-color?(b)):
+    then:
+      ca =: weft-as-color(a)
+      cb =: weft-as-color(b)
+      =>: hash-map("rgb" mapv(fn([x y] weft-f2(f x y)) ca.rgb cb.rgb))
+    else: weft-f2(f a b)
+
+defn weft-fract(x): x - floor(x)
+
+defn weft-clamp01(x): clamp(x 0 1)
+
+defn weft-smooth(e0 e1 x):
+  t =: clamp(((x - e0) / max((e1 - e0) 0.000001)) 0 1)
+  =>: t * t * (3 - (2 * t))
+
+TAU =: 2 * clojure::math/PI
+
+# ---- nodes: fn(ins params ctx) -> {port value} ----
+
+defn weft-node-uv(i p ctx): hash-map("u" ctx.u "v" ctx.v)
+
+defn weft-node-value(i p ctx): hash-map("out" get(p "value" 0))
+
+defn weft-node-color(i p ctx): hash-map("out" weft-color(get(p "color" "#ffffff")))
+
+defn weft-node-add(i p ctx): hash-map("out" weft-op2(+ i.a i.b))
+
+defn weft-node-multiply(i p ctx): hash-map("out" weft-op2(* i.a i.b))
+
+defn weft-node-mix(i p ctx):
+  t =: weft-as-num(i.t)
+  lerp1 =: fn([a b t] (a + ((b - a) * t)))
+  if (weft-color?(i.a) || weft-color?(i.b)):
+    then:
+      ca =: weft-as-color(i.a)
+      cb =: weft-as-color(i.b)
+      =>: hash-map("out" hash-map("rgb" mapv(fn([x y] weft-f3(lerp1 x y t)) ca.rgb cb.rgb)))
+    else: hash-map("out" weft-f3(lerp1 i.a i.b t))
+
+defn weft-node-invert(i p ctx): hash-map("out" weft-f1(\(1 - _1) weft-as-num(i.x)))
+
+defn weft-node-step(i p ctx):
+  e =: get(p "edge" 0.5)
+  w =: max(get(p "soft" 0) 0)
+  =>: hash-map("out" weft-f1(\(weft-smooth((e - w) (e + w) _1)) weft-as-num(i.x)))
+
+defn weft-node-repeat(i p ctx):
+  n =: get(p "times" 4)
+  =>: hash-map("out" weft-f1(\(weft-fract(_1 * n)) weft-as-num(i.x)))
+
+defn weft-node-sine(i p ctx):
+  f =: get(p "freq" 1)
+  ph =: get(p "phase" 0)
+  =>: hash-map("out" weft-f1(\(0.5 + (0.5 * clojure::math/sin(TAU * ((_1 * f) + ph)))) weft-as-num(i.x)))
+
+defn weft-node-checker(i p ctx):
+  n =: max(get(p "cells" 8) 1)
+  =>: hash-map("out" weft-f2(\(mod((floor(_1 * n) + floor(_2 * n)) 2)) weft-as-num(i.u) weft-as-num(i.v)))
+
+defn weft-node-stripes(i p ctx):
+  n =: get(p "count" 8)
+  a =: (get(p "angle" 0) * clojure::math/PI) / 180
+  w =: get(p "width" 0.5)
+  ca =: clojure::math/cos(a)
+  sa =: clojure::math/sin(a)
+  band =: fn([u v] if((weft-fract(((u * ca) + (v * sa)) * n) < w) 1 0))
+  =>: hash-map("out" weft-f2(band weft-as-num(i.u) weft-as-num(i.v)))
+
+defn weft-node-rings(i p ctx):
+  n =: get(p "count" 6)
+  cx =: get(p "cx" 0.5)
+  cy =: get(p "cy" 0.5)
+  ring =: fn([u v] (0.5 + (0.5 * clojure::math/cos(TAU * n * clojure::math/sqrt(sq(u - cx) + sq(v - cy))))))
+  =>: hash-map("out" weft-f2(ring weft-as-num(i.u) weft-as-num(i.v)))
+
+defn sq(x): x * x
+
+defn weft-node-noise(i p ctx):
+  sc =: get(p "scale" 6)
+  oct =: clamp(get(p "octaves" 2) 1 6)
+  seed =: int(get(p "seed" 1))
+  one =: fn([u v] (0.5 + (0.5 * noise-fbm(seed vector((u * sc) (v * sc)) oct))))
+  =>: hash-map("out" weft-f2(one weft-as-num(i.u) weft-as-num(i.v)))
+
+defn weft-node-rotate(i p ctx):
+  a =: (get(p "angle" 0) * clojure::math/PI) / 180
+  ca =: clojure::math/cos(a)
+  sa =: clojure::math/sin(a)
+  ru =: fn([u v] ((0.5 + ((u - 0.5) * ca)) - ((v - 0.5) * sa)))
+  rv =: fn([u v] ((0.5 + ((u - 0.5) * sa)) + ((v - 0.5) * ca)))
+  u =: weft-as-num(i.u)
+  v =: weft-as-num(i.v)
+  =>: hash-map("u" weft-f2(ru u v) "v" weft-f2(rv u v))
+
+defn weft-node-polar(i p ctx):
+  u =: weft-as-num(i.u)
+  v =: weft-as-num(i.v)
+  ang =: fn([u v] weft-fract((clojure::math/atan2((v - 0.5) (u - 0.5)) / TAU) + 1))
+  dist =: fn([u v] (clojure::math/sqrt(sq(u - 0.5) + sq(v - 0.5)) * 2))
+  =>: hash-map("angle" weft-f2(ang u v) "dist" weft-f2(dist u v))
+
+defn weft-node-gradient(i p ctx):
+  a =: weft-color(get(p "from" "#000000")).rgb
+  b =: weft-color(get(p "to" "#ffffff")).rgb
+  t =: weft-f1(weft-clamp01 weft-as-num(i.t))
+  ch =: fn([x y] weft-f1(\(x + ((y - x) * _1)) t))
+  =>: hash-map("out" hash-map("rgb" mapv(ch a b)))
+
+defn weft-node-output(i p ctx): hash-map("color" i.color)
+
+weft-node-fns =:
+  hash-map(
+    "uv" weft-node-uv "value" weft-node-value "color" weft-node-color
+    "add" weft-node-add "multiply" weft-node-multiply "mix" weft-node-mix
+    "invert" weft-node-invert "step" weft-node-step "repeat" weft-node-repeat
+    "sine" weft-node-sine "checker" weft-node-checker "stripes" weft-node-stripes
+    "rings" weft-node-rings "noise" weft-node-noise "rotate" weft-node-rotate
+    "polar" weft-node-polar "gradient" weft-node-gradient "output" weft-node-output)
+
+# ---- order ----
+
+# "n1.u" -> ["n1" "u"]
+defn weft-ref(r):
+  i =: clojure::string/last-index-of(str(r) ".")
+  if i:
+    then: vector(subs(r 0 i) subs(r (i + 1)))
+    else: vector(str(r) "out")
+
+defn weft-deps(node): distinct(map(\(first(weft-ref(_1))) vals(get(node "in" hash-map()))))
+
+# Kahn's algorithm, ties broken by the nodes' order in the list, so the
+# order is the same every time. {"order" [ids] "loop" [ids in or after a loop]}
+defn weft-order(nodes):
+  ids =: mapv(\(get(_1 "id")) nodes)
+  known =: set(ids)
+  deps =: into(hash-map() map(\(vector(get(_1 "id") set(filter(known weft-deps(_1))))) nodes))
+  loop [done [] left ids]:
+    ready =: filter(\(every?(set(done) get(deps _1))) left)
+    if empty?(ready):
+      then: hash-map("order" done "loop" vec(left))
+      else:
+        r =: set(ready)
+        recur: into(done ready) vec(remove(r left))
+
+# ---- running ----
+
+defn weft-grid(n):
+  cs =: mapv(\((_1 + 0.5) / n) range(n))
+  us =: vec(for([y range(n) x range(n)] nth(cs x)))
+  vs =: vec(for([y range(n) x range(n)] nth(cs y)))
+  =>: hash-map("n" n "u" us "v" vs)
+
+defn weft-input(vals ctx node spec):
+  name =: spec.0
+  r =: get(get(node "in" hash-map()) name)
+  src =: when(r weft-ref(r))
+  got =: when(src get(get(vals src.0) src.1))
+  dflt =: get(get(node "params" hash-map()) name spec.2)
+  cond:
+    some?(got): got
+    (dflt == "u"): ctx.u
+    (dflt == "v"): ctx.v
+    string?(dflt): weft-color(dflt)
+    else: dflt
+
+defn weft-step(ctx byid vals id):
+  node =: get(byid id)
+  t =: weft-type(get(node "type"))
+  f =: get(weft-node-fns get(node "type"))
+  if (t && f):
+    then:
+      ins =: into(hash-map() map(\(vector(_1.0 weft-input(vals ctx node _1))) get(t "in")))
+      ps =: merge(weft-defaults(get(node "type")) get(node "params" hash-map()))
+      assoc: vals id f(ins ps ctx)
+    else: vals
+
+# Every node's outputs: {id {port value}}. Nodes in a loop are left out.
+defn weft-run(pattern n): get(weft-run-cached(pattern n hash-map()) "vals")
+
+# The same, reusing the outputs of nodes that haven't changed since the run
+# that made cache: a node's key is its type, params and the keys of what
+# feeds it, so changing one node only runs it and the nodes after it.
+# {"vals" {id {port value}} "cache" {key outputs}} (the new cache holds this
+# run's nodes only).
+defn weft-run-cached(pattern n cache):
+  ctx =: weft-grid(n)
+  nodes =: get(pattern "nodes" [])
+  byid =: into(hash-map() map(\(vector(get(_1 "id") _1)) nodes))
+  res =: reduce(partial(weft-step-cached ctx byid cache) vector(hash-map() hash-map() hash-map()) get(weft-order(nodes) "order"))
+  =>: hash-map("vals" res.0 "cache" res.2)
+
+defn weft-key(n keys node):
+  ins =: sort(map(\(vector(_1.0 get(keys first(weft-ref(_1.1))) second(weft-ref(_1.1)))) get(node "in" hash-map())))
+  =>: hash(vector(n get(node "type") get(node "params" hash-map()) ins))
+
+defn weft-step-cached(ctx byid cache [vals keys fresh] id):
+  node =: get(byid id)
+  k =: weft-key(ctx.n keys node)
+  hit =: get(cache k)
+  vals =: if(hit assoc(vals id hit) weft-step(ctx byid vals id))
+  out =: get(vals id)
+  =>: vector(vals assoc(keys id k) if(out assoc(fresh k out) fresh))
+
+weft-hex =: mapv(\(format("%02x" _1)) range(256))
+
+defn weft-byte(x): nth(weft-hex int(clamp(((x * 255) + 0.5) 0 255)))
+
+defn weft-full(x n): if(number?(x) vec(repeat((n * n) x)) x)
+
+# A value as n*n colour strings, row by row.
+defn weft-value-pixels(x n):
+  c =: weft-as-color(x).rgb
+  r =: weft-full(c.0 n)
+  g =: weft-full(c.1 n)
+  b =: weft-full(c.2 n)
+  =>: mapv(fn([r g b] str("#" weft-byte(r) weft-byte(g) weft-byte(b))) r g b)
+
+# The output node's picture (the first output node when the pattern names none).
+defn weft-pixels(pattern n):
+  vals =: weft-run(pattern n)
+  out =: get(pattern "output") || get(first(filter(\(get(_1 "type") == "output") get(pattern "nodes" []))) "id")
+  c =: get(get(vals out) "color")
+  =>: weft-value-pixels(if(some?(c) c 0) n)
+
+# One rects command for n*n pixels in rect [x y w h].
+defn weft-draw(pixels n r):
+  cw =: r.2 / n
+  chh =: r.3 / n
+  xs =: vec(for([y range(n) x range(n)] vector((r.0 + (x * cw)) (r.1 + (y * chh)) (cw + 0.5) (chh + 0.5))))
+  =>: hash-map("rects" vec(apply(concat xs)) "colors" pixels)
+
+# Problems that stop a pattern from running, as strings.
+defn weft-check(pattern):
+  nodes =: get(pattern "nodes" [])
+  ids =: set(map(\(get(_1 "id")) nodes))
+  bad-type =: keep(\(when(not(weft-type(get(_1 "type"))) str(get(_1 "id") ":" " unknown type " get(_1 "type")))) nodes)
+  refs =: mapcat(\(map(partial(vector get(_1 "id")) get(_1 "in" hash-map()))) nodes)
+  bad-ref =: keep(\(when(not(contains?(ids first(weft-ref(_1.1.1)))) str(_1.0 "." _1.1.0 ":" " no node " first(weft-ref(_1.1.1))))) refs)
+  lp =: get(weft-order(nodes) "loop")
+  =>: vec(concat(bad-type bad-ref if(empty?(lp) [] vector(str("a loop through " clojure::string/join(", " lp))))))

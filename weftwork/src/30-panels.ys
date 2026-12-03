@@ -1,0 +1,236 @@
+!ys-0
+
+# The panels round the canvas: the toolbar, the node palette and file list
+# on the left, the preview, inspector and YAML on the right, the status bar.
+
+# ---- layout ----
+
+defn layout(s):
+  scr =: s.screen
+  rows =: ui-rows(vector(0 0 scr.0 scr.1) vector(40 "*" 26))
+  mid =: rows.1
+  l =: ui-split-rects(mid s.left {"min" 160})
+  rest =: l.1
+  r =: ui-split-rects(rest s.right {"from" "end" "min" 260 "min-end" 240})
+  =>: hash-map("top" rows.0 "mid" mid "left" l.0 "canvas" r.0 "right" r.1 "status" rows.2)
+
+# ---- toolbar ----
+
+defn tool-buttons(s):
+  h =: s.hist
+  =>: vector(
+       vector("new" "New" true ui-shortcut-text(shortcuts "new"))
+       vector("save" "Save" true ui-shortcut-text(shortcuts "save"))
+       vector("save-as" "Save as" true ui-shortcut-text(shortcuts "save-as"))
+       vector("export" "Export" true ui-shortcut-text(shortcuts "export"))
+       nil
+       vector("undo" "Undo" undo-can-undo?(h) str(undo-label(h) " (" ui-shortcut-text(shortcuts "undo") ")"))
+       vector("redo" "Redo" undo-can-redo?(h) str(undo-redo-label(h) " (" ui-shortcut-text(shortcuts "redo") ")"))
+       nil
+       vector("frame" "Frame" true str("Put the selection in a frame (" ui-shortcut-text(shortcuts "group") ")"))
+       vector("layout" "Tidy" true str("Lay the graph out in columns, or a selected frame (" ui-shortcut-text(shortcuts "layout") ")"))
+       vector("fit" "Fit" true str("Show the whole graph (" ui-shortcut-text(shortcuts "fit") ")")))
+
+defn toolbar(s ui r):
+  ui =: ui-draw(ui hash-map("rect" r "color" "#181b26"))
+  ui =: ui-label(ui "Weftwork" (r.0 + 14) (r.1 + 9) {"size" 19 "color" "accent"})
+  step =:
+    fn [[ui x] b]:
+      if b:
+        then:
+          w =: max(58 (text-width(b.1 {"font" "outfit" "size" 15}) + 24))
+          br =: vector(x (r.1 + 6) w 28)
+          ui =: ui-button(ui str("tb-" b.0) br b.1 {"disabled" not(b.2)})
+          ui =: ui-tooltip(ui str("tip-" b.0) br b.3)
+          =>: vector(ui (x + w + 6))
+        else: vector(ui (x + 10))
+  res =: reduce(step vector(ui (r.0 + 120)) tool-buttons(s))
+  ui =: res.0
+  nx =: res.1 + 16
+  doc =: undo-doc(s.hist)
+  =>: ui-label(ui str(get(doc "name") if(undo-dirty?(s.hist) " *" "")) ((r.0 + r.2) - 14) (r.1 + 11) {"align" "right" "color" "dim"})
+
+# ---- left: palette and files ----
+
+defn palette-nodes():
+  for [g weft-groups]:
+    ts =: filter(\(get(get(weft-types _1) "group") == g) keys(weft-types))
+    =>: hash-map("id" str("g:" g) "label" g "children" mapv(\(hash-map("id" str("t:" _1) "label" get(get(weft-types _1) "label"))) ts))
+
+defn file-items(s):
+  samples =: mapv(\(hash-map("id" str("data:" _1) "label" str(get(get(s.samples _1) "name") "  (sample)"))) sort(keys(s.samples)))
+  users =: mapv(\(hash-map("id" str("user:" _1) "label" _1)) s.files)
+  =>: vec(concat(samples users))
+
+defn left-panel(s ui r):
+  rows =: ui-rows(r vector(32 "*" 34))
+  ui =: ui-draw(ui hash-map("rect" r "color" "#161923"))
+  ui =: ui-tabs(ui "ltab" rows.0 ["Nodes" "Files"] s.ltab)
+  body =: ui-inset(rows.1 vector(6 6 6 0))
+  if (s.ltab == 0):
+    then:
+      ui =: ui-tree(ui "palette" body palette-nodes() s.palsel {"drag" true})
+      ui =: ui-tooltip(ui "pal-tip" body "Drag a node onto the canvas, or double click it")
+      =>: ui-label(ui "Drag onto the canvas" (r.0 + 10) (rows.2.1 + 9) {"size" 13 "color" "dim"})
+    else:
+      ui =: ui-list(ui "files" body file-items(s) s.filesel)
+      bs =: ui-cols(ui-inset(rows.2 4) vector("*" "*") 4)
+      ui =: ui-button(ui "f-open" bs.0 "Open")
+      =>: ui-button(ui "f-refresh" bs.1 "Refresh")
+
+# ---- right: preview, inspector, YAML ----
+
+res-options =: vector(32 48 64)
+
+defn preview-rect(r):
+  side =: r.2 - 16
+  =>: vector((r.0 + 8) (r.1 + 8) side min(side 300))
+
+defn right-panel(s ui r):
+  ui =: ui-draw(ui hash-map("rect" r "color" "#161923"))
+  pv =: preview-rect(r)
+  side =: min(pv.2 pv.3)
+  pv =: vector((r.0 + ((r.2 - side) / 2)) pv.1 side side)
+  oy =: (pv.1 + pv.3) + 6
+  ui =: ui-draw(ui hash-map("rect" vector((pv.0 - 1) (pv.1 - 1) (pv.2 + 2) (pv.3 + 2)) "color" "#0c0d12"))
+  ui =: ui-draw(ui hash-map("rect" pv "color" "#000000" "id" "preview"))
+  cols =: ui-cols(vector((r.0 + 8) oy (r.2 - 16) 28) vector(84 "*" "*") 6)
+  ui =: ui-dropdown(ui "res" cols.0 mapv(\(str(_1 " px")) res-options) find-index(res-options \(_1 == s.res)))
+  ui =: ui-toggle(ui "tile" cols.1 "Tile 2x2" s.tile)
+  ui =: ui-toggle(ui "solo" cols.2 "Selected" s.solo)
+  ui =: ui-tooltip(ui "solo-tip" cols.2 "Preview the selected node instead of the output")
+  rest =: vector(r.0 (oy + 36) r.2 ((r.1 + r.3) - (oy + 36)))
+  rows =: ui-rows(rest vector(32 "*"))
+  ui =: ui-tabs(ui "rtab" rows.0 ["Inspector" "YAML"] s.rtab)
+  body =: ui-inset(rows.1 vector(8 8 8 8))
+  =>: if((s.rtab == 0) inspector(s ui body) yaml-panel(s ui body))
+
+defn preview-cmd(s pv):
+  ev =: s.eval
+  n =: get(ev "n" 1)
+  px =: get(ev "pixels" [])
+  if s.tile:
+    then:
+      h =: pv.2 / 2
+      cells =: vector(vector(pv.0 pv.1) vector((pv.0 + h) pv.1) vector(pv.0 (pv.1 + h)) vector((pv.0 + h) (pv.1 + h)))
+      =>: hash-map("group" mapv(\(weft-draw(px n vector(_1.0 _1.1 h h))) cells))
+    else: weft-draw(px n pv)
+
+defn field-label(ui text r): ui-label(ui text r.0 (r.1 + 6) {"size" 14 "color" "dim"})
+
+defn inspector(s ui r):
+  doc =: undo-doc(s.hist)
+  sel =: filter(\(ent(doc _1)) s.sel)
+  cond:
+    empty?(sel): inspect-none(s ui r doc)
+    (count(sel) > 1): inspect-many(s ui r doc sel)
+    frame?(ent(doc first(sel))): inspect-frame(s ui r doc ent(doc first(sel)))
+    else: inspect-node(s ui r doc ent(doc first(sel)))
+
+defn inspect-none(s ui r doc):
+  ui =: ui-label(ui "Graph" r.0 r.1 {"size" 17})
+  ui =: field-label(ui "Name" vector(r.0 (r.1 + 30)))
+  ui =: ui-text-field(ui "doc-name" vector((r.0 + 70) (r.1 + 28) (r.2 - 70) 28) get(doc "name") {"max" 40})
+  txt =:
+    str: count(nodes(doc)) " nodes, " count(frames(doc)) " frames, " count(wires(doc)) " wires.\n\n"
+         if(output-id(doc) "" "There is no Output node yet. Add one to see a picture.\n\n")
+         "Click a node to edit it. Drag from an output port to an input port to wire them; drag a wired input away to unplug it. "
+         "Drop nodes on a frame's box to put them in it."
+  =>: ui-label(ui text-wrap(txt r.2 {"font" "outfit" "size" 14}) r.0 (r.1 + 72) {"size" 14 "color" "dim"})
+
+defn inspect-many(s ui r doc sel):
+  ui =: ui-label(ui str(count(sel) " selected") r.0 r.1 {"size" 17})
+  bs =: ui-rows(vector(r.0 (r.1 + 34) r.2 100) vector(28 28 28) 8)
+  ui =: ui-button(ui "i-frame" bs.0 "Put in a frame")
+  ui =: ui-button(ui "i-dup" bs.1 "Duplicate")
+  =>: ui-button(ui "i-del" bs.2 "Delete")
+
+defn inspect-frame(s ui r doc f):
+  id =: get(f "id")
+  ui =: ui-label(ui "Frame" r.0 r.1 {"size" 17})
+  ui =: field-label(ui "Title" vector(r.0 (r.1 + 30)))
+  ui =: ui-text-field(ui "f-title" vector((r.0 + 70) (r.1 + 28) (r.2 - 70) 28) get(f "title" "Frame") {"max" 40})
+  ui =: field-label(ui "Colour" vector(r.0 (r.1 + 64)))
+  ui =: ui-color(ui "f-color" vector((r.0 + 70) (r.1 + 62) (r.2 - 70) 28) get(f "color" "#3d5a80"))
+  kids =: scene-children(as-scene(doc) id)
+  ui =: ui-label(ui str(count(kids) " inside" if(get(f "parent") str(", in " get(ent(doc get(f "parent")) "title" "a frame")) "")) r.0 (r.1 + 100) {"size" 14 "color" "dim"})
+  bs =: ui-rows(vector(r.0 (r.1 + 126) r.2 100) vector(28 28 28) 8)
+  ui =: ui-button(ui "i-fit" bs.0 "Fit to what is inside" {"disabled" empty?(kids)})
+  ui =: ui-button(ui "i-tidy" bs.1 "Tidy what is inside" {"disabled" empty?(kids)})
+  =>: ui-button(ui "i-unframe" bs.2 "Remove frame, keep nodes")
+
+defn num-opts(sp):
+  cond:
+    (sp.1 == "int"): hash-map("step" 1 "min" 1 "max" 64)
+    (sp.1 == "angle"): hash-map("step" 15)
+    else: hash-map("step" 0.05 "decimals" 3)
+
+defn inspect-node(s ui r doc e):
+  id =: get(e "id")
+  t =: weft-type(get(e "type"))
+  ps =: merge(weft-defaults(get(e "type")) get(e "params" hash-map()))
+  ui =: ui-label(ui get(t "label") r.0 r.1 {"size" 17})
+  ui =: ui-label(ui str(get(t "group") " node " id) (r.0 + r.2) (r.1 + 3) {"size" 13 "color" "dim" "align" "right"})
+  ui =: field-label(ui "Title" vector(r.0 (r.1 + 30)))
+  ui =: ui-text-field(ui "n-title" vector((r.0 + 90) (r.1 + 28) (r.2 - 90) 28) node-title(e) {"max" 40})
+  free =: filter(\((number?(_1.2) && not(wire-into(doc str(id "." _1.0))))) ins-of(e))
+  rows =: concat(map(\(vector("in" _1)) free) map(\(vector("param" _1)) params-of(e)))
+  row =:
+    fn [ui [i [k sp]]]:
+      y =: (r.1 + 64) + (i * 34)
+      fr =: vector((r.0 + 90) y (r.2 - 90) 28)
+      fid =: str("p/" sp.0)
+      ui =: field-label(ui if((k == "in") str(sp.0 " (input)") sp.0) vector(r.0 y))
+      v =: get(ps sp.0 sp.2)
+      if (sp.1 == "color"):
+        then: ui-color(ui fid fr v)
+        else: ui-number(ui fid fr v num-opts(sp))
+  ui =: reduce(row ui map-indexed(vector rows))
+  y2 =: (r.1 + 64) + (count(rows) * 34) + 6
+  ins =: ins-of(e)
+  linked =: keep(\(when(wire-into(doc str(id "." _1.0)) str(_1.0 " from " get(wire-into(doc str(id "." _1.0)) "from")))) ins)
+  ui =: if(empty?(linked) ui ui-label(ui clojure::string/join("\n" linked) r.0 y2 {"size" 13 "color" "dim"}))
+  y3 =: y2 + (count(linked) * 18) + 10
+  bs =: ui-cols(vector(r.0 y3 r.2 28) vector("*" "*") 8)
+  ui =: ui-button(ui "i-dup" bs.0 "Duplicate")
+  =>: ui-button(ui "i-del" bs.1 "Delete")
+
+# What the inspector's widgets changed, as a new document (nil: nothing).
+defn inspector-edit(s ui):
+  doc =: undo-doc(s.hist)
+  sel =: filter(\(ent(doc _1)) s.sel)
+  e =: when((count(sel) == 1) ent(doc first(sel)))
+  id =: get(e "id")
+  cond:
+    (empty?(sel) && ui-changed?(ui "doc-name")): vector(assoc(doc "name" ui-value(ui "doc-name" "")) "Rename graph" "doc-name")
+    (e && frame?(e) && ui-changed?(ui "f-title")): vector(assoc-in(doc ["entities" id "title"] ui-value(ui "f-title" "")) "Rename frame" str("ft-" id))
+    (e && frame?(e) && ui-changed?(ui "f-color")): vector(assoc-in(doc ["entities" id "color"] ui-value(ui "f-color" "#3d5a80")) "Frame colour" str("fc-" id))
+    (e && ui-changed?(ui "n-title")): vector(assoc-in(doc ["entities" id "title"] ui-value(ui "n-title" "")) "Rename node" str("nt-" id))
+    e:
+      specs =: concat(ins-of(e) params-of(e))
+      hit =: first(filter(\(ui-changed?(ui str("p/" _1.0))) specs))
+      when hit:
+        =>: vector(assoc-in(doc ["entities" id "params" hit.0] ui-value(ui str("p/" hit.0) nil)) str("Set " hit.0) str("p-" id "-" hit.0))
+    else: nil
+
+defn yaml-panel(s ui r):
+  rows =: ui-rows(r vector(30 "*") 6)
+  cols =: ui-cols(rows.0 vector("*" 70) 6)
+  ui =: ui-dropdown(ui "yaml-kind" cols.0 ["Export (pattern)" "Graph file"] s.yamlkind)
+  ui =: ui-button(ui "yaml-copy" cols.1 "Copy")
+  =>: ui-text-area(ui "yaml" rows.1 get(s.yaml "text" "") {"read-only" true "font" "mono" "size" 13 "line-numbers" true})
+
+defn yaml-of(s):
+  doc =: undo-doc(s.hist)
+  =>: yaml-text(if((s.yamlkind == 0) doc-pattern(doc) doc-file(doc)))
+
+# ---- status bar ----
+
+defn status(s ui r):
+  doc =: undo-doc(s.hist)
+  mw =: get(s "mouse-world" vector(0 0))
+  where =: if(s.path str(s.path if(undo-dirty?(s.hist) "  (edited)" "")) "not saved yet")
+  probs =: weft-check(doc-pattern(doc))
+  items =: vector(where str(count(nodes(doc)) " nodes, " count(wires(doc)) " wires") if(empty?(probs) "runs" first(probs)))
+  right =: vector(str(int(mw.0) ", " int(mw.1)) str(int((s.cam.zoom * 100) + 0.5) "%"))
+  =>: ui-status-bar(ui "status" r items {"right" right "size" 13})

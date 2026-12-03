@@ -1,0 +1,282 @@
+!ys-0
+
+# The document: a graph of nodes and frames, and the wires between them.
+#
+#   {"name" "Tartan"
+#    "entities" {id entity}      nodes and frames, as scene entities
+#    "wires" [{"from" "n1.u" "to" "n3.a"}]
+#    "next" 12}                  the number the next new id takes
+#
+# A node is {"id" "type" "pos" [x y] "params" {} "title"?}; a frame is
+# {"id" "type" "frame" "pos" "size" [w h] "title" "color"}. Either may have a
+# "parent": the frame it sits in. Frames are parent and child entities from
+# the scene prelude, so a node's pos is relative to its frame, moving a frame
+# moves what is in it, and frames nest.
+
+FILE-KIND =: "weftwork-graph"
+
+NW =: 176          # node width
+HEAD =: 28         # node title bar
+ROW =: 22          # one port row
+PROW =: 18         # one param line
+THUMB =: 64        # the node's picture
+FHEAD =: 26        # frame title bar
+GRIP =: 14         # frame resize corner
+
+frame-colors =: vector("#3d5a80" "#5c4d7d" "#4a7c59" "#8a5a44" "#7a6c2c" "#44606e")
+
+defn ents(doc): get(doc "entities" hash-map())
+
+defn ent(doc id): get(ents(doc) id)
+
+defn frame?(e): get(e "type") == "frame"
+
+defn nodes(doc): filter(\(not(frame?(_1))) vals(ents(doc)))
+
+defn frames(doc): filter(frame? vals(ents(doc)))
+
+defn as-scene(doc): hash-map("entities" ents(doc))
+
+defn with-scene(doc sc): assoc(doc "entities" get(sc "entities"))
+
+# Every entity's world pos, {id [x y]}.
+defn world-all(doc):
+  w =: scene-world-all(as-scene(doc))
+  into: hash-map() map(\(vector(_1 get(get(w _1) "pos"))) keys(w))
+
+defn world-pos(doc id): get(scene-posed(as-scene(doc) id) "pos")
+
+defn set-world(doc id p): with-scene(doc scene-set-world(as-scene(doc) id {"pos" p}))
+
+defn attach(doc id parent):
+  if parent:
+    then: with-scene(doc scene-attach(as-scene(doc) id parent))
+    else: with-scene(doc scene-detach(as-scene(doc) id))
+
+defn descendants(doc id): scene-descendants(as-scene(doc) id)
+
+defn new-id(doc prefix): vector(str(prefix get(doc "next" 1)) assoc(doc "next" (get(doc "next" 1) + 1)))
+
+defn node-title(e): get(e "title") || get(weft-type(get(e "type")) "label" get(e "type"))
+
+# ---- node shape ----
+
+defn ins-of(e): get(weft-type(get(e "type")) "in" [])
+defn outs-of(e): get(weft-type(get(e "type")) "out" [])
+defn params-of(e): get(weft-type(get(e "type")) "params" [])
+
+defn port-rows(e): max(count(ins-of(e)) count(outs-of(e)))
+
+defn has-thumb?(e): not(empty?(outs-of(e))) || (get(e "type") == "output")
+
+defn node-h(e):
+  base =: (HEAD + 6) + (port-rows(e) * ROW) + (count(params-of(e)) * PROW)
+  =>: base + if(has-thumb?(e) (THUMB + 10) 6)
+
+defn node-size(e): if(frame?(e) get(e "size" [240 160]) vector(NW node-h(e)))
+
+# Port places in the node's own space.
+defn in-port-pos(e i): vector(0 ((HEAD + 6) + (i * ROW) + (ROW / 2)))
+defn out-port-pos(e i): vector(NW ((HEAD + 6) + (i * ROW) + (ROW / 2)))
+
+defn port-index(specs name): first(keep-indexed(fn([i sp] when((sp.0 == name) i)) specs))
+
+# The world place of port "n1.u" (side "in" or "out").
+defn port-world(doc wp ref side):
+  r =: weft-ref(ref)
+  e =: ent(doc r.0)
+  p =: get(wp r.0)
+  i =: when(e port-index(if((side == "in") ins-of(e) outs-of(e)) r.1))
+  when (e && p && i):
+    off =: if((side == "in") in-port-pos(e i) out-port-pos(e i))
+    v-add: p off
+
+# ---- wires ----
+
+defn wires(doc): get(doc "wires" [])
+
+defn wire-into(doc ref): first(filter(\(get(_1 "to") == ref) wires(doc)))
+
+defn wires-of(doc id):
+  pre =: str(id ".")
+  filter: \(clojure::string/starts-with?(get(_1 "from") pre) || clojure::string/starts-with?(get(_1 "to") pre)) wires(doc)
+
+defn node-of(ref): first(weft-ref(ref))
+
+# Connect out-ref to in-ref, replacing whatever fed that input. nil when that
+# would make a loop.
+defn connect(doc from to):
+  ws =: vec(remove(\(get(_1 "to") == to) wires(doc)))
+  doc2 =: assoc(doc "wires" conj(ws hash-map("from" from "to" to)))
+  if empty?(get(weft-order(doc-nodes(doc2)) "loop")):
+    then: doc2
+    else: nil
+
+defn disconnect(doc to): assoc(doc "wires" vec(remove(\(get(_1 "to") == to) wires(doc))))
+
+# Remove entities (a frame takes what is in it along) and their wires.
+defn remove-ents(doc ids):
+  live =: filter(\(ent(doc _1)) ids)
+  all =: set(concat(live mapcat(\(descendants(doc _1)) live)))
+  gone? =: fn([w] (contains?(all node-of(get(w "from"))) || contains?(all node-of(get(w "to")))))
+  doc =: assoc(doc "entities" apply(dissoc ents(doc) all))
+  =>: assoc(doc "wires" vec(remove(gone? wires(doc))))
+
+# ---- the pattern the weft plugin runs ----
+
+defn node-in(doc id):
+  pre =: str(id ".")
+  ws =: filter(\(clojure::string/starts-with?(get(_1 "to") pre)) wires(doc))
+  into: hash-map() map(\(vector(second(weft-ref(get(_1 "to"))) get(_1 "from"))) ws)
+
+defn doc-nodes(doc):
+  mapv: partial(doc-node doc) sort-by(\(sort-key(get(_1 "id"))) nodes(doc))
+
+defn doc-node(doc e):
+  i =: node-in(doc get(e "id"))
+  ps =: get(e "params" hash-map())
+  base =: hash-map("id" get(e "id") "type" get(e "type"))
+  base =: if(empty?(ps) base assoc(base "params" ps))
+  =>: if(empty?(i) base assoc(base "in" i))
+
+defn output-id(doc): get(first(sort-by(\(get(_1 "id")) filter(\(get(_1 "type") == "output") nodes(doc)))) "id")
+
+# The exported pattern: the nodes the output needs, in the order they run,
+# no layout.
+defn doc-pattern(doc):
+  ns =: doc-nodes(doc)
+  byid =: into(hash-map() map(\(vector(get(_1 "id") _1)) ns))
+  need =: feeding(byid output-id(doc))
+  ord =: filter(need get(weft-order(ns) "order"))
+  =>: hash-map("format" 1 "kind" "weft-pattern" "name" get(doc "name") "output" output-id(doc) "nodes" mapv(\(get(byid _1)) ord))
+
+# Every node, for the editor's previews: unwired nodes show their pictures too.
+defn doc-pattern-all(doc):
+  ns =: doc-nodes(doc)
+  =>: hash-map("output" output-id(doc) "nodes" ns)
+
+# The ids that node id needs, itself included.
+defn feeding(byid id):
+  loop [seen set(vector()) todo vector(id)]:
+    if empty?(todo):
+      then: seen
+      else:
+        n =: peek(todo)
+        more =: if((n && not(contains?(seen n))) remove(seen weft-deps(get(byid n hash-map()))) vector())
+        recur: if(n conj(seen n) seen) into(pop(todo) more)
+
+# What each output port carries, "num" or "color", for wire and port colours.
+defn port-types(doc):
+  ns =: doc-nodes(doc)
+  byid =: into(hash-map() map(\(vector(get(_1 "id") _1)) ns))
+  =>: reduce(partial(port-types-step byid) hash-map() get(weft-order(ns) "order"))
+
+defn port-in-type(acc nd sp):
+  r =: get(get(nd "in" hash-map()) sp.0)
+  d =: get(get(nd "params" hash-map()) sp.0 sp.2)
+  cond:
+    r: get(acc r "num")
+    (string?(d) && clojure::string/starts-with?(d "#")): "color"
+    else: "num"
+
+defn port-types-step(byid acc id):
+  nd =: get(byid id)
+  t =: weft-type(get(nd "type"))
+  anyc =: some(\(_1 == "color") map(partial(port-in-type acc nd) get(t "in" [])))
+  =>: reduce(fn([a o] assoc(a str(id "." o.0) if((o.1 == "any") if(anyc "color" "num") o.1))) acc get(t "out" []))
+
+# ---- files ----
+
+defn round2(x): if(integer?(x) x (clojure::math/round(x * 100) / 100.0))
+
+defn clean-ent(e):
+  e =: dissoc(e "rot" "scale")
+  e =: assoc(e "pos" mapv(round2 get(e "pos")))
+  e =: if(get(e "size") assoc(e "size" mapv(round2 get(e "size"))) e)
+  =>: if(empty?(get(e "params" hash-map())) dissoc(e "params") e)
+
+# The graph as its file (entities as a list, sorted by id).
+defn doc-file(doc):
+  es =: sort-by(\(sort-key(get(_1 "id"))) vals(ents(doc)))
+  =>: hash-map("format" 1 "kind" FILE-KIND "name" get(doc "name") "next" get(doc "next" 1) "nodes" mapv(clean-ent es) "wires" wires(doc))
+
+# "n12" sorts after "n9".
+defn sort-key(id):
+  m =: re-matches(/([a-z]+)([0-9]+)/ str(id))
+  if m:
+    then: vector(m.1 parse-long(m.2))
+    else: vector(str(id) 0)
+
+# A file back into a document, or a string saying what is wrong with it.
+defn file-doc(f):
+  cond:
+    not(map?(f)): "not a graph file"
+    (get(f "kind") != FILE-KIND): str("not a Weftwork graph (kind is " get(f "kind") ")")
+    (get(f "format" 1) > 1): str("made by a newer Weftwork (format " get(f "format") ")")
+    else:
+      es =: get(f "nodes" [])
+      bad =: first(remove(\(frame?(_1) || weft-type(get(_1 "type"))) es))
+      if bad:
+        then: str("unknown node type " get(bad "type"))
+        else:
+          m =: into(hash-map() map(\(vector(get(_1 "id") _1)) es))
+          =>: hash-map("name" get(f "name" "Untitled") "entities" m "wires" vec(get(f "wires" [])) "next" get(f "next" (count(es) + 1)))
+
+# ---- YAML text, for the YAML panel ----
+# The engine writes YAML files itself (the fs effect), but a game can't turn
+# data into YAML text, so the panel's text comes from this small writer. It
+# follows the engine's style: id and name first, short lists on one line.
+
+CS =: str(":" " ")
+
+yaml-words =: set(vector("yes" "no" "true" "false" "null" "on" "off" "y" "n"))
+
+defn yaml-scalar(v):
+  cond:
+    nil?(v): "null"
+    (v == true): "true"
+    (v == false): "false"
+    integer?(v): str(v)
+    number?(v): str(round2(v))
+    (string?(v) && re-matches(/[A-Za-z_][A-Za-z0-9_ .-]*/ v) && not(contains?(yaml-words v))): v
+    else: str("'" clojure::string/replace(str(v) "'" "''") "'")
+
+defn yaml-key-order(m):
+  ks =: sort(keys(m))
+  front =: filter(\(contains?(m _1)) vector("id" "name"))
+  =>: concat(front remove(\((_1 == "id") || (_1 == "name")) ks))
+
+defn yaml-plain?(v): not(map?(v) || sequential?(v))
+
+defn yaml-flow(v):
+  cond:
+    map?(v): str("{" clojure::string/join(", " map(\(str(_1 CS yaml-scalar(get(v _1)))) yaml-key-order(v))) "}")
+    sequential?(v): str("[" clojure::string/join(", " map(yaml-scalar v)) "]")
+    else: yaml-scalar(v)
+
+defn yaml-short?(v): (map?(v) || sequential?(v)) && (count(v) <= 8) && every?(yaml-plain? if(map?(v) vals(v) v))
+
+defn yaml-pad(ind): apply(str repeat(ind " "))
+
+defn yaml-entry(v ind k):
+  pad =: yaml-pad(ind)
+  x =: get(v k)
+  cond:
+    (yaml-plain?(x) || yaml-short?(x) || empty?(x)): vector(str(pad k CS yaml-flow(x)))
+    sequential?(x): cons(str(pad k ":") yaml-lines(x ind))
+    else: cons(str(pad k ":") yaml-lines(x (ind + 2)))
+
+defn yaml-item(ind x):
+  if (map?(x) && not(empty?(x))):
+    then:
+      ls =: yaml-lines(x (ind + 2))
+      cons: str(yaml-pad(ind) "- " subs(first(ls) (ind + 2))) rest(ls)
+    else: vector(str(yaml-pad(ind) "- " yaml-flow(x)))
+
+defn yaml-lines(v ind):
+  cond:
+    map?(v): mapcat(partial(yaml-entry v ind) yaml-key-order(v))
+    sequential?(v): mapcat(partial(yaml-item ind) v)
+    else: vector(str(yaml-pad(ind) yaml-scalar(v)))
+
+defn yaml-text(v): str(clojure::string/join("\n" yaml-lines(v 0)) "\n")
