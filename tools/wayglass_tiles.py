@@ -21,7 +21,7 @@ of memory, see FRICTION.md).
 Needs shapely (pip install shapely). The Natural Earth GeoJSON comes from
 github.com/nvkelso/natural-earth-vector and is kept in --cache.
 
-  python3 tools/wayglass_tiles.py                  # max zoom 6
+  python3 tools/wayglass_tiles.py                  # max zoom 7 (about 75 s, 18 MB)
   python3 tools/wayglass_tiles.py --max-zoom 4     # quicker, smaller
 """
 import argparse, json, math, os, sqlite3, sys, time, urllib.request
@@ -213,7 +213,7 @@ def tile_places(places, z, x, y, limit=40):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--max-zoom", type=int, default=6)
+    ap.add_argument("--max-zoom", type=int, default=7)
     ap.add_argument("--cache", default=os.path.join(ROOT, "out", "natural-earth"))
     ap.add_argument("--db", default=os.path.join(ROOT, "wayglass-atlas", ".data", "atlas.sqlite"))
     ap.add_argument("--basemap", default=os.path.join(ROOT, "wayglass", "data", "basemap.json"))
