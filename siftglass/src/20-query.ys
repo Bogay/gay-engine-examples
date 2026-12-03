@@ -1,0 +1,101 @@
+!ys-0
+
+# ---- the query: filters, search and sort, and what follows from them ----
+#
+# The state keeps the query as the app shows it (filters as chips, the
+# search text, the sorted column). query-of turns it into the map
+# table-query takes; whenever that changes, requery works out the rows
+# again (an index vector into the table) and everything drawn from them:
+# the selected column's summary and the chart's numbers. Drawing then only
+# reads what is in the state.
+
+OPS =:: ["=", "!=", ">", ">=", "<", "<=", "contains", "!contains", "starts", "empty", "!empty"]
+OP-LABELS =:: ["is", "is not", ">", ">=", "<", "<=", "contains", "lacks", "starts with", "is empty", "not empty"]
+
+defn op-label(op):
+  i =: first(keep-indexed(\(when((_2 == op) _1)) OPS))
+  =>: if(i nth(OP-LABELS i) op)
+
+defn needs-value?(op): not(contains?(set(["empty" "!empty"]) op))
+
+defn columns(s): get-in(s ["table" "columns"]) || vector()
+defn types(s): get-in(s ["table" "types"]) || vector()
+
+defn col-type(s c):
+  i =: first(keep-indexed(\(when((_2 == c) _1)) columns(s)))
+  =>: when(i nth(types(s) i))
+
+defn number-columns(s): vec(filter(\(col-type(s _) == "number") columns(s)))
+
+# What table-query is asked.
+defn query-of(s):
+  =>: hash-map("where" mapv(\(vector(get(_ "col") get(_ "op") get(_ "value"))) get(s "filters")) "search" get(s "search" "") "sort" get(s "sort"))
+
+defn add-filter(s col op value):
+  f =: hash-map("col" col "op" op "value" value)
+  if some(\(_ == f) get(s "filters")):
+    then: s
+    else: assoc(s "filters" conj(vec(get(s "filters")) f) "scroll" [0 0])
+
+defn drop-filter(s i):
+  fs =: get(s "filters")
+  =>: assoc(s "filters" vec(concat(subvec(fs 0 i) subvec(fs (i + 1)))) "scroll" [0 0])
+
+defn chip-text(f):
+  v =: get(f "value")
+  str: get(f "col") " " op-label(get(f "op")) if(needs-value?(get(f "op")) str(" " v) "")
+
+# A header click: sort by it, then the other way, then not at all.
+defn cycle-sort(s col):
+  cur =: get(s "sort")
+  next =:
+    cond:
+      (cur.0 != col): vector(col "asc")
+      (cur.1 == "asc"): vector(col "desc")
+      else: nil
+  =>: assoc(s "sort" next)
+
+# Work the rows out again, with everything that follows from them. Runs
+# only when the query, the table, the selected column or the chart changed.
+defn requery(s):
+  =>: if(get(s "table") requery-on(s get(s "table")) s)
+
+defn requery-on(s t):
+  idx =: try(table-query(t query-of(s)) catch(Exception e ex-message(e)))
+  ok =: vector?(idx)
+  s =: assoc(s "idx" if(ok idx vector()) "query-error" when(not(ok) idx) "asked" asked-of(s))
+  s =: assoc(s "stats" column-stats(s))
+  =>: assoc(s "chart-data" chart-data(s))
+
+# Everything requery depends on: when this differs from the last, run it.
+defn asked-of(s):
+  vector: query-of(s) get(s "table-id") get(s "col") get(s "chart")
+
+defn column-stats(s):
+  c =: get(s "col")
+  t =: get(s "table")
+  when (t && c): stats-on(t c get(s "idx"))
+
+defn stats-on(t c idx):
+  st =: table-stats(t c idx)
+  hist =: when((get(st "type") == "number") table-hist(t c idx {"bins" 24}))
+  =>: assoc(st "hist" hist)
+
+# Open a table that was just read: a fresh query on it, or the one the last
+# session had on the same file.
+defn open-table(s made):
+  if get(made "table"):
+    then: open-good(s get(made "table"))
+    else: assoc(s "loading" nil "msg" str("Couldn't read " get(s "src") " (" get(made "error") ")"))
+
+defn open-good(s t):
+  id =: get(s "src")
+  cols =: get(t "columns")
+  pend =: get(s "pending")
+  same =: pend && (get(pend "src") == id)
+  fresh =: hash-map("filters" vector() "search" "" "sort" nil "chart" default-chart(t) "tab" get(s "tab" 0))
+  q =: if(same merge(fresh select-keys(pend ["filters" "search" "sort" "chart" "tab"])) fresh)
+  s =: merge(s q)
+  s =: assoc(s "table" t "table-id" id "loading" nil "pending" nil "scroll" [0 0] "selected-row" nil "widths" column-widths(t) "col" first(cols) "query-error" nil)
+  s =: assoc(s "msg" str(fmt-int(get(t "rows")) " rows, " count(cols) " columns from " get(source-by-id(s id) "name" id)))
+  =>: requery(s)
