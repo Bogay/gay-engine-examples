@@ -18,7 +18,7 @@ split panes, context menus, dialogs, tooltips, toasts and undo are all prelude c
 
 | What | Measured |
 |---|---|
-| Size | 1,660 lines of YS in 6 files, plus the `weft` plugin (429 lines) and 116 lines of tests; two fonts copied from the engine's editor, an icon from `tools/weftwork_icon.py` |
+| Size | 1,660 lines of YS in 6 files, plus the `weft` plugin (429 lines) and 123 lines of tests; two fonts copied from the engine's editor, an icon from `tools/weftwork_icon.py` |
 | Load to first frame, headless (`shot`) | 1.1 s, 231 MB peak RSS |
 | An update with nothing to evaluate (a mouse move) | 13 ms headless: building the panels and the canvas of 14 nodes |
 | Running the graph for the preview, 48 x 48 | Tartan (14 nodes, no noise) 29 ms; Bloom (15 nodes, 3-octave noise) 114 ms, almost all of it `noise-fbm` (about 43 µs a sample, 2,304 samples). 32 x 32: 17 / 56 ms; 64 x 64: 42 / 191 ms |
@@ -26,7 +26,7 @@ split panes, context menus, dialogs, tooltips, toasts and undo are all prelude c
 | Window under Xvfb, 900 mouse moves | RSS 331 MB after 150 moves, 341-343 MB after 300 to 900: flat |
 | Window doing nothing | 2.0-2.3 cores busy (lavapipe draws every frame, #471). The game itself updates only on input |
 | Web export (`bundle --web` from an engine checkout, #355) | 14 MB. Headless Chromium: WebGL2 ready in 0.90 s, 11.8 ms per update; WebGPU ready in 0.89 s, 11.3 ms per update. Pictures match the desktop. Palette drag, save, export and reopening a saved graph after a reload all work (the player's folder is OPFS) |
-| Tests | 39 checks in 2 files (`gay-engine test weftwork`, 1.7 s): wiring by mouse, loops refused, frames moving their nodes, dropping into and out of frames, undo, delete, duplicate, frame, tidy, save, export, open, close asking first, and the export drawing exactly the editor's preview |
+| Tests | 40 checks in 2 files (`gay-engine test weftwork`, 1.7 s): wiring by mouse, loops refused, frames moving their nodes, dropping into and out of frames, undo, delete, duplicate, frame, tidy, save, export, open, close asking first, and the export drawing exactly the editor's preview |
 
 ## What worked well
 
@@ -119,5 +119,5 @@ Severity as in Sprout's log: **high** blocks or badly slows an app of this kind,
 | Speed on ysc | panels and canvas in 13 ms an update; evaluation 20-114 ms per change at 48 x 48, dominated by YS noise |
 | Saves and files | `user://` and the YAML writer work the same on desktop and web; getting files out does not (#480) |
 | Web export | WebGL2 and WebGPU both work, saves survive a reload |
-| Tests | 39 checks, including mouse-driven canvas interactions |
+| Tests | 40 checks, including mouse-driven canvas interactions |
 | Known limits | no native code from a game repository (#101), no file dialogs (#480) |

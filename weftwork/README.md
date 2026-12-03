@@ -89,7 +89,7 @@ editor's preview.
 
 ```bash
 gay-engine run weftwork          # the app (saves go to weftwork/user/)
-gay-engine test weftwork         # 2 files, 39 checks
+gay-engine test weftwork         # 2 files, 40 checks
 gay-engine shot weftwork --out out/weftwork.png --ticks 2
 # the web export, from an engine checkout after scripts/build-web.sh (#355)
 gay-engine bundle ../gay-engine-examples/weftwork --web --out ../gay-engine-examples/out/web
