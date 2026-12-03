@@ -1,0 +1,106 @@
+!ys-0
+
+# Wayglass's rules: the projection, distances, which tiles the screen
+# needs, the tile answers, search, measuring, pins and pacing.
+
+s0 =: test-init(1)
+
+# ---- the projection ----
+taipei =:: [25.0358, 121.5683]
+mx =: lon-mx(taipei.1)
+my =: lat-my(taipei.0)
+back =: vector(my-lat(my) mx-lon(mx))
+cam =: hash-map("cx" mx "cy" my "z" 5)
+mid =: to-screen(cam mx my)
+round-trip =: to-world(cam 100 200)
+kept =: zoom-at(cam 100 200 7)
+under =: to-screen(kept round-trip.0 round-trip.1)
+
+# ---- the sphere ----
+london =:: [51.5074, -0.1278]
+paris =:: [48.8566, 2.3522]
+lp =: gc-dist(london paris)
+arc =: gc-points(london [40.7128, -74.006] 16)
+pacific =: unwrap-path([[35.68, 139.69], [37.77, -122.42]])
+bar =: scale-bar(0 1 140)
+
+# ---- tiles ----
+world =: assoc(s0 "cam" hash-map("cx" 0.5 "cy" 0.5 "z" 1))
+online =: assoc-in(world ["server"] merge(world.server {"state" "online" "max-z" 7}))
+near =: assoc(online "cam" cam-fix(hash-map("cx" mx "cy" my "z" 6)))
+asks =: wanted(near)
+sent =: test-step(near {})
+tile-ids =: filter(\(_ == "get") keep(\(get(_ "http")) test-effects(near {})))
+k0 =: first(keys(sent.out-tiles))
+defn answer(k a): hash-map("http" hash-map(str("t/" k) a))
+got =: test-step(sent answer(k0 {"ok" true "status" 200 "body" {"z" 6 "land" [[[0, 0], [512, 0], [512, 512]]]}}))
+sea =: test-step(sent answer(k0 {"ok" false "status" 404 "body" {"error" "open sea"}}))
+gone =: test-step(sent answer(k0 {"ok" false "status" 0 "error" "refused"}))
+lent =: best-tile(near 6 53 27)
+meta =: test-step(s0 {"http" {"meta" {"ok" true "status" 200 "body" {"meta" {"max_zoom" "7"}}}}})
+no-meta =: test-step(s0 {"http" {"meta" {"ok" false "status" 0 "error" "refused"}}})
+full =: assoc(near "cache" into(hash-map() map(\(vector(str("9/" _ "/0") {"d" nil "at" _})) range(CACHE-MAX + 5))))
+trimmed =: trim-cache(full)
+
+# ---- search ----
+offline =: assoc-in(s0 ["server" "state"] "offline")
+typed =: test-run(offline [{"pressed" ["/"]} {"text" "Tai"}])
+online-typed =: test-run(meta [{"pressed" ["/"]} {"text" "Tai"}])
+answered =: test-step(online-typed {"http" {"search" {"ok" true "status" 200 "body" [{"name" "Taipei" "country" "Taiwan" "lat" 25.03 "lon" 121.56 "pop" 6900273 "capital" true}]}}})
+flown =: test-step(answered {"pressed" ["enter"]})
+landed =: test-run(flown repeat(200 {"dt" 0.0167}))
+
+# ---- measuring and pins ----
+mstate =: test-step(s0 {"pressed" ["m"]})
+clicked =: test-run(mstate [{"pressed" ["mouse-left"] "keys" ["mouse-left"] "mouse" {"x" 300 "y" 300}}
+                            {"released" ["mouse-left"] "mouse" {"x" 300 "y" 300}}
+                            {"pressed" ["mouse-left"] "keys" ["mouse-left"] "mouse" {"x" 600 "y" 250}}
+                            {"released" ["mouse-left"] "mouse" {"x" 600 "y" 250}}])
+undone =: test-step(clicked {"pressed" ["backspace"]})
+quick =: test-step(mstate {"pressed" ["mouse-left"] "released" ["mouse-left"] "mouse" {"x" 300 "y" 300}})
+pinned =: test-step(s0 {"pressed" ["p"] "mouse" {"x" 400 "y" 300}})
+unpinned =: test-step(pinned {"pressed" ["p"] "mouse" {"x" 401 "y" 299}})
+dragged =: test-run(s0 [{"pressed" ["mouse-left"] "keys" ["mouse-left"] "mouse" {"x" 400 "y" 300}}
+                        {"keys" ["mouse-left"] "mouse" {"x" 500 "y" 300}}
+                        {"released" ["mouse-left"] "mouse" {"x" 500 "y" 300}}])
+wheeled =: test-step(s0 {"mouse" {"x" 200 "y" 200 "wheel" -4}})
+
+=>: check(
+  truthy("lat/lon survive the projection" \((abs((_.0 - taipei.0)) < 0.000001) && (abs((_.1 - taipei.1)) < 0.000001)) back)
+  expect("the camera's point is in the middle" mid vector(480.0 300.0))
+  truthy("zooming at a point keeps it under the cursor" \((abs((_.0 - 100)) < 0.001) && (abs((_.1 - 200)) < 0.001)) under)
+  truthy("London to Paris is about 344 km" \(abs((_ - 343560)) < 1000) lp)
+  expect("an arc has n + 1 points" count(arc) 17)
+  truthy("and ends at the far end" \(abs((_.1 - -74.006)) < 0.0001) last(arc))
+  truthy("a line over the Pacific doesn't jump across the map" \(abs((_.1.0 - _.0.0)) < 0.5) pacific)
+  truthy("the scale bar is a round number no wider than asked" \((_.1 <= 140) && some(partial(== long(_.0)) [1000000 2000000 5000000 10000000])) bar)
+  expect("without the atlas, tiles stop at the basemap" tile-zoom(world 6) 2)
+  expect("with it, they go as deep as it has" tile-zoom(near 6.5) 6)
+  truthy("near Taipei the screen wants tiles" \(_ > 4) count(asks))
+  expect("the nearest the middle comes first" first(asks) vector(6 53 27))
+  expect("six requests at most go out" count(sent.out-tiles) MAX-OUT)
+  truthy("each one is an http effect" \(_ > 0) count(tile-ids))
+  truthy("a tile that came is cached" \(get(_ "d")) get(got.cache k0))
+  expect("and no longer out" contains?(got.out-tiles k0) false)
+  truthy("open sea is cached as nothing" \(contains?(_ "d") && nil?(get(_ "d"))) get(sea.cache k0))
+  expect("no answer takes the atlas offline" gone.server.state "offline")
+  truthy("until a tile comes, an ancestor stands in" \(_.0 <= 2) lent)
+  expect("the atlas says how deep it goes" vector(meta.server.state meta.server.max-z) vector("online" 7))
+  expect("an atlas that doesn't answer is offline" no-meta.server.state "offline")
+  expect("the cache keeps its size" count(trimmed.cache) CACHE-MAX)
+  truthy("offline, search looks through the bundled places" \(some(\(_.name == "Taipei") _)) typed.search.results)
+  truthy("online, it asks the atlas" \(_.busy) online-typed.search)
+  expect("and shows its answer" first(answered.search.results).name "Taipei")
+  truthy("Enter flies there" \(get(_ "fly")) flown)
+  expect("the flight speeds up the updates" flown.rate 60)
+  truthy("and lands on Taipei" \(abs((_.cam.cx - lon-mx(121.56))) < 0.0001) landed)
+  expect("then stops them" landed.rate 0)
+  expect("two clicks measure one leg" count(clicked.measure.pts) 2)
+  truthy("the leg has a length" \(_ > 1000000) measure-total(clicked.measure.pts))
+  expect("backspace takes a point back" count(undone.measure.pts) 1)
+  expect("a click inside one update counts too" count(quick.measure.pts) 1)
+  expect("P drops a pin" count(pinned.pins) 1)
+  truthy("and saves it" \(some(\(get(_ "save")) _)) test-effects(s0 {"pressed" ["p"] "mouse" {"x" 400 "y" 300}}))
+  expect("P on a pin takes it up" count(unpinned.pins) 0)
+  truthy("dragging moves the map with the mouse" \(_.cam.cx < s0.cam.cx) dragged)
+  truthy("the wheel zooms in" \(_.cam.z > s0.cam.z) wheeled))

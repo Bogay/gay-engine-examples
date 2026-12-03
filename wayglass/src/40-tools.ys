@@ -1,0 +1,179 @@
+!ys-0
+
+# The tools: flying to a place, place search, measuring and pins.
+
+# ---- flying ----
+
+defn fly-ease(t): t * (t * (3 - (2 * t)))
+
+# Fly the camera to `to`: it zooms out on the way when the trip is long,
+# so the map never streaks past (a simple version of van Wijk and Nuij's
+# smooth zoom and pan).
+defn fly-to(s to):
+  from =: s.cam
+  dx =: wrap(((to.cx - from.cx) + 0.5) 0 1) - 0.5
+  to =: cam-fix(assoc(to "cx" (from.cx + dx)))
+  dy =: to.cy - from.cy
+  d =: clojure::math/sqrt(((dx * dx) + (dy * dy)))
+  low =: min(from.z to.z)
+  fit =: if((d > 0) (clojure::math/log((W / (256 * d))) / clojure::math/log(2)) low)
+  bump =: clamp((low - fit) 0 8)
+  dur =: 0.5 + (0.12 * bump)
+  =>: assoc(s "fly" hash-map("from" from "to" assoc(to "cx" (from.cx + dx)) "t" 0 "dur" dur "bump" bump))
+
+defn fly-zoom(s sx sy dz):
+  z =: clamp((s.cam.z + dz) MIN-Z MAX-Z)
+  =>: fly-to(s zoom-at(s.cam sx sy z))
+
+defn step-fly(s in):
+  f =: s.fly
+  if f:
+    then:
+      t =: min(1 (f.t + (in.dt / f.dur)))
+      e =: fly-ease(t)
+      a =: f.from
+      b =: f.to
+      z =: lerp(a.z b.z e) - (f.bump * clojure::math/sin((PI * e)))
+      cam =: hash-map("cx" lerp(a.cx b.cx e) "cy" lerp(a.cy b.cy e) "z" z)
+      s =: assoc(s "cam" cam-fix(cam))
+      =>: if((t >= 1) dissoc(s "fly") assoc-in(s ["fly" "t"] t))
+    else: s
+
+defn place-cam(p):
+  z =: if((p.pop > 5000000) 6.5 if((p.pop > 500000) 7.5 8.5))
+  =>: hash-map("cx" lon-mx(p.lon) "cy" lat-my(p.lat) "z" if(p.capital max(z 6.5) z))
+
+# ---- search ----
+
+defn new-search()::
+  open: false
+  text: ''
+  results: []
+  sel: 0
+  busy: false
+  asked: ''
+
+defn open-search(s): assoc(s "search" assoc(new-search() "open" true))
+defn close-search(s): assoc-in(s ["search" "open"] false)
+
+defn result-of(p)::
+  name:: get(p "name")
+  country:: get(p "country" "")
+  lat:: get(p "lat")
+  lon:: get(p "lon")
+  pop:: get(p "pop" 0)
+  capital:: boolean(get(p "capital"))
+
+# Search the places that come with the app (the biggest 1,200 or so).
+defn local-search(s q):
+  q =: clojure::string/lower-case(q)
+  hit =: \(clojure::string/starts-with?(clojure::string/lower-case(_.0) q))
+  =>: mapv(\(hash-map("name" _.0 "country" _.1 "lat" _.2 "lon" _.3 "pop" _.4 "capital" _.5)) take(8 filter(hit s.places)))
+
+defn run-search(s):
+  q =: clojure::string/trim(s.search.text)
+  cond:
+    empty?(q): assoc(s "search" merge(s.search hash-map("results" vector() "sel" 0 "busy" false "asked" q)))
+    (s.server.state == "online"):
+      s =: assoc(s "search" merge(s.search hash-map("busy" true "asked" q)))
+      =>: send(s http-get("search" str(s.server.url "/search?limit=8&q=" url-encode(q))))
+    else: assoc(s "search" merge(s.search hash-map("results" local-search(s q) "sel" 0 "busy" false "asked" q)))
+
+# Percent-encode what would break a query string (the rest goes as typed;
+# both HTTP clients send UTF-8).
+URL-ESC =:: {" ": "%20", "&": "%26", "#": "%23", "?": "%3F", "+": "%2B", "%": "%25", "=": "%3D", "/": "%2F"}
+
+defn url-encode(t): apply(str map(\(get(URL-ESC str(_) str(_))) t))
+
+defn took-search(s a):
+  sr =: assoc(s.search "busy" false)
+  if get(a "ok"):
+    then: assoc(s "search" assoc(sr "results" mapv(result-of get(a "body" vector())) "sel" 0))
+    else: assoc(s "search" assoc(sr "results" local-search(s sr.asked) "sel" 0))
+
+defn go-to-result(s i):
+  r =: get(s.search.results i)
+  if r:
+    then:
+      s =: fly-to(s place-cam(r))
+      =>: assoc(close-search(s) "found" r)
+    else: s
+
+defn search-keys(s in):
+  p =: \(get-in(in ["pressed" _]) || get-in(in ["repeated" _]))
+  sr =: s.search
+  n =: count(sr.results)
+  cond:
+    p("escape"): close-search(s)
+    p("enter"): go-to-result(s sr.sel)
+    p("down"): assoc-in(s ["search" "sel"] if((n > 0) mod((sr.sel + 1) n) 0))
+    p("up"): assoc-in(s ["search" "sel"] if((n > 0) mod((sr.sel + (n - 1)) n) 0))
+    else:
+      t =: type-into(sr.text in)
+      t =: subs(t 0 min(count(t) 40))
+      if (t != sr.text):
+        then: run-search(assoc-in(s ["search" "text"] t))
+        else: s
+
+# ---- measuring ----
+
+defn measure-total(pts):
+  =>: apply(+ 0 map(gc-dist pts rest(pts)))
+
+defn measure-add(s ll): update-in(s ["measure" "pts"] conj ll)
+
+defn measure-undo(s):
+  pts =: s.measure.pts
+  assoc-in s ["measure" "pts"]: if(empty?(pts) pts pop(pts))
+
+# The measured path on screen: great-circle arcs, so a long line curves
+# the way it does on a Mercator map.
+defn measure-view(s):
+  pts =: s.measure.pts
+  cam =: s.cam
+  arcs =: if((count(pts) > 1) mapcat(\(butlast(gc-points(_1 _2 32))) pts rest(pts)) vector())
+  path =: unwrap-path(concat(arcs if(seq(pts) vector(last(pts)) vector())))
+  x0 =: if(seq(path) path.0.0 cam.cx)
+  shift =: clojure::math/round((cam.cx - x0))
+  screen =: mapv(\(to-screen(cam (_.0 + shift) _.1)) path)
+  col =: pal(s "accent")
+  dots =: mapv(\(hash-map("circle" vector(_.0 _.1 4) "color" col)) map(\(to-screen(cam (_.0 + shift) _.1)) unwrap-path(pts)))
+  total =: measure-total(pts)
+  end =: if(seq(dots) get(last(dots) "circle") nil)
+  =>: concat(if((count(screen) > 1) vector(hash-map("polyline" screen "color" col "width" 2.5 "joint" "round" "cap" "round")) vector())
+             dots
+             if((end && (count(pts) > 1)) vector(hash-map("text" fmt-dist(total) "x" (end.0 + 8) "y" (end.1 - 22) "font" "sans-bold" "size" 16 "color" col "outline" vector(2 pal(s "halo")))) vector()))
+
+# ---- pins ----
+
+defn pin-near(s sx sy):
+  cam =: s.cam
+  first: keep-indexed(\(when((v-dist(pin-screen(cam _2) vector(sx sy)) < 12) _1)) s.pins)
+
+# A pin's place on screen, on the copy of the world nearest the middle.
+defn pin-screen(cam p):
+  mx =: lon-mx(p.lon)
+  mx =: mx + clojure::math/round((cam.cx - mx))
+  =>: to-screen(cam mx lat-my(p.lat))
+
+defn toggle-pin(s sx sy):
+  i =: pin-near(s sx sy)
+  pins =:
+    if i:
+      then: vec(concat(subvec(s.pins 0 i) subvec(s.pins (i + 1))))
+      else:
+        ll =: screen-latlon(s.cam sx sy)
+        =>: conj(s.pins hash-map("lat" ll.0 "lon" ll.1 "n" (count(s.pins) + 1)))
+  =>: send(assoc(s "pins" pins) save-effect(pins "pins"))
+
+defn pins-view(s):
+  cam =: s.cam
+  col =: pal(s "accent")
+  mapcat _ s.pins:
+    fn(p):
+      q =: pin-screen(cam p)
+      x y =: q
+      vector:
+        hash-map("poly" vector(vector(x y) vector((x - 6) (y - 14)) vector((x + 6) (y - 14))) "color" col)
+        hash-map("circle" vector(x (y - 16) 7) "color" col)
+        hash-map("circle" vector(x (y - 16) 3) "color" "#ffffff")

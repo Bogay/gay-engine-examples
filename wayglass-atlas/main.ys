@@ -1,0 +1,76 @@
+!ys-0
+
+# WAYGLASS ATLAS: the tile server behind the Wayglass map viewer.
+#
+#   GET /                      -> what the atlas holds
+#   GET /tiles/:z/:x/:y.json   -> one vector tile (JSON), 404 for open sea
+#   GET /search?q=..&limit=N   -> places whose name starts with q, biggest first
+#
+#   python3 tools/wayglass_tiles.py      # build .data/atlas.sqlite (Natural Earth)
+#   gay-server dev wayglass-atlas        # http://127.0.0.1:8790
+#   gay-server test wayglass-atlas --db
+
+routes =::
+- [GET, /,                 home]
+- [GET, /tiles/:z/:x/:y,   tile]
+- [GET, /search,           search]
+
+# The browser build of Wayglass asks from another origin.
+middleware =:: [cors]
+
+# Tiles never change once built, so a browser or proxy may keep them a day.
+CACHE =:: {"cache-control": "public, max-age=86400"}
+
+defn home(req):
+  ask sql('SELECT k, v FROM meta'):
+    fn(r):
+      json:
+        hash-map("name" "wayglass-atlas" "meta" reduce(\(assoc(_1 _2.k _2.v)) hash-map() get(r "rows" vector()))
+                 "tiles" "/tiles/{z}/{x}/{y}.json" "search" "/search?q=")
+
+defn whole(s hi):
+  when re-matches(/^[0-9]{1,3}$/ s):
+    n =: parse-long(s)
+    when (n <= hi): n
+
+defn tile(req):
+  y-text =: replace(req.params.y /\.json$/ "")
+  z =: whole(req.params.z 24)
+  n =: if(z bit-shift-left(1 z) 0)
+  x =: whole(req.params.x 99999999)
+  y =: whole(y-text 99999999)
+  if z && x && y && (x < n) && (y < n):
+    then:
+      ask sql('SELECT body FROM tiles WHERE z = ? AND x = ? AND y = ?' z x y):
+        fn(r):
+          cond:
+            not(r.ok): json(500 hash-map("error" "the atlas is closed"))
+            empty?(r.rows): json(404 hash-map("error" "open sea") CACHE)
+            else: text(200 r.rows.0.body merge(CACHE hash-map("content-type" "application/json")))
+    else: json(400 hash-map("error" "send /tiles/z/x/y.json with whole numbers inside the map"))
+
+defn limit-of(req):
+  n =: get(req.query "limit" "8")
+  =>: if(re-matches(/^[0-9]{1,2}$/ n) clamp(parse-long(n) 1 20) 8)
+
+defn search(req):
+  q =: clojure::string/lower-case(trim(str(get(req.query "q" ""))))
+  if (count(q) >= 1) && (count(q) <= 60):
+    then:
+      like =: str(replace(q /[%_\\]/ "") "%")
+      sel =: 'SELECT name, country, lat, lon, pop, rank, capital FROM places WHERE ascii LIKE ? OR lower(name) LIKE ? ORDER BY capital DESC, pop DESC LIMIT ?'
+      ask sql(sel like like limit-of(req)):
+        fn(r):
+          if r.ok:
+            json(mapv(place-out r.rows))
+            json(500 hash-map("error" "the atlas is closed"))
+    else: json(400 hash-map("error" "send q, 1 to 60 characters"))
+
+defn place-out(r)::
+  name:: r.name
+  country:: r.country
+  lat:: r.lat
+  lon:: r.lon
+  pop:: r.pop
+  rank:: r.rank
+  capital:: r.capital == 1

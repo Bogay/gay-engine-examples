@@ -1,0 +1,181 @@
+!ys-0
+
+# The panels over the map: the search box, the layer buttons, the zoom
+# buttons and the status bar.
+
+SEARCH-BOX =:: [16, 16, 320, 38]
+ROW-H =: 34
+BTN-W =: 120
+BTN-H =: 30
+
+# [id label key] for the buttons down the right side.
+BUTTONS =::
+- [borders, Borders, '1']
+- [rivers, Rivers, '2']
+- [labels, Names, '3']
+- [grid, Grid, '4']
+- [tiles, Tiles, '5']
+- [night, Night, T]
+- [measure, Measure, M]
+
+defn button-rect(i): vector((W - (BTN-W + 16)) (16 + (i * (BTN-H + 6))) BTN-W BTN-H)
+
+defn zoom-rect(i): vector((W - 52) (300 + (i * 42)) 36 36)
+
+defn inside?(r x y): (x >= r.0) && (x < (r.0 + r.2)) && (y >= r.1) && (y < (r.1 + r.3))
+
+defn result-rect(i): vector(SEARCH-BOX.0 (SEARCH-BOX.1 + SEARCH-BOX.3 + 4 + (i * ROW-H)) SEARCH-BOX.2 ROW-H)
+
+# What of the HUD is under (x, y): a keyword-like string, or nil for the map.
+defn hud-at(s x y):
+  b =: first(keep-indexed(\(when(inside?(button-rect(_1) x y) _2.0)) BUTTONS))
+  z =: first(keep(\(when(inside?(zoom-rect(_) x y) if((_ == 0) "zoom-in" "zoom-out"))) vector(0 1)))
+  results =: if(s.search.open count(s.search.results) 0)
+  r =: first(keep(\(when(inside?(result-rect(_) x y) str("result-" _))) range(results)))
+  cond:
+    b: b
+    z: z
+    r: r
+    inside?(SEARCH-BOX x y): "search"
+    (y >= (H - 30)): "status"
+    else: nil
+
+defn on?(s id):
+  cond:
+    (id == "night"): s.theme == "night"
+    (id == "measure"): s.measure.on
+    else: boolean(get(s.layers id))
+
+defn toggle(s id):
+  cond:
+    (id == "night"): assoc(s "theme" if((s.theme == "night") "paper" "night"))
+    (id == "measure"): assoc(s "measure" hash-map("on" not(s.measure.on) "pts" vector()))
+    else: update-in(s ["layers" id] not)
+
+defn hud-click(s id):
+  cond:
+    (id == "search"): open-search(s)
+    (id == "zoom-in"): fly-zoom(s (W / 2) (H / 2) 1)
+    (id == "zoom-out"): fly-zoom(s (W / 2) (H / 2) -1)
+    (id == "status"): retry-now(s)
+    clojure::string/starts-with?(id "result-"): go-to-result(s parse-long(subs(id 7)))
+    some(\(_.0 == id) BUTTONS): toggle(s id)
+    else: s
+
+defn retry-now(s):
+  if (s.server.state == "offline"):
+    then: ask-server(assoc-in(s ["server" "state"] "asking"))
+    else: s
+
+# ---- drawing ----
+
+defn panel(s r): hash-map("rect" r "color" pal(s "panel"))
+defn panel-line(s r): hash-map("rect" r "fill" false "line" 1 "color" pal(s "panel-line"))
+
+defn label(s t x y opts):
+  merge(hash-map("text" t "x" x "y" y "font" "sans" "size" 15 "color" pal(s "text")) opts)
+
+defn search-view(s):
+  sr =: s.search
+  b =: SEARCH-BOX
+  hint =: if(sr.open "Type a place, Enter to fly there" "Search places   ( / )")
+  box =: vector(panel(s b) panel-line(s b)
+                hash-map("circle" vector((b.0 + 18) (b.1 + 17) 6) "fill" false "line" 2 "color" pal(s "muted"))
+                hash-map("line" vector((b.0 + 22) (b.1 + 21) (b.0 + 27) (b.1 + 26)) "width" 2 "color" pal(s "muted")))
+  t =: if(empty?(sr.text) label(s hint (b.0 + 36) (b.1 + 10) hash-map("color" pal(s "muted") "font" "sans-italic"))
+                          label(s str(sr.text if(sr.open "|" "")) (b.0 + 36) (b.1 + 9) hash-map("size" 17)))
+  rows =: if(sr.open result-rows(s) vector())
+  =>: concat(box vector(t) rows)
+
+defn result-rows(s):
+  sr =: s.search
+  rs =: sr.results
+  none =: empty?(rs) && not(empty?(sr.text))
+  note =: if(sr.busy "Searching the atlas..." if(none "No place by that name" nil))
+  if note:
+    then:
+      r =: result-rect(0)
+      =>: vector(panel(s r) label(s note (r.0 + 14) (r.1 + 9) hash-map("color" pal(s "muted") "font" "sans-italic")))
+    else:
+      mapcat _ range(count(rs)):
+        fn(i):
+          p =: get(rs i)
+          r =: result-rect(i)
+          sel =: i == sr.sel
+          vector:
+            hash-map("rect" r "color" if(sel pal(s "accent") pal(s "panel")))
+            label(s p.name (r.0 + 14) (r.1 + 8) hash-map("font" if(p.capital "sans-bold" "sans") "color" if(sel "#ffffff" pal(s "text"))))
+            label(s p.country ((r.0 + r.2) - 12) (r.1 + 9) hash-map("align" "right" "size" 13 "color" if(sel "#ffffffcc" pal(s "muted"))))
+
+defn buttons-view(s):
+  mapcat _ range(count(BUTTONS)):
+    fn(i):
+      b =: get(BUTTONS i)
+      r =: button-rect(i)
+      on =: on?(s b.0)
+      vector:
+        hash-map("rect" r "color" if(on pal(s "accent") pal(s "panel")))
+        panel-line(s r)
+        label(s b.1 (r.0 + 12) (r.1 + 7) hash-map("color" if(on "#ffffff" pal(s "text"))))
+        label(s b.2 ((r.0 + r.2) - 10) (r.1 + 8) hash-map("align" "right" "size" 13 "color" if(on "#ffffffaa" pal(s "muted"))))
+
+defn zoom-view(s):
+  mapcat _ vector(0 1):
+    fn(i):
+      r =: zoom-rect(i)
+      cx =: r.0 + 18
+      cy =: r.1 + 18
+      bar =: hash-map("rect" vector((cx - 8) (cy - 1.5) 16 3) "color" pal(s "text"))
+      =>: vector(panel(s r) panel-line(s r) bar
+             if((i == 0) hash-map("rect" vector((cx - 1.5) (cy - 8) 3 16) "color" pal(s "text")) bar))
+
+defn status-text(s):
+  srv =: s.server
+  out =: count(s.out-tiles)
+  cond:
+    (srv.state == "online"): str("Atlas online · " count(s.cache) " tiles cached" if((out > 0) str(" · " out " loading") ""))
+    (srv.state == "asking"): "Asking the atlas..."
+    else: str("Atlas offline (zoom 0-" s.base-z " only) · click to retry")
+
+defn status-view(s):
+  y =: H - 30
+  cam =: s.cam
+  ll =: screen-latlon(cam s.mouse.0 s.mouse.1)
+  sb =: scale-bar(ll.0 cam.z 140)
+  m =: s.measure
+  mid =: if(m.on str("Measuring " fmt-dist(measure-total(m.pts)) " · Backspace undoes · Esc ends")
+                fmt-latlon(ll))
+  vector:
+    hash-map("rect" vector(0 y W 30) "color" pal(s "panel"))
+    hash-map("line" vector(0 y W y) "color" pal(s "panel-line") "width" 1)
+    hash-map("rect" vector(16 (y + 19) sb.1 4) "color" pal(s "text"))
+    hash-map("rect" vector(16 (y + 13) 2 10) "color" pal(s "text"))
+    hash-map("rect" vector(((16 + sb.1) - 2) (y + 13) 2 10) "color" pal(s "text"))
+    label(s fmt-dist(sb.0) (24 + sb.1) (y + 8) hash-map("size" 14))
+    label(s str("z " fmt-fixed(cam.z 1)) 240 (y + 8) hash-map("size" 14 "color" pal(s "muted")))
+    label(s mid 300 (y + 8) hash-map("size" 14 "font" if(m.on "sans-bold" "sans") "color" if(m.on pal(s "accent") pal(s "text"))))
+    label(s str(status-text(s) "   ·   Natural Earth") (W - 16) (y + 8) hash-map("size" 14 "align" "right" "color" pal(s "muted")))
+
+# Where the panels are, so place names keep out from under them.
+defn hud-boxes(s):
+  results =: if(s.search.open max(1 count(s.search.results)) 0)
+  b =: SEARCH-BOX
+  =>: vector(vector(b.0 b.1 b.2 (b.3 + (results * (ROW-H + 1))))
+             vector((W - (BTN-W + 16)) 16 BTN-W (count(BUTTONS) * (BTN-H + 6)))
+             vector((W - 52) 300 36 78)
+             vector(0 (H - 30) W 30))
+
+# The place the search flew to: a ring around it.
+defn found-view(s):
+  f =: s.found
+  if f:
+    then: found-rings(s pin-screen(s.cam f))
+    else: vector()
+
+defn found-rings(s q):
+  col =: pal(s "accent")
+  =>: vector(hash-map("circle" vector(q.0 q.1 11) "fill" false "line" 2.5 "color" col)
+             hash-map("circle" vector(q.0 q.1 17) "fill" false "line" 1 "color" col))
+
+defn hud-view(s):
+  concat(search-view(s) buttons-view(s) zoom-view(s) status-view(s))
