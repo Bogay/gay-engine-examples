@@ -81,7 +81,10 @@ Severity as in Sprout's log.
    editing those numbers short of running the game; the scene editor's 3D tool shows
    entities, not meshes made at run time. A track editor is a game's own business, but a
    game-made mesh showing in the editor would help.
-5. **YS traps, again** (low) ([#357](https://github.com/Bogay/ysengine/issues/357)):
+5. **"no mesh" warnings on the first frame** (low) ([#551](https://github.com/Bogay/ysengine/issues/551),
+   found by Skerrywind). `run` logs a dozen "no mesh" lines for the 9 meshes `init` makes
+   (the title draws them before the `mesh-make` effects land); nothing is wrong after that.
+6. **YS traps, again** (low) ([#357](https://github.com/Bogay/ysengine/issues/357)):
    - `best: nil` in a data block (`defn new-car(...)::`) is the string `"nil"`, not nil
      (YAML's null is `null`); `fmt-time` then failed far away ("expected a number, got
      string");

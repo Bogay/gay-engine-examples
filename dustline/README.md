@@ -7,8 +7,8 @@ long hill and a crest before the last bend. A race takes a little over a minute.
 
 | | |
 |---|---|
-| Accelerate | Up, W, pad RT or A |
-| Brake, reverse | Down, S, pad LT or B |
+| Accelerate | Up, W, pad RT or the A button |
+| Brake, reverse | Down, S, pad LT or the B button |
 | Steer | Left and Right, A and D, the left stick |
 | Pause | Esc, P, pad Start (Q on the pause screen gives up) |
 | Props | B swaps between one baked mesh and one command each (see FRICTION.md) |
