@@ -63,7 +63,7 @@ ends the match for both.
 ## Running it
 
 ```bash
-cargo install --git https://github.com/Bogay/ysengine --rev 083fe44 gay-engine --locked
+cargo install --git https://github.com/Bogay/ysengine --rev 96f5e46 gay-engine --locked
 gay-engine run saltmarch
 gay-engine test saltmarch     # 28 checks, online agreement included
 ```
