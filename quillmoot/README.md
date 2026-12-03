@@ -1,0 +1,90 @@
+# Quillmoot
+
+A whiteboard for several people at once, made with GAY Engine as a readiness test for apps
+that aren't games. Draw with a pen or a marker, add boxes, ovals, arrows and sticky notes,
+select and move things, pan and zoom, undo and redo, and export the board as SVG. Every
+person's pointer shows on everyone else's screen with their name.
+
+There are three ways to open a board:
+
+| | Where it lives | Who can join |
+|---|---|---|
+| **On this computer** | `user://boards/<name>.json`, saved a moment after each change | you |
+| **Shared board** | the board server, `../quillmoot-server` (a gay-server app) | anyone who opens the same name, whenever they like; it stays there |
+| **Live room** | a room on a relay (`gay-engine serve`), by rollback netcode | 2 to 4 people who join before it starts; every stroke shows as it is drawn |
+
+## Controls
+
+| | |
+|---|---|
+| Pen, Marker, Eraser | P, M, E |
+| Box, Oval, Arrow | R, O, A |
+| Note | N, then click and type (Esc or Ctrl+Enter finishes it; double-click a note to edit it) |
+| Select | V: click or drag a box around things, drag them to move, Delete removes, Ctrl+A selects all |
+| Pan | H, or hold Space, the middle or the right button with any tool |
+| Zoom | the wheel, around the pointer; 0 goes back to the start |
+| Ink and size | 1 to 8, `[` and `]`, or the swatches on the left |
+| Undo, redo | Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) |
+| Export | Ctrl+E or the Export button: an SVG in `user://exports/`, and on the clipboard |
+| Copy and paste a board | Ctrl+C copies the board as JSON; Ctrl+V on another board adds it |
+
+Undo is your own: it takes back the last thing you did, even if someone else drew since.
+
+## Running it
+
+```bash
+cargo install --git https://github.com/Bogay/ysengine --rev f89daee gay-engine gay-server --locked
+
+gay-engine run quillmoot                       # boards on this computer
+gay-server run quillmoot-server                # shared boards: http://127.0.0.1:8790
+gay-engine run quillmoot                       # ...then "Open shared board", in as many windows as you like
+
+gay-engine serve                               # a relay on port 7878, for live rooms
+gay-engine run quillmoot --relay ws://HOST:7878           # "Live room", then a room in the lobby
+gay-engine run quillmoot --net ws://HOST:7878/my-room --players 3   # or straight into a room
+
+gay-engine test quillmoot                      # 23 checks
+gay-server test quillmoot-server --db          # the server's 16 checks
+```
+
+The window can be resized; the board fills it. The web export works the same way (WebGL2 or
+WebGPU): shared boards reach the server from the page (the server allows any origin), and
+`play.html?net=ws://HOST:7878/room` joins a live room, with desktop and browser players in
+the same room.
+
+## How it works
+
+- **A board is a list of ops** (`src/10-board.ys`): add an item, delete items, move items,
+  edit a note's text. Each item gets its box and its draw command once, when it goes on the
+  board, so `view` only collects them. Each op knows how to undo itself (`undo-ops`).
+- **A desk is one person** (`src/20-desk.ys`): their tool, ink, view, what they are dragging,
+  their selection and their undo history. `desk-step` turns an input into ops.
+- **Shared boards** (`src/40-sync.ys`, `../quillmoot-server`): the server keeps every op in
+  one order and never looks inside them. A client shows the ops the server has confirmed plus
+  its own that it hasn't heard back yet, so drawing never waits for the network; when the
+  server's order comes back, every client folds the same ops and gets the same board. One
+  long poll is always out (the server answers as soon as there is a change or someone else's
+  pointer moved), ops go up in batches, and the pointer at most 10 times a second. A new or
+  late client reads the whole log, 200 ops a page.
+- **Live rooms**: every player's desk is in the state and every machine steps all of them on
+  that player's input, so the rooms need nothing else: rollback, the desync check and
+  recordings come with it. Ovals use `det-sin`/`det-cos` so desktop and browser players
+  compute the same numbers. When anyone presses Home the room ends for everyone (rooms can't
+  lose a player and go on), and every machine copies the board to its clipboard: paste it
+  into another board with Ctrl+V.
+
+## Files
+
+- `main.ys`: config and the three scenes
+- `src/10-board.ys` the board and its ops, `20-desk.ys` the tools and toolbar,
+  `40-sync.ys` the shared board's client, `50-files.ys` saving and SVG, `60-view.ys` drawing,
+  `70-home.ys` the home screen, the lobby and the three modes
+- `tests/quillmoot.ys`: the ops, the tools, two clients of a shared board, two machines of
+  a live room
+- `demo.jsonl`: the gallery's sketch, `bench.jsonl`: two players drawing at once (for
+  `bench --rollback`); both from `python3 tools/quillmoot_demo.py`
+- `assets/cubic.ttf`: [Cubic 11](https://github.com/ACh-K/Cubic-11), an OFL pixel font with
+  Chinese characters (`assets/cubic-OFL.txt`), for the toolbar and the notes. `dot.png` and
+  `icon.png` come from `python3 tools/quillmoot_art.py quillmoot`.
+
+See [FRICTION.md](FRICTION.md) for what building it showed about the engine.

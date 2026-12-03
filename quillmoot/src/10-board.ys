@@ -1,0 +1,217 @@
+!ys-0
+
+# The board: items in drawing order, changed only by ops.
+#
+#   board  {"items" {id item} "order" [id ...]}
+#   item   {"id" "kind" "color" ...} plus, once on a board, "box" [x0 y0 x1 y1]
+#          and "cmd" (its draw command, made once here so view only reads it)
+#     pen, marker   "width" "pts" [[x y] ...]
+#     box, oval     "width" "a" [x y] "b" [x y] (opposite corners)
+#     arrow         "width" "a" (tail) "b" (head)
+#     note          "at" [x y] (top left) "text"
+#   op     {"op" "add" "item" it}            adds it on top (or replaces the same id)
+#          {"op" "del" "ids" [id ...]}
+#          {"op" "move" "ids" [id ...] "d" [dx dy]}
+#          {"op" "edit" "id" id "text" t}
+#
+# Every place a board lives folds the same ops in the same order: the live
+# room's update on every machine, and every client of a shared board in the
+# server's order. So nothing here may depend on anything but the board and
+# the op, and the maths stays exact (det-sin for ovals).
+
+NOTE-W =: 168
+NOTE-PAD =: 10
+NOTE-FONT =:: {font: cubic, size: 12}
+
+# The pastel paper a note gets for each ink.
+PAPER =::
+  '#1d1d1f': '#ecebe6'
+  '#d6336c': '#ffd6e3'
+  '#e8710a': '#ffe0c2'
+  '#e0b000': '#fff1a8'
+  '#2b9348': '#d3f2d9'
+  '#2f6fde': '#d6e6ff'
+  '#7c4dcc': '#e8dcff'
+  '#868e96': '#e9ecef'
+
+# A unit circle, worked out once with the same maths on every machine.
+RING =: mapv(\(vector(det-cos((_ * 6.283185307179586) / 40) det-sin((_ * 6.283185307179586) / 40))) range(40))
+
+defn board-new(): hash-map("items" hash-map() "order" vector())
+
+defn board-items(b): mapv(\(get(b.items _)) b.order)
+
+defn board-item(b id): get(b.items id)
+
+# --- what an item covers, and how it looks
+
+defn pts-box(pts pad):
+  xs =: map(first pts)
+  ys =: map(second pts)
+  =>: vector((apply(min xs) - pad) (apply(min ys) - pad) (apply(max xs) + pad) (apply(max ys) + pad))
+
+defn note-lines(it): text-wrap(get(it "text" "") (NOTE-W - (2 * NOTE-PAD)) NOTE-FONT)
+
+defn note-h(it):
+  n =: count(clojure::string/split-lines(str(note-lines(it) " ")))
+  =>: max(64 ((n * text-line-height(NOTE-FONT)) + (2 * NOTE-PAD)))
+
+defn item-box(it):
+  k =: it.kind
+  w =: get(it "width" 0)
+  cond:
+    ((k == "pen") || (k == "marker")): pts-box(it.pts (w / 2))
+    (k == "note"): vector(it.at.0 it.at.1 (it.at.0 + NOTE-W) (it.at.1 + note-h(it)))
+    else: pts-box(vector(it.a it.b) (w + 6))
+
+defn oval-pts(a b):
+  cx =: (a.0 + b.0) / 2
+  cy =: (a.1 + b.1) / 2
+  rx =: abs(b.0 - a.0) / 2
+  ry =: abs(b.1 - a.1) / 2
+  =>: mapv(\(vector((cx + (rx * _.0)) (cy + (ry * _.1)))) RING)
+
+defn arrow-head(a b w):
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  len =: max(sqrt(((dx * dx) + (dy * dy))) 0.001)
+  ux =: dx / len
+  uy =: dy / len
+  l =: min((len * 0.5) (10 + (w * 3)))
+  bx =: b.0 - (ux * l)
+  by =: b.1 - (uy * l)
+  h =: l * 0.55
+  =>: vector(b vector((bx - (uy * h)) (by + (ux * h))) vector((bx + (uy * h)) (by - (ux * h))))
+
+defn note-cmd(it):
+  x =: it.at.0
+  y =: it.at.1
+  h =: note-h(it)
+  paper =: get(PAPER it.color "#fff1a8")
+  =>: hash-map("group" vector(hash-map("rect" vector((x + 3) (y + 4) NOTE-W h) "color" "#00000022") hash-map("rect" vector(x y NOTE-W h) "color" paper) hash-map("rect" vector(x y NOTE-W 6) "color" it.color) hash-map("text" note-lines(it) "x" (x + NOTE-PAD) "y" (y + NOTE-PAD + 2) "font" "cubic" "size" 12 "color" "#26231f")))
+
+defn item-cmd(it):
+  k =: it.kind
+  c =: it.color
+  w =: get(it "width" 2)
+  cond:
+    (k == "pen"): hash-map("polyline" it.pts "color" c "width" w "joint" "round" "cap" "round")
+    (k == "marker"): hash-map("polyline" it.pts "color" str(c "55") "width" w "joint" "round" "cap" "round")
+    (k == "box"): hash-map("polyline" vector(it.a vector(it.b.0 it.a.1) it.b vector(it.a.0 it.b.1)) "color" c "width" w "closed" true "joint" "miter")
+    (k == "oval"): hash-map("polyline" oval-pts(it.a it.b) "color" c "width" w "closed" true "joint" "round")
+    (k == "arrow"): hash-map("group" vector(hash-map("polyline" vector(it.a it.b) "color" c "width" w "cap" "round") hash-map("poly" arrow-head(it.a it.b w) "color" c)))
+    (k == "note"): note-cmd(it)
+    else: hash-map("rect" vector(0 0 0 0))
+
+# An item as it sits on a board: with its box and draw command.
+defn placed(it): assoc(it "box" item-box(it) "cmd" item-cmd(it))
+
+# An item as it travels and is saved: without them.
+defn bare(it): dissoc(it "box" "cmd")
+
+# --- ops
+
+defn shift-pt(p d): vector((p.0 + d.0) (p.1 + d.1))
+
+defn shift-item(it d):
+  k =: it.kind
+  cond:
+    ((k == "pen") || (k == "marker")): assoc(it "pts" mapv(\(shift-pt(_ d)) it.pts))
+    (k == "note"): assoc(it "at" shift-pt(it.at d))
+    else: assoc(it "a" shift-pt(it.a d) "b" shift-pt(it.b d))
+
+defn add-item(b it):
+  id =: it.id
+  order =: if(contains?(b.items id) b.order conj(b.order id))
+  =>: assoc(b "items" assoc(b.items id placed(it)) "order" order)
+
+defn del-items(b ids):
+  gone =: set(filter(\(contains?(b.items _)) ids))
+  if empty?(gone):
+    then: b
+    else: assoc(b "items" apply(dissoc b.items gone) "order" vec(remove(\(contains?(gone _)) b.order)))
+
+defn move-one(d items id):
+  if contains?(items id):
+    then: assoc(items id placed(shift-item(get(items id) d)))
+    else: items
+
+defn move-items(b ids d): assoc(b "items" reduce(partial(move-one d) b.items ids))
+
+defn edit-item(b id t):
+  it =: get(b.items id)
+  =>: if(it assoc-in(b ["items" id] placed(assoc(bare(it) "text" t))) b)
+
+defn apply-op(b op):
+  k =: get(op "op")
+  cond:
+    (k == "add"): add-item(b op.item)
+    (k == "del"): del-items(b op.ids)
+    (k == "move"): move-items(b op.ids op.d)
+    (k == "edit"): edit-item(b op.id op.text)
+    else: b
+
+defn apply-ops(b ops): reduce(apply-op b ops)
+
+# The ops that take op back, worked out on the board before op runs.
+defn undo-ops(b op):
+  k =: get(op "op")
+  cond:
+    (k == "add"):
+      old =: board-item(b op.item.id)
+      =>: if(old vector(hash-map("op" "add" "item" bare(old))) vector(hash-map("op" "del" "ids" vector(op.item.id))))
+    (k == "del"): mapv(\(hash-map("op" "add" "item" bare(_))) keep(\(board-item(b _)) op.ids))
+    (k == "move"): vector(hash-map("op" "move" "ids" op.ids "d" vector((0 - op.d.0) (0 - op.d.1))))
+    (k == "edit"): vector(hash-map("op" "edit" "id" op.id "text" get(board-item(b op.id) "text" "")))
+    else: vector()
+
+# --- finding items
+
+defn box-has?(bx p): (bx.0 <= p.0) && (p.0 <= bx.2) && (bx.1 <= p.1) && (p.1 <= bx.3)
+
+defn box-grow(bx r): vector((bx.0 - r) (bx.1 - r) (bx.2 + r) (bx.3 + r))
+
+defn box-in?(inner outer): (outer.0 <= inner.0) && (inner.2 <= outer.2) && (outer.1 <= inner.1) && (inner.3 <= outer.3)
+
+defn rect-box(a b): vector(min(a.0 b.0) min(a.1 b.1) max(a.0 b.0) max(a.1 b.1))
+
+# Squared distance from p to the segment a-b.
+defn seg-d2(p a b):
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  l2 =: (dx * dx) + (dy * dy)
+  t =: if((l2 > 0) clamp(((((p.0 - a.0) * dx) + ((p.1 - a.1) * dy)) / l2) 0 1) 0)
+  ex =: p.0 - (a.0 + (t * dx))
+  ey =: p.1 - (a.1 + (t * dy))
+  =>: (ex * ex) + (ey * ey)
+
+defn path-near?(pts closed p r):
+  segs =: if(closed map(vector pts concat(rest(pts) vector(first(pts)))) map(vector pts rest(pts)))
+  segs =: if(empty?(segs) vector(vector(first(pts) first(pts))) segs)
+  =>: boolean(some(\(seg-d2(p _.0 _.1) <= (r * r)) segs))
+
+# The item's ink passes within r of p (an eraser, a click on a thin line).
+defn item-near?(it p r):
+  k =: it.kind
+  w =: get(it "width" 2)
+  rr =: r + (w / 2)
+  cond:
+    not(box-has?(box-grow(it.box r) p)): false
+    ((k == "pen") || (k == "marker")): path-near?(it.pts false p rr)
+    (k == "box"): path-near?(vector(it.a vector(it.b.0 it.a.1) it.b vector(it.a.0 it.b.1)) true p rr)
+    (k == "oval"): path-near?(oval-pts(it.a it.b) true p rr)
+    (k == "arrow"): path-near?(vector(it.a it.b) false p rr)
+    else: true
+
+# The topmost item under p: notes by their paper, the rest by their ink.
+defn item-hit?(p r it): if((it.kind == "note") box-has?(it.box p) item-near?(it p r))
+
+defn item-at(b p r): first(filter(partial(item-hit? p r) reverse(board-items(b))))
+
+defn items-in(b bx): mapv(\(_.id) filter(\(box-in?(_.box bx)) board-items(b)))
+
+defn items-box(b ids):
+  bs =: keep(\(get(board-item(b _) "box")) ids)
+  if empty?(bs):
+    then: nil
+    else: vector(apply(min map(\(_.0) bs)) apply(min map(\(_.1) bs)) apply(max map(\(_.2) bs)) apply(max map(\(_.3) bs)))

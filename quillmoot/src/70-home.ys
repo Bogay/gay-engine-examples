@@ -1,0 +1,251 @@
+!ys-0
+
+# The home screen, the relay's lobby, and a board in one of three modes:
+#   solo    a board file on this computer
+#   shared  a board on the board server (40-sync.ys)
+#   live    a relay room: every player's desk is in the state, and every
+#           machine steps them all on their own players' inputs
+
+PEOPLE =:: ['#d6336c', '#2f6fde', '#2b9348', '#e8710a']
+
+defn people-color(p): nth(PEOPLE mod(p 4))
+
+defn clean-board(t):
+  t =: clojure::string/replace(clojure::string/lower-case(clojure::string/trim(str(t))) /[^a-z0-9-]+/ "-")
+  t =: clojure::string/replace(t /^-+/ "")
+  t =: subs(t 0 min(40 count(t)))
+  =>: if((t == "") "sketch" t)
+
+defn home-ui(): ui-new(hash-map("theme" THEME))
+
+defn relay?(env): boolean(get-in(env ["lobby" "relay"]))
+
+defn start(env):
+  seed =: abs(env.seed)
+  prefs =: get(get(env "saves" hash-map()) "prefs" hash-map())
+  base =::
+    t: 0
+    seed:: seed
+    scene: home
+    mode: null
+    net:: get(env "net")
+    relay:: relay?(env)
+    room:: get-in(env ["lobby" "room"])
+    user:: get(prefs "user" str("guest" mod(seed 100)))
+    name:: get(prefs "board" "sketch")
+    seats:: get(prefs "seats" 2)
+    client:: str("c" mod(seed 1000000000))
+    ui:: home-ui()
+    lobby: null
+    shared-list: []
+    local-list: []
+    server: asking
+    note: ""
+    board:: board-new()
+    desks: []
+    sync: null
+  if net-online?(env):
+    then: start-live(base env)
+    else: fx(base http-get("boards" "http://localhost:8790/boards") fs-list("boards" "user://boards"))
+
+defn start-live(s env):
+  n =: net-count(env)
+  desks =: mapv(\(desk-new(_ str("p" _) net-name(env _))) range(n))
+  =>: assoc(s "scene" "board" "mode" "live" "name" str("live room " get(s "room" "")) "desks" desks)
+
+# --- home
+
+defn server-list(s in):
+  cond:
+    http-ok?(in "boards"): assoc(s "shared-list" vec(take(6 map(\(_.board) http-body(in "boards")))) "server" "online")
+    http-answer(in "boards"): assoc(s "server" "offline")
+    else: s
+
+defn home-lists(s in):
+  s =: server-list(s in)
+  es =: fs-entries(in "boards")
+  =>: if(es assoc(s "local-list" vec(take(6 keep(\(when(clojure::string/ends-with?(_.name ".json") subs(_.name 0 (count(_.name) - 5)))) es)))) s)
+
+defn home-box(s):
+  sc =: get(s "screen" vector(W H))
+  =>: vector(max(16 ((sc.0 - 560) / 2)) max(16 ((sc.1 - 520) / 2)))
+
+defn pick-buttons(ui prefix names x y):
+  reduce(\(ui-button(_1 str(prefix _2) vector((x + (mod(_2 3) * 172)) (y + (quot(_2 3) * 30)) 166 26) nth(names _2))) ui range(count(names)))
+
+defn picked-name(ui prefix names): first(keep(\(when(ui-clicked?(ui str(prefix _)) nth(names _))) range(count(names))))
+
+defn home-widgets(s in):
+  o =: home-box(s)
+  x =: o.0 + 24
+  y =: o.1
+  ui =: ui-begin(s.ui in)
+  ui =: ui-label(ui "Your name" x (y + 92))
+  ui =: ui-text-field(ui "user" vector((x + 110) (y + 84) 300 28) s.user {"max" 24})
+  ui =: ui-label(ui "Board" x (y + 130))
+  ui =: ui-text-field(ui "name" vector((x + 110) (y + 122) 300 28) s.name {"max" 40})
+  ui =: ui-button(ui "solo" vector(x (y + 170) 250 34) "Open on this computer")
+  ui =: ui-button(ui "shared" vector((x + 262) (y + 170) 250 34) "Open shared board")
+  ui =: if(s.relay ui-button(ui "live" vector(x (y + 212) 250 34) "Live room (relay)") ui)
+  ui =: if(s.relay ui-button(ui "seats" vector((x + 262) (y + 212) 120 34) str(s.seats " people")) ui)
+  ui =: ui-button(ui "quit" vector((x + 392) (y + 212) 120 34) "Quit")
+  ui =: pick-buttons(ui "shared-" s.shared-list x (y + 336))
+  ui =: pick-buttons(ui "local-" s.local-list x (y + 432))
+  =>: ui-end(ui)
+
+defn prefs-fx(s): hash-map("save" hash-map("user" s.user "board" s.name "seats" s.seats) "slot" "prefs")
+
+defn home-update(s in):
+  sc =: get(in "screen")
+  s =: if(sc assoc(s "screen" vector(sc.width sc.height)) s)
+  s =: home-lists(s in)
+  ui =: home-widgets(s in)
+  s =: assoc(s "ui" ui "user" subs(clojure::string/trim(ui-value(ui "user" s.user)) 0 min(24 count(clojure::string/trim(ui-value(ui "user" s.user))))) "name" ui-value(ui "name" s.name))
+  sh =: picked-name(ui "shared-" s.shared-list)
+  lo =: picked-name(ui "local-" s.local-list)
+  cond:
+    sh: open-shared(assoc(s "name" sh))
+    lo: open-solo(assoc(s "name" lo))
+    ui-clicked?(ui "solo"): open-solo(s)
+    ui-clicked?(ui "shared"): open-shared(s)
+    ui-clicked?(ui "live"): fx(assoc(s "scene" "lobby" "lobby" lobby-new({"players" s.seats "delay" 2 "rect" [0 0 W H] "title" "Quillmoot - live rooms" "ui" {"theme" {"font" "cubic" "size" 12}}})) lobby-list() prefs-fx(s))
+    ui-clicked?(ui "seats"): assoc(s "seats" inc(mod((s.seats - 1) 3)))
+    ui-clicked?(ui "quit"): fx(s {"quit" true})
+    else: s
+
+defn the-user(s): if((s.user == "") "guest" s.user)
+
+defn board-scene(s mode):
+  s =: assoc(s "name" clean-board(s.name) "user" the-user(s))
+  =>: assoc(s "scene" "board" "mode" mode "board" board-new() "note" "" "dirty" nil "saving" false "loading" false "leaving" false "desks" vector(desk-new(0 str(if((mode == "shared") s.client str("s" mod(s.seed 1000000000)))) s.user)))
+
+defn open-solo(s):
+  s =: assoc(board-scene(s "solo") "loading" true)
+  =>: fx(s fs-read("load" board-file(s.name) "json") prefs-fx(s))
+
+defn open-shared(s):
+  s =: board-scene(s "shared")
+  r =: sync-open(sync-new(s.name s.client))
+  =>: apply(fx assoc(s "sync" r.0) conj(r.1 prefs-fx(s)))
+
+defn heading(x t y): hash-map("text" t "x" x "y" y "font" "cubic" "size" 12 "color" "#8a857c")
+
+defn home-view(s):
+  o =: home-box(s)
+  x =: o.0 + 24
+  y =: o.1
+  sc =: get(s "screen" vector(W H))
+  srv =: if((s.server == "offline") "The board server isn't answering (gay-server run quillmoot-server)." "Shared boards on the server")
+  head =: vector(hash-map("rect" vector(0 0 sc.0 sc.1) "color" PAPER-BG) hash-map("rect" vector((o.0 + 4) (o.1 + 6) 560 520) "color" "#0000000f") hash-map("rect" vector(o.0 o.1 560 520) "color" "#ffffff") hash-map("rect" vector(o.0 o.1 560 6) "color" "#e0b000") hash-map("text" "Quillmoot" "x" x "y" (y + 26) "font" "cubic" "size" 36 "color" "#26231f") hash-map("text" "a whiteboard for several people at once" "x" (x + 2) "y" (y + 62) "font" "cubic" "size" 12 "color" "#8a857c") heading(x srv (y + 312)) heading(x if(empty?(s.local-list) "No boards on this computer yet" "On this computer") (y + 408)))
+  live =: if(s.relay vector() vector(heading(x "Start with --relay ws://HOST:7878 for live rooms" (y + 260))))
+  =>: vec(concat(head live ui-view(s.ui)))
+
+# --- the lobby (the lobby prelude's screen)
+
+defn lobby-scene-update(s in):
+  lb =: lobby-update(s.lobby in)
+  s =: assoc(s "lobby" lb)
+  if lobby-back?(lb):
+    then: assoc(s "scene" "home")
+    else: apply(fx s lobby-fx(lb))
+
+defn lobby-scene-view(s): vec(concat(vector(hash-map("rect" vector(0 0 W H) "color" "#ffffff")) lobby-view(s.lobby)))
+
+# --- a board
+
+defn desk-asked?(d what): boolean(some(\(_ == what) d.asks))
+
+# Step one desk and put its ops on the board. acc: [state ops-so-far]
+defn step-desk(in acc p):
+  s =: acc.0
+  r =: desk-step(nth(s.desks p) s.board net-input(in p) vector())
+  s =: assoc(s "desks" assoc(s.desks p r.0) "board" apply-ops(s.board r.1))
+  =>: vector(s into(acc.1 r.1))
+
+defn export-fx(s):
+  svg =: board-svg(s.board)
+  if (s.mode == "live"):
+    then: vector({"copy" svg})
+    else: vector(fs-write-text("export" str("user://exports/" s.name ".svg") svg) {"copy" svg})
+
+defn load-answer(s in):
+  data =: fs-data(in "load")
+  cond:
+    data: assoc(s "board" doc-board(data) "loading" false)
+    fs-error(in "load"): assoc(s "loading" false "note" "a new board")
+    else: s
+
+defn export-answer(s in):
+  cond:
+    fs-ok?(in "export"): assoc(s "note" str("SVG saved as user://exports/" s.name ".svg and copied"))
+    fs-error(in "export"): assoc(s "note" str("export failed - " fs-error(in "export")))
+    else: s
+
+defn files-answers(s in):
+  s =: load-answer(s in)
+  s =: if(fs-answer(in "save") assoc(s "saving" false) s)
+  =>: export-answer(s in)
+
+defn board-update(s in):
+  me =: if((s.mode == "live") net-me(s) 0)
+  players =: if((s.mode == "live") range(count(s.desks)) vector(0))
+  r =: reduce(partial(step-desk in) vector(s vector()) players)
+  s =: r.0
+  ops =: r.1
+  cond:
+    (s.mode == "live"): live-after(s me)
+    (s.mode == "solo"): solo-after(files-answers(s in) ops)
+    else: shared-after(files-answers(s in) in ops)
+
+defn live-after(s me):
+  leave? =: some(\(desk-asked?(_ "home")) s.desks)
+  out =: if(desk-asked?(nth(s.desks me) "export") export-fx(s) vector())
+  cond:
+    leave?: apply(fx s conj(out hash-map("copy" json/dump(board-doc(s.board))) if(s.room lobby-leave() hash-map("quit" true))))
+    else: apply(fx s out)
+
+defn go-home(s): fx(assoc(s "scene" "home" "ui" home-ui() "board" board-new()) http-get("boards" "http://localhost:8790/boards") fs-list("boards" "user://boards"))
+
+defn solo-after(s ops):
+  d =: first(s.desks)
+  s =: if(seq(ops) assoc(s "dirty" (s.dirty || s.t)) s)
+  save? =: s.dirty && not(s.saving) && not(s.loading) && (((s.t - s.dirty) >= SAVE-AFTER) || desk-asked?(d "home"))
+  out =: if(save? vector(fs-write-json("save" board-file(s.name) board-doc(s.board))) vector())
+  s =: if(save? assoc(s "dirty" nil "saving" true) s)
+  out =: if(desk-asked?(d "export") into(out export-fx(s)) out)
+  out =: if(desk-asked?(d "copy") conj(out hash-map("copy" json/dump(board-doc(s.board)))) out)
+  cond:
+    desk-asked?(d "home"): apply(fx go-home(s) out)
+    else: apply(fx s out)
+
+defn shared-after(s in ops):
+  d =: first(s.desks)
+  sy =: if(seq(ops) sync-local(s.sync ops) s.sync)
+  r =: sync-step(sy in s.t d.w s.user people-color(mod(s.seed 4)))
+  sy =: r.0
+  s =: assoc(s "sync" sy "board" if((r.2 || seq(ops)) sync-board(sy) s.board))
+  out =: if(desk-asked?(d "export") into(r.1 export-fx(s)) r.1)
+  out =: if(desk-asked?(d "copy") conj(out hash-map("copy" json/dump(board-doc(s.board)))) out)
+  s =: if(desk-asked?(d "home") assoc(s "leaving" true) s)
+  cond:
+    (s.leaving && (empty?(sy.pending) || (sy.status == "offline"))): apply(fx go-home(s) out)
+    else: apply(fx s out)
+
+defn others(s):
+  me =: if((s.mode == "live") net-me(s) 0)
+  cond:
+    (s.mode == "live"): keep(\(when((_.p != me) hash-map("name" _.name "color" people-color(_.p) "w" _.w "drag" _.drag))) s.desks)
+    (s.mode == "shared"): mapv(\(hash-map("name" _.name "color" _.color "w" vector(_.x _.y))) s.sync.here)
+    else: vector()
+
+defn status(s):
+  cond:
+    s.loading: "opening..."
+    (s.mode == "live"): str(count(s.desks) " people in the room, live")
+    (s.mode == "shared"): str("shared - " sync-status(s.sync) if((s.note == "") "" str(" - " s.note)))
+    s.dirty: "on this computer - saving..."
+    else: str("on this computer - saved" if((s.note == "") "" str(" - " s.note)))
+
+defn board-view(s):
+  me =: if((s.mode == "live") net-me(s) 0)
+  =>: desk-view(s nth(s.desks me) s.board others(s) status(s))

@@ -1,0 +1,374 @@
+!ys-0
+
+# A desk: one person's side of the board. Their tool, ink, view (pan and
+# zoom), what they are drawing or dragging, their selection, their undo
+# history and their toolbar. desk-step turns one input into ops for the
+# board; the caller applies them (and, on a shared board, sends them).
+#
+# In a live room every player has a desk in the state and every machine
+# steps all of them on that player's input, so everything here depends on
+# the desk, the board and the input only.
+
+INKS =:: ['#1d1d1f', '#d6336c', '#e8710a', '#e0b000', '#2b9348', '#2f6fde', '#7c4dcc', '#868e96']
+TOOLS =::
+- [pen, Pen, p]
+- [marker, Marker, m]
+- [eraser, Eraser, e]
+- [box, Box, r]
+- [oval, Oval, o]
+- [arrow, Arrow, a]
+- [note, Note, n]
+- [select, Select, v]
+- [hand, Hand, h]
+WIDTHS =::
+  pen: [2, 4, 8]
+  marker: [12, 20, 32]
+  box: [2, 4, 8]
+  oval: [2, 4, 8]
+  arrow: [2, 4, 8]
+BAR-W =: 76
+TOP-H =: 40
+UNDO-CAP =: 100
+
+THEME =::
+  font: cubic
+  size: 12
+  text: '#26231f'
+  dim: '#8a857c'
+  bg: '#ffffff'
+  hover: '#efece4'
+  press: '#e2ddd1'
+  accent: '#2f6fde'
+  focus: '#2f6fde'
+  field: '#ffffff'
+  border: '#d9d4c7'
+
+# No keys drive the toolbar: space pans and the arrows are free.
+NO-KEYS =:: {next: [], prev: [], left: [], right: [], confirm: []}
+
+defn desk-ui(): ui-new(hash-map("theme" THEME "binds" NO-KEYS))
+
+defn desk-new(p author name)::
+  p:: p
+  author:: author
+  name:: name
+  n: 0
+  tool: pen
+  ink:: first(INKS)
+  size: 1
+  cam:: vector((BAR-W + 40) (TOP-H + 40) 1)
+  m:: vector(0 0)
+  w:: vector(0 0)
+  screen:: vector(1024 640)
+  drag: null
+  sel: []
+  undo: []
+  redo: []
+  edit: null
+  asks: []
+  ui:: desk-ui()
+
+# --- the view: screen <-> board
+
+defn to-board(cam m): vector(((m.0 - cam.0) / cam.2) ((m.1 - cam.1) / cam.2))
+
+defn half(v): double(round((v * 2))) / 2
+
+defn snap-pt(p): vector(half(p.0) half(p.1))
+
+defn zoom-at(cam m f):
+  z =: clamp((cam.2 * f) 0.25 4)
+  k =: z / cam.2
+  =>: vector((m.0 - ((m.0 - cam.0) * k)) (m.1 - ((m.1 - cam.1) * k)) z)
+
+defn width-of(d): get(get(WIDTHS d.tool [2 4 8]) d.size 4)
+
+defn next-id(d): vector(assoc(d "n" (d.n + 1)) str(d.author "." (d.n + 1)))
+
+# --- undo: each entry is the ops that did something and the ops that take it back
+
+defn undo-for(b ops):
+  r =: reduce(\(vector(apply-op(_1.0 _2) into(_1.1 reverse(undo-ops(_1.0 _2))))) vector(b vector()) ops)
+  =>: vec(reverse(r.1))
+
+# The desk did ops on board b: remember how to take them back.
+defn did(d b ops):
+  if empty?(ops):
+    then: vector(d ops)
+    else:
+      e =: hash-map("do" ops "undo" undo-for(b ops))
+      =>: vector(assoc(d "undo" push-capped(d.undo e UNDO-CAP) "redo" vector()) ops)
+
+defn undo(d):
+  e =: peek(d.undo)
+  if e:
+    then: vector(assoc(d "undo" pop(d.undo) "redo" conj(d.redo e) "sel" vector()) e.undo)
+    else: vector(d vector())
+
+defn redo(d):
+  e =: peek(d.redo)
+  if e:
+    then: vector(assoc(d "redo" pop(d.redo) "undo" conj(d.undo e)) e.do)
+    else: vector(d vector())
+
+# --- the toolbar
+
+defn tool-button(d ui t k):
+  y =: TOP-H + 8 + (k * 30)
+  on =: d.tool == t.0
+  ui =: ui-button(ui str("tool-" t.0) vector(8 y 60 26) t.1 if(on hash-map("color" "#d6e6ff") hash-map()))
+  =>: ui
+
+defn ink-button(d ui c k):
+  x =: 8 + (mod(k 2) * 31)
+  y =: TOP-H + 288 + (quot(k 2) * 30)
+  ui =: ui-button(ui str("ink-" k) vector(x y 29 26) "" hash-map("color" c))
+  =>: if((d.ink == c) ui-draw(ui hash-map("rect" vector((x - 2) (y - 2) 33 30) "fill" false "line" 2 "color" "#26231f")) ui)
+
+defn size-button(d ui k):
+  x =: 8 + (k * 21)
+  y =: TOP-H + 416
+  on =: d.size == k
+  ui =: ui-button(ui str("size-" k) vector(x y 19 22) "" if(on hash-map("color" "#d6e6ff") hash-map()))
+  =>: ui-draw(ui hash-map("circle" vector((x + 9.5) (y + 11) (1.5 + (k * 2))) "color" "#26231f"))
+
+TOP-BUTTONS =::
+- [undo, Undo, 0]
+- [redo, Redo, 1]
+- [export, Export, 2]
+- [home, Home, 3]
+
+defn top-button(d ui t):
+  x =: (d.screen.0 - 272) + (t.2 * 66)
+  =>: ui-button(ui str("top-" t.0) vector(x 7 60 26) t.1)
+
+defn bar-ui(d in extra):
+  ui =: ui-begin(d.ui in)
+  ui =: ui-draw(ui hash-map("rect" vector(0 TOP-H BAR-W (d.screen.1 - TOP-H)) "color" "#fbfaf6") hash-map("rect" vector(BAR-W TOP-H 1 (d.screen.1 - TOP-H)) "color" "#e2ddd1"))
+  ui =: reduce(\(tool-button(d _1 nth(TOOLS _2) _2)) ui range(count(TOOLS)))
+  ui =: reduce(\(ink-button(d _1 nth(INKS _2) _2)) ui range(count(INKS)))
+  ui =: reduce(\(size-button(d _1 _2)) ui range(3))
+  ui =: reduce(\(top-button(d _1 _2)) ui concat(TOP-BUTTONS extra))
+  =>: ui
+
+defn clicked-tool(ui): first(keep(\(when(ui-clicked?(ui str("tool-" _.0)) _.0)) TOOLS))
+
+defn clicked-ink(ui): first(keep(\(when(ui-clicked?(ui str("ink-" _)) nth(INKS _))) range(count(INKS))))
+
+defn clicked-size(ui): first(filter(\(ui-clicked?(ui str("size-" _))) range(3)))
+
+# --- keys
+
+defn key?(in k): boolean(get-in(in ["pressed" k]))
+
+defn held?(in k): boolean(get-in(in ["keys" k]))
+
+defn ctrl?(in): held?(in "ctrl")
+
+defn key-tool(in): first(keep(\(when(key?(in _.2) _.0)) TOOLS))
+
+defn key-ink(in): first(keep(\(when(key?(in str((_ + 1))) nth(INKS _))) range(count(INKS))))
+
+defn want(d what): assoc(d "asks" conj(d.asks what))
+
+defn set-tool(d t): assoc(d "tool" t "sel" if((t == "select") d.sel vector()) "drag" nil)
+
+# A board pasted with Ctrl+V (a live room copies its board when it ends,
+# and a solo board can be copied the same way): its items, with new ids.
+defn pasted-items(in):
+  t =: clojure::string/trim(get(in "paste" ""))
+  doc =: when(clojure::string/starts-with?(t "{") json/load(t))
+  =>: when((map?(doc) && (get(doc "app") == "quillmoot")) get(doc "items"))
+
+defn paste-board(d b items):
+  r =: reduce(\(vector(next-id(_1.0).0 conj(_1.1 hash-map("op" "add" "item" assoc(_2 "id" next-id(_1.0).1))))) vector(d vector()) items)
+  =>: did(r.0 b r.1)
+
+defn keys-step(d b in):
+  cond:
+    seq(pasted-items(in)): paste-board(d b pasted-items(in))
+    (ctrl?(in) && key?(in "z") && held?(in "shift")): redo(d)
+    (ctrl?(in) && key?(in "z")): undo(d)
+    (ctrl?(in) && key?(in "y")): redo(d)
+    (ctrl?(in) && key?(in "a")): vector(assoc(set-tool(d "select") "sel" b.order) vector())
+    (ctrl?(in) && key?(in "e")): vector(want(d "export") vector())
+    (ctrl?(in) && key?(in "c")): vector(want(d "copy") vector())
+    ctrl?(in): vector(d vector())
+    ((key?(in "delete") || key?(in "backspace")) && seq(d.sel)): did(assoc(d "sel" vector()) b vector(hash-map("op" "del" "ids" d.sel)))
+    key?(in "escape"): vector(assoc(d "sel" vector() "drag" nil) vector())
+    key?(in "0"): vector(assoc(d "cam" vector((BAR-W + 40) (TOP-H + 40) 1)) vector())
+    key-tool(in): vector(set-tool(d key-tool(in)) vector())
+    key-ink(in): vector(assoc(d "ink" key-ink(in)) vector())
+    key?(in "["): vector(assoc(d "size" max(0 (d.size - 1))) vector())
+    key?(in "]"): vector(assoc(d "size" min(2 (d.size + 1))) vector())
+    else: vector(d vector())
+
+# --- notes: typing into one
+
+defn note-typed(t in):
+  t =: type-into(t in)
+  t =: if(key?(in "enter") str(t "\n") t)
+  t =: str(t get(in "paste" ""))
+  =>: subs(t 0 min(count(t) 600))
+
+defn edit-step(d b in):
+  e =: d.edit
+  t =: note-typed(e.text in)
+  done? =: key?(in "escape") || (ctrl?(in) && key?(in "enter"))
+  d =: assoc(d "edit" assoc(e "text" t))
+  if done?:
+    then: finish-edit(d b)
+    else: vector(d vector())
+
+# Stop typing: a new note with text is added, a changed one edited.
+defn finish-edit(d b):
+  e =: d.edit
+  d =: assoc(d "edit" nil)
+  cond:
+    e.new:
+      if (clojure::string/trim(e.text) == ""):
+        then: vector(d vector())
+        else: did(d b vector(hash-map("op" "add" "item" assoc(e.item "text" e.text))))
+    (e.text == get(board-item(b e.id) "text")): vector(d vector())
+    else: did(d b vector(hash-map("op" "edit" "id" e.id "text" e.text)))
+
+defn start-note(d w):
+  r =: next-id(d)
+  it =: hash-map("id" r.1 "kind" "note" "color" d.ink "at" vector((w.0 - 12) (w.1 - 12)) "text" "")
+  =>: assoc(r.0 "edit" hash-map("id" r.1 "new" true "item" it "text" ""))
+
+defn open-note(d it): assoc(d "edit" hash-map("id" it.id "new" false "text" get(it "text" "")))
+
+# --- the pointer
+
+defn ink-start(d w):
+  hash-map("k" "ink" "it" hash-map("kind" d.tool "color" d.ink "width" width-of(d) "pts" vector(w)))
+
+defn ink-more(dr w z):
+  pts =: dr.it.pts
+  p =: peek(pts)
+  dx =: w.0 - p.0
+  dy =: w.1 - p.1
+  far? =: ((dx * dx) + (dy * dy)) >= ((2.5 / z) * (2.5 / z))
+  =>: if(far? assoc-in(dr ["it" "pts"] conj(pts w)) dr)
+
+defn ink-end(d b dr):
+  r =: next-id(d)
+  pts =: dr.it.pts
+  pts =: if((count(pts) == 1) conj(pts shift-pt(first(pts) [0.5 0.5])) pts)
+  =>: did(r.0 b vector(hash-map("op" "add" "item" assoc(dr.it "id" r.1 "pts" pts))))
+
+defn shape-end(d b dr):
+  it =: dr.it
+  big? =: (abs((it.b.0 - it.a.0)) + abs((it.b.1 - it.a.1))) > 4
+  if big?:
+    then:
+      r =: next-id(d)
+      =>: did(r.0 b vector(hash-map("op" "add" "item" assoc(it "id" r.1))))
+    else: vector(d vector())
+
+defn erase-at(dr b w z):
+  hit =: filter(\(item-near?(_ w (6 / z))) board-items(b))
+  =>: assoc(dr "ids" into(dr.ids map(\(_.id) hit)))
+
+defn select-press(d b w in):
+  it =: item-at(b w (5 / d.cam.2))
+  cond:
+    (it && (it.kind == "note") && (get-in(in ["mouse" "clicks"]) == 2)): open-note(assoc(d "sel" vector()) it)
+    it:
+      sel =: if(some(\(_ == it.id) d.sel) d.sel vector(it.id))
+      =>: assoc(d "sel" sel "drag" hash-map("k" "move" "from" w "d" vector(0 0)))
+    else: assoc(d "sel" vector() "drag" hash-map("k" "marquee" "a" w "b" w))
+
+defn press(d b w in):
+  t =: d.tool
+  cond:
+    ((t == "pen") || (t == "marker")): assoc(d "drag" ink-start(d w))
+    (t == "eraser"): assoc(d "drag" erase-at(hash-map("k" "erase" "ids" hash-set()) b w d.cam.2))
+    ((t == "box") || (t == "oval") || (t == "arrow")): assoc(d "drag" hash-map("k" "shape" "it" hash-map("kind" t "color" d.ink "width" width-of(d) "a" w "b" w)))
+    (t == "note"):
+      it =: item-at(b w 0)
+      =>: if((it && (it.kind == "note")) open-note(d it) start-note(d w))
+    (t == "select"): select-press(d b w in)
+    else: d
+
+defn hold(d b w):
+  dr =: d.drag
+  k =: get(dr "k")
+  cond:
+    (k == "ink"): assoc(d "drag" ink-more(dr w d.cam.2))
+    (k == "erase"): assoc(d "drag" erase-at(dr b w d.cam.2))
+    (k == "shape"): assoc-in(d ["drag" "it" "b"] w)
+    (k == "move"): assoc-in(d ["drag" "d"] vector((w.0 - dr.from.0) (w.1 - dr.from.1)))
+    (k == "marquee"): assoc-in(d ["drag" "b"] w)
+    else: d
+
+defn let-go(d b):
+  dr =: d.drag
+  k =: get(dr "k")
+  d =: assoc(d "drag" nil)
+  cond:
+    (k == "ink"): ink-end(d b dr)
+    (k == "shape"): shape-end(d b dr)
+    ((k == "erase") && seq(dr.ids)): did(d b vector(hash-map("op" "del" "ids" vec(sort(dr.ids)))))
+    ((k == "move") && (not(zero?(dr.d.0)) || not(zero?(dr.d.1)))): did(d b vector(hash-map("op" "move" "ids" d.sel "d" dr.d)))
+    (k == "marquee"): vector(assoc(d "sel" items-in(b rect-box(dr.a dr.b))) vector())
+    else: vector(d vector())
+
+defn panning?(d in):
+  (d.tool == "hand") || held?(in "space") || held?(in "mouse-middle") || held?(in "mouse-right")
+
+defn pointer-step(d b in over?):
+  m =: d.m
+  ms =: get(in "mouse" hash-map())
+  m2 =: vector(get(ms "x" m.0) get(ms "y" m.1))
+  wheel =: get(ms "wheel" 0)
+  cam =: d.cam
+  cam =: if((not(zero?(wheel)) && not(over?)) zoom-at(cam m2 if((wheel < 0) 1.125 0.8888888888888888)) cam)
+  pan? =: panning?(d in) && (held?(in "mouse-left") || held?(in "mouse-middle") || held?(in "mouse-right"))
+  cam =: if(pan? vector((cam.0 + (m2.0 - m.0)) (cam.1 + (m2.1 - m.1)) cam.2) cam)
+  w =: snap-pt(to-board(cam m2))
+  d =: assoc(d "m" m2 "w" w "cam" cam)
+  down? =: get(ms "pressed") && not(over?) && not(panning?(d in))
+  cond:
+    (d.edit && get(ms "pressed")): finish-edit(d b)
+    d.edit: vector(d vector())
+    down?: vector(press(d b w in) vector())
+    (d.drag && get(ms "released")): let-go(hold(d b w) b)
+    d.drag: vector(hold(d b w) vector())
+    else: vector(d vector())
+
+# --- one step
+
+# The toolbar only needs to run while the pointer is on a bar or a button
+# goes down or up: the other ticks keep last tick's (rollback re-runs
+# every player's desk up to 8 times a frame, so this matters).
+defn in-bar?(d m): (m.0 < BAR-W) || (m.1 < TOP-H)
+
+defn desk-keys(d b in ui):
+  cond:
+    ui-clicked?(ui "top-undo"): undo(d)
+    ui-clicked?(ui "top-redo"): redo(d)
+    d.edit: edit-step(d b in)
+    else: keys-step(d b in)
+
+defn desk-step(d b in extra):
+  sc =: get(in "screen")
+  sz =: if(sc vector(sc.width sc.height) d.screen)
+  ms =: get(in "mouse" hash-map())
+  m2 =: vector(get(ms "x" d.m.0) get(ms "y" d.m.1))
+  bar? =: in-bar?(d d.m) || in-bar?(d m2) || (sz != d.screen) || boolean(get(ms "pressed")) || boolean(get(ms "released"))
+  d =: assoc(d "screen" sz)
+  ui =: if(bar? bar-ui(d in extra) d.ui)
+  over? =: bar? && (ui-over?(ui) || ui-claimed?(ui))
+  ui =: if(bar? ui-end(ui) ui)
+  d =: assoc(d "ui" ui "asks" vector())
+  d =: if(clicked-tool(ui) set-tool(d clicked-tool(ui)) d)
+  d =: if(clicked-ink(ui) assoc(d "ink" clicked-ink(ui)) d)
+  d =: if(clicked-size(ui) assoc(d "size" clicked-size(ui)) d)
+  d =: reduce(\(if(ui-clicked?(ui str("top-" _2.0)) want(_1 _2.0) _1)) d concat(TOP-BUTTONS extra))
+  r =: desk-keys(d b in ui)
+  d =: r.0
+  b2 =: apply-ops(b r.1)
+  r2 =: pointer-step(d b2 in over?)
+  =>: vector(r2.0 into(r.1 r2.1))

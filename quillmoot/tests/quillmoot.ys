@@ -1,0 +1,97 @@
+!ys-0
+
+# Quillmoot's rules: the board's ops and their undo, the tools, a shared
+# board's two clients agreeing, and a live room's machines agreeing.
+
+# --- helpers: a pointer that presses at a, drags through pts, lets go at the end
+
+defn at(x y opts): merge(hash-map("mouse" hash-map("x" x "y" y)) opts)
+
+defn drag-in(pts):
+  a =: first(pts)
+  z =: last(pts)
+  =>: concat(vector(at(a.0 a.1 hash-map()) at(a.0 a.1 {"keys" ["mouse-left"] "mouse" {"x" a.0 "y" a.1 "down" true "pressed" true}})) map(\(hash-map("keys" ["mouse-left"] "mouse" hash-map("x" _.0 "y" _.1 "down" true))) rest(pts)) vector(hash-map("mouse" hash-map("x" z.0 "y" z.1 "released" true))))
+
+defn solo(seed): board-scene(test-init(seed) "solo")
+
+defn kinds(s): mapv(\(_.kind) board-items(s.board))
+
+s0 =: solo(3)
+penned =: test-run(s0 drag-in([[200 200] [220 210] [260 230] [300 200]]))
+stroke =: first(board-items(penned.board))
+boxed =: test-run(test-step(penned {"pressed" ["r"]}) drag-in([[400 300] [500 380]]))
+undone =: test-step(boxed {"keys" ["ctrl"] "pressed" ["z"]})
+redone =: test-step(undone {"keys" ["ctrl"] "pressed" ["y"]})
+erased =: test-run(test-step(redone {"pressed" ["e"]}) drag-in([[180 120] [260 230] [270 232]]))
+
+# A note: click with the note tool, type, Escape.
+noted =: test-run(test-step(s0 {"pressed" ["n"]}) vector(at(300 300 {"keys" ["mouse-left"] "mouse" {"x" 300 "y" 300 "pressed" true "down" true}}) {"text" "hello"} {"text" " 你好"} {"pressed" ["escape"]}))
+note =: first(board-items(noted.board))
+
+# Select the stroke and move it 40 to the right.
+sel =: test-step(penned {"pressed" ["v"]})
+moved =: test-run(sel drag-in([[260 230] [280 230] [300 230]]))
+
+# --- ops and undo on their own
+
+b0 =: board-new()
+it =: hash-map("id" "a.1" "kind" "pen" "color" "#1d1d1f" "width" 4 "pts" [[0 0] [10 0]])
+b1 =: apply-op(b0 {"op" "add" "item" it})
+mv =: hash-map("op" "move" "ids" ["a.1"] "d" [5 5])
+b2 =: apply-op(b1 mv)
+back =: apply-ops(b2 undo-ops(b1 mv))
+gone =: apply-op(b2 {"op" "del" "ids" ["a.1" "nope"]})
+again =: apply-ops(gone undo-ops(b2 {"op" "del" "ids" ["a.1"]}))
+
+# --- a shared board: two clients, the server's order
+
+ann =: sync-new("team" "ann")
+bo =: sync-new("team" "bo")
+add-a =: hash-map("op" "add" "item" {"id" "ann.1" "kind" "pen" "color" "#d6336c" "width" 2 "pts" [[0 0] [9 9]]})
+add-b =: hash-map("op" "add" "item" {"id" "bo.1" "kind" "note" "color" "#2f6fde" "at" [20 20] "text" "mine"})
+ann1 =: sync-local(ann vector(add-a))
+bo1 =: sync-local(bo vector(add-b))
+# The server took bo's change first, then ann's, and both clients hear that.
+log =: hash-map("ops" [{"seq" 1 "client" "bo" "cid" 1 "op" add-b} {"seq" 2 "client" "ann" "cid" 1 "op" add-a}] "last" 2 "seen" 0 "here" [])
+ann2 =: first(took-poll(ann1 log))
+bo2 =: first(took-poll(bo1 log))
+
+# --- a live room: two machines, both players drawing at once
+
+on0 =: test-init-net(9 0 2)
+on1 =: test-init-net(9 1 2)
+p0 =: drag-in([[200 200] [240 220] [280 260]])
+p1 =: drag-in([[500 300] [520 300] [540 310]])
+ticks =: map(vector p0 p1)
+live0 =: test-net-run(on0 ticks)
+live1 =: test-net-run(on1 ticks)
+
+# A live room copies its board as JSON when it ends; Ctrl+V on another board adds it.
+copied =: json/dump(board-doc(boxed.board))
+pasted =: test-step(solo(4) {"keys" ["ctrl"] "pressed" ["v"] "paste" copied})
+repasted =: test-step(pasted {"keys" ["ctrl"] "pressed" ["v"] "paste" copied})
+
+=>: check(
+  expect("a drag with the pen leaves one stroke" kinds(penned) ["pen"])
+  truthy("its points follow the pointer, in board space" \(_ >= 3) count(stroke.pts))
+  expect("it starts where the pointer went down" first(stroke.pts) [84.0 120.0])
+  expect("the box tool draws a box" kinds(boxed) ["pen" "box"])
+  expect("ctrl+z takes the box back" kinds(undone) ["pen"])
+  expect("ctrl+y puts it back" kinds(redone) ["pen" "box"])
+  expect("the eraser rubs out what it touches" kinds(erased) ["box"])
+  expect("a note keeps its text, CJK too" note.text "hello 你好")
+  expect("a note is placed where it was clicked" note.at [172.0 208.0])
+  expect("moving a selection moves the stroke" first(first(board-items(moved.board)).pts) [124.0 120.0])
+  expect("a move and its undo leave the board as it was" back.items b1.items)
+  expect("a del of a missing id is fine" gone.order [])
+  expect("undoing a del adds the item back" get-in(again ["items" "a.1" "pts"]) [[5 5] [15 5]])
+  expect("both clients end with the same board" ann2.confirmed bo2.confirmed)
+  expect("in the server's order" ann2.confirmed.order ["bo.1" "ann.1"])
+  expect("echoed changes leave pending" [count(ann2.pending) count(bo2.pending)] [0 0])
+  expect("before the echo, a change is on screen at once" sync-board(ann1).order ["ann.1"])
+  expect("both machines of a live room draw the same board" live0.board live1.board)
+  expect("with both players' strokes" count(live0.board.order) 2)
+  expect("a pasted board brings its items" kinds(pasted) ["pen" "box"])
+  expect("pasting twice gives new ids, not replacements" count(distinct(repasted.board.order)) 4)
+  expect("one undo takes a whole paste back" kinds(test-step(repasted {"keys" ["ctrl"] "pressed" ["z"]})) ["pen" "box"])
+  truthy("an SVG export has the strokes" \(clojure::string/includes?(_ "<polyline")) board-svg(penned.board)))
