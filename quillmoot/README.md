@@ -44,7 +44,7 @@ gay-engine run quillmoot --relay ws://HOST:7878           # "Live room", then a 
 gay-engine run quillmoot --net ws://HOST:7878/my-room --players 3   # or straight into a room
 
 gay-engine test quillmoot                      # 23 checks
-gay-server test quillmoot-server --db          # the server's 15 checks
+gay-server test quillmoot-server --db          # the server's 16 checks
 ```
 
 The window can be resized; the board fills it. The web export works the same way (WebGL2 or
