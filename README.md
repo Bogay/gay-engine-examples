@@ -5,6 +5,19 @@ outside developer would: an installed `gay-engine`, packages through `gay-engine
 changes to the engine itself. Each game keeps a friction log of what was missing, broken or
 unclear, and every gap becomes an issue in the engine repository.
 
+## Which engine
+
+The games follow the engine's main branch. When a gap a game worked around is fixed upstream,
+the game switches to the engine's version and drops its own copy, so build `gay-engine` from
+main (or the rev a game's README names, if newer):
+
+```bash
+cargo install --git https://github.com/Bogay/ysengine gay-engine --locked
+```
+
+The friction logs keep the gaps as they were found; the issue each one links says how it was
+fixed.
+
 ## The gallery
 
 `tools/gallery.py` builds a web gallery of every game here: one page with a card per game (a
