@@ -1,0 +1,113 @@
+!ys-0
+
+# The sidebar: a search box over every note, then either the search's hits
+# (with the matching words marked) or the notes, the open note's outline
+# and the notes that link to it. Rows are made from the state each frame,
+# the same rows for drawing and for clicks: {"rect" "cmds" "act"}, with
+# rects in the sidebar's content coordinates (scrolled by "side-scroll").
+
+SIDE-BG =: "#ebe4d8"
+ROW-HI =: "#ddd3c2"
+MARK =: "#f2d48a"
+
+defn side-text(t x y opts):
+  merge: hash-map("text" t "x" x "y" y "font" FONT "size" 15 "color" INK) opts
+
+# Cut text to fit w pixels, with an ellipsis.
+defn fit(t w opts):
+  o =: merge(hash-map("font" FONT "size" 15) opts)
+  if (text-width(t o) <= w): t fit-cut(t w o count(t))
+
+defn fit-cut(t w o n):
+  c =: str(subs(t 0 n) "…")
+  if ((n <= 1) || (text-width(c o) <= w)): c fit-cut(t w o (n - 1))
+
+defn header-row(label y w):
+  =>: hash-map("rect" vector(0 y w 26) "cmds" vector(side-text(label 14 (y + 6) hash-map("size" 12 "color" DIM "b" true))))
+
+# The notes, the open one highlighted.
+defn note-rows(s y w):
+  names =: note-names(s)
+  map _ range(count(names)):
+    fn(i):
+      n =: nth(names i)
+      ry =: y + (i * 28)
+      cur =: (n == s.cur)
+      dirty =: (get(s.notes n) != get(s.saved n))
+      hi =: if(cur vector(hash-map("rect" vector(6 ry (w - 12) 28) "color" ROW-HI)) vector())
+      label =: side-text(fit(n (w - 44) {}) 16 (ry + 5) hash-map("b" cur))
+      dot =: if(dirty vector(hash-map("circle" vector((w - 20) (ry + 14) 3) "color" ACCENT)) vector())
+      =>: hash-map("rect" vector(0 ry w 28) "act" hash-map("open" n) "cmds" vec(concat(hi [label] dot)))
+
+# A search result: the note's name and its first hits, each a line with
+# the match marked.
+defn result-rows(s y w):
+  r =: reduce(partial(result-row s w) vector(y []) s.results)
+  =>: r.1
+
+defn result-row(s w acc res):
+  y =: acc.0
+  hits =: take(3 res.hits)
+  title =: side-text(fit(res.name (w - 70) hash-map("b" true)) 16 (y + 4) hash-map("b" true))
+  cnt =: side-text(str(res.count) (w - 16) (y + 6) hash-map("size" 12 "color" DIM "align" "right"))
+  hrows =: map(\(hit-row(res.name w (y + 26 + (_1 * 22)) _2)) range(count(hits)) hits)
+  h =: 30 + (count(hits) * 22)
+  head =: hash-map("rect" vector(0 y w 26) "act" hash-map("open" res.name "line" get(first(hits) "line") "col" get(first(hits) "col") "len" get(first(hits) "len")) "cmds" [title cnt])
+  =>: vector((y + h) vec(concat(acc.1 [head] hrows)))
+
+defn hit-row(name w y hit):
+  o =: hash-map("size" 13)
+  snip =: fit(hit.snippet (w - 60) o)
+  a =: min(hit.at count(snip))
+  b =: min((hit.at + hit.len) count(snip))
+  x0 =: 46 + text-width(subs(snip 0 a) merge(hash-map("font" FONT) o))
+  mw =: text-width(subs(snip a b) merge(hash-map("font" FONT) o))
+  mark =: hash-map("rect" vector(x0 (y + 2) mw 18) "color" MARK)
+  num =: side-text(str(hit.line) 38 (y + 3) hash-map("size" 12 "color" DIM "align" "right"))
+  txt =: side-text(snip 46 (y + 2) merge(o hash-map("color" "#4a4339")))
+  =>: hash-map("rect" vector(0 y w 22) "act" hash-map("open" name "line" hit.line "col" hit.col "len" hit.len) "cmds" vector(mark num txt))
+
+defn outline-rows(s y w):
+  hs =: get(s.doc "outline" [])
+  map _ range(count(hs)):
+    fn(i):
+      hd =: nth(hs i)
+      ry =: y + (i * 24)
+      x =: 16 + ((hd.level - 1) * 12)
+      label =: side-text(fit(hd.text ((w - x) - 12) hash-map("size" 14)) x (ry + 4) hash-map("size" 14 "color" if((hd.level == 1) INK "#5a5248")))
+      =>: hash-map("rect" vector(0 ry w 24) "act" hash-map("line" hd.line) "cmds" vector(label))
+
+# The notes with a [[link]] to the open note.
+defn backlinks(s):
+  if s.cur:
+    then: mapv(\(_.name) md-search(dissoc(s.notes s.cur) str("\"[[" s.cur "\"") {"max-hits" 0}))
+    else: vector()
+
+defn back-rows(s y w):
+  bs =: get(s "backlinks" [])
+  map _ range(count(bs)):
+    fn(i):
+      n =: nth(bs i)
+      ry =: y + (i * 24)
+      label =: side-text(fit(str("← " n) (w - 28) hash-map("size" 14)) 16 (ry + 4) hash-map("size" 14 "color" LINK))
+      =>: hash-map("rect" vector(0 ry w 24) "act" hash-map("open" n) "cmds" vector(label))
+
+# Every row, top to bottom, from y = 0.
+defn side-rows(s w):
+  if empty?(s.query): browse-rows(s w) search-rows(s w)
+
+defn search-rows(s w):
+  r =: result-rows(s 0 w)
+  if empty?(r): vector(header-row("No note has all of those words" 4 w)) r
+
+defn browse-rows(s w):
+  notes =: vec(cons(header-row(str("NOTES  " count(s.notes)) 0 w) note-rows(s 26 w)))
+  y1 =: 26 + (count(s.notes) * 28) + 12
+  hs =: get(s.doc "outline" [])
+  outl =: if(empty?(hs) [] vec(cons(header-row("OUTLINE" y1 w) outline-rows(s (y1 + 26) w))))
+  y2 =: y1 + if(empty?(hs) 0 (26 + (count(hs) * 24) + 12))
+  bs =: get(s "backlinks" [])
+  back =: if(empty?(bs) [] vec(cons(header-row("LINKED FROM" y2 w) back-rows(s (y2 + 26) w))))
+  =>: vec(concat(notes outl back))
+
+defn side-height(rows): reduce(max 0 map(\(_.rect.1 + _.rect.3) rows))

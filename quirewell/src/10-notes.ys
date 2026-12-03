@@ -1,0 +1,233 @@
+!ys-0
+
+# The notes: every note's text is kept in the state ("notes", {name text}),
+# so search and backlinks see them all, and each one is a file,
+# user://notes/<name>.md. The first run copies the notes in data/seed.yaml
+# there.
+#
+# Files go through the fs effect: a request now, its answer in a later
+# input under the request's id. Ids say what an answer is for:
+# "read:<name>", "save:<name>".
+
+NOTES-DIR =: "user://notes"
+SAVE-WAIT =: 1.0
+RE-SLASH =: re-pattern("/")
+RE-BAD =: re-pattern("[\\\\/:*?\"<>|\\x00-\\x1f]")
+RE-DOTS =: re-pattern("^\\.+")
+
+defn note-path(name): str(NOTES-DIR "/" name ".md")
+
+defn starts?(s pre): clojure::string/starts-with?(s pre)
+defn ends?(s suf): clojure::string/ends-with?(s suf)
+
+# A note's name from its file name, or nil for files that aren't notes.
+defn note-name(file):
+  when (ends?(file ".md") && (count(file) > 3)):
+    subs: file 0 (count(file) - 3)
+
+defn new-state(env)::
+  notes: {}
+  saved: {}
+  cur: null
+  text: ''
+  doc:: md-parse("")
+  stats:: md-words("")
+  plan: null
+  plan-key: null
+  mode:: get(prefs(env) "mode" "split")
+  last:: get(prefs(env) "last")
+  query: ''
+  results: []
+  side-scroll: 0
+  pscroll: 0
+  dirty: null
+  pending: 0
+  ready: false
+  toast: null
+  t: 0
+  w: 1280
+  h: 760
+  cursor-line: 1
+  rename: null
+  ask-delete: false
+  ui:: ui-new({"theme" THEME})
+  seed:: get(game-data(env "seed") "notes" {})
+
+defn prefs(env): load-save(env {} "prefs")
+
+defn start-effects():
+  vector:
+    fs-list("list" NOTES-DIR)
+    fs-watch("watch" [NOTES-DIR])
+
+# ---- reading
+
+# Answers to the list, reads and seed copies.
+defn notes-step(s in):
+  list =: fs-answer(in "list")
+  s1 =: if(list assoc(s "listed" true) s)
+  r1 =:
+    cond:
+      fs-error(in "list"): seed-start(s1)
+      list: read-all(s1 fs-entries(in "list"))
+      else: vector(s1 [])
+  r2 =: take-reads(r1.0 in)
+  r4 =: take-changes(r2.0 in)
+  =>: vector(r4.0 vec(concat(r1.1 r2.1 r4.1)))
+
+defn note-files(entries):
+  vec: keep(\(when(not(_.dir) note-name(_.name))) entries)
+
+defn read-all(s entries):
+  names =: note-files(entries)
+  if empty?(names):
+    then: seed-start(s)
+    else: vector(assoc(s "pending" count(names)) mapv(\(fs-read(str("read:" _) note-path(_) "text")) names))
+
+# The first run: copy the seed notes (data/seed.yaml) into the folder.
+defn seed-start(s):
+  names =: sort(keys(s.seed))
+  s2 =: reduce(\(add-note(_1 _2 get(s.seed _2))) assoc(s "pending" count(names)) names)
+  =>: vector(s2 mapv(\(fs-write-text(str("save:" _) note-path(_) get(s.seed _))) names))
+
+# [[name text] ...] of the text answers whose ids start with pre.
+defn answers(in pre):
+  keep: partial(answer-of pre) get(in "fs" {})
+
+defn answer-of(pre kv):
+  id =: key(kv)
+  text =: get(val(kv) "text")
+  when (starts?(id pre) && some?(text)):
+    vector: subs(id count(pre)) text
+
+defn take-reads(s in):
+  got =: answers(in "read:")
+  s2 =: reduce(\(add-note(_1 _2.0 _2.1)) s got)
+  =>: vector(s2 [])
+
+# A note's text came from its file.
+defn add-note(s name text):
+  s =: assoc-in(s ["notes" name] text)
+  s =: assoc-in(s ["saved" name] text)
+  s =: assoc(s "pending" max(0 (s.pending - 1)))
+  s =: if(((s.cur == name) && not(s.dirty)) assoc(s "text" text) s)
+  if ((s.pending == 0) && not(s.ready)): open-first(assoc(s "ready" true)) s
+
+defn note-names(s): vec(sort(keys(s.notes)))
+
+defn open-first(s):
+  names =: note-names(s)
+  pick =: if(contains?(s.notes s.last) s.last first(names))
+  if pick: open-note(s pick) s
+
+# Make `name` the note in the editor.
+defn open-note(s name):
+  text =: get(s.notes name "")
+  s =: assoc(s "cur" name "text" text "dirty" nil "rename" nil "ask-delete" false "pscroll" 0)
+  s =: assoc(s "ui" editor-reset(s.ui))
+  reparse: s
+
+# The document view of the editor's text, made again when it changes.
+defn reparse(s):
+  assoc(s "doc" md-parse(s.text) "stats" md-words(s.text) "plan" nil)
+
+# Files someone else changed (another editor, git): read them again. The
+# note being edited keeps the player's unsaved edits.
+defn take-changes(s in):
+  ch =: fs-changed(in "watch")
+  names =: if(ch vec(keep(\(note-name(last(clojure::string/split(_ RE-SLASH)))) ch)) [])
+  =>: vector(s mapv(\(fs-read(str("read:" _) note-path(_) "text")) names))
+
+# ---- writing
+
+# Edits mark the note dirty; a second after the last one it is saved.
+defn notes-autosave(s in):
+  d =: s.dirty
+  cond:
+    not(d): vector(s [])
+    ((s.t - d) >= SAVE-WAIT): save-now(s)
+    else: vector(s [])
+
+defn save-now(s):
+  if s.cur:
+    then: vector(assoc(s "dirty" nil) [fs-write-text(str("save:" s.cur) note-path(s.cur) s.text)])
+    else: vector(s [])
+
+# Answers to saves: keep what is on disk, or show the error.
+defn saves-step(s in):
+  fsa =: get(in "fs" {})
+  ids =: filter(\(starts?(_ "save:")) keys(fsa))
+  reduce _ s ids:
+    fn(s id):
+      name =: subs(id 5)
+      err =: fs-error(in id)
+      if err:
+        toast(s str("Could not save " name " (" err ")"))
+        assoc-in(s ["saved" name] get(s.notes name))
+
+defn unsaved?(s):
+  boolean: s.dirty || some(\(get(s.notes _) != get(s.saved _)) keys(s.notes))
+
+# A name a note may have: no slashes, dots at the start or control
+# characters, at most 80 characters.
+defn clean-name(n):
+  t =: clojure::string/trim(clojure::string/replace(str(n) RE-BAD " "))
+  t =: clojure::string/trim(clojure::string/replace(t RE-DOTS ""))
+  if (count(t) > 80): subs(t 0 80) t
+
+defn free-name(s base):
+  taken =: set(map(clojure::string/lower-case keys(s.notes)))
+  names =: cons(base map(\(str(base " " _)) range(2 1000)))
+  first: remove(\(contains?(taken clojure::string/lower-case(_))) names)
+
+# A new note, saved at once so it is a file.
+defn new-note(s base text):
+  name =: free-name(s clean-name(base))
+  s =: assoc-in(s ["notes" name] text)
+  s =: open-note(s name)
+  =>: vector(s [fs-write-text(str("save:" name) note-path(name) text)])
+
+defn rename-note(s to):
+  old =: s.cur
+  name =: clean-name(to)
+  cond:
+    (empty?(name) || (name == old)): vector(assoc(s "rename" nil) [])
+    contains?(set(map(clojure::string/lower-case keys(s.notes))) clojure::string/lower-case(name)):
+      vector(toast(s str("There is a note called " name " already")) [])
+    else:
+      text =: s.text
+      s2 =: assoc(s "notes" assoc(dissoc(s.notes old) name text) "saved" assoc(dissoc(s.saved old) name text) "cur" name "rename" nil)
+      vector: s2 [fs-write-text(str("save:" name) note-path(name) text) fs-delete("del" note-path(old))]
+
+defn delete-note(s):
+  old =: s.cur
+  s2 =: assoc(s "notes" dissoc(s.notes old) "saved" dissoc(s.saved old) "cur" nil "text" "" "ask-delete" false "dirty" nil)
+  s2 =: open-first(s2)
+  =>: vector(toast(s2 str("Deleted " old)) [fs-delete("del" note-path(old))])
+
+# Export the note as HTML beside the notes: user://export/<name>.html.
+defn export-note(s):
+  body =: md-html(s.text)
+  page =: str("<!doctype html>\n<meta charset=\"utf-8\">\n<title>" s.cur "</title>\n<style>body{font-family:sans-serif;max-width:46em;margin:2em auto;line-height:1.6}</style>\n" body)
+  path =: str("user://export/" s.cur ".html")
+  =>: vector(toast(s str("Exported to " path)) [fs-write-text("export" path page)])
+
+defn toast(s msg): assoc(s "toast" hash-map("text" msg "t" s.t))
+
+# ---- the stress note: a long note in three scripts, for timing the editor,
+# the preview and the search (the Stress button, or tests/quirewell.ys).
+
+STRESS-WORDS =: vector("tea" "garden" "茶庭" "綠茶" "抹茶" "ひらがな" "カタカナ" "漢字" "**bold**" "*italic*" "`code`" "[[Welcome]]" "~~old~~" "庭の木" "notes" "Markdown")
+
+defn stress-line(i):
+  ws =: map(\(nth(STRESS-WORDS rem(((i * 7) + (_ * 5)) count(STRESS-WORDS)))) range(12))
+  body =: clojure::string/join(" " ws)
+  cond:
+    zero?(rem(i 50)): str("## Section " quot(i 50) " 第" quot(i 50) "節")
+    (rem(i 50) == 1): ""
+    (rem(i 7) == 0): str("- [" if(even?(i) "x" " ") "] " body)
+    (rem(i 11) == 0): str("> " body)
+    else: str(body "。")
+
+defn stress-text(n):
+  =>: str("# Stress test\n\n" clojure::string/join("\n" map(stress-line range(n))) "\n")

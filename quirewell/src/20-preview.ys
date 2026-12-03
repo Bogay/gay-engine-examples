@@ -1,0 +1,249 @@
+!ys-0
+
+# The preview: md-parse's blocks laid out top to bottom in a column of
+# width w. The plan (the draw commands of every block, in content
+# coordinates, and the places a click means something) is made once per
+# text and width and kept in the state, so a frame only picks the blocks
+# in view. Text goes through the prelude's rich text (rich-layout), which
+# wraps between Chinese and Japanese characters and keeps punctuation off
+# the start of a line.
+
+FONT =: "huninn"
+MONO =: "mono"
+RE-ASCII =: re-pattern("[\\x00-\\x7f]*")
+RE-LAST-NL =: re-pattern("\\n$")
+BODY =: 17
+INK =: "#2b2620"
+DIM =: "#8b8173"
+ACCENT =: "#2f7d74"
+LINK =: "#1f6a8f"
+MISSING =: "#b5524a"
+CODE-INK =: "#7c3a14"
+CODE-BG =: "#ebe3d4"
+RULE =: "#d8cfbf"
+GAP =: 10
+INDENT =: 26
+QUOTE =: 18
+HEAD-SIZE =: hash-map(1 30 2 24 3 20 4 18 5 17 6 17)
+ALERTS =: hash-map("note" "#3b6fb6" "tip" "#2f7d74" "important" "#7b4bb3" "warning" "#b7791f" "caution" "#b5524a")
+
+defn ascii?(t): boolean(re-matches(RE-ASCII t))
+
+# A note name a wiki link may mean: the same name, ignoring case.
+defn find-note(names href):
+  h =: clojure::string/lower-case(clojure::string/trim(str(href)))
+  first: filter(\(clojure::string/lower-case(_) == h) names)
+
+# One md-parse span as a rich text span. The markdown keys ("link",
+# "wiki", "code", "s") ride along: rich-layout keeps them on each piece
+# of text, so the preview finds where links and code are drawn.
+defn rich-span(names sp):
+  t =: get(sp "text" "")
+  img =: get(sp "image")
+  base =: select-keys(sp ["b" "i" "link" "wiki" "code" "s" "note"])
+  cond:
+    img: assoc(base "text" str("[image " t "]") "color" DIM "i" true)
+    get(sp "code"): merge(base hash-map("text" t "color" CODE-INK "font" if(ascii?(t) MONO FONT)))
+    get(sp "wiki"): assoc(base "text" t "color" if(find-note(names get(sp "link")) LINK MISSING))
+    get(sp "link"): assoc(base "text" t "color" LINK)
+    get(sp "s"): assoc(base "text" t "color" DIM)
+    get(sp "note"): assoc(base "text" t "color" ACCENT)
+    else: assoc(base "text" t)
+
+defn rich-spans(names spans): mapv(partial(rich-span names) (spans || []))
+
+# Every piece of a layout drawn at x, y: {"x" "y" "w" "h" "u"}.
+defn pieces(lay x y):
+  vec:
+    mapcat _ range(count(lay.lines)):
+      fn(row):
+        line =: nth(lay.lines row)
+        =>: map(\(hash-map("x" (x + get(_ "x")) "y" (y + (row * lay.lh)) "w" get(_ "w") "h" lay.lh "u" _)) line.units)
+
+# Backgrounds under inline code, lines under links and through struck text,
+# and the click targets of links.
+defn decorations(lay x y):
+  ps =: pieces(lay x y)
+  code =: filter(\(get(_.u "code")) ps)
+  links =: filter(\(get(_.u "link")) ps)
+  struck =: filter(\(get(_.u "s")) ps)
+  under =: (lay.base + 2)
+  mid =: (lay.base * 0.62)
+  back =: mapv(\(hash-map("rect" vector((_.x - 2) (_.y + 1) (_.w + 4) (_.h - 2)) "color" CODE-BG)) code)
+  ulines =: map(\(hash-map("line" vector(_.x (_.y + under) (_.x + _.w) (_.y + under)) "color" color-alpha(get(_.u "color" LINK) 0.5) "width" 1)) links)
+  slines =: map(\(hash-map("line" vector(_.x (_.y + mid) (_.x + _.w) (_.y + mid)) "color" DIM "width" 1)) struck)
+  hits =: mapv(\(hash-map("rect" vector(_.x _.y _.w _.h) "kind" if(get(_.u "wiki") "wiki" "link") "href" get(_.u "link"))) links)
+  =>: hash-map("back" back "front" vec(concat(ulines slines)) "hits" hits)
+
+# Text at x, y wrapped to w: [height commands hits].
+defn text-block(names spans x y w opts):
+  o =: merge(hash-map("font" FONT "size" BODY "w" w "color" INK) opts)
+  lay =: rich-layout(rich-spans(names spans) o)
+  d =: decorations(lay x y)
+  cmds =: vec(concat(d.back [rich-draw(lay assoc(o "x" x "y" y))] d.front))
+  =>: vector(lay.h cmds d.hits)
+
+defn block-x(b): (get(b "indent" 0) * INDENT) + (get(b "quote" 0) * QUOTE)
+
+# A block's [height commands hits], drawn at y in a column w wide.
+defn block-cmds(names b y w):
+  x =: block-x(b)
+  bw =: max(80 (w - x))
+  kind =: b.kind
+  cond:
+    (kind == "heading"): heading-cmds(names b x y bw)
+    (kind == "code"): code-cmds(get(b "text" "") x y bw)
+    (kind == "html"): code-cmds(get(b "text" "") x y bw)
+    (kind == "meta"): meta-cmds(get(b "text" "") x y bw)
+    (kind == "rule"): vector(12 [{"line" [x (y + 6) (x + bw) (y + 6)] "color" RULE "width" 2}] [])
+    (kind == "table"): table-cmds(names b x y bw)
+    else: para-cmds(names b x y bw)
+
+defn heading-cmds(names b x y w):
+  lv =: get(b "level" 1)
+  r =: text-block(names mapv(\(assoc(_ "b" true)) b.spans) x y w hash-map("size" get(HEAD-SIZE lv 17)))
+  h =: r.0 + if((lv <= 2) 8 2)
+  rule =: if((lv <= 2) [{"line" [x ((y + h) - 3) (x + w) ((y + h) - 3)] "color" RULE "width" 1}] [])
+  =>: vector((h + 4) vec(concat(r.1 rule)) r.2)
+
+# A paragraph, list item, task or footnote, inside its quote bars.
+defn para-cmds(names b x y w):
+  task =: get(b "task")
+  bullet =: get(b "bullet")
+  note =: get(b "footnote")
+  q =: get(b "quote" 0)
+  alert =: get(b "alert")
+  dim =: some?(task) && task
+  opts =: cond(dim hash-map("color" DIM) (q > 0) hash-map("color" "#5a5248" "i" (alert == nil)) :else {})
+  label =: when(note str(note "."))
+  lx =: x + cond(label (text-width(label hash-map("font" FONT "size" 14)) + 8) bullet 22 :else 0)
+  r =: text-block(names b.spans lx y (w - (lx - x)) opts)
+  h =: max(r.0 22)
+  lh =: text-line-height(hash-map("font" FONT "size" BODY))
+  marks =:
+    cond:
+      some?(task): task-box(x y task)
+      bullet: vector(hash-map("text" if((bullet == "-") "•" bullet) "x" (x + 16) "y" y "font" FONT "size" BODY "color" DIM "align" "right"))
+      label: vector(hash-map("text" label "x" x "y" y "font" FONT "size" 14 "color" ACCENT))
+      else: vector()
+  bars =: vec(map(\(hash-map("rect" vector((_ * QUOTE) (y - 3) 3 (h + 6)) "color" if(alert get(ALERTS alert ACCENT) RULE))) range(q)))
+  tag =: if(alert [{"text" clojure::string/capitalize(alert) "x" x "y" (y - 1) "font" FONT "size" 13 "color" get(ALERTS alert ACCENT) "b" true}] [])
+  shift =: if(alert 18 0)
+  body =: if(alert vec(map(\(move-cmd(_ 0 shift)) concat(marks r.1))) vec(concat(marks r.1)))
+  hits =: vec(concat(if(some?(task) [{"rect" [x y 18 lh] "kind" "task" "line" b.line}] []) map(\(move-hit(_ 0 shift)) r.2)))
+  =>: vector((h + shift) vec(concat(bars tag body)) hits)
+
+defn move-cmd(c dx dy):
+  cond:
+    contains?(c "rect"): assoc(c "rect" vector((c.rect.0 + dx) (c.rect.1 + dy) c.rect.2 c.rect.3))
+    contains?(c "line"): assoc(c "line" vector((c.line.0 + dx) (c.line.1 + dy) (c.line.2 + dx) (c.line.3 + dy)))
+    contains?(c "group"): assoc(c "x" (get(c "x" 0) + dx) "y" (get(c "y" 0) + dy))
+    else: assoc(c "x" (get(c "x" 0) + dx) "y" (get(c "y" 0) + dy))
+
+defn move-hit(h dx dy):
+  r =: h.rect
+  assoc: h "rect" vector((r.0 + dx) (r.1 + dy) r.2 r.3)
+
+defn task-box(x y done):
+  bx =: x + 2
+  by =: y + 3
+  box =: hash-map("rect" [bx by 14 14] "color" if(done ACCENT "#8b8173") "fill" done "line" 2)
+  tick =: vector(hash-map("line" [(bx + 3) (by + 7) (bx + 6) (by + 11)] "color" "#fffaf0" "width" 2) hash-map("line" [(bx + 6) (by + 11) (bx + 12) (by + 3)] "color" "#fffaf0" "width" 2))
+  if done: vec(cons(box tick)) [box]
+
+# A fenced code block: its lines as they are, in the mono font when they
+# are ASCII (the mono font has no CJK, and text has no font fallback).
+defn code-cmds(text x y w):
+  ls =: clojure::string/split-lines(clojure::string/replace(text RE-LAST-NL ""))
+  ls =: if(empty?(ls) [""] ls)
+  font =: if(ascii?(text) MONO FONT)
+  lh =: text-line-height(hash-map("font" font "size" 15)) + 1
+  h =: (count(ls) * lh) + 16
+  rows =: map(\(hash-map("text" nth(ls _) "x" (x + 10) "y" (y + 8 + (_ * lh)) "font" font "size" 15 "color" CODE-INK)) range(count(ls)))
+  =>: vector((h + 4) vec(cons({"rect" [x y w h] "color" CODE-BG} rows)) [])
+
+# YAML front matter: shown small and dim, as the note's properties.
+defn meta-cmds(text x y w):
+  ls =: clojure::string/split-lines(text)
+  lh =: text-line-height(hash-map("font" MONO "size" 13))
+  h =: (count(ls) * lh) + 10
+  rows =: map(\(hash-map("text" nth(ls _) "x" (x + 8) "y" (y + 5 + (_ * lh)) "font" if(ascii?(nth(ls _)) MONO FONT) "size" 13 "color" DIM)) range(count(ls)))
+  =>: vector((h + 4) vec(cons({"rect" [x y w h] "color" "#ece6da" "line" 1 "fill" false} rows)) [])
+
+# A table: columns share the width; each cell wraps in its column.
+defn table-cmds(names b x y w):
+  cols =: max(1 count(b.align))
+  cw =: w / cols
+  rows =: vec(cons(b.head b.rows))
+  r =: reduce(partial(grid-row names b.align x cw) vector(y [] []) map(vector range(count(rows)) rows))
+  h =: r.0 - y
+  frame =: hash-map("rect" [x y (cw * cols) h] "color" RULE "fill" false "line" 1)
+  =>: vector((h + 6) vec(concat(r.1 [frame])) r.2)
+
+defn grid-row(names align x cw acc ir):
+  i row =: ir
+  y =: acc.0
+  cells =: map(\(cell-cmds(names align x cw y i _1 _2)) range(count(row)) row)
+  h =: (reduce(max 0 map(first cells)) + 10)
+  bg =: if((i == 0) [{"rect" [x y (cw * count(align)) h] "color" "#e8e0d0"}] [])
+  line =: vector(hash-map("line" [x (y + h) (x + (cw * count(align))) (y + h)] "color" RULE "width" 1))
+  =>: vector((y + h) vec(concat(acc.1 bg mapcat(second cells) line)) vec(concat(acc.2 mapcat(\(nth(_ 2)) cells))))
+
+defn cell-cmds(names align x cw y i j spans):
+  a =: get(align j "none")
+  tw =: rich-size(rich-spans(names spans) hash-map("font" FONT "size" 15)).0
+  inner =: cw - 12
+  off =: cond((a == "right") max(0 (inner - tw)) (a == "center") max(0 ((inner - tw) / 2)) :else 0)
+  sp =: if((i == 0) mapv(\(assoc(_ "b" true)) spans) spans)
+  r =: text-block(names sp (x + (j * cw) + 6 + off) (y + 5) (inner - off) hash-map("size" 15))
+  =>: vector(r.0 r.1 r.2)
+
+# The plan of a document in a column w wide: {"items" [{"y" "h" "line"
+# "end" "cmds" "hits"}] "h" total}. Each block is laid out at y = 0 and
+# kept in memo by its content (not its line numbers), so typing lays out
+# only the block that changed: in a 1,000-line note, laying out every
+# block took about 100 ms a keystroke.
+defn block-key(b w): vector(dissoc(b "line" "end") w)
+
+defn preview-plan(doc names w memo):
+  r =: reduce(partial(plan-step names w memo) vector(16 [] {}) doc.blocks)
+  =>: hash-map("items" r.1 "h" (r.0 + 40) "memo" r.2)
+
+defn plan-step(names w memo acc b):
+  y =: acc.0
+  top =: if((b.kind == "heading") (y + 6) y)
+  k =: block-key(b w)
+  r =: get(memo k) || block-cmds(names b 0 w)
+  hits =: mapv(\(move-hit(_ 0 top)) r.2)
+  hits =: mapv(\(if((_.kind == "task") assoc(_ "line" b.line) _)) hits)
+  item =: hash-map("y" top "h" r.0 "line" b.line "end" get(b "end" b.line) "cmds" vector(hash-map("group" r.1 "y" top)) "hits" hits)
+  =>: vector((top + r.0 + GAP) conj(acc.1 item) assoc(acc.2 k r))
+
+# The plan for the state's note at width w, made again only when the note's
+# blocks, the width or the list of notes (for wiki link colours) changed.
+defn ensure-plan(s w):
+  key =: vector(s.doc.blocks w count(s.notes))
+  memo =: if((get(s "memo-names") == count(s.notes)) get(s "memo" {}) {})
+  if (s.plan && (s.plan-key == key)):
+    then: s
+    else:
+      p =: preview-plan(s.doc note-names(s) w memo)
+      =>: assoc(s "plan" dissoc(p "memo") "plan-key" key "memo" p.memo "memo-names" count(s.notes))
+
+# The block that holds a source line (or the last one before it).
+defn item-at-line(plan line):
+  last: filter(\(_.line <= line) get(plan "items" []))
+
+defn item-at-y(plan y):
+  first: filter(\((_.y <= y) && (y < (_.y + _.h + GAP))) get(plan "items" []))
+
+defn in-rect?(r x y): (x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3))
+
+defn hit-at(plan x y):
+  first: filter(\(in-rect?(_.rect x y)) mapcat(\(_.hits) get(plan "items" [])))
+
+# Draw the plan in rect r scrolled by sc: only the blocks in view.
+defn preview-draw(plan r sc):
+  x y w h =: r
+  vis =: filter(\(((_.y + _.h) >= sc) && (_.y <= (sc + h))) get(plan "items" []))
+  =>: hash-map("group" vec(mapcat(\(_.cmds) vis)) "x" (x + 24) "y" (y - sc) "clip" r)

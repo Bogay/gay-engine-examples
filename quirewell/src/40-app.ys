@@ -1,0 +1,265 @@
+!ys-0
+
+# The window: a top bar (the note's name, New, Export, Delete and the
+# write / both / read switch), the sidebar, the editor (the prelude's text
+# area), the preview and a status bar. update runs the notes' files, the
+# ui, the keys and the clicks; it returns [state effects].
+
+TOP =: 48
+SIDE =: 270
+STATUS =: 28
+EDITOR =: "editor"
+EDIT-OPTS =: hash-map("font" FONT "size" 16 "line-numbers" true "pad" 10 "color" "#fbf8f2" "placeholder" "Write here")
+THEME =: hash-map("font" FONT "size" 15 "text" INK "dim" DIM "bg" "#e2d9c9" "hover" "#d6ccb9" "press" "#c9bea9" "accent" ACCENT "focus" ACCENT "field" "#fbf8f2")
+MODES =: vector("write" "split" "read")
+RE-NL =: re-pattern("\\n")
+
+defn layout(s):
+  w h =: vector(s.w s.h)
+  body-h =: (h - TOP) - STATUS
+  main-x =: SIDE
+  main-w =: w - SIDE
+  half =: int(main-w / 2)
+  ed =: cond((s.mode == "write") vector(main-x TOP main-w body-h) (s.mode == "read") nil :else vector(main-x TOP half body-h))
+  pv =: cond((s.mode == "read") vector(main-x TOP main-w body-h) (s.mode == "write") nil :else vector((main-x + half) TOP (main-w - half) body-h))
+  =>: hash-map("top" vector(0 0 w TOP) "side" vector(0 TOP SIDE body-h) "editor" ed "preview" pv "status" vector(0 (h - STATUS) w STATUS))
+
+defn pressed?(in k): boolean(get-in(in ["pressed" k]))
+defn ctrl?(in): boolean(get-in(in ["keys" "ctrl"]) || get-in(in ["keys" "super"]))
+
+# ---- the editor's cursor (the text area keeps it in the ui's memory; it
+# has no public way to read or set it, see FRICTION.md)
+
+defn editor-reset(ui): update-in(ui ["mem"] dissoc EDITOR)
+
+defn editor-cursor(ui): get(get-in(ui ["mem" EDITOR]) "cur" 0)
+
+# The character index of line (1-based) and col in text.
+defn line-start(text line):
+  ls =: clojure::string/split(text RE-NL -1)
+  =>: reduce(+ 0 map(\(count(_) + 1) take((line - 1) ls)))
+
+defn line-of(text i):
+  inc: count(re-seq(RE-NL subs(text 0 min(i count(text)))))
+
+# Put the cursor at line/col, selecting len characters, and scroll there.
+defn editor-goto(ui text line col len):
+  i =: min(count(text) (line-start(text line) + col))
+  m =: get-in(ui ["mem" EDITOR]) || {}
+  m =: assoc(m "cur" (i + len) "anc" i "top" max(0 (line - 6)))
+  =>: ui-focus(assoc-in(ui ["mem" EDITOR] m) EDITOR)
+
+# ---- update
+
+defn app-update(s in):
+  # Ctrl+letter also comes in as typed text on the desktop, and the
+  # prelude's text field takes it: drop it, so Ctrl+F doesn't type an f.
+  in =: if(ctrl?(in) assoc(in "text" "") in)
+  s =: assoc(s "t" (s.t + get(in "dt" 0)))
+  sc =: get(in "screen")
+  s =: if((sc && number?(get(sc "width"))) assoc(s "w" sc.width "h" sc.height) s)
+  r1 =: notes-step(s in)
+  s =: saves-step(r1.0 in)
+  r2 =: ui-step(s in)
+  r3 =: notes-autosave(r2.0 in)
+  L =: layout(r3.0)
+  s =: if(L.preview ensure-plan(r3.0 (L.preview.2 - 48)) r3.0)
+  closing =: if(get(in "close") vector({"quit" true}) [])
+  ask =: hash-map("ask-close" unsaved?(s))
+  s =: if((get(s "toast") && ((s.t - s.toast.t) > 4)) dissoc(s "toast") s)
+  =>: vector(s vec(concat(r1.1 r2.1 r3.1 closing [ask])))
+
+# The ui and everything it drives.
+defn ui-step(s in):
+  L =: layout(s)
+  ui =: ui-begin(s.ui in)
+  ui =: top-bar(ui s L.top)
+  ui =: ui-text-field(ui "search" [10 (TOP + 10) (SIDE - 20) 32] s.query {"placeholder" "Search every note"})
+  ui =: ui-button(ui "new" [10 (L.status.1 - 40) 150 32] "+ New note")
+  ui =: ui-button(ui "stress" [166 (L.status.1 - 40) (SIDE - 176) 32] "Stress" {"size" 13})
+  ui =: if(L.editor ui-text-area(ui EDITOR L.editor s.text EDIT-OPTS) ui)
+  ui =: ui-end(ui)
+  s =: assoc(s "ui" ui)
+  text =: if(L.editor ui-value(ui EDITOR s.text) s.text)
+  s =: if(((text != s.text) && s.cur) edited(s text) s)
+  q =: ui-value(ui "search" s.query)
+  s =: if((q != s.query) assoc(s "query" q "side-scroll" 0) s)
+  s =: refresh-search(s)
+  s =: follow-cursor(s L)
+  r =: buttons(s ui)
+  r2 =: keys-step(r.0 in)
+  r3 =: clicks(r2.0 in L)
+  r4 =: wheel(r3.0 in L)
+  =>: vector(r4 vec(concat(ui-effects(ui) r.1 r2.1 r3.1)))
+
+defn edited(s text):
+  s =: assoc(s "text" text "dirty" s.t)
+  s =: assoc-in(s ["notes" s.cur] text)
+  reparse: s
+
+# Search again when the query or the notes changed.
+defn refresh-search(s):
+  key =: vector(s.query s.notes s.cur)
+  if (get(s "search-key") == key):
+    s
+    assoc(s "search-key" key "results" if(empty?(s.query) [] md-search(s.notes s.query)) "backlinks" backlinks(s))
+
+# Keep the preview on the block the cursor is in, while typing.
+defn follow-cursor(s L):
+  line =: line-of(s.text editor-cursor(s.ui))
+  if ((line != s.cursor-line) && L.preview && L.editor && s.plan):
+    then: assoc(s "cursor-line" line "pscroll" scroll-to(s.plan line s.pscroll L.preview.3))
+    else: assoc(s "cursor-line" line)
+
+defn scroll-to(plan line sc ph):
+  it =: item-at-line(plan line)
+  cond:
+    not(it): sc
+    (it.y < (sc + 20)): max(0 (it.y - 20))
+    ((it.y + it.h) > ((sc + ph) - 20)): (it.y + it.h) - (ph - 40)
+    else: sc
+
+defn top-bar(ui s r):
+  w =: r.2
+  ui =: ui-draw(ui {"rect" r "color" "#e6decf"} {"line" [0 TOP w TOP] "color" RULE "width" 1})
+  ui =: ui-label(ui "Quirewell" 18 14 {"font" FONT "size" 20 "color" ACCENT})
+  bx =: w - 560
+  tw =: clamp(((bx - SIDE) - 20) 120 420)
+  ui =:
+    if s.rename:
+      ui-text-field(ui "rename" [(SIDE + 10) 8 tw 32] s.rename {"max" 80})
+      ui-button(ui "title" [(SIDE + 10) 8 tw 32] fit((s.cur || "No note") (tw - 16) hash-map("size" 18)) {"color" "#e6decf" "font" FONT "size" 18})
+  ui =: ui-button(ui "export" [bx 8 90 32] "Export")
+  ui =: ui-button(ui "delete" [(bx + 96) 8 90 32] if(s.ask-delete "Sure?" "Delete") {"color" if(s.ask-delete "#e7b9a8" nil)})
+  ui-tabs: ui "mode" [(bx + 200) 8 350 32] ["Write" "Write + Read" "Read"] index-of(MODES s.mode) {"width" 116}
+
+defn index-of(xs x): or(first(keep-indexed(\(when((_2 == x) _1)) xs)) 1)
+
+defn buttons(s ui):
+  cond:
+    ui-clicked?(ui "new"): new-note(s "Untitled" "# Untitled\n\n")
+    ui-clicked?(ui "stress"): new-note(s "Stress test" stress-text(1000))
+    ui-clicked?(ui "export"): if(s.cur export-note(s) vector(s []))
+    ui-clicked?(ui "delete"): if(s.ask-delete delete-note(s) vector(assoc(s "ask-delete" true) []))
+    ui-clicked?(ui "title"): vector(assoc(s "rename" s.cur "ui" ui-focus(ui "rename")) [])
+    ui-submitted?(ui "rename"): rename-note(s ui-value(ui "rename" s.rename))
+    (s.rename && (ui-value(ui "rename" s.rename) != s.rename)): vector(assoc(s "rename" ui-value(ui "rename" s.rename)) [])
+    ui-changed?(ui "mode"): vector(set-mode(s nth(MODES ui-value(ui "mode" 1))) [])
+    else: vector(s [])
+
+# Ctrl+Q: save the open note, then quit.
+defn quit-now(s):
+  r =: save-now(s)
+  =>: vector(r.0 conj(r.1 {"quit" true}))
+
+defn set-mode(s m):
+  assoc: s "mode" m "plan" nil
+
+defn keys-step(s in):
+  c =: ctrl?(in)
+  cond:
+    (c && pressed?(in "s")): save-now(s)
+    (c && pressed?(in "q")): quit-now(s)
+    (c && pressed?(in "n")): new-note(s "Untitled" "# Untitled\n\n")
+    (c && pressed?(in "e")): if(s.cur export-note(s) vector(s []))
+    (c && pressed?(in "f")): vector(assoc(s "ui" ui-focus(s.ui "search")) [])
+    (c && pressed?(in "1")): vector(set-mode(s "write") [])
+    (c && pressed?(in "2")): vector(set-mode(s "split") [])
+    (c && pressed?(in "3")): vector(set-mode(s "read") [])
+    (pressed?(in "escape") && s.rename): vector(assoc(s "rename" nil) [])
+    (pressed?(in "escape") && not(empty?(s.query))): vector(assoc(s "query" "") [])
+    else: vector(s [])
+
+# ---- clicks in the sidebar and the preview (not widgets)
+
+defn clicks(s in L):
+  m =: get(in "mouse" {})
+  cond:
+    not(get(m "pressed")): vector(s [])
+    in-rect?(L.side m.x m.y): side-click(s m L)
+    (L.preview && in-rect?(L.preview m.x m.y)): preview-click(s m L)
+    else: vector(s [])
+
+defn side-click(s m L):
+  y =: ((m.y - L.side.1) - 52) + s.side-scroll
+  row =: first(filter(\(get(_ "act") && in-rect?(_.rect m.x y)) side-rows(s SIDE)))
+  if row: act(s row.act) vector(s [])
+
+# Open a note and/or go to a line in it.
+defn act(s a):
+  s =: if((a.open && (a.open != s.cur)) open-note(s a.open) s)
+  s =: if(get(a "line") assoc(s "ui" editor-goto(s.ui s.text a.line get(a "col" 0) get(a "len" 0))) s)
+  =>: vector(s [])
+
+defn preview-click(s m L):
+  pv =: L.preview
+  x =: (m.x - pv.0) - 24
+  y =: (m.y - pv.1) + s.pscroll
+  hit =: hit-at(s.plan x y)
+  cond:
+    (hit && (hit.kind == "task")): toggle-task(s hit.line)
+    (hit && (hit.kind == "wiki")): follow-wiki(s hit.href)
+    (hit && (hit.kind == "link")): vector(toast(s str("Copied the link " hit.href)) [{"copy" hit.href}])
+    L.editor: goto-item(s item-at-y(s.plan y))
+    else: vector(s [])
+
+defn goto-item(s it):
+  if it: act(s {"line" it.line}) vector(s [])
+
+defn follow-wiki(s href):
+  n =: find-note(note-names(s) href)
+  if n:
+    act(s {"open" n})
+    new-note(s href str("# " clean-name(href) "\n\n"))
+
+# Tick or untick the task on a source line: its "[ ]" becomes "[x]".
+defn toggle-task(s line):
+  ls =: clojure::string/split(s.text RE-NL -1)
+  i =: line - 1
+  old =: nth(ls i "")
+  new =: or(swap-first(old "[ ]" "[x]") swap-first(old "[x]" "[ ]") swap-first(old "[X]" "[ ]") old)
+  text =: clojure::string/join("\n" assoc(vec(ls) i new))
+  =>: vector(edited(s text) [])
+
+# old with its first a replaced by b, or nil when it has no a (ysc has no
+# clojure.string/replace-first).
+defn swap-first(old a b):
+  i =: clojure::string/index-of(old a)
+  when i: str(subs(old 0 i) b subs(old (i + count(a))))
+
+defn wheel(s in L):
+  m =: get(in "mouse" {})
+  wl =: get(m "wheel" 0)
+  cond:
+    zero?(wl): s
+    (L.preview && in-rect?(L.preview m.x m.y)): assoc(s "pscroll" clamp((s.pscroll + (wl * 48)) 0 max(0 (get(s.plan "h" 0) - L.preview.3))))
+    in-rect?(L.side m.x m.y): assoc(s "side-scroll" clamp((s.side-scroll + (wl * 40)) 0 max(0 ((side-height(side-rows(s SIDE)) - L.side.3) + 100))))
+    else: s
+
+# ---- view
+
+defn app-view(s):
+  L =: layout(s)
+  side =: L.side
+  rows =: side-rows(s SIDE)
+  list-r =: vector(0 (side.1 + 52) SIDE (side.3 - 100))
+  =>: vec(concat(
+    [{"rect" side "color" SIDE-BG} {"line" [SIDE TOP SIDE (TOP + side.3)] "color" RULE "width" 1}]
+    [{"group" vec(mapcat(\(_.cmds) rows)) "x" 0 "y" (list-r.1 - s.side-scroll) "clip" list-r}]
+    if(L.preview vector(hash-map("rect" L.preview "color" "#f8f4ec") preview-draw(s.plan L.preview s.pscroll)) [])
+    if(not(s.ready) [{"text" "Opening your notes…" "x" (SIDE + 40) "y" (TOP + 40) "font" FONT "size" 18 "color" DIM}] [])
+    ui-view(s.ui)
+    status-view(s L.status)))
+
+defn status-view(s r):
+  st =: s.stats
+  line =: s.cursor-line
+  saved =: cond(not(s.cur) "" (s.dirty || (get(s.notes s.cur) != get(s.saved s.cur))) "Editing…" :else "Saved")
+  left =: str(st.words " words · " st.chars " characters (" st.cjk " CJK) · " st.lines " lines · line " line)
+  msg =: get(get(s "toast") "text")
+  =>: vector(
+    {"rect" r "color" "#e6decf"}
+    {"line" [0 r.1 r.2 r.1] "color" RULE "width" 1}
+    {"text" left "x" (SIDE + 12) "y" (r.1 + 6) "font" FONT "size" 13 "color" DIM}
+    {"text" (msg || saved) "x" (r.2 - 12) "y" (r.1 + 6) "font" FONT "size" 13 "color" if(msg ACCENT DIM) "align" "right"}
+    {"text" str(count(s.notes) " notes in user://notes") "x" 12 "y" (r.1 + 6) "font" FONT "size" 13 "color" DIM})
