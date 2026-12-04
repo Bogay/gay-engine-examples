@@ -96,6 +96,6 @@ gay-engine bundle ../gay-engine-examples/weftwork --web --out ../gay-engine-exam
 ```
 
 Assets: the Outfit font (`assets/outfit.ttf`, SIL Open Font License, `outfit-OFL.txt`) and
-JetBrains Mono (`assets/mono.ttf`, Apache 2.0, `mono-LICENSE.txt`), both copied from the
+JetBrains Mono (`assets/mono.ttf`, SIL Open Font License, `mono-LICENSE.txt`), both copied from the
 engine's editor; the icon is drawn by `python3 tools/weftwork_icon.py weftwork`. The node
 set, the samples and the name are this app's own.
