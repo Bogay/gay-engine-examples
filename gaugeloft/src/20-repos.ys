@@ -12,6 +12,11 @@
 # reads it with fs before its first ask and sends it as a header. It is kept in the state
 # (F1 shows it) and a `run --record` recording holds the fs answer, so don't
 # share a recording made with a token (FRICTION.md 4).
+#
+# Beside them, "This checkout" is the git checkout the app runs from, from
+# the gitstat plugin (plugins/gitstat: a Python program answering JSON
+# lines, a process source), asked with each poll. Desktop only: in the
+# browser, and in a shot, it says why it has nothing.
 
 API =: 'https://api.github.com/repos/'
 HEADERS =:: {Accept: application/vnd.github+json, User-Agent: gaugeloft, X-GitHub-Api-Version: '2022-11-28'}
@@ -91,6 +96,7 @@ defn repos-ask(s):
   rs =: s.repos
   asks =: map(fn([rk] http-get(req-id(rk.0 rk.1) kind-url(rk.0 rk.1) headers(rs))) repo-kinds(rs))
   s =: reduce(out-fx s asks)
+  s =: out-fx(s source-call("gitstat" "status" "git"))
   =>: assoc(s "repos" assoc(rs "due" (s.t + rs.every) "asked" get(s.cur "clock")))
 
 # The token file's answer: its first line, or "none" when there is none.
@@ -101,8 +107,17 @@ defn token-take(rs in):
     fs-error(in "token"): assoc(rs "token" "none")
     else: rs
 
+# gitstat's answer: the checkout's status, or why there is none.
+defn git-take(rs in):
+  a =: source-answer(in "git")
+  cond:
+    nil?(a): rs
+    get(a "ok"): assoc(rs "git" source-value(in "git"))
+    get(a "off"): assoc(rs "git" {"error" "off in a shot"})
+    else: assoc(rs "git" hash-map("error" source-error(in "git")))
+
 defn repos-update(s in):
-  s =: assoc(s "repos" token-take(repos-take(s.repos in) in))
+  s =: assoc(s "repos" git-take(token-take(repos-take(s.repos in) in) in))
   cond:
     empty?(s.repos.list): s
     (s.repos.token == "unread"): out-fx(assoc-in(s ["repos" "token"] "reading") fs-read("token" "user://github-token" "text"))

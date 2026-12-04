@@ -1,7 +1,7 @@
 # Gaugeloft: friction log
 
 What building Gaugeloft showed about GAY Engine used for an application rather than a game.
-The engine is 0.2 at 08c55f7, built by `native/build-engine.sh` with this app's `sysstat`
+The engine was 0.2 at 08c55f7 (now e9a2489, see "Since then"), built by `native/build-engine.sh` with this app's `sysstat`
 plugin added (FRICTION 1: there is no other way); nothing else in the engine changed. The
 point is an app: a terminal-style UI made only with the `tui` plugin, a native plugin of its
 own wrapping a Rust library (`procfs`), the `http` effect for a real API, `fs` for a feed and
@@ -17,7 +17,7 @@ cloud container, 4 cores, no GPU (lavapipe).
 | `sys-sample()` | 0.96 ms for 86 processes (about 11 us a process, so a desktop with 400 processes is about 4.5 ms, once a second); `sys-cpu` + `sys-top` on two samples 0.05 ms |
 | A window (Xvfb, lavapipe) | 175 FPS for 30 updates/s, 237% CPU, nearly all drawing the same 117 commands again (friction 5) |
 | Web export (`bundle --web` from the patched checkout) | 11 MB; ready in 0.8 s in headless Chromium on WebGL2 and WebGPU, 4.9 ms an update, the feed playing; the Repos tab asks GitHub from the page |
-| Tests | 44 checks in `tests/` on the feed, the screen read as text, plus 3 Rust tests and a speed test in the plugin crate |
+| Tests | 53 checks in `tests/` on the feed and handed-in source answers, the screen read as text, plus 4 Rust tests and a speed test in the plugin crate |
 
 ## What worked well
 
@@ -90,5 +90,28 @@ Severity as in Sprout's log.
 | Plugins | writing one is easy; shipping one is a fork (#489) |
 | Networking | `http` works in the browser and in recordings; on the desktop it fails behind TLS-inspecting proxies (#491) |
 | Web export | runs on WebGL2 and WebGPU with the feed; needs the patched engine's module |
-| Tests | 44 checks on the recorded feed, including the screen as text; 3 plugin tests in Rust |
+| Tests | 53 checks on the recorded feed, including the screen as text; 4 plugin tests in Rust |
 | Determinism | holds only because the app sticks to the feed in tests and shots (#490) |
+
+## Since then: sources (engine e9a2489)
+
+Friction 1 and 2 are fixed in the engine, and Gaugeloft now uses both fixes:
+
+- **1, an outside plugin** (#489, the engine's docs/plugins.md "A plugin of your own"):
+  `native/gay-extra` lists `gay-sysstat`, and the engine's `scripts/build.sh` builds with it
+  when `GAY_PLUGINS` names it. `native/build-engine.sh` no longer edits the engine's files;
+  it clones a pinned rev and runs that script. One catch remains: the plugin crates name
+  the checkout's `gay-plugin` and `ysc` by path, so the checkout has to be at `.engine/`.
+- **2, recorded reads** (#490, "Sources"): `sys-sample` is now the sysstat source's
+  `sample` call. The app asks once a second and takes the answer from the next input, so a
+  `run --record` recording holds the samples and `replay` shows them again. A shot is told
+  the source is off and the app plays the feed; a test gets samples only if it hands them in
+  (the tests do both). The tests and the tour still press D, which plays the feed at once
+  rather than after the first answer.
+- **A process source**: `plugins/gitstat` is about 100 lines of Python answering JSON lines,
+  with `kind: source` and its op in `plugin.yaml`; the engine starts it on first use. It
+  needed no build step, and the same `source-call` and `source-value` as the Rust one. The
+  browser can't start programs, so there it answers that process sources are desktop only,
+  which the panel shows.
+- One ask at a time: the app keeps `asking` until the answer comes, so a slow `/proc` read
+  can't queue asks behind it.
