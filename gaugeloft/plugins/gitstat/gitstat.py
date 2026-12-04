@@ -26,7 +26,7 @@ def git(where, *args):
 
 
 def where_of(args):
-    name = (args or {}).get("dir", ".")
+    name = args.get("dir", ".") if isinstance(args, dict) else "." if args is None else None
     if not isinstance(name, str):
         raise ValueError("args wants a dir, like {dir: .}")
     p = os.path.realpath(os.path.join(GAME, name))
@@ -73,7 +73,7 @@ def main():
             msg = json.loads(raw)
         except ValueError:
             continue
-        if "call" not in msg:
+        if not isinstance(msg, dict) or "call" not in msg:
             continue  # gitstat has no streams
         n = msg.get("n")
         try:
