@@ -5,19 +5,22 @@
 //! defn config():
 //!   requires: [tui, sysstat]
 //!
-//! s2 =: sys-sample()                    # the counters now (reads /proc)
+//! fx(s source-call("sysstat" "sample" "smp"))   # ask for the counters now
+//! s2 =: source-value(in "smp")          # ... a later input brings them
 //! use =: sys-cpu(s.prev s2)             # {"total" 0.23 "cores" [0.1 0.4 ...]}
 //! top =: sys-top(s.prev s2 {"n" 12})    # the 12 busiest processes since prev
 //! ```
 //!
 //! The engine asks native plugins to be pure: the same answer for the same
-//! arguments, nothing kept between calls. A system monitor can't be, but it
-//! keeps the impure part to one function:
+//! arguments, nothing kept between calls. A system monitor can't be, so the
+//! part that reads the machine is a **source** (the engine's docs/plugins.md,
+//! "Sources"):
 //!
-//! - `sys-sample()` reads the kernel's running totals (CPU ticks, bytes,
-//!   each process's ticks) and returns them as plain data. It keeps nothing,
-//!   so a rate needs two samples, and the game keeps the last one in its
-//!   state.
+//! - The source's `sample` call reads the kernel's running totals (CPU
+//!   ticks, bytes, each process's ticks) and answers them as plain data in a
+//!   later input. Being input, `--record` keeps it and a replay, `shot` or
+//!   `test` gets the same samples without reading /proc. A rate needs two
+//!   samples, so the game keeps the last one in its state.
 //! - `sys-cpu` and `sys-top` are pure: two samples in, rates out. They are
 //!   the work YS would do slowly (a few hundred processes matched by pid and
 //!   sorted, every second), and they give the same answer for a recorded
@@ -27,6 +30,7 @@
 //! The process table in a sample is flat (one vector per column), because
 //! every ysc vector costs a few KB: a map per process would be hundreds.
 
+use gay_plugin::source::{Json, SourceBackend, SourceOp, SourceOpKind};
 use gay_plugin::{NativeFunction, NativePlugin};
 use std::collections::HashMap;
 use ysc::eval::{R, err};
@@ -37,13 +41,6 @@ use ysc::value::{Value, pr_str};
 pub struct SysStat;
 
 static FUNCTIONS: &[NativeFunction] = &[
-    NativeFunction {
-        name: "sys-sample",
-        args: "",
-        min_args: 0,
-        doc: "This machine's counters now, from Linux's /proc: time (uptime s), clock (unix s), cpu and cores (ticks), mem, load, tasks, net, procs (columns). {\"supported\" false} elsewhere.",
-        f: sys_sample,
-    },
     NativeFunction {
         name: "sys-cpu",
         args: "prev curr",
@@ -66,11 +63,49 @@ impl NativePlugin for SysStat {
     }
 
     fn description(&self) -> &'static str {
-        "This machine's CPU, memory, network and process counters (Linux /proc), and rates from two samples (sys-sample, sys-cpu, sys-top)."
+        "This machine's CPU, memory, network and process counters (Linux /proc), and rates from two samples (the source call sample, sys-cpu, sys-top)."
     }
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
+    }
+
+    fn version(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_VERSION"))
+    }
+
+    fn license(&self) -> Option<&'static str> {
+        Some(env!("CARGO_PKG_LICENSE"))
+    }
+
+    fn source(&self) -> Option<Box<dyn SourceBackend>> {
+        Some(Box::new(Sampler))
+    }
+
+    fn source_ops(&self) -> &'static [SourceOp] {
+        SOURCE_OPS
+    }
+}
+
+static SOURCE_OPS: &[SourceOp] = &[SourceOp {
+    name: "sample",
+    kind: SourceOpKind::Call,
+    args: "",
+    doc: "This machine's counters now, from Linux's /proc: time (uptime s), clock (unix s), cpu and cores (ticks), mem, load, tasks, net, procs (columns). {\"supported\" false} elsewhere.",
+}];
+
+/// The source. On the desktop the engine runs it on a thread of its own, so
+/// a slow read of /proc holds up nothing; in the browser (no /proc) it
+/// answers `{"supported" false "os" "web"}`.
+struct Sampler;
+
+impl SourceBackend for Sampler {
+    fn call(&mut self, op: &str, _args: &Json) -> Result<Json, String> {
+        match op {
+            // sys_sample answers its own errors as {"supported" false "error" ...}.
+            "sample" => sys_sample(&[]).map(|v| ysc::value::to_json(&v)).map_err(|_| "sysstat: sample failed".to_string()),
+            _ => Err(format!("sysstat has no call {op} (it has sample)")),
+        }
     }
 }
 
@@ -110,7 +145,7 @@ fn sys_sample(_: &[Value]) -> R<Value> {
             Err(e) => Ok(map(vec![
                 ("supported", Value::Bool(false)),
                 ("os", s("linux")),
-                ("error", s(&format!("sys-sample: {e}"))),
+                ("error", s(&format!("sysstat sample: {e}"))),
             ])),
         }
     }
@@ -253,7 +288,7 @@ fn want_sample(fname: &str, what: &str, v: &Value) -> R<()> {
     match v {
         Value::Nil => Ok(()),
         Value::Map(_) => Ok(()),
-        other => err(format!("{fname}: {what} should be a sample from sys-sample (or nil), got {} {}", other.type_name(), pr_str(other))),
+        other => err(format!("{fname}: {what} should be a sample from the sysstat source (or nil), got {} {}", other.type_name(), pr_str(other))),
     }
 }
 
@@ -469,6 +504,20 @@ mod tests {
         assert!(sys_top(&[Value::Nil, Value::Nil, bad]).is_err());
     }
 
+    #[test]
+    fn the_source_answers_samples_as_json() {
+        let mut src = SysStat.source().unwrap();
+        let v = src.call("sample", &Json::Null).unwrap();
+        if cfg!(target_os = "linux") {
+            assert_eq!(v["supported"], Json::Bool(true));
+            assert!(v["procs"].is_object(), "{v}");
+        } else {
+            assert_eq!(v["supported"], Json::Bool(false));
+        }
+        assert!(src.call("nope", &Json::Null).unwrap_err().contains("has sample"));
+        assert_eq!(SysStat.source_ops().iter().map(|o| o.name).collect::<Vec<_>>(), ["sample"]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn live_sample_has_this_process() {
@@ -496,6 +545,6 @@ mod tests {
             sys_top(&[a.clone(), b.clone(), map(vec![("n", Value::Int(300))])]).ok().unwrap();
         }
         let n = items(get(get(&b, "procs").unwrap(), "pid")).len();
-        println!("sys-sample: {sample:?} for {n} processes; sys-cpu + sys-top: {:?}", t.elapsed() / 100);
+        println!("sample: {sample:?} for {n} processes; sys-cpu + sys-top: {:?}", t.elapsed() / 100);
     }
 }

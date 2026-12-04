@@ -1,9 +1,11 @@
 !ys-0
 
-# The samples: one a second, from this machine (sys-sample, the sysstat
-# plugin) or from the recorded feed (data/feed.yaml, the same data). A
-# sample holds running totals, so what it means comes from it and the one
-# before: sys-cpu and sys-top work that out in Rust, the rest is here.
+# The samples: one a second, from this machine (the sysstat plugin's source:
+# a `sample` call, answered in a later input as `sources.sample`) or from the
+# recorded feed (data/feed.yaml, the same data). Being input, `run --record`
+# keeps the live samples and a replay shows the same ones. A sample holds
+# running totals, so what it means comes from it and the one before:
+# sys-cpu and sys-top work that out in Rust, the rest is here.
 
 KEEP =: 120         # seconds of history the charts show
 TOP-N =: 300        # rows the process table keeps
@@ -85,15 +87,32 @@ defn feed-next(s):
       s =: if(zero?(i) assoc(s "cur" nil) s)
       =>: assoc(absorb(s get(s.feed i)) "feed-i" inc(i))
 
+# Ask the source for the counters now; one ask at a time.
 defn live-next(s):
-  smp =: sys-sample()
-  if get(smp "supported"):
-    then: absorb(s smp)
+  if s.asking:
+    then: s
+    else: out-fx(assoc(s "asking" true) source-call("sysstat" "sample" "sample"))
+
+defn to-feed(s why):
+  assoc(clear-samples(s) "source" "feed" "msg" str(why ", so playing the recorded feed"))
+
+# The source's answer, when this input brings one. It is absorbed even when
+# paused or on the feed (an answer late for a D press is dropped).
+defn live-take(s in):
+  a =: source-answer(in "sample")
+  smp =: source-value(in "sample")
+  cond:
+    nil?(a): s
+    (s.source != "live"): assoc(s "asking" false)
+    get(a "off"): to-feed(assoc(s "asking" false) "no live samples in a shot")
+    nil?(smp): to-feed(assoc(s "asking" false) str("sysstat says " get(a "error")))
+    get(smp "supported"): absorb(assoc(s "asking" false) smp)
     else:
       why =: get(smp "error" str("no /proc here (" get(smp "os") ")"))
-      =>: assoc(clear-samples(s) "source" "feed" "msg" str(why ", so playing the recorded feed"))
+      =>: to-feed(assoc(s "asking" false) why)
 
-defn sample-update(s):
+defn sample-update(s in):
+  s =: live-take(s in)
   cond:
     s.paused: s
     (s.t < s.due): s
@@ -103,4 +122,4 @@ defn sample-update(s):
 
 defn toggle-source(s):
   src =: if((s.source == "live") "feed" "live")
-  =>: assoc(clear-samples(s) "source" src "msg" str("source " src))
+  =>: assoc(clear-samples(s) "source" src "msg" str("source " src) "asking" false)
