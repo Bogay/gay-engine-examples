@@ -8,6 +8,36 @@ instrument (sound made and shaped live, in time) and whether its UI and file pie
 enough for a tool people edit work in. Same machine as the other examples: Linux x86_64
 cloud container, 4 cores, no GPU (lavapipe), no sound card.
 
+## Update, 2026-12-05: the engine answered both questions
+
+Reedloom now runs on Bogay/ysengine main at c6fb48e, which added three things this log
+asked for, and uses all of them:
+
+- **`sound-make`** (#476, PR #573): the synth tracks' instruments are made in the game
+  (`src/35-synth.ys`), at start and whenever a track's Wave or the new Tone slider
+  changes. Five waves are one cycle of 256 samples at 131 x 256 samples a second (an
+  exact 131 Hz loop); the pad, the Karplus-Strong pluck and the FM bell are longer. The
+  eight tone files (1.2 MB) and their numpy code are gone; only the drums are files.
+  Making a table costs well under a millisecond, so it follows a drag; the pad, pluck
+  and bell take about 100 ms each (headless) and are made when the drag lets go. The first
+  update makes three instruments: 120 ms against 2 ms before.
+- **`"at"`** (#474, PR #572): steps fire on the tick whose span holds them, and their
+  sounds carry how far into it they fall. The tests check the second kick of Lantern
+  Walk lands exactly on its swung time (it was up to a tick late). The catch: sounds
+  with `"at"` play 50 ms behind, while voice changes and `sound-stop` act at once, so the
+  app runs a stepped note's envelope, glide and release 50 ms behind as well and lets
+  the old note go when the new one starts. A `sound-stop` with `"at"` would make that
+  bookkeeping unnecessary.
+- **The browser catches up** (#475, PR #568), so a slow page no longer slows the song.
+
+Checked in headless Chromium (web export, WebGL2) on review: about 59 updates a second
+at 30-38 frames a second, so the song keeps its tempo (0.99-1.01, against 0.73-0.80
+before). Kicks on every sixteenth at 120 bpm are scheduled 125 ms apart to the
+millisecond, apart from an odd step 50 ms late when a frame took longer than the
+50 ms `at` window. Tone moves and the Shape preview follow a drag, with no console errors.
+
+The sections below are the original log, kept as it was measured.
+
 ## The first question: can a game make its own sound?
 
 **No.** Every sound is a file in `assets/`, and a playing voice can change only its
@@ -136,7 +166,7 @@ Severity as in Sprout's log.
 | Audit item | Seen in Reedloom |
 |---|---|
 | Speed on ysc | an app UI of 128 cells and 40 controls redrawn every tick costs about 2.4 ms; no speed problems |
-| Sound | the weakest part for an app like this: fixed timbres from files (#476), timing to the tick (#474), and the browser's tempo depends on its frame rate (#475) |
+| Sound | was the weakest part (fixed timbres from files, timing to the tick, a browser tempo that followed its frame rate); since 2026-12-05 the instruments are made in the game, steps are on time to the sample, and the browser catches up. Still missing: a filter or pitch ramp on a playing voice, and audio export |
 | Saves and files | good: autosave in a slot, YAML files in `user://`, demo data in `data/` |
 | Web export | runs on WebGL2 and WebGPU with the same picture; sound after the first click, as browsers require |
 | Tests | 42 checks: the file format, the clock, envelopes, glide, choke, mute and solo, mouse and keys, undo, recording, saving, export and open |

@@ -100,7 +100,8 @@ defn fire-ring(s g dt dmg k row):
   r =: row.r * stat(s "area")
   cond:
     t.0:
-      s =: vfx-play(assoc(s "sfx" conj(s.sfx "pulse")) "pulse" s.wisp.x s.wisp.y {"scale" (r / 60)})
+      ring =: hash-map("k" "ring" "x" s.wisp.x "y" s.wisp.y "r" r "t" 0.35 "life" 0.35)
+      s =: vfx-play(assoc(s "sfx" conj(s.sfx "pulse") "beams" conj(s.beams ring)) "pulse" s.wisp.x s.wisp.y {"scale" (r / 60)})
       =>: vector(s add-all(dmg grid-near(g s.wisp.x s.wisp.y r) power(s row.dmg)))
     else: vector(s dmg)
 
@@ -108,9 +109,11 @@ defn fire-ring(s g dt dmg k row):
 
 defn beam(x1 y1 x2 y2 w kind life): hash-map("x1" x1 "y1" y1 "x2" x2 "y2" y2 "w" w "k" kind "t" life)
 
-defn lance-point(w step i): vector((w.x + (w.aim.0 * (step * i))) (w.y + (w.aim.1 * (step * i))))
-
-defn near-point(g r p): grid-near(g p.0 p.1 r)
+# A foe is hit when the beam's capsule (the shape drawn, src/45-light.ys)
+# reaches its body.
+defn lance-hit?(s shape i):
+  f =: nth(s.foes i)
+  =>: sdf-inside?(shape vector(f.x f.y) (get-in(KINDS [f.k "size"]) / 2))
 
 defn fire-lance(s g dt dmg k row):
   t =: tick-timer(s k row.cd dt)
@@ -120,12 +123,11 @@ defn fire-lance(s g dt dmg k row):
       w =: s.wisp
       len =: row.len * stat(s "area")
       half =: (row.w * stat(s "area")) / 2
-      steps =: max(1 int(len / half))
-      ax =: w.aim.0
-      ay =: w.aim.1
-      pts =: map(partial(lance-point w (len / steps)) range(1 inc(steps)))
-      ids =: distinct(mapcat(partial(near-point g half) pts))
-      b =: beam(w.x w.y (w.x + (ax * len)) (w.y + (ay * len)) (half * 2) "lance" (0.18 * stat(s "duration")))
+      x2 =: w.x + (w.aim.0 * len)
+      y2 =: w.y + (w.aim.1 * len)
+      shape =: lance-shape(w.x w.y x2 y2 half)
+      ids =: filter(partial(lance-hit? s shape) grid-near(g ((w.x + x2) / 2) ((w.y + y2) / 2) ((len / 2) + half + 14)))
+      b =: beam(w.x w.y x2 y2 (half * 2) "lance" (0.18 * stat(s "duration")))
       s =: assoc(s "beams" conj(s.beams b) "sfx" conj(s.sfx "lance"))
       =>: vector(s add-all(dmg ids power(s row.dmg)))
     else: vector(s dmg)

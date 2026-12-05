@@ -1,23 +1,12 @@
 #!/usr/bin/env python3
-"""Write Reedloom's instrument samples and window icon into reedloom/assets/.
+"""Write Reedloom's drum samples and window icon into reedloom/assets/.
 
     python3 tools/reedloom_sounds.py
 
-GAY Engine plays sounds from files and can only change their volume, pitch and
-pan (see reedloom/FRICTION.md), so every instrument is made here, ahead of
-time, from a few lines of synthesis (no outside files):
-
-- Tones (`saw`, `square`, `soft`, `reed`, `pad`, `organ`) are seamless
-  one-second loops at 131 Hz (C3 plus 2.5 cents). A loop of exactly one second
-  holds a whole number of cycles of every partial at a whole number of hertz,
-  so the loop point never clicks, and the pad's detuned saws (130, 131 and
-  132 Hz) still meet at the seam. The game plays them as looping voices and
-  shapes them with volume ramps (its envelopes), and plays notes by pitch.
-- `pluck` and `bell` are one-shots at the same 131 Hz.
-- The drums are one-shots at their own pitch.
-
-Partials stop below the Nyquist frequency up to pitch 6 (about D#5 above the
-sample's C3; the engine clamps pitch at 8), so notes up there don't alias.
+The drums are one-shots at their own pitch, made here from a few lines of
+synthesis (no outside files). The synth tracks' instruments are not files:
+the game makes them itself at start, and again when a track's wave or tone
+changes, with `sound-make` (reedloom/src/35-synth.ys).
 """
 
 import math
@@ -28,7 +17,6 @@ from PIL import Image, ImageDraw
 
 GAME = Path(__file__).resolve().parent.parent / "reedloom"
 RATE = 44100
-BASE = 131.0  # every tone's pitch 1
 RNG = np.random.default_rng(7)
 
 
@@ -47,63 +35,6 @@ def write_wav(name, x, rms=None, peak=0.89):
         w.setsampwidth(2)
         w.setframerate(RATE)
         w.writeframes(data)
-
-
-T1 = np.arange(RATE) / RATE  # one second, the loop
-
-
-def partials(freq, amps, phases=None):
-    out = np.zeros(RATE)
-    for n, a in amps:
-        ph = 0.0 if phases is None else phases[n]
-        out += a * np.sin(2 * math.pi * freq * n * T1 + ph)
-    return out
-
-
-def tones():
-    rand = {n: RNG.uniform(0, 2 * math.pi) for n in range(1, 64)}
-    saw = [(n, 1 / n) for n in range(1, 27)]
-    write_wav("saw", partials(BASE, saw), rms=0.2)
-    write_wav("square", partials(BASE, [(n, 1 / n) for n in range(1, 27, 2)]), rms=0.2)
-    write_wav("soft", partials(BASE, [(1, 1), (2, 0.3), (3, 0.08)]), rms=0.22)
-    # A reedy tone: odd partials falling off fast, a touch of the even ones.
-    write_wav("reed", partials(BASE, [(n, (1 if n % 2 else 0.18) / n**1.4) for n in range(1, 27)], rand), rms=0.2)
-    # Three slightly detuned saws: a slow, wide chorus.
-    pad = sum(partials(f, [(n, 1 / n) for n in range(1, 21)], {n: RNG.uniform(0, 6.3) for n in range(1, 21)})
-              for f in (130.0, 131.0, 132.0))
-    write_wav("pad", pad, rms=0.2)
-    write_wav("organ", partials(BASE, [(1, 1), (2, 0.6), (4, 0.35), (6, 0.15), (8, 0.1)]), rms=0.2)
-
-
-def env(n, attack, decay):
-    t = np.arange(n) / RATE
-    return np.minimum(1, t / max(attack, 1e-4)) * np.exp(-t / decay)
-
-
-def pluck():
-    # Karplus-Strong: a burst of noise in a delay line, averaged as it goes round.
-    period = RATE / BASE
-    n = int(RATE * 1.6)
-    d = int(period)
-    frac = period - d
-    buf = list(RNG.uniform(-1, 1, d + 2))
-    out = np.zeros(n)
-    for i in range(n):
-        a = buf[i]
-        b = buf[i + 1]
-        v = a + frac * (b - a)
-        out[i] = v
-        buf.append(0.498 * (v + buf[i + 1]))
-    write_wav("pluck", out * env(n, 0.002, 0.7), rms=0.18)
-
-
-def bell():
-    n = int(RATE * 2.2)
-    t = np.arange(n) / RATE
-    index = 3.5 * np.exp(-t / 0.35)
-    x = np.sin(2 * math.pi * BASE * 2 * t + index * np.sin(2 * math.pi * BASE * 7 * t))
-    x += 0.5 * np.sin(2 * math.pi * BASE * t)
-    write_wav("bell", x * env(n, 0.002, 0.8), rms=0.17)
 
 
 def hp(x, k=1):
@@ -191,9 +122,6 @@ def icon():
 
 if __name__ == "__main__":
     (GAME / "assets").mkdir(parents=True, exist_ok=True)
-    tones()
-    pluck()
-    bell()
     drums()
     icon()
     print("wrote", sorted(p.name for p in (GAME / "assets").iterdir()))
