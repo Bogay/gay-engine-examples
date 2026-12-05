@@ -124,6 +124,26 @@ Friction from the rework, continuing the list above:
     `steer-flee`/`steer-separate` in the prelude docs: the prelude is big enough that a
     searchable index of its names would pay off.
 
+## SDF light (added 2026-12-05, engine c6fb48e)
+
+The night's veil, the pulse ring and the lance moved to the `sdf` package (Bogay/ysengine
+#591, #592) in about 60 lines (`src/45-light.ys`). What it was like:
+
+- **Good:** shapes are plain data built by functions, so the lance's hit test reads the
+  very capsule the shader draws. Melting the embers' lights into the wisp's with
+  `smooth-union` was one op. The update costs the same in the stress test (4.6 to 5.5 ms
+  against 4.5 to 4.6 on main, noise from run to run); the veil runs only in the view.
+- **One shader per structure:** the veil with 0 to 4 embers is five shapes, so five
+  `sdf-define`s, picked by the count. Fine at five; a variable number of lights would
+  want an array param.
+- **`+[` vs `[`:** a shape at the start of a line needs `+[`; inside a call `+[` is the
+  `+` function and `sdf-define` fails with "not an sdf shape - #function[+]". The docs say
+  this, but the error doesn't point at the cause.
+- **The glow's tail shows** (Bogay/ysengine#637): `glow` fades as `0.6 exp(-d / glow)`, and the
+  command's rect stops at 4 x glow past the shape. Blending is in linear light, so the
+  0.011 left there is a visible box edge (a lit rectangle round the lance at `glow` 10 on
+  this dark ground). Small glows (2.5) and a bigger `pad` hide it.
+
 ## Scored against the readiness audit (v2)
 
 | Audit item | Seen in Nightglow |

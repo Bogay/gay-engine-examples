@@ -19,7 +19,8 @@ alone, in the order it runs, for any game that carries the `weft` plugin.
 | Edit | the Inspector on the right edits the selected node's settings and unwired inputs |
 | Undo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, and the toolbar |
 | Other keys | Ctrl+D duplicate, Delete, F2 rename, L tidy (the selected frame, or everything), Esc clears the selection |
-| Files | Ctrl+N new, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+E export, and the Files tab |
+| Files | Ctrl+N new, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open a graph file of yours, Ctrl+V paste one (the YAML panel's Copy gives one), Ctrl+E export, and the Files tab |
+| Params on the node | select a node: its params are fields on the node itself, at the canvas's zoom; the inspector has the same fields |
 
 Two samples open from the Files tab: **Tartan** (two frames, the warp and the weft, under
 a twill) and **Bloom** (noise bends a set of rings; a frame inside a frame makes a petal
@@ -57,16 +58,21 @@ mask from polar coordinates). Saving a sample makes your own copy.
   **Tidy**: a layered layout where each frame is laid out inside first and then moves as
   one block, so frames never overlap.
 - **Files** (`src/50-files.ys`): the samples are `data/sample-*.yaml`, so they reach `init`
-  in `env.data` on the desktop and in the browser alike. Graphs go to `user://graphs/`,
-  exports to `user://exports/`, written by the engine's YAML writer (`fs-write-yaml`).
-  Unsaved changes ask before New, Open and closing the window (`ask-close`).
+  in `env.data` on the desktop and in the browser alike. Graphs go to `user://graphs/`
+  (`fs-write-yaml`). Export saves the pattern where the player chooses (`fs-save-as`: a save
+  dialog on the desktop, a download in the browser), and Open file takes any graph file
+  of theirs (`fs-open-file`: an open dialog, or an upload). Unsaved changes ask before
+  New, Open, Paste and closing the window (`ask-close`).
+- **Widgets on the canvas.** The selected node's params are `ui-number`s and `ui-color`s
+  between `ui-transform-begin` and `-end` with the canvas's pan, zoom and clip, so they
+  are laid out in graph space, draw with the zoom and take the mouse mapped back.
 - **A turn-based window.** `tick-rate: 0` with `wake: [mouse-move]`: the app updates only
-  on input. Because the panels are built before the clicks change the document, an
-  update that changed something asks for real-time ticks until the screen has caught up,
-  then goes back to sleeping (`settle` in `main.ys`, Bogay/ysengine#477).
-- **The YAML panel** has its own small YAML writer, because a game can't turn data into
-  YAML text (Bogay/ysengine#478). It follows the engine writer's style; what Save and
-  Export write comes from the engine.
+  on input, and draws nothing while idle. Because the panels are built before the clicks
+  change the document, an update that changed something asks for one more
+  (`{"update-again" true}`, `settle` in `main.ys`; the ui prelude does the same after its
+  own events).
+- **The YAML panel** is `yaml/dump`, so it shows exactly what Save and Export write, and
+  `yaml/load` reads a pasted graph back.
 
 ## Using an exported pattern in a game
 

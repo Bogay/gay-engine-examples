@@ -7,7 +7,7 @@ can resize, on the desktop and in the browser.
 
 | | |
 |---|---|
-| Open a file | click it under **Files**. `data/` ships four made-up datasets; your own files go in the player's folder (`user://`, below), or paste CSV or TSV text with Ctrl+V |
+| Open a file | click it under **Files**. `data/` ships four made-up datasets; **Open...** takes a file of yours (an upload in the browser), files in the player's folder (`user://`, below) show up by themselves, or paste CSV or TSV text with Ctrl+V |
 | See a column | click it under **Columns**, or its header: the right panel shows its count, missing values, min, max, mean, median, quartiles, a small histogram and its most common values |
 | Search | type in **Search every column** (Ctrl+F) |
 | Filter | pick a column, an op (is, is not, >, >=, <, <=, contains, lacks, starts with, is empty, not empty) and a value, then **Add** (or Enter). Click a chip to drop it. Clicking one of the most common values, a bar or a bin adds the filter that keeps just those rows |
@@ -39,8 +39,9 @@ few things in them worth finding:
 Under `gay-engine run siftglass`, the player's folder is `siftglass/user/` (gitignored): copy
 a `.csv`, `.tsv`, `.json`, `.yaml` or `.yml` file there and it shows up under Files (the folder
 is watched). In a desktop bundle it is the player's data folder (printed when the app starts),
-and in the browser it is the page's private storage, which you can't put files in: paste the
-text instead (FRICTION.md, items 2 and 4).
+and in the browser it is the page's private storage, which you can't put files in: use
+**Open...** or paste the text instead. Export saves the kept rows as CSV where you choose
+(a download in the browser).
 
 JSON and YAML files can hold records (a list of maps), rows (a list of lists, the first one
 the names), columns (a map of lists), or a map with the records under one key.
