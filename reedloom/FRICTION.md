@@ -30,6 +30,12 @@ asked for, and uses all of them:
   bookkeeping unnecessary.
 - **The browser catches up** (#475, PR #568), so a slow page no longer slows the song.
 
+Checked in headless Chromium (web export, WebGL2) on review: about 59 updates a second
+at 30-38 frames a second, so the song keeps its tempo (0.99-1.01, against 0.73-0.80
+before). Kicks on every sixteenth at 120 bpm are scheduled 125 ms apart to the
+millisecond, apart from an odd step 50 ms late when a frame took longer than the
+50 ms `at` window. Tone moves and the Shape preview follow a drag, with no console errors.
+
 The sections below are the original log, kept as it was measured.
 
 ## The first question: can a game make its own sound?
