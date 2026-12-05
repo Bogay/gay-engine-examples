@@ -28,6 +28,64 @@ So the engine runs a small retro shooter at full speed on a software renderer, a
 not the bottleneck: the GPU is, at about 10 ms a frame on lavapipe. The cost that grows with
 the level is per mesh command (4.4 µs each in YS), which a batch command would remove (5).
 
+## Since then (engine main 8341b2c, 2026-12-05)
+
+Four of the gaps below are fixed in the engine (the editor one in part), and the game now
+uses the fixes:
+
+- **Lamps are point lights, and the dark is fog** (#633, for 2). Each lamp is a `light3d`
+  with a `pos`, its colour and a range from its prefab; the engine lights walls, floor and
+  ceiling per pixel, so the pools of light are real (the additive discs are gone) and the
+  ceiling is lit near the lamps. The camera's `fog` replaces the per-mesh distance fade,
+  and the muzzle flash is a point light at the gun for the first moment of a shot. The
+  light grid, the per-mesh tint and the distance cut are gone.
+- **The walls are batches** (#588, for 5). Each kind of wall, and the lamps, is one
+  `meshes` command over a list made once when the level loads; the engine culls what the
+  camera can't see. Gates move, so the few gate cells are still single meshes.
+- **Foes and items are billboards** (#529 and #588, for 1). One atlas,
+  `things.png`, holds every frame (23 regions); all foes and items are one `billboards`
+  command (`lock: y`, standing on the floor), bolts and sparks a second, unlit one. The
+  15 foe frames and 8 other cards are no longer meshes: the meshes are 2.5 MB of 3.5 MB of
+  assets (from 2.9 of 3.9). The walls stay pixel-art geometry; they look right and cost
+  nothing per frame now.
+- **The editor can show the real level** (#642, for 3). The 3D tool's **Cut above y** and
+  **Full bright** see through the ceiling and the dark, so the title draws the level as
+  the game does again (ceiling, lamps, fog), not a lit, roofless copy for the editor.
+
+Measured the same way before and after, on the same engine (main 8341b2c), over the
+autopilot's whole run (7,931 updates, all three levels and back to the title):
+
+| | Before | After |
+|---|---|---|
+| Headless `shot`, no profiler | 2.2 to 2.3 ms per update | 1.4 ms per update |
+| YS per update (`shot --profile`) | 2.70 ms | 1.73 ms |
+| of it `view` | 1.21 ms | 0.31 ms |
+| of it `update` | 1.48 ms | 1.40 ms |
+| Draw commands (Xvfb window, F1, the first level) | 173 to 175 | 28 to 30 |
+| Tick in the window (F1, same moments) | 1.85 ms | 1.15 to 1.38 ms |
+| GPU on lavapipe, 1440 x 810 (F1, same moments) | 24 to 41 ms | 27 to 39 ms |
+| Last frame's GPU time, headless 480 x 270 | 20 ms | 16 ms |
+
+So the view costs a quarter of what it did, and the draw commands are a sixth; what is
+left of the YS time is play (foes' paths, input). The GPU time is about the same: per-pixel
+lights cost lavapipe what the dropped commands save. The pictures are close to the old
+ones: walls far from a lamp and the fog match, the floor and ceiling now show the lamps'
+pools, and foes look as before. A billboard is lit as a card facing the camera, so a lamp
+overhead lights it only a little; the game draws foes and items with a `color` above 1
+(2 to 2.2) to match the old unlit cards. The tests are 31 checks now (6 more: the
+batches, the lights, the muzzle flash, the editor's level). The Numbers table above is from
+when the game was written.
+
+New gaps found on the way:
+
+- **The game in the editor's view never gets `env.edit`** (low)
+  ([#645](https://github.com/Bogay/ysengine/issues/645)). The title is meant to show the
+  open scene's level without its words; `env` has no `"edit"` in the window or under
+  `--cmd`, so the editor still shows the first level whichever scene is open (3).
+- **`gay-engine edit` warns that the game was made for 0.2** (low)
+  ([#646](https://github.com/Bogay/ysengine/issues/646)): the warning is about the
+  editor's own config, not the game's.
+
 ## What worked well
 
 - **The 3D commands and `68-3d.ys`** did what the README says. A first-person camera is a
@@ -55,18 +113,18 @@ the level is per mesh command (4.4 µs each in YS), which a batch command would 
 
 Severity as in Sprout's log.
 
-1. **No textures and no sprites in 3D** (high for this genre)
+1. **Fixed by #529 and #588.** **No textures and no sprites in 3D** (high for this genre)
    ([#402](https://github.com/Bogay/ysengine/issues/402)). Meshes draw vertex colours only,
    and 2D commands can't be placed in 3D with the depth test. Every wall, foe, item and
    the floor is pixel art turned into geometry (one quad per run of one colour), 650 to
    8,600 triangles a mesh and 2.9 MB in all; foes are flat meshes the game turns to face
    the camera each frame, one .glb per animation frame (15 for the foes).
-2. **One sun, no point lights or fog** (high for indoor 3D)
+2. **Fixed by #633.** **One sun, no point lights or fog** (high for indoor 3D)
    ([#403](https://github.com/Bogay/ysengine/issues/403)). The lamps' light is worked out in
    YS: a light level per grid cell, a tint per mesh from it, a distance fade, a muzzle
    flash, and an additive disc for each pool of light. It looks right for the style, but
    it is flat per object and the floor and ceiling can't be lit at all.
-3. **The editor shows the title, not the level** (medium)
+3. **Cut above y and Full bright by #642; the level itself waits on #645.** **The editor shows the title, not the level** (medium)
    ([#354](https://github.com/Bogay/ysengine/issues/354), [#406](https://github.com/Bogay/ysengine/issues/406)).
    Worse in 3D than in 2D: with `boiler-hall.yaml` open, the 3D tool draws the first
    level's walls under the second level's entity dots. The ceiling hid the whole level
@@ -79,7 +137,7 @@ Severity as in Sprout's log.
    "wrong number of args (4) passed to cell-center". The game also shadowed `emit`,
    `flash`, `nearest`, `ray-circle`, and `take`, `say` and `out` from clojure.core. The
    editor's `lint` command reports every one of them, but `run` and `test` don't.
-5. **Every mesh is a command every frame** (medium)
+5. **Fixed by #588.** **Every mesh is a command every frame** (medium)
    ([#404](https://github.com/Bogay/ysengine/issues/404)). Static walls cost 4.4 µs each to
    describe again each frame (0.9 ms of 2.1 ms), and they make up nearly all of the 220 draw
    commands. A `meshes` batch like `sprites`, or static geometry kept on the GPU, would
