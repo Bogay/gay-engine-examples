@@ -2,7 +2,8 @@
 
 An original step sequencer and synth, made with GAY Engine to see how it does as a tool
 rather than a game. Eight tracks of sixteen steps: five drums and three synth voices
-(bass, lead and chords), each with its own wave, envelope, glide and octave. Paint a
+(bass, lead and chords), each with its own wave, tone, envelope, glide and octave. The
+synth makes its instruments itself, from numbers, while it runs. Paint a
 beat on the grid, write the melody in the piano roll, chain four patterns into a song,
 play along on the computer keyboard and record what you play. The song is saved as you
 work, and Save writes it out as a YAML file you can read and edit by hand.
@@ -30,13 +31,18 @@ click or a key.
 
 ## How it is made
 
-- **Instruments** (`tools/reedloom_sounds.py`): GAY Engine plays sounds from files and can
-  change a playing voice's volume, pitch and pan, nothing else (Bogay/ysengine#476). So
-  every instrument is rendered ahead of time with numpy: six tones (saw, square, soft,
-  reed, a chorused pad, organ) as seamless one-second loops at 131 Hz, two one-shots
-  (pluck, bell) and eight drums. A loop of exactly one second holds a whole number of
-  cycles of every partial, so it never clicks at the seam, even the pad's three detuned
-  saws. Nothing comes from outside files.
+- **The synth** (`src/35-synth.ys`): each synth track's instrument is made in the game
+  with `sound-make` (Bogay/ysengine#476), at start and again whenever its Wave or Tone
+  changes, and the panel draws one cycle of it under Shape. Saw, square, soft, reed and
+  organ are sums of harmonics in one cycle of 256 samples, played at 131 x 256 samples a
+  second, so the loop is exactly 131 Hz and never clicks. The pad is a second of three
+  such saws at 130, 131 and 132 Hz (a slow chorus that meets itself at the loop), the
+  pluck is Karplus-Strong and the bell is FM. Tone takes the upper harmonics away (on a
+  pluck it damps the string, on a bell it lowers the FM index). A table takes well under
+  a millisecond to make, so it follows a Tone drag; the pad, pluck and bell take about
+  100 ms each, so they are made when the drag lets go.
+- **Drums** (`tools/reedloom_sounds.py`): eight one-shots rendered with numpy. Nothing
+  comes from outside files.
 - **Notes** (`src/10-music.ys`): a step holds a scale degree; the song's root and scale
   turn it into semitones, and `2^(semitones/12)` is the pitch the voice plays at.
 - **Voices and envelopes** (`src/30-voices.ys`): a synth note is a looping voice under
@@ -47,8 +53,12 @@ click or a key.
   voice every tick with a new pitch. Chords are three voices. The hats share a choke
   group: a closed hat cuts the open one off.
 - **The clock**: steps are timed in game seconds (the sum of `dt`), with swing making the
-  first step of each pair longer. A step fires on the first tick at or after its time,
-  which is the best a game can do today (Bogay/ysengine#474).
+  first step of each pair longer. A step fires on the tick whose span holds it, and its
+  sounds carry `"at"`, how far into that tick it falls (Bogay/ysengine#474), so the
+  engine starts them on the beat to the sample. Such sounds play a fixed 50 ms behind,
+  so a stepped note's envelope, glide and release run 50 ms behind too, and its
+  track's old note is released when the new one starts. Notes played live and clicks
+  have no `"at"` and sound at once.
 - **The song** (`src/20-song.ys`): tempo, swing, key, the eight tracks' settings and four
   patterns, each a flat list of numbers. In a file, each track's row is a string of
   sixteen characters (`x` a hit, `X` an accent, `0`-`9` and `a`-`k` a scale degree), so a
@@ -65,9 +75,9 @@ click or a key.
 
 ```bash
 gay-engine run reedloom          # play
-gay-engine test reedloom         # 42 checks, about half a second
+gay-engine test reedloom         # 48 checks, about 3.5 seconds
 gay-engine shot reedloom --out out/reedloom.png --ticks 30
-python3 tools/reedloom_sounds.py # make the instruments and the icon again
+python3 tools/reedloom_sounds.py # make the drums and the icon again
 GE=gay-engine python3 tools/reedloom_render.py --demo 0 --out out/lantern-walk.mp3   # hear a demo without a sound card
 NODE_PATH=$(npm root -g) node tools/reedloom_timing.mjs out/web --query offscreen   # step timing in a browser (see FRICTION.md)
 ```
