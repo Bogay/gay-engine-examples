@@ -28,7 +28,13 @@ Rekindle (all your light back).
 - **Batching**: the gloom, motes, shards and embers are one `sprites` command each; the
   ground is one repeating sprite.
 - **VFX**: `vfx/pop.yaml` (a burst of `particles/motes.yaml`, coloured per kind) when gloom
-  dies, `vfx/pulse.yaml` (a ring and a swelling glow) for the pulse.
+  dies, `vfx/pulse.yaml` (a burst of sparks) for the pulse.
+- **Signed distance fields** (`requires: [sdf]`, `src/45-light.ys`): the night is a veil
+  over the field with holes cut where the wisp and its embers shine, melted together
+  (`smooth-union`) and softened by a glow; it thins towards dawn. The pulse is a glowing
+  ring that grows out, and the lance a glowing capsule. The lance's hit test asks the same
+  shape the shader draws (`sdf-inside?` with the foe's radius), so what you see it touch
+  is what it hits.
 - **juice**: screen shake and a red flash when the wisp is hit.
 - **rng**: seeded spawns, kinds by weight, shuffled upgrade choices.
 - **ui kit** menus, the scene stack (the upgrade choice and pause are pushed over the
