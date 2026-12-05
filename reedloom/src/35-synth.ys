@@ -1,0 +1,131 @@
+!ys-0
+
+# The synth: every synth track's instrument is made here, from numbers,
+# with `sound-make` (make-sound), and made again when the track's wave or
+# tone changes. A voice then plays it by name (`syn5` for track 5) with
+# its pitch, volume ramps and pan (see 30-voices.ys).
+#
+# Five waves are one cycle of 256 samples played at 131 x 256 = 33,536
+# samples a second, so a loop of the table is exactly 131 Hz (pitch 1 is
+# C3 plus 2.5 cents) and never clicks: saw, square, soft, reed and organ
+# are sums of harmonics. The pad is a second of three of those saws at
+# 130, 131 and 132 Hz (a slow chorus that still meets itself at the loop).
+# Pluck (Karplus-Strong) and bell (FM) are one-shots.
+#
+# Tone darkens a wave from 1 (all its harmonics) towards 0 (mostly the
+# fundamental): each harmonic n is scaled by exp(-(n - 1) * (1 - tone) * 0.6).
+# On a pluck it damps the string and on a bell it lowers the FM index.
+
+TABLE =: 256
+RATE =: 131 * TABLE
+TAU =: 2 * clojure::math/PI
+
+defn synth-name(tr): str("syn" tr)
+
+SOFT =:: [[1, 1, 0], [2, 0.3, 0], [3, 0.08, 0]]
+ORGAN =:: [[1, 1, 0], [2, 0.6, 0], [4, 0.35, 0], [6, 0.15, 0], [8, 0.1, 0]]
+SINE =:: [[1, 1, 0]]
+
+defn partials(wave):
+  cond:
+    (wave == "saw"): mapv(\(vector(_ (1.0 / _) 0)) range(1 27))
+    (wave == "square"): mapv(\(vector(_ (1.0 / _) 0)) range(1 27 2))
+    (wave == "soft"): SOFT
+    (wave == "organ"): ORGAN
+    # Odd harmonics falling off fast, a touch of the even ones, in fixed
+    # random phases (roll-at gives the same ones everywhere).
+    (wave == "reed"): mapv(\(vector(_ (if(odd?(_) 1 0.18) / clojure::math/pow(_ 1.4)) (TAU * roll-at(7 "reed" _)))) range(1 27))
+    (wave == "pad"): mapv(\(vector(_ (1.0 / _) (TAU * roll-at(7 "pad" _)))) range(1 21))
+    else: SINE
+
+defn darken(tone p): assoc(p 1 (p.1 * clojure::math/exp((- ((p.0 - 1) * (1 - tone) * 0.6)))))
+
+defn harmonic-sum(ps i):
+  x =: (TAU * i) / TABLE
+  =>: reduce(\(_1 + (_2.1 * clojure::math/sin(((x * _2.0) + _2.2)))) 0 ps)
+
+# One cycle of a wave, TABLE samples.
+defn wave-table(wave tone):
+  ps =: mapv(partial(darken tone) partials(wave))
+  =>: mapv(partial(harmonic-sum ps) range(TABLE))
+
+# Scale samples to an RMS level, and keep the peaks under 0.89.
+defn level(xs rms):
+  now =: clojure::math/sqrt((reduce(\(_1 + (_2 * _2)) 0 xs) / max(1 count(xs))))
+  top =: reduce(\(max(_1 abs(_2))) 0 xs)
+  k =: min((rms / max(0.000001 now)) (0.89 / max(0.000001 top)))
+  =>: mapv(\(_ * k) xs)
+
+# The table read at a fractional position, between its samples.
+defn table-at(tbl p):
+  i =: int(p)
+  f =: p - i
+  a =: nth(tbl mod(i TABLE))
+  b =: nth(tbl mod((i + 1) TABLE))
+  =>: a + (f * (b - a))
+
+# One second: three saws at 130, 131 and 132 Hz, read from one table.
+defn pad-samples(tone):
+  tbl =: wave-table("pad" tone)
+  =>: mapv(\(table-at(tbl ((_ * 130) / 131.0)) + nth(tbl mod(_ TABLE)) + table-at(tbl ((_ * 132) / 131.0))) range(RATE))
+
+defn env(i attack decay):
+  t =: i / RATE
+  =>: min(1 (t / attack)) * clojure::math/exp((- (t / decay)))
+
+# Karplus-Strong: a burst of noise goes round a 256-sample line, each pass
+# the average of two neighbours, so it rings at 131 Hz and mellows. A lower
+# tone loses more each pass.
+defn pluck-samples(tone):
+  n =: int((RATE * 1.4))
+  keep =: 0.492 + (0.0075 * tone)
+  noise =: mapv(\((2 * roll-at(7 "pluck" _)) - 1) range(TABLE))
+  line =: reduce(\(conj(_1 (keep * (nth(_1 (_2 - TABLE)) + nth(_1 (_2 - (TABLE - 1))))))) noise range(TABLE n))
+  =>: vec(map-indexed(\(_2 * env(_1 0.002 0.7)) line))
+
+# A bell: a carrier at twice the note, bent by a partial at 7 times it, the
+# bend fading fast, over the fundamental.
+defn bell-samples(tone):
+  n =: int((RATE * 2))
+  k =: TAU * 131
+  index =: 1 + (2.5 * tone)
+  =>: mapv(\(env(_ 0.002 0.8) * (clojure::math/sin(((k * 2 * (_ / RATE)) + ((index * clojure::math/exp((- ((_ / RATE) / 0.35)))) * clojure::math/sin((k * 7 * (_ / RATE))))))
+                                + (0.5 * clojure::math/sin((k * (_ / RATE))))))
+           range(n))
+
+defn synth-samples(wave tone):
+  cond:
+    (wave == "pad"): level(pad-samples(tone) 0.2)
+    (wave == "pluck"): level(pluck-samples(tone) 0.18)
+    (wave == "bell"): level(bell-samples(tone) 0.17)
+    (wave == "soft"): level(wave-table(wave tone) 0.22)
+    else: level(wave-table(wave tone) 0.2)
+
+# Pad, pluck and bell take a moment to make, so a drag on Tone or Wave
+# makes them when it lets go; the tables are made on every move.
+defn slow-wave?(wave): contains?(hash-set("pad" "pluck" "bell") wave)
+
+defn synth-key(tk): vector(tk.wave get(tk "tone" 1))
+
+# Make the instruments whose wave or tone changed since they were made.
+defn synth-sync(s):
+  dragging =: and(s.drag (get(s.drag "kind") == "slider"))
+  =>: reduce(\(sync-track(_1 _2 dragging)) s range(NT))
+
+defn sync-track(s tr dragging):
+  tk =: track(s.song tr)
+  want =: synth-key(tk)
+  cond:
+    drum?(tk): s
+    (get(s.made tr) == want): s
+    and(dragging (tr == s.sel) slow-wave?(tk.wave)): s
+    else:
+      xs =: synth-samples(tk.wave want.1)
+      s =: assoc(s "made" assoc(s.made tr want) "shapes" assoc(s.shapes tr shape-of(xs)))
+      =>: push-fx(s make-sound(synth-name(tr) xs RATE))
+
+# 64 points of one cycle, for the panel to draw: the first of a loop, and
+# one from a tenth of a second in for a pluck or a bell.
+defn shape-of(xs):
+  at =: if((count(xs) > RATE) (TABLE * 13) 0)
+  =>: mapv(\(nth(xs (at + (_ * 4)) 0)) range(64))

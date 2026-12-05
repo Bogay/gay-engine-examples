@@ -66,8 +66,45 @@ ticks =: map(vector p0 p1)
 live0 =: test-net-run(on0 ticks)
 live1 =: test-net-run(on1 ticks)
 
+# --- an open room: Ann draws alone, Bo drops in and draws, Ann leaves
+
+open-env =:: {"seed": 9, "net": {"me": 1, "players": 8, "seats": "open", "seated": [0], "meta": [{"name": "Ann"}]}}
+ann-ins =: vec(drag-in([[200 200] [240 220] [280 260]]))
+bo-ins =: vec(concat(repeat(10 {}) drag-in([[500 300] [520 300] [540 310]])))
+defn ann-at(i): when((i < 20) dissoc(test-input(or(get(ann-ins i) {})) "dt" "tick"))
+defn bo-at(i): when((i >= 8) dissoc(test-input(or(get(bo-ins i) {})) "dt" "tick"))
+JOIN =:: [{"player": 1, "meta": {"name": "Bo"}}]
+LEAVE =:: [{"player": 0}]
+# One update per tick, as the relay sends it: Ann's input, Bo's, nil for an
+# empty seat; Bo sits down on tick 8 and Ann stands up on tick 20.
+defn open-in(i):
+  in =: hash-map("dt" (1 / 60.0) "tick" i "players" vec(concat(vector(ann-at(i) bo-at(i)) repeat(6 nil))))
+  cond:
+    (i == 8): assoc(in "joined" JOIN)
+    (i == 20): assoc(in "left" LEAVE)
+    else: in
+# [state effects-so-far]; every machine runs this, here Bo's (me 1).
+defn open-step(acc i):
+  r =: fx-split(update(acc.0 open-in(i)))
+  =>: vector(r.0 into(acc.1 r.1))
+opened =: reduce(open-step vector(first(fx-split(init(open-env))) vector()) range((30 + SAVE-AFTER)))
+op =: opened.0
+live-saves =: filter(\(get(_ "slot") == "live") opened.1)
+# Home in a live room: only the player who pressed it leaves.
+HOME-CLICK =:: [{"mouse": {"x": 980, "y": 20}}, {"keys": ["mouse-left"], "mouse": {"x": 980, "y": 20, "down": true, "pressed": true}}, {"mouse": {"x": 980, "y": 20, "released": true}}, {}]
+defn home-in(who i):
+  me-in =: dissoc(test-input(nth(HOME-CLICK i)) "dt" "tick")
+  idle =: dissoc(test-input({}) "dt" "tick")
+  =>: hash-map("dt" (1 / 60.0) "tick" (100 + i) "players" vec(concat(vector(nil if((who == 1) me-in idle)) repeat(6 nil))))
+# The effects on the machine of seat `me` when seat `who` presses Home.
+defn home-fx(me who): reduce(\(let [r fx-split(update(_1.0 home-in(who _2)))] vector(r.0 into(_1.1 r.1))) vector(assoc-in(op ["net" "me"] me) vector()) range(4)).1
+defn quits(me who): count(filter(\(get(_ "quit")) home-fx(me who)))
+authors =: distinct(map(\(first(clojure::string/split(_ /\./))) op.board.order))
+
 # A live room copies its board as JSON when it ends; Ctrl+V on another board adds it.
 copied =: json/dump(board-doc(boxed.board))
+exported =: fx-split(update(boxed test-input({"keys" ["ctrl"] "pressed" ["e"]}))).1
+saves-as =: filter(\(get(_ "fs") == "save-as") exported)
 pasted =: test-step(solo(4) {"keys" ["ctrl"] "pressed" ["v"] "paste" copied})
 repasted =: test-step(pasted {"keys" ["ctrl"] "pressed" ["v"] "paste" copied})
 
@@ -91,6 +128,18 @@ repasted =: test-step(pasted {"keys" ["ctrl"] "pressed" ["v"] "paste" copied})
   expect("before the echo, a change is on screen at once" sync-board(ann1).order ["ann.1"])
   expect("both machines of a live room draw the same board" live0.board live1.board)
   expect("with both players' strokes" count(live0.board.order) 2)
+  expect("an open room starts with whoever made it" get-in(init(open-env) ["net" "seated"]) [0])
+  expect("Bo drops in with his name on his desk" get(nth(op.desks 1) "name") "Bo")
+  expect("both strokes are on the board" count(op.board.order) 2)
+  truthy("Bo's items get an author id of his own (seat and tick)" \(some?(some(\(clojure::string/starts-with?(_ "p1t")) _))) authors)
+  expect("after Ann leaves, Bo is the one here" get-in(op ["net" "seated"]) [1])
+  expect("and her desk is empty" get(first(op.desks) "name") "")
+  expect("the status says who is here" status(op) "1 here, live - people come and go")
+  expect("Bo's Home takes Bo out of the room" quits(1 1) 1)
+  expect("and no one else - another machine stays" quits(0 1) 0)
+  truthy("each machine keeps the board in its own live slot" \(>= _ 1) count(live-saves))
+  expect("with both strokes" count(get-in(last(live-saves) ["save" "board" "items"])) 2)
+  expect("export asks where to save the SVG" mapv(\(get(_ "name")) saves-as) ["sketch.svg"])
   expect("a pasted board brings its items" kinds(pasted) ["pen" "box"])
   expect("pasting twice gives new ids, not replacements" count(distinct(repasted.board.order)) 4)
   expect("one undo takes a whole paste back" kinds(test-step(repasted {"keys" ["ctrl"] "pressed" ["z"]})) ["pen" "box"])

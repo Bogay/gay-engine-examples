@@ -2,21 +2,26 @@
 
 # The clock, the voices and their envelopes.
 #
-# The clock counts steps in s.now's seconds: a step fires on the first tick
-# at or after its time. The engine plays a sound when the tick's effects are
-# carried out and can't schedule one ahead, so a step sounds up to a tick
-# (16.7 ms) late, and later when the engine runs several ticks in one frame
-# (see FRICTION.md).
+# The clock counts steps in s.now's seconds. A step fires on the tick whose
+# time span holds it, and its sounds carry `"at"`: how far into that tick
+# the step falls. The engine plays them that far after the tick's own time
+# (a fixed 50 ms behind), so steps land on the beat to the sample, whatever
+# frame ran the tick.
 #
-# A synth note is a looping voice (or a one-shot for pluck and bell) under
-# its own id. Its envelope is the engine's volume ramps: the start fades in
-# over the attack, at the end of the attack it ramps down to the sustain
-# level over the decay, and at the end of the gate it stops, fading out over
-# the release. Glide re-sends the voice with a new pitch every tick, since
-# the engine sets pitch at once. Each synth track takes turns between two
-# sets of ids, so a note's release can ring on under the next note.
+# A synth note is a looping voice (or a one-shot for pluck and bell) of
+# the track's own instrument (35-synth.ys) under its own id. Its envelope
+# is the engine's volume ramps: the start fades in over the attack, at the
+# end of the attack it ramps down to the sustain level over the decay, and
+# at the end of the gate it stops, fading out over the release. Glide
+# re-sends the voice with a new pitch every tick, since the engine sets pitch
+# at once. Each synth track takes turns between two sets of ids, so a
+# note's release can ring on under the next note.
 
 GLIDE-T =: 0.07
+# The engine plays sounds with "at" this long after their tick's time
+# (AT_LATENCY), so a stepped note's envelope, glide and end run on that
+# clock too, and its track's old note is released when it starts.
+LATENCY =: 0.05
 LIVE-GATE =: 600
 
 defn step-len(song): 60.0 / (song.bpm * 4)
@@ -48,9 +53,9 @@ defn stop-play(s):
   s =: assoc(s "playing" false "pstep" -1 "voices" hash-map() "held" hash-map())
   =>: push-fx(s hash-map("sound-stop" nil "fade" 0.04))
 
-# Fire every step that is due.
+# Fire every step that falls before the next tick.
 defn clock(s):
-  if and(s.playing (s.now >= s.next-at)):
+  if and(s.playing (s.next-at < (s.now + s.dt))):
     then:
       at =: s.next-at
       s =: fire-step(s at)
@@ -60,9 +65,9 @@ defn clock(s):
 defn fire-step(s at):
   k =: mod(s.pos STEPS)
   p =: play-pat(s)
-  s =: assoc(s "ppat" p "pstep" k)
+  s =: assoc(s "ppat" p "pstep" k "step-at" at)
   s =: if(and(s.song.song-mode (k == 0)) assoc(s "pat" p) s)
-  =>: reduce(\(fire-cell(_1 _2 p k at)) s range(NT))
+  =>: dissoc(reduce(\(fire-cell(_1 _2 p k at)) s range(NT)) "step-at")
 
 defn fire-cell(s tr p k at):
   song =: s.song
@@ -76,9 +81,16 @@ defn fire-cell(s tr p k at):
 
 # ---- drums
 
+# While a step fires (fire-step sets "step-at"), its sounds carry "at": how
+# far into this tick the step falls. Notes played live and clicks have none,
+# so they sound at once rather than 50 ms behind.
+defn timed(s e):
+  at =: get(s "step-at")
+  =>: if(at assoc(e "at" max(0 (at - s.now))) e)
+
 defn hit-drum(s tr tk accent):
   vol =: tk.vol * if(accent 1.0 0.7)
-  e =: hash-map("sound" tk.sample "volume" vol "pitch" semi-pitch(tk.tune) "pan" tk.pan)
+  e =: timed(s hash-map("sound" tk.sample "volume" vol "pitch" semi-pitch(tk.tune) "pan" tk.pan))
   s =: assoc-in(s vector("lvl" tr) vol)
   if empty?(tk.choke):
     then: push-fx(s e)
@@ -99,8 +111,12 @@ defn release(s id):
 
 defn release-track(s tr): reduce(release s map(key track-voices(s tr)))
 
+# End the track's notes at time t instead of now.
+defn end-track-at(s tr t):
+  =>: reduce(\(assoc-in(_1 vector("voices" _2 "off") min(t get-in(_1 vector("voices" _2 "off"))))) s map(key track-voices(s tr)))
+
 defn voice-effect(v vol fade):
-  =>: hash-map("sound" v.wave "id" v.id "loop" not(one-shot?(v.wave)) "volume" vol
+  =>: hash-map("sound" synth-name(v.tr) "id" v.id "loop" not(one-shot?(v.wave)) "volume" vol
                "pitch" v.pitch "pan" v.pan "fade" fade)
 
 defn new-voice(tr tk peak at off hk id p):
@@ -110,26 +126,29 @@ defn new-voice(tr tk peak at off hk id p):
 
 # Start a note (or a chord) on track tr at time at, ending at off. hk is
 # the computer key that plays it live, or nil.
-defn note-on(s tr tk degs at off hk):
+defn note-on(s tr tk degs at0 off0 hk):
   song =: s.song
+  stepped =: get(s "step-at")
+  at =: if(stepped (at0 + LATENCY) at0)
+  off =: if(stepped (off0 + LATENCY) off0)
   pitches =: mapv(\(semi-pitch(note-semi(song tk _))) degs)
   live =: vec(track-voices(s tr))
   cond:
     and(tk.glide (count(degs) == 1) not(empty?(live))):
-      glide-to(s first(first(live)) first(pitches) off hk)
+      glide-to(s first(first(live)) first(pitches) at off hk)
     else:
-      s =: release-track(s tr)
+      s =: if(stepped end-track-at(s tr at) release-track(s tr))
       slot =: 1 - nth(s.vslot tr)
       ids =: voice-ids(tr slot count(degs))
       peak =: tk.vol / clojure::math/sqrt(count(degs))
       vs =: mapv(partial(new-voice tr tk peak at off hk) ids pitches)
       s =: assoc(s "vslot" assoc(s.vslot tr slot) "lvl" assoc(s.lvl tr tk.vol))
       s =: assoc(s "voices" into(s.voices map(\(vector(_.id _)) vs)))
-      =>: apply(push-fx s map(\(voice-effect(_ peak max(0.003 tk.a))) vs))
+      =>: apply(push-fx s map(\(timed(s voice-effect(_ peak max(0.003 tk.a)))) vs))
 
-defn glide-to(s id p off hk):
+defn glide-to(s id p at off hk):
   v =: get(s.voices id)
-  v2 =: merge(v hash-map("g0" s.now "gfrom" v.pitch "gto" p "off" off "key" hk))
+  v2 =: merge(v hash-map("g0" at "gfrom" v.pitch "gto" p "off" off "key" hk))
   =>: assoc(s "voices" assoc(s.voices id v2) "lvl" assoc(s.lvl v.tr get(track(s.song v.tr) "vol")))
 
 # Release the live notes that key started.
@@ -150,7 +169,7 @@ defn voice-tick(s id):
       s =: assoc-in(s vector("voices" id) v2)
       =>: push-fx(s voice-effect(v2 (v.peak * v.sus) max(0.01 v.d)))
     get(v "gto"):
-      f =: min(1 ((now - v.g0) / GLIDE-T))
+      f =: min(1 max(0 ((now - v.g0) / GLIDE-T)))
       p =: v.gfrom * clojure::math/pow((v.gto / v.gfrom) f)
       v2 =: if((f >= 1) merge(dissoc(v "gto" "gfrom" "g0") hash-map("pitch" p)) assoc(v "pitch" p))
       vol =: if((v.stage == "a") v.peak (v.peak * v.sus))
