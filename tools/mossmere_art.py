@@ -4,7 +4,8 @@
     python3 tools/mossmere_art.py mossmere
 
 Writes assets/tiles.png + tiles.atlas.json (ground, crops, items, props and
-people, every region named after what it is), assets/icon.png, short WAV
+people, every region named after what it is), assets/tiles-n.png (its normal
+map for the night lights), assets/icon.png, short WAV
 sounds and a gentle music loop. Everything is drawn here from code, so the
 art can change without an image editor.
 """
@@ -17,6 +18,7 @@ import sys
 import wave
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 GAME = Path(sys.argv[1] if len(sys.argv) > 1 else "mossmere")
@@ -531,6 +533,57 @@ def write_tiles():
     icon.save(GAME / "assets" / "icon.png")
 
 
+# --- normal map
+
+# How each region's surface is shaped for the lights at night: ground tiles
+# take their bumps from their own shading; props, crops and people are also
+# rounded off at their outline, a few pixels in, so a lamp catches their rims.
+FLAT_GROUND = ("grass-", "path-", "soil", "water-", "ice-", "fence")
+
+
+def rim(alpha, depth):
+    """How far each pixel is inside the outline, 0..1 over depth pixels."""
+    inside = alpha > 0.5
+    d = np.zeros(alpha.shape, np.float32)
+    cur = inside.copy()
+    for _ in range(depth):
+        d += cur
+        p = np.pad(cur, 1, constant_values=False)
+        cur = cur & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    return np.sqrt(d / depth)
+
+
+def normals(height, strength):
+    h = np.pad(height, 1, mode="edge")
+    dx = (h[1:-1, 2:] - h[1:-1, :-2]) / 2.0
+    dy = (h[2:, 1:-1] - h[:-2, 1:-1]) / 2.0
+    n = np.stack([-dx * strength, dy * strength, np.ones_like(height)], axis=-1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    return np.round((n * 0.5 + 0.5) * 255).astype(np.uint8)
+
+
+def write_normals():
+    """assets/tiles-n.png, laid out like tiles.png (OpenGL style: green up)."""
+    img = np.asarray(Image.open(GAME / "assets" / "tiles.png").convert("RGBA"), np.float32) / 255.0
+    out = np.zeros(img.shape[:2] + (3,), np.uint8)
+    out[...] = (128, 128, 255)
+    for name, r in json.load(open(GAME / "assets" / "tiles.atlas.json"))["regions"].items():
+        x, y, w, h = r["rect"] if isinstance(r, dict) else r
+        px = img[y:y + h, x:x + w]
+        lum = px[..., :3].mean(axis=-1)
+        if name.startswith(FLAT_GROUND):
+            height, strength = lum, 1.5
+        else:
+            # Buildings are mostly flat walls facing the path: only a soft rim.
+            depth = 2 if max(w, h) <= 16 else 4
+            strength = 2.5 if max(w, h) <= 40 else 1.0
+            height = 0.7 * rim(px[..., 3], depth) + 0.3 * lum
+        n = normals(height, strength)
+        n[px[..., 3] < 0.5] = (128, 128, 255)
+        out[y:y + h, x:x + w] = n
+    Image.fromarray(out, "RGB").save(GAME / "assets" / "tiles-n.png")
+
+
 # --- sounds
 
 def write_wav(name, samples):
@@ -601,5 +654,6 @@ def write_sounds():
 
 if __name__ == "__main__":
     write_tiles()
+    write_normals()
     write_sounds()
     print("wrote art and sounds under", GAME)

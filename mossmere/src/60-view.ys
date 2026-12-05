@@ -4,11 +4,14 @@
 # sprite batches, everything tall sorted by its feet, all of it in a lit
 # group whose ambient follows the clock, with lamps, windows, the farmer's
 # lantern and fireflies as lights. Weather, the HUD and the dialogue box
-# are drawn after it, unlit.
+# are drawn after it, unlit. At night the sheet's normal map (tiles-n,
+# from tools/mossmere_art.py) lets the lamps shade bumps and rims, and the
+# house, the stall, tree trunks, rocks and bushes cast shadows.
 
 SW =: 480
 SH =: 270
 SHEET =: "tiles"
+NORMALS =: "tiles-n"
 
 # Tile numbers in assets/tiles.png (16 px cells, 16 to a row): the ground
 # tiles sit on the sheet's first two rows (tools/mossmere_art.py).
@@ -39,7 +42,7 @@ GROUND =: into(hash-map() map(\(vector(_ vector(ground-rows(_ 0) ground-rows(_ 1
 
 #---------------------------------------------------------------- props
 
-defn prop-cmd(region x y): hash-map("sprite" SHEET "region" region "x" x "y" y)
+defn prop-cmd(region x y): hash-map("sprite" SHEET "normal" NORMALS "region" region "x" x "y" y)
 
 defn static-props(season night):
   sfx =: \(if(contains?(set(["tree" "bush"]) _) str(_ "-" season) _))
@@ -74,9 +77,9 @@ defn sorted-props(s cam season night):
 defn farm-cmds(s):
   cells =: vec(s.farm)
   xy =: \(cell-to-world(rem(key(_) MW) quot(key(_) MW) TILE))
-  soil =: hash-map("sprites" vec(mapcat(\(concat(xy(_) vector(16 16))) cells)) "sprite" SHEET "regions" mapv(\(if(val(_).wet "soil-wet" "soil")) cells))
+  soil =: hash-map("sprites" vec(mapcat(\(concat(xy(_) vector(16 16))) cells)) "sprite" SHEET "normal" NORMALS "regions" mapv(\(if(val(_).wet "soil-wet" "soil")) cells))
   crops =: filter(\(val(_).crop) cells)
-  crop =: hash-map("sprites" vec(mapcat(\(concat(xy(_) vector(16 16))) crops)) "sprite" SHEET "regions" mapv(crop-region crops) "pivot" vector(0 0))
+  crop =: hash-map("sprites" vec(mapcat(\(concat(xy(_) vector(16 16))) crops)) "sprite" SHEET "normal" NORMALS "regions" mapv(crop-region crops) "pivot" vector(0 0))
   =>: vector(soil crop)
 
 defn crop-region(e):
@@ -116,11 +119,32 @@ defn dark(s):
 defn lights(s season):
   k =: dark(s)
   p =: s.player
-  lamps =: map(\(hash-map("light2d" _ "radius" 80 "color" "#ffcf8a" "energy" k)) LAMPS)
-  windows =: map(\(hash-map("light2d" _ "radius" 40 "color" "#ffc070" "energy" (k * 0.9))) WINDOWS)
-  lantern =: hash-map("light2d" vector(p.x (p.y - 12)) "radius" 70 "color" "#ffe0b0" "energy" (k * 0.8))
+  lamps =: map(\(hash-map("light2d" _ "radius" 80 "color" "#ffcf8a" "energy" (k * 1.3) "height" 70 "penumbra" 4)) LAMPS)
+  # The windows shine out of the house, past its own shadow.
+  windows =: map(\(hash-map("light2d" _ "radius" 40 "color" "#ffc070" "energy" (k * 0.9) "shadows" false)) WINDOWS)
+  lantern =: hash-map("light2d" vector(p.x (p.y - 12)) "radius" 70 "color" "#ffe0b0" "energy" (k * 0.9) "height" 50 "penumbra" 3)
   flies =: if(((season == "summer") && (k > 0.5) && (s.weather == "sun")) fireflies(s.t) vector())
   =>: if((k > 0.05) vec(concat(lamps windows vector(lantern) flies)) vector())
+
+# What blocks the lights: the house and the stall, and a small
+# round foot for each tree trunk, rock and bush (lamp posts and the sign
+# are thin enough to leave out). Invisible: the sprites are drawn as usual.
+# Only the feet a light on the screen can reach go in (each circle is 12
+# edges; the ~150 trees round the map would be 1,800 a frame for nothing).
+FOOT =:: {"tree": 4, "rock": 5, "bush": 5, "bin": 5}
+FEET =: mapv(\(vector(_.1 (_.2 - 3) get(FOOT _.0))) filter(\(get(FOOT _.0)) MAP-PROPS))
+CLEAR =:: [0, 0, 0, 0]
+REACH =: 80
+
+defn near-screen?(cam f): (f.0 > (cam.0 - REACH)) && (f.0 < (cam.0 + SW + REACH)) && (f.1 > (cam.1 - REACH)) && (f.1 < (cam.1 + SH + REACH))
+
+defn occluders(cam):
+  feet =: vec(apply(concat filter(partial(near-screen? cam) FEET)))
+  # The back halves of the house and the stall: their fronts face the
+  # path and its lamps, so they stay lit and the shadows fall behind.
+  house =: vector((HOUSE-AT.0 - 26) (HOUSE-AT.1 - 58) 52 30)
+  stall =: vector((STALL-AT.0 - 20) (STALL-AT.1 - 32) 40 14)
+  =>: vector(hash-map("circles" feet "color" CLEAR "occluder" true) hash-map("rects" vec(concat(house stall)) "color" CLEAR "occluder" true))
 
 defn firefly(t i):
   x =: 448 + (60 * clojure::math/sin(((t * 0.31) + (i * 1.7)))) + (8 * clojure::math/sin(((t * 2.3) + i)))
@@ -170,10 +194,17 @@ defn world-view(s):
   night =: night?(s.min)
   cam =: camera(s)
   frame =: rem(int((s.t * 1.5)) 2)
-  ground =: hash-map("tilemap" nth(get(GROUND season) frame) "sheet" SHEET "tile" 16)
-  fence =: hash-map("tilemap" FENCE-ROWS "sheet" SHEET "tile" 16)
-  cmds =: concat(vector(ground fence) farm-cmds(s) vector(target-view(s)) sorted-props(s cam season night) lights(s season))
-  =>: hash-map("group" vec(cmds) "x" (0 - cam.0) "y" (0 - cam.1) "ambient" ambient(s))
+  ground =: hash-map("tilemap" nth(get(GROUND season) frame) "sheet" SHEET "normal" NORMALS "tile" 16)
+  fence =: hash-map("tilemap" FENCE-ROWS "sheet" SHEET "normal" NORMALS "tile" 16)
+  lit =: lights(s season)
+  amb =: ambient(s)
+  # Two lit groups with the same ambient and lights. Shadows fall on the
+  # flat layer (ground, fence, soil, crops) only: in the tall layer (trees,
+  # lamps, buildings, people) a lamp south of a tree would otherwise cast
+  # the trunk's shadow up across the tree's own crown.
+  flat =: concat(vector(ground fence) farm-cmds(s) vector(target-view(s)) if(seq(lit) occluders(cam) vector()) lit)
+  tall =: concat(sorted-props(s cam season night) map(\(assoc(_ "shadows" false)) lit))
+  =>: hash-map("group" vector(hash-map("group" vec(flat) "ambient" amb) hash-map("group" vec(tall) "ambient" amb)) "x" (0 - cam.0) "y" (0 - cam.1))
 
 #---------------------------------------------------------------- HUD
 
