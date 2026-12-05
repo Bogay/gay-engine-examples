@@ -12,10 +12,10 @@ the left and read the rendered note on the right; search every note at once, fol
 | Write | type in the editor; it saves by itself a second after you stop (Ctrl+S saves now); a dot in the sidebar marks a note with unsaved changes |
 | Read | Ctrl+1 write only, Ctrl+2 write and read, Ctrl+3 read only (or the buttons at the top right) |
 | Search | Ctrl+F or the box at the top left: every word must be in the note or its name; click a hit to put the cursor on it |
-| Links | click a `[[wiki link]]` in the preview to open that note (or make it, if there is none); other links are copied to the clipboard |
+| Links | click a `[[wiki link]]` in the preview to open that note (or make it, if there is none); other links open in your browser |
 | Tasks | click a box in the preview to tick or untick it in the text |
 | Outline | click a heading in the sidebar, or any block of the preview, to move the editor there |
-| Export | Ctrl+E writes `user://export/<name>.html` |
+| Export | Ctrl+E saves the note as HTML where you choose (a download in the browser) |
 | Stress | the **Stress** button makes a 1,000-line note in three scripts, for timing |
 
 The first run copies three notes from `data/seed.yaml` into the folder: a welcome note that

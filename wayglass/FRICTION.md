@@ -29,7 +29,7 @@ usage policy to respect), but a raster map with real street detail is out of rea
 | Load to first frame, headless | 0.84 s |
 | Update, headless (`shot`) | 6.6 ms at rest, 8.9 ms a tick while dragging the world map (64 ticks, `--profile`: 8.1 ms of YS, of which drawing the coast 1.3, lines 1.0, polygons 0.9, label placement about 2) |
 | Memory in a window | about 490 MB at the start (the bundled tiles: 28,700 points); 460-520 MB after five searches across the world with the 96-tile cache. The first version, before the workarounds below, reached 1.1 GB after two searches |
-| Idle in a window (Xvfb, lavapipe) | 124-185% CPU while nothing happens, from redrawing every frame (#471); `games/delve`, also turn-based, idles at 256% |
+| Idle in a window (Xvfb, lavapipe) | 124-185% CPU while nothing happens, from redrawing every frame (#471); `games/delve`, also turn-based, idles at 256%. Since #571 (engine c6fb48e): 0.3% (10 s, no atlas running) |
 | Tile server (`gay-server run`, SQLite) | a tile in 0.5-0.9 ms; 400 tile requests, 8 at a time, in 0.14 s; a search in 1.4 ms |
 | Tile cutting | 75 s for zoom 0-7 (shapely) |
 | Web export (`bundle --web`, from an engine checkout) | 15 MB. Headless Chromium: WebGL2 ready in 0.96 s, WebGPU in 0.93 s, 13.4 ms per update; the page streams tiles from the atlas on 127.0.0.1:8790 (CORS) and searches it, the same as the desktop |
@@ -77,6 +77,7 @@ Severity as in Sprout's log.
 3. **Turn-based games still redraw every frame** (medium for apps)
    ([#471](https://github.com/Bogay/ysengine/issues/471)). An idle map viewer used 1.2 to 1.9
    cores under lavapipe. An app that sits open all day wants no frames while nothing changes.
+   **Fixed** (#571): an idle turn-based window draws nothing; Wayglass idles at 0.3% of a core.
 4. **ysc's `clojure.math` is missing `sinh`, `asin`, `hypot` and others** (low)
    ([#473](https://github.com/Bogay/ysengine/issues/473)). Web Mercator's inverse needs
    `sinh` and haversine needs `asin`; both were written out with `exp` and `atan2`. Plain
@@ -105,7 +106,7 @@ Severity as in Sprout's log.
 
 | Audit item | Seen in Wayglass |
 |---|---|
-| Non-game apps | workable: turn-based updates, text input, TTF text, HTTP, a YS backend, saves (pins), clipboard (`C`). Missing for apps: idle without redrawing (#471), images from the network (#470) |
+| Non-game apps | workable: turn-based updates, text input, TTF text, HTTP, a YS backend, saves (pins), clipboard (`C`). Missing for apps: images from the network (#470); idle without redrawing came with #571 |
 | Networking | the `http` effect and gay-server together are a complete client and server in one language, with recorded answers for tests and replays |
 | Speed on ysc | fine per update (under 10 ms); memory is the limit, from small vectors (#429, #472) |
 | Web export | identical on WebGL2 and WebGPU, and it streams from the same server |

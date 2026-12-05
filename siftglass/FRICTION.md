@@ -54,7 +54,9 @@ Severity as in Sprout's log.
    ([#480](https://github.com/Bogay/ysengine/issues/480)). No open dialog and no drag and
    drop. On the desktop the player copies files into `user/` (watched, so they appear); in
    the browser `user://` is the page's private storage, which the player can't put files
-   in, so pasting text is the only way in there.
+   in, so pasting text is the only way in there. **Fixed** (#574): **Open...** is
+   `fs-open-file` (a dialog on the desktop, an upload in the browser) for CSV, TSV, JSON and
+   YAML; the file joins the list as pasted text does.
 3. **Files that ship with the app: only JSON and YAML reach a web export**
    ([#466](https://github.com/Bogay/ysengine/issues/466), and
    [#495](https://github.com/Bogay/ysengine/issues/495)) (medium). `bundle --web` ships
@@ -64,7 +66,8 @@ Severity as in Sprout's log.
 4. **Exports can't reach the player in the browser** (medium)
    ([#487](https://github.com/Bogay/ysengine/issues/487)). Export writes
    `user://exports/<file>-<n>-rows.csv`: on the desktop the player goes and finds it, in the
-   browser it lands in private storage with no download.
+   browser it lands in private storage with no download. **Fixed** (#574): Export is
+   `fs-save-as`, a save dialog or a download.
 5. **JSON and YAML maps lose their key order** (medium for tools)
    ([#494](https://github.com/Bogay/ysengine/issues/494)). Records come in with their keys
    sorted, so `orchard.json`'s columns show as `age grade kg ...` instead of the file's
