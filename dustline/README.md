@@ -40,8 +40,8 @@ same driver as the rivals. The demo, the checks and the numbers in
   easing after the car's so it swings round in turns, further back and with a wider field
   of view the faster you go.
 - **Props** (`src/20-props.ys`): about 1,100 cacti, bushes and flags as billboards, one
-  `billboards` batch per kind made once at load (the engine skips what is off screen), rocks and tyre stacks either baked
-  into one `mesh-make` or drawn as one `mesh` command each (B), mesas far out, the start
+  `billboards` batch per kind made once at load (the engine skips what is off screen),
+  rocks and tyre stacks either baked into one `mesh-make` or drawn as one `mesh` command each (B), mesas far out, the start
   arch and the grandstand. They are placed by a fixed pattern, the same every run.
 - **Sound**: the engine is a looping voice whose pitch follows the speed; beeps for the
   countdown, boosts, bumps, laps and the finish.

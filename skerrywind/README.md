@@ -31,9 +31,9 @@ Falling in the sea takes you back to the last cairn you touched (the flag turns 
   `rock`, floating rocks and planks are cubes (`rock`, `planks`), the lighthouse a cylinder
   in `stripes`.
 - **The hero** is drawn as one 3D `group` of built-in shapes (its `rot` is the hero's
-  yaw, its `scale` the squash on landing), and moved as a `character` capsule moved with `phys-move` every update
-  (`src/20-hero.ys`): gravity, a buffered jump with coyote time, a short hop when the
-  button is let go, and acceleration on the ground and in the air are worked out in YS.
+  yaw, its `scale` the squash on landing), and moved as a `character` capsule with
+  `phys-move` every update (`src/20-hero.ys`): gravity, a buffered jump with coyote
+  time, a short hop when the button is let go, and acceleration on the ground and in the air are worked out in YS.
   `ride: true` carries it on the planks, which are `kinematic` bodies steered by velocity
   along an eased back-and-forth path.
 - **The camera** circles a focus point that eases after the hero. A `phys-ray` from the
