@@ -33,7 +33,7 @@ Undo is your own: it takes back the last thing you did, even if someone else dre
 ## Running it
 
 ```bash
-cargo install --git https://github.com/Bogay/ysengine --rev f89daee gay-engine gay-server --locked
+cargo install --git https://github.com/Bogay/ysengine --rev c455c85 gay-engine gay-server --locked
 
 gay-engine run quillmoot                       # boards on this computer
 gay-server run quillmoot-server                # shared boards: http://127.0.0.1:8790
@@ -43,7 +43,7 @@ gay-engine serve                               # a relay on port 7878, for live 
 gay-engine run quillmoot --relay ws://HOST:7878           # "Live room", then a room in the lobby
 gay-engine run quillmoot --net ws://HOST:7878/my-room --name Ann  # or straight into a room
 
-gay-engine test quillmoot                      # 37 checks
+gay-engine test quillmoot                      # 35 checks
 gay-server test quillmoot-server --db          # the server's 16 checks
 ```
 
