@@ -47,6 +47,11 @@ cloud container, 4 cores, no GPU (lavapipe), no sound card.
   footprints as occluders darken a building's own front in a top-down view, so the house
   and stall block with their back halves. Only feet near the screen are occluders (the
   ~150 trees round the map would be 1,800 of the 4,096 edges a frame allows).
+  Shadows fall on everything in the lit group, so a lamp south of a tree cast the trunk's
+  shadow up across the tree's own crown; the world is now two lit groups with the same
+  ambient and lights, the flat one (ground, soil, crops) with shadows and the tall one
+  (trees, buildings, people) without. A per-command "receives no shadows" key would have
+  saved the split.
 - **`shot --saves DIR` plus a recording** started the game from any hand-written farm (a
   summer night, a snowy morning, the shop open in Chinese) for screenshots, which made
   checking the look of each season quick.
