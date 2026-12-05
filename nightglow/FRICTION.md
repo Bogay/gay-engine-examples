@@ -139,7 +139,7 @@ The night's veil, the pulse ring and the lance moved to the `sdf` package (Bogay
 - **`+[` vs `[`:** a shape at the start of a line needs `+[`; inside a call `+[` is the
   `+` function and `sdf-define` fails with "not an sdf shape - #function[+]". The docs say
   this, but the error doesn't point at the cause.
-- **The glow's tail shows** (not filed yet; draft in the project files): `glow` fades as `0.6 exp(-d / glow)`, and the
+- **The glow's tail shows** (Bogay/ysengine#637): `glow` fades as `0.6 exp(-d / glow)`, and the
   command's rect stops at 4 x glow past the shape. Blending is in linear light, so the
   0.011 left there is a visible box edge (a lit rectangle round the lance at `glow` 10 on
   this dark ground). Small glows (2.5) and a bigger `pad` hide it.
