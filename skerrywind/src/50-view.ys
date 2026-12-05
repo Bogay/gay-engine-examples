@@ -11,9 +11,11 @@ defn sky-view():
 
 LIGHT =:: {light3d: [-0.45, -1, -0.35], color: '#fff6e8', ambient: '#6a7890'}
 
+# The water texture tiles (`repeat`) and scrolls (`offset`, in image pixels)
+# for waves.
 defn sea-view(t):
-  drift =: vector(mod((t * 0.35) SEA-CELL) 0 mod((t * 0.2) SEA-CELL))
-  =>: hash-map("mesh" "sea" "pos" v3-add(SEA-AT drift) "texture" "water" "filter" "linear" "color" "#d8f0ff")
+  drift =: vector(mod((t * 1.9) 64) mod((t * 1.1) 64))
+  =>: hash-map("mesh" "sea" "pos" SEA-AT "texture" "water" "filter" "linear" "repeat" true "offset" drift "color" "#d8f0ff")
 
 defn stack-view(st):
   =>: hash-map("mesh" "cylinder" "pos" stack-center(st) "scale" vector((st.r * 2) stack-height(st) (st.r * 2)) "texture" "rock")
@@ -39,20 +41,12 @@ defn cairn-view(s i):
     hash-map("mesh" "sphere" "pos" v3-add(c [0.9 0.55 0.3]) "scale" [0.5 0.35 0.45] "texture" "rock")
     hash-map("billboard" if((i <= s.cairn) "flag-lit" "flag") "pos" v3-add(c [0.9 0.7 0.3]) "w" 0.5 "pivot" [0.2 1] "lock" "y"))
 
-# The hero: a few built-in shapes placed around the body. The engine's
-# `group` doesn't move meshes, so each part's place is worked out here: its
-# offset squashed (landing) and turned by the hero's yaw. Doing it with
-# m4-mul matrices cost 1 ms a frame (FRICTION.md 4); this is a few
-# multiplications.
-defn part(h sq local size color):
-  c =: det-cos(h.yaw)
-  sn =: det-sin(h.yaw)
-  x =: local.0 * sq.0
-  y =: local.1 * sq.1
-  z =: local.2 * sq.0
-  sz =: if(number?(size) vector(size size size) size)
-  pos =: v3-add(h.pos vector(((c * x) + (sn * z)) (y - 0.6) ((c * z) - (sn * x))))
-  =>: hash-map("mesh" first(color) "pos" pos "rot" h.yaw "scale" vector((sz.0 * sq.0) (sz.1 * sq.1) (sz.2 * sq.0)) "color" second(color))
+# The hero: a few built-in shapes in its own space (feet at y 0), drawn in
+# one 3D group that the engine moves to the hero, turns by its yaw and
+# squashes on landing.
+defn part(p):
+  size =: p.1
+  =>: hash-map("mesh" first(p.2) "pos" p.0 "scale" if(number?(size) vector(size size size) size) "color" second(p.2))
 
 HERO-PARTS =::
 - [[0, 0.42, 0], [0.55, 0.7, 0.55], [cylinder, '#2f8f9d']]
@@ -65,11 +59,13 @@ HERO-PARTS =::
 - [[0.15, 0.08, 0], [0.16, 0.16, 0.22], [cube, '#40352c']]
 - [[-0.15, 0.08, 0], [0.16, 0.16, 0.22], [cube, '#40352c']]
 
+HERO-BODY =: mapv(part HERO-PARTS)
+
 defn hero-view(s):
   h =: s.hero
   squash =: 1 - (h.landed * 1.4)
-  sq =: vector((2 - squash) squash)
-  =>: map(\(part(h sq _.0 _.1 _.2)) HERO-PARTS)
+  wide =: 2 - squash
+  =>: vector(hash-map("group" HERO-BODY "pos" v3-add(h.pos [0 -0.6 0]) "rot" h.yaw "scale" vector(wide squash wide)))
 
 # A dark disc on whatever is under the hero (a ray the hero sends down).
 defn shadow-view(s):
@@ -120,7 +116,7 @@ defn beacon-view(lit t):
 defn world-view(s c hero? lit):
   t =: s.t
   solid =: concat(
-    vector(c LIGHT hash-map("mesh" "isle" "texture" "ground") sea-view(t))
+    vector(c LIGHT hash-map("mesh" "isle" "texture" "ground" "repeat" true) sea-view(t))
     map(stack-view STACKS) map(rock-view ROCKS) tower-view(lit)
     map(partial(plank-view s) PLATFORMS) mapcat(partial(cairn-view s) range(count(CAIRNS))))
   hero =: if((hero? && not(s.sink)) concat(hero-view(s) trail-view(s)) vector())

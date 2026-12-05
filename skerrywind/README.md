@@ -23,11 +23,15 @@ Falling in the sea takes you back to the last cairn you touched (the flag turns 
 - **The island is made at run time.** `src/10-level.ys` works out a grid of heights (a
   dome, a hill and some noise) and sends it to the engine twice: as a `mesh-make` effect
   with vertex colours (sand, grass) and uvs for the ground texture, and as a fixed
-  `mesh` body for physics. The sea is a `mesh-make` grid too, slid a little each frame.
+  `mesh` body for physics. The sea is a `mesh-make` grid too. Both drawn grids have
+  shared corners and uvs past 1, drawn with `repeat: true` so the ground and water
+  textures tile; the water scrolls with `offset`, and the camera's `fog` hazes the far
+  sea into the sky.
 - **Everything else is built-in shapes with textures**: stacks are cylinders wearing
   `rock`, floating rocks and planks are cubes (`rock`, `planks`), the lighthouse a cylinder
   in `stripes`.
-- **The hero** is a `character` capsule moved with `phys-move` every update
+- **The hero** is drawn as one 3D `group` of built-in shapes (its `rot` is the hero's
+  yaw, its `scale` the squash on landing), and moved as a `character` capsule moved with `phys-move` every update
   (`src/20-hero.ys`): gravity, a buffered jump with coyote time, a short hop when the
   button is let go, and acceleration on the ground and in the air are worked out in YS.
   `ride: true` carries it on the planks, which are `kinematic` bodies steered by velocity

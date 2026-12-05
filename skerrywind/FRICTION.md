@@ -25,6 +25,25 @@ platforms, a follow camera, textured meshes (#402), billboards and meshes made a
 So the engine runs a small 3D platformer at full speed with YS to spare; on the software
 renderer the GPU is the limit (30 ms a frame at 1280 x 720), as for Brassdeep.
 
+## Since then (engine main c455c85, 2026-12-05)
+
+The two rendering gaps below are fixed in the engine, and the game now uses the fixes:
+
+- **The hero is one 3D `group`** (#563, for 4): its 9 parts are written once in its own
+  space, and the group's `pos`, `rot` (the yaw) and `scale` (the landing squash) place
+  it. The hand-written rotation is gone.
+- **Mesh textures repeat** (#582, for 3): the island and the sea are each one grid with
+  shared corners (841 corners instead of 3,136 for the island, 441 instead of 1,600 for
+  the sea), with uvs past 1 and `repeat: true`. The waves scroll the
+  water texture with `offset` instead of sliding the whole sea mesh.
+- **Sea haze** (#633): the camera's `fog` fades far water and stacks into the sky's
+  colour, so the edge of the sea no longer shows as a hard line.
+
+The autopilot's run to the gallery shot (2,100 updates), headless: 0.7 ms per update,
+from 0.9 ms before. The pictures are the same apart from the haze. The tables below are
+the numbers from when the game was written. The lift bug (1, #548) is also closed; the
+game keeps its vertical speed of 0 on the ground, which works either way.
+
 ## What worked well
 
 - **`phys-move` in 3D.** A capsule `character` that slides along stacks and rocks, walks
@@ -55,7 +74,7 @@ renderer the GPU is the limit (30 ms a frame at 1280 x 720), as for Brassdeep.
 
 Severity as in Sprout's log.
 
-1. **A character falls through a rising lift** (high, cost an hour)
+1. **Closed upstream.** **A character falls through a rising lift** (high, cost an hour)
    ([#548](https://github.com/Bogay/ysengine/issues/548)). The physics docs keep a small
    downward speed on the ground ("stay pressed to the floor"); doing that, the hero sank
    through the first lift going up and dropped into the sea. The mover never pushes a
@@ -65,16 +84,16 @@ Severity as in Sprout's log.
    ([#353](https://github.com/Bogay/ysengine/issues/353), known). The tests set what physics
    would report by hand (the hero's body, `grounded`); everything that needs real
    collisions is checked by running the autopilot under `shot` and reading `--state`.
-3. **Mesh textures don't repeat** (medium) ([#549](https://github.com/Bogay/ysengine/issues/549)).
+3. **Fixed by #582.** **Mesh textures don't repeat** (medium) ([#549](https://github.com/Bogay/ysengine/issues/549)).
    For a ground texture every 2 m and water every 12 m, the island and the sea give every
    square its own four corners (four times the vertices), and the physics island needs a
    second, shared-corner copy. `mesh-heightfield` couldn't be used: its uvs stretch one
    texture over the whole grid, and it takes no colours.
-4. **No parent transform for meshes** (medium) ([#550](https://github.com/Bogay/ysengine/issues/550)).
+4. **Fixed by #563.** **No parent transform for meshes** (medium) ([#550](https://github.com/Bogay/ysengine/issues/550)).
    `group` doesn't move meshes, so the hero's 9 parts are placed in YS. With `m4-mul`, as
    the 3d docs suggest for attaching things, that was 1.0 ms of 2.34 ms a tick; a
    hand-written yaw rotation does the same in 0.14 ms.
-5. **`run` warns about the made meshes on the first frame** (low)
+5. **Closed upstream.** **`run` warns about the made meshes on the first frame** (low)
    ([#551](https://github.com/Bogay/ysengine/issues/551)): "no mesh "isle"" and "no mesh
    "sea"" before `init`'s `mesh-make` lands; `shot` doesn't.
 6. **Smaller things** (low, no issue):
