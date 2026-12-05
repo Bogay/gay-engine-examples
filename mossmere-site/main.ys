@@ -1,0 +1,110 @@
+!ys-0
+
+# Mossmere's website: a devlog from Markdown posts, a press kit from one
+# YAML file, an Atom feed, and a guestbook that htmx fills in. Everything it
+# reads is in app.yaml's `content:` and `static:`, read when the app loads.
+#
+#   gay-server dev mossmere-site          serve it, reloading on save
+#   gay-server export mossmere-site       write it as static files (dist/site)
+#   gay-server test mossmere-site --db    its tests
+#
+# The exported site is the same pages as files. Only the guestbook needs the
+# server: its page loads the notes with htmx, so a static copy keeps the page
+# and says the notes live on the server.
+
+routes =::
+- [GET,  /,                devlog-home]
+- [GET,  /devlog,          devlog-index]
+- [GET,  /devlog/:name,    post]
+- [GET,  /press,           press]
+- [GET,  /feed.xml,        feed]
+- [GET,  /guestbook,       guestbook]
+- [GET,  /guestbook/notes, notes]
+- [POST, /guestbook,       sign]
+
+# htmx, from its CDN, pinned with Subresource Integrity (as backend/htmx-todo).
+HTMX =: 'https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js'
+HTMX-SRI =: 'sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+'
+
+site =: yaml/load(content-file("content/site.yaml"))
+
+defn file-stem(file): clojure::string/replace(file /\.[a-z]+$/ '')
+
+# The templates, parsed once: content/views/layout.html is "layout",
+# content/views/feed.xml is "feed".
+views =:
+  template-parse-all:
+    into {}:
+      for [path content-paths("content/views/")]:
+        =>: vector(file-stem(subs(path 14)) content-file(path))
+
+# Every post, newest first: md-page's HTML, title and summary, and the front
+# matter (date, shot). Links to other posts' .md files point at the posts.
+posts =:
+  reverse:
+    sort-by \(_.date):
+      for [path content-paths("content/posts/")]:
+        page =: md-page(content-file(path) {"md-links" ""})
+        meta =: yaml/load(page.meta) || {}
+        =>: merge(page meta hash-map("name" file-stem(subs(path 14)) "date" str(get(meta "date")) "title" get(meta "title" page.title)))
+
+NAV =::
+- {href: /,          label: Home}
+- {href: /devlog,    label: Devlog}
+- {href: /press,     label: Press kit}
+- {href: /guestbook, label: Guestbook}
+
+defn nav(here): mapv(\(assoc(_ "current" (_.href == here))) NAV)
+
+defn view(name here data):
+  html-render: get(views name) merge(hash-map("site" site "nav" nav(here)) data) {"partials" views}
+
+defn page(name here data): html(view(name here data))
+
+defn devlog-home(req): page("home" "/" hash-map("posts" take(3 posts)))
+
+defn devlog-index(req): page("devlog" "/devlog" hash-map("posts" posts))
+
+defn post(req):
+  i =: first(keep-indexed(\(when((_2.name == req.params.name) _1)) posts))
+  if i:
+    then: page("post" "/devlog" hash-map("post" nth(posts i) "older" get(vec(posts) inc(i))))
+    else: not-found(req)
+
+defn press(req): page("press" "/press" {})
+
+# Atom wants dates as times; the posts have days.
+defn feed(req):
+  body =: template-render(get(views "feed") hash-map("site" site "posts" posts "updated" get(first(posts) "date")) {"escape" html-escape})
+  text: 200 body {"content-type" "application/atom+xml; charset=utf-8"}
+
+defn guestbook(req): page("guestbook" "/guestbook" hash-map("htmx" HTMX "sri" HTMX-SRI))
+
+# The newest 50 notes, as <li>s for htmx to put in the list.
+defn notes(req):
+  ask sql('SELECT name, text FROM notes ORDER BY id DESC LIMIT 50'):
+    \(html(template-render(get(views "notes") hash-map("notes" _.rows) {"escape" html-escape "partials" views})))
+
+defn field(req k n): subs-max(clojure::string/trim(str(get(req.body k ""))) n)
+
+defn subs-max(s n): if((count(s) > n) subs(s 0 n) s)
+
+# A note: the new <li> for htmx, or back to the page for a plain form.
+defn sign(req):
+  name =: field(req "name" 40)
+  text =: field(req "text" 280)
+  if (empty?(name) || empty?(text)):
+    if htmx?(req):
+      htmx-retarget: htmx-reswap(html("A note needs a name and some words.") "innerHTML") "#error"
+      html: 422 "A note needs a name and some words."
+    ask sql('INSERT INTO notes (name, text, at) VALUES (?, ?, ?)' name text req.now):
+      fn(_):
+        if htmx?(req):
+          html: template-render(get(views "note") hash-map("n" hash-map("name" name "text" text)) {"escape" html-escape})
+          redirect: 303 "/guestbook"
+
+defn not-found(req): html(404 view("missing" nil {}))
+
+# For gay-server export: the pages to write; it follows their links too.
+# /404.html is the page static hosts send for a path they don't have.
+defn export-paths(): concat(['/' '/404.html' '/devlog' '/press' '/guestbook' '/feed.xml'] map(\(str('/devlog/' _.name)) posts))
