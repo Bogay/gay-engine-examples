@@ -33,8 +33,8 @@ Rekindle (all your light back).
   over the field with holes cut where the wisp and its embers shine, melted together
   (`smooth-union`) and softened by a glow; it thins towards dawn. The pulse is a glowing
   ring that grows out, and the lance a glowing capsule. The lance's hit test asks the same
-  shape the shader draws (`sdf-inside?` with the foe's radius), so what you see it touch
-  is what it hits.
+  capsule the shader draws (`sdf-inside?` with the foe's radius; the bright core is drawn
+  at half that width and the glow fills out to it).
 - **juice**: screen shake and a red flash when the wisp is hit.
 - **rng**: seeded spawns, kinds by weight, shuffled upgrade choices.
 - **ui kit** menus, the scene stack (the upgrade choice and pause are pushed over the
