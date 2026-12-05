@@ -1,10 +1,10 @@
 !ys-0
 
 # Files: the samples (data/sample-*.yaml), the player's graphs in
-# user://graphs/, saving, exporting and the dialogs that ask first.
+# user://graphs/, saving, exporting where the player chooses, opening any
+# graph file of theirs (or pasting one), and the dialogs that ask first.
 
 GRAPHS =: "user://graphs"
-EXPORTS =: "user://exports"
 
 defn slug(name):
   t =: clojure::string/lower-case(str(name))
@@ -49,15 +49,36 @@ defn write-doc(s path):
   head =: "A Weftwork graph. Open it in Weftwork, or export it for the weft plugin."
   =>: assoc(push-fx(s fs-write-yaml("save" path doc-file(doc) head)) "saving" path)
 
+# The pattern, saved where the player chooses (a download in the browser).
 defn export(s):
   doc =: undo-doc(s.hist)
   pat =: doc-pattern(doc)
   probs =: weft-check(pat)
-  path =: str(EXPORTS "/" slug(get(doc "name")) ".yaml")
-  head =: str("Exported from Weftwork. Draw it with the weft plugin" ":" " weft-pixels(pattern n).")
+  head =: str("# Exported from Weftwork. Draw it with the weft plugin" ":" " weft-pixels(pattern n).\n")
   if empty?(probs):
-    then: assoc(push-fx(s fs-write-yaml("export" path pat head)) "exporting" path)
+    then: push-fx(s fs-save-as("export" str(slug(get(doc "name")) ".yaml") str(head yaml/dump(pat))))
     else: toast(s str("Can't export" ":" " " first(probs)))
+
+# Any graph file of the player's, from an open dialog (an upload in the
+# browser). It opens as not saved anywhere yet: Save puts it in the list.
+defn import-file(s): push-fx(s fs-open-file("import" [".yaml" ".yml"] "yaml"))
+
+defn imported(s in):
+  a =: fs-answer(in "import")
+  d =: file-doc(get(a "data"))
+  cond:
+    fs-cancelled?(in "import"): s
+    fs-error(in "import"): toast(s str("Couldn't open that file. " fs-error(in "import")))
+    string?(d): toast(s str("Couldn't open " get(a "name") ". " d))
+    else: toast(load-doc(s d nil) str("Opened " get(a "name")))
+
+# A graph file's YAML from the clipboard (the YAML panel's Copy, or a file's text).
+defn paste-doc(s text):
+  data =: try(yaml/load(text) catch(Exception e nil))
+  d =: file-doc(data)
+  if string?(d):
+    then: toast(s str("The clipboard isn't a graph" ":" " " d))
+    else: toast(load-doc(s d nil) str("Pasted " get(d "name")))
 
 defn yaml-names(es):
   files =: remove(\(get(_1 "dir")) (es || vector()))
@@ -69,6 +90,7 @@ defn fs-answers(s in):
   s =: if(fs-answer(in "ls") assoc(s "files" yaml-names(fs-entries(in "ls"))) s)
   s =: if(fs-answer(in "open") opened(s in) s)
   s =: if(fs-answer(in "save") saved(s in) s)
+  s =: if(fs-answer(in "import") imported(s in) s)
   =>: if(fs-answer(in "export") exported(s in) s)
 
 defn opened(s in):
@@ -91,10 +113,9 @@ defn saved(s in):
     else: toast(assoc(s "quit-after-save" false) str("Couldn't save. " fs-error(in "save")))
 
 defn exported(s in):
-  path =: s.exporting
-  s =: assoc(s "exporting" nil)
-  if fs-ok?(in "export"):
-    then: toast(s str("Exported " path))
+  cond:
+    fs-cancelled?(in "export"): s
+    fs-ok?(in "export"): toast(s str("Exported " get(fs-answer(in "export") "name")))
     else: toast(s str("Couldn't export. " fs-error(in "export")))
 
 # Run action (a fn of s) now, or after asking when there are unsaved changes.

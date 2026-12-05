@@ -78,13 +78,16 @@ Severity as in Sprout's log: **high** blocks or badly slows an app of this kind,
    [#508](https://github.com/Bogay/ysengine/issues/508)). Seed notes in `seed/*.md` read fine on
    the desktop and answered "not found" in the browser; they moved to `data/seed.yaml`.
 8. **No way to open a link** (low, [#509](https://github.com/Bogay/ysengine/issues/509)). Links
-   are copied to the clipboard instead.
+   are copied to the clipboard instead. **Fixed** (#571): a click on a link sends
+   `{"open" href}`, which opens the browser (or a new tab on the web).
 9. **No public hit test for rich text** (low, [#510](https://github.com/Bogay/ysengine/issues/510)).
    Clickable links read the layout's undocumented units.
 10. **No files from the player** (low here, known:
     [#480](https://github.com/Bogay/ysengine/issues/480)). Exports land in `user://export/`, which
     the player can't reach in the browser; images in notes can only be game assets, so the
-    preview shows an image's alt text.
+    preview shows an image's alt text. **Export fixed** (#574): Ctrl+E saves the HTML where
+    the player chooses (`fs-save-as`: a dialog, or a download). Images from the player are
+    still out of reach.
 11. **Smaller things, not filed.** `fs` lists give no modification time, so notes can't be sorted
     by "last edited"; the F1 state view shows CJK as `????` (like #249 in the editor);
     `clojure.string/replace-first` is missing in ysc; under Xvfb, `xdotool type` with CJK
