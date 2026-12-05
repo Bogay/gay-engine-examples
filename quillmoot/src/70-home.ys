@@ -3,8 +3,11 @@
 # The home screen, the relay's lobby, and a board in one of three modes:
 #   solo    a board file on this computer
 #   shared  a board on the board server (40-sync.ys)
-#   live    a relay room: every player's desk is in the state, and every
-#           machine steps them all on their own players' inputs
+#   live    a relay room with open seats: people sit down and leave while
+#           it runs. Every seated player's desk is in the state, and every
+#           machine steps them all on their own players' inputs. Each
+#           machine keeps the board in its own "live" save slot, which the
+#           home screen opens as a board on this computer.
 
 PEOPLE =:: ['#d6336c', '#2f6fde', '#2b9348', '#e8710a']
 
@@ -33,7 +36,7 @@ defn start(env):
     room:: get-in(env ["lobby" "room"])
     user:: get(prefs "user" str("guest" mod(seed 100)))
     name:: get(prefs "board" "sketch")
-    seats:: get(prefs "seats" 2)
+    last-live:: get(get(env "saves" hash-map()) "live")
     client:: str("c" mod(seed 1000000000))
     ui:: home-ui()
     lobby: null
@@ -51,7 +54,7 @@ defn start(env):
 defn start-live(s env):
   n =: net-count(env)
   desks =: mapv(\(desk-new(_ str("p" _) net-name(env _))) range(n))
-  =>: assoc(s "scene" "board" "mode" "live" "name" str("live room " get(s "room" "")) "desks" desks)
+  =>: assoc(s "scene" "board" "mode" "live" "name" str("live room " get(s "room" "")) "desks" desks "dirty" nil)
 
 # --- home
 
@@ -87,13 +90,13 @@ defn home-widgets(s in):
   ui =: ui-button(ui "solo" vector(x (y + 170) 250 34) "Open on this computer")
   ui =: ui-button(ui "shared" vector((x + 262) (y + 170) 250 34) "Open shared board")
   ui =: if(s.relay ui-button(ui "live" vector(x (y + 212) 250 34) "Live room (relay)") ui)
-  ui =: if(s.relay ui-button(ui "seats" vector((x + 262) (y + 212) 120 34) str(s.seats " people")) ui)
+  ui =: if(s.last-live ui-button(ui "last-live" vector((x + 262) (y + 212) 120 34) "Last live") ui)
   ui =: ui-button(ui "quit" vector((x + 392) (y + 212) 120 34) "Quit")
   ui =: pick-buttons(ui "shared-" s.shared-list x (y + 336))
   ui =: pick-buttons(ui "local-" s.local-list x (y + 432))
   =>: ui-end(ui)
 
-defn prefs-fx(s): hash-map("save" hash-map("user" s.user "board" s.name "seats" s.seats) "slot" "prefs")
+defn prefs-fx(s): hash-map("save" hash-map("user" s.user "board" s.name) "slot" "prefs")
 
 defn home-update(s in):
   sc =: get(in "screen")
@@ -108,12 +111,24 @@ defn home-update(s in):
     lo: open-solo(assoc(s "name" lo))
     ui-clicked?(ui "solo"): open-solo(s)
     ui-clicked?(ui "shared"): open-shared(s)
-    ui-clicked?(ui "live"): fx(assoc(s "scene" "lobby" "lobby" lobby-new({"players" s.seats "delay" 2 "rect" [0 0 W H] "title" "Quillmoot - live rooms" "ui" {"theme" {"font" "cubic" "size" 12}}})) lobby-list() prefs-fx(s))
-    ui-clicked?(ui "seats"): assoc(s "seats" inc(mod((s.seats - 1) 3)))
+    ui-clicked?(ui "live"): fx(assoc(s "scene" "lobby" "lobby" lobby-new(live-lobby-opts(s))) lobby-list() prefs-fx(s))
+    ui-clicked?(ui "last-live"): open-last-live(s)
     ui-clicked?(ui "quit"): fx(s {"quit" true})
     else: s
 
 defn the-user(s): if((s.user == "") "guest" s.user)
+
+# Open rooms start with whoever made them; your name goes to the others as
+# meta, so their pointers say who you are.
+defn live-lobby-opts(s):
+  =>: hash-map("players" 1 "delay" 2 "rect" [0 0 W H] "title" "Quillmoot - live rooms"
+               "meta" hash-map("name" the-user(s)) "ui" {"theme" {"font" "cubic" "size" 12}})
+
+# The board a live room left in this computer's "live" slot, as a board of
+# its own here (saved to a file like any other).
+defn open-last-live(s):
+  s =: board-scene(assoc(s "name" clean-board(str("from-" or(get(s.last-live "room") "live")))) "solo")
+  =>: fx(assoc(s "board" doc-board(get(s.last-live "board")) "dirty" s.t) prefs-fx(s))
 
 defn board-scene(s mode):
   s =: assoc(s "name" clean-board(s.name) "user" the-user(s))
@@ -166,7 +181,7 @@ defn export-fx(s):
   svg =: board-svg(s.board)
   if (s.mode == "live"):
     then: vector({"copy" svg})
-    else: vector(fs-write-text("export" str("user://exports/" s.name ".svg") svg) {"copy" svg})
+    else: vector(fs-save-as("export" str(s.name ".svg") svg) {"copy" svg})
 
 defn load-answer(s in):
   data =: fs-data(in "load")
@@ -177,7 +192,8 @@ defn load-answer(s in):
 
 defn export-answer(s in):
   cond:
-    fs-ok?(in "export"): assoc(s "note" str("SVG saved as user://exports/" s.name ".svg and copied"))
+    fs-cancelled?(in "export"): assoc(s "note" "SVG copied (not saved)")
+    fs-ok?(in "export"): assoc(s "note" str("SVG saved as " get(fs-answer(in "export") "name") " and copied"))
     fs-error(in "export"): assoc(s "note" str("export failed - " fs-error(in "export")))
     else: s
 
@@ -186,23 +202,47 @@ defn files-answers(s in):
   s =: if(fs-answer(in "save") assoc(s "saving" false) s)
   =>: export-answer(s in)
 
+# Who sat down gets a fresh desk under their name, with an author id of
+# its own (seat and tick), so a newcomer in a seat someone left never
+# reuses that person's item ids; who left gets an empty one. The seats
+# come from the input's "players" as well as its joined/left, since in a
+# rollback room a mid-game sit-down can reach update without its
+# "joined" (Bogay/ysengine#638); the name then falls back to "Player N".
+defn seat-desks(s before in):
+  now =: net-seated(in)
+  came =: distinct(concat(net-joined(in) remove(set(before) now)))
+  went =: distinct(concat(net-left(in) remove(set(now) before)))
+  sat =: reduce(\(assoc-in(_1 vector("desks" _2) desk-new(_2 str("p" _2 "t" get(in "tick" 0)) net-name(_1 _2)))) s came)
+  =>: reduce(\(assoc-in(_1 vector("desks" _2) desk-new(_2 str("p" _2) ""))) sat went)
+
 defn board-update(s in):
-  me =: if((s.mode == "live") net-me(s) 0)
-  players =: if((s.mode == "live") range(count(s.desks)) vector(0))
+  live =: (s.mode == "live")
+  s =: if(live seat-desks(net-roster(s in) net-seated-of(s) in) s)
+  me =: if(live net-me(s) 0)
+  players =: if(live net-seated(in) vector(0))
   r =: reduce(partial(step-desk in) vector(s vector()) players)
   s =: r.0
   ops =: r.1
   cond:
-    (s.mode == "live"): live-after(s me)
+    live: live-after(s me ops)
     (s.mode == "solo"): solo-after(files-answers(s in) ops)
     else: shared-after(files-answers(s in) in ops)
 
-defn live-after(s me):
-  leave? =: some(\(desk-asked?(_ "home")) s.desks)
+# In a live room only the player who asked leaves (lobby-leave(p) goes from
+# p's machine alone); the others draw on. Every machine runs the same
+# update, so each keeps the board in its own "live" slot a moment after a
+# change, and again as someone leaves.
+defn live-after(s me ops):
+  leaving =: filterv(\(desk-asked?(nth(s.desks _) "home")) net-seated-of(s))
+  s =: if(seq(ops) assoc(s "dirty" (s.dirty || s.t)) s)
+  save? =: (s.dirty && ((s.t - s.dirty) >= SAVE-AFTER)) || (seq(leaving) && s.dirty)
   out =: if(desk-asked?(nth(s.desks me) "export") export-fx(s) vector())
-  cond:
-    leave?: apply(fx s conj(out hash-map("copy" json/dump(board-doc(s.board))) if(s.room lobby-leave() hash-map("quit" true))))
-    else: apply(fx s out)
+  out =: if(save? conj(out hash-map("save" hash-map("room" or(s.room "live") "board" board-doc(s.board)) "slot" "live")) out)
+  s =: if(save? assoc(s "dirty" nil) s)
+  out =: into(out map(\(if(s.room lobby-leave(_) hash-map("quit" true))) filter(\(_ == me) leaving)))
+  =>: apply(fx s out)
+
+defn net-seated-of(s): or(get-in(s ["net" "seated"]) range(count(s.desks)))
 
 defn go-home(s): fx(assoc(s "scene" "home" "ui" home-ui() "board" board-new()) http-get("boards" "http://localhost:8790/boards") fs-list("boards" "user://boards"))
 
@@ -234,14 +274,14 @@ defn shared-after(s in ops):
 defn others(s):
   me =: if((s.mode == "live") net-me(s) 0)
   cond:
-    (s.mode == "live"): keep(\(when((_.p != me) hash-map("name" _.name "color" people-color(_.p) "w" _.w "drag" _.drag))) s.desks)
+    (s.mode == "live"): keep(\(when((_ != me) (let [d nth(s.desks _)] hash-map("name" d.name "color" people-color(d.p) "w" d.w "drag" d.drag)))) net-seated-of(s))
     (s.mode == "shared"): mapv(\(hash-map("name" _.name "color" _.color "w" vector(_.x _.y))) s.sync.here)
     else: vector()
 
 defn status(s):
   cond:
     s.loading: "opening..."
-    (s.mode == "live"): str(count(s.desks) " people in the room, live")
+    (s.mode == "live"): str(count(net-seated-of(s)) " here, live - people come and go")
     (s.mode == "shared"): str("shared - " sync-status(s.sync) if((s.note == "") "" str(" - " s.note)))
     s.dirty: "on this computer - saving..."
     else: str("on this computer - saved" if((s.note == "") "" str(" - " s.note)))

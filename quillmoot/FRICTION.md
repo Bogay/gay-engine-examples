@@ -53,6 +53,10 @@ Severity as in Sprout's log.
    takes nobody after that, and ends for everyone when one person leaves. A whiteboard is
    people coming and going. Workaround: the shared board mode (gay-server) is the main way to
    collaborate, and the live room is "2 to 4 people, together, for a while".
+   **Fixed** by open seats (#620): the live room is now `seats: open` with up to 8 people.
+   Who sits down or stands up arrives in the input (`joined`/`left`), Home takes only you
+   out (`lobby-leave`), and the room goes on. It took about 60 lines: a fresh desk per
+   newcomer, an empty one per leaver, and a seated list instead of "every desk".
 2. **Online saves never reach the disk** (high)
    ([#484](https://github.com/Bogay/ysengine/issues/484)). The live room meant to keep its
    board in a save slot when it ends: the effect is accepted and dropped (the online game's
@@ -60,6 +64,9 @@ Severity as in Sprout's log.
    ([#373](https://github.com/Bogay/ysengine/issues/373)), so nothing an online session makes
    can be kept. Workaround: the board goes to the clipboard as JSON, and Ctrl+V on any board
    adds it. Gloamwell's "save the online run, send it later" has the same problem.
+   **Fixed** (#566): a `save` in an online game reaches each machine's own slots. Every
+   machine keeps the board in its "live" slot a moment after a change and as someone leaves,
+   and "Last live" on the home screen opens it as a board on this computer.
 3. **No push from a server to a game** (medium)
    ([#248](https://github.com/Bogay/ysengine/issues/248)). gay-server can stream server-sent
    events, but the engine has only request and answer. Workaround: one long poll always out.
@@ -69,12 +76,16 @@ Severity as in Sprout's log.
    ([#487](https://github.com/Bogay/ysengine/issues/487)). Export writes
    `user://exports/<board>.svg`, which in the browser is the page's private storage. It also
    copies the SVG to the clipboard (https pages only), which is the only way out there.
+   **Fixed** (#574): Export is `fs-save-as`, a save dialog on the desktop and a download in
+   the browser. A live room still only copies (no files online, #373).
 5. **No IME** (high for notes in Chinese or Japanese)
    ([#413](https://github.com/Bogay/ysengine/issues/413)). Notes take typed Latin text and
    pasted text of any script; typing Chinese doesn't work on the desktop or in the browser.
 6. **Names in rooms** (low) ([#486](https://github.com/Bogay/ysengine/issues/486)). The home
    screen asks for your name and the shared board shows it on your pointer, but in a live
    room without accounts everyone is "Player N".
+   **Fixed** (#565): the name goes in the hello's meta (`--name`, or the lobby's `meta`
+   option from the home screen's name), and `net-name` reads it. One catch, item 11.
 7. **No cached drawing** (medium, [#409](https://github.com/Bogay/ysengine/issues/409)). Every
    stroke is sent and drawn every frame: 35 ms a frame for 2,000 strokes on lavapipe. A
    canvas texture that keeps finished strokes (redrawn from state when they change) would
@@ -97,6 +108,13 @@ Severity as in Sprout's log.
 10. **Small things** (low): the web export's console shows a 404 for `game/scenes.json` in a
     game with no scenes; a whole board read at once could pass the 1 MB answer limit, so the
     server pages its log (200 ops at a time).
+11. **A mid-game sit-down can lose its `joined`** (medium)
+    ([#638](https://github.com/Bogay/ysengine/issues/638)). In a rollback open room, the
+    machine already in the room sees the newcomer's `joined` once, and then a resim runs that
+    tick without it. The newcomer's catch-up never sees it at all. Both machines agree, so the
+    desync check stays quiet, but the newcomer's name is lost. Workaround: a seat
+    that appears in the input's `players` gets a fresh desk even without its `joined`, so the
+    board stays right; the name falls back to "Player N" until the fix.
 
 ## Scored against the readiness audit (v2)
 

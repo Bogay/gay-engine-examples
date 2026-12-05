@@ -11,7 +11,7 @@ There are three ways to open a board:
 |---|---|---|
 | **On this computer** | `user://boards/<name>.json`, saved a moment after each change | you |
 | **Shared board** | the board server, `../quillmoot-server` (a gay-server app) | anyone who opens the same name, whenever they like; it stays there |
-| **Live room** | a room on a relay (`gay-engine serve`), by rollback netcode | 2 to 4 people who join before it starts; every stroke shows as it is drawn |
+| **Live room** | a room on a relay (`gay-engine serve`), by rollback netcode | up to 8 people, coming and going while it runs; every stroke shows as it is drawn |
 
 ## Controls
 
@@ -25,7 +25,7 @@ There are three ways to open a board:
 | Zoom | the wheel, around the pointer; 0 goes back to the start |
 | Ink and size | 1 to 8, `[` and `]`, or the swatches on the left |
 | Undo, redo | Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z) |
-| Export | Ctrl+E or the Export button: an SVG in `user://exports/`, and on the clipboard |
+| Export | Ctrl+E or the Export button: an SVG, saved where you choose (downloaded in the browser), and on the clipboard; in a live room only the clipboard |
 | Copy and paste a board | Ctrl+C copies the board as JSON; Ctrl+V on another board adds it |
 
 Undo is your own: it takes back the last thing you did, even if someone else drew since.
@@ -41,9 +41,9 @@ gay-engine run quillmoot                       # ...then "Open shared board", in
 
 gay-engine serve                               # a relay on port 7878, for live rooms
 gay-engine run quillmoot --relay ws://HOST:7878           # "Live room", then a room in the lobby
-gay-engine run quillmoot --net ws://HOST:7878/my-room --players 3   # or straight into a room
+gay-engine run quillmoot --net ws://HOST:7878/my-room --name Ann  # or straight into a room
 
-gay-engine test quillmoot                      # 23 checks
+gay-engine test quillmoot                      # 37 checks
 gay-server test quillmoot-server --db          # the server's 16 checks
 ```
 
@@ -69,9 +69,12 @@ the same room.
 - **Live rooms**: every player's desk is in the state and every machine steps all of them on
   that player's input, so the rooms need nothing else: rollback, the desync check and
   recordings come with it. Ovals use `det-sin`/`det-cos` so desktop and browser players
-  compute the same numbers. When anyone presses Home the room ends for everyone (rooms can't
-  lose a player and go on), and every machine copies the board to its clipboard: paste it
-  into another board with Ctrl+V.
+  compute the same numbers. The room has open seats (`seats: open`, `max-players: 8`): it
+  starts with whoever is there, and `joined`/`left` in the input give a newcomer a fresh desk
+  under their name (`net-roster`, `net-name`) and clear the desk of someone who leaves.
+  Home takes only you out (`lobby-leave`). Every machine keeps the board in its own "live"
+  save slot a moment after a change and as someone leaves, and the home screen's
+  "Last live" button opens that board on this computer.
 
 ## Files
 
