@@ -41,7 +41,11 @@ kicks =: map(\(_.tick) sounds(log "kick"))
 step1 =: (60.0 / (96 * 4)) * 1.14
 # The second kick is on step 7 (index 6): three long and three short steps.
 kick2 =: (3 * ((60.0 / (96 * 4)) * 1.14)) + (3 * ((60.0 / (96 * 4)) * 0.86))
-late =: (nth(kicks 1) * DT) - kick2
+kick-fx =: sounds(log "kick")
+# Each kick's time is its tick plus its "at": the second one is exactly
+# where the swing puts it.
+kick-t =: \((_.tick * DT) + _.at)
+gap2 =: kick-t(nth(kick-fx 1)) - kick-t(first(kick-fx))
 
 # ---- envelopes: the bass's first note
 
@@ -109,6 +113,18 @@ rec0 =: test-run(assoc(with-song(s0 set-row(song0 0 5 vec(repeat(16 -1)))) "sel"
 rec1 =: test-run(rec0 concat(idle(18) vector(hash-map("pressed" vector("a")))))
 rec-row =: row(rec1.song 0 5)
 
+# ---- the synth: instruments made from numbers, again when Tone changes
+
+made0 =: filter(\(get(_ "sound-make")) test-update(s0 hash-map()).1)
+toned =: test-update(test-update(assoc(s0 "sel" 5) hash-map()).0 hash-map("pressed" vector("mouse-left") "mouse" hash-map("x" 100 "y" 413 "down" true "pressed" true)))
+remade =: filter(\(get(_ "sound-make")) toned.1)
+square =: synth-samples("square" 1)
+dark =: synth-samples("square" 0)
+# How far from a sine: the share of the wave the fundamental doesn't explain.
+defn not-sine(xs):
+  fund =: reduce(\(_1 + (nth(xs _2) * clojure::math/sin(((TAU * _2) / TABLE)))) 0 range(TABLE)) * (2.0 / TABLE)
+  =>: reduce(\(_1 + abs((nth(xs _2) - (fund * clojure::math/sin(((TAU * _2) / TABLE)))))) 0 range(TABLE)) / reduce(\(_1 + abs(_2)) 0 xs)
+
 # ---- live notes play until the key is let go
 
 live =: run-fx(assoc(s0 "sel" 6) concat(vector(hash-map("pressed" vector("d"))) idle(10) vector(hash-map("released" vector("d")))))
@@ -131,18 +147,19 @@ opened =: test-step(s0 hash-map("fs" hash-map("song" hash-map("data" write-song(
   expect("a written song keeps its rows" get-in(written ["patterns" "A" 0]) "X.....x...X..x..")
   expect("the root is written by name" written.root "A")
   expect("space starts on the downbeat with a kick" first(kicks) 0)
-  truthy("the second kick lands within a tick of its swung time" \(and((_ >= 0) (_ < DT))) late)
+  near("the second kick is timed to its swung step with at" gap2 kick2)
+  truthy("and its at is within the tick that fired it" \(and((_ >= 0) (_ < DT))) get(nth(kick-fx 1) "at"))
   expect("a step lasts a sixteenth with swing" near("" step1 0.178125) nil)
-  expect("the bass note starts by fading in over the attack" [start.sound start.loop start.fade] ["square" true 0.005])
+  expect("the bass note starts by fading in over the attack" [start.sound start.loop start.fade] ["syn5" true 0.005])
   near("then ramps to the sustain level over the decay" [decay.volume decay.fade] [(tk5.vol * tk5.s) tk5.d])
   near("and stops at the end of the gate, fading over the release" get(stop "fade") tk5.r)
-  truthy("the stop comes at the gate" \(and((_ >= (tk5.gate * step-s)) (_ < ((tk5.gate * step-s) + (2 * DT))))) ((stop.tick - start.tick) * DT))
+  truthy("the stop comes at the gate" \(and((_ >= (((tk5.gate * step-s) + LATENCY) - DT)) (_ < (((tk5.gate * step-s) + LATENCY) + (2 * DT))))) ((stop.tick - start.tick) * DT))
   expect("a glide keeps one voice" count(lead-ids) 1)
   truthy("and slides the pitch up over several ticks" \(> _ 4) count(distinct(pitches)))
   near("to a fifth above (7 scale steps is an octave)" last(pitches) (2 * first(pitches)))
   expect("a hat stops the open hat before it plays" first(hats) {"sound-stop" "choke-hh" "fade" 0.02 "tick" 0})
   expect("a muted kick is silent" count(sounds(muted.log "kick")) 0)
-  expect("solo plays only that track" solo-sounds ["square"])
+  expect("solo plays only that track" solo-sounds ["syn5"])
   expect("a click turns a step on" cell(clicked.song 0 0 2) 1)
   expect("a drag paints the row" row(dragged.song 0 0) [2, 0, 1, 1, 1, 0, 1, 0, 0, 0, 2, 0, 0, 1, 0, 0])
   expect("right click turns an accent off and on" cell(accent.song 0 0 0) 1)
@@ -161,7 +178,12 @@ opened =: test-step(s0 hash-map("fs" hash-map("song" hash-map("data" write-song(
   expect("N is the same idea for the same moment" row(idea1.song 0 6) row(idea2.song 0 6))
   truthy("and has notes in it" \(> _ 2) count(filter(\(_ >= 0) row(idea1.song 0 6))))
   expect("recording writes a live note into the nearest step" count(filter(\(_ >= 0) rec-row)) 1)
-  expect("a live note plays the lead's wave" get(live-start "sound") "reed")
+  expect("a live note plays the lead's own instrument" get(live-start "sound") "syn6")
+  expect("and starts at once (no at)" get(live-start "at") nil)
+  expect("the three synth tracks' instruments are made at the start" map(\(get(_ "sound-make")) made0) ["syn5" "syn6" "syn7"])
+  expect("as one cycle at 131 x 256 samples a second" [count(get(first(made0) "samples")) get(first(made0) "rate")] [256 33536])
+  expect("moving Tone makes the bass again" map(\(get(_ "sound-make")) remade) ["syn5"])
+  truthy("Tone 0 is close to a sine, 1 a full square" \(_ > (3 * not-sine(dark))) not-sine(square))
   expect("and stops when the key is let go" get(live-stop "sound-stop") get(live-start "id"))
   expect("an edit is saved a second later" get(save-fx "slot") "song")
   expect("Save exports the song as YAML" [write-fx.fs write-fx.path] ["write" "user://songs/lantern-walk.yaml"])
