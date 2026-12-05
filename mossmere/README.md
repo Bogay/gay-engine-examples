@@ -49,6 +49,12 @@ for being carried home.
 - **2D lights**: the world is one lit group whose `ambient` follows the clock, the
   season and the weather (dawn, day, dusk, night); lamp posts, the house windows and the
   farmer's lantern light up at dusk, and summer nights have fireflies over the mere.
+- **Normal maps and shadows** (at night): the whole sheet has a normal map,
+  `assets/tiles-n.png`, made by `tools/mossmere_art.py` from each region's shading and
+  outline, so the lamps catch the rims of trees, crops and people and the grass's bumps.
+  Tree trunks, rocks, bushes, the bin, the house and the stall are invisible
+  `occluder: true` shapes (round feet and the buildings' back halves), so they cast soft
+  shadows away from the lamps and the lantern. Days look exactly as before.
 - **Tilemaps and batches**: the ground is one `tilemap` command per season (water
   animated with two frames), the fence a second layer, tilled soil and crops two `sprites`
   batches, and tall things (trees, lamps, the house, people) are sorted by their feet.

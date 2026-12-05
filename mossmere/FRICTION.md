@@ -40,6 +40,13 @@ cloud container, 4 cores, no GPU (lavapipe), no sound card.
 - **2D lights made day and night cheap to build**: one lit group with an `ambient` that
   follows the clock, season and weather, plus `light2d` for lamps, windows, the lantern and
   fireflies, and the HUD after it stays unlit. About 60 lines.
+- **Normal maps and occluder shadows** (added 2026-12-05, engine c6fb48e) took about 40
+  lines of Python for the normal map and 20 of YS. Two things to know: a normal-mapped
+  surface facing the viewer gets less light than a plain one unless the light is high
+  (lamps went to `height` 70 and 30% more `energy` to look as bright as before), and
+  footprints as occluders darken a building's own front in a top-down view, so the house
+  and stall block with their back halves. Only feet near the screen are occluders (the
+  ~150 trees round the map would be 1,800 of the 4,096 edges a frame allows).
 - **`shot --saves DIR` plus a recording** started the game from any hand-written farm (a
   summer night, a snowy morning, the shop open in Chinese) for screenshots, which made
   checking the look of each season quick.
