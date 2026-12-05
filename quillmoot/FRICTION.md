@@ -108,13 +108,14 @@ Severity as in Sprout's log.
 10. **Small things** (low): the web export's console shows a 404 for `game/scenes.json` in a
     game with no scenes; a whole board read at once could pass the 1 MB answer limit, so the
     server pages its log (200 ops at a time).
-11. **A mid-game sit-down can lose its `joined`** (medium)
+11. **Fixed by #635.** **A mid-game sit-down could lose its `joined`** (medium)
     ([#638](https://github.com/Bogay/ysengine/issues/638)). In a rollback open room, the
-    machine already in the room sees the newcomer's `joined` once, and then a resim runs that
-    tick without it. The newcomer's catch-up never sees it at all. Both machines agree, so the
-    desync check stays quiet, but the newcomer's name is lost. Workaround: a seat
-    that appears in the input's `players` gets a fresh desk even without its `joined`, so the
-    board stays right; the name falls back to "Player N" until the fix.
+    machine already in the room saw the newcomer's `joined` once, and then a resim ran that
+    tick without it; the newcomer's catch-up never saw it at all. Both machines agreed, so
+    the desync check stayed quiet, but the newcomer's name was lost. The workaround (a seat
+    that shows up in `players` got a desk without its `joined`) is gone: with the fix, Ann
+    and Bo both give Bo's seat the desk `p1t354` named "Bo" on the tick he sits down, and
+    neither reverts it.
 
 ## Scored against the readiness audit (v2)
 
