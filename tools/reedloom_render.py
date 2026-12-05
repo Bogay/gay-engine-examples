@@ -13,7 +13,9 @@ length, and writes every sound effect with its tick into a failing check
 Then it mixes those effects the way the engine's mixer does
 (src/audio_rules.rs): one-shots, voices by id with a volume ramp over
 `fade`, pitch and pan at once, the same id with another sound replacing it,
-and `sound-stop` fading out.
+`sound-stop` fading out, and a sound with `at` starting that far into its
+tick, 50 ms late like the engine's. The drums come from reedloom/assets; the
+synth tracks' instruments come from the game's own `sound-make` effects.
 """
 
 import argparse
@@ -38,8 +40,11 @@ DUMP_TEST = """!ys-0
 s0 =: test-init(1)
 s1 =: assoc(s0 "song" nth(s0.demos DEMO) "pat" 0)
 defn field(e k d): get(e k d)
+defn made(name e): str("M|" name "|" get(e "rate") "|" clojure::string/join("," get(e "samples")))
 defn line(t e):
-  =>: str(t "|" field(e "sound" "") "|" field(e "id" "") "|" field(e "sound-stop" "") "|" field(e "volume" 1) "|" field(e "pitch" 1) "|" field(e "pan" 0) "|" field(e "fade" 0) "|" field(e "loop" false) "|" contains?(e "sound-stop"))
+  if contains?(e "sound-make"):
+    then: made(get(e "sound-make") e)
+    else: str(t "|" field(e "at" -1) "|" field(e "sound" "") "|" field(e "id" "") "|" field(e "sound-stop" "") "|" field(e "volume" 1) "|" field(e "pitch" 1) "|" field(e "pan" 0) "|" field(e "fade" 0) "|" field(e "loop" false) "|" contains?(e "sound-stop"))
 defn stepper(acc i):
   r =: test-update(acc.0 if((i == 0) {"pressed" ["space"]} {}))
   =>: vector(r.0 into(acc.1 map(\\(line(i _)) or(r.1 vector()))))
@@ -62,10 +67,14 @@ def game_events(ge, demo, ticks):
     for item in found[0].split(";"):
         if not item:
             continue
-        tick, sound, vid, stop, vol, pitch, pan, fade, loop, is_stop = item.split("|")
-        events.append({"tick": int(tick), "sound": sound, "id": vid, "stop": is_stop == "true", "stop_id": stop,
-                       "volume": float(vol), "pitch": float(pitch), "pan": float(pan), "fade": float(fade),
-                       "loop": loop == "true"})
+        if item.startswith("M|"):
+            _, name, rate, samples = item.split("|")
+            MADE[name] = (np.array([float(x) for x in samples.split(",")]), float(rate))
+            continue
+        tick, at, sound, vid, stop, vol, pitch, pan, fade, loop, is_stop = item.split("|")
+        events.append({"tick": int(tick), "at": float(at), "sound": sound, "id": vid, "stop": is_stop == "true",
+                       "stop_id": stop, "volume": float(vol), "pitch": float(pitch), "pan": float(pan),
+                       "fade": float(fade), "loop": loop == "true"})
     return events, found[1]
 
 
@@ -77,15 +86,24 @@ def song_ticks(ge, demo):
     return int(math.ceil(secs * TICK_RATE)) + TICK_RATE, title
 
 
+MADE = {}  # name -> (samples, rate), from the game's sound-make effects
+AT_LATENCY = 0.05
+
+
 def load(name):
+    """A sound's samples and their rate: one the game made, or a file."""
+    if name in MADE:
+        return MADE[name]
     with wave.open(str(GAME / "assets" / f"{name}.wav")) as w:
         data = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float64) / 32768
-    return data
+        return data, float(w.getframerate())
 
 
 class Voice:
-    def __init__(self, buf, name, loop, gain, pitch, pan, fade):
-        self.buf, self.name, self.loop = buf, name, loop
+    def __init__(self, sound, name, loop, gain, pitch, pan, fade, delay=0):
+        self.buf, self.speed = sound[0], sound[1] / RATE
+        self.name, self.loop = name, loop
+        self.delay = delay  # samples of silence before it starts
         self.pos = 0.0
         self.gain = 0.0 if fade > 0 else gain
         self.target = gain
@@ -99,8 +117,14 @@ class Voice:
         self.step = abs(gain - self.gain) / max(1, max(secs, 0.01) * RATE)
 
     def render(self, n):
-        idx = self.pos + self.pitch * np.arange(n)
-        self.pos += self.pitch * n
+        if self.delay > 0:
+            wait = min(n, self.delay)
+            self.delay -= wait
+            head = np.zeros((wait, 2))
+            return head if wait == n else np.concatenate([head, self.render(n - wait)])
+        rate = self.pitch * self.speed
+        idx = self.pos + rate * np.arange(n)
+        self.pos += rate * n
         size = len(self.buf)
         if self.loop:
             idx = np.mod(idx, size)
@@ -147,8 +171,9 @@ def mix(events, ticks):
             if name not in bufs:
                 bufs[name] = load(name)
             vid = e["id"] or (name if e["loop"] else "")
+            delay = int(round((e["at"] + AT_LATENCY) * RATE)) if e["at"] >= 0 else 0
             if not vid:
-                shots.append(Voice(bufs[name], name, False, e["volume"], e["pitch"], e["pan"], 0))
+                shots.append(Voice(bufs[name], name, False, e["volume"], e["pitch"], e["pan"], 0, delay))
                 continue
             v = voices.get(vid)
             if v and not v.done and v.name == name and v.loop == e["loop"]:
@@ -159,7 +184,7 @@ def mix(events, ticks):
                 v.dying = True
                 v.ramp_to(0, 0.005)
                 shots.append(v)
-            voices[vid] = Voice(bufs[name], name, e["loop"], e["volume"], e["pitch"], e["pan"], e["fade"])
+            voices[vid] = Voice(bufs[name], name, e["loop"], e["volume"], e["pitch"], e["pan"], e["fade"], delay)
         a, b = int(t * per_tick), int((t + 1) * per_tick)
         for v in list(voices.values()) + shots:
             if not v.done:
