@@ -1,0 +1,57 @@
+!ys-0
+
+# Light as signed distance fields (the sdf package): the night's veil with
+# holes where the wisp and its embers shine, the pulse's ring, and the
+# lance's beam. Each is a plain function from numbers to a shape, so the
+# lance's hit test (src/30-fire.ys) asks the very shape the shader draws.
+#
+# A shader is made per shape structure, so the veil has one for each
+# number of embers (0 to MAX-EMBERS) and draws the first that many.
+
+MAX-EMBERS =: 4
+LIGHT-R =: 64
+# The box covers the 480 x 270 view and the juice's shake.
+VEIL-W =: 600
+VEIL-H =: 390
+
+# The dark over the field: a box round the view with the lights cut out,
+# melted together where they meet.
+defn veil-shape(x y r orbs):
+  lights =: cons(["move" x y ["circle" r]] map(\(["move" _.0 _.1 ["circle" 18]]) orbs))
+  holes =: if(empty?(orbs) first(lights) vec(concat(["smooth-union" 24] lights)))
+  =>: +["subtract" ["move" x y ["box" VEIL-W VEIL-H]] holes]
+
+VEIL-SHADERS =: mapv(\(sdf-define(str("veil" _) veil-shape(0 0 LIGHT-R vec(repeat(_ [0 0]))))) range(inc(MAX-EMBERS)))
+
+# The pulse: a ring that grows out to its radius and fades.
+defn ring-shape(x y r w): +["move" x y ["ring" w ["circle" r]]]
+
+RING-SHADER =: sdf-define("pulse-ring" ring-shape(0 0 10 2))
+
+# The lance: a segment grown by half its width, a capsule.
+defn lance-shape(x1 y1 x2 y2 half): +["round" half ["segment" x1 y1 x2 y2]]
+
+LANCE-SHADER =: sdf-define("lance" lance-shape(0 0 10 0 4))
+
+# How dark the night is: most at dusk, gone at dawn.
+defn veil-alpha(t): 0.8 * clojure::math/pow(max(0 (1 - (t / DAWN))) 0.6)
+
+defn veil-view(s):
+  w =: s.wisp
+  orbs =: vec(take(MAX-EMBERS get(s "orbs" vector())))
+  flicker =: (3 * clojure::math/sin((s.time * 7))) + (2 * clojure::math/sin((s.time * 13)))
+  a =: veil-alpha(s.time)
+  shape =: veil-shape(w.x w.y (LIGHT-R + flicker) orbs)
+  =>: when((a > 0.01) sdf-draw(nth(VEIL-SHADERS count(orbs)) shape hash-map("color" vector(0.01 0.02 0.05 a) "glow" 40)))
+
+defn ring-view(b):
+  f =: 1 - (b.t / b.life)
+  r =: b.r * (1 - ((1 - f) * (1 - f)))
+  a =: 1 - f
+  =>: sdf-draw(RING-SHADER ring-shape(b.x b.y max(1 r) 2) hash-map("color" vector(1 0.85 0.4 a) "glow" 2.5 "pad" 24))
+
+# The core is drawn at half the hit width (the hit test uses the full
+# width plus the foe's radius); the glow fills out to it.
+defn lance-view(b):
+  a =: min(1 (b.t / 0.15))
+  =>: sdf-draw(LANCE-SHADER lance-shape(b.x1 b.y1 b.x2 b.y2 (b.w / 4)) hash-map("color" vector(1 0.95 0.7 a) "glow" 2.5 "pad" 24))
