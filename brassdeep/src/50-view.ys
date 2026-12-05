@@ -2,36 +2,69 @@
 
 # Drawing: the 3D world from the player's eye, then the HUD over it.
 #
-# The engine's 3D has one sun and no point lights or textures yet, so the
-# lamps' light is worked out here: every cell has a light level from the
-# lamps near it (10-level.ys), and each mesh is tinted by the light where it
-# stands, dimmed with distance (the dark of the works) and brightened for a
-# moment by each shot. Sprites (foes, items) are flat meshes turned to face
-# the camera.
+# Each lamp is a point light (the engine lights with the 8 nearest the
+# camera), the camera's fog fades the works into the dark, and a shot is a
+# point light at the gun for a moment. The level's walls and lamps are a few
+# `meshes` batches made once at load (`scenery`); the engine leaves out what
+# the camera can't see. Foes, items, bolts and sparks are billboards from one
+# atlas (assets/things.png).
 
-VIEW-DIST =: 40
+FOG =:: {color: '#000000', near: 5.5, far: 28}
 
-defn fog(d): clamp((1.25 - (d / 22)) 0.07 1)
+# The warm cast of the works: walls, floor and foes are drawn in it. Foes
+# and items are drawn brighter: a billboard is lit as a card facing the
+# camera, so the lamps above them light it only a little.
+WARM =: vector(1 0.93 0.84 1)
+FOE-TINT =: vector(2 1.86 1.68 1)
+ITEM-TINT =: vector(2.2 2.05 1.85 1)
+FLOOR-TINT =: vector(1.3 1.21 1.09 1)
 
-defn tint(k a): vector(k (k * 0.93) (k * 0.84) a)
+defn gate-kind?(k): (k == "gate-red") || (k == "gate-blue")
 
-defn cell-light(s x z): get-in(s.lights [cell-of(z) cell-of(x)] AMBIENT)
+# A billboard's width in world units: 16 of its pixels to a unit.
+THING-PX =::
+  ticker: 22
+  stomper: 28
+  gazer: 20
+  tonic: 12
+  rivets: 12
+  shells: 12
+  scatter: 20
+  cog-red: 12
+  cog-blue: 12
 
-defn shot-flash(s): if((s.p.fired > 0.07) 0.45 0)
+defn thing-w(kind): get(THING-PX kind) / 16
 
-# The title draws without the dark (s.lit), so the scene editor's 3D tool,
-# which shows what the title draws, shows every wall.
-defn shade(s ex ez x z light):
-  dim =: if(s.lit 1 fog(dist(ex ez x z)))
-  =>: tint((light * dim * (1 + shot-flash(s))) 1)
+defn xz-list(ps): vec(mapcat(\(vector(_.x 0 _.z)) ps))
 
-defn wall-view(s ex ez w):
-  d =: dist(ex ez w.x w.z)
+defn wall-batch(walls kind):
+  ws =: filter(\(_.kind == kind) walls)
+  =>: hash-map("meshes" xz-list(ws) "mesh" get(WALL-MESH kind) "color" WARM)
+
+# What never moves, as batches made once when a level loads: a `meshes`
+# command per kind of wall (gates move, so they are drawn one by one), and
+# the lamps.
+defn scenery(walls lamps):
+  kinds =: sort(distinct(remove(gate-kind? map(\(_.kind) walls))))
+  lamp-batch =: hash-map("meshes" vec(mapcat(\(vector(_.x _.y _.z)) lamps)) "mesh" "lamp" "unlit" true)
+  =>: conj(mapv(partial(wall-batch walls) kinds) lamp-batch)
+
+defn gate-view(s w):
   gate =: get(s.gates w.key)
   cond:
-    ((d > VIEW-DIST) && not(s.lit)): nil
+    not(gate-kind?(w.kind)): nil
     (gate && (gate >= 1)): nil
-    else: hash-map("mesh" w.mesh "pos" vector(w.x if(gate (gate * 2.9) 0) w.z) "color" shade(s ex ez w.x w.z w.light))
+    else: hash-map("mesh" w.mesh "pos" vector(w.x if(gate (gate * 2.9) 0) w.z) "color" WARM)
+
+defn lamp-light(l):
+  hash-map("light3d" true "pos" vector(l.x (l.y - 0.4) l.z) "color" l.color "range" (l.r + 3) "energy" 1.5)
+
+# The muzzle flash: a light at the gun for the first moment of a shot.
+defn flash-light(s ex ey ez f):
+  when (s.p.fired > 0.07):
+    hash-map("light3d" true "pos" vector((ex + (f.0 * 0.6)) (ey - 0.2) (ez + (f.1 * 0.6))) "color" "#ffd8a0" "range" 10 "energy" 1.3)
+
+defn bolt-light(b): hash-map("light3d" true "pos" vector(b.x (GAZER-Y + 0.3) b.z) "color" "#ff60d0" "range" 3 "energy" 1.2)
 
 defn foe-mesh(f):
   k =: f.kind
@@ -51,47 +84,53 @@ defn foe-y(f):
     (f.state == "dead"): 0
     else: GAZER-Y + (0.12 * msin(f.t * 2.5))
 
-defn foe-view(s ex ez yaw f):
-  d =: dist(ex ez f.x f.z)
-  if (d < VIEW-DIST):
-    then: hash-map("mesh" foe-mesh(f) "pos" vector(f.x foe-y(f) f.z) "rot" yaw "unlit" true "color" shade(s ex ez f.x f.z cell-light(s f.x f.z)) "id" f.id)
-    else: nil
+# Foes and items: one batch of lit billboards standing on the floor.
+defn foe-thing(f): vector(f.x foe-y(f) f.z foe-mesh(f) thing-w(f.kind) FOE-TINT)
 
-defn item-view(s ex ez yaw it):
+defn item-thing(s it):
   bob =: 0.08 * (1 + msin((s.t * 3) + it.x))
-  =>: hash-map("mesh" it.kind "pos" vector(it.x (it.y + bob) it.z) "rot" yaw "unlit" true "color" shade(s ex ez it.x it.z (cell-light(s it.x it.z) + 0.25)) "id" it.id)
+  =>: vector(it.x (it.y + bob) it.z it.kind thing-w(it.kind) ITEM-TINT)
 
-defn lamp-views(l):
-  vector:
-    hash-map("mesh" "lamp" "pos" vector(l.x l.y l.z) "unlit" true "id" l.id)
-    hash-map("mesh" "glow" "pos" vector(l.x 0 l.z) "unlit" true "blend" "add" "color" vector(1 0.85 0.6 0.55))
+defn things-batch(things pivot unlit):
+  hash-map("billboards" vec(mapcat(\(take(3 _)) things)) "billboard" "things" "regions" mapv(\(nth(_ 3)) things)
+           "ws" mapv(\(nth(_ 4)) things) "colors" mapv(\(nth(_ 5)) things) "pivot" pivot "lock" "y" "unlit" unlit)
 
-defn bolt-view(yaw b): hash-map("mesh" "bolt" "pos" vector(b.x (GAZER-Y + 0.3) b.z) "rot" yaw "unlit" true)
+# Bolts and sparks glow: unlit billboards, centred on their point.
+defn bolt-thing(b): vector(b.x (GAZER-Y + 0.3) b.z "bolt" 0.36 vector(1 1 1 1))
 
-defn spark-view(yaw sp): hash-map("mesh" "spark" "pos" vector(sp.x sp.y sp.z) "rot" yaw "unlit" true "scale" (1 + (sp.t * 6)))
+# A spark is where a shot hit, often a foe's own card: it is drawn a little
+# toward the eye so the card doesn't hide it.
+defn spark-thing(ex ez sp):
+  d =: max(dist(ex ez sp.x sp.z) 0.001)
+  k =: min(0.3 d) / d
+  =>: vector((sp.x + ((ex - sp.x) * k)) sp.y (sp.z + ((ez - sp.z) * k)) "spark" (0.25 * (1 + (sp.t * 6))) vector(1 1 1 1))
 
 defn eye-y(s): EYE + (0.06 * msin(s.p.walked * 1.7))
 
 # The world from (ex, ey, ez) facing yaw.
 defn world-view(s ex ey ez yaw):
   f =: fwd(yaw)
-  floor-k =: 0.55 * (1 + shot-flash(s))
   head =::
   - camera3d:: vector(ex ey ez)
     target:: vector((ex + f.0) ey (ez + f.1))
     fov: 72
     near: 0.05
-    far: 300
+    far: 30
+    fog:: FOG
   - light3d: [-0.35, -1, -0.55]
-    color: [0.42, 0.4, 0.36, 1]
-    ambient: [0.62, 0.6, 0.58, 1]
+    color: [0.14, 0.13, 0.12, 1]
+    ambient: [0.24, 0.23, 0.22, 1]
   - mesh: floor
     pos: [0, 0, 0]
-    color:: tint(floor-k 1)
-  # The title leaves the ceiling out: the scene editor's 3D tool looks down
-  # from above, and would see only the ceiling.
-  roof =: if(s.lit vector() vector(hash-map("mesh" "ceiling" "pos" vector(0 0 0) "color" tint((floor-k * 0.8) 1))))
-  =>: concat(head roof keep(partial(wall-view s ex ez) s.walls) mapcat(lamp-views s.lamps) keep(partial(foe-view s ex ez yaw) s.foes) map(partial(item-view s ex ez yaw) s.items) map(partial(bolt-view yaw) s.bolts) map(partial(spark-view yaw) s.sparks))
+    color:: FLOOR-TINT
+  - mesh: ceiling
+    pos: [0, 0, 0]
+    color:: WARM
+  lights =: concat(map(lamp-light s.lamps) keep(identity vector(flash-light(s ex ey ez f))) map(bolt-light s.bolts))
+  solid =: concat(map(foe-thing s.foes) map(partial(item-thing s) s.items))
+  glow =: concat(map(bolt-thing s.bolts) map(partial(spark-thing ex ez) s.sparks))
+  batches =: vector(things-batch(solid [0.5 1] false) things-batch(glow [0.5 0.5] true))
+  =>: concat(head lights s.scenery keep(partial(gate-view s) s.walls) filter(\(seq(get(_ "billboards"))) batches))
 
 defn player-world(s): world-view(s s.p.x eye-y(s) s.p.z s.p.yaw)
 

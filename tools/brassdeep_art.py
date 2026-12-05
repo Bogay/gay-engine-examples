@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Make Brassdeep's art and sounds: python3 tools/brassdeep_art.py brassdeep
 
-GAY Engine's 3D meshes draw vertex colours but no textures yet, so every
-"texture" here is pixel art turned into geometry: each run of same-coloured
-pixels in a row becomes one quad with that colour. Walls are 2 x 3 x 2 boxes
-(sides only), billboards (enemies, pickups) are flat quads in the XY plane
-facing +Z with their feet at y = 0, and the floor and ceiling are big plates.
+The level is pixel art turned into geometry (written when GAY Engine's 3D
+meshes drew vertex colours only): each run of same-coloured pixels in a row
+becomes one quad with that colour. Walls are 2 x 3 x 2 boxes, the lamp is two
+crossed cards, and the floor and ceiling are big plates. The foes, items,
+bolts and sparks are billboards drawn from one PNG atlas (things.png).
 
 Also writes the HUD sprites (weapons, icons) as a PNG atlas, the sounds and
 the music loop. Everything is drawn from code; nothing is copied.
@@ -460,7 +460,7 @@ def bolt():
     cv = Canvas(6, 6)
     cv.disc(3, 3, 3, "#ff60d0")
     cv.disc(3, 3, 1.5, "#ffffff")
-    return billboard(cv, 0.06, -0.18)
+    return cv
 
 
 def spark():
@@ -468,7 +468,7 @@ def spark():
     cv.rect(2, 0, 1, 5, "#ffe080")
     cv.rect(0, 2, 5, 1, "#ffe080")
     cv.put(2, 2, "#ffffff")
-    return billboard(cv, 0.05, -0.125)
+    return cv
 
 
 def plate(size, cell, top, kind):
@@ -504,25 +504,6 @@ def plate(size, cell, top, kind):
     return m
 
 
-def glow(color):
-    """A soft pool of light on the floor: rings, brighter in the middle (drawn with blend add)."""
-    m = Mesh()
-    c = rgb(color)
-    for k, rad in enumerate((2.4, 1.7, 1.0)):
-        f = 0.18 + 0.14 * k
-        col = "#%02x%02x%02x" % tuple(int(v * f) for v in c)
-        steps = 16
-        for s in range(steps):
-            a0 = 2 * math.pi * s / steps
-            a1 = 2 * math.pi * (s + 1) / steps
-            y = 0.01 + 0.002 * k
-            p0 = (0, y, 0)
-            p1 = (rad * math.cos(a0), y, rad * math.sin(a0))
-            p2 = (rad * math.cos(a1), y, rad * math.sin(a1))
-            m.quad(p0, p1, p2, p0, (0, 1, 0), col)
-    return m
-
-
 def write_meshes():
     a = GAME / "assets"
     a.mkdir(parents=True, exist_ok=True)
@@ -538,30 +519,38 @@ def write_meshes():
     put("gate-red", wall_box(face_gate("#d03020", 5)))
     put("gate-blue", wall_box(face_gate("#2070e0", 6)))
     put("exit", wall_box(face_exit(7)))
-    px = 1 / 16
-    for f in range(2):
-        put(f"ticker-{f}", billboard(ticker(f), px))
-    put("ticker-hurt", billboard(ticker(2), px))
-    put("ticker-dead", billboard(ticker_dead(), px))
-    for f in range(3):
-        put(f"stomper-{f}", billboard(stomper(f), px))
-    put("stomper-swing", billboard(stomper(3), px))
-    put("stomper-hurt", billboard(stomper(4), px))
-    put("stomper-dead", billboard(stomper_dead(), px))
-    for f in range(2):
-        put(f"gazer-{f}", billboard(gazer(f), px))
-    put("gazer-fire", billboard(gazer(2), px))
-    put("gazer-hurt", billboard(gazer(3), px))
-    put("gazer-dead", billboard(gazer_dead(), px))
-    for k in ("tonic", "rivets", "shells", "scatter", "cog-red", "cog-blue"):
-        put(k, billboard(pickup(k), px))
     put("lamp", lamp())
-    put("bolt", bolt())
-    put("spark", spark())
     put("floor", plate(36, 2, 0, "floor"))
     put("ceiling", plate(36, 2, 3, "ceiling"))
-    put("glow", glow("#ffd890"))
     return tris
+
+
+def things():
+    """The foes' frames, the items, the bolt and the spark: (name, canvas)."""
+    out = [(f"ticker-{f}", ticker(f)) for f in range(2)]
+    out += [("ticker-hurt", ticker(2)), ("ticker-dead", ticker_dead())]
+    out += [(f"stomper-{f}", stomper(f)) for f in range(3)]
+    out += [("stomper-swing", stomper(3)), ("stomper-hurt", stomper(4)), ("stomper-dead", stomper_dead())]
+    out += [(f"gazer-{f}", gazer(f)) for f in range(2)]
+    out += [("gazer-fire", gazer(2)), ("gazer-hurt", gazer(3)), ("gazer-dead", gazer_dead())]
+    out += [(k, pickup(k)) for k in ("tonic", "rivets", "shells", "scatter", "cog-red", "cog-blue")]
+    return out + [("bolt", bolt()), ("spark", spark())]
+
+
+def write_things():
+    """Every billboard (foes, items, the bolt, the spark) in one atlas, things.png,
+    one row, a clear pixel between regions."""
+    cvs = things()
+    w = sum(cv.w + 1 for _, cv in cvs)
+    h = max(cv.h for _, cv in cvs)
+    sheet = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    regions, x = {}, 0
+    for name, cv in cvs:
+        sheet.paste(cv.png(), (x, 0))
+        regions[name] = [x, 0, cv.w, cv.h]
+        x += cv.w + 1
+    sheet.save(GAME / "assets" / "things.png")
+    (GAME / "assets" / "things.atlas.json").write_text(json.dumps({"regions": regions}, indent=1) + "\n")
 
 
 # ---------------------------------------------------------------- HUD atlas
@@ -734,6 +723,7 @@ def write_sounds():
 
 if __name__ == "__main__":
     tris = write_meshes()
+    write_things()
     write_hud()
     write_sounds()
     print("triangles:", json.dumps(tris))
