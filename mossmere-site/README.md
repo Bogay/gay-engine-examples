@@ -14,14 +14,14 @@ static host can serve. Only the guestbook needs the server.
 ```bash
 gay-server dev mossmere-site              # http://127.0.0.1:8791, reloads on save
 gay-server export mossmere-site           # the site as files, in mossmere-site/dist/site
-gay-server test mossmere-site --db        # 12 checks
+gay-server test mossmere-site --db        # 13 checks
 python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/gay-engine)
 ```
 
 | Page | From |
 |---|---|
 | `/` | the night screenshot, the pitch and the three newest posts |
-| `/devlog`, `/devlog/<name>` | `content/posts/<name>.md`: front matter (`title`, `date`, `shot`), then Markdown |
+| `/devlog/`, `/devlog/<name>` | `content/posts/<name>.md`: front matter (`title`, `date`, `shot`), then Markdown |
 | `/press` | `content/site.yaml`: facts, features, screenshots, the crop table, credits |
 | `/feed.xml` | the posts as Atom, from the `content/views/feed.xml` template |
 | `/guestbook` | a form and a list that htmx fills from `/guestbook/notes` |
@@ -39,7 +39,7 @@ python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/g
   app loads. `public/` (the stylesheet and the screenshots) is served before the routes,
   with ETags.
 - **`gay-server export`** requests every page in `export-paths()` and follows their links.
-  It writes `index.html`, `devlog/night-lights.html`, `feed.xml`, `404.html` and the
+  It writes `index.html`, `devlog/index.html`, `devlog/night-lights.html`, `feed.xml`, `404.html` and the
   rest, in about 0.1 s. The guestbook page is exported too. Its notes are loaded with
   `hx-get` on load, which export doesn't follow, so a static copy shows the form and
   a line saying that the notes come from the live server.
