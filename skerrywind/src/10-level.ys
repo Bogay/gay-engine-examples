@@ -43,40 +43,20 @@ defn isle-color(h):
     (h < 1.6): vector(0.48 0.72 0.36 1)
     else: vector(0.38 0.6 0.3 1)
 
-# The island's mesh: every square has its own four corners, so each can take
-# a quarter of the ground texture (uvs 0..0.5 or 0.5..1 by its parity): the
-# texture repeats every 2 m. The engine clamps uvs, so a mesh can't tile a
-# texture with uvs past 1 (FRICTION.md 2). No normals: shaded flat.
-defn quad-corners(q):
-  i =: q.0
-  j =: q.1
-  =>: concat(isle-point(i j) isle-point((i + 1) j) isle-point(i (j + 1)) isle-point((i + 1) (j + 1)))
-
-defn quad-uvs(q):
-  u0 =: 0.5 * rem(q.0 2)
-  v0 =: 0.5 * rem(q.1 2)
-  =>: vector(u0 v0 (u0 + 0.5) v0 u0 (v0 + 0.5) (u0 + 0.5) (v0 + 0.5))
-
-defn quad-colors(q):
-  i =: q.0
-  j =: q.1
-  =>: concat(isle-color(isle-h(i j)) isle-color(isle-h((i + 1) j)) isle-color(isle-h(i (j + 1))) isle-color(isle-h((i + 1) (j + 1))))
-
-# Two triangles for the k-th square of four corners.
-defn quad-tris(k):
-  a =: k * 4
-  =>: vector(a (a + 2) (a + 1) (a + 1) (a + 2) (a + 3))
-
+# The island's mesh: one grid with shared corners. Its uvs are half a unit a
+# metre and the view draws it with `repeat`, so the ground texture tiles
+# every 2 m. No normals: shaded flat.
 defn isle-mesh-fx():
-  n =: ISLE-N - 1
-  quads =: for([j range(n) i range(n)] vector(i j))
-  pos =: mapcat(quad-corners quads)
-  idx =: mapcat(quad-tris range(count(quads)))
-  =>: hash-map("mesh-make" "isle" "positions" vec(pos) "uvs" vec(mapcat(quad-uvs quads)) "colors" vec(mapcat(quad-colors quads)) "indices" vec(idx))
-
-# Two triangles of the grid square at q, by vertex index.
-defn grid-tris(q):
   n =: ISLE-N
+  cs =: for([j range(n) i range(n)] vector(i j))
+  pos =: mapcat(\(isle-point(_.0 _.1)) cs)
+  uvs =: mapcat(\(vector((_.0 * 0.5) (_.1 * 0.5))) cs)
+  colors =: mapcat(\(isle-color(isle-h(_.0 _.1))) cs)
+  idx =: mapcat(fn([q] apply(concat grid-tris-n(n q))) for([j range((n - 1)) i range((n - 1))] vector(i j)))
+  =>: hash-map("mesh-make" "isle" "positions" vec(pos) "uvs" vec(uvs) "colors" vec(colors) "indices" vec(idx))
+
+# Two triangles of the square at q in a grid n corners wide, by vertex index.
+defn grid-tris-n(n q):
   a =: (q.1 * n) + q.0
   =>: vector(vector(a (a + n) (a + 1)) vector((a + 1) (a + n) (a + n + 1)))
 
@@ -84,21 +64,22 @@ defn grid-tris(q):
 defn isle-body():
   n =: ISLE-N
   pts =: vec(for([j range(n) i range(n)] vector(i isle-h(i j) j)))
-  faces =: vec(mapcat(grid-tris for([j range((n - 1)) i range((n - 1))] vector(i j))))
+  faces =: vec(mapcat(partial(grid-tris-n n) for([j range((n - 1)) i range((n - 1))] vector(i j))))
   =>: phys-add("isle" {"type" "fixed" "shape" "mesh" "points" pts "faces" faces "pos" ISLE-AT "friction" 0.2})
 
-# The sea: SEA-N x SEA-N squares of SEA-CELL metres, each with the whole
-# water texture, so it repeats. The view slides it a little for waves.
+# The sea: one grid of SEA-N x SEA-N squares of SEA-CELL metres with shared
+# corners. Its uvs count squares (0..SEA-N), and the view draws it with
+# `repeat`, so the water texture tiles once a square.
 SEA-N =: 20
 SEA-CELL =: 12
 
 defn sea-mesh-fx():
-  sq =: for([j range(SEA-N) i range(SEA-N)] vector((i * SEA-CELL) (j * SEA-CELL)))
-  pos =: mapcat(fn([p] vector(p.0 0 p.1 (p.0 + SEA-CELL) 0 p.1 p.0 0 (p.1 + SEA-CELL) (p.0 + SEA-CELL) 0 (p.1 + SEA-CELL))) sq)
-  uvs =: mapcat(fn([_] vector(0 0 1 0 0 1 1 1)) sq)
-  nrm =: mapcat(fn([_] vector(0 1 0 0 1 0 0 1 0 0 1 0)) sq)
-  idx =: mapcat(quad-tris range(count(sq)))
-  =>: hash-map("mesh-make" "sea" "positions" vec(pos) "uvs" vec(uvs) "normals" vec(nrm) "indices" vec(idx))
+  n =: SEA-N + 1
+  cs =: for([j range(n) i range(n)] vector(i j))
+  pos =: mapcat(fn([c] vector((c.0 * SEA-CELL) 0 (c.1 * SEA-CELL))) cs)
+  nrm =: mapcat(fn([_] vector(0 1 0)) cs)
+  idx =: mapcat(fn([q] apply(concat grid-tris-n(n q))) for([j range(SEA-N) i range(SEA-N)] vector(i j)))
+  =>: hash-map("mesh-make" "sea" "positions" vec(pos) "uvs" vec(apply(concat cs)) "normals" vec(nrm) "indices" vec(idx))
 
 SEA-AT =:: [-110, 0, -110]
 

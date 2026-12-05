@@ -37,6 +37,28 @@ a tick, even though the separate commands were also a list made once); and culli
 billboards in YS costs 1.2 ms of CPU but saves 5 ms of GPU on lavapipe, so the game does
 it. On a real GPU that trade would probably go the other way (1).
 
+## Since then (engine main c455c85, 2026-12-05)
+
+Three of the gaps below are fixed in the engine, and the game now uses the fixes:
+
+- **Billboards are batched and culled by the engine** (#588, for 1). Each kind of cactus
+  and bush, and the flags, is one `billboards` command over a list made once at load, and
+  the engine skips what is behind the camera. The YS culling is gone, so the desert is
+  three times as dense (1,079 billboards and 290 rocks and tyre stacks, from 336 and 110)
+  and props reach 110 m from the road instead of 50 m.
+- **Each car is one 3D `group`** (#563, for 2): its 9 parts are written once in the car's
+  own space, and the group's `pos` and `rot` place it. With the cost gone, cars now pitch
+  on the hill (from the track's height ahead and behind) and roll in turns.
+- **The ground texture repeats** (#582, for 3): the sand is one quad with uvs 0 to 30 and
+  `repeat: true`, instead of a grid of squares with four corners each.
+- **Desert haze** (#633): the camera's `fog` fades far props and mesas into the sky's sand
+  colour, which also hides where the denser props stop.
+
+The autopilot's whole race (6,000 updates), headless: **0.9 ms per update** (p50 0.78 ms)
+with three times the props, from 2.1 ms (p50 1.89 ms) before. The last frame's GPU time
+on lavapipe is 27 ms (17 ms before), for about three times as many things on screen.
+The tables below are the numbers from when the game was written.
+
 ## What worked well
 
 - **`mesh-make` for a track.** The road, shoulders, barriers and banks are each one
@@ -62,17 +84,17 @@ it. On a real GPU that trade would probably go the other way (1).
 
 Severity as in Sprout's log.
 
-1. **Billboards: no batch command and no culling** (medium)
+1. **Fixed by #588.** **Billboards: no batch command and no culling** (medium)
    ([#553](https://github.com/Bogay/ysengine/issues/553)). 318 cacti and bushes and 18 flags
    are one command each, and the engine draws them all, behind the camera or 300 m away.
    Culling them in YS is the biggest cost in the game (1.0 to 1.2 ms of 2.4 ms), and it
    still pays for itself on a software GPU (table above). A `billboards` batch like
    `sprites`, and frustum culling in the engine, would remove both costs.
-2. **No parent transform for meshes** (medium) ([#550](https://github.com/Bogay/ysengine/issues/550),
+2. **Fixed by #563.** **No parent transform for meshes** (medium) ([#550](https://github.com/Bogay/ysengine/issues/550),
    found by Skerrywind). Each car is 9 parts placed in YS with a hand-written yaw rotation
    (0.4 ms for four cars); the cars don't pitch on the hill or roll in turns, because
    doing that per part in YS was not worth it.
-3. **Mesh textures don't repeat** (low here) ([#549](https://github.com/Bogay/ysengine/issues/549)).
+3. **Fixed by #582.** **Mesh textures don't repeat** (low here) ([#549](https://github.com/Bogay/ysengine/issues/549)).
    The road, shoulders, barriers and ground give every quad its own four corners for
    their textures to repeat; for a strip that costs little, but the road can't have
    smooth normals across quads.
@@ -81,7 +103,7 @@ Severity as in Sprout's log.
    editing those numbers short of running the game; the scene editor's 3D tool shows
    entities, not meshes made at run time. A track editor is a game's own business, but a
    game-made mesh showing in the editor would help.
-5. **"no mesh" warnings on the first frame** (low) ([#551](https://github.com/Bogay/ysengine/issues/551),
+5. **Closed upstream.** **"no mesh" warnings on the first frame** (low) ([#551](https://github.com/Bogay/ysengine/issues/551),
    found by Skerrywind). `run` logs a dozen "no mesh" lines for the 9 meshes `init` makes
    (the title draws them before the `mesh-make` effects land); nothing is wrong after that.
 6. **YS traps, again** (low) ([#357](https://github.com/Bogay/ysengine/issues/357)):

@@ -24,7 +24,10 @@ same driver as the rivals. The demo, the checks and the numbers in
   apart, each with its height (a hill and a crest), heading and right-hand direction.
   The road, the sand shoulders, the red and white barriers and the banks under the raised
   road are strips of quads along the samples, sent once with `mesh-make`. The desert
-  floor is a `mesh-make` grid of tiles.
+  floor is one big quad whose sand texture tiles (`repeat: true`), and the camera's `fog`
+  fades the far desert into a sandy haze.
+- **Each car is one 3D `group`**: its boxes and wheels are written once in the car's own
+  space, and the group's `pos` and `rot` place it, pitched on the hill and rolled in turns.
 - **Cars need no physics engine** (`src/30-car.ys`): speed along the heading, steering
   that weakens with speed, shoulders that cap the speed, barriers that push the car back
   and slow it, boost pads, and cars that bump apart as circles. `locate` finds where a car
@@ -36,9 +39,9 @@ same driver as the rivals. The demo, the checks and the numbers in
 - **The chase camera** (`src/40-race.ys`) sits behind and above the car, its heading
   easing after the car's so it swings round in turns, further back and with a wider field
   of view the faster you go.
-- **Props** (`src/20-props.ys`): about 300 cacti, bushes and flags as billboards (only the
-  ones near the camera and in front of it are sent), rocks and tyre stacks either baked
-  into one `mesh-make` or drawn as one `mesh` command each (B), mesas far out, the start
+- **Props** (`src/20-props.ys`): about 1,100 cacti, bushes and flags as billboards, one
+  `billboards` batch per kind made once at load (the engine skips what is off screen),
+  rocks and tyre stacks either baked into one `mesh-make` or drawn as one `mesh` command each (B), mesas far out, the start
   arch and the grandstand. They are placed by a fixed pattern, the same every run.
 - **Sound**: the engine is a looping voice whose pitch follows the speed; beeps for the
   countdown, boosts, bumps, laps and the finish.
