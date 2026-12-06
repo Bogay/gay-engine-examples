@@ -13,7 +13,7 @@ SwiftShader in Chromium).
 | What | Measured |
 |---|---|
 | Game size | 527 lines of YS (382 without comments and blank lines; 69 more in tests); 460 KB of assets, all the robot |
-| The autopilot's whole run (title to the win, 1,530 updates) | 0.8 ms per update headless with the view, 0.68 ms of it YS; most of the YS is reading input actions |
+| The autopilot's whole run (title to the win, about 950 updates) | 0.8 ms per update headless with the view, 0.68 ms of it YS; most of the YS is reading input actions |
 | Posing one robot (7,214 vertices, the engine, release build) | 0.09 ms; five robots in view are five poses a frame unless they share clip, time and weight |
 | Browser, headless Chromium, WebGL2 (`bundle --web`) | the same picture as the desktop; WebGPU can't render headless in this container |
 | Web export | 18 MB, 26 files |
