@@ -1,0 +1,79 @@
+!ys-0
+
+# The clip player: which of the robot's glTF clips plays, how far in, and
+# the one it is fading out of. Every change of clip crossfades over FADE
+# seconds: the draw blends the old clip and the new by weight
+# (anim: [[old t (1 - k)] [new t k]]), so the robot never snaps from one
+# pose to the next. A player is
+#   {"clip" name "t" seconds "prev" name-or-nil "pt" seconds "fade" 0..1}
+
+FADE =: 0.2
+
+# Clips that play once and hold their last pose; the rest loop.
+ONCE =: #{"Jump" "Wave" "ThumbsUp" "Yes" "Punch" "Death"}
+
+# The clips' lengths in seconds, for when the engine has not answered yet
+# (and for `gay-engine test`, which has no renderer to ask). The game asks
+# the engine with {"pick" "mesh"} and uses its answer once it comes.
+CLIP-LENGTHS =::
+  Dance: 3.3333
+  Death: 0.9583
+  Idle: 3.3333
+  Jump: 0.7083
+  'No': 1.6667
+  Punch: 0.8333
+  Running: 0.9583
+  Sitting: 0.4167
+  Standing: 0.4167
+  ThumbsUp: 1.5833
+  Walking: 0.9583
+  WalkJump: 0.8333
+  Wave: 1.8333
+  'Yes': 1.6667
+
+defn clip-len(s clip):
+  get-in(s ["clips" clip]) || get(CLIP-LENGTHS clip) || 1
+
+# Ask the engine for the robot's clip lengths until it answers: returns the
+# state and whether to ask (an effect is added after the scene's update).
+defn clips-step(s in):
+  got =: get-in(in ["picks" "robot"])
+  if (map?(got) && map?(get(got "anims"))):
+    then: assoc(s "clips" get(got "anims") "asked" false)
+    else: assoc(s "asked" not(get(s "clips")))
+
+defn clips-ask(r s):
+  if(get(s "asked") fx(r hash-map("pick" "mesh" "mesh" "robot" "tag" "robot")) r)
+
+defn player-new(clip): hash-map("clip" clip "t" 0 "prev" nil "pt" 0 "fade" 1)
+
+# Play clip from its start, fading out of what played (the same clip goes on).
+defn player-play(a clip):
+  if (get(a "clip") == clip):
+    then: a
+    else: hash-map("clip" clip "t" 0 "prev" get(a "clip") "pt" get(a "t") "fade" 0)
+
+# Move on by dt; rate speeds the current clip up or slows it (walking feet
+# keep pace with the ground).
+defn player-step(a dt rate):
+  done =: (get(a "fade") + (dt / FADE)) >= 1
+  =>: assoc(a "t" (get(a "t") + (dt * rate)) "pt" (get(a "pt") + dt) "fade" min(1 (get(a "fade") + (dt / FADE)))
+    "prev" if(done nil get(a "prev")))
+
+# A clip's time as drawn: looping clips wrap in the engine; one-shot clips
+# stop just before their end (at the end exactly the engine would wrap).
+defn player-time(s clip t):
+  if(contains?(ONCE clip) min(t (clip-len(s clip) - 0.001)) t)
+
+# The draw keys for a player: one clip, or two blended while it fades.
+defn player-keys(s a):
+  clip =: get(a "clip")
+  t =: player-time(s clip get(a "t"))
+  prev =: get(a "prev")
+  if nil?(prev):
+    then: hash-map("anim" clip "time" t)
+    else: hash-map("anim" vector(vector(prev player-time(s prev get(a "pt")) (1 - get(a "fade"))) vector(clip t get(a "fade"))))
+
+# Is a one-shot clip over?
+defn player-over?(s a):
+  get(a "t") >= clip-len(s get(a "clip"))

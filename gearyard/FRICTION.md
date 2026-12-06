@@ -1,0 +1,53 @@
+# Gearyard: friction log
+
+What building Gearyard showed about animated glTF characters in GAY Engine, used the way an
+outside developer would (an engine built from ysengine at 14d18dd, the branch of
+[ysengine#669](https://github.com/Bogay/ysengine/pull/669), which added `anim` to `mesh`
+draws; nothing else changed). The point of this game is a rigged character from a real
+asset file: clips, crossfades, emotes and several characters at once. Same machine as the
+other examples: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe on the desktop,
+SwiftShader in Chromium).
+
+## Numbers
+
+| What | Measured |
+|---|---|
+| Game size | 527 lines of YS (382 without comments and blank lines; 69 more in tests); 460 KB of assets, all the robot |
+| The autopilot's whole run (title to the win, 1,530 updates) | 0.8 ms per update headless with the view, 0.68 ms of it YS; most of the YS is reading input actions |
+| Posing one robot (7,214 vertices, the engine, release build) | 0.09 ms; five robots in view are five poses a frame unless they share clip, time and weight |
+| Browser, headless Chromium, WebGL2 (`bundle --web`) | the same picture as the desktop; WebGPU can't render headless in this container |
+| Web export | 18 MB, 26 files |
+| Tests | 24 checks in `tests/gearyard.ys`, the autopilot's whole run included |
+
+## What worked
+
+- **Importing the character was nothing**: the `.glb` went into `assets/`, `mesh: robot`
+  drew it in its bind pose, `anim: Walking` animated it. No conversion, no import step, no
+  per-bone code.
+- **Crossfading is just data**: a two-item `anim` list with weights. The clip player is 60
+  lines of YS, and the state stays small (names and numbers), so replays and tests see the
+  same poses.
+- **Mixed rigs**: the robot's body parts are separate meshes parented to bones and only the
+  hands are skinned; both move together.
+
+## Friction
+
+1. **A `pick` effect returned from `init` gets no answer.** The game first asked for the
+   clip lengths in `init` and never heard back; asking from `update` works. Nothing said
+   so. (The pick answers are filled in for an update's input; init's picks seem to be
+   dropped.)
+2. **Clip lengths in tests.** `gay-engine test` has no renderer, so `{"pick" "mesh"}`
+   answers an error there and the game keeps its own table of clip lengths for it (and for
+   the first frames in the browser, where the file is still loading). A `mesh-info`-style
+   answer that only needs the file, not the GPU, would remove the table.
+3. **One `loop` for the whole blend.** `loop: false` applies to every clip in an `anim`
+   list, and a crossfade from a looping clip into a one-shot clip needs both; the game
+   clamps one-shot times itself instead of using `loop`.
+4. **Nothing can be held.** There is no way to ask where a joint is (the hand, the head),
+   so the robot can't carry a gear or wear a hat; the gear just disappears when touched.
+5. **Scene files can't play mesh clips.** In `scenes/*.yaml` a look's `anim` means a sprite
+   clip from `animations/`, so a placed robot can't be told to dance from the editor; the
+   band is drawn from code.
+6. **Name clash, small**: the prelude already has `anim-play` and `anim-step` (sprite clips),
+   so the game's first clip player shadowed them; lint caught it (`shadow-prelude`) and the
+   functions became `player-*`.

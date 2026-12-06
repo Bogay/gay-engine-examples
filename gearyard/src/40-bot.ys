@@ -1,0 +1,69 @@
+!ys-0
+
+# The autopilot behind "watch": it walks a route of points through the same
+# intent a player gives (move, run, jump, emote). A point with "jump" is on
+# a crate: the bot jumps when it is JUMP-AT from it. One with "emote" plays
+# that clip there before going on.
+
+JUMP-AT =: 1.1
+
+ROUTE =::
+- to: [2.5, 2]
+  run: true
+- to: [0, -3.5]
+  run: true
+- to: [0, -3.5]
+  emote: Wave
+- to: [2, -2.5]
+- to: [3.5, -2.5]
+  jump: true
+- to: [4.7, -2.5]
+  jump: true
+- to: [2.6, -0.5]
+  run: true
+- to: [-2.6, -3]
+  run: true
+- to: [-4.5, -3]
+  jump: true
+- to: [-5.5, 1]
+- to: [-3, 1.7]
+- to: [-3, 3.5]
+  jump: true
+
+defn new-bot(): hash-map("i" 0 "done" false)
+
+defn bot-point(s): get(ROUTE get(s.bot "i"))
+
+defn bot-dist(s pt):
+  p =: s.robot.pos
+  dx =: pt.to.0 - p.0
+  dz =: pt.to.1 - p.2
+  =>: vector(dx dz clojure::math/sqrt((dx * dx) + (dz * dz)))
+
+defn bot-intent(s):
+  pt =: bot-point(s)
+  r =: s.robot
+  if nil?(pt):
+    then: hash-map("move" [0 0] "run" false "jump" false "emote" nil)
+    else:
+      d =: bot-dist(s pt)
+      k =: if((d.2 > 0.01) (min(1 (d.2 * 2)) / d.2) 0)
+      emote =: get(pt "emote")
+      =>: hash-map("move" if(emote [0 0] vector((d.0 * k) (d.1 * k)))
+        "run" true?(get(pt "run"))
+        "jump" (true?(get(pt "jump")) && r.ground && (d.2 < JUMP-AT) && (d.2 > 0.4))
+        "emote" if((emote && not(get(s.bot "done"))) emote nil))
+
+# On to the next point: once there and standing, or once an emote has played.
+defn bot-step(s):
+  pt =: bot-point(s)
+  r =: s.robot
+  cond:
+    nil?(pt): s
+    get(pt "emote"):
+      cond:
+        not(get(s.bot "done")): assoc-in(s ["bot" "done"] true)
+        (r.busy == 0): assoc(s "bot" hash-map("i" inc(get(s.bot "i")) "done" false))
+        else: s
+    ((bot-dist(s pt).2 < 0.35) && r.ground): assoc-in(s ["bot" "i"] inc(get(s.bot "i")))
+    else: s

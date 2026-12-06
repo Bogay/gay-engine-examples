@@ -1,0 +1,151 @@
+!ys-0
+
+# One update of play: the robot (walking, running, jumping, emotes), the
+# camera, the band on the stage and the gears.
+
+WALK =: 1.6
+RUN =: 4.2
+JUMP =: 5.2
+GRAVITY =: 13
+CAM-PITCH =: 0.38
+CAM-DIST =: 6.5
+
+defn new-robot()::
+  pos: [0, 0, 4]
+  vy: 0
+  vel: [0, 0]
+  yaw: 3.1416
+  ground: true
+  busy: 0
+  anim:: player-new("Idle")
+
+defn new-band(): mapv(\(hash-map("yaw" 0 "anim" player-new(_))) BAND-CLIPS)
+
+defn start-play(s bot):
+  s2 =: merge(s hash-map("robot" new-robot() "cam" 0 "act" nil "t" 0 "clock" 0
+    "got" vec(repeat(count(GEARS) false)) "bot" if(bot new-bot() nil)))
+  =>: scene-go(s2 "play")
+
+# What the player asks for, the same shape the autopilot gives: "move" [x z]
+# in world axes (length up to 1), "run", "jump" (a press) and "emote" (a clip).
+defn player-intent(s act):
+  ax =: input-axis(act.strength "left" "right")
+  ay =: input-axis(act.strength "back" "forward")
+  cy =: s.cam
+  mx =: (det-cos(cy) * ax) - (det-sin(cy) * ay)
+  mz =: (0 - (det-sin(cy) * ax)) - (det-cos(cy) * ay)
+  len =: clojure::math/sqrt((mx * mx) + (mz * mz))
+  k =: if((len > 1) (1 / len) 1)
+  emote =:
+    cond:
+      act.pressed.wave: "Wave"
+      act.pressed.thumbs: "ThumbsUp"
+      act.pressed.nod: "Yes"
+      act.pressed.punch: "Punch"
+      else: nil
+  =>: hash-map("move" vector((mx * k) (mz * k)) "run" true?(get(act.held "run")) "jump" true?(get(act.pressed "jump")) "emote" emote)
+
+defn toward(v goal step): if((v < goal) min((v + step) goal) max((v - step) goal))
+
+# The clip the robot should be playing now.
+defn robot-clip(r speed):
+  cond:
+    (r.busy > 0): r.anim.clip
+    not(r.ground): "Jump"
+    (speed > (WALK + 0.8)): "Running"
+    (speed > 0.25): "Walking"
+    else: "Idle"
+
+# How fast the clip plays: walking and running keep pace with the ground.
+defn clip-rate(clip speed):
+  cond:
+    (clip == "Walking"): max(0.6 min(1.6 (speed / WALK)))
+    (clip == "Running"): max(0.7 min(1.4 (speed / RUN)))
+    else: 1
+
+# One axis of a move: x and z are tried apart, so the robot slides along a
+# crate's side instead of stopping dead.
+defn slide(r dx dz y):
+  p =: r.pos
+  x2 =: if(free?((p.0 + dx) p.2 y) (p.0 + dx) p.0)
+  z2 =: if(free?(x2 (p.2 + dz) y) (p.2 + dz) p.2)
+  =>: vector(x2 z2)
+
+defn robot-step(s intent dt):
+  r =: s.robot
+  busy =: max(0 (r.busy - dt))
+  emote =: (busy == 0) && r.ground && intent.emote
+  busy =: if(emote clip-len(s emote) busy)
+  frozen =: busy > 0
+  move =: if(frozen [0 0] intent.move)
+  top =: if(intent.run RUN WALK)
+  acc =: if(r.ground 18 8) * dt
+  vx =: toward(r.vel.0 (move.0 * top) acc)
+  vz =: toward(r.vel.1 (move.1 * top) acc)
+  jump =: intent.jump && r.ground && not(frozen)
+  vy =: if(jump JUMP (r.vy - (GRAVITY * dt)))
+  y =: r.pos.1 + (vy * dt)
+  xz =: slide(r (vx * dt) (vz * dt) y)
+  fl =: floor-at(xz.0 xz.1)
+  ground =: y <= fl
+  y =: max(y fl)
+  vy =: if(ground 0 vy)
+  speed =: clojure::math/sqrt((vx * vx) + (vz * vz))
+  yaw =: if((speed > 0.3) angle-approach(r.yaw clojure::math/atan2(vx vz) (10 * dt)) r.yaw)
+  r2 =: merge(r hash-map("pos" vector(xz.0 y xz.1) "vy" vy "vel" vector(vx vz) "yaw" yaw "ground" ground "busy" busy))
+  # An emote or a jump starts its clip from the beginning.
+  a =: if(emote assoc(player-play(r.anim emote) "t" 0) r.anim)
+  a =: if(jump assoc(player-play(a "Jump") "t" 0) a)
+  clip =: if(emote emote robot-clip(r2 speed))
+  a =: player-step(player-play(a clip) dt clip-rate(clip speed))
+  =>: assoc(s "robot" assoc(r2 "anim" a))
+
+# The band dances; a player close to one of them gets a wave, facing them.
+defn band-member(s dt won i m):
+  p =: s.robot.pos
+  at =: get(BAND i)
+  dx =: p.0 - at.0
+  dz =: p.2 - at.1
+  near =: ((dx * dx) + (dz * dz)) < 9
+  clip =: if(won "Yes" if(near "Wave" get(BAND-CLIPS i)))
+  yaw =: if(near clojure::math/atan2(dx dz) 0)
+  a =: player-play(m.anim clip)
+  # A wave or a nod goes round again while it lasts.
+  a =: if((contains?(ONCE clip) && player-over?(s a)) assoc(a "t" 0) a)
+  =>: hash-map("yaw" angle-approach(m.yaw yaw (6 * dt)) "anim" player-step(a dt 1))
+
+defn band-step(s dt won):
+  =>: assoc(s "band" vec(map-indexed(\(band-member(s dt won _1 _2)) s.band)))
+
+defn gear-near?(s i):
+  p =: s.robot.pos
+  g =: get(GEARS i)
+  dx =: p.0 - g.0
+  dz =: p.2 - g.2
+  =>: not(get(s.got i)) && (((dx * dx) + (dz * dz)) < 0.36) && (abs((p.1 - g.1)) < 0.6)
+
+defn gears-step(s):
+  new =: filter(partial(gear-near? s) range(count(GEARS)))
+  =>: reduce(\(assoc-in(_1 ["got" _2] true)) s new)
+
+defn gears-left(s): count(filter(not s.got))
+
+defn cam-step(s act dt):
+  turn =: input-axis(act.strength "cam-left" "cam-right")
+  behind =: s.robot.yaw + 3.1416
+  =>: if(s.bot angle-approach(s.cam behind (1.2 * dt)) (s.cam - (turn * 2.2 * dt)))
+
+defn play-update(s in):
+  dt =: in.dt
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act "t" (s.t + dt) "clock" (s.clock + dt))
+  intent =: if(s.bot bot-intent(s) player-intent(s act))
+  s =: if(s.bot bot-step(s) s)
+  s =: robot-step(s intent dt)
+  s =: assoc(s "cam" cam-step(s act dt))
+  s =: gears-step(band-step(s dt false))
+  =>: if((gears-left(s) == 0) start-won(s) s)
+
+defn start-won(s):
+  r =: s.robot
+  =>: scene-go(assoc(s "robot" assoc(r "busy" 0 "anim" player-play(r.anim "Dance")) "won-t" 0) "won")
