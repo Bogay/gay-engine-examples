@@ -32,7 +32,7 @@ SwiftShader in Chromium).
 
 ## Friction
 
-1. **A `pick` effect returned from `init` gets no answer.** The game first asked for the
+1. **A `pick` effect returned from `init` gets no answer** ([ysengine#670](https://github.com/Bogay/ysengine/issues/670)). The game first asked for the
    clip lengths in `init` and never heard back; asking from `update` works. Nothing said
    so. (The pick answers are filled in for an update's input; init's picks seem to be
    dropped.)
