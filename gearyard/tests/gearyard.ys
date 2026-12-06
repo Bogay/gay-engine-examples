@@ -1,0 +1,69 @@
+!ys-0
+
+# Gearyard without a renderer: the clip player (crossfades, one-shot clips),
+# moving, jumping onto crates, emotes, the band, the gears and the whole
+# autopilot run. `gay-engine test` can't ask the engine for clip lengths, so
+# these use the game's own table (CLIP-LENGTHS).
+
+s0 =: test-init(1)
+play =: test-step(s0 hash-map("pressed" ["enter"]))
+idle =: test-step(play hash-map())
+
+# Walking: W walks away from the camera (camera yaw 0 looks down -z).
+walk1 =: test-step(idle hash-map("keys" ["w"]))
+walked =: nth(iterate(\(test-step(_ hash-map("keys" ["w"]))) walk1) 30)
+ran =: nth(iterate(\(test-step(_ hash-map("keys" ["w" "shift"]))) walked) 40)
+
+# A jump, and landing on a crate (at z 3.5) walking up to it: S walks
+# toward the camera, +z.
+jumped =: test-step(idle hash-map("pressed" ["space"]))
+by-crate =: assoc(idle "robot" assoc(idle.robot "pos" [-3 0 1.2]))
+walking-up =: nth(iterate(\(test-step(_ hash-map("keys" ["s"]))) by-crate) 30)
+hop1 =: test-step(walking-up hash-map("keys" ["s" "space"] "pressed" ["space"]))
+hopped =: nth(iterate(\(test-step(_ hash-map("keys" ["s"]))) hop1) 60)
+# Walking into a crate's side without jumping stops at it.
+bumped =: nth(iterate(\(test-step(_ hash-map("keys" ["s"]))) by-crate) 120)
+
+# An emote holds the robot still for its clip, then it goes back to idle.
+waved =: test-step(idle hash-map("pressed" ["1"]))
+waved-on =: test-step(waved hash-map("keys" ["w"]))
+after =: nth(iterate(\(test-step(_ hash-map())) waved) 130)
+
+# The crossfade, drawn: two clips, weights adding up to 1.
+fading =: player-keys(walk1 walk1.robot.anim)
+
+# A gear is picked up when the robot reaches it.
+on-gear =: test-step(assoc(idle "robot" assoc(idle.robot "pos" vector(get(GEARS 0).0 0 get(GEARS 0).2))) hash-map())
+
+# The band waves when the robot is near, else dances.
+near-band =: test-step(assoc(idle "robot" assoc(idle.robot "pos" [0 0 -4.5])) hash-map())
+
+# The autopilot collects every gear.
+bot =: test-step(s0 hash-map("pressed" ["v"]))
+bot-end =: first(filter(\(_.scene == "won") take(3000 iterate(\(test-step(_ hash-map())) bot))))
+
+=>: check(
+  expect("starts on the title" s0.scene "title")
+  expect("Enter starts" play.scene "play")
+  expect("no gears yet" gears-left(play) 6)
+  expect("standing still is Idle" idle.robot.anim.clip "Idle")
+  expect("W starts the walk" walk1.robot.anim.clip "Walking")
+  expect("fading in from Idle" walk1.robot.anim.prev "Idle")
+  expect("a fade draws both clips" count(get(fading "anim")) 2)
+  truthy("their weights add up to 1" \(abs((_ - 1)) < 0.000001) reduce(+ map(\(get(_ 2)) get(fading "anim"))))
+  truthy("W walks away from the camera" \(_ < 4) walked.robot.pos.2)
+  expect("and the fade is over" walked.robot.anim.prev nil)
+  expect("Shift runs" ran.robot.anim.clip "Running")
+  expect("Space jumps" jumped.robot.vy JUMP)
+  expect("and plays Jump" jumped.robot.anim.clip "Jump")
+  expect("jumping at a crate lands on it" hopped.robot.pos.1 0.7)
+  truthy("walking into it stops at its side" \(abs((_ - (3.5 - 0.6 - ROBOT-R))) < 0.1) get-in(bumped ["robot" "pos" 2]))
+  expect("and stays on the ground" get-in(bumped ["robot" "pos" 1]) 0)
+  expect("1 waves" waved.robot.anim.clip "Wave")
+  expect("the robot keeps still while it waves" waved-on.robot.pos idle.robot.pos)
+  expect("then idles again" after.robot.anim.clip "Idle")
+  expect("a gear is picked up" on-gear.got vector(true false false false false false))
+  expect("the band waves at a robot near them" get-in(near-band ["band" 1 "anim" "clip"]) "Wave")
+  expect("and dances otherwise" get-in(idle ["band" 0 "anim" "clip"]) "Dance")
+  truthy("the autopilot finds every gear" some? bot-end)
+  truthy("in under 20 seconds" \(_ < 20) get(bot-end "clock")))
