@@ -1,9 +1,9 @@
 # Gearyard: friction log
 
 What building Gearyard showed about animated glTF characters in GAY Engine, used the way an
-outside developer would (an engine built from ysengine at 14d18dd, the branch of
+outside developer would (an engine built from ysengine main at 25959a6, which merged
 [ysengine#669](https://github.com/Bogay/ysengine/pull/669), which added `anim` to `mesh`
-draws; nothing else changed). The point of this game is a rigged character from a real
+draws; checked first on the PR branch 14d18dd). The point of this game is a rigged character from a real
 asset file: clips, crossfades, emotes and several characters at once. Same machine as the
 other examples: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe on the desktop,
 SwiftShader in Chromium).

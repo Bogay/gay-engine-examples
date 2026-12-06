@@ -47,7 +47,7 @@ python3 tools/make_input.py /tmp/watch.jsonl "30" "1 v" "1000"
 gay-engine shot gearyard --input /tmp/watch.jsonl --out /tmp/gearyard.png
 ```
 
-It needs an engine with animated glTF meshes ([ysengine#669](https://github.com/Bogay/ysengine/pull/669)).
+It needs an engine with animated glTF meshes: ysengine main at 25959a6 or later ([ysengine#669](https://github.com/Bogay/ysengine/pull/669)).
 
 ## Credits
 
