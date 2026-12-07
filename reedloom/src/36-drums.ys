@@ -1,0 +1,90 @@
+!ys-0
+
+# The drum kit, made with the engine's synth plugin (`requires: [synth]`,
+# the engine's docs/synth.md) instead of sound files. Each drum is a few
+# parts mixed with synth-mix: synth-tone for the pitched bodies (a kick's
+# falling sine is a glide), synth-sfx for noise and clicks.
+#
+# A drum track's Take picks a variant of its drum: take 0 is the kit as
+# written below, and take n nudges every part by up to a seventh with
+# synth-mutate (effects) or a seeded roll (pitch and length of the tones),
+# so a kit can be made a little different, and the same take sounds the
+# same everywhere. A drum is made the first time a track plays it, under
+# its own name ("snare" or "snare-3"), and kept: making one takes a few
+# milliseconds.
+
+DRUM-RATE =: 44100
+
+# Parts: [kind gain at params]; kind "tone" (synth-tone) or "sfx" (synth-sfx).
+DRUMS =::
+  kick:
+  - [tone, 1.0, 0, {wave: sine, freq: 46, glide-from: 165, glide: 0.06, secs: 0.3, attack: 0.001, decay: 0.32, sustain: 0, release: 0.08, volume: 1}]
+  - [sfx, 0.35, 0, {wave: noise, freq: 2500, sustain: 0, decay: 0.006, volume: 1}]
+  snare:
+  - [tone, 0.65, 0, {wave: triangle, freq: 185, glide-from: 230, glide: 0.02, secs: 0.05, attack: 0.001, decay: 0.1, sustain: 0, release: 0.05, volume: 1}]
+  - [sfx, 0.6, 0, {wave: noise, freq: 6000, highpass: 1200, sustain: 0.01, decay: 0.2, volume: 1}]
+  clap:
+  - [sfx, 0.7, 0, {wave: noise, freq: 4000, lowpass: 7000, highpass: 700, sustain: 0, decay: 0.008, volume: 1}]
+  - [sfx, 0.7, 0.011, {wave: noise, freq: 4000, lowpass: 7000, highpass: 700, sustain: 0, decay: 0.008, volume: 1}]
+  - [sfx, 0.8, 0.023, {wave: noise, freq: 4000, lowpass: 6000, highpass: 700, sustain: 0.01, decay: 0.22, volume: 1}]
+  hat:
+  - [sfx, 0.5, 0, {wave: noise, freq: 9000, highpass: 7000, sustain: 0, decay: 0.05, volume: 1}]
+  - [sfx, 0.12, 0, {wave: square, freq: 3140, highpass: 5000, sustain: 0, decay: 0.04, volume: 1}]
+  - [sfx, 0.12, 0, {wave: square, freq: 4310, highpass: 5000, sustain: 0, decay: 0.04, volume: 1}]
+  openhat:
+  - [sfx, 0.5, 0, {wave: noise, freq: 9000, highpass: 6500, sustain: 0.02, decay: 0.45, volume: 1}]
+  - [sfx, 0.12, 0, {wave: square, freq: 3140, highpass: 5000, sustain: 0.02, decay: 0.4, volume: 1}]
+  - [sfx, 0.12, 0, {wave: square, freq: 5170, highpass: 5000, sustain: 0.02, decay: 0.4, volume: 1}]
+  rim:
+  - [tone, 0.8, 0, {wave: sine, freq: 820, secs: 0.01, attack: 0.0005, decay: 0.03, sustain: 0, release: 0.02, volume: 1}]
+  - [tone, 0.5, 0, {wave: sine, freq: 1650, secs: 0.01, attack: 0.0005, decay: 0.02, sustain: 0, release: 0.02, volume: 1}]
+  tom:
+  - [tone, 1.0, 0, {wave: sine, freq: 112, glide-from: 190, glide: 0.12, secs: 0.2, attack: 0.001, decay: 0.35, sustain: 0, release: 0.1, volume: 1}]
+  cowbell:
+  - [sfx, 0.5, 0, {wave: square, freq: 545, lowpass: 4500, sustain: 0.01, decay: 0.22, punch: 0.4, volume: 1}]
+  - [sfx, 0.5, 0, {wave: square, freq: 815, lowpass: 4500, sustain: 0.01, decay: 0.22, punch: 0.4, volume: 1}]
+
+# How loud each drum's loudest sample is.
+DRUM-PEAK =:: {kick: 0.95, snare: 0.85, clap: 0.85, hat: 0.6, openhat: 0.6, rim: 0.7, tom: 0.85, cowbell: 0.6}
+
+TAKE-AMOUNT =: 0.15
+
+defn drum-name(sample take): if((take > 0) str(sample "-" take) sample)
+
+# A tone part for take n: its pitch moved up to two semitones either way and
+# its length up to a seventh, from a seeded roll.
+defn vary-tone(p sample i take):
+  k =: clojure::math/pow(2 (((roll-at(take sample i "pitch") * 2) - 1) / 6))
+  len =: 1 + (TAKE-AMOUNT * ((roll-at(take sample i "len") * 2) - 1))
+  p =: assoc(p "freq" (p.freq * k) "decay" (p.decay * len))
+  =>: if(get(p "glide-from") assoc(p "glide-from" (get(p "glide-from") * k)) p)
+
+defn part-samples(sample take i part):
+  kind =: part.0
+  p =: part.3
+  if (kind == "tone"):
+    then: synth-tone(if((take > 0) vary-tone(p sample i take) p))
+    else: synth-sfx(if((take > 0) synth-mutate(p TAKE-AMOUNT ((take * 31) + i)) p))
+
+# Scale samples so the loudest is at peak.
+defn peak-at(xs peak):
+  top =: reduce(\(max(_1 abs(_2))) 0 xs)
+  k =: peak / max(0.000001 top)
+  =>: mapv(\(_ * k) xs)
+
+defn drum-samples(sample take):
+  parts =: get(DRUMS sample)
+  mixed =: synth-mix(map-indexed(\(hash-map("samples" part-samples(sample take _1 _2) "gain" nth(_2 1) "at" nth(_2 2))) parts))
+  =>: peak-at(mixed get(DRUM-PEAK sample 0.8))
+
+# Make the drum (sample, take) if it isn't made yet: the effect goes out
+# before the hit that plays it.
+defn ensure-drum(s sample take):
+  name =: drum-name(sample take)
+  if contains?(s.kit name):
+    then: s
+    else: push-fx(assoc(s "kit" conj(s.kit name)) make-sound(name drum-samples(sample take) DRUM-RATE))
+
+# Make every drum track's drum before it is first played.
+defn drum-sync(s):
+  =>: reduce(\(if(drum?(_2) ensure-drum(_1 _2.sample get(_2 "take" 0)) _1)) s s.song.tracks)
