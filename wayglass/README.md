@@ -76,12 +76,12 @@ policy asks for a User-Agent naming the app, which a game can't set yet.
   of two), so panning moves pictures instead of tessellating every polygon each frame: 7 ms of
   GPU a frame while dragging, against 24 ms drawing the polygons (lavapipe). A canvas is the
   power of two at or above the size it shows at, so it is never shown larger than drawn. The
-  map wraps around east to west.
+  map wraps around east to west. Place names are placed greedily, biggest first, skipping a
+  name that would cover another one or a panel.
 - **Relief** (`src/25-relief.ys`): the pictures under the map, two requests out at a time
   with `http-image`, each drawn by its name, the nearest loaded ancestor standing in while
   one comes, and `image-drop` for the oldest past 48. With relief on, the tile canvases are
-  clear and hold only the lines. Place names are placed greedily,
-  biggest first, skipping a name that would cover another one or a panel.
+  clear and hold only the lines.
 - **Tools** (`src/40-tools.ys`): flying (zooming out on long trips, a simple form of van Wijk
   and Nuij's smooth zoom), search (the atlas's `/search`, or the bundled places offline),
   measuring and pins.
