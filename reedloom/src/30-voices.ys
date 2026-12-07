@@ -16,12 +16,13 @@
 # re-sends the voice with a new pitch every tick, since the engine sets pitch
 # at once. Each synth track takes turns between two sets of ids, so a
 # note's release can ring on under the next note.
+#
+# A stepped note is "timed": every change to it (the decay, each glide
+# step, the stop) is sent on the tick whose span holds its time, with "at"
+# too, so the engine makes it on the same clock as the note's start. Notes
+# played live act at once, start to end.
 
 GLIDE-T =: 0.07
-# The engine plays sounds with "at" this long after their tick's time
-# (AT_LATENCY), so a stepped note's envelope, glide and end run on that
-# clock too, and its track's old note is released when it starts.
-LATENCY =: 0.05
 LIVE-GATE =: 600
 
 defn step-len(song): 60.0 / (song.bpm * 4)
@@ -90,14 +91,16 @@ defn timed(s e):
 
 defn hit-drum(s tr tk accent):
   vol =: tk.vol * if(accent 1.0 0.7)
-  e =: timed(s hash-map("sound" tk.sample "volume" vol "pitch" semi-pitch(tk.tune) "pan" tk.pan))
+  s =: ensure-drum(s tk.sample get(tk "take" 0))
+  e =: timed(s hash-map("sound" drum-name(tk.sample get(tk "take" 0)) "volume" vol "pitch" semi-pitch(tk.tune) "pan" tk.pan))
   s =: assoc-in(s vector("lvl" tr) vol)
   if empty?(tk.choke):
     then: push-fx(s e)
     else:
-      # A choke group is one voice: a hat cuts the open hat off.
+      # A choke group is one voice: a hat cuts the open hat off, on the
+      # same clock as the hat starts.
       id =: str("choke-" tk.choke)
-      =>: push-fx(s hash-map("sound-stop" id "fade" 0.02) assoc(e "id" id))
+      =>: push-fx(s timed(s hash-map("sound-stop" id "fade" 0.02)) assoc(e "id" id))
 
 # ---- synth notes
 
@@ -105,11 +108,20 @@ defn voice-ids(tr slot n): mapv(\(str("v" tr "-" slot "-" _)) range(n))
 
 defn track-voices(s tr): filter(\(get(val(_) "tr") == tr) s.voices)
 
-defn release(s id):
-  v =: get(s.voices id)
-  =>: push-fx(assoc(s "voices" dissoc(s.voices id)) hash-map("sound-stop" id "fade" max(0.01 v.r)))
+# "at" for a change to voice v due at time t, on a timed voice.
+defn when(s v t): if(get(v "timed") hash-map("at" max(0 (t - s.now))) hash-map())
 
-defn release-track(s tr): reduce(release s map(key track-voices(s tr)))
+# Whether a change due at time t is sent this tick: a timed voice's on the
+# tick whose span holds t, a live one's once t has passed.
+defn due?(s v t): if(get(v "timed") (t < (s.now + s.dt)) (s.now >= t))
+
+# Stop voice id, fading over its release: at time t on its clock, or now.
+defn release(s id t):
+  v =: get(s.voices id)
+  e =: hash-map("sound-stop" id "fade" max(0.01 v.r))
+  =>: push-fx(assoc(s "voices" dissoc(s.voices id)) if(t merge(e when(s v t)) e))
+
+defn release-track(s tr): reduce(\(release(_1 _2 nil)) s map(key track-voices(s tr)))
 
 # End the track's notes at time t instead of now.
 defn end-track-at(s tr t):
@@ -119,36 +131,34 @@ defn voice-effect(v vol fade):
   =>: hash-map("sound" synth-name(v.tr) "id" v.id "loop" not(one-shot?(v.wave)) "volume" vol
                "pitch" v.pitch "pan" v.pan "fade" fade)
 
-defn new-voice(tr tk peak at off hk id p):
+defn new-voice(tr tk peak at off hk timed id p):
   =>: hash-map("id" id "tr" tr "wave" tk.wave "pitch" p "pan" tk.pan "peak" peak
                "sus" tk.s "d" tk.d "r" tk.r "stage" "a" "a-end" (at + tk.a)
-               "off" off "key" hk)
+               "off" off "key" hk "timed" timed)
 
 # Start a note (or a chord) on track tr at time at, ending at off. hk is
 # the computer key that plays it live, or nil.
-defn note-on(s tr tk degs at0 off0 hk):
+defn note-on(s tr tk degs at off hk):
   song =: s.song
-  stepped =: get(s "step-at")
-  at =: if(stepped (at0 + LATENCY) at0)
-  off =: if(stepped (off0 + LATENCY) off0)
+  stepped =: boolean(get(s "step-at"))
   pitches =: mapv(\(semi-pitch(note-semi(song tk _))) degs)
   live =: vec(track-voices(s tr))
   cond:
     and(tk.glide (count(degs) == 1) not(empty?(live))):
-      glide-to(s first(first(live)) first(pitches) at off hk)
+      glide-to(s first(first(live)) first(pitches) at off hk stepped)
     else:
       s =: if(stepped end-track-at(s tr at) release-track(s tr))
       slot =: 1 - nth(s.vslot tr)
       ids =: voice-ids(tr slot count(degs))
       peak =: tk.vol / clojure::math/sqrt(count(degs))
-      vs =: mapv(partial(new-voice tr tk peak at off hk) ids pitches)
+      vs =: mapv(partial(new-voice tr tk peak at off hk stepped) ids pitches)
       s =: assoc(s "vslot" assoc(s.vslot tr slot) "lvl" assoc(s.lvl tr tk.vol))
       s =: assoc(s "voices" into(s.voices map(\(vector(_.id _)) vs)))
       =>: apply(push-fx s map(\(timed(s voice-effect(_ peak max(0.003 tk.a)))) vs))
 
-defn glide-to(s id p at off hk):
+defn glide-to(s id p at off hk timed):
   v =: get(s.voices id)
-  v2 =: merge(v hash-map("g0" at "gfrom" v.pitch "gto" p "off" off "key" hk))
+  v2 =: merge(v hash-map("g0" at "gfrom" v.pitch "gto" p "off" off "key" hk "timed" timed))
   =>: assoc(s "voices" assoc(s.voices id v2) "lvl" assoc(s.lvl v.tr get(track(s.song v.tr) "vol")))
 
 # Release the live notes that key started.
@@ -163,18 +173,18 @@ defn voice-tick(s id):
   v =: get(s.voices id)
   now =: s.now
   cond:
-    (now >= v.off): release(s id)
-    and((v.stage == "a") (now >= v.a-end)):
+    due?(s v v.off): release(s id v.off)
+    and((v.stage == "a") due?(s v v.a-end)):
       v2 =: assoc(v "stage" "d")
       s =: assoc-in(s vector("voices" id) v2)
-      =>: push-fx(s voice-effect(v2 (v.peak * v.sus) max(0.01 v.d)))
+      =>: push-fx(s merge(voice-effect(v2 (v.peak * v.sus) max(0.01 v.d)) when(s v v.a-end)))
     get(v "gto"):
       f =: min(1 max(0 ((now - v.g0) / GLIDE-T)))
       p =: v.gfrom * clojure::math/pow((v.gto / v.gfrom) f)
       v2 =: if((f >= 1) merge(dissoc(v "gto" "gfrom" "g0") hash-map("pitch" p)) assoc(v "pitch" p))
       vol =: if((v.stage == "a") v.peak (v.peak * v.sus))
       s =: assoc-in(s vector("voices" id) v2)
-      =>: push-fx(s voice-effect(v2 vol 0.02))
+      =>: push-fx(s merge(voice-effect(v2 vol 0.02) when(s v now)))
     else: s
 
 defn decay-levels(s dt):

@@ -24,6 +24,7 @@ defn click(x y & more):
 defn with-song(s song): assoc(s "song" song "pat" 0)
 
 s0 =: test-init(1)
+TAKE-BTN =: hash-map("x" 260 "y" 506)
 song0 =: s0.song
 
 # ---- the file format
@@ -57,6 +58,8 @@ decay =: second(of-id)
 stop =: nth(of-id 2)
 tk5 =: track(song0 5)
 step-s =: 60.0 / (96 * 4)
+# When an effect acts: its tick's time plus its "at".
+defn ev-t(e): (e.tick * DT) + get(e "at" 0)
 
 # ---- glide: two lead notes back to back slide, under one id
 
@@ -115,7 +118,14 @@ rec-row =: row(rec1.song 0 5)
 
 # ---- the synth: instruments made from numbers, again when Tone changes
 
-made0 =: filter(\(get(_ "sound-make")) test-update(s0 hash-map()).1)
+first-fx =: test-update(s0 hash-map()).1
+made0 =: filter(\(clojure::string/starts-with?(str(get(_ "sound-make")) "syn")) first-fx)
+made-drums0 =: filter(\(and(get(_ "sound-make") not(clojure::string/starts-with?(get(_ "sound-make") "syn")))) first-fx)
+drums-made =: map(\(get(_ "sound-make")) made-drums0)
+# The snare's New take button.
+on-snare =: test-update(assoc(s0 "sel" 1) hash-map()).0
+new-take =: test-update(on-snare click(TAKE-BTN.x TAKE-BTN.y))
+new-take-made =: map(\(get(_ "sound-make")) filter(\(get(_ "sound-make")) new-take.1))
 toned =: test-update(test-update(assoc(s0 "sel" 5) hash-map()).0 hash-map("pressed" vector("mouse-left") "mouse" hash-map("x" 100 "y" 413 "down" true "pressed" true)))
 remade =: filter(\(get(_ "sound-make")) toned.1)
 square =: synth-samples("square" 1)
@@ -153,11 +163,22 @@ opened =: test-step(s0 hash-map("fs" hash-map("song" hash-map("data" write-song(
   expect("the bass note starts by fading in over the attack" [start.sound start.loop start.fade] ["syn5" true 0.005])
   near("then ramps to the sustain level over the decay" [decay.volume decay.fade] [(tk5.vol * tk5.s) tk5.d])
   near("and stops at the end of the gate, fading over the release" get(stop "fade") tk5.r)
-  truthy("the stop comes at the gate" \(and((_ >= (((tk5.gate * step-s) + LATENCY) - DT)) (_ < (((tk5.gate * step-s) + LATENCY) + (2 * DT))))) ((stop.tick - start.tick) * DT))
+  near("the decay starts at the end of the attack, on the note's clock" (ev-t(decay) - ev-t(start)) tk5.a)
+  near("the stop comes at the end of the gate, on the same clock" (ev-t(stop) - ev-t(start)) (tk5.gate * step-s))
   expect("a glide keeps one voice" count(lead-ids) 1)
   truthy("and slides the pitch up over several ticks" \(> _ 4) count(distinct(pitches)))
   near("to a fifth above (7 scale steps is an octave)" last(pitches) (2 * first(pitches)))
-  expect("a hat stops the open hat before it plays" first(hats) {"sound-stop" "choke-hh" "fade" 0.02 "tick" 0})
+  expect("a hat stops the open hat before it plays, at its own time" first(hats) {"sound-stop" "choke-hh" "fade" 0.02 "at" 0.0 "tick" 0})
+  expect("every hit's choke stop is timed with the hit" map(\(get(_ "at")) filter(\(get(_ "sound-stop")) hats)) map(\(get(_ "at")) filter(\(get(_ "id")) hats)))
+  expect("the five drum tracks' drums are made at the start" drums-made ["kick" "snare" "clap" "hat" "openhat"])
+  expect("with the synth plugin, at 44100 a second" get(first(made-drums0) "rate") 44100)
+  truthy("a kick is about half a second" \(and((_ > 15000) (_ < 30000))) count(get(first(made-drums0) "samples")))
+  truthy("and peaks at 0.95" \(abs((_ - 0.95)) < 0.001) reduce(\(max(_1 abs(_2))) 0 get(first(made-drums0) "samples")))
+  expect("a new take makes a variant under its own name" new-take-made ["snare-1"])
+  truthy("that sounds different" \(_ != drum-samples("snare" 0)) drum-samples("snare" 1))
+  expect("the same take is the same everywhere" drum-samples("snare" 3) drum-samples("snare" 3))
+  expect("and the hit plays it" get(first(sounds(new-take.1 "snare-1")) "sound") "snare-1")
+  expect("a take is saved with the song" get(nth(read-song(write-song(new-take.0.song)).tracks 1) "take") 1)
   expect("a muted kick is silent" count(sounds(muted.log "kick")) 0)
   expect("solo plays only that track" solo-sounds ["syn5"])
   expect("a click turns a step on" cell(clicked.song 0 0 2) 1)

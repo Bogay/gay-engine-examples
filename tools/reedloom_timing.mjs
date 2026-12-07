@@ -8,8 +8,9 @@
 // listens for --secs seconds. Every AudioBufferSourceNode.start is logged
 // with the audio clock and the page clock. A kick should sound every
 // 60 / bpm / 4 seconds; the script prints how far each one lands from that
-// grid, by the audio clock (what the listener hears, to the 128-frame render
-// quantum) and by the page clock (when the engine started the sound).
+// grid, by the audio clock (when start was called, to the 128-frame render
+// quantum), by `when` (the time the engine scheduled it for: what the listener
+// hears) and by the page clock (when the engine started the sound).
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -73,7 +74,9 @@ try {
     const f = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(n); };
     requestAnimationFrame(f);
   }));
-  const kicks = starts.filter((s) => Math.abs(s.len - 0.5) < 0.01);
+  // The test song plays only the kick (made in the app, so its length is whatever the
+  // first sound's is).
+  const kicks = starts.filter((s) => starts.length && Math.abs(s.len - starts[0].len) < 0.001);
   const step = 60 / bpm / 4;
   const report = (key) => {
     const gaps = kicks.slice(1).map((k, i) => (k[key] - kicks[i][key]) * 1000);
@@ -89,11 +92,11 @@ try {
   };
   const stats = await page.evaluate(() => JSON.stringify(window.game.stats));
   console.log(JSON.stringify({ query, bpm, secs, fps, tick_rate: rate, updates_per_s: +(ticks / secs).toFixed(1), sounds: starts.length, scheduled_ahead: starts.filter((s) => s.when > 0).length,
-    // The first kick waits for its file to be fetched and decoded (sounds load on first play).
     first_kick_ms: kicks.length ? +((kicks[0].page - pressed) * 1000).toFixed(1) : null,
     second_kick_ms: kicks.length > 1 ? +((kicks[1].page - pressed) * 1000).toFixed(1) : null, stats: JSON.parse(stats) }));
   if (kicks.length > 2) {
     console.log(JSON.stringify(report('audio')));
+    console.log(JSON.stringify(report('when')));
     console.log(JSON.stringify(report('page')));
   } else {
     console.log('no kicks heard: is sound on?', JSON.stringify(starts.slice(0, 5)));

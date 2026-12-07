@@ -41,8 +41,13 @@ click or a key.
   pluck it damps the string, on a bell it lowers the FM index). A table takes well under
   a millisecond to make, so it follows a Tone drag; the pad, pluck and bell take about
   100 ms each, so they are made when the drag lets go.
-- **Drums** (`tools/reedloom_sounds.py`): eight one-shots rendered with numpy. Nothing
-  comes from outside files.
+- **Drums** (`src/36-drums.ys`): eight one-shots made in the app with the engine's synth
+  plugin (`requires: [synth]`): a kick is a sine gliding from 165 to 46 Hz plus a click
+  of noise, a clap three bursts of filtered noise, a cowbell two square waves, each a
+  few `synth-tone` and `synth-sfx` parts added up with `synth-mix`. A drum track's
+  **Take** (the slider, or *New take of this drum*) plays a variant: take 0 is the kit as
+  written, and take n nudges every part a little with `synth-mutate` and a seeded roll,
+  the same on every machine. Each drum is made the first time a track needs it. There are no sound files at all.
 - **Notes** (`src/10-music.ys`): a step holds a scale degree; the song's root and scale
   turn it into semitones, and `2^(semitones/12)` is the pitch the voice plays at.
 - **Voices and envelopes** (`src/30-voices.ys`): a synth note is a looping voice under
@@ -55,10 +60,11 @@ click or a key.
 - **The clock**: steps are timed in game seconds (the sum of `dt`), with swing making the
   first step of each pair longer. A step fires on the tick whose span holds it, and its
   sounds carry `"at"`, how far into that tick it falls (Bogay/ysengine#474), so the
-  engine starts them on the beat to the sample. Such sounds play a fixed 50 ms behind,
-  so a stepped note's envelope, glide and release run 50 ms behind too, and its
-  track's old note is released when the new one starts. Notes played live and clicks
-  have no `"at"` and sound at once.
+  engine starts them on the beat to the sample. A stepped note's later changes (the
+  decay, each glide step, the stop, a hat choking the open hat) carry `"at"` too
+  (Bogay/ysengine#641), sent on the tick whose span holds their time, so the whole note
+  runs on the engine's clock and the app keeps no copy of its 50 ms delay. Notes played
+  live and clicks have no `"at"` and act at once.
 - **The song** (`src/20-song.ys`): tempo, swing, key, the eight tracks' settings and four
   patterns, each a flat list of numbers. In a file, each track's row is a string of
   sixteen characters (`x` a hit, `X` an accent, `0`-`9` and `a`-`k` a scale degree), so a
@@ -75,16 +81,22 @@ click or a key.
 
 ```bash
 gay-engine run reedloom          # play
-gay-engine test reedloom         # 48 checks, about 3.5 seconds
+gay-engine test reedloom         # 59 checks, about 4 seconds
 gay-engine shot reedloom --out out/reedloom.png --ticks 30
-python3 tools/reedloom_sounds.py # make the drums and the icon again
-GE=gay-engine python3 tools/reedloom_render.py --demo 0 --out out/lantern-walk.mp3   # hear a demo without a sound card
+python3 tools/reedloom_icon.py   # draw the icon again
 NODE_PATH=$(npm root -g) node tools/reedloom_timing.mjs out/web --query offscreen   # step timing in a browser (see FRICTION.md)
 ```
 
-`tools/reedloom_render.py` exists because the engine can't export sound: it lets the
-game play a demo inside `gay-engine test`, collects every sound effect with its tick, and
-mixes them the way the engine's mixer does.
+To hear a demo without a sound card, or bounce a song to a file, play it into
+`gay-engine movie`, which mixes the sound offline beside the frames:
+
+```bash
+# Space after two ticks, then 25 seconds of the first demo (add "2 mouse-left @784,26" "2"
+# before "1 space" once per Demo press for the next ones)
+python3 tools/make_input.py out/play.jsonl "2" "1 space" "1500"
+gay-engine movie reedloom --input out/play.jsonl --out out/bounce --fps 1   # out/bounce/audio.wav
+gay-engine movie reedloom --input out/play.jsonl --out out/lantern-walk.mp4 # video with sound (ffmpeg)
+```
 
 For the web, `bundle --web` from an engine checkout (see the repository README).
 `assets/outfit.ttf` is the Outfit font (SIL Open Font License, `assets/outfit-OFL.txt`),

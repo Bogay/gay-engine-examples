@@ -8,6 +8,38 @@ instrument (sound made and shaped live, in time) and whether its UI and file pie
 enough for a tool people edit work in. Same machine as the other examples: Linux x86_64
 cloud container, 4 cores, no GPU (lavapipe), no sound card.
 
+## Update, 2026-12-07: one clock, a drum kit from numbers, and a bounce
+
+On Bogay/ysengine main at 8cdb7e4 (after 0.3.0), three more items here are answered:
+
+- **`"at"` on voice changes and stops** (#641, PR #678): a steer, a `sound-stop` and a
+  voice replaced under its id take `"at"` on the same delayed clock as a sound's start.
+  Reedloom dropped its copy of the engine's 50 ms (`LATENCY`): a stepped note's decay,
+  glide steps and stop are sent on the tick whose span holds their time, with `"at"`, and
+  the hat's choke stop is timed with the hat. The tests now check the decay lands at
+  the end of the attack and the stop at the end of the gate on the note's own clock
+  (tick time plus `"at"`), where before they allowed a tick either way.
+- **The synth plugin** (#673): the eight drums are made in the app with `synth-tone`,
+  `synth-sfx` and `synth-mix` (`src/36-drums.ys`), and a drum track's new Take control
+  plays a variant made with `synth-mutate`. The drum WAV files (and the numpy that made
+  them) are gone; Reedloom ships no sound files. The first update, which makes the five
+  drums of the default kit beside the synth waves, took 380 ms of YS in headless Chromium
+  against 250 ms before; later takes are made one at a time when played.
+- **`movie` mixes sound** (#671): friction 4 is fixed. `gay-engine movie` with a
+  recording writes the song to `audio.wav` beside the frames (or into an MP4), so
+  `tools/reedloom_render.py`, which ran the app in `gay-engine test` and re-implemented
+  the mixer in numpy, is gone. A 25 second demo bounces in about 5 seconds.
+
+Checked in headless Chromium (web export, WebGL2): kicks on every sixteenth at 120 bpm are
+scheduled 125 ms apart (one 50 ms late step in 65, as before); while Lantern Walk plays,
+the gain ramps the engine schedules for voice changes and stops are a median 70 ms ahead
+of the audio clock (16 of 246 at once, against 199 of 362 on main, where they ran at once),
+and the console has no errors.
+
+What is left: the synth tracks still shape notes with volume ramps on looping waves
+(the plugin renders whole notes, which can't follow a live gate or glide), and a
+browser bounce still needs a recording tool (`movie` is desktop only).
+
 ## Update, 2026-12-05: the engine answered both questions
 
 Reedloom now runs on Bogay/ysengine main at c6fb48e, which added three things this log
