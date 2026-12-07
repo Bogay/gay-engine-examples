@@ -11,7 +11,7 @@ There are three ways to open a board:
 |---|---|---|
 | **On this computer** | `user://boards/<name>.json`, saved a moment after each change | you |
 | **Shared board** | the board server, `../quillmoot-server` (a gay-server app) | anyone who opens the same name, whenever they like; it stays there |
-| **Live room** | a room on a relay (`gay-engine serve`), by rollback netcode | up to 8 people, coming and going while it runs; every stroke shows as it is drawn |
+| **Live room** | a room on a relay (`gay-engine serve`), by rollback netcode | up to 8 people, coming and going while it runs; every stroke shows as it is drawn; up to 32 more can **watch** without drawing |
 
 ## Controls
 
@@ -42,6 +42,7 @@ gay-engine run quillmoot                       # ...then "Open shared board", in
 gay-engine serve                               # a relay on port 7878, for live rooms
 gay-engine run quillmoot --relay ws://HOST:7878           # "Live room", then a room in the lobby
 gay-engine run quillmoot --net ws://HOST:7878/my-room --name Ann  # or straight into a room
+gay-engine run quillmoot --net ws://HOST:7878/my-room --watch     # watch a room without a seat
 
 gay-engine test quillmoot                      # 35 checks
 gay-server test quillmoot-server --db          # the server's 16 checks
@@ -75,6 +76,19 @@ the same room.
   Home takes only you out (`lobby-leave`). Every machine keeps the board in its own "live"
   save slot a moment after a change and as someone leaves, and the home screen's
   "Last live" button opens that board on this computer.
+- **Watching a live room**: the home screen's **Watch** opens the same lobby, listing every
+  room, and choosing one watches it as a spectator (`lobby-watch`; `--watch` from the command
+  line). A spectator runs the room's game like the players, catching up from the start, but
+  has no seat: no desk of its own, no exports, nothing it presses reaches anyone. Its view
+  follows whoever drew last, with their pointer, and Esc goes back to the lobby. The players
+  never hear of spectators.
+- **The board is one picture** (`src/60-view.ys`): the paper, its dots and every finished
+  item are drawn into a `canvas` the size of the window, through the desk's camera, and shown
+  as one sprite; what is being drawn, moved or typed right now, the selection and the
+  pointers go over it. The engine draws the canvas again only when its commands change (an
+  item comes or goes, the view pans or zooms), so a still board of 500 strokes takes 8.7 ms
+  of GPU a frame instead of 19 (lavapipe), and drawing a stroke over it doesn't redraw the
+  rest.
 
 ## Files
 

@@ -7,6 +7,29 @@ isn't a game: a whiteboard for several people at once, on a shared board server 
 or in a live room (rollback netcode). Same machine as the others: Linux x86_64 cloud
 container, 4 cores, no GPU (lavapipe), no sound card.
 
+## Update, 2026-12-07: spectators, and the board as one picture
+
+On Bogay/ysengine main at 8cdb7e4 (after 0.3.0):
+
+- **Spectators** (#485 part 2, PRs #656 and #662): the home screen has **Watch**, which opens
+  the lobby with rooms to watch and turns choosing one into `lobby-watch`; `--watch` works from
+  the command line. Two small things came up. A room with open seats and a free one is listed
+  only to join, even with `watch: true`, so Quillmoot's Watch lobby rewrites the screen's join
+  into a watch (a `"watch"` choice on the ready-made screen for open rooms would make it
+  simpler). And code that picks "my" desk with `net-me` gets 0 on a spectator, which would
+  have made it act for player 0 (export on their Ctrl+E, `lobby-leave` on their Home);
+  Quillmoot now asks `net-watching?` first. Checked with a relay and two desktops under Xvfb,
+  joining through the lobby and through `--net ... --watch`: the spectator catches up, its
+  state hash matches the player's, and it follows their strokes and pointer.
+- **Canvases** (#409, PR #652): friction 7 is fixed. The paper, dots and finished items are
+  one canvas the size of the window, shown as a sprite. A still board of 500 strokes: 8.7 ms
+  of GPU a frame against 19.3 ms (11 frames of `shot --at ... --profile` on an idle tail of
+  `quillmoot_demo.py --strokes 500`, the first of them redrawing the canvas); the YS side is
+  the same, since `view` still lists every item for the canvas's hash. The canvas needs the
+  paper colour as its background: on a clear canvas the marker's see-through ink came out
+  greyer than when drawn straight on the paper. With it the shot is identical to main's to
+  the pixel. PNG export is still out of reach: a canvas can't be read back or saved.
+
 ## Numbers
 
 | What | Measured |
