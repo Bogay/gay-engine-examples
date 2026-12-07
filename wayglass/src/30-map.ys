@@ -2,12 +2,10 @@
 
 # Drawing the map: tiles layer by layer, the graticule and place names.
 #
-# Each tile is drawn in a group scaled from its own units (0..EXTENT) to
-# the screen. A place whose tile hasn't come yet shows the nearest loaded
-# ancestor, scaled up and clipped to the place, so zooming in is never a
-# blank screen. Layers go one at a time across all tiles (all land, then
-# all lakes, then the lines), so one tile's land never covers its
-# neighbour's coastline.
+# Each tile is drawn into its own canvas, from its own units (0..EXTENT),
+# and shown as a sprite scaled to the screen (see tile-canvas). A place
+# whose tile hasn't come yet shows the nearest loaded ancestor, scaled up
+# and clipped to the place, so zooming in is never a blank screen.
 
 THEMES =::
   paper:
@@ -65,24 +63,63 @@ defn tile-rect(cam z x y):
   p =: to-screen(cam (x / n) (y / n))
   =>: vector(p.0 p.1 (scale-at(cam.z) / n))
 
-# One layer of one slot: a group of commands from f(tile, units per pixel).
-defn slot-layer(s slot best f):
-  cam =: s.cam
-  tile =: get(best.3 "d")
-  when tile:
-    r =: tile-rect(cam best.0 best.1 best.2)
-    k =: r.2 / EXTENT
-    cmds =: f(tile (1 / k))
-    when seq(cmds):
-      g =: hash-map("group" cmds "x" r.0 "y" r.1 "scale" k)
-      if (best.0 == slot.0):
-        then: g
-        else:
-          sr =: tile-rect(cam slot.0 slot.1 slot.2)
-          =>: hash-map("group" vector(g) "clip" vector(sr.0 sr.1 sr.2 sr.2))
+# Each loaded tile is drawn once into a canvas (sea behind), all its layers
+# in order, and the map is those pictures as
+# sprites: the engine keeps a canvas on the GPU and draws it again only when
+# its commands change (theme, layers), so panning moves pictures instead of
+# tessellating every polygon each frame. A canvas exists while a frame's
+# view has it, so tiles that leave the screen are dropped with it. A slot
+# whose own tile hasn't come shows its ancestor's picture, scaled up and
+# clipped to the slot. A canvas is the power of two at or above the size it
+# shows at (256 to 2048), so it is drawn again only when the zoom passes a
+# power of two, and it is never shown larger than it was drawn.
 
-defn layer(s slots f):
-  =>: keep(\(slot-layer(s _.0 _.1 f)) slots)
+defn canvas-size(s best):
+  shown =: tile-rect(s.cam best.0 best.1 best.2).2
+  =>: clamp(long(pow2(long(clojure::math/ceil((clojure::math/log(max(1 shown)) / clojure::math/log(2)))))) 256 2048)
+
+defn canvas-name(s best):
+  n =: pow2(best.0)
+  on =: s.layers
+  =>: str("wt-" best.0 "-" wrap-x(best.1 n) "-" best.2 "-" s.theme
+          if(get(on "rivers") "r" "") if(get(on "borders") "b" "") if(relief-on?(s) "R" ""))
+
+defn tile-canvas(s best):
+  tile =: get(best.3 "d")
+  on =: s.layers
+  size =: canvas-size(s best)
+  # Line widths in canvas pixels (U tile units each): a canvas shows at
+  # half to all of its size, so they are set for three quarters.
+  U =: EXTENT / (size * 0.75)
+  # Over the relief pictures only the lines are drawn, on a clear canvas.
+  relief =: relief-on?(s)
+  fills =: if(relief vector()
+              concat(polys(get(tile "land" vector()) pal(s "land"))
+                     polys(get(tile "hole" vector()) pal(s "sea"))
+                     polys(get(tile "lake" vector()) pal(s "lake"))))
+  cmds =: concat(fills
+                 if(get(on "rivers") strokes(get(tile "river" vector()) pal(s "river") (1.3 * U)) vector())
+                 if(get(on "borders") strokes(get(tile "border" vector()) pal(s "border") (2 * U)) vector())
+                 coastline(tile pal(s "coast") (1.5 * U)))
+  c =: hash-map("canvas" canvas-name(s best) "size" vector(size size)
+                "draw" vector(hash-map("group" vec(cmds) "scale" (size / EXTENT))))
+  =>: if(relief c assoc(c "background" pal(s "sea")))
+
+defn slot-sprite(s slot best):
+  cam =: s.cam
+  r =: tile-rect(cam best.0 best.1 best.2)
+  sp =: hash-map("sprite" canvas-name(s best) "x" r.0 "y" r.1 "w" r.2 "h" r.2 "filter" "linear")
+  if (best.0 == slot.0):
+    then: sp
+    else:
+      sr =: tile-rect(cam slot.0 slot.1 slot.2)
+      =>: hash-map("group" vector(sp) "clip" vector(sr.0 sr.1 sr.2 sr.2))
+
+defn tiles-view(s slots):
+  loaded =: filter(\(get(_.1.3 "d")) slots)
+  bests =: vals(into(hash-map() map(\(vector(canvas-name(s _.1) _.1)) loaded)))
+  =>: concat(map(partial(tile-canvas s) bests)
+             map(\(slot-sprite(s _.0 _.1)) loaded))
 
 defn polys(pts color): mapv(\(hash-map("poly" _ "color" color)) pts)
 
@@ -104,17 +141,9 @@ defn coastline(tile color width):
 defn map-view(s):
   slots =: screen-slots(s)
   on =: s.layers
-  land =: \(concat(polys(get(_1 "land" vector()) pal(s "land")) polys(get(_1 "hole" vector()) pal(s "sea"))))
-  lakes =: \(polys(get(_1 "lake" vector()) pal(s "lake")))
-  rivers =: \(strokes(get(_1 "river" vector()) pal(s "river") (0.9 * _2)))
-  borders =: \(strokes(get(_1 "border" vector()) pal(s "border") (1.4 * _2)))
-  coast =: \(coastline(_1 pal(s "coast") _2))
-  =>: concat(layer(s slots land)
-             layer(s slots lakes)
-             if(get(on "rivers") layer(s slots rivers) vector())
+  =>: concat(if(relief-on?(s) relief-view(s) vector())
+             tiles-view(s slots)
              if(get(on "grid") graticule(s) vector())
-             if(get(on "borders") layer(s slots borders) vector())
-             layer(s slots coast)
              if(get(on "tiles") tile-debug(s slots) vector())
              if(get(on "labels") labels(s slots) vector()))
 

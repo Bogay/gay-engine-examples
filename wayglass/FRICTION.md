@@ -21,6 +21,31 @@ with JSON or text (at most 1 MB), and nothing turns bytes into an image that `sp
 Vector tiles turned out well (sharp at any zoom, themable, labels are real text, no tile
 usage policy to respect), but a raster map with real street detail is out of reach until #470.
 
+## Update, 2026-12-07: map images, and tiles drawn once
+
+On Bogay/ysengine main at 8cdb7e4 (after 0.3.0), Wayglass uses two new things:
+
+- **Images over HTTP** (#470, PR #653): friction 1 is fixed. `http-image` answers with a
+  picture that sprites draw by name, and `image-drop` forgets it. The new Relief layer (`6`)
+  draws 256 px JPEG tiles of Natural Earth's shaded relief from the atlas under the vector
+  lines, with the same nearest-ancestor stand-in as the vector tiles. Replays and `shot` show
+  a grey checkerboard in their place, as documented. Two gaps showed: the atlas serves the
+  pictures from its `static:` folder, which skips the app's `cors` middleware, so a browser
+  page on another origin is refused every tile (Bogay/ysengine#684; the README shows serving
+  the export from the atlas instead); and the User-Agent still can't name the app, so
+  OpenStreetMap's own tiles stay out.
+- **Canvases** (#409, PR #652): each loaded tile is drawn once into a canvas and the map is
+  sprites of them. Dragging the world map (the 207-tick pan in `bench`), the GPU took 7.1 ms a
+  frame against 24.0 ms drawing every polygon (lavapipe, `gay-engine bench --gpu`); the YS
+  side is unchanged at 3.4 ms a tick, since the view still builds each canvas's commands to
+  hash them. The catch is the size: a canvas is drawn at one size, so lines get thicker or
+  thinner as the zoom moves between powers of two (Wayglass draws them for three quarters of
+  the canvas's size), and a canvas used as a stand-in for a deeper zoom has to be drawn large
+  (up to 2048 px) to stay sharp.
+
+Checked in a window (Xvfb) with the atlas running, and in headless Chromium (WebGL2) with the
+export served from the atlas: the relief comes in, lines line up with it, no console errors.
+
 ## Numbers
 
 | What | Measured |

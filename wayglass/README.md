@@ -11,7 +11,7 @@ zoom levels come with the app, so it works offline too.
 | Pan | drag, arrows |
 | Zoom | wheel (at the cursor), double click, `+` `-` or the buttons, Home for the whole world |
 | Search | `/` or click the box, type, Up/Down, Enter flies there, Esc closes |
-| Layers | `1` borders, `2` rivers, `3` place names, `4` graticule, `5` tile outlines, `T` night |
+| Layers | `1` borders, `2` rivers, `3` place names, `4` graticule, `5` tile outlines, `6` relief (map images from the atlas), `T` night |
 | Measure | `M`, then click points; Backspace takes one back, Esc ends |
 | Pins | `P` drops a pin at the cursor, or takes up the one under it (pins are saved) |
 | Copy | `C` copies the latitude and longitude under the cursor |
@@ -22,6 +22,7 @@ zoom levels come with the app, so it works offline too.
 ```bash
 pip install shapely                     # once, for the tile cutter
 python3 tools/wayglass_tiles.py         # once: cut Natural Earth into tiles (about 75 s, 18 MB)
+python3 tools/wayglass_relief.py        # once, for the Relief layer: map images (about 16 s, 7 MB)
 gay-server run wayglass-atlas &         # the atlas on http://127.0.0.1:8790
 gay-engine run wayglass
 ```
@@ -33,18 +34,27 @@ and the bundled tiles (`wayglass/data/basemap.json`, in git). `gay-engine test w
 `gay-server test wayglass-atlas --db` run the checks.
 
 The browser export (`gay-engine bundle wayglass --web`, from an engine checkout) reaches the
-atlas the same way, from the page, since the atlas answers with CORS headers.
+atlas the same way, from the page, since the atlas's routes answer with CORS headers. Its
+static files (the relief pictures) don't yet (Bogay/ysengine#684), so for the Relief layer in a
+browser, serve the export from the atlas itself:
+`gay-engine bundle wayglass --web --out wayglass-atlas/static/app`, then open
+http://127.0.0.1:8790/app/.
 
-## Why vector tiles, and not OpenStreetMap's map images
+## Vector tiles, and map images under them
 
-The usual slippy map draws 256 px PNG tiles from a tile server such as OpenStreetMap's. GAY
-Engine can't do that today: the `http` effect returns JSON or text, at most 1 MB, and a game has
-no way to turn bytes into an image it can draw (Bogay/ysengine#470; see FRICTION.md). So
-Wayglass draws the map itself, from vector tiles in JSON: land, lakes, rivers, borders and the
-coastline as polygons and lines, and places as points. That also keeps it inside OpenStreetMap's
-tile usage policy by not using their servers at all. The data is
+The usual slippy map draws 256 px PNG tiles from a tile server such as OpenStreetMap's. When
+Wayglass was first built, GAY Engine couldn't turn bytes from the network into an image
+(Bogay/ysengine#470), so Wayglass draws the map itself, from vector tiles in JSON: land,
+lakes, rivers, borders and the coastline as polygons and lines, and places as points. That
+turned out well (sharp at any zoom, themable, labels are real text). The data is
 [Natural Earth](https://www.naturalearthdata.com) (public domain): 1:110m for zoom 0 and 1,
 1:50m for 2 and 3, and 1:10m from zoom 4 to 7. Past zoom 7 the deepest tiles are drawn larger.
+
+Since #470 an `http` GET can answer with a picture that sprites draw by name, so the **Relief**
+layer (`6`) does it the slippy-map way as well: Natural Earth's shaded relief, cut into 256 px
+JPEG tiles up to zoom 5 by `tools/wayglass_relief.py` and served by the atlas, under the
+vector lines. The images come from our own atlas, not OpenStreetMap's servers, whose usage
+policy asks for a User-Agent naming the app, which a game can't set yet.
 
 ## How it is made
 
@@ -59,10 +69,19 @@ tile usage policy by not using their servers at all. The data is
   it passes. The cache keeps the 96 tiles drawn most recently, because every `[x y]` point
   costs about 4 KB of memory on ysc (Bogay/ysengine#429). Open sea is a 404, cached as nothing.
   When the atlas doesn't answer, the app goes offline and tries again every 300 updates.
-- **Drawing** (`src/30-map.ys`): each tile is one `group` scaled from its own units (0 to 512)
-  to the screen, and the layers go one at a time across all tiles so no tile's land covers its
-  neighbour's coast. The map wraps around east to west. Place names are placed greedily,
-  biggest first, skipping a name that would cover another one or a panel.
+- **Drawing** (`src/30-map.ys`): each loaded tile is drawn once into a `canvas` (an image
+  made at run time, Bogay/ysengine#409), all its layers from its own units (0 to 512), and
+  the map is those pictures as sprites, scaled and clipped. The engine keeps a canvas on the
+  GPU and draws it again only when its commands change (a theme, a layer, a zoom past a power
+  of two), so panning moves pictures instead of tessellating every polygon each frame: 7 ms of
+  GPU a frame while dragging, against 24 ms drawing the polygons (lavapipe). A canvas is the
+  power of two at or above the size it shows at, so it is never shown larger than drawn. The
+  map wraps around east to west. Place names are placed greedily, biggest first, skipping a
+  name that would cover another one or a panel.
+- **Relief** (`src/25-relief.ys`): the pictures under the map, two requests out at a time
+  with `http-image`, each drawn by its name, the nearest loaded ancestor standing in while
+  one comes, and `image-drop` for the oldest past 48. With relief on, the tile canvases are
+  clear and hold only the lines.
 - **Tools** (`src/40-tools.ys`): flying (zooming out on long trips, a simple form of van Wijk
   and Nuij's smooth zoom), search (the atlas's `/search`, or the bundled places offline),
   measuring and pins.
@@ -71,7 +90,8 @@ tile usage policy by not using their servers at all. The data is
 - **The app is turn-based** (`tick-rate: 0`, `wake: [mouse-move]`): it updates only when
   something happens, a key, the mouse or an HTTP answer, and asks for 60 updates a second only
   while the camera flies.
-- **Wayglass Atlas** (`../wayglass-atlas`): three routes on gay-server over SQLite:
+- **Wayglass Atlas** (`../wayglass-atlas`): the relief pictures as static files
+  (`static/relief/`), and three routes on gay-server over SQLite:
   `GET /tiles/:z/:x/:y.json` (the tile's JSON as stored, cacheable for a day, 404 for open
   sea), `GET /search?q=` (places by name, capitals and big cities first) and `GET /` (what it
   holds). `tools/wayglass_tiles.py` cuts the tiles with shapely, clips them with a little
@@ -80,7 +100,9 @@ tile usage policy by not using their servers at all. The data is
 
 ## Credits
 
-- Map data: [Natural Earth](https://www.naturalearthdata.com), public domain.
+- Map data: [Natural Earth](https://www.naturalearthdata.com), public domain, including the
+  relief picture (Cross Blended Hypso with Shaded Relief and Water), which
+  `tools/wayglass_relief.py` takes from the basemap-data wheel on PyPI.
 - Font: [Alegreya Sans](https://github.com/huertatipografica/Alegreya-Sans) by Huerta
   Tipográfica, SIL Open Font License 1.1 (`assets/OFL-alegreya-sans.txt`).
 - Everything else here is this example's own.
