@@ -16,7 +16,7 @@ On Bogay/ysengine main at 8cdb7e4 (after 0.3.0):
   the command line. Two small things came up. A room with open seats and a free one is listed
   only to join, even with `watch: true`, so Quillmoot's Watch lobby rewrites the screen's join
   into a watch (a `"watch"` choice on the ready-made screen for open rooms would make it
-  simpler). And code that picks "my" desk with `net-me` gets 0 on a spectator, which would
+  simpler: Bogay/ysengine#689). And code that picks "my" desk with `net-me` gets 0 on a spectator, which would
   have made it act for player 0 (export on their Ctrl+E, `lobby-leave` on their Home);
   Quillmoot now asks `net-watching?` first. Checked with a relay and two desktops under Xvfb,
   joining through the lobby and through `--net ... --watch`: the spectator catches up, its
@@ -28,7 +28,7 @@ On Bogay/ysengine main at 8cdb7e4 (after 0.3.0):
   the same, since `view` still lists every item for the canvas's hash. The canvas needs the
   paper colour as its background: on a clear canvas the marker's see-through ink came out
   greyer than when drawn straight on the paper. With it the shot is identical to main's to
-  the pixel. PNG export is still out of reach: a canvas can't be read back or saved.
+  the pixel. PNG export is still out of reach: a canvas can't be read back or saved (Bogay/ysengine#688).
 
 ## Numbers
 
