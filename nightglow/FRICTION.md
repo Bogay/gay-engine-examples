@@ -143,6 +143,9 @@ The night's veil, the pulse ring and the lance moved to the `sdf` package (Bogay
   command's rect stops at 4 x glow past the shape. Blending is in linear light, so the
   0.011 left there is a visible box edge (a lit rectangle round the lance at `glow` 10 on
   this dark ground). Small glows (2.5) and a bigger `pad` hide it.
+  *Fixed in ysengine #680 (0.4): the glow now fades to 0 at the rect's edge. The pulse ring
+  glows at 6 and the lance at 10, with no `pad`; boosted 6x, a ring frame of `gay-engine
+  movie` shows no edge.*
 
 ## Scored against the readiness audit (v2)
 

@@ -15,6 +15,7 @@ static host can serve. Only the guestbook needs the server.
 gay-server dev mossmere-site              # http://127.0.0.1:8791, reloads on save
 gay-server export mossmere-site           # the site as files, in mossmere-site/dist/site
 gay-server test mossmere-site --db        # 13 checks
+gay-server lint mossmere-site             # 0 errors, 0 warnings
 python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/gay-engine)
 ```
 

@@ -38,6 +38,9 @@ the games: Linux x86_64 cloud container, 4 cores.
    loaded. A top-level value called a defn defined below it ("unknown symbol:
    file-stem"). `page: "post" ...` is a YAML pair whose value starts with a quoted string
    ("did not find expected key"). Workaround: `gay-server export`/`test` as the check.
+   *Fixed in ysengine #679 (0.4): `gay-server lint mossmere-site` knows the server's
+   names (and `gay-engine lint` points to it). It found one thing: the guestbook's `sign`
+   handler shadowed the prelude's `sign`, now `sign-book`. 0 errors, 0 warnings.*
 2. **A comma in a YAML flow list** (low, YS/YAML): `[Art, sounds and code, ...]` is four
    items, not three. The template then made a link out of the wrong field, and only
    export's broken-link check caught it. Quoting fixed it.

@@ -35,7 +35,8 @@ SwiftShader in Chromium).
 1. **A `pick` effect returned from `init` gets no answer** ([ysengine#670](https://github.com/Bogay/ysengine/issues/670)). The game first asked for the
    clip lengths in `init` and never heard back; asking from `update` works. Nothing said
    so. (The pick answers are filled in for an update's input; init's picks seem to be
-   dropped.)
+   dropped.) *Fixed in ysengine #677 (0.4): a pick from `init` is answered in the first
+   update's input, and the game now asks there.*
 2. **Clip lengths in tests.** `gay-engine test` has no renderer, so `{"pick" "mesh"}`
    answers an error there and the game keeps its own table of clip lengths for it (and for
    the first frames in the browser, where the file is still loading). A `mesh-info`-style
