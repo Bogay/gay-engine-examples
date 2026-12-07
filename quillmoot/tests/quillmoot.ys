@@ -101,6 +101,13 @@ defn home-fx(me who): reduce(\(let [r fx-split(update(_1.0 home-in(who _2)))] ve
 defn quits(me who): count(filter(\(get(_ "quit")) home-fx(me who)))
 authors =: distinct(map(\(first(clojure::string/split(_ /\./))) op.board.order))
 
+# A spectator on the same room: no seat, so nothing it does is anyone's.
+watcher =: assoc(op "net" assoc(dissoc(op.net "me") "watching" true))
+defn watch-home-fx(): reduce(\(let [r fx-split(update(_1.0 home-in(1 _2)))] vector(r.0 into(_1.1 r.1))) vector(watcher vector()) range(4)).1
+watched =: view(watcher)
+defn texts(cmds): keep(\(get(_ "text")) cmds)
+board-canvas-cmd =: first(filter(\(get(_ "canvas")) view(boxed)))
+
 # A live room copies its board as JSON when it ends; Ctrl+V on another board adds it.
 copied =: json/dump(board-doc(boxed.board))
 exported =: fx-split(update(boxed test-input({"keys" ["ctrl"] "pressed" ["e"]}))).1
@@ -143,4 +150,17 @@ repasted =: test-step(pasted {"keys" ["ctrl"] "pressed" ["v"] "paste" copied})
   expect("a pasted board brings its items" kinds(pasted) ["pen" "box"])
   expect("pasting twice gives new ids, not replacements" count(distinct(repasted.board.order)) 4)
   expect("one undo takes a whole paste back" kinds(test-step(repasted {"keys" ["ctrl"] "pressed" ["z"]})) ["pen" "box"])
-  truthy("an SVG export has the strokes" \(clojure::string/includes?(_ "<polyline")) board-svg(penned.board)))
+  truthy("an SVG export has the strokes" \(clojure::string/includes?(_ "<polyline")) board-svg(penned.board))
+  expect("the board is drawn into a canvas the size of the window" [get(board-canvas-cmd "canvas") get(board-canvas-cmd "size")] ["board" [1024 640]])
+  expect("on the paper, so marker ink blends as on screen" get(board-canvas-cmd "background") PAPER-BG)
+  expect("with every item in it" count(get(first(get(board-canvas-cmd "draw")) "group")) (count(boxed.board.order) + count(dots(first(boxed.desks)))))
+  truthy("and shown as one sprite" \(some(\(get(_ "sprite") == "board") _)) mapcat(\(or(get(_ "group") vector(_))) view(boxed)))
+  expect("a spectator has no desk of its own" my-seat(watcher) nil)
+  expect("so Home pressed by a player sends nothing from it" count(filter(\(or(get(_ "quit") (get(_ "lobby") == "leave"))) watch-home-fx())) 0)
+  expect("its view follows whoever drew last" followed(watcher) 1)
+  expect("and says so" status(watcher) "watching Bo - 1 drawing")
+  truthy("without the tool bar's buttons" \(not(some(\(_ == "Pen") _))) texts(watched))
+  truthy("and with a hint that it is watching" \(some(\(clojure::string/starts-with?(_ "Watching")) _)) texts(watched))
+  expect("Watch turns a lobby join into watching" as-watch(lobby-join("r1" {"meta" {"name" "Ann"}})) {"lobby" "watch" "room" "r1"})
+  expect("drops opening a new room" as-watch(lobby-create({"players" 1})) nil)
+  expect("and lists rooms to watch too" get(as-watch(lobby-list()) "watch") true))

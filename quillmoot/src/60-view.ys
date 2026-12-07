@@ -55,18 +55,33 @@ defn hidden-ids(d):
     d.edit: hash-set(d.edit.id)
     else: hash-set()
 
-# The board as this desk sees it. others: [{"name" "color" "w" [x y] "drag" ..}].
+# The items on the board, minus the ones drawn elsewhere for now.
+defn shown-cmds(d b):
+  hidden =: hidden-ids(d)
+  =>: if(empty?(hidden) mapv(\(_.cmd) board-items(b)) mapv(\(_.cmd) remove(\(contains?(hidden _.id)) board-items(b))))
+
+# The paper, its dots and the finished items go into a canvas the size of
+# the window, drawn through the desk's camera (on the paper colour, so a
+# marker's see-through ink blends with the paper as it would on screen):
+# the engine keeps it on the GPU and draws it again only when its commands
+# change (an item comes or goes, the view pans or zooms),
+# so a still board, or one with a stroke being drawn over it, costs one
+# sprite however many strokes it holds (Bogay/ysengine#409).
+defn board-canvas(d b):
+  cam =: d.cam
+  =>: hash-map("canvas" "board" "size" vector(max(1 long(d.screen.0)) max(1 long(d.screen.1))) "background" PAPER-BG
+               "draw" vector(hash-map("group" vec(concat(dots(d) shown-cmds(d b))) "x" cam.0 "y" cam.1 "scale" cam.2)))
+
+# What goes over the canvas, as this desk sees it. others: [{"name" "color" "w" [x y] "drag" ..}].
 defn board-cmds(s d b others):
   dr =: d.drag
   k =: get(dr "k")
-  hidden =: hidden-ids(d)
-  shown =: if(empty?(hidden) mapv(\(_.cmd) board-items(b)) mapv(\(_.cmd) remove(\(contains?(hidden _.id)) board-items(b))))
   off =: if((k == "move") dr.d vector(0 0))
   moving =: if((k == "move") vector(hash-map("group" mapv(\(_.cmd) keep(\(board-item(b _)) d.sel)) "x" off.0 "y" off.1)) vector())
   theirs =: mapcat(\(drag-cmds(assoc(d "drag" _.drag))) filter(\(_.drag) others))
   mine =: drag-cmds(d)
   note =: if(d.edit vector(editing-cmd(s d b)) vector())
-  =>: vec(concat(shown moving theirs mine note sel-cmds(d b off)))
+  =>: vec(concat(moving theirs mine note sel-cmds(d b off)))
 
 defn pointer-cmd(d o):
   cam =: d.cam
@@ -93,8 +108,16 @@ defn hint-text(d):
 defn hint-line(d):
   =>: hash-map("text" hint-text(d) "x" (BAR-W + 12) "y" (d.screen.1 - 22) "font" "cubic" "size" 12 "color" "#a39d90")
 
+# A spectator's view of desk d: the board and the bars as d sees them,
+# without d's tools (the spectator can't use them) and with its own hint.
+defn watch-view(cmds d):
+  tools =: set(ui-view(d.ui))
+  hint =: hash-map("text" "Watching - you see the board as the last person to draw sees it. Esc leaves." "x" (BAR-W + 12) "y" (d.screen.1 - 22) "font" "cubic" "size" 12 "color" "#a39d90")
+  =>: conj(vec(remove(\(or(contains?(tools _) (_ == hint-line(d)))) cmds)) hint)
+
 defn desk-view(s d b others status):
   cam =: d.cam
-  world =: hash-map("group" vec(concat(dots(d) board-cmds(s d b others))) "x" cam.0 "y" cam.1 "scale" cam.2)
-  area =: hash-map("group" vec(concat(vector(world) mapv(partial(pointer-cmd d) others))) "clip" vector(BAR-W TOP-H (d.screen.0 - BAR-W) (d.screen.1 - TOP-H)))
-  =>: vec(concat(vector(hash-map("rect" vector(0 0 d.screen.0 d.screen.1) "color" PAPER-BG) area hint-line(d)) top-bar(s d status) ui-view(d.ui)))
+  items =: hash-map("sprite" "board" "x" 0 "y" 0 "w" d.screen.0 "h" d.screen.1)
+  world =: hash-map("group" board-cmds(s d b others) "x" cam.0 "y" cam.1 "scale" cam.2)
+  area =: hash-map("group" vec(concat(vector(items world) mapv(partial(pointer-cmd d) others))) "clip" vector(BAR-W TOP-H (d.screen.0 - BAR-W) (d.screen.1 - TOP-H)))
+  =>: vec(concat(vector(board-canvas(d b) hash-map("rect" vector(0 0 d.screen.0 d.screen.1) "color" PAPER-BG) area hint-line(d)) top-bar(s d status) ui-view(d.ui)))
