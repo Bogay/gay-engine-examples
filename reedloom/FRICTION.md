@@ -22,12 +22,19 @@ On Bogay/ysengine main at 8cdb7e4 (after 0.3.0), three more items here are answe
 - **The synth plugin** (#673): the eight drums are made in the app with `synth-tone`,
   `synth-sfx` and `synth-mix` (`src/36-drums.ys`), and a drum track's new Take control
   plays a variant made with `synth-mutate`. The drum WAV files (and the numpy that made
-  them) are gone; Reedloom ships no sound files. Making all five drums of the default
-  kit costs a few milliseconds on the first update.
+  them) are gone; Reedloom ships no sound files. The first update, which makes the five
+  drums of the default kit beside the synth waves, took 380 ms of YS in headless Chromium
+  against 250 ms before; later takes are made one at a time when played.
 - **`movie` mixes sound** (#671): friction 4 is fixed. `gay-engine movie` with a
   recording writes the song to `audio.wav` beside the frames (or into an MP4), so
   `tools/reedloom_render.py`, which ran the app in `gay-engine test` and re-implemented
   the mixer in numpy, is gone. A 25 second demo bounces in about 5 seconds.
+
+Checked in headless Chromium (web export, WebGL2): kicks on every sixteenth at 120 bpm are
+scheduled 125 ms apart (one 50 ms late step in 65, as before); while Lantern Walk plays,
+the gain ramps the engine schedules for voice changes and stops are a median 70 ms ahead
+of the audio clock (16 of 246 at once, against 199 of 362 on main, where they ran at once),
+and the console has no errors.
 
 What is left: the synth tracks still shape notes with volume ramps on looping waves
 (the plugin renders whole notes, which can't follow a live gate or glide), and a
