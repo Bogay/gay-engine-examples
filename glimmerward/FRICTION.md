@@ -51,9 +51,8 @@ five small PNGs.
 
 ## Friction
 
-All six gaps below were fixed in the engine on 2026-12-08, after the engine rev this game
-pins (ysengine #726 to #731, in 0.4.0). The game still works around them; moving it to the
-new features is a follow-up once it pins 0.4.0.
+All six gaps below were fixed in the engine on 2026-12-08 (ysengine #726 to #731, in 0.4.0),
+and the game now uses the fixes; see [After the fixes](#after-the-fixes).
 
 1. **Effects (`vfx/` files) can't play 3D particle systems yet.** Each spell's timeline is
    hand-written in YS: `ramp`, eases and "when does this part start" for every part. This
@@ -84,3 +83,32 @@ new features is a follow-up once it pins 0.4.0.
 7. Small: the constants in `main.ys` aren't visible to `src/` files at load time (they
    load first), so `W` and `H` live in `src/10-yard.ys`. There is no built-in cone mesh,
    so the thorns are thin cubes.
+
+## After the fixes
+
+Moved to the engine at rev 7d2afc8 (main with #732 to #737), 2026-12-08:
+
+- **Effect files**: each spell has a `vfx/<id>.yaml` that plays its particle systems where
+  and when they start (`at: [0, 0.4, 0]`, `t: 0.45`) and its cast and strike sounds. The
+  view no longer passes ages and seeds to eight `particles` commands, and the update no
+  longer queues sounds. What effect files can't hold stays in YS: meshes, ribbons, lights
+  and anything that moves along a path (the seed's arc). The spell timelines in
+  `src/40-spells-view.ys` are 10 lines shorter; most of what is left is mesh and ribbon
+  shapes, which no cue track would replace.
+- **Eases**: `ease-out-cubic` and `ease-out-back` from the prelude replace the game's own.
+- **Bloom**: one `post: bloom` (threshold 0.75, strength 0.9). Bright cores now bleed light.
+  The billboard glows stay: they give a glow its colour and shape, and bloom adds the
+  spill. The HUD's white text glows a little too, since a post step covers the whole frame.
+- **Decals**: a mossy mound (a `mesh-heightfield` patch) now sits under the first dummy.
+  Marks are `mesh-decal`s on `ground(x z)` (the mound's `heightfield-height`, else 0),
+  made when a spell is cast and freed when it ends. Shards, thorns, wind strands, shock
+  rings and the dummy on the mound stand on the ground too, through one `ground`
+  function.
+- **Colour helpers**: nothing to change; they are just faster.
+
+| What | Before | After |
+|---|---|---|
+| Game size | 664 lines of YS | 718 lines of YS (the mound and marks add more than the effect files take away), plus 6 effect files (52 lines) |
+| The demo, 2,400 updates headless (release) | 1.2 ms per update | 1.4 ms per update: `vfx-step` and `vfx-view` for up to 3 effects |
+| Tests | 19 checks | 30 checks: each spell has a good effect file, casts play and end it, marks are made on the mound and freed, and the ground's height |
+

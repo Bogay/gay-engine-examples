@@ -1,8 +1,10 @@
 !ys-0
 
 # The six spells. Each is data here (name, key, colour, how long it lasts,
-# when it strikes and how far) plus a view in 40-spells-view.ys that draws it
-# from its age alone, so a cast in the state is only {spell at t0}.
+# when it strikes and how far, and how big its mark on the ground is) plus
+# an effect file, vfx/<id>.yaml (its particles and sounds, played with
+# vfx-play-3d), and a view in 40-spells-view.ys that draws the rest from its
+# age alone, so a cast in the state is only {spell at t0 seed}.
 
 SPELLS =::
 - name: Cinder Seed
@@ -11,6 +13,7 @@ SPELLS =::
   dur: 2.6
   hit: 0.45
   reach: 2.2
+  mark: 3.8
   blurb: a seed of fire, thrown
 - name: Rime Crown
   id: rime
@@ -18,6 +21,7 @@ SPELLS =::
   dur: 2.9
   hit: 0.5
   reach: 2
+  mark: 5
   blurb: a ring of ice that bursts
 - name: Gale Coil
   id: gale
@@ -39,6 +43,7 @@ SPELLS =::
   dur: 1.9
   hit: 0.45
   reach: 1.4
+  mark: 3.4
   blurb: a lance of morning from the sky
 - name: Thornward
   id: ward
@@ -46,6 +51,7 @@ SPELLS =::
   dur: 4.2
   hit: 0.2
   reach: 2.2
+  mark: 5.2
   blurb: a dome that keeps things out
 
 SPELL-KEYS =:: ['1', '2', '3', '4', '5', '6']
@@ -59,10 +65,25 @@ defn age(s c): s.t - c.t0
 
 defn alive?(s c): age(s c) < spell(c.spell).dur
 
-# Casting: the cast, the apprentice's arm raised, and its sound.
+# A cast's mark on the ground (a mesh named by its seed), and the effects
+# that make it, laid on the ground's heights, and free it when it is done.
+defn mark-name(c): str("mark-" c.seed)
+
+defn mark-make(c):
+  size =: spell(c.spell).mark
+  when size:
+    =>: mesh-decal(mark-name(c) c.at size ground)
+
+defn mark-free(c):
+  when spell(c.spell).mark:
+    =>: hash-map("mesh-free" mark-name(c))
+
+# Casting: the cast, its effect file playing where it lands, its mark on
+# the ground, and the apprentice's arm raised.
 defn cast(s i at):
   c =: hash-map("spell" i "at" at "t0" s.t "seed" s.casts-made)
-  =>: assoc(s "casts" conj(s.casts c) "casts-made" (s.casts-made + 1) "arm-t" s.t "pick" i)
+  s2 =: vfx-play-3d(s spell(i).id p3(at 0) hash-map("id" str("cast/" c.seed)))
+  =>: assoc(s2 "casts" conj(s.casts c) "casts-made" (s.casts-made + 1) "arm-t" s.t "pick" i "effects" vec(keep(identity conj(s.effects mark-make(c)))))
 
 # The dummies a cast strikes this update: those within reach when its
 # strike time falls between the last update and this one.
@@ -75,8 +96,9 @@ defn struck(c t0 t1):
   when strikes-now?(c t0 t1):
     =>: filter(\(v2-dist(dummy-at(_) c.at) <= sp.reach) range(count(DUMMIES)))
 
-# Move the clock, strike dummies, queue strike sounds, shake the camera,
-# and forget casts that have played out.
+# Move the clock, strike dummies, shake the camera, and forget casts that
+# have played out (and their marks). The strike sounds are in the effect
+# files.
 defn spells-step(s dt):
   t1 =: s.t + dt
   strikes =: keep(\(when-let([hit seq(struck(_ s.t t1))] vector(_ hit))) s.casts)
@@ -84,8 +106,8 @@ defn spells-step(s dt):
   booms =: filter(\(strikes-now?(_ s.t t1)) s.casts)
   shake =: reduce(fn([k c] max(k get(SHAKE c.spell))) s.shake booms)
   s2 =: assoc(s "t" t1 "hits" hits "shake" max((shake - (dt * 2.5)) 0))
-  sounds =: map(\(play-sound(str(spell(_.spell).id "-hit") "volume" 0.8)) booms)
-  =>: assoc(s2 "casts" filterv(partial(alive? s2) s2.casts) "sounds" into(s2.sounds sounds))
+  done =: remove(partial(alive? s2) s2.casts)
+  =>: assoc(s2 "casts" filterv(partial(alive? s2) s2.casts) "effects" into(s2.effects keep(mark-free done)))
 
 # How hard each spell's strike shakes the camera.
 SHAKE =:: [0.35, 0.2, 0.1, 0.5, 0.3, 0.12]
