@@ -1,0 +1,117 @@
+!ys-0
+
+# Drawing the yard: the dusk sky (2D, behind), the floor, walls, standing
+# stones, dummies and the apprentice (3D), the spells, the aim ring, and
+# the spell bar (2D, on top).
+
+STARS =: for([i range(40)] vector(mod((i * 173) W) (8 + mod((i * 97) 150)) (1 + mod(i 2))))
+
+defn sky-view():
+  bands =: vector(
+    hash-map("rect" [0 0 640 70] "color" "#16122c")
+    hash-map("rect" [0 70 640 50] "color" "#251c42")
+    hash-map("rect" [0 120 640 40] "color" "#3d2a58")
+    hash-map("rect" [0 160 640 200] "color" "#5a3a62"))
+  stars =: map(\(hash-map("rect" vector(_.0 _.1 _.2 _.2) "color" "#e8e0ff")) STARS)
+  moon =: hash-map("circle" [540 56 18] "color" "#f4ecd0")
+  =>: concat(bands stars vector(moon))
+
+LIGHT =:: {light3d: [-0.5, -1, 0.3], color: '#c8b4e0', ambient: '#3a3450'}
+
+# The floor: a 6 by 6 grid of flagstone tiles, with a low wall round it.
+TILES =: vec(for([i range(6) j range(6)] [((i * 3) - 7.5) 0 ((j * 3) - 7.5)]) )
+
+defn floor-view():
+  wall =: "#5a5266"
+  =>: vector(
+    hash-map("meshes" vec(apply(concat TILES)) "mesh" "plane" "scale" vector(3 1 3) "texture" "flagstones")
+    hash-map("mesh" "cube" "pos" [0 0.25 -9.2] "scale" [18.8 0.5 0.4] "color" wall)
+    hash-map("mesh" "cube" "pos" [0 0.25 9.2] "scale" [18.8 0.5 0.4] "color" wall)
+    hash-map("mesh" "cube" "pos" [-9.2 0.25 0] "scale" [0.4 0.5 18] "color" wall)
+    hash-map("mesh" "cube" "pos" [9.2 0.25 0] "scale" [0.4 0.5 18] "color" wall)
+    hash-map("mesh" "cube" "pos" [0 -2.6 0] "scale" [18.8 5 18.8] "color" "#2e2838"))
+
+defn stone-view(st):
+  a =: st.0
+  h =: st.1
+  =>: hash-map("mesh" "cube" "pos" vector((YARD-R * det-cos(a)) (h / 2) (YARD-R * det-sin(a))) "rot" (0 - a) "scale" vector(0.7 h 0.45) "color" "#77708a")
+
+# A straw dummy on a post. When a spell strikes it, it rocks back and
+# glows in the spell's colour for a moment.
+defn dummy-view(s i):
+  at =: get(DUMMIES i)
+  hit =: get(s.hits i)
+  k =: if(hit (s.t - hit.t) 99)
+  rock =: 0.45 * det-exp(0 - (3 * k)) * det-sin(14 * k)
+  off =: if(hit v3-sub(at p3(hit.from 0)) [0 0 1])
+  away =: if((v3-len(off) > 0.1) v3-norm(off) [0 0 1])
+  glow =: max(0 (1 - (k * 3)))
+  col =: if(hit color-mix("#ffffff" spell(hit.spell).color glow) "#ffffff")
+  parts =: vector(
+    hash-map("mesh" "cylinder" "pos" [0 0.55 0] "scale" [0.1 1.1 0.1] "color" "#6b4a2e")
+    hash-map("mesh" "cylinder" "pos" [0 1.25 0] "scale" [0.55 0.8 0.55] "texture" "straw" "color" col)
+    hash-map("mesh" "cube" "pos" [0 1.45 0] "scale" [1.3 0.14 0.14] "texture" "straw" "color" col)
+    hash-map("mesh" "sphere" "pos" [0 1.9 0] "scale" 0.42 "texture" "straw" "color" col)
+    hash-map("mesh" "cylinder" "pos" [0 0.02 0] "scale" [0.6 0.04 0.6] "color" "#4a3a2a"))
+  =>: hash-map("group" parts "pos" at "rot" vector((rock * away.2) 0 (0 - (rock * away.0))))
+
+# The apprentice: a robe, a hood, and an arm raised for a moment after
+# each cast, with the picked spell glowing in the hand.
+defn caster-view(s):
+  k =: s.t - s.arm-t
+  raise =: if((k < 0.5) det-sin(3.14159 * min(1 (k / 0.5))) 0)
+  col =: spell(s.pick).color
+  pulse =: 0.8 + (0.2 * det-sin(s.t * 5))
+  body =: vector(
+    hash-map("mesh" "cylinder" "pos" [0 0.55 0] "scale" [0.8 1.1 0.8] "color" "#3c3470")
+    hash-map("mesh" "cylinder" "pos" [0 1.15 0] "scale" [0.6 0.3 0.6] "color" "#4a4088")
+    hash-map("mesh" "sphere" "pos" [0 1.5 0] "scale" 0.48 "color" "#2a2450")
+    hash-map("mesh" "sphere" "pos" [0 1.48 -0.12] "scale" 0.3 "color" "#f0d0b0")
+    hash-map("mesh" "cylinder" "pos" [0 1.85 0.05] "scale" [0.22 0.35 0.22] "color" "#2a2450")
+    hash-map("group" vector(hash-map("mesh" "cube" "pos" [0 -0.3 0] "scale" [0.16 0.6 0.16] "color" "#4a4088"))
+      "pos" [0.42 1.25 0] "rot" vector((0 - (1.2 + (0.9 * raise))) 0 0)))
+  hand =: v3-add(CASTER vector(0.42 (1.25 + (0.3 * raise)) (-0.45 - (0.25 * raise))))
+  =>: vector(
+    hash-map("group" body "pos" CASTER)
+    hash-map("billboard" "glow" "pos" hand "w" (0.7 * pulse) "color" col "unlit" true "blend" "add")
+    hash-map("light3d" true "pos" hand "color" col "energy" 0.6 "range" 3))
+
+# The aim: a ring the size of the picked spell's reach.
+defn aim-view(s):
+  sp =: spell(s.pick)
+  when s.aim:
+    =>: ground-ring(s.aim 0.04 sp.reach 0.06 color-alpha(sp.color (0.55 + (0.2 * det-sin(s.t * 6)))))
+
+SLOT-W =: 100
+
+defn slot-view(s i):
+  sp =: spell(i)
+  on =: i == s.pick
+  x =: ((W - (SLOT-W * 6)) / 2) + (i * SLOT-W)
+  =>: vector(
+    hash-map("rect" vector((x + 3) (H - 40) (SLOT-W - 6) 32) "color" if(on [0.1 0.08 0.2 0.85] [0.06 0.05 0.12 0.6]))
+    hash-map("rect" vector((x + 3) (H - 40) (SLOT-W - 6) 2) "color" if(on sp.color "#5a5070"))
+    hash-map("text" str((i + 1)) "x" (x + (SLOT-W / 2)) "y" (H - 35) "size" 1 "align" "center" "color" if(on sp.color "#7a7090"))
+    hash-map("text" sp.name "x" (x + (SLOT-W / 2)) "y" (H - 23) "size" 1 "align" "center" "color" if(on "#ffffff" "#a8a0c0")))
+
+defn hud-view(s):
+  sp =: spell(s.pick)
+  =>: concat(
+    vector(
+      hash-map("text" "GLIMMERWARD" "x" 12 "y" 10 "size" 2 "color" "#f0e6ff" "shadow" [1 1 "#1a1430"])
+      hash-map("text" str(sp.name " - " sp.blurb) "x" 12 "y" 30 "size" 1 "color" sp.color "shadow" [1 1 "#1a1430"])
+      hash-map("text" if(s.demo "demo (V to take over)" "1-6 pick   click or space cast   Q E turn   V demo") "x" (W - 12) "y" 14 "size" 1 "align" "right" "color" "#c8c0e0" "shadow" [1 1 "#1a1430"]))
+    mapcat(partial(slot-view s) range(count(SPELLS))))
+
+defn play-view(s):
+  shake =: s.shake * 0.25
+  wob =: vector((shake * det-sin(s.t * 61)) (shake * det-sin(s.t * 47)) 0)
+  =>: concat(
+    sky-view()
+    vector(cam-view(s.yaw wob) LIGHT)
+    floor-view() map(stone-view STONES)
+    map(partial(dummy-view s) range(count(DUMMIES)))
+    caster-view(s)
+    keep(identity vector(aim-view(s)))
+    mapcat(partial(cast-view s) s.casts)
+    hud-view(s))

@@ -1,0 +1,62 @@
+!ys-0
+
+# Pure parts of Glimmerward: picking, aiming, casting, strikes on the
+# dummies, casts ending, and the demo. How the spells look is checked
+# with `gay-engine shot` (see README.md).
+
+s0 =: test-init(1)
+dt =: 1/60
+
+defn run(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+
+# Picking: number keys, and Tab for the next one.
+picked =: test-step(s0 hash-map("pressed" ["3"]))
+tabbed =: test-step(picked hash-map("pressed" ["tab"]))
+
+# Aiming: D moves the aim to the right (the camera starts looking down -z).
+right =: test-step(s0 hash-map("keys" ["d"]))
+# And never past the edge of the yard.
+pushed =: nth(iterate(\(test-step(_ hash-map("keys" ["w"]))) s0) 200)
+
+# The mouse: the middle of the screen is on the floor near the middle of
+# the yard, and the sky isn't on the floor.
+mid =: floor-point(0 (W / 2) (H / 2) W H)
+sky =: floor-point(0 (W / 2) 2 W H)
+
+# Casting a Cinder Seed at the first dummy.
+aimed =: assoc(s0 "aim" dummy-at(0))
+cast1 =: test-step(aimed hash-map("pressed" ["space"]))
+# Its strike comes FLY seconds later and rocks the dummy.
+landed =: run(cast1 30)
+# The cast is forgotten once it has played out.
+gone =: run(cast1 200)
+
+# A Dawnlance far from every dummy hits nothing.
+missed =: run(test-step(assoc(s0 "aim" [6 6] "pick" 4) hash-map("pressed" ["space"])) 40)
+
+# The demo casts on its own, each spell in turn.
+demo =: run(test-step(s0 hash-map("pressed" ["v"])) 150)
+
+# Casts are capped.
+spam =: reduce(fn([s _] test-step(s hash-map("pressed" ["space"]))) s0 range(20))
+
+=>: check(
+  expect("starts with the first spell" s0.pick 0)
+  expect("a number key picks a spell" picked.pick 2)
+  expect("Tab picks the next" tabbed.pick 3)
+  truthy("D moves the aim right" \(_ > 0) right.aim.0)
+  truthy("the aim stays in the yard" \(_ <= (AIM-R + 0.001)) v-len(pushed.aim))
+  truthy("the middle of the screen aims mid-yard" \(_ < 2) v-len(mid))
+  truthy("pointing high aims at most AIM-R away" \((nil?(_) || (v-len(_) <= (AIM-R + 0.001)))) sky)
+  expect("space casts the picked spell" count(cast1.casts) 1)
+  expect("at the aim" get(first(cast1.casts) "at") dummy-at(0))
+  expect("the arm goes up" cast1.arm-t s0.t)
+  expect("the seed strikes the dummy under it" get-in(landed ["hits" 0 "spell"]) 0)
+  truthy("and the camera shakes" \(_ > 0) landed.shake)
+  expect("a played-out cast is gone" count(gone.casts) 0)
+  expect("a miss strikes nothing" missed.hits hash-map())
+  truthy("the demo casts by itself" \(_ >= 2) demo.casts-made)
+  expect("the demo goes through the spells in turn" mapv(\(_.spell) demo.casts) vec(range(count(demo.casts))))
+  expect("no more than MAX-CASTS at once" count(spam.casts) MAX-CASTS)
+  expect("each spell has a view" count(SPELL-VIEWS) count(SPELLS))
+  truthy("a cast draws something at every age" \(every?(seq _)) for([i range(count(SPELLS)) a [0.3 1 2]] cast-view(assoc(s0 "t" a) hash-map("spell" i "at" [0 0] "t0" 0 "seed" 1)))))
