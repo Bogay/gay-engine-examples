@@ -47,8 +47,9 @@ the dummies in reach rock back and glow in its colour, the camera shakes and its
 
 ## Running it
 
-It needs an engine with 3D `blend: add` (ysengine #721), ribbons (#722), 3D particle files
-(#723), shaders on meshes and the synth's `formant` vowels.
+It needs the engine at rev 426f15c or later, for 3D `blend: add` (ysengine #721), ribbons
+(#722), 3D particle files (#723), shaders on meshes (#724) and the synth's `formant` vowels
+(#725).
 
 ```bash
 gay-engine run glimmerward      # play

@@ -1,11 +1,13 @@
 # Glimmerward: friction log
 
 What building Glimmerward showed about GAY Engine's 3D effects, used the way an outside
-developer would. The game was written against the engine branch that adds the four 3D effect
-parts the "spell effects" gap report asked for: 3D `blend: add` (ysengine #721, merged), 3D
-ribbons (#722), 3D particle files (#723) and `defshader` on meshes, plus `formant` vowels in the synth
-plugin (these two still to open). Nothing else in the engine was changed for it. Same machine as the other examples:
-Linux x86_64 cloud container, 4 cores, no GPU (lavapipe on the desktop).
+developer would (the engine from `cargo install --git https://github.com/Bogay/ysengine
+--rev 426f15c gay-engine --locked`, nothing changed in the engine for the game). The game came
+with the five engine PRs that filled the gaps the "spell effects" gap report found: 3D
+`blend: add` (#721), 3D ribbons (#722), 3D particle files (#723), `defshader` on meshes
+(#724) and `formant` vowels in the synth plugin (#725). Same machine as the other examples:
+Linux x86_64 cloud container, 4 cores, no GPU (lavapipe on the desktop, SwiftShader in
+Chromium).
 
 The game's job is to show that original, readable spell effects can be made from those
 parts alone. There is no effect editor, art pack or bloom, only YS, eight particle files and
@@ -19,6 +21,8 @@ five small PNGs.
 | The demo (2,400 updates, a cast every 1.15 s, up to 3 spells at once) | 1.2 ms per update headless (release), view included, nearly all of it YS; state 7.6 KB, YS heap 44 MB at peak |
 | Where the YS time goes | `det-sin`/`det-cos` for ring and helix points (about 0.35 ms), parsing hex colours in `color-alpha`/`color-mix` (0.25 ms), ribbon loops (0.45 ms in total, with the above) |
 | GPU, headless `shot` (lavapipe, 640 x 360) | 16 ms a frame with spells going (13 frames over the demo). The first frame drawn takes about 400 ms, because the shader pipelines are built then (see 4) |
+| Browser, headless Chromium (offscreen, `tools/web_check.mjs --press v --ticks 600`) | ready 1.6 s on WebGL2, 1.5 s on WebGPU; 1.3 ms per update on WebGL2, 1.2 ms on WebGPU; the two renderers draw the same pixels, and they match the desktop's frame except on 2% of pixels (edges and the small text) |
+| Web export (`bundle --web`, from an engine checkout at the same rev) | 19 MB, 56 files |
 | Tests | 19 checks in `tests/glimmerward.ys`: picking, aiming (keys and the mouse ray), casting, strikes, the cast cap, the demo, and every spell drawing at several ages |
 
 ## What worked well
@@ -70,9 +74,3 @@ five small PNGs.
 7. Small: the constants in `main.ys` aren't visible to `src/` files at load time (they
    load first), so `W` and `H` live in `src/10-yard.ys`. There is no built-in cone mesh,
    so the thorns are thin cubes.
-
-## Not checked yet
-
-- The browser (WebGL2 and WebGPU). The engine PRs are checked there in review, and this
-  game should be run through `tools/web_check.mjs` once all four are merged and the
-  engine rev is fixed.
