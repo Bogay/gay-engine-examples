@@ -1,0 +1,78 @@
+!ys-0
+
+# One update: turn the camera, move the aim, pick and cast spells, and let
+# the demo cast on its own.
+
+TURN-SPEED =: 1.4
+AIM-SPEED =: 5
+# At most this many casts at once; a new one past it waits.
+MAX-CASTS =: 10
+# The demo casts every DEMO-EVERY seconds, each spell in turn at the next
+# dummy.
+DEMO-EVERY =: 1.15
+
+defn held?(s in act): action-held?(in s.binds act)
+defn pressed?(s in act): action-pressed?(in s.binds act)
+
+defn axis(s in neg pos): if(held?(s in pos) 1 0) - if(held?(s in neg) 1 0)
+
+# The camera turns with Q and E (or the right stick) and a right-drag.
+defn turn(s in):
+  drag =: if(get(in.keys "mouse-right") (get-in(in ["mouse" "dx"] 0) * 0.008) 0)
+  =>: assoc(s "yaw" (s.yaw + (axis(s in "cam-left" "cam-right") * TURN-SPEED * in.dt) + drag))
+
+# The aim follows the mouse while it moves over the floor, or W A S D
+# (or the left stick), which move it relative to the camera.
+defn aim(s in):
+  mx =: axis(s in "left" "right")
+  mz =: axis(s in "back" "forward")
+  moved =: (get-in(in ["mouse" "dx"] 0) != 0) || (get-in(in ["mouse" "dy"] 0) != 0)
+  mouse =: when(moved floor-point(s.yaw in.mouse.x in.mouse.y W H))
+  cy =: det-cos(s.yaw)
+  sy =: det-sin(s.yaw)
+  step =: AIM-SPEED * in.dt
+  keyed =: vector((s.aim.0 + (((mx * cy) - (mz * sy)) * step)) (s.aim.1 - (((mz * cy) + (mx * sy)) * step)))
+  r =: v-len(keyed)
+  clamped =: if((r > AIM-R) v-scale(keyed (AIM-R / r)) keyed)
+  =>: assoc(s "aim" (mouse || clamped))
+
+defn pick(s in):
+  hit =: first(filter(\(contains?(in.pressed get(SPELL-KEYS _))) range(count(SPELLS))))
+  next =: pressed?(s in "next")
+  prev =: pressed?(s in "prev")
+  n =: count(SPELLS)
+  cond:
+    hit: assoc(s "pick" hit)
+    next: assoc(s "pick" mod((s.pick + 1) n))
+    prev: assoc(s "pick" mod(((s.pick + n) - 1) n))
+    else: s
+
+defn add-sound(s snd): assoc(s "sounds" conj(s.sounds snd))
+
+defn try-cast(s i at):
+  if (count(s.casts) < MAX-CASTS):
+    add-sound(cast(s i at) play-sound("cast" "volume" 0.5))
+    s
+
+defn demo-cast(s):
+  n =: s.casts-made
+  at =: dummy-at(mod(((n * 2) + 1) count(DUMMIES)))
+  =>: try-cast(assoc(s "aim" at) mod(n count(SPELLS)) at)
+
+# The demo: each spell in turn, at each dummy in turn.
+defn demo(s dt):
+  left =: s.demo-in - dt
+  if (left > 0): assoc(s "demo-in" left) demo-cast(assoc(s "demo-in" (left + DEMO-EVERY)))
+
+defn play-update(s in):
+  dt =: in.dt
+  s1 =: pick(turn(s in) in)
+  s2 =: if(pressed?(s1 in "demo") assoc(s1 "demo" not(s1.demo) "demo-in" 0.3) s1)
+  s3 =: if(s2.demo s2 aim(s2 in))
+  s4 =:
+    cond:
+      s3.demo: demo(s3 dt)
+      pressed?(s3 in "cast"): try-cast(s3 s3.pick s3.aim)
+      else: s3
+  s5 =: spells-step(s4 dt)
+  =>: apply(fx assoc(s5 "sounds" vector()) s5.sounds)
