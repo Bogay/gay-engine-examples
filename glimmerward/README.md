@@ -23,7 +23,7 @@ The parts are additive meshes and billboards, `ribbon` strips, 3D particle files
 | **Gale Coil** | Three ribbons wind up into a funnel, rebuilt from the cast's age every frame. Dust whirls round it (`gale-dust`: `orbit` plus `trail`), and a ground ring wobbles. |
 | **Hush Star** | A black unlit sphere sits inside a violet rim-shader shell. Two tilted ribbon rings spin around it. Motes are pulled in from a shell around it (`hush-pull`: negative `radial` speed). It folds up into a flash and a shock ring. |
 | **Dawnlance** | A turning `rune` circle opens on the floor. A beam (a cylinder with the `beam` shader, plus a white core) drives down into it with an overshoot. Sparks splash up (`dawn-sparks`). |
-| **Thornward** | A dome rises from a ring of thorns: a sphere with the `ward` shader (a lattice, a bright rim and a band that climbs it). Its lower half is hidden by the floor's depth. A green rune circle sits under it, and motes rise inside (`ward-motes`). |
+| **Thornward** | A dome rises from a ring of thorns: a sphere with the `ward` shader (a lattice, a bright rim and a band that climbs it). Its lower half is hidden by the floor's depth. A green rune circle sits under it, and motes rise inside (`ward-motes`). Its strike is sung: a choir chord from detuned saws through the synth's `formant` vowels. |
 
 A cast in the state is only `{spell at t0 seed}`. Each spell's view draws it from its age
 alone (`src/40-spells-view.ys`), so casts cost nothing between frames, and a replay or `shot`
@@ -48,7 +48,7 @@ the dummies in reach rock back and glow in its colour, the camera shakes and its
 ## Running it
 
 It needs an engine with 3D `blend: add` (ysengine #721), ribbons (#722), 3D particle files
-and shaders on meshes.
+(#723), shaders on meshes and the synth's `formant` vowels.
 
 ```bash
 gay-engine run glimmerward      # play

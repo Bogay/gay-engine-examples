@@ -3,8 +3,8 @@
 What building Glimmerward showed about GAY Engine's 3D effects, used the way an outside
 developer would. The game was written against the engine branch that adds the four 3D effect
 parts the "spell effects" gap report asked for: 3D `blend: add` (ysengine #721, merged), 3D
-ribbons (#722), 3D particle files and `defshader` on meshes (both still to open, stacked on
-#722). Nothing else in the engine was changed for it. Same machine as the other examples:
+ribbons (#722), 3D particle files (#723) and `defshader` on meshes, plus `formant` vowels in the synth
+plugin (these two still to open). Nothing else in the engine was changed for it. Same machine as the other examples:
 Linux x86_64 cloud container, 4 cores, no GPU (lavapipe on the desktop).
 
 The game's job is to show that original, readable spell effects can be made from those
@@ -40,7 +40,8 @@ five small PNGs.
   age goes in through a `fade` param, so `time` stays free for motion.
 - **Point lights** sell every strike: the orange of a Cinder Seed on the dummies near it,
   the beam's flash on the floor.
-- **The synth plugin**: seven effects from a few numbers each, with no sound files.
+- **The synth plugin**: seven sounds from a few numbers each, with no sound files. Thornward's
+  strike is a sung choir chord made with the new `formant` vowels.
 - **Lint** caught every YS slip before the first run (mixed operators, `: ` inside a
   string on a code line, unknown names), with the line and the fix.
 
