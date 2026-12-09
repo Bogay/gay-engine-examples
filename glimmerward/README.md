@@ -13,7 +13,7 @@ at 1920 x 1080.
 | | |
 |---|---|
 | Pick a spell | 1-6, Tab, pad shoulders |
-| Aim (the ring on the floor) | the mouse, W A S D, left stick |
+| Aim (the dashed ring on the floor) | the mouse, W A S D, left stick |
 | Cast | click, Space, pad A |
 | Turn the camera | Q and E, right stick, drag with the right button |
 | Demo | V: the yard casts each spell in turn at the dummies |
@@ -22,9 +22,9 @@ at 1920 x 1080.
 
 | Spell | What it is made of |
 |---|---|
-| **Cinder Seed** | A seed of fire flies in an arc. It is a white core, an orange sphere with a rim shader, a soft billboard glow, a tapering ribbon trail and a point light. It bursts into an expanding additive sphere and a ground shock ring (a ribbon lying on the floor). Particles throw sparks (`cinder-burst`: lines and glows) and flames (`cinder-flame`). A `scorch` shader on a ground decal leaves a burnt patch whose embers cool. |
-| **Rime Crown** | A `frost` shader on a ground decal grows six spikes. A ring of ice shards (lit cubes with an additive rim copy) springs up with an overshoot. Snow falls (`rime-snow`), then the shards burst into chips (`rime-shatter`). |
-| **Gale Coil** | Three ribbons wind up into a funnel, rebuilt from the cast's age every frame. Dust whirls round it (`gale-dust`: `orbit` plus `trail`), and a ground ring wobbles. |
+| **Cinder Seed** | The hand flares and throws up sparks, and a seed of fire flies in an arc. The seed is a white core, an orange sphere with a rim shader, a soft glow, a point light and a trail of flame tongues (a ribbon with the `flame-trail` shader). It bursts into a dome of cel flame: a sphere with the `flame-dome` shader, flat red, orange and yellow-white bands, with noise eating it away. It also makes a ground shock ring. Tongues of flame (billboards with the `flame` shader, which licks with value noise) stand on the burnt patch and die down. Particles throw sparks (`cinder-burst`) and flames (`cinder-flame`), and dark smoke rises (`cinder-smoke`, blended rather than added). A `scorch` shader on a ground decal leaves a burnt patch whose embers cool. |
+| **Rime Crown** | A ring spins round the hand, and a stream of mist (a ribbon with the `mist` shader) and glinting ice chips jets out to the target. A wide ring of cold sweeps over the floor. A `frost` shader on a ground decal grows six spikes and leaves a pale coat of rime. A ring of ice shards (lit cubes with an additive rim copy) springs up with an overshoot. Snow falls (`rime-snow`), then the shards burst into chips (`rime-shatter`). |
+| **Gale Coil** | A gust of long, thin, wavy streaks runs from the apprentice to the target, where a small grey twister spins up. It is 14 rings of soft cloud puffs (one `billboards` batch, blended), narrow at the foot and wide at the top, wrapped in three thin white wisps (ribbons). Dust whirls round it (`gale-dust`: `orbit` plus `trail`), and a ground ring wobbles. |
 | **Hush Star** | A black unlit sphere sits inside a violet rim-shader shell. Two tilted ribbon rings spin around it, and three ribbon arms of a disk wind in to it. Motes are pulled in from a shell around it (`hush-pull`: negative `radial` speed). A `lens` post shader bends the frame round the star like a black hole: each pixel is read from further out (`uv - ring^2 / r`), so the wall and the floor behind it curve into a ring, and its middle is dark. The shader finds the star's place on screen with `screen-pos` and leaves what is in front of it alone (`depth(uv)`); it and bloom cover the world's group, so the HUD stays sharp. Dummies near it lean in. It folds up into a flash and a shock ring. |
 | **Dawnlance** | A turning `rune` circle opens on the floor. A beam (a cylinder with the `beam` shader, plus a white core) drives down into it with an overshoot and sends a shock ring out over the floor. Sparks splash up (`dawn-sparks`). |
 | **Thornward** | A dome rises from a ring of thorns: a sphere with the `ward` shader (a lattice, a bright rim and a band that climbs it). Its lower half is hidden by the floor's depth. A green rune circle sits under it, and motes rise inside (`ward-motes`). Its strike is sung: a choir chord from detuned saws through the synth's `formant` vowels. |
@@ -67,7 +67,7 @@ away and the prop grows back. The props are in `src/25-props.ys`.
   the yard's edge.
 - `src/20-spells.ys`: the six spells as data, casting (`vfx-play-3d` and the mark's
   `mesh-decal`), and strikes on the dummies.
-- `src/30-shaders.ys`: the shaders. The ground marks (`rune`, `frost`, `scorch`) work from
+- `src/30-shaders.ys`: the shaders, with value noise (`vnoise`) and flat fire bands (`fire-bands`) as `defshader-fn` helpers. The ground marks (`rune`, `frost`, `scorch`) work from
   `uv`, which a decal lays out as a `plane` does. The rest use the mesh-only inputs `world-normal`, `view-dir` and
   `world-pos` for rims and the beam's bright middle.
 - `src/25-props.ys`: the crates and urns, what each spell does to them, and their pieces' paths.
@@ -77,7 +77,7 @@ away and the prop grows back. The props are in `src/25-props.ys`.
   files' particles (`vfx-view(s "3d")`), the spell bar, the lens and bloom (in a group with
   the world, so they leave the HUD alone). The sky and HUD are laid out on 640 x 360 and scaled by `U` (3), and the text uses the Outfit font.
 - `vfx/`: six effect files, one a spell, and two for props breaking.
-- `particles/`: eleven 3D particle files (`3d: true`).
+- `particles/`: twelve 3D particle files (`3d: true`).
 - `assets/` (a glow, a four-point spark, flagstones, straw, a crate face, planks, the icon) is
   made by `python3 tools/glimmerward_art.py glimmerward`, except the Outfit font
   (`assets/outfit.ttf`, SIL Open Font License, `assets/outfit-OFL.txt`), copied from the
