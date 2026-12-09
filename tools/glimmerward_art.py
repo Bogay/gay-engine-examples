@@ -4,8 +4,8 @@
     python3 tools/glimmerward_art.py glimmerward
 
 Writes glimmerward/assets/: the soft glow and the four-point spark that the
-particles draw as billboards, the yard's flagstones, the dummies' straw and
-the icon. The spells themselves are shaders, meshes, ribbons and particle
+particles draw as billboards, the yard's flagstones, the dummies' straw, the
+crates' boards and the icon. The spells themselves are shaders, meshes, ribbons and particle
 files, and the sounds come from the synth plugin, so there is nothing else
 to make. Everything is drawn from a fixed seed, so running it again gives
 the same files.
@@ -86,6 +86,41 @@ def straw():
     return im
 
 
+def planks():
+    # Rough boards for the crates' pieces: four planks with grain and knots.
+    n = 64
+    im = Image.new("RGBA", (n, n), (120, 82, 46, 255))
+    d = ImageDraw.Draw(im)
+    for k in range(4):
+        y0 = k * 16
+        shade = R.randrange(-16, 16)
+        d.rectangle([0, y0 + 1, n, y0 + 14], fill=(150 + shade, 104 + shade, 60 + shade, 255))
+        for _ in range(10):
+            x = R.randrange(n)
+            yy = y0 + R.randrange(2, 13)
+            d.line([x, yy, x + R.randrange(8, 24), yy], fill=(118 + shade, 80 + shade, 44 + shade, 255))
+        if R.random() < 0.6:
+            x = R.randrange(6, n - 6)
+            d.ellipse([x - 2, y0 + 5, x + 2, y0 + 9], fill=(90, 60, 34, 255))
+    return im
+
+
+def crate():
+    # A crate's face: the boards inside a darker frame, with a cross brace.
+    n = 128
+    im = planks().resize((n, n), Image.NEAREST)
+    d = ImageDraw.Draw(im)
+    f = (86, 56, 32, 255)
+    d.rectangle([0, 0, n - 1, 13], fill=f)
+    d.rectangle([0, n - 14, n - 1, n - 1], fill=f)
+    d.rectangle([0, 0, 13, n - 1], fill=f)
+    d.rectangle([n - 14, 0, n - 1, n - 1], fill=f)
+    d.line([12, 12, n - 13, n - 13], fill=f, width=12)
+    for x, y in [(6, 6), (n - 7, 6), (6, n - 7), (n - 7, n - 7)]:
+        d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(170, 160, 150, 255))
+    return im
+
+
 def icon():
     # A violet ring around a gold spark on night blue.
     n = 64
@@ -102,7 +137,7 @@ def icon():
 def main():
     out = os.path.join(sys.argv[1] if len(sys.argv) > 1 else "glimmerward", "assets")
     os.makedirs(out, exist_ok=True)
-    for name, im in [("glow", glow()), ("spark", spark()), ("flagstones", flagstones()), ("straw", straw()), ("icon", icon())]:
+    for name, im in [("glow", glow()), ("spark", spark()), ("flagstones", flagstones()), ("straw", straw()), ("planks", planks()), ("crate", crate()), ("icon", icon())]:
         im.save(os.path.join(out, name + ".png"))
 
 

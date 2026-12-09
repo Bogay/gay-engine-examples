@@ -63,3 +63,33 @@ defshader beam(uv color):
   face =: pow(abs(dot(world-normal view-dir)) 1.5)
   streak =: 0.65 + (0.35 * sin((uv.x * 60) + (uv.y * 8) + (time * 30)))
   =>: vec4(mix(color.rgb vec3(1 1 1) (face * 0.6)) (face * streak * fade))
+
+# Hush Star bends the light behind it, like a black hole: a pass over
+# the finished frame that reads each pixel from further out, round each
+# star's place on screen. `stars` holds up to four [x y ring strength]:
+# x, y in 0..1 of the frame, and the ring (where the light bends most)
+# in heights of the frame. Read from where a lens would show it,
+# uv - ring^2 / r, so the floor and the stones behind a star bend round it
+# into a ring; the bend fades out a few rings away. Inside the ring's
+# middle is the star's shadow.
+defshader lens(uv color):
+  stars =: param(vec4 4)
+  aspect =: size.x / size.y
+  off =:
+    reduce _ vec2(0 0) range(4):
+      fn(acc i):
+        st =: stars.$i
+        d =: (uv - st.xy) * vec2(aspect 1)
+        r =: max(length(d) 0.0001)
+        ring =: st.z
+        bend =: ((ring * ring) / max(r (ring * 0.6))) * (1 - smoothstep((ring * 2.5) (ring * 5) r)) * st.w
+        =>: if((i < n) (acc + ((d / r) * bend)) acc)
+  # Inside the shadow no light gets out.
+  dark =:
+    reduce _ 1 range(4):
+      fn(acc i):
+        st =: stars.$i
+        r =: length((uv - st.xy) * vec2(aspect 1))
+        =>: if((i < n) min(acc mix(1 smoothstep((st.z * 0.42) (st.z * 0.62) r) st.w)) acc)
+  c =: sample(uv - (off / vec2(aspect 1)))
+  =>: vec4((c.rgb * dark) c.a)

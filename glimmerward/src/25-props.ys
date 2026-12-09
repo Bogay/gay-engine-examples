@@ -1,0 +1,336 @@
+!ys-0
+
+# Things in the yard that break: crates and clay urns. The engine can't
+# cut a mesh, so each prop is made of its broken pieces from the start
+# (a crate of six boards and some splinters, an urn of shards), drawn
+# whole until a spell breaks it. What a spell does to the pieces:
+#
+#   blast   (Cinder Seed, Dawnlance) thrown out from the strike, bouncing
+#   freeze  (Rime Crown) iced over, then shattered with the crown
+#   lift    (Gale Coil) torn apart and carried up the funnel, then flung
+#   pull    (Hush Star) drawn into the star, crushed, and thrown out when
+#           it folds
+#
+# A prop inside a standing Thornward is warded and can't be broken.
+# Broken props mend: the pieces sink away and the prop grows back.
+#
+# Like the spells, a broken prop in the state is only what broke it and
+# when ({how at t0 crack}); the view works every piece out from its age,
+# so a replay or `shot` draws the same frame every time.
+
+PROPS =::
+- {kind: crate, at: [-0.9, -3.0], yaw: 0.3}
+- {kind: urn, at: [1.5, -4.1], yaw: 0}
+- {kind: crate, at: [4.6, -1.8], yaw: -0.5}
+- {kind: urn, at: [3.0, 0.3], yaw: 0}
+- {kind: crate, at: [-2.6, 2.4], yaw: 0.9}
+- {kind: urn, at: [-0.3, 1.9], yaw: 0}
+- {kind: crate, at: [1.0, 3.6], yaw: 0.1}
+- {kind: urn, at: [3.4, 3.4], yaw: 0}
+- {kind: urn, at: [-5.4, 2.6], yaw: 0}
+- {kind: crate, at: [5.6, 1.6], yaw: 0.6}
+
+# What each spell does to props: how, when (seconds into the cast) and how
+# far from where it lands. Thornward breaks nothing.
+BREAKS =::
+- {how: blast, t: 0.45, r: 2.5, power: 1}
+- {how: freeze, t: 0.5, r: 2.3}
+- {how: lift, t: 0.3, r: 2.6}
+- {how: pull, t: 0.4, r: 3.4}
+- {how: blast, t: 0.5, r: 1.9, power: 1.35}
+- null
+
+# How long after the spell takes hold the prop cracks into pieces.
+CRACK-AFTER =:: {blast: 0, freeze: 1.75, lift: 0.3, pull: 0.5}
+# How long after the crack the pieces are let go to fly (lift and pull
+# hold them first).
+RELEASE =:: {blast: 0, freeze: 0, lift: 1.5, pull: 1.8}
+# After the crack: the pieces sink from MEND, the prop grows back over
+# MEND-GROW, and it is whole again at MEND-END.
+MEND =: 6.4
+MEND-GROW =: 6.9
+MEND-END =: 7.5
+
+defn prop(i): get(PROPS i)
+
+# How far a ward (Thornward, spell 5) reaches round where it stands.
+WARD-R =: 2.4
+
+defn warded?(s at):
+  some(\((_.spell == 5) && (age(s _) > 0.15) && (age(s _) < 3.8) && (v2-dist(_.at at) < WARD-R)) s.casts)
+
+# The props a cast takes hold of this update.
+defn grabs-now?(c b t0 t1):
+  bt =: c.t0 + b.t
+  =>: (t0 < bt) && (bt <= t1)
+
+defn grab(s t0 t1 c):
+  b =: get(BREAKS c.spell)
+  if (b && grabs-now?(c b t0 t1)):
+    filter(\(not(get(s.props _)) && (v2-dist(prop(_).at c.at) <= b.r) && not(warded?(s prop(_).at))) range(count(PROPS)))
+    vector()
+
+defn broken(c t1 b):
+  =>: hash-map("how" b.how "at" c.at "t0" c.t0 "power" get(b "power" 1) "crack" (t1 + get(CRACK-AFTER b.how)))
+
+# A prop's crack sound and dust, played as an effect file where it stands.
+defn crack-fx(s i):
+  p =: prop(i)
+  =>: vfx-play-3d(s str("crack-" p.kind) p3(p.at 0.4) hash-map("id" str("crack/" i "/" s.t)))
+
+defn cracks-now?(props t0 t1 i):
+  r =: get(props i)
+  =>: r && (t0 < r.crack) && (r.crack <= t1)
+
+defn mended?(t1 entry): (t1 - val(entry).crack) > MEND-END
+
+# One update for the props: spells take hold of the ones in reach, props
+# crack (with their sound and dust) and mended ones are whole again.
+defn props-step(s t0 t1):
+  grabbed =: mapcat(fn([c] map(\(vector(_ c)) grab(s t0 t1 c))) s.casts)
+  props =: reduce(fn([m [i c]] assoc(m i broken(c t1 get(BREAKS c.spell)))) s.props grabbed)
+  cracking =: filter(partial(cracks-now? props t0 t1) range(count(PROPS)))
+  mended =: into(hash-map() remove(partial(mended? t1) props))
+  =>: reduce(crack-fx assoc(s "props" mended) cracking)
+
+# --- The pieces.
+#
+# A piece is [offset scale rot]: where it sits in the whole prop (its
+# own yaw 0), its size, and how it is turned. Each lies flat with its
+# thin side (y) down when rx and rz are whole turns of pi.
+
+PI =: 3.141592653589793
+CRATE =: 0.72
+BOARD =: 0.08
+
+defn crate-pieces():
+  h =: CRATE / 2
+  e =: h - (BOARD / 2)
+  board =: vector(CRATE BOARD CRATE)
+  =>: vector(
+    vector(vector(0 (CRATE - (BOARD / 2)) 0) board [0 0 0])
+    vector(vector(0 (BOARD / 2) 0) board [0 0 0])
+    vector(vector(0 h e) board vector((PI / 2) 0 0))
+    vector(vector(0 h (0 - e)) board vector((PI / 2) 0 0))
+    vector(vector(e h 0) board vector(0 0 (PI / 2)))
+    vector(vector((0 - e) h 0) board vector(0 0 (PI / 2)))
+    vector(vector(0.1 0.3 0.05) [0.5 0.06 0.08] [0 0.7 0])
+    vector(vector(-0.12 0.42 -0.08) [0.42 0.05 0.07] [0 -0.4 0])
+    vector(vector(0 0.25 0.1) [0.36 0.05 0.06] [0 1.9 0]))
+
+# The urn's shards stand round it, facing out: two rings of four, and
+# two from the neck.
+defn shard-piece(ring k):
+  ang =: ((k * PI) / 2) + (ring * 0.785)
+  y =: 0.22 + (ring * 0.3)
+  r =: 0.27
+  =>: vector(vector((r * clojure::math/cos(ang)) y (r * clojure::math/sin(ang))) [0.34 0.06 0.32] vector((PI / 2) ((PI / 2) - ang) 0))
+
+defn urn-pieces():
+  rings =: for([ring range(2) k range(4)] shard-piece(ring k))
+  =>: concat(rings vector(
+    vector([0.08 0.8 0] [0.2 0.05 0.16] vector((PI / 2) (PI / 2) 0))
+    vector([-0.08 0.8 0] [0.2 0.05 0.16] vector((PI / 2) (PI / 2) 0))))
+
+PIECES =: hash-map("crate" vec(crate-pieces()) "urn" vec(urn-pieces()))
+
+defn piece-look(kind):
+  if (kind == "crate"):
+    hash-map("texture" "planks" "color" "#ffffff")
+    hash-map("color" "#b8643c")
+
+# A number from 0 to 1 for each prop, piece and use, the same every time.
+defn rnd(i j k):
+  r =: clojure::math/sin((i * 12.9898) + (j * 78.233) + (k * 37.719)) * 43758.5453
+  =>: r - clojure::math/floor(r)
+
+defn rot-y(o yaw):
+  c =: clojure::math/cos(yaw)
+  n =: clojure::math/sin(yaw)
+  =>: vector(((o.0 * c) + (o.2 * n)) o.1 ((o.2 * c) - (o.0 * n)))
+
+# Where a piece of prop i is while the prop is whole.
+defn piece-home(i pc):
+  p =: prop(i)
+  o =: rot-y(pc.0 p.yaw)
+  =>: vector((p.at.0 + o.0) (o.1 + ground(p.at.0 p.at.1)) (p.at.1 + o.2))
+
+# --- Flying: thrown pieces fall, bounce a few times and slide to a stop.
+
+G =: 16
+BOUNCE =: 0.38
+DRAG =: 2.6
+
+# Height above the ground y0 + vy t - g t^2 / 2 that bounces: each landing
+# keeps BOUNCE of its speed, and a slow one stops.
+defn bounce-y(y vy t n):
+  tl =: (vy + clojure::math/sqrt(max(0 ((vy * vy) + (2 * G * y))))) / G
+  up =: BOUNCE * ((G * tl) - vy)
+  cond:
+    (t < tl): (y + (vy * t)) - ((G * t * t) / 2)
+    ((n >= 3) || (up < 1.2)): 0
+    else: bounce-y(0 up (t - tl) (n + 1))
+
+# When the bouncing stops.
+defn rest-t(y vy n):
+  tl =: (vy + clojure::math/sqrt(max(0 ((vy * vy) + (2 * G * y))))) / G
+  up =: BOUNCE * ((G * tl) - vy)
+  if ((n >= 3) || (up < 1.2)): tl (tl + rest-t(0 up (n + 1)))
+
+YARD-IN =: 8.6
+
+# A thrown piece t seconds after it left p0 at speed v: [pos rest-time].
+defn fly(p0 v half t):
+  k =: (1 - clojure::math/exp(0 - (DRAG * t))) / DRAG
+  x =: p0.0 + (v.0 * k)
+  z =: p0.2 + (v.2 * k)
+  r =: clojure::math/sqrt(((x * x) + (z * z)))
+  in =: if((r > YARD-IN) (YARD-IN / r) 1)
+  base =: ground((x * in) (z * in)) + half
+  y0 =: max(0 (p0.1 - half))
+  =>: vector(vector((x * in) (base + bounce-y(y0 v.1 t 0)) (z * in)) rest-t(y0 v.1 0))
+
+# A spun rotation that settles flat by the time the piece comes to rest.
+defn settle(rot0 w t rest):
+  tt =: min(t rest)
+  spun =: vector((rot0.0 + (w.0 * tt)) (rot0.1 + (w.1 * tt)) (rot0.2 + (w.2 * tt)))
+  flat =: vector((PI * clojure::math/round((spun.0 / PI))) spun.1 (PI * clojure::math/round((spun.2 / PI))))
+  k =: ramp(t (rest - 0.35) rest)
+  =>: vector(lerp(spun.0 flat.0 k) spun.1 lerp(spun.2 flat.2 k))
+
+# How a piece spins: a turn rate on each axis.
+defn spin(i j):
+  =>: vector((((rnd(i j 4) * 2) - 1) * 9) (((rnd(i j 5) * 2) - 1) * 6) (((rnd(i j 6) * 2) - 1) * 9))
+
+# Thrown out from `from` (x z) at strength power.
+defn blast-speed(i j p0 from power):
+  dx =: p0.0 - from.0
+  dz =: p0.2 - from.1
+  d =: max(0.3 clojure::math/sqrt(((dx * dx) + (dz * dz))))
+  sp =: power * (2.2 + (2 * rnd(i j 1)))
+  jx =: (rnd(i j 2) - 0.5) * 1.6
+  jz =: (rnd(i j 3) - 0.5) * 1.6
+  =>: vector((((dx / d) * sp) + jx) (power * (3.2 + (3 * rnd(i j 7)))) (((dz / d) * sp) + jz))
+
+# --- Held: where lift and pull carry a piece before they let it go.
+
+# Up Gale Coil's funnel (it turns the same way as its strands).
+defn lift-at(r i j a home):
+  ca =: a - CRACK-AFTER.lift
+  h =: (0.4 + (3 * ease-in-out-sine(ramp(ca 0 1.5)))) * (0.6 + (0.4 * rnd(i j 8)))
+  rad =: 0.5 + (0.35 * h)
+  ang =: (rnd(i j 9) * PI * 2) - (a * 7)
+  x =: r.at.0 + (rad * clojure::math/cos(ang))
+  z =: r.at.1 + (rad * clojure::math/sin(ang))
+  =>: v3-lerp(home vector(x (h + ground(x z)) z) ease-out-cubic(ramp(ca 0 0.45)))
+
+# Into Hush Star: round and round, closer and closer, crushed small.
+defn pull-at(r i j a home):
+  ca =: a - CRACK-AFTER.pull
+  e =: ease-in-cubic(ramp(ca 0 RELEASE.pull))
+  c =: p3(r.at HUSH-Y)
+  rad =: 0.95 * (1 - (0.75 * e))
+  ang =: (rnd(i j 9) * PI * 2) + (a * (2 + (6 * e)))
+  tilt =: (rnd(i j 10) - 0.5) * 1.2
+  orbit =: vector((c.0 + (rad * clojure::math/cos(ang))) (c.1 + (rad * tilt)) (c.2 + (rad * clojure::math/sin(ang))))
+  =>: v3-lerp(home orbit ease-in-out-sine(ramp(ca 0 0.9)))
+
+# The speed a held piece is let go with.
+defn release-speed(r i j how):
+  if (how == "lift"): lift-speed(i j) blast-speed(i j pull-from(r i j) r.at 1.5)
+
+defn lift-speed(i j):
+  =>: vector((((rnd(i j 2) * 2) - 1) * 3) (1.5 + (2 * rnd(i j 7))) (((rnd(i j 3) * 2) - 1) * 3))
+
+# Which way a crushed piece is thrown when the star folds: from a point
+# near the star's foot, so the pieces go every way.
+defn pull-from(r i j): vector((r.at.0 + (rnd(i j 2) - 0.5)) 0 (r.at.1 + (rnd(i j 3) - 0.5)))
+
+# Where lift and pull hold a piece, `a` seconds after the crack.
+defn held-at(r i j a home):
+  cond:
+    (r.how == "lift"): lift-at(r i j (a + CRACK-AFTER.lift) home)
+    (r.how == "pull"): pull-at(r i j (a + CRACK-AFTER.pull) home)
+    else: home
+
+# Piece j of broken prop i, `a` seconds after the crack: [pos rot shrink].
+defn piece-at(r i j pc a home):
+  how =: r.how
+  rel =: get(RELEASE how)
+  rot0 =: vector(pc.2.0 (pc.2.1 + prop(i).yaw) pc.2.2)
+  w =: spin(i j)
+  half =: pc.1.1 / 2
+  crushed =: if((how == "pull") (1 - (0.4 * ease-in-cubic(ramp(a 0 rel)))) 1)
+  held =: held-at(r i j a home)
+  if (a < rel):
+    vector(held vector((rot0.0 + (w.0 * a)) (rot0.1 + (w.1 * a)) (rot0.2 + (w.2 * a))) crushed)
+    thrown(r i j a home rel rot0 w half crushed)
+
+defn thrown(r i j a home rel rot0 w half crushed):
+  from =: if((rel > 0) held-at(r i j rel home) home)
+  v =: if((rel > 0) release-speed(r i j r.how) blast-speed(i j home r.at r.power))
+  f =: fly(from v half (a - rel))
+  =>: vector(f.0 settle(rot0 w a (rel + f.1)) crushed)
+
+# --- Drawing props.
+
+ICE =: "#cdeeff"
+
+defn crate-view(col): vector(
+  hash-map("mesh" "cube" "pos" vector(0 (CRATE / 2) 0) "scale" CRATE "texture" "crate" "color" col))
+
+defn urn-view(col): vector(
+  hash-map("mesh" "sphere" "pos" [0 0.36 0] "scale" [0.6 0.7 0.6] "color" color-mix("#b8643c" col 0.5))
+  hash-map("mesh" "cylinder" "pos" [0 0.44 0] "scale" [0.61 0.07 0.61] "color" color-mix("#e2b058" col 0.5))
+  hash-map("mesh" "cylinder" "pos" [0 0.74 0] "scale" [0.26 0.2 0.26] "color" color-mix("#a85a34" col 0.5))
+  hash-map("mesh" "cylinder" "pos" [0 0.85 0] "scale" [0.36 0.05 0.36] "color" color-mix("#c47048" col 0.5)))
+
+# A whole prop, `grow` (0 to 1) of its size, tinted toward col.
+defn whole-view(i grow col tilt):
+  p =: prop(i)
+  parts =: if((p.kind == "crate") crate-view(col) urn-view(if((col == "#ffffff") "#b8643c" col)))
+  =>: hash-map("group" parts "pos" p3(p.at 0) "rot" vector(tilt.0 p.yaw tilt.1) "scale" vector(grow grow grow))
+
+# Before the crack: iced over (freeze), lifting and shaking (lift, pull).
+defn held-whole(s i r):
+  b =: s.t - (r.crack - get(CRACK-AFTER r.how))
+  k =: ramp(b 0 0.35)
+  shake =: 0.12 * k * clojure::math/sin(b * 55)
+  cond:
+    (r.how == "freeze"): vector(whole-view(i 1 color-mix("#ffffff" ICE k) [0 0]) ice-shell(i k))
+    else: vector(whole-view(i 1 "#ffffff" vector(shake (0 - shake))))
+
+# The ice round a frozen prop: a rim of light round a box over it.
+defn ice-shell(i k):
+  p =: prop(i)
+  =>: hash-map("mesh" "cube" "pos" p3(p.at 0.42) "rot" p.yaw "scale" vector(0.92 0.95 0.92) "color" "#9ad8ff" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 1.6 "fade" (0.85 * k)))
+
+defn piece-view(r i a pcs look col sink fade j):
+  pc =: get(pcs j)
+  q =: piece-at(r i j pc a piece-home(i pc))
+  pos =: q.0
+  =>: merge(look hash-map("mesh" "cube" "pos" vector(pos.0 (pos.1 - sink) pos.2) "rot" q.1 "scale" v3-scale(pc.1 (q.2 * max(fade 0.01))) "color" col))
+
+defn pieces-view(s i r a):
+  p =: prop(i)
+  pcs =: get(PIECES p.kind)
+  look =: piece-look(p.kind)
+  sink =: 0.5 * ease-in-cubic(ramp(a MEND (MEND + 0.6)))
+  fade =: 1 - ramp(a MEND (MEND + 0.6))
+  ice =: if((r.how == "freeze") (1 - ramp(a 0.3 1.6)) 0)
+  dark =: if((r.how == "pull") ramp(a 0.8 RELEASE.pull) 0)
+  base =: if((p.kind == "crate") "#ffffff" "#b8643c")
+  col =: color-mix(color-mix(base ICE ice) "#4a3070" (0.45 * dark))
+  =>: if((fade > 0) map(partial(piece-view r i a pcs look col sink fade) range(count(pcs))) vector())
+
+defn prop-view(s i):
+  r =: get(s.props i)
+  cond:
+    not(r): vector(whole-view(i 1 "#ffffff" [0 0]))
+    (s.t < r.crack): held-whole(s i r)
+    else:
+      a =: s.t - r.crack
+      grow =: ease-out-back(ramp(a MEND-GROW MEND-END))
+      =>: concat(pieces-view(s i r a) if((a > MEND-GROW) vector(whole-view(i grow "#ffffff" [0 0])) vector()))
+
+defn props-view(s): mapcat(partial(prop-view s) range(count(PROPS)))
