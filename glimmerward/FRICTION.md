@@ -148,3 +148,19 @@ change the yard, and a black hole that bends space.
 | Game size | 718 lines of YS | 1,169 lines of YS, plus 2 effect files and 3 particle files for breaking |
 | The demo, 2,400 updates headless (release) | 1.8 ms per update | 4.1 ms per update: most of the new cost is working out up to 90 pieces' paths in YS every frame |
 | Tests | 30 checks | 38 checks: a seed breaks the crate under it (with its crack), the pieces come to rest on the floor, the crate mends, Thornward wards it, and Hush Star takes hold of every prop in reach |
+
+## Lens and bloom on the world alone
+
+2026-12-09, engine a76e337: posts inside a group (ysengine #739) and depth and the camera in
+post shaders (#741), built from the limits above.
+
+- The sky, the yard and the spells are in one group with `post: lens` and `post: bloom`,
+  and the HUD comes after it. The HUD no longer bends under a star or glows under bloom.
+- The lens gets each star's middle in the world and its radius (`[x y z r]`) and finds
+  its place, distance and ring size with `screen-pos`, so `cam3-project` and the camera
+  map it needed are gone from the view (8 lines shorter). It bends and darkens only
+  pixels whose `depth(uv)` is past the star's near side, so a dummy in front of a star
+  stays straight while the floor behind it still curves into the ring.
+- The ribbon rings and glows are `blend: add` and write no depth, so the lens sees what
+  is behind them and bends them with it, as before.
+

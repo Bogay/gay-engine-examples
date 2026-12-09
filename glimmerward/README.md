@@ -25,7 +25,7 @@ at 1920 x 1080.
 | **Cinder Seed** | A seed of fire flies in an arc. It is a white core, an orange sphere with a rim shader, a soft billboard glow, a tapering ribbon trail and a point light. It bursts into an expanding additive sphere and a ground shock ring (a ribbon lying on the floor). Particles throw sparks (`cinder-burst`: lines and glows) and flames (`cinder-flame`). A `scorch` shader on a ground decal leaves a burnt patch whose embers cool. |
 | **Rime Crown** | A `frost` shader on a ground decal grows six spikes. A ring of ice shards (lit cubes with an additive rim copy) springs up with an overshoot. Snow falls (`rime-snow`), then the shards burst into chips (`rime-shatter`). |
 | **Gale Coil** | Three ribbons wind up into a funnel, rebuilt from the cast's age every frame. Dust whirls round it (`gale-dust`: `orbit` plus `trail`), and a ground ring wobbles. |
-| **Hush Star** | A black unlit sphere sits inside a violet rim-shader shell. Two tilted ribbon rings spin around it, and three ribbon arms of a disk wind in to it. Motes are pulled in from a shell around it (`hush-pull`: negative `radial` speed). A `lens` post shader bends the frame round the star like a black hole: each pixel is read from further out (`uv - ring^2 / r`), so the wall and the floor behind it curve into a ring, and its middle is dark. The star's place on screen comes from `cam3-project`. Dummies near it lean in. It folds up into a flash and a shock ring. |
+| **Hush Star** | A black unlit sphere sits inside a violet rim-shader shell. Two tilted ribbon rings spin around it, and three ribbon arms of a disk wind in to it. Motes are pulled in from a shell around it (`hush-pull`: negative `radial` speed). A `lens` post shader bends the frame round the star like a black hole: each pixel is read from further out (`uv - ring^2 / r`), so the wall and the floor behind it curve into a ring, and its middle is dark. The shader finds the star's place on screen with `screen-pos` and leaves what is in front of it alone (`depth(uv)`); it and bloom cover the world's group, so the HUD stays sharp. Dummies near it lean in. It folds up into a flash and a shock ring. |
 | **Dawnlance** | A turning `rune` circle opens on the floor. A beam (a cylinder with the `beam` shader, plus a white core) drives down into it with an overshoot and sends a shock ring out over the floor. Sparks splash up (`dawn-sparks`). |
 | **Thornward** | A dome rises from a ring of thorns: a sphere with the `ward` shader (a lattice, a bright rim and a band that climbs it). Its lower half is hidden by the floor's depth. A green rune circle sits under it, and motes rise inside (`ward-motes`). Its strike is sung: a choir chord from detuned saws through the synth's `formant` vowels. |
 
@@ -74,8 +74,8 @@ away and the prop grows back. The props are in `src/25-props.ys`.
 - `src/40-spells-view.ys`: each spell's view.
 - `src/50-play.ys`: one update, and the demo.
 - `src/60-view.ys`: the sky, the yard, the dummies, the props, the apprentice, the effect
-  files' particles (`vfx-view(s "3d")`), the spell bar, the lens and bloom. The sky and HUD
-  are laid out on 640 x 360 and scaled by `U` (3), and the text uses the Outfit font.
+  files' particles (`vfx-view(s "3d")`), the spell bar, the lens and bloom (in a group with
+  the world, so they leave the HUD alone). The sky and HUD are laid out on 640 x 360 and scaled by `U` (3), and the text uses the Outfit font.
 - `vfx/`: six effect files, one a spell, and two for props breaking.
 - `particles/`: eleven 3D particle files (`3d: true`).
 - `assets/` (a glow, a four-point spark, flagstones, straw, a crate face, planks, the icon) is
@@ -85,10 +85,11 @@ away and the prop grows back. The props are in `src/25-props.ys`.
 
 ## Running it
 
-It needs the engine at rev 7d2afc8 or later (0.4.0): 3D `blend: add` (ysengine #721),
+It needs the engine at rev a76e337 or later: 3D `blend: add` (ysengine #721),
 ribbons (#722), 3D particle files (#723), shaders on meshes (#724), the synth's `formant`
 vowels (#725), and from the friction below `cubic` and `back` eases (#733), `vfx-play-3d`
-(#735), `mesh-decal` (#736) and `post: bloom` (#737).
+(#735), `mesh-decal` (#736), `post: bloom` (#737), and a post inside a group (#739) and
+`depth`/`screen-pos` in post shaders (#741).
 
 ```bash
 gay-engine run glimmerward      # play
