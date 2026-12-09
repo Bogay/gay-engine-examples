@@ -1,0 +1,95 @@
+!ys-0
+
+# The two sister panes. A pane sits on one face of a solid cell: `cell`,
+# `n` the way the face looks (into the air) and `up` the way its top is.
+# Whatever goes into one comes out of the other, turned the way the panes
+# are turned: out of a floor pane after a fall is out of a wall pane at the
+# same speed.
+
+PANES =: vector("rose" "jade")
+PANE-COLORS =::
+  rose: '#ff6f91'
+  jade: '#3fd6a0'
+
+defn other-pane(name): if((name == "rose") "jade" "rose")
+
+# A pane's top: straight up on a wall; on a floor or a ceiling, the way
+# the glasswright faced when setting it.
+defn pane-up(n yaw):
+  fx =: (- det-sin(yaw))
+  fz =: (- det-cos(yaw))
+  cond:
+    not(zero?(n.1)): if((abs(fx) > abs(fz)) vector(sgn(fx) 0 0) vector(0 0 sgn(fz)))
+    else: vector(0 1 0)
+
+defn pane-right(p): v3-cross(p.up p.n)
+
+defn pane-mid(p): v3-add(cell-mid(p.cell) p.n)
+
+defn paired?(s): boolean(s.panes.rose && s.panes.jade)
+
+# A direction through pane P, as it comes out of pane Q: its parts along
+# P's right, up and normal become Q's -right, up and -normal.
+defn pane-turn(P Q v):
+  a =: v3-dot(v pane-right(P))
+  b =: v3-dot(v P.up)
+  c =: v3-dot(v P.n)
+  =>: v3-add(v3-add(v3-scale(pane-right(Q) (- a)) v3-scale(Q.up b)) v3-scale(Q.n (- c)))
+
+defn pane-point(P Q p): v3-add(pane-mid(Q) pane-turn(P Q v3-sub(p pane-mid(P))))
+
+# The axis a pane's face is across (0 x, 1 y, 2 z).
+defn n-axis(n): if(zero?(n.0) if(zero?(n.1) 2 1) 0)
+
+# Does a body from lo to hi fit in the pane's face, on the face's two axes?
+defn fits-axis?(p lo hi k):
+  a =: get(p.cell k) * CELL
+  =>: (get(lo k) >= (a - 0.02)) && (get(hi k) <= (a + CELL + 0.02))
+
+defn fits-face?(p lo hi):
+  k =: n-axis(p.n)
+  =>: every?(\((_ == k) || fits-axis?(p lo hi _)) [0 1 2])
+
+defn pane-on?(p c lo hi): (p.cell == c) && fits-face?(p lo hi)
+
+# A pane lets a body that fits in its face into its cell, while it has a
+# sister to send the body to.
+defn pane-lets?(s c lo hi):
+  =>: paired?(s) && (pane-on?(s.panes.rose c lo hi) || pane-on?(s.panes.jade c lo hi))
+
+# Which pane, if any, a body's middle went through from b0 to b1.
+defn crossed(s b0 b1):
+  m0 =: body-mid(b0)
+  m1 =: body-mid(b1)
+  went =:
+    fn(name):
+      p =: get(s.panes name)
+      c =: pane-mid(p)
+      =>: (v3-dot(v3-sub(m0 c) p.n) > 0) && (v3-dot(v3-sub(m1 c) p.n) <= 0) && fits-face?(p body-min(b1) body-max(b1))
+  =>: when(paired?(s) first(filter(went PANES)))
+
+defn clamp-to(v lo hi): max(lo min(hi v))
+
+# Keep a body that came out of pane Q inside Q's face on its two axes.
+defn fit-in-face(Q b):
+  k =: n-axis(Q.n)
+  lo =: \((get(Q.cell _) * CELL) + 0.01)
+  hi =: \(((get(Q.cell _) + 1) * CELL) - 0.01)
+  bx =: if((k == 0) b assoc(b "x" clamp-to(b.x (lo(0) + b.hw) (hi(0) - b.hw))))
+  by =: if((k == 1) bx assoc(bx "y" clamp-to(bx.y lo(1) (hi(1) - bx.h))))
+  =>: if((k == 2) by assoc(by "z" clamp-to(by.z (lo(2) + by.hw) (hi(2) - by.hw))))
+
+# Send a body through pane `name` to its sister: place and speed turned.
+defn through(s name b):
+  P =: get(s.panes name)
+  Q =: get(s.panes other-pane(name))
+  m =: pane-point(P Q body-mid(b))
+  v =: pane-turn(P Q vector(b.vx b.vy b.vz))
+  =>: fit-in-face(Q merge(b hash-map("x" m.0 "y" (m.1 - (b.h / 2)) "z" m.2 "vx" v.0 "vy" v.1 "vz" v.2)))
+
+# Setting a pane where the glasswright looks: only on pale stone, never on
+# a fixed pane or on its sister's face.
+defn can-set?(s name hit):
+  P =: get(s.panes name)
+  Q =: get(s.panes other-pane(name))
+  =>: boolean(hit && (get(s.lv.cells hit.cell) == "o") && not(P && P.fixed) && not(Q && (Q.cell == hit.cell) && (Q.n == hit.n)))

@@ -1,0 +1,113 @@
+!ys-0
+
+# The grid: loading a level, which cells are solid, bodies (the glasswright
+# and the counterweight) moving and landing, and rays through the grid.
+
+CELL =: 2
+GRAVITY =: 20
+MAX-FALL =: 30
+SOLID-KINDS =: set(["#" "o" "D"])
+
+defn char-at(row x): subs(row x (x + 1))
+
+defn row-entries(y z row): map(\(vector(vector(_ y z) char-at(row _))) range(count(row)))
+
+defn layer-entries(y layer): apply(concat map(partial(row-entries y) range(count(layer)) layer))
+
+# Every cell of a level as [[x y z] kind], air included.
+defn level-entries(lv): apply(concat map(layer-entries range(count(lv.layers)) lv.layers))
+
+defn kind-cells(entries kind): mapv(first filter(\(second(_) == kind) entries))
+
+# A level ready to play: its solid cells as a map, and where things start.
+defn load-level(i):
+  lv =: nth(LEVELS i)
+  entries =: level-entries(lv)
+  =>: merge(lv hash-map(
+    "index" i
+    "cells" into(hash-map() filter(\(SOLID-KINDS(second(_))) entries))
+    "start" first(kind-cells(entries "S"))
+    "exit" first(kind-cells(entries "E"))
+    "box" first(kind-cells(entries "B"))
+    "plates" kind-cells(entries "P")
+    "doors" kind-cells(entries "D")))
+
+defn cell-of(v): long(floor((v / CELL)))
+
+defn cell-mid(c): vector(((c.0 * CELL) + 1) ((c.1 * CELL) + 1) ((c.2 * CELL) + 1))
+
+# Is cell c solid now? Shutters are open while every plate is pressed.
+defn solid?(s c):
+  k =: get(s.lv.cells c)
+  =>: boolean(k && ((k != "D") || not(s.open)))
+
+# A body is a box standing on its feet: x z its middle, y its feet, hw its
+# half width, h its height.
+defn body-min(b): vector((b.x - b.hw) b.y (b.z - b.hw))
+defn body-max(b): vector((b.x + b.hw) (b.y + b.h) (b.z + b.hw))
+defn body-mid(b): vector(b.x (b.y + (b.h / 2)) b.z)
+
+defn span(a b): range(cell-of(a) inc(cell-of((b - 0.0001))))
+
+defn cells-under(lo hi):
+  xs =: span(lo.0 hi.0)
+  ys =: span(lo.1 hi.1)
+  zs =: span(lo.2 hi.2)
+  =>: apply(concat map(fn([x] apply(concat map(fn([y] map(\(vector(x y _)) zs)) ys))) xs))
+
+# Does the body overlap a solid cell? A pane lets a body that fits in its
+# face into the cell behind it (pane-lets? in 30-panes.ys).
+defn body-hits?(s b):
+  lo =: body-min(b)
+  hi =: body-max(b)
+  =>: boolean(some(\(solid?(s _) && not(pane-lets?(s _ lo hi))) cells-under(lo hi)))
+
+# Move along one axis; blocked, stay put and lose the speed on that axis.
+defn move-axis(s b k vk d):
+  moved =: assoc(b k (get(b k) + d))
+  if body-hits?(s moved):
+    then: assoc(b vk 0)
+    else: moved
+
+# One step of a body: gravity, then x, z and y in turn (y last, so landing
+# is known). `ground` says it stood on something this step.
+defn body-step(s b dt):
+  vy =: max((b.vy - (GRAVITY * dt)) (- MAX-FALL))
+  b1 =: assoc(b "vy" vy)
+  bx =: move-axis(s b1 "x" "vx" (b1.vx * dt))
+  bz =: move-axis(s bx "z" "vz" (bx.vz * dt))
+  by =: move-axis(s bz "y" "vy" (vy * dt))
+  =>: assoc(by "ground" ((vy < 0) && zero?(by.vy)))
+
+# The first solid cell along a ray from o in the unit direction d (a grid
+# walk, one cell boundary at a time), within `most` units: {"cell" c "n"
+# the face's normal "t" how far}, or nil.
+defn axis-start(o d c):
+  cond:
+    (d > 0): (((c + 1) * CELL) - o) / d
+    (d < 0): ((c * CELL) - o) / d
+    else: 1000000.0
+
+defn axis-step(d): if(zero?(d) 1000000.0 abs((CELL / d)))
+
+defn sgn(d): if((d > 0) 1 -1)
+
+defn first-axis(t):
+  cond:
+    ((t.0 <= t.1) && (t.0 <= t.2)): 0
+    (t.1 <= t.2): 1
+    else: 2
+
+defn ray-cells(s o d most):
+  c0 =: vector(cell-of(o.0) cell-of(o.1) cell-of(o.2))
+  t0 =: vector(axis-start(o.0 d.0 c0.0) axis-start(o.1 d.1 c0.1) axis-start(o.2 d.2 c0.2))
+  loop [c c0 t t0]:
+    k =: first-axis(t)
+    tk =: get(t k)
+    if (tk > most):
+      then: nil
+      else:
+        c2 =: assoc(c k (get(c k) + sgn(get(d k))))
+        if solid?(s c2):
+          then: hash-map("cell" c2 "n" assoc(vector(0 0 0) k (- sgn(get(d k)))) "t" tk)
+          else: recur(c2 assoc(t k (tk + axis-step(get(d k)))))

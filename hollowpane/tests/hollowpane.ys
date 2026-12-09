@@ -1,0 +1,60 @@
+!ys-0
+
+# Hollowpane without a window: panes, going through them, the counterweight
+# and its plate, and the autopilot climbing every floor. How the views
+# through panes look is checked with `gay-engine shot` (see README.md).
+
+s0 =: test-init(1)
+
+defn run(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+
+# Up to n updates with no keys, until pred holds (or n runs out).
+defn run-until(s pred n & keys):
+  loop [s s i 0]:
+    if (pred(s) || (i >= n)): s recur(test-step(s hash-map("keys" vec(keys))) (i + 1))
+
+# A floor, standing still, looking at world point `at`.
+defn floor-looking(i at):
+  s =: start-level(s0 i)
+  p =: face-along(s.p v3-sub(at eye(s.p)))
+  =>: assoc(s "p" p)
+
+# Two panes facing each other across a room: in through one is out of the
+# other, the way it faces.
+A =:: {cell: [0, 1, 1], n: [1, 0, 0], up: [0, 1, 0]}
+B =:: {cell: [9, 1, 1], n: [-1, 0, 0], up: [0, 1, 0]}
+F =:: {cell: [3, 0, 6], n: [0, 1, 0], up: [0, 0, -1]}
+J =:: {cell: [0, 6, 2], n: [1, 0, 0], up: [0, 1, 0]}
+
+# Floor 1: rose on the pale back wall, nothing on dark iron.
+f1 =: floor-looking(0 [5 3 2])
+set1 =: test-step(f1 hash-map("pressed" ["j"]))
+iron =: test-step(floor-looking(0 [11 3 2]) hash-map("pressed" ["j"]))
+# Walking into rose comes out of the fixed jade pane across the gap.
+at-wall =: assoc(set1 "p" merge(set1.p hash-map("x" 5 "z" 2.5 "yaw" 0 "pitch" 0)))
+went =: run-until(at-wall \(_.p.x > 12) 40 "w")
+
+# Floor 3: the counterweight on its plate opens the shutter.
+f3 =: start-level(s0 2)
+plate =: first(f3.lv.plates)
+on-plate =: run(assoc(f3 "box" merge(f3.box hash-map("x" ((plate.0 * CELL) + 1) "y" 3 "z" ((plate.2 * CELL) + 1)))) 40)
+
+# Floor 4: a fall into the floor pane flies out of a high wall pane.
+f4 =: assoc(assoc-in(start-level(s0 3) ["panes" "jade"] J) "p" merge(new-player(load-level(3)) hash-map("x" 7 "y" 6 "z" 13)))
+flung =: run-until(f4 \(_.p.vx > 1) 90)
+
+# The autopilot climbs every floor and reaches the top.
+demo =: run-until(test-step(s0 hash-map("pressed" ["v"])) \(_.scene == "end") 4000)
+
+=>: check(
+  near("in through a wall pane is out of its sister" pane-turn(A B [-1 0 0]) [-1 0 0])
+  near("a fall into a floor pane leaves a wall pane level" pane-turn(F J [0 -1 0]) [1 0 0])
+  near("a point just past one pane is just out of the other" pane-point(A B [1.9 3 3]) [17.9 3 3])
+  truthy("rose takes to pale stone" identity set1.panes.rose)
+  expect("but not to dark iron" iron.panes.rose nil)
+  truthy("walking into rose comes out across the gap" \(_ > 15) went.p.x)
+  expect("the counterweight on the plate opens the shutter" on-plate.open true)
+  truthy("the fall comes out fast" \(_ > 12) flung.p.vx)
+  near("and level" flung.p.vz 0)
+  expect("the autopilot reaches the top" demo.scene "end")
+  expect("through every floor" demo.li 3))

@@ -1,0 +1,174 @@
+!ys-0
+
+# One update of play: look and walk, set panes, carry the counterweight,
+# go through panes, plates and shutters, and the way up.
+
+SPEED =: 5.2
+JUMP =: 6.6
+EYE =: 1.55
+TURN =: 2.4          # radians a second on the arrows
+LOOK =: 0.0035       # radians a pixel of mouse motion
+REACH =: 1.6         # how far ahead the counterweight is held
+GRAB-REACH =: 2.8
+
+defn body(x y z hw h):
+  hash-map("x" x "y" y "z" z "vx" 0 "vy" 0 "vz" 0 "hw" hw "h" h "ground" false)
+
+defn cell-feet(c): vector(((c.0 * CELL) + 1) (c.1 * CELL) ((c.2 * CELL) + 1))
+
+defn new-player(lv):
+  f =: cell-feet(lv.start)
+  =>: merge(body(f.0 f.1 f.2 0.3 1.7) hash-map("yaw" lv.yaw "pitch" 0))
+
+defn new-box(lv):
+  when lv.box:
+    f =: cell-feet(lv.box)
+    =>: body(f.0 f.1 f.2 0.4 0.8)
+
+defn fixed-panes(lv):
+  pane =: \(vector(_.pane hash-map("cell" _.cell "n" _.n "up" pane-up(_.n 0) "fixed" true)))
+  =>: into(hash-map() map(pane lv.fixed))
+
+defn start-level(s i):
+  lv =: load-level(i)
+  s1 =: merge(s hash-map("scene" "play" "li" i "lv" lv "p" new-player(lv) "box" new-box(lv)
+                          "carry" false "open" false "t" 0 "clear-t" 0 "msg-t" 0
+                          "bot" hash-map("i" 0 "n" 0)))
+  =>: refresh-vis(assoc(s1 "panes" fixed-panes(lv)))
+
+defn eye(p): vector(p.x (p.y + EYE) p.z)
+
+defn look-dir(p):
+  cp =: det-cos(p.pitch)
+  =>: vector((- (det-sin(p.yaw) * cp)) det-sin(p.pitch) (- (det-cos(p.yaw) * cp)))
+
+defn sfx-out(s sound): update-in(s ["out"] \(conj(_ play-sound(sound))))
+
+# The controls this update, from the keys and the mouse (or the autopilot).
+defn act-on(act name): if(get(act.held name) 1 0)
+
+defn read-controls(s in):
+  act =: input-actions(in s.binds)
+  md =: if(mouse-locked?(in) mouse-delta(in) [0 0])
+  =>: hash-map(
+    "fwd" (act-on(act "forward") - act-on(act "back"))
+    "side" (act-on(act "right") - act-on(act "left"))
+    "turn" (((act-on(act "turn-left") - act-on(act "turn-right")) * TURN * in.dt) - (md.0 * LOOK))
+    "look" (((act-on(act "look-up") - act-on(act "look-down")) * TURN * in.dt) - (md.1 * LOOK))
+    "jump" boolean(get(act.pressed "jump"))
+    "rose" boolean(get(act.pressed "pane-rose"))
+    "jade" boolean(get(act.pressed "pane-jade"))
+    "grab" boolean(get(act.pressed "grab")))
+
+# Yaw and pitch for looking along d.
+defn face-along(p d):
+  flat =: msqrt(((d.0 * d.0) + (d.2 * d.2)))
+  =>: if((flat < 0.05) p assoc(p "yaw" det-atan2((- d.0) (- d.2)) "pitch" clamp-to(det-atan2(d.1 flat) -1.45 1.45)))
+
+defn msqrt(x): clojure::math/sqrt(x)
+
+defn walk(p ctl dt):
+  yaw =: p.yaw + ctl.turn
+  fx =: (- det-sin(yaw))
+  fz =: (- det-cos(yaw))
+  mx =: (fx * ctl.fwd) + (det-cos(yaw) * ctl.side)
+  mz =: (fz * ctl.fwd) - (det-sin(yaw) * ctl.side)
+  len =: max(msqrt(((mx * mx) + (mz * mz))) 1)
+  tx =: (mx / len) * SPEED
+  tz =: (mz / len) * SPEED
+  moving =: not(zero?(ctl.fwd)) || not(zero?(ctl.side))
+  # On the ground the walk is the speed.
+  k =: min(1 (2.5 * dt))
+  # In the air the speed carries on (a fling flies) and the keys only
+  # steer it a little; a walking-speed hop with no keys settles.
+  slow =: ((p.vx * p.vx) + (p.vz * p.vz)) <= (SPEED * SPEED * 1.1)
+  vx =: if(p.ground tx if(moving (p.vx + ((tx - p.vx) * k)) if(slow (p.vx * (1 - (3 * k))) p.vx)))
+  vz =: if(p.ground tz if(moving (p.vz + ((tz - p.vz) * k)) if(slow (p.vz * (1 - (3 * k))) p.vz)))
+  vy =: if((p.ground && ctl.jump) JUMP p.vy)
+  =>: merge(p hash-map("yaw" yaw "pitch" clamp-to((p.pitch + ctl.look) -1.45 1.45) "vx" vx "vz" vz "vy" vy))
+
+# Through a pane, the glasswright also turns to look the way it leads.
+defn pass-player(s name p):
+  P =: get(s.panes name)
+  Q =: get(s.panes other-pane(name))
+  p2 =: through(s name p)
+  =>: face-along(p2 pane-turn(P Q look-dir(p)))
+
+# Where the held counterweight should be: ahead of the eyes.
+defn held-at(s p):
+  at =: v3-add(v3-add(eye(p) v3-scale(look-dir(p) REACH)) [0 -0.45 0])
+  =>: merge(s.box hash-map("x" at.0 "y" (at.1 - 0.4) "z" at.2 "vx" 0 "vy" 0 "vz" 0))
+
+defn fell?(b): b.y < -14
+
+defn step-player(s ctl dt):
+  p0 =: s.p
+  p1 =: body-step(s walk(p0 ctl dt) dt)
+  went =: crossed(s p0 p1)
+  p2 =: if(went pass-player(s went p1) p1)
+  s1 =: assoc(s "p" p2)
+  s2 =: if((went && s.carry) assoc(s1 "box" through(s went s1.box)) s1)
+  s3 =: if(went sfx-out(s2 "pass") s2)
+  if fell?(p2):
+    then: sfx-out(assoc(s3 "p" new-player(s.lv) "carry" false) "lost")
+    else: s3
+
+defn step-box(s dt):
+  b =: s.box
+  cond:
+    not(b): s
+    s.carry:
+      want =: held-at(s s.p)
+      cond:
+        not(body-hits?(s want)): assoc(s "box" want)
+        (v3-dist(body-mid(b) body-mid(want)) > 2.5): assoc(s "carry" false)
+        else: s
+    else:
+      b1 =: body-step(s b dt)
+      went =: crossed(s b b1)
+      b2 =: if(went through(s went b1) b1)
+      =>: assoc(s "box" if(fell?(b2) new-box(s.lv) b2))
+
+defn grab(s):
+  b =: s.box
+  e =: eye(s.p)
+  to =: when(b v3-sub(body-mid(b) e))
+  near =: to && (v3-len(to) < GRAB-REACH) && (v3-dot(v3-norm(to) look-dir(s.p)) > 0.7)
+  cond:
+    s.carry: sfx-out(assoc(s "carry" false "box" merge(b hash-map("vx" s.p.vx "vy" 0 "vz" s.p.vz))) "drop")
+    near: sfx-out(assoc(s "carry" true) "grab")
+    else: s
+
+defn set-pane(s name):
+  p =: s.p
+  hit =: ray-cells(s eye(p) look-dir(p) 60)
+  if can-set?(s name hit):
+    then: sfx-out(refresh-vis(assoc-in(s ["panes" name] hash-map("cell" hit.cell "n" hit.n "up" pane-up(hit.n p.yaw)))) str("set-" name))
+    else: sfx-out(s "fizzle")
+
+# A plate is pressed by a body standing in its cell.
+defn on-plate?(b c):
+  b && (cell-of(b.x) == c.0) && (cell-of(b.z) == c.2) && (b.y >= ((c.1 * CELL) - 0.05)) && (b.y < ((c.1 * CELL) + 0.35))
+
+defn pressed?(s c): on-plate?(s.p c) || on-plate?(s.box c)
+
+defn step-plates(s):
+  plates =: s.lv.plates
+  open =: seq(plates) && every?(partial(pressed? s) plates)
+  cond:
+    (open && not(s.open)): sfx-out(assoc(s "open" true) "open")
+    (not(open) && s.open): sfx-out(assoc(s "open" false) "shut")
+    else: s
+
+defn at-exit?(s):
+  m =: body-mid(s.p)
+  =>: vector(cell-of(m.0) cell-of(m.1) cell-of(m.2)) == s.lv.exit
+
+defn play-step(s ctl dt):
+  s1 =: if(ctl.grab grab(s) s)
+  s2 =: if(ctl.rose set-pane(s1 "rose") if(ctl.jade set-pane(s1 "jade") s1))
+  s3 =: step-plates(step-box(step-player(s2 ctl dt) dt))
+  s4 =: assoc(s3 "t" (s3.t + dt) "msg-t" (s3.msg-t + dt))
+  if at-exit?(s4):
+    then: sfx-out(assoc(s4 "scene" "clear" "clear-t" 0 "carry" false) "clear")
+    else: s4

@@ -1,0 +1,146 @@
+!ys-0
+
+# HOLLOWPANE: a glasswright's tower. Two sister panes, rose and jade, take
+# to pale stone; whatever goes into one comes out of the other. Climb the
+# tower floor by floor.
+#
+#   W A S D           walk            mouse / arrows   look (click to lock)
+#   left click / J    set the rose pane   right click / K   set the jade pane
+#   space             jump            E                pick up / put down
+#   R                 start the floor again
+#   T                 how deep the views through panes go (0 to 3)
+#   V                 the autopilot solves this floor (on the title: all)
+#   Esc               back to the title
+#
+# src/10-levels.ys has the floors as text, 20-world.ys the grid, bodies
+# and rays, 30-panes.ys the panes and going through them, 40-play.ys one
+# update of play, 45-bot.ys the autopilot, 50-view.ys the world and the
+# views through panes. Images: tools/hollowpane_art.py; the sounds are
+# made at start with the synth plugin.
+
+W =: 640
+H =: 360
+FONT =: "outfit"
+
+defn config()::
+  title: Hollowpane
+  width:: W
+  height:: H
+  zoom: 2
+  tick-rate: 60
+  background: '#15131c'
+  icon: icon
+  engine: "0.3"
+  requires: [synth]
+
+SFX =::
+  set-rose: {wave: sine, freq: 660, slide: 1.2, attack: 0.01, sustain: 0.05, decay: 0.3, vibrato: 0.3, vibrato-rate: 14, volume: 0.45}
+  set-jade: {wave: sine, freq: 495, slide: 1.2, attack: 0.01, sustain: 0.05, decay: 0.3, vibrato: 0.3, vibrato-rate: 14, volume: 0.45}
+  fizzle: {wave: noise, freq: 700, slide: -1, sustain: 0.03, decay: 0.12, lowpass: 1600, volume: 0.35}
+  pass: {wave: noise, freq: 400, attack: 0.05, sustain: 0.1, decay: 0.35, lowpass: 1200, lowpass-slide: 1.5, volume: 0.45}
+  grab: {wave: square, freq: 220, slide: 0.6, sustain: 0.03, decay: 0.1, duty: 0.3, lowpass: 2000, volume: 0.35}
+  drop: {wave: square, freq: 180, slide: -0.6, sustain: 0.03, decay: 0.12, duty: 0.3, lowpass: 1600, volume: 0.35}
+  open: {wave: saw, freq: 110, slide: 0.5, attack: 0.05, sustain: 0.3, decay: 0.3, lowpass: 900, volume: 0.4}
+  shut: {wave: saw, freq: 140, slide: -0.5, attack: 0.02, sustain: 0.15, decay: 0.2, lowpass: 900, volume: 0.4}
+  clear: {wave: triangle, freq: 520, arp: 1.5, arp-at: 0.12, sustain: 0.3, decay: 0.6, volume: 0.45}
+  lost: {wave: triangle, freq: 300, slide: -1.5, sustain: 0.1, decay: 0.4, volume: 0.4}
+
+defn sounds(): map(fn([[id p]] make-sound(id synth-sfx(p))) SFX)
+
+defn init(env):
+  s =: hash-map("binds" input-binds(env) "depth" 2 "demo" false "out" vector() "title-t" 0)
+  =>: apply(fx title(start-level(s 0)) sounds())
+
+defn title(s): assoc(s "scene" "title" "demo" false "title-t" 0)
+
+defn flush(s): apply(fx assoc(s "out" vector()) s.out)
+
+defn number-pressed(in): first(filter(\(get(in.pressed str(inc(_)))) range(count(LEVELS))))
+
+defn title-update(s in):
+  act =: input-actions(in s.binds)
+  n =: number-pressed(in)
+  click =: get-in(in ["pressed" "mouse-left"])
+  cond:
+    act.pressed.demo: assoc(start-level(s 0) "demo" true)
+    n: update-in(start-level(s n) ["out"] \(conj(_ input-cursor("lock"))))
+    (act.pressed.confirm || click): update-in(start-level(s 0) ["out"] \(conj(_ input-cursor("lock"))))
+    else: assoc(s "title-t" (s.title-t + in.dt))
+
+defn play-update(s in):
+  act =: input-actions(in s.binds)
+  lock =: get-in(in ["pressed" "mouse-left"]) && not(mouse-locked?(in)) && not(s.demo)
+  cond:
+    act.pressed.back-out: update-in(title(s) ["out"] \(conj(_ input-cursor("default"))))
+    act.pressed.reset: start-level(s s.li)
+    act.pressed.demo: assoc(start-level(s s.li) "demo" true)
+    act.pressed.depth: assoc(s "depth" mod(inc(s.depth) 4))
+    lock: update-in(s ["out"] \(conj(_ input-cursor("lock"))))
+    s.demo:
+      r =: bot-controls(s in.dt)
+      =>: play-step(second(r) first(r) in.dt)
+    else: play-step(s read-controls(s in) in.dt)
+
+defn clear-update(s in):
+  t =: s.clear-t + in.dt
+  last =: (s.li + 1) >= count(LEVELS)
+  cond:
+    (t < 1.6): assoc(s "clear-t" t)
+    last: update-in(assoc(s "scene" "end" "clear-t" 0) ["out"] \(conj(_ input-cursor("default"))))
+    else: assoc(start-level(s (s.li + 1)) "demo" s.demo)
+
+defn end-update(s in):
+  act =: input-actions(in s.binds)
+  t =: s.clear-t + in.dt
+  if (act.pressed.confirm || (s.demo && (t > 4))):
+    then: title(start-level(s 0))
+    else: assoc(s "clear-t" t)
+
+defn update(s in):
+  s2 =:
+    case s.scene:
+      "title": title-update(s in)
+      "play": play-update(s in)
+      "clear": clear-update(s in)
+      else: end-update(s in)
+  =>: flush(s2)
+
+defn label(text x y size color align):
+  hash-map("text" text "x" x "y" y "font" FONT "size" size "align" align "color" color "shadow" [0 2 "#0a081899"])
+
+defn crosshair(s):
+  c =: \(if(get(s.panes _) get(PANE-COLORS _) "#ffffff40"))
+  =>: vector(
+    hash-map("rect" vector(((W / 2) - 1) ((H / 2) - 1) 2 2) "color" "#ffffffc0")
+    hash-map("rect" vector(((W / 2) - 9) ((H / 2) - 5) 3 10) "color" c("rose"))
+    hash-map("rect" vector(((W / 2) + 6) ((H / 2) - 5) 3 10) "color" c("jade")))
+
+defn hud(s):
+  fade =: s.msg-t < 7
+  =>: concat(
+    crosshair(s)
+    vector(label(str("Floor " inc(s.li) "  " s.lv.name) 16 12 18 "#f4ead8" "left"))
+    if(fade vector(label(s.lv.hint (W / 2) (H - 34) 15 "#f4ead8" "center")) vector())
+    if(s.carry vector(label("E puts it down" (W / 2) ((H / 2) + 18) 12 "#ffd27a" "center")) vector())
+    vector(label(str("views " s.depth " deep  (T)") (W - 12) 12 11 "#a89cb8" "right"))
+    if(s.demo vector(label("autopilot (Esc stops)" 16 34 12 "#ffd27a" "left")) vector()))
+
+defn orbit-cam(s):
+  a =: s.title-t * 0.15
+  c =: vector(10 4.5 6)
+  e =: vector((c.0 + (det-sin(a) * 3)) c.1 (c.2 + (det-cos(a) * 1.5)))
+  =>: hash-map("eye" e "target" vector(12 2.5 3) "up" [0 1 0])
+
+defn view(s):
+  case s.scene:
+    "title": concat(world-view(s orbit-cam(s))
+                    vector(hash-map("rect" [0 0 640 360] "color" "#15131c99")
+                           label("Hollowpane" (W / 2) 92 64 "#f4ead8" "center")
+                           label("A glasswright's tower of sister panes" (W / 2) 168 18 "#c9b8d8" "center")
+                           label("Enter or click to climb    1-4 pick a floor    V watch the autopilot" (W / 2) 260 14 "#ffd27a" "center")))
+    "end": concat(world-view(s main-cam(s.p))
+                  vector(hash-map("rect" [0 0 640 360] "color" "#15131cc0")
+                         label("The top of the tower" (W / 2) 120 40 "#f4ead8" "center")
+                         label("Every floor climbed. Enter for the title." (W / 2) 190 16 "#c9b8d8" "center")))
+    else: concat(world-view(s main-cam(s.p))
+                 if((s.scene == "clear") vector(label("Up a floor" (W / 2) 140 36 "#ffd27a" "center")) hud(s)))
