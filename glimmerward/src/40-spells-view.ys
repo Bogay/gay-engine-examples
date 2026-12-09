@@ -362,6 +362,8 @@ defn cast-overlay(s c):
       =>: vector(
         hash-map("rect" vector(0 0 W H) "color" color-alpha("#fff4d8" (0.9 * k)) "shader" "speedlines")
         hash-map("rect" vector(((W - size) / 2) ((H - size) / 2) size size) "color" color-alpha("#fff4d8" k) "shader" "rune" "params" hash-map("fade" k "spin" 2)))
+    (c.spell == 8) && (a > SUN-HIT) && (a < (SUN-HIT + 0.35)):
+      =>: vector(hash-map("rect" vector(0 0 W H) "color" color-alpha("#ffd8a0" (0.9 * (1 - ramp(a SUN-HIT (SUN-HIT + 0.35))))) "blend" "add"))
     else: nil
 
 # --- Thornward: a dome of triangles springs up from a ring of thorns.
@@ -475,7 +477,60 @@ defn sever-view(c a):
     vector())
   =>: concat(stroke blade)
 
-SPELL-VIEWS =: vector(cinder-view rime-view gale-view hush-view dawn-view ward-view hour-view sever-view)
+# --- Sunfall: a dark sun gathers high over the aim, light streaming round
+# its rim (a god-ray pass, sun-rays in 60-view.ys), with a ring of runes on
+# the ground under it. It kindles into a boiling sun, falls, and bursts
+# into a dome of magma that cools to a crust while a ring of flames burns
+# round it and smoke rises.
+
+SUN-Y =: 4.2
+SUN-KINDLE =: 1.2
+SUN-HIT =: 1.75
+
+defn sun-pos(c a):
+  fall =: ease-in-cubic(ramp(a SUN-KINDLE SUN-HIT))
+  =>: p3(c.at (SUN-Y - ((SUN-Y - 0.6) * fall)))
+
+defn sun-size(a): (1.3 * ease-out-cubic(ramp(a 0 0.9))) * (1 + (0.25 * ramp(a SUN-KINDLE SUN-HIT)))
+
+# A tongue of flame in the ring round the dome.
+defn ring-tongue(c b i):
+  ang =: ((i * PI2) / 16) + (0.3 * jit(i c.seed))
+  r =: 2.7 + (0.5 * jit((i + 4) c.seed))
+  x =: c.at.0 + (r * det-cos(ang))
+  z =: c.at.1 + (r * det-sin(ang))
+  life =: ramp(b (0.1 + (0.1 * jit((i + 5) c.seed))) 0.35) * (1 - ramp(b (1.6 + (0.6 * jit((i + 9) c.seed))) 2.6))
+  h =: (0.9 + (0.9 * jit((i + 2) c.seed))) * life
+  =>: hash-map("billboard" "glow" "pos" vector(x ground(x z) z) "w" (h * 0.7) "h" h "pivot" [0.5 1] "lock" "y" "color" "#ffffff" "unlit" true "shader" "flame" "params" hash-map("seed" (i * 2.3) "fade" 1))
+
+defn sun-view(c a):
+  b =: a - SUN-HIT
+  pos =: sun-pos(c a)
+  size =: sun-size(a)
+  burn =: ramp(a SUN-KINDLE (SUN-KINDLE + 0.3))
+  circle =: ramp(a 0 0.4) * (1 - ramp(a (SUN-HIT + 0.3) (SUN-HIT + 1)))
+  sun =: if((b < 0)
+    vector(
+      hash-map("mesh" "sphere" "pos" pos "scale" size "color" "#000000" "unlit" true)
+      hash-map("mesh" "sphere" "pos" pos "scale" (size * 1.01) "color" "#ffffff" "unlit" true "shader" "sun-face" "params" hash-map("burn" burn))
+      hash-map("mesh" "sphere" "pos" pos "scale" (size * 1.25) "color" "#ffe2a0" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 3 "fade" 1))
+      hash-map("ribbon" vec(concat(p3(c.at 0.1) pos)) "width" (0.08 * (1 - burn)) "color" color-alpha("#fff6e0" (0.8 * (1 - burn))) "blend" "add")
+      light(pos "#ffb060" (1 + (4 * burn)) 12))
+    vector())
+  dome =: if(((b >= 0) && (b < 2.8))
+    vector(
+      hash-map("mesh" "sphere" "pos" p3(c.at 0) "scale" (0.8 + (4.4 * ease-out-cubic(ramp(b 0 0.5)))) "color" "#ffffff" "unlit" true "shader" "magma" "params" hash-map("cool" ramp(b 0.3 2) "fade" (1 - ramp(b 2 2.8))))
+      ground-ring(c.at 0.06 (0.8 + (7 * ease-out-cubic(ramp(b 0 0.5)))) (0.7 * (1 - ramp(b 0 0.5))) color-alpha("#ffd090" (1 - ramp(b 0.2 0.6))))
+      light(p3(c.at 1.5) "#ff8030" (8 * (1 - ramp(b 0 2.4))) 12))
+    vector())
+  ring =: if(((b >= 0) && (b < 2.6)) map(partial(ring-tongue c b) range(16)) vector())
+  =>: concat(
+    vector(
+      mark(c "rune" "#ffb050" hash-map("fade" circle "spin" 0.5) "add")
+      mark(c "scorch" "#ffffff" hash-map("fade" (ramp(b 0 0.1) * (1 - ramp(a 4 4.6))) "heat" (1 - ramp(b 0.3 2.4))) "alpha"))
+    sun dome ring)
+
+SPELL-VIEWS =: vector(cinder-view rime-view gale-view hush-view dawn-view ward-view hour-view sever-view sun-view)
 
 # A cast made later than the clock's time (Still Hour turned it back) shows
 # nothing.
