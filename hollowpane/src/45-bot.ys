@@ -1,0 +1,104 @@
+!ys-0
+
+# The autopilot (V on the title): it plays every level from a route of
+# steps, through the same controls a player uses, so the demo, the tests
+# and the numbers in FRICTION.md all run the real game.
+#
+#   [look x y z]  turn to look at a world point
+#   [rose] [jade] set that pane where it looks
+#   [go x z]      walk to a world point on the ground (turning to it)
+#   [fwd n]       walk ahead for n updates (through a pane)
+#   [grab]        pick up or put down the counterweight
+#   [wait n]      stand still for n updates
+
+ROUTES =::
+- - [look, 5, 3, 2]
+  - [rose]
+  - [go, 5, 4.5]
+  - [look, 5, 3.4, 2]
+  - [fwd, 40]
+  - [go, 17, 7]
+- - [look, 5, 7.2, 2]
+  - [rose]
+  - [look, 2, 3, 9]
+  - [jade]
+  - [go, 3.6, 9]
+  - [look, 2, 3.4, 9]
+  - [fwd, 30]
+  - [go, 13, 3]
+- - [look, 7, 7.2, 2]
+  - [rose]
+  - [look, 2, 3, 9]
+  - [jade]
+  - [go, 3.6, 9]
+  - [look, 2, 3.4, 9]
+  - [fwd, 30]
+  - [look, 5, 6.4, 3]
+  - [grab]
+  - [look, 7, 7.2, 0]
+  - [fwd, 40]
+  - [go, 5, 13.2]
+  - [look, 5, 3.2, 11]
+  - [grab]
+  - [wait, 40]
+  - [go, 13, 11]
+  - [go, 17, 11]
+- - [look, 2, 13, 5]
+  - [jade]
+  - [go, 7, 16.4]
+  - [go, 7, 13]
+  - [wait, 150]
+
+BOT-TURN =: 3.5
+
+defn idle-controls():
+  hash-map("fwd" 0 "side" 0 "turn" 0 "look" 0 "jump" false "rose" false "jade" false "grab" false)
+
+defn wrap-angle(a):
+  t =: clojure::math/PI * 2
+  =>: a - (t * floor(((a + clojure::math/PI) / t)))
+
+# Turn toward yaw and pitch at the autopilot's speed: [controls done?].
+defn turn-to(p yaw pitch dt):
+  dy =: wrap-angle((yaw - p.yaw))
+  dp =: pitch - p.pitch
+  most =: BOT-TURN * dt
+  done =: (abs(dy) < 0.01) && (abs(dp) < 0.01)
+  =>: vector(merge(idle-controls() hash-map("turn" clamp-to(dy (- most) most) "look" clamp-to(dp (- most) most))) done)
+
+defn aim-at(p at dt):
+  d =: v3-sub(at eye(p))
+  flat =: msqrt(((d.0 * d.0) + (d.2 * d.2)))
+  =>: turn-to(p det-atan2((- d.0) (- d.2)) det-atan2(d.1 flat) dt)
+
+defn bot-step-controls(s step n dt):
+  p =: s.p
+  op =: first(step)
+  cond:
+    (op == "look"): aim-at(p vector(nth(step 1) nth(step 2) nth(step 3)) dt)
+    (op == "rose"): vector(assoc(idle-controls() "rose" true) true)
+    (op == "jade"): vector(assoc(idle-controls() "jade" true) true)
+    (op == "grab"): vector(assoc(idle-controls() "grab" true) true)
+    (op == "wait"): vector(idle-controls() (n >= nth(step 1)))
+    (op == "fwd"): vector(assoc(idle-controls() "fwd" 1) (n >= nth(step 1)))
+    (op == "go"):
+      dx =: nth(step 1) - p.x
+      dz =: nth(step 2) - p.z
+      d =: msqrt(((dx * dx) + (dz * dz)))
+      yaw =: det-atan2((- dx) (- dz))
+      turn =: first(turn-to(p yaw 0 dt))
+      ahead =: (d > 0.15) && (abs(wrap-angle((yaw - p.yaw))) < 0.5)
+      =>: vector(assoc(turn "fwd" if(ahead min(1 (d * 3)) 0)) (d <= 0.15))
+    else: vector(idle-controls() true)
+
+# This update's controls from the route, and the route moved on.
+defn bot-controls(s dt):
+  route =: nth(ROUTES s.li)
+  i =: s.bot.i
+  step =: get(route i)
+  if step:
+    then:
+      r =: bot-step-controls(s step s.bot.n dt)
+      bot =: if(second(r) hash-map("i" (i + 1) "n" 0) hash-map("i" i "n" (s.bot.n + 1)))
+      =>: vector(first(r) assoc(s "bot" bot))
+    else: vector(idle-controls() s)
