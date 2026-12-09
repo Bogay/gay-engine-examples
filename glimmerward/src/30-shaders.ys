@@ -131,6 +131,51 @@ defshader beam(uv color):
   streak =: 0.65 + (0.35 * sin((uv.x * 60) + (uv.y * 8) + (time * 30)))
   =>: vec4(mix(color.rgb vec3(1 1 1) (face * 0.6)) (face * streak * fade))
 
+# Hush Star's accretion disk, on a flat plane round the star (uv from the
+# plane): a white-hot inner edge, violet bands further out with rune ticks
+# turning in them, and nothing inside `hole` (the star covers it).
+defshader accretion(uv color):
+  p =: (uv - [0.5 0.5]) * 2
+  r =: length(p)
+  a =: atan2(p.y p.x)
+  swirl =: vnoise(vec2(((a * 3) + (time * 2.5) + (r * 6)) (r * 5)))
+  inner =: 1 - smoothstep(0 0.12 (r - hole))
+  bands =: (0.35 + (0.65 * swirl)) * (1 - smoothstep(0.55 1 r))
+  ticks =: step(0.6 fract(((a / 6.2831853) * 36) - (time * 0.8))) * (1 - smoothstep(0 0.012 abs(r - 0.74)))
+  ring =: 1 - smoothstep(0 0.01 abs(r - 0.82))
+  c =: mix(color.rgb vec3(1 1 1) inner)
+  v =: max(inner (bands * 0.7)) + ((ticks + ring) * 0.8)
+  =>: vec4(c (min(1 v) * step(hole r) * fade))
+
+# Voronoi cells on a sphere's uv: the distance to the nearest seed point
+# and to the second nearest, over the 3 x 3 cells around this one.
+defshader-fn voronoi-edge(q):
+  cell =: floor(q)
+  f =: fract(q)
+  d =:
+    reduce _ vec2(8 8) range(9):
+      fn(acc i):
+        o =: vec2((mod(i 3) - 1) (floor((i / 3)) - 1))
+        pt =: o + vec2(hash21(cell + o) hash21((cell + o) + vec2(17 31)))
+        dd =: length(pt - f)
+        =>: if((dd < acc.x) vec2(dd acc.x) vec2(acc.x min(acc.y dd)))
+  =>: d.y - d.x
+
+# Dawnlance's dome of light: cells with bright veins between them, gold
+# cooling to dusk violet as `cool` rises from 0 to 1.
+defshader light-dome(uv color):
+  e =: voronoi-edge(vec2((uv.x * 18) ((uv.y * 9) - (time * 0.6))))
+  vein =: 1 - smoothstep(0.02 0.12 e)
+  face =: abs(dot(world-normal view-dir))
+  hot =: mix(vec3(1 0.86 0.45) vec3(0.6 0.35 0.9) cool)
+  c =: mix((hot * 0.55) mix(vec3(1 1 0.9) hot cool) vein)
+  =>: vec4(c (((0.35 * face) + vein) * fade))
+
+# A dark ring round the screen's edge (2D, on a rect over the world).
+defshader vignette(uv color):
+  d =: length((uv - [0.5 0.5]) * vec2(1.6 1))
+  =>: vec4(color.rgb (smoothstep(0.25 0.95 d) * color.a))
+
 # Hush Star bends the light behind it, like a black hole: a pass over
 # the world (not the HUD) that reads each pixel from further out, round
 # each star's place on screen. `stars` holds up to four [x y z r]: the
@@ -166,6 +211,6 @@ defshader lens(uv color):
         ring =: 1.35 * abs((p.y - screen-pos(st.xyz + vec3(0 st.w 0)).y))
         r =: length((uv - p.xy) * vec2(aspect 1))
         behind =: smoothstep((p.z - st.w - 0.4) (p.z - st.w) here)
-        =>: if((i < n) min(acc mix(1 smoothstep((ring * 0.42) (ring * 0.62) r) behind)) acc)
+        =>: if((i < n) min(acc mix(1 smoothstep((ring * 0.66) (ring * 0.74) r) behind)) acc)
   c =: sample(uv - (off / vec2(aspect 1)))
   =>: vec4((c.rgb * dark) c.a)
