@@ -10,6 +10,8 @@
 #   lift    (Gale Coil) torn apart and carried up the funnel, then flung
 #   pull    (Hush Star) drawn into the star, crushed, and thrown out when
 #           it folds
+#   sever   (Sever) cut along its line: the pieces fall apart to either
+#           side of the cut
 #
 # A prop inside a standing Thornward is warded and can't be broken.
 # Broken props mend: the pieces sink away and the prop grows back.
@@ -39,12 +41,14 @@ BREAKS =::
 - {how: pull, t: 0.4, r: 3.4}
 - {how: blast, t: 0.5, r: 1.9, power: 1.35}
 - null
+- null
+- {how: sever, t: 0.42, r: 0.75, power: 0.55}
 
 # How long after the spell takes hold the prop cracks into pieces.
-CRACK-AFTER =:: {blast: 0, freeze: 1.75, lift: 0.3, pull: 0.5}
+CRACK-AFTER =:: {blast: 0, freeze: 1.75, lift: 0.3, pull: 0.5, sever: 0}
 # How long after the crack the pieces are let go to fly (lift and pull
 # hold them first).
-RELEASE =:: {blast: 0, freeze: 0, lift: 1.5, pull: 1.8}
+RELEASE =:: {blast: 0, freeze: 0, lift: 1.5, pull: 1.8, sever: 0}
 # After the crack: the pieces sink from MEND, the prop grows back over
 # MEND-GROW, and it is whole again at MEND-END.
 MEND =: 6.4
@@ -64,14 +68,22 @@ defn grabs-now?(c b t0 t1):
   bt =: c.t0 + b.t
   =>: (t0 < bt) && (bt <= t1)
 
+# In reach: round where the cast landed, or for Sever along its cut (b.r
+# either side of the line, as far as the cut runs).
+defn in-reach?(c b at):
+  if (b.how == "sever"):
+    on-cut?(c at b.r)
+    (v2-dist(at c.at) <= b.r)
+
 defn grab(s t0 t1 c):
   b =: get(BREAKS c.spell)
   if (b && grabs-now?(c b t0 t1)):
-    filter(\(not(get(s.props _)) && (v2-dist(prop(_).at c.at) <= b.r) && not(warded?(s prop(_).at))) range(count(PROPS)))
+    filter(\(not(get(s.props _)) && in-reach?(c b prop(_).at) && not(warded?(s prop(_).at))) range(count(PROPS)))
     vector()
 
 defn broken(c t1 b):
-  =>: hash-map("how" b.how "at" c.at "t0" c.t0 "power" get(b "power" 1) "crack" (t1 + get(CRACK-AFTER b.how)))
+  r =: hash-map("how" b.how "at" c.at "t0" c.t0 "power" get(b "power" 1) "crack" (t1 + get(CRACK-AFTER b.how)))
+  =>: if((b.how == "sever") assoc(r "dir" cut-dir(c)) r)
 
 # A prop's crack sound and dust, played as an effect file where it stands.
 defn crack-fx(s i):
@@ -268,7 +280,8 @@ defn piece-at(r i j pc a home):
 
 defn thrown(r i j a home rel rot0 w half crushed):
   from =: if((rel > 0) held-at(r i j rel home) home)
-  v =: if((rel > 0) release-speed(r i j r.how) blast-speed(i j home r.at r.power))
+  from-at =: if((r.how == "sever") cut-foot(r home) r.at)
+  v =: if((rel > 0) release-speed(r i j r.how) blast-speed(i j home from-at r.power))
   f =: fly(from v half (a - rel))
   =>: vector(f.0 settle(rot0 w a (rel + f.1)) crushed)
 
