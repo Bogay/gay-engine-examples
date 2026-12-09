@@ -1,0 +1,86 @@
+!ys-0
+
+# Lanternfold's geometry, town and walking. How it looks is checked with
+# `gay-engine shot` (see README.md).
+
+s0 =: test-init(1)
+
+defn run(s keys n): nth(iterate(\(test-step(_ hash-map("keys" keys))) s) n)
+
+defn near?(a b): abs(a - b) < 0.000001
+
+# The tiling: neighbours are twice the inradius apart, and crossing an
+# edge and back comes home.
+n =: count(TILES)
+pairs =: for([i range(n) e range(5) :when get-in(TOWN.across [i e])] vector(i e))
+back-home =: every?(fn([ie] (get-in(TOWN.across [get-in(TOWN.across [ie.0 ie.1 0]) get-in(TOWN.across [ie.0 ie.1 1]) 0]) == ie.0)) pairs)
+steps-ok =: every?(fn([ie] near?(hdist(get-in(TILES [ie.0 "at"]) get-in(TILES [get-in(TOWN.across [ie.0 ie.1 0]) "at"])) (2 * TILE-IN))) pairs)
+# Four tiles meet at every inner corner: the corner is shared by exactly
+# four tiles' corner lists.
+corner-pts =: mapcat(fn([t] map(\(mv(t.m _)) CORNERS)) TILES)
+defn sharing(p): count(filter(\(hdist(p _) < 0.0001) corner-pts))
+inner =: filter(\(hdist(ORIGIN _) < 2) corner-pts)
+
+# Walls on an edge are walls from both sides.
+walls-agree =: every?(fn([ie] (get-in(TOWN.walls ie) == get-in(TOWN.walls get-in(TOWN.across ie)))) pairs)
+
+# Every tile can be reached from the well through open edges.
+defn open-from(i): map(\(get-in(TOWN.across [i _ 0])) filter(\(not(walled?(i _))) range(5)))
+defn flood(seen todo):
+  if empty?(todo):
+    then: seen
+    else:
+      i =: first(todo)
+      new =: remove(seen open-from(i))
+      flood: into(seen new) concat(rest(todo) new)
+reached =: flood(set([0]) [0])
+
+# A loop of four equal walks, turning a right angle after each: in flat
+# space it closes; here it misses its start and ends turned.
+side =: 0.6
+leg =: mm(boost-z((0 - side)) rot-y((PI / 2)))
+loop4 =: mm(mm(leg leg) mm(leg leg))
+
+# Walking: W walks ahead (-z in the walker's frame) at SPEED.
+# (From the middle of a tile next to the well, with nothing in the way.)
+mid1 =: assoc(s0 "pm" get-in(TILES [1 "m"]) "tile" 1)
+walked =: run(mid1 ["w"] 30)
+ahead =: mv(minv(mid1.pm) me(walked.pm))
+# A long walk keeps clear of every wall, and the walker's move stays a
+# true Lorentz matrix.
+long =: run(run(s0 ["w" "a"] 400) ["e" "w"] 300)
+p-long =: me(long.pm)
+clear =: every?(fn([j] every?(\(not(walled?(j _)) || (wall-near(p-long j _) >= (LIMIT * 0.999))) range(5))) near-tiles(long.tile))
+w-col =: col(long.pm 3)
+
+# Lighting: stand by a lantern and it lights; all of them and the round is done.
+by-lantern =: assoc(s0 "pm" mm(get-in(TILES [get(TOWN.lanterns 3) "m"]) boost-x(0.2)))
+lit-one =: test-step(by-lantern hash-map())
+last-one =: test-step(assoc(by-lantern "lit" assoc(vec(repeat(LANTERNS true)) 3 false)) hash-map())
+
+# The overview: V rises and V again comes back down.
+up =: run(test-step(s0 hash-map("pressed" ["v"])) [] 90)
+down =: run(test-step(up hash-map("pressed" ["v"])) [] 90)
+
+=>: check(
+  expect("the town has its tiles" n 101)
+  truthy("the tile sizes fit four to a corner" \(near?(_ 0.8424820814620078)) TILE-R)
+  truthy("crossing an edge and back comes home" true? back-home)
+  truthy("neighbours are twice the inradius apart" true? steps-ok)
+  expect("four tiles meet at every inner corner" distinct(map(sharing inner)) [4])
+  truthy("a wall is a wall from both sides" true? walls-agree)
+  expect("every tile can be reached" count(reached) n)
+  expect("there are LANTERNS lanterns" count(TOWN.lanterns) LANTERNS)
+  truthy("no two lanterns side by side" \(not(some(fn([i] some(set(TOWN.lanterns) open-from(i))) _))) TOWN.lanterns)
+  truthy("a square loop doesn't close" \(_ > 0.1) hdist(ORIGIN mv(loop4 ORIGIN)))
+  truthy("W walks ahead" \(_ < 0) ahead.2)
+  truthy("at SPEED" \(near?(_ (SPEED * 0.5))) hdist(ORIGIN ahead))
+  truthy("walls keep the walker out" true? clear)
+  truthy("the walker stays on the hyperboloid" \(near?(_ -1)) mdot(w-col w-col))
+  truthy("and on the floor" \(near?(_ 0)) p-long.1)
+  expect("nothing is lit at first" count(filter(identity s0.lit)) 0)
+  expect("a lantern lights as you come by" get(lit-one.lit 3) true)
+  expect("one lantern isn't the round" lit-one.won nil)
+  truthy("the last one is" number? last-one.won)
+  expect("V rises over the square" up.up 1)
+  expect("and V again comes down" down.up 0))

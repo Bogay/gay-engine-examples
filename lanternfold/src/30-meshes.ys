@@ -1,0 +1,141 @@
+!ys-0
+
+# The meshes, made once at start with mesh-make. Their positions are not
+# ordinary world positions: x and z are a point's Klein coordinates on the
+# floor in its tile's own frame, and y is a height above the floor (in
+# hyperbolic units). The `town` shader's vertex part lifts each one into
+# hyperbolic space, places it with its tile's matrix and the camera's, and
+# hands the GPU its Klein coordinates (src/40-shaders.ys).
+#
+# The uvs say what a pixel is: on the floor they are its Klein [u v] (for
+# the paving pattern), walls have u from 10 (brick rows), wall tops have v
+# over 1.05, and parts with u from 30 glow when lit (lantern glass).
+
+FLOOR-COL =: vector(0.86 0.8 0.7 1)
+STONE-COL =: vector(0.62 0.56 0.6 1)
+RIM-COL =: vector(0.44 0.4 0.5 1)
+
+# One vertex: [position color uv].
+defn vx(p c uv): vector(p c uv)
+
+defn tri(a b c): vector(a b c)
+defn quad(a b c d): vector(a b c a c d)
+
+defn k2(p): klein2(p)
+defn at(k h): vector(k.0 h k.1)
+defn lerp2(a b t): vector((a.0 + ((b.0 - a.0) * t)) (a.1 + ((b.1 - a.1) * t)))
+
+# The corners of a tile, in Klein [u v]; and pulled in towards the middle
+# by about WALL-IN from both edges (the corners are square, so along the
+# diagonal by WALL-IN * sqrt 2).
+KCORNERS =: mapv(\(k2(_)) CORNERS)
+KINSET =: mapv(\(k2(floor-point(corner-angle(_) (TILE-R - (WALL-IN * 1.4142))))) range(5))
+
+defn floor-tris():
+  mid =: vx(at([0 0] 0) FLOOR-COL [0 0])
+  =>: mapcat(fn([k] floor-tri(mid k)) range(5))
+
+defn floor-tri(mid k):
+  a =: get(KCORNERS k)
+  b =: get(KCORNERS mod(inc(k) 5))
+  =>: tri(mid vx(at(a 0) FLOOR-COL a) vx(at(b 0) FLOOR-COL b))
+
+WALL-SEGS =: 8
+
+# Half a wall on edge e: its face (inset from the edge), its top (out to
+# the edge) and its two ends. The face is cut into WALL-SEGS pieces along
+# the edge: its foot is a straight line in Klein coordinates, but its top,
+# a fixed height over that line, curves.
+defn wall-tris(e h col):
+  a =: get(KINSET e)
+  b =: get(KINSET mod(inc(e) 5))
+  a0 =: get(KCORNERS e)
+  b0 =: get(KCORNERS mod(inc(e) 5))
+  segs =: mapcat(partial(wall-seg a b a0 b0 h col) range(WALL-SEGS))
+  =>: concat(segs wall-end(a a0 h col) wall-end(b b0 h col))
+
+defn wall-seg(a b a0 b0 h col s):
+  t0 =: s / WALL-SEGS
+  t1 =: inc(s) / WALL-SEGS
+  p0 =: lerp2(a b t0)
+  p1 =: lerp2(a b t1)
+  q0 =: lerp2(a0 b0 t0)
+  q1 =: lerp2(a0 b0 t1)
+  u0 =: 10 + (t0 * 6)
+  u1 =: 10 + (t1 * 6)
+  face =: quad(vx(at(p0 0) col [u0 0]) vx(at(p1 0) col [u1 0]) vx(at(p1 h) col [u1 1]) vx(at(p0 h) col [u0 1]))
+  top =: quad(vx(at(p0 h) col [u0 1.2]) vx(at(p1 h) col [u1 1.2]) vx(at(q1 h) col [u1 1.2]) vx(at(q0 h) col [u0 1.2]))
+  =>: concat(face top)
+
+defn wall-end(p q h col):
+  =>: quad(vx(at(p 0) col [10 0]) vx(at(q 0) col [10.2 0]) vx(at(q h) col [10.2 1]) vx(at(p h) col [10 1]))
+
+# Tile i's mesh: its floor and its half of every wall on its edges.
+defn tile-tris(i):
+  walls =: get(TOWN.walls i)
+  ws =: mapcat(fn([e] tile-wall(i e walls)) range(5))
+  =>: concat(floor-tris() ws)
+
+defn tile-wall(i e walls):
+  rim =: nil?(get-in(TOWN.across [i e]))
+  cond:
+    rim: wall-tris(e RIM-H RIM-COL)
+    get(walls e): wall-tris(e WALL-H STONE-COL)
+    else: vector()
+
+# A box from [x0 z0] to [x1 z1] (Klein, near the middle) and height h0 to h1.
+defn box-tris(x0 z0 x1 z1 h0 h1 col u):
+  c =: fn([x z h] vx(vector(x h z) col vector(u (h1 - h))))
+  sides =: concat(quad(c(x0 z0 h0) c(x1 z0 h0) c(x1 z0 h1) c(x0 z0 h1))
+                  quad(c(x1 z0 h0) c(x1 z1 h0) c(x1 z1 h1) c(x1 z0 h1))
+                  quad(c(x1 z1 h0) c(x0 z1 h0) c(x0 z1 h1) c(x1 z1 h1))
+                  quad(c(x0 z1 h0) c(x0 z0 h0) c(x0 z0 h1) c(x0 z1 h1)))
+  =>: concat(sides quad(c(x0 z0 h1) c(x1 z0 h1) c(x1 z1 h1) c(x0 z1 h1)))
+
+IRON =: vector(0.2 0.18 0.22 1)
+GLASS =: vector(1 0.78 0.42 1)
+
+defn lantern-tris():
+  =>: concat(box-tris(-0.03 -0.03 0.03 0.03 0 0.02 IRON 12)
+             box-tris(-0.008 -0.008 0.008 0.008 0.02 0.2 IRON 12)
+             box-tris(-0.03 -0.03 0.03 0.03 0.2 0.205 IRON 12)
+             box-tris(-0.024 -0.024 0.024 0.024 0.205 0.27 GLASS 30)
+             box-tris(-0.034 -0.034 0.034 0.034 0.27 0.28 IRON 12))
+
+# The well in the first tile, where the walk starts: a low eight-sided
+# basin round a column with a glowing stone on top.
+defn well-tris():
+  ring =: mapv(\(k2(floor-point(((PI * _) / 4) 0.1))) range(9))
+  rim =: mapcat(fn([k] well-side(ring k)) range(8))
+  =>: concat(rim box-tris(-0.012 -0.012 0.012 0.012 0 0.17 STONE-COL 12)
+             box-tris(-0.022 -0.022 0.022 0.022 0.17 0.21 GLASS 30))
+
+defn well-side(ring k):
+  a =: get(ring k)
+  b =: get(ring inc(k))
+  col =: STONE-COL
+  =>: concat(quad(vx(at(a 0) col [10 0]) vx(at(b 0) col [11 0]) vx(at(b 0.05) col [11 1]) vx(at(a 0.05) col [10 1]))
+             quad(vx(at(a 0.05) col [10 1.2]) vx(at(b 0.05) col [11 1.2]) vx(at(lerp2(b [0 0] 0.2) 0.05) col [11 1.2]) vx(at(lerp2(a [0 0] 0.2) 0.05) col [10 1.2])))
+
+# The lamplighter, seen from the overview: a dark cloak and a hat.
+CLOAK =: vector(0.85 0.25 0.3 1)
+
+defn walker-tris():
+  =>: concat(box-tris(-0.025 -0.02 0.025 0.02 0 0.11 CLOAK 12)
+             box-tris(-0.016 -0.016 0.016 0.016 0.11 0.14 vector(0.9 0.75 0.6 1) 12)
+             box-tris(-0.026 -0.026 0.026 0.026 0.14 0.15 CLOAK 12)
+             box-tris(-0.004 -0.03 0.004 -0.02 0.06 0.16 IRON 12)
+             box-tris(-0.01 -0.04 0.01 -0.02 0.16 0.19 GLASS 30))
+
+defn mesh-of(name verts):
+  =>::
+    mesh-make:: name
+    positions:: vec(mapcat(\(get(_ 0)) verts))
+    colors:: vec(mapcat(\(get(_ 1)) verts))
+    uvs:: vec(mapcat(\(get(_ 2)) verts))
+
+defn tile-mesh-name(i): str("tile-" i)
+
+defn town-meshes():
+  tiles =: mapv(fn([i] mesh-of(tile-mesh-name(i) vec(tile-tris(i)))) range(count(TILES)))
+  =>: conj(tiles mesh-of("lantern" vec(lantern-tris())) mesh-of("well" vec(well-tris())) mesh-of("walker" vec(walker-tris())))

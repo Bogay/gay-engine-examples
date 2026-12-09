@@ -1,0 +1,141 @@
+!ys-0
+
+# Drawing: the town in 3D through the `town` shader, then the HUD and the
+# map, a Poincare disk round the walker.
+
+FONT =: "outfit"
+INK =: "#140f22"
+# Tiles further than this from the walker are lost in the fog: not drawn.
+DRAW-R =: 5.2
+MAP-R =: 2.9
+MAP-SIZE =: 92
+MAP-X =: W - 116
+MAP-Y =: H - 116
+
+# Each district of the square has its own paving colour, by the tile"s
+# direction from the well.
+TINTS =: vector("#f2d6b8" "#d8e2f0" "#e6d2ec" "#d6ead0" "#f0e2b6")
+
+defn tint-of(t):
+  =>: if((t.layer == 0) "#fff4e0" get(TINTS mod(int(clojure::math/floor((det-atan2(t.at.2 t.at.0) + PI) * (5 / (2 * PI)))) 5)))
+
+TILE-TINTS =: mapv(tint-of TILES)
+MAP-TINTS =: mapv(\(color-alpha(_ 0.55)) TILE-TINTS)
+
+defn tile-tint(i): get(TILE-TINTS i)
+
+defn rows(m): m
+
+# The camera"s matrix: the inverse of the walker lifted to the eye, with a
+# small bob while walking.
+# With the overview on (`up` going 0 to 1) the eye rises over the square
+# and looks down on it.
+UP-H =: 1.3
+
+defn cam-matrix(s):
+  bob =: 0.004 * det-sin(s.walked * 26)
+  e =: ease-in-out-sine(s.up)
+  =>: minv(mm(s.pm boost-y((EYE + bob) + (e * (UP-H - EYE)))))
+
+defn cam-target(s):
+  e =: ease-in-out-sine(s.up)
+  =>: vector(0 (-0.2 - (e * 2.3)) (-1 + (e * 0.55)))
+
+# Lit lanterns nearest the walker, as camera-frame points of their glass
+# (up to 4; the rest are empty slots).
+defn light-points(s cam):
+  p =: me(s.pm)
+  lit =: filter(\(get(s.lit _)) range(count(LANTERN-AT)))
+  near =: take(4 sort-by(\(hdist(p get(LANTERN-AT _))) lit))
+  glass =: map(\(mv(get-in(TILES [get(TOWN.lanterns _) "m"]) vector(0 sinh(0.24) 0 cosh(0.24)))) near)
+  pts =: mapv(\(mv(cam _)) glass)
+  =>: vec(take(4 concat(pts repeat(vector(0 0 0 0)))))
+
+# `look` holds the params every draw shares: the camera, the lantern
+# lights, the fog and the ambient light.
+defn tile-draw(i look):
+  =>: hash-map("mesh" tile-mesh-name(i) "shader" "town" "color" tile-tint(i)
+               "params" assoc(look "tile" get-in(TILES [i "m"]) "glow" 0))
+
+defn lantern-draw(k s look):
+  i =: get(TOWN.lanterns k)
+  =>: hash-map("mesh" "lantern" "shader" "town"
+               "params" assoc(look "tile" get-in(TILES [i "m"]) "glow" if(get(s.lit k) 1 0)))
+
+defn world-view(s):
+  cam =: cam-matrix(s)
+  e =: ease-in-out-sine(s.up)
+  look =: hash-map("cam" cam "lights" light-points(s cam) "fog" (0.62 - (e * 0.42)) "amb" (e * 0.35))
+  p =: me(s.pm)
+  near =: filter(\(hdist(p get-in(TILES [_ "at"])) < DRAW-R) range(count(TILES)))
+  lanterns =: filter(\(hdist(p get(LANTERN-AT _)) < DRAW-R) range(count(LANTERN-AT)))
+  well =: hash-map("mesh" "well" "shader" "town" "params" assoc(look "tile" get-in(TILES [0 "m"]) "glow" 0.6))
+  =>: concat(
+    vector(hash-map("camera3d" [0 0 0] "target" cam-target(s) "fov" 72 "near" 0.0004 "far" 1.0))
+    map(\(tile-draw(_ look)) near)
+    map(\(lantern-draw(_ s look)) lanterns)
+    vector(well)
+    when((e > 0.05) vector(hash-map("mesh" "walker" "shader" "town" "params" assoc(look "tile" s.pm "glow" 1)))))
+
+# ---- the map: the floor round the walker in the Poincare disk, the way
+# they look facing up. Straight paths are arcs there, and tiles shrink
+# towards the rim, every one of them the same size really.
+
+TILE-CORNERS =: mapv(fn([t] mapv(\(mv(t.m _)) CORNERS)) TILES)
+
+defn map-pt(k):
+  q =: poincare(k)
+  =>: vector((MAP-X + (q.0 * MAP-SIZE)) (MAP-Y + (q.1 * MAP-SIZE)))
+
+# An edge from Klein a to b (a straight line there), as points of the
+# Poincare disk.
+defn map-edge(a b):
+  =>: vector(map-pt(a) map-pt(lerp2(a b 0.33)) map-pt(lerp2(a b 0.67)))
+
+defn map-tile(i inv s):
+  ks =: mapv(\(klein2(mv(inv _))) get(TILE-CORNERS i))
+  outline =: vec(mapcat(\(map-edge(get(ks _) get(ks mod(inc(_) 5)))) range(5)))
+  walls =: filter(\(walled?(i _)) range(5))
+  =>: vector(
+    hash-map("poly" outline "color" get(MAP-TINTS i))
+    hash-map("polylines" mapv(partial(wall-line ks) walls) "color" "#3a2e4c" "width" 1.6 "cap" "round"))
+
+# A wall on the map: a flat [x0 y0 x1 y1 ...] line along its edge.
+defn wall-line(ks e):
+  a =: get(ks e)
+  b =: get(ks mod(inc(e) 5))
+  =>: vec(flatten(conj(map-edge(a b) map-pt(b))))
+
+defn map-view(s):
+  inv =: minv(s.pm)
+  p =: me(s.pm)
+  near =: filter(\(hdist(p get-in(TILES [_ "at"])) < MAP-R) range(count(TILES)))
+  dots =: map(\(map-lantern(_ s inv)) filter(\(hdist(p get(LANTERN-AT _)) < MAP-R) range(count(LANTERN-AT))))
+  =>: concat(
+    vector(hash-map("circle" vector(MAP-X MAP-Y (MAP-SIZE + 6)) "color" "#140f22cc")
+           hash-map("circle" vector(MAP-X MAP-Y MAP-SIZE) "color" "#2a2140"))
+    mapcat(\(map-tile(_ inv s)) near)
+    dots
+    vector(hash-map("poly" vector(MAP-X (MAP-Y - 7) (MAP-X + 5) (MAP-Y + 5) MAP-X (MAP-Y + 2) (MAP-X - 5) (MAP-Y + 5)) "color" "#ffffff")
+           hash-map("circle" vector(MAP-X MAP-Y MAP-SIZE) "color" "#f2d6b8" "fill" false "line" 2)))
+
+defn map-lantern(k s inv):
+  q =: map-pt(klein2(mv(inv get(LANTERN-AT k))))
+  =>: hash-map("circle" vector(q.0 q.1 3) "color" if(get(s.lit k) "#ffc861" "#6a5a80"))
+
+defn label(text x y size col align):
+  =>: hash-map("text" text "x" x "y" y "font" FONT "size" size "align" align "color" col "outline" [2 INK])
+
+defn hud-view(s):
+  n =: count(filter(identity s.lit))
+  total =: count(s.lit)
+  msg =:
+    cond:
+      s.won: str("Every lantern in the square is lit, in " int(s.won) " s. Walk on as long as you like.")
+      (s.t < 9): "Light the lanterns round the square. Walk close to one to light it."
+      (s.t < 16): "V rises over the square to look down on it (V again comes back)."
+      else: ""
+  =>: vector(
+    label(str("Lanterns " n " / " total) 24 22 26 "#ffe2a8" "left")
+    label(str("Walked " fmt-fixed(s.walked 1)) 24 54 18 "#d8cce8" "left")
+    label(msg (W / 2) (H - 44) 20 "#fff4e0" "center"))

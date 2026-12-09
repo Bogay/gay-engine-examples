@@ -1,0 +1,156 @@
+!ys-0
+
+# The town: a square paved with pentagons, four meeting at every corner
+# (the {5,4} tiling). In flat space four pentagon corners (4 x 108
+# degrees) can't meet round a point; here the floor curves away from
+# itself so they do, and every corner is square. Each tile is built in its
+# own frame (centred on the origin) and placed by a Lorentz matrix.
+#
+# The town is every tile whose middle is within TOWN-R of the first one,
+# found tile by tile across edges. Walls stand on some edges: a random
+# tree of open edges joins every tile, a share of the others open too (so
+# there are loops to walk round), and the town's rim is walled.
+
+PI =: 3.141592653589793
+
+# The circumradius (middle to corner) and inradius (middle to edge) of a
+# tile: cosh R = cot(pi/5) cot(pi/4), cosh r = cos(pi/4) / sin(pi/5).
+TILE-R =: acosh(det-cos(PI / 5) / det-sin(PI / 5))
+TILE-IN =: acosh(det-cos(PI / 4) / det-sin(PI / 5))
+
+TOWN-R =: 4.0
+# How tall walls are, and the rim round the town.
+WALL-H =: 0.3
+RIM-H =: 0.62
+# How far each side of an edge a wall stands (it is two half walls, one
+# in each tile).
+WALL-IN =: 0.035
+OPEN-SHARE =: 0.6
+SEED =: 20261209
+
+# Corner k of a tile points at 72k degrees, edge e (from corner e to
+# e+1) faces 72e + 36.
+defn corner-angle(k): (PI * 2 * k) / 5
+defn edge-angle(e): (PI * ((2 * e) + 1)) / 5
+
+CORNERS =: mapv(\(floor-point(corner-angle(_) TILE-R)) range(5))
+MIDS =: mapv(\(floor-point(edge-angle(_) TILE-IN)) range(5))
+
+# Each edge's line, as its unit normal (pointing out): mdot(p n) is the
+# sinh of how far p is past the edge (negative inside).
+EDGE-NORMALS =: mapv(\(mv(mm(rot-y(edge-angle(_)) boost-x(TILE-IN)) vector(1 0 0 0))) range(5))
+
+# The tile across edge e: turn to the edge, walk twice the inradius, and
+# turn round so its own edge e is the shared one.
+STEPS =: mapv(\(mm(rot-y(edge-angle(_)) mm(boost-x(2 * TILE-IN) rot-y(PI - edge-angle(_))))) range(5))
+
+defn tile-key(p):
+  k =: klein2(p)
+  =>: str(clojure::math/round(k.0 * 100000) "," clojure::math/round(k.1 * 100000))
+
+# Breadth first across edges: [tiles keys], each tile {m at layer}.
+defn town-grow(acc i):
+  tiles =: first(acc)
+  if (i >= count(tiles)):
+    then: acc
+    else:
+      t =: get(tiles i)
+      grown =: reduce(partial(town-add t) acc range(5))
+      town-grow: grown inc(i)
+
+defn town-add(t acc e):
+  tiles keys =: acc
+  m =: mm(t.m get(STEPS e))
+  at =: mv(m ORIGIN)
+  k =: tile-key(at)
+  if ((hdist(ORIGIN at) > TOWN-R) || contains?(keys k)):
+    then: acc
+    else: vector(conj(tiles hash-map("m" m "at" at "layer" inc(t.layer))) assoc(keys k count(tiles)))
+
+# For tile i's edge e: [j f], the tile across it and that tile's edge
+# there, or nil at the rim.
+defn town-across(tiles keys i e):
+  t =: get(tiles i)
+  j =: get(keys tile-key(mv(mm(t.m get(STEPS e)) ORIGIN)))
+  when j:
+    mid =: mv(t.m get(MIDS e))
+    u =: get(tiles j)
+    f =: first(sort-by(\(hdist(mid mv(u.m get(MIDS _)))) range(5)))
+    =>: vector(j f)
+
+# A small seeded random number generator (so the town is the same every
+# run, on every machine): [n seed'] with n in [0, 1).
+defn lcg(seed):
+  s =: mod(((seed * 1103515245) + 12345) 2147483648)
+  =>: vector((s / 2147483648) s)
+
+# A random tree over the tiles (randomised depth first): the set of open
+# edges, each as "i:e" from both sides.
+defn edge-id(i e): str(i ":" e)
+
+defn open-edge(open i e across):
+  ab =: get-in(across [i e])
+  =>: conj(conj(open edge-id(i e)) edge-id(ab.0 ab.1))
+
+defn carve(acc i across):
+  # acc: [seen open seed]
+  order seed2 =: shuffle5(acc.2)
+  =>: reduce(fn([a e] carve-edge(a i e across)) vector(acc.0 acc.1 seed2) order)
+
+defn carve-edge(acc i e across):
+  ab =: get-in(across [i e])
+  if (nil?(ab) || contains?(acc.0 ab.0)):
+    then: acc
+    else: carve(vector(conj(acc.0 ab.0) open-edge(acc.1 i e across) acc.2) ab.0 across)
+
+defn shuffle5(seed):
+  =>: reduce(shuffle-step vector(vector(0 1 2 3 4) seed) vector(4 3 2 1))
+
+defn shuffle-step(acc i):
+  v seed =: acc
+  r s2 =: lcg(seed)
+  j =: int(clojure::math/floor(r * inc(i)))
+  =>: vector(assoc(v i get(v j) j get(v i)) s2)
+
+# Some edges off the tree open too.
+defn open-more(acc ie across):
+  open seed =: acc
+  i e =: ie
+  r s2 =: lcg(seed)
+  ab =: get-in(across [i e])
+  if (ab && (r < OPEN-SHARE) && (i < ab.0)):
+    then: vector(open-edge(open i e across) s2)
+    else: vector(open s2)
+
+# Lanterns: one in each of a spread of tiles, none next to another or the
+# first tile, from layer 2 out.
+defn pick-lanterns(tiles across seed):
+  ids =: filter(\(get-in(tiles [_ "layer"]) >= 2) range(count(tiles)))
+  order =: sort-by(\(lcg(seed + (_ * 7919)).0) ids)
+  =>: reduce(fn([got i] add-lantern(got i across)) vector() order)
+
+defn add-lantern(got i across):
+  near =: set(map(\(get-in(across [i _ 0])) range(5)))
+  if ((count(got) < LANTERNS) && not(some(near got))):
+    then: conj(got i)
+    else: got
+
+LANTERNS =: 9
+
+defn build-town():
+  grown =: town-grow(vector(vector(hash-map("m" rot-y(0) "at" ORIGIN "layer" 0)) hash-map(tile-key(ORIGIN) 0)) 0)
+  tiles keys =: grown
+  n =: count(tiles)
+  across =: mapv(fn([i] mapv(partial(town-across tiles keys i) range(5))) range(n))
+  tree =: carve(vector(set([0]) set([]) SEED) 0 across)
+  more =: reduce(fn([acc ie] open-more(acc ie across)) vector(tree.1 tree.2) for([i range(n) e range(5)] vector(i e)))
+  open =: more.0
+  walls =: mapv(fn([i] mapv(fn([e] not(contains?(open edge-id(i e)))) range(5))) range(n))
+  =>::
+    tiles:: tiles
+    across:: across
+    walls:: walls
+    lanterns:: pick-lanterns(tiles across SEED)
+
+TOWN =: build-town()
+TILES =: TOWN.tiles

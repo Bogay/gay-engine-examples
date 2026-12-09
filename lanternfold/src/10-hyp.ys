@@ -1,0 +1,98 @@
+!ys-0
+
+# Hyperbolic space in the hyperboloid model. A point is [x y z w] with
+# w^2 - x^2 - y^2 - z^2 = 1 (w > 0); the origin is [0 0 0 1]. Moves
+# (isometries) are 4x4 Lorentz matrices, kept as four rows. The floor is
+# the plane y = 0, itself a hyperbolic plane; heights go straight up from
+# it along y. Klein coordinates (x/w, y/w, z/w) put every point inside the
+# unit ball with straight lines for straight paths (geodesics), which is
+# what the GPU draws: the camera sits at the ball's middle.
+#
+# Everything here is plain YS on det-* math, so the desktop and the
+# browser walk the same paths.
+
+ORIGIN =: vector(0 0 0 1)
+
+defn cosh(x): (det-exp(x) + det-exp((0 - x))) / 2
+defn sinh(x): (det-exp(x) - det-exp((0 - x))) / 2
+defn acosh(x): det-log(max(x 1) + clojure::math/sqrt(max(((x * x) - 1) 0)))
+
+# The Minkowski product: x x' + y y' + z z' - w w'.
+defn mdot(a b): ((a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2)) - (a.3 * b.3)
+
+# How far apart two points are.
+defn hdist(a b): acosh((0 - mdot(a b)))
+
+defn dot4(a b): (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2) + (a.3 * b.3)
+
+# Matrix times point, and matrix times matrix.
+defn mv(m p): mapv(\(dot4(_ p)) m)
+
+defn col(m j): mapv(\(nth(_ j)) m)
+
+defn mm(a b):
+  cols =: mapv(partial(col b) range(4))
+  =>: mapv(fn([row] mapv(partial(dot4 row) cols)) a)
+
+# The inverse of a Lorentz matrix: eta M^T eta (eta = diag(1 1 1 -1)).
+defn sgn4(i): if((i == 3) -1 1)
+
+defn minv(m):
+  =>: mapv(fn([i] mapv(fn([j] (sgn4(i) * sgn4(j) * get-in(m [j i]))) range(4))) range(4))
+
+# Turn by a (radians) about the vertical: +x turns towards -z. Walking
+# straight along +x, +y (up) or +z by d.
+defn rot-y(a):
+  c =: det-cos(a)
+  s =: det-sin(a)
+  =>: vector(vector(c 0 s 0) vector(0 1 0 0) vector((0 - s) 0 c 0) vector(0 0 0 1))
+
+defn boost-x(d):
+  c =: cosh(d)
+  s =: sinh(d)
+  =>: vector(vector(c 0 0 s) vector(0 1 0 0) vector(0 0 1 0) vector(s 0 0 c))
+
+defn boost-y(d):
+  c =: cosh(d)
+  s =: sinh(d)
+  =>: vector(vector(1 0 0 0) vector(0 c 0 s) vector(0 0 1 0) vector(0 s 0 c))
+
+defn boost-z(d):
+  c =: cosh(d)
+  s =: sinh(d)
+  =>: vector(vector(1 0 0 0) vector(0 1 0 0) vector(0 0 c s) vector(0 0 s c))
+
+# The point d away from the origin in the floor direction a (0 is +x,
+# pi/2 is -z).
+defn floor-point(a d): mv(rot-y(a) vector(sinh(d) 0 0 cosh(d)))
+
+# Klein coordinates of a point, and on the floor just [x z].
+defn klein(p): vector((p.0 / p.3) (p.1 / p.3) (p.2 / p.3))
+defn klein2(p): vector((p.0 / p.3) (p.2 / p.3))
+
+# Floor Klein [u v] to Poincare (for the map): same direction, nearer
+# the middle, and round arcs for straight paths.
+defn poincare(k):
+  r2 =: (k.0 * k.0) + (k.1 * k.1)
+  f =: 1 / (1 + clojure::math/sqrt(max((1 - r2) 0)))
+  =>: vector((k.0 * f) (k.1 * f))
+
+# A move of the floor (y fixed) drifts off being a Lorentz matrix after
+# many small steps in floats; put it back: the column of where the origin
+# goes is made a unit timelike vector, then the x and z columns are made
+# unit and at right angles to it and each other (Gram-Schmidt in the
+# Minkowski product).
+defn mscale(v k): mapv(\(_ * k) v)
+defn msub(a b): mapv(- a b)
+
+defn munit(v sign): mscale(v (1 / clojure::math/sqrt(max((sign * mdot(v v)) 0.000000000001))))
+
+defn renorm(m):
+  w =: munit(col(m 3) -1)
+  x0 =: col(m 0)
+  x =: munit(msub(x0 mscale(w (0 - mdot(x0 w)))) 1)
+  z0 =: col(m 2)
+  z1 =: msub(z0 mscale(w (0 - mdot(z0 w))))
+  z =: munit(msub(z1 mscale(x mdot(z1 x))) 1)
+  cols =: vector(x vector(0 1 0 0) z w)
+  =>: mapv(fn([i] mapv(fn([j] get-in(cols [j i])) range(4))) range(4))
