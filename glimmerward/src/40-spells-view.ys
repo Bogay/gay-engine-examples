@@ -32,47 +32,86 @@ defn ground-ring(at y r width col):
   pts =: partition(3 loop-points(vector(at.0 y at.1) [1 0 0] [0 0 1] r 72))
   =>: hash-map("ribbon" vec(mapcat(\(vector(_.0 (_.1 + ground(_.0 _.2)) _.2)) pts)) "width" width "color" col "facing" [0 1 0] "blend" "add")
 
-# --- Cinder Seed: a seed of fire arcs from the hand, bursts, and leaves a
-# burning patch.
+# A number from 0 to 1 that stays the same for the same i and seed.
+defn jit(i seed): mod((det-sin(((i * 12.9898) + (seed * 78.233))) * 43758.5453) 1)
+
+# --- Cinder Seed: the hand flares, a seed of cel fire arcs out with a
+# trail of flame tongues, bursts into a dome of flame, and leaves flames
+# licking on a burnt patch while dark smoke rises.
 
 defn seed-pos(c a):
   k =: clamp((a / FLY) 0 1)
   base =: v3-lerp(HAND p3(c.at 0.25) k)
   =>: v3-add(base vector(0 (2.4 * 4 * k * (1 - k)) 0))
 
+# Sparks thrown up from the hand as the seed leaves it.
+defn hand-spark(c a col i):
+  k =: ramp(a 0 0.3)
+  dir =: vector(((jit(i c.seed) - 0.5) * 0.6) (0.5 + jit((i + 7) c.seed)) ((jit((i + 3) c.seed) - 0.5) * 0.6))
+  tip =: v3-add(HAND v3-scale(dir (0.15 + (0.9 * k))))
+  =>: hash-map("ribbon" vec(concat(v3-add(tip v3-scale(dir -0.12)) tip)) "widths" [0.035 0] "color" color-alpha(col (1 - k)) "blend" "add")
+
+defn hand-flare(c a col):
+  k =: 1 - ramp(a 0 0.3)
+  when (k > 0):
+    =>: concat(vector(glow-ball(HAND (0.5 + (0.9 * k)) color-alpha(col (0.9 * k)))) map(partial(hand-spark c a col) range(6)))
+
 defn cinder-flight(c a):
   pos =: seed-pos(c a)
-  ages =: map(\(max((a - (_ * 0.035)) 0)) range(9))
+  ages =: map(\(max((a - (_ * 0.03)) 0)) range(10))
   pts =: vec(mapcat(\(seed-pos(c _)) ages))
-  =>: vector(
-    hash-map("ribbon" pts "widths" mapv(\(0.34 * (1 - (_ / 8))) range(9)) "colors" mapv(\(color-alpha("#ffb050" (1 - (_ / 8)))) range(9)) "blend" "add")
-    hash-map("mesh" "sphere" "pos" pos "scale" 0.26 "color" "#fff4d0" "unlit" true)
-    hash-map("mesh" "sphere" "pos" pos "scale" 0.55 "color" "#ff7a20" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 1.2 "fade" 1))
-    glow-ball(pos 1.8 color-alpha("#ff8a30" 0.8))
-    light(pos "#ff9a40" 2 4))
+  =>: concat(
+    vector(
+      hash-map("ribbon" pts "widths" mapv(\(0.5 * (1 - (_ / 9))) range(10)) "color" "#ffffff" "shader" "flame-trail" "params" hash-map() "unlit" true "blend" "add")
+      hash-map("mesh" "sphere" "pos" pos "scale" 0.24 "color" "#fff4d0" "unlit" true)
+      hash-map("mesh" "sphere" "pos" pos "scale" 0.5 "color" "#ff7a20" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 1.2 "fade" 1))
+      glow-ball(pos 1.5 color-alpha("#ff8a30" 0.7))
+      light(pos "#ff9a40" 2 4))
+    hand-flare(c a "#ffb060"))
+
+# A tongue of flame standing on the burnt patch: where it stands and how
+# tall come from the cast's seed, and it grows, flickers and dies down.
+defn flame-tongue(c b i):
+  ang =: (i * 2.4) + c.seed
+  r =: 0.25 + (1.35 * jit(i c.seed))
+  x =: c.at.0 + (r * det-cos(ang))
+  z =: c.at.1 + (r * det-sin(ang))
+  life =: ramp(b (0.05 + (0.08 * jit((i + 5) c.seed))) 0.3) * (1 - ramp(b (1.3 + (0.6 * jit((i + 9) c.seed))) 2.1))
+  h =: (0.8 + (1.1 * jit((i + 2) c.seed))) * (1.3 - (r / 2.2)) * life
+  =>: hash-map("billboard" "glow" "pos" vector(x ground(x z) z) "w" (h * 0.7) "h" h "pivot" [0.5 1] "lock" "y" "color" "#ffffff" "unlit" true "shader" "flame" "params" hash-map("seed" (i * 1.7) "fade" 1))
+
+TONGUES =: 11
 
 defn cinder-burst(c b):
   centre =: p3(c.at 0.4)
   k =: ease-out-cubic(ramp(b 0 0.35))
-  =>: vector(
-    mark(c "scorch" "#ffffff" hash-map("fade" (1 - ramp(b 1.5 2.15)) "heat" (1 - ramp(b 0.2 1.8))) "alpha")
-    hash-map("mesh" "sphere" "pos" centre "scale" (0.6 + (3.2 * k)) "color" color-alpha("#ffb060" (0.75 * (1 - ramp(b 0 0.4)))) "unlit" true "blend" "add")
-    ground-ring(c.at 0.06 (0.4 + (3.6 * k)) (0.45 * (1 - k)) color-alpha("#ffd090" (1 - ramp(b 0.1 0.4))))
-    light(v3-add(centre [0 0.6 0]) "#ff8030" (5 * (1 - ramp(b 0 1.6))) 7))
+  dome =: if((b < 0.75)
+    vector(hash-map("mesh" "sphere" "pos" v3-add(centre vector(0 (0.5 * k) 0)) "scale" (0.6 + (3 * k)) "color" "#ffffff" "unlit" true "shader" "flame-dome" "params" hash-map("burn" ramp(b 0.1 0.72) "fade" 1)))
+    vector())
+  tongues =: if((b < 2.1) map(partial(flame-tongue c b) range(TONGUES)) vector())
+  =>: concat(
+    vector(
+      mark(c "scorch" "#ffffff" hash-map("fade" (1 - ramp(b 1.5 2.15)) "heat" (1 - ramp(b 0.2 1.8))) "alpha")
+      ground-ring(c.at 0.06 (0.4 + (3.6 * k)) (0.45 * (1 - k)) color-alpha("#ffd090" (1 - ramp(b 0.1 0.4)))))
+    dome tongues
+    vector(light(v3-add(centre [0 0.6 0]) "#ff8030" ((5 * (1 - ramp(b 0 1.6))) + (1.2 * (1 - ramp(b 1.2 2.1)))) 7)))
 
 defn cinder-view(c a):
   if (a < FLY): cinder-flight(c a) cinder-burst(c (a - FLY))
 
-# --- Rime Crown: frost spreads, a crown of ice shards springs up, snow
+# --- Rime Crown: a ring spins round the hand and a stream of mist and
+# glinting chips jets out to the target. A wide ring of cold sweeps over
+# the floor and leaves it rimed, a crown of ice shards springs up, snow
 # falls, and the shards burst.
 
 SHARDS =: 9
 SHATTER =: 2.25
+STREAM =: 0.4
 
 defn shard(c a i):
   ang =: ((i * PI2) / SHARDS) + (c.seed * 0.7)
   h =: 1.3 + (0.5 * det-sin((i * 2.3) + c.seed))
-  up =: ease-out-back(ramp(a (i * 0.035) ((i * 0.035) + 0.32)))
+  up =: ease-out-back(ramp(a (0.25 + (i * 0.035)) (0.57 + (i * 0.035))))
   r =: 1.55
   x =: c.at.0 + (r * det-cos(ang))
   z =: c.at.1 + (r * det-sin(ang))
@@ -82,45 +121,138 @@ defn shard(c a i):
     hash-map("mesh" "cube" "pos" pos "rot" vector(0 ((0 - ang) + 0.785) 0.25) "scale" size "color" "#cdeeff")
     hash-map("mesh" "cube" "pos" pos "rot" vector(0 ((0 - ang) + 0.785) 0.25) "scale" v3-scale(size 1.08) "color" "#8fd4ff" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 1.5 "fade" 0.9)))
 
+# Where the stream has got to along the way from the hand to the target
+# (k from 0 at the hand to 1 there), with a little sag.
+defn stream-point(c k):
+  p =: v3-lerp(HAND p3(c.at 0.7) k)
+  =>: v3-add(p vector(0 (0.5 * k * (1 - k)) 0))
+
+# A chip of ice riding the stream: a small diamond turning as it goes.
+defn stream-chip(c a tail head i):
+  k =: tail + ((head - tail) * mod(((jit(i c.seed) * 0.6) + (a * 2.6)) 1))
+  side =: v3-scale(vector((jit((i + 4) c.seed) - 0.5) (jit((i + 8) c.seed) - 0.5) 0) (0.5 * k))
+  =>: hash-map("mesh" "cube" "pos" v3-add(stream-point(c k) side) "rot" vector(0.785 ((a * 9) + i) 0.785) "scale" 0.07 "color" "#f0fbff" "unlit" true "blend" "add")
+
+defn rime-stream(c a):
+  head =: ease-out-cubic(ramp(a 0 STREAM))
+  tail =: ramp(a (STREAM * 0.7) (STREAM + 0.25))
+  fade =: 1 - ramp(a (STREAM + 0.1) (STREAM + 0.3))
+  when (fade > 0):
+    n =: 14
+    ks =: map(\(tail + (((head - tail) * _) / (n - 1))) range(n))
+    pts =: vec(mapcat(partial(stream-point c) reverse(ks)))
+    spin =: a * 8
+    =>: concat(
+      vector(
+        hash-map("ribbon" pts "widths" mapv(\(0.15 + (0.55 * (_ / (n - 1)))) range(n)) "color" "#bfe8ff" "unlit" true "blend" "add" "shader" "mist" "params" hash-map("fade" fade))
+        hash-map("ribbon" vec(loop-points(HAND vector(det-cos(spin) 0 det-sin(spin)) [0 1 0] 0.28 40)) "width" 0.03 "color" color-alpha("#e6f7ff" fade) "blend" "add")
+        glow-ball(HAND 0.8 color-alpha("#9adcff" (0.8 * fade))))
+      map(partial(stream-chip c a tail head) range(10)))
+
+# The wide ring of cold that sweeps over the floor as the stream lands.
+defn rime-sweep(c a):
+  b =: a - (STREAM * 0.8)
+  when ((b > 0) && (b < 0.7)):
+    k =: ease-out-cubic(ramp(b 0 0.6))
+    =>: vector(ground-ring(c.at 0.05 (0.5 + (2.8 * k)) (0.2 * (1 - k)) color-alpha("#e8f8ff" (1 - ramp(b 0.3 0.7)))))
+
 defn rime-view(c a):
   fade =: 1 - ramp(a 2.3 2.9)
   shards =: if((a < SHATTER) mapcat(partial(shard c a) range(SHARDS)) vector())
   =>: concat(
-    vector(mark(c "frost" "#9adcff" hash-map("reach" ease-out-cubic(ramp(a 0 0.6)) "fade" fade) "add"))
+    vector(mark(c "frost" "#9adcff" hash-map("reach" ease-out-cubic(ramp(a (STREAM * 0.8) (STREAM + 0.5))) "fade" fade) "add"))
+    rime-stream(c a)
+    rime-sweep(c a)
     shards
     vector(light(p3(c.at 1.2) "#7cc8ff" (2.2 * fade) 5)))
 
-# --- Gale Coil: five strands of wind wind up into a funnel, with dust
-# whirled round it.
+# --- Gale Coil: a gust of long thin streaks runs from the apprentice to
+# the target, where a small grey twister spins up: rings of cloud puffs,
+# narrow at the foot and wide at the top, wrapped in white wisps, with
+# dust whirled round its foot.
 
-# Five strands, thin at the foot and wide at the top.
-STRANDS =: 5
+FUNNEL-H =: 3.6
+RINGS =: 14
+PUFFS =: 9
+STRANDS =: 3
+
+# Where the funnel is f (0 foot, 1 top) of the way up, and how wide.
+defn funnel-r(f): 0.22 + (1.35 * det-pow(f 1.6))
+
+defn gale-grow(a): ease-out-cubic(ramp(a 0 0.5))
+
+defn gale-fade(a): 1 - ramp(a 2.1 2.8)
+
+# One ring of cloud puffs, flat lists for a `billboards` batch.
+defn puff-ring(c a j):
+  f =: j / (RINGS - 1)
+  h =: f * FUNNEL-H * gale-grow(a)
+  r =: funnel-r(f)
+  sway =: 0.18 * f * det-sin((a * 3) + (f * 4))
+  spin =: (j * 0.6) - (a * (7 - (3 * f)))
+  =>: mapv(fn([i] vector((c.at.0 + sway + (r * det-cos((spin + ((i * PI2) / PUFFS)))))
+      (h + 0.15 + ground(c.at.0 c.at.1))
+      (c.at.1 + (r * det-sin((spin + ((i * PI2) / PUFFS)))))
+      (0.4 + (0.75 * f)))) range(PUFFS))
+
+defn gale-funnel(c a):
+  puffs =: vec(mapcat(partial(puff-ring c a) range(RINGS)))
+  fade =: gale-fade(a)
+  =>: hash-map("billboard" "glow"
+    "billboards" vec(mapcat(\(vector(_.0 _.1 _.2)) puffs))
+    "ws" mapv(\(_.3) puffs) "hs" mapv(\(_.3) puffs)
+    "colors" mapv(\(color-alpha("#9aa3b6" (fade * 0.5))) puffs)
+    "unlit" true)
 
 defn strand-point(c a j grow n k):
   f =: k / (n - 1)
-  h =: f * 3.8 * grow
-  r =: 0.35 + (1.5 * f * f)
-  ang =: (((j * PI2) / STRANDS) + (h * 2.4)) - (a * 7)
+  h =: f * FUNNEL-H * grow
+  r =: (funnel-r(f) * 1.15) + 0.1
+  ang =: (((j * PI2) / STRANDS) + (h * 2.2)) - (a * 8)
   x =: c.at.0 + (r * det-cos(ang))
   z =: c.at.1 + (r * det-sin(ang))
-  =>: vector(x (h + 0.05 + ground(x z)) z)
+  =>: vector(x (h + 0.1 + ground(x z)) z)
 
+# A thin white wisp wound round the funnel.
 defn strand(c a j):
   n =: 44
-  grow =: ease-out-cubic(ramp(a 0 0.5))
-  fade =: 1 - ramp(a 2.1 2.8)
-  =>: hash-map("ribbon" vec(mapcat(partial(strand-point c a j grow n) range(n)))
-    "widths" mapv(\(0.03 + (0.2 * (_ / (n - 1)))) range(n))
-    "colors" mapv(\(color-alpha("#c8ffd8" (fade * 0.8 * det-sin(3.14159 * (_ / (n - 1)))))) range(n))
+  =>: hash-map("ribbon" vec(mapcat(partial(strand-point c a j gale-grow(a) n) range(n)))
+    "widths" mapv(\(0.03 + (0.07 * (_ / (n - 1)))) range(n))
+    "colors" mapv(\(color-alpha("#f4fbff" (gale-fade(a) * 0.85 * det-sin(3.14159 * (_ / (n - 1)))))) range(n))
     "blend" "add")
 
+# A streak of the gust: a short wavy stretch running from the hand
+# towards the target, each a little to the side and later than the last.
+defn gust-point(c a i k):
+  side =: (jit(i c.seed) - 0.5) * 3
+  p =: v3-lerp(HAND p3(c.at 0.6) k)
+  dx =: (c.at.1 - HAND.2)
+  dz =: (HAND.0 - c.at.0)
+  l =: max(v-len(vector(dx dz)) 0.01)
+  wave =: (side * det-sin((k * 3.14159))) + (0.15 * det-sin(((k * 11) + i + (a * 6))))
+  =>: v3-add(p vector(((dx / l) * wave) (0.4 * jit((i + 3) c.seed) * det-sin((k * 3.14159))) ((dz / l) * wave)))
+
+defn gust-streak(c a i):
+  t0 =: 0.05 * i
+  head =: ease-out-cubic(ramp(a t0 (t0 + 0.45)))
+  tail =: max((head - 0.35) 0)
+  fade =: 1 - ramp(a (t0 + 0.35) (t0 + 0.6))
+  n =: 12
+  ks =: map(\(tail + (((head - tail) * _) / (n - 1))) range(n))
+  =>: hash-map("ribbon" vec(mapcat(partial(gust-point c a i) ks))
+    "widths" mapv(\(0.06 * det-sin(3.14159 * (_ / (n - 1)))) range(n))
+    "color" color-alpha("#eef6ff" (0.75 * fade)) "blend" "add")
+
 defn gale-view(c a):
-  fade =: 1 - ramp(a 2.1 2.8)
+  fade =: gale-fade(a)
+  gust =: if((a < 0.9) map(partial(gust-streak c a) range(6)) vector())
   =>: concat(
+    gust
+    vector(gale-funnel(c a))
     map(partial(strand c a) range(STRANDS))
     vector(
-      ground-ring(c.at 0.05 (1.2 + (0.3 * det-sin(a * 9))) 0.12 color-alpha("#a8f0c0" (0.6 * fade)))
-      light(p3(c.at 1.5) "#a0ffc0" (1.5 * fade) 5)))
+      ground-ring(c.at 0.05 (1.1 + (0.3 * det-sin(a * 9))) 0.1 color-alpha("#dfe8f0" (0.5 * fade)))
+      light(p3(c.at 1.5) "#c8d8ff" (1.2 * fade) 5)))
 
 # --- Hush Star: a black star swells over the target, drawing light in
 # along its rings, then folds up with a flash.

@@ -5,6 +5,70 @@
 # cubes, where world-normal and view-dir give a rim of light at the edges.
 # `fade` (0 to 1) is how much of each is showing.
 
+# Value noise for the cel flames, mist and clouds: a hash per grid
+# corner, blended smoothly between them.
+defshader-fn hash21(p):
+  =>: fract(sin(dot(p vec2(127.1 311.7))) * 43758.5453)
+
+defshader-fn vnoise(p):
+  i =: floor(p)
+  f =: fract(p)
+  u =: f * f * (3 - (2 * f))
+  a =: mix(hash21(i) hash21(i + vec2(1 0)) u.x)
+  b =: mix(hash21(i + vec2(0 1)) hash21(i + vec2(1 1)) u.x)
+  =>: mix(a b u.y)
+
+# Cel fire: heat 0 to 1 cut into three flat bands, deep red at the edge,
+# orange, then a yellow-white core. No soft ramp, so it reads as drawn
+# flame rather than a glow.
+defshader-fn fire-bands(heat):
+  red =: vec3(0.85 0.16 0.04)
+  orange =: vec3(1.0 0.52 0.1)
+  core =: vec3(1.0 0.93 0.62)
+  =>: mix(mix(red orange step(0.32 heat)) core step(0.66 heat))
+
+# A tongue of flame on a billboard standing on its foot: a teardrop whose
+# sides lick upward with noise, in three hard bands. `seed` sets it apart
+# from its neighbours, `fade` (0 to 1) how much of it shows.
+defshader flame(uv color):
+  h =: 1 - uv.y
+  sway =: (vnoise(vec2(seed ((h * 2) - (time * 2.4)))) - 0.5) * h * 0.9
+  x =: ((uv.x - 0.5) * 2) - sway
+  n =: vnoise(vec2(((x * 2.2) + seed) ((h * 3) - (time * 3.2))))
+  w =: pow(max((1 - h) 0) 0.8) * min(1 (h * 6)) * (0.45 + (0.6 * n))
+  inside =: w - abs(x)
+  heat =: (inside / max(w 0.01)) * (1.1 - (h * 0.6))
+  =>: vec4(fire-bands(heat) (step(0 inside) * fade))
+
+# The trail behind a Cinder Seed (on a ribbon: u runs from the seed back
+# along the trail, v across it): flame tongues that thin out behind.
+defshader flame-trail(uv color):
+  across =: abs((uv.y - 0.5) * 2)
+  n =: vnoise(vec2(((uv.x * 7) - (time * 9)) (uv.y * 3)))
+  w =: (1 - uv.x) * (0.55 + (0.7 * n))
+  inside =: w - across
+  heat =: (inside / max(w 0.01)) * (1.15 - uv.x)
+  =>: vec4(fire-bands(heat) step(0 inside))
+
+# The burst of a Cinder Seed: a dome of cel flame that noise eats away
+# from the outside in as `burn` rises from 0 to 1.
+defshader flame-dome(uv color):
+  face =: abs(dot(world-normal view-dir))
+  n =: (vnoise(vec2((uv.x * 16) ((uv.y * 9) - (time * 2.5)))) * 0.7) + (vnoise(vec2((uv.x * 40) ((uv.y * 22) - (time * 4)))) * 0.3)
+  heat =: ((face * 0.45) + (n * 0.8)) - (burn * 0.85)
+  =>: vec4(fire-bands(((heat - 0.3) * 2.2)) (step(0.3 heat) * fade))
+
+# Frost mist on a ribbon (u along, v across): soft, noisy puffs.
+defshader mist(uv color):
+  across =: abs((uv.y - 0.5) * 2)
+  n =: vnoise(vec2(((uv.x * 9) - (time * 6)) (uv.y * 4)))
+  a =: (1 - smoothstep(0.2 1 across)) * (0.35 + (0.65 * n)) * smoothstep(0 0.15 uv.x)
+  =>: vec4(mix(color.rgb vec3(1 1 1) (n * 0.5)) (a * fade))
+
+# A dashed ring on a ribbon loop (the aim): dashes that creep round.
+defshader dash(uv color):
+  =>: vec4(color.rgb (color.a * step(0.45 fract(((uv.x * 28) + (time * 0.6))))))
+
 # A turning circle of runes: two rings, ticks between them that turn,
 # and a three-lobed flower inside.
 defshader rune(uv color):
@@ -28,7 +92,10 @@ defshader frost(uv color):
   edge =: spikes * reach
   body =: (1 - smoothstep((edge - 0.08) edge r)) * (0.35 + (0.65 * (r / max(edge 0.01))))
   glint =: 0.5 + (0.5 * sin((r * 40) - (time * 3)))
-  =>: vec4(color.rgb (body * fade * (0.7 + (0.3 * glint))))
+  # A pale coat of rime round the spikes, as far as the ground ring went.
+  coat =: (1 - smoothstep((reach * 0.75) (reach * 0.98) r)) * (0.22 + (0.1 * vnoise((p * 9))))
+  c =: mix(color.rgb vec3(0.92 0.97 1) (coat * 1.5))
+  =>: vec4(c (max((body * (0.7 + (0.3 * glint))) coat) * fade))
 
 # A burnt patch with embers in it that dim as it cools.
 defshader scorch(uv color):
