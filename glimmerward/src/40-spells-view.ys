@@ -358,9 +358,20 @@ defn cast-overlay(s c):
       =>: vector(hash-map("rect" vector(0 0 W H) "color" color-alpha("#0a0418" (0.85 * k)) "shader" "vignette"))
     else: nil
 
-# --- Thornward: a lattice dome springs up from a ring of thorns.
+# --- Thornward: a dome of triangles springs up from a ring of thorns.
+# When it ends it shatters: each triangle flies off on its own path,
+# tumbling and falling, its edges still glowing.
 
 THORNS =: 12
+DOME-R =: 2.3
+# When the dome breaks, and how many shards it breaks into.
+WARD-BREAK =: 3.5
+SHARDS-N =: 40
+
+# The shard triangle, made once at the start: flat on XZ facing +Y like a
+# plane, one unit across, with a uv at each corner for its edge shader.
+defn shard-fx():
+  =>: hash-map("mesh-make" "ward-shard" "positions" [0 0 -0.577  0.5 0 0.289  -0.5 0 0.289] "normals" [0 1 0  0 1 0  0 1 0] "uvs" [0 0  1 0  0 1])
 
 defn thorn(c r k i):
   ang =: (i * PI2) / THORNS
@@ -370,17 +381,42 @@ defn thorn(c r k i):
   pos =: vector(x ((h / 2) + ground(x z)) z)
   =>: hash-map("mesh" "cube" "pos" pos "rot" vector(0 (0 - ang) -0.35) "scale" vector(0.14 h 0.14) "color" "#4f7a3a")
 
+# Shard i, b seconds after the break: it starts on the dome (spread over it
+# by the golden angle), flies out the way the dome faced there, falls, and
+# tumbles.
+defn ward-shard(c b i):
+  y =: (i + 0.5) / SHARDS-N
+  ang =: (i * 2.39996) + c.seed
+  r =: det-pow(max((1 - (y * y)) 0) 0.5)
+  dir =: vector((r * det-cos(ang)) y (r * det-sin(ang)))
+  speed =: 2.2 + (2.5 * jit(i c.seed))
+  p0 =: v3-add(p3(c.at 0) v3-scale(dir DOME-R))
+  p =: v3-add(p0 vector(((dir.0 * speed) * b) (((dir.1 * speed) * b) - (5 * b * b)) ((dir.2 * speed) * b)))
+  low =: ground(p.0 p.2) + 0.05
+  pos =: vector(p.0 max(p.1 low) p.2)
+  pitch =: det-atan2(r y) + (b * (3 + (5 * jit((i + 6) c.seed))))
+  rot =: vector(pitch (1.5708 - ang) 0)
+  size =: 0.85 * (1 - ramp(b 0.6 1.05))
+  fade =: 1 - ramp(b 0.5 1.05)
+  =>: vector(hash-map("mesh" "ward-shard" "pos" pos "rot" rot "scale" size "color" "#c8ff98" "unlit" true "shader" "shard-edge" "params" hash-map("fade" fade)))
+
 defn ward-view(c a):
   k =: ease-out-back(ramp(a 0 0.45))
-  fade =: 1 - ramp(a 3.6 4.2)
-  r =: 2.3 * k
+  b =: a - WARD-BREAK
+  fade =: 1 - ramp(a WARD-BREAK (WARD-BREAK + 0.6))
+  r =: DOME-R * k
+  dome =: if((b < 0)
+    vector(hash-map("mesh" "sphere" "pos" p3(c.at 0) "scale" (2 * r) "color" "#c8ff98" "unlit" true "blend" "add" "shader" "ward" "params" hash-map("fade" (1 - (0.6 * ramp(a (WARD-BREAK - 0.25) WARD-BREAK))) "height" max(r 0.1))))
+    vector())
+  shards =: if(((b >= 0) && (b < 1.05)) mapcat(partial(ward-shard c b) range(SHARDS-N)) vector())
+  burst =: if(((b >= 0) && (b < 0.4))
+    vector(ground-ring(c.at 0.06 (DOME-R + (2.5 * ease-out-cubic(ramp(b 0 0.4)))) (0.3 * (1 - ramp(b 0 0.4))) "#d8ffb8"))
+    vector())
   thorns =: if((fade > 0) map(partial(thorn c 2.35 (k * fade)) range(THORNS)) vector())
   =>: concat(
-    vector(
-      mark(c "rune" "#b8ff90" hash-map("fade" (0.8 * fade) "spin" -0.25) "add")
-      hash-map("mesh" "sphere" "pos" p3(c.at 0) "scale" (2 * r) "color" "#c8ff98" "unlit" true "blend" "add" "shader" "ward" "params" hash-map("fade" fade "height" max(r 0.1))))
-    thorns
-    vector(light(p3(c.at 1.4) "#c0ff98" (1.6 * fade) 6)))
+    vector(mark(c "rune" "#b8ff90" hash-map("fade" (0.8 * fade) "spin" -0.25) "add"))
+    dome shards burst thorns
+    vector(light(p3(c.at 1.4) "#c0ff98" ((1.6 * fade) + (3 * (1 - ramp(b 0 0.4)) * if((b >= 0) 1 0))) 6)))
 
 SPELL-VIEWS =: vector(cinder-view rime-view gale-view hush-view dawn-view ward-view)
 
