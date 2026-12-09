@@ -1,0 +1,71 @@
+!ys-0
+
+# Still Hour: the world's clock stops, then runs backward, then goes on.
+# Every cast and every broken prop is drawn from its age on that clock
+# (s.t), so holding the clock holds them and turning it back undoes them:
+# casts made after the clock's new time are dropped (their effects
+# stopped and marks freed), props broken after it are whole again, and the
+# dummies forget those strikes. Casts still running play out again from
+# there. Particles hold still while the hour lasts. The hour itself runs
+# on the real clock (s.rt), as {spell at t0 seed} in s.hour.
+
+# The hour's phases, in real seconds from its cast: the wave spreads, the
+# world stops at HOUR-STOP, turns back from HOUR-BACK to HOUR-GO, and the
+# hour is over at its spell's dur.
+HOUR-STOP =: 0.45
+HOUR-BACK =: 2.1
+HOUR-GO =: 3.3
+# How fast the clock turns back (world seconds per real second).
+HOUR-SPEED =: 1.5
+
+# One hour at a time: casting it again while it runs does nothing.
+defn start-hour(s i at):
+  cond:
+    s.hour: s
+    else: begin-hour(s i at)
+
+defn begin-hour(s i at):
+  h =: hash-map("spell" i "at" at "t0" s.rt "seed" s.casts-made)
+  s2 =: vfx-play-3d(s "hour" p3(at 0) hash-map("id" str("hour/" h.seed)))
+  =>: assoc(s2 "hour" h "casts-made" (s.casts-made + 1) "arm-t" s.t "pick" i)
+
+defn hour-age(s): when(s.hour (s.rt - s.hour.t0))
+
+# How far the world's clock moves this update, for a real dt.
+defn world-dt(s dt):
+  h =: hour-age(s)
+  cond:
+    nil?(h): dt
+    (h < HOUR-STOP): dt
+    (h < HOUR-BACK): 0
+    (h < HOUR-GO): max((0 - (dt * HOUR-SPEED)) (0 - s.t))
+    else: dt
+
+# When a prop was taken hold of (its crack comes CRACK-AFTER later).
+defn grabbed-at(r): r.crack - get(CRACK-AFTER r.how)
+
+# Forget what happened after the clock's time now.
+defn unwind(s):
+  t =: s.t
+  later =: filter(\(_.t0 > t) s.casts)
+  s2 =: reduce(fn([s c] vfx-stop(s str("cast/" c.seed))) s later)
+  =>: assoc(s2
+    "casts" filterv(\(_.t0 <= t) s.casts)
+    "props" into(hash-map() filter(\(grabbed-at(val(_)) <= t) s.props))
+    "hits" into(hash-map() filter(\(val(_).t <= t) s.hits))
+    "effects" into(s2.effects keep(mark-free later)))
+
+defn crossed?(h0 h1 at): (h0 < at) && (at <= h1)
+
+# The real clock moves on; the hour rings when it stops the world, sighs
+# as it turns it back, and is over at its end.
+defn hour-step(s dt):
+  h0 =: hour-age(s)
+  s2 =: assoc(s "rt" (s.rt + dt))
+  h1 =: hour-age(s2)
+  cond:
+    nil?(h0): s2
+    (h1 >= spell(s.hour.spell).dur): assoc(s2 "hour" nil)
+    crossed?(h0 h1 HOUR-STOP): assoc(s2 "effects" conj(s2.effects hash-map("sound" "hour-hit" "volume" 0.7)))
+    crossed?(h0 h1 HOUR-BACK): assoc(s2 "effects" conj(s2.effects hash-map("sound" "rewind-hit" "volume" 0.6)))
+    else: s2

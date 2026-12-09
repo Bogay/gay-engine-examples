@@ -1,7 +1,7 @@
 # Glimmerward
 
 A 3D spell sandbox made with GAY Engine to test its 3D effects. An apprentice's practice
-yard sits on a cliff at dusk, with straw dummies to aim at and six spells to try on them.
+yard sits on a cliff at dusk, with straw dummies to aim at and seven spells to try on them.
 Every effect is built from the engine's own parts, with no effect editor and no art pack.
 The parts are additive meshes and billboards, `ribbon` strips, 3D particle files played by
 effect files (`vfx-play-3d`), `defshader` shaders on meshes and on ground decals
@@ -12,7 +12,7 @@ at 1920 x 1080.
 
 | | |
 |---|---|
-| Pick a spell | 1-6, Tab, pad shoulders |
+| Pick a spell | 1-7, Tab, pad shoulders |
 | Aim (the dashed ring on the floor) | the mouse, W A S D, left stick |
 | Cast | click, Space, pad A |
 | Turn the camera | Q and E, right stick, drag with the right button |
@@ -28,6 +28,7 @@ at 1920 x 1080.
 | **Hush Star** | A black unlit sphere with a thin white rim (a sharp `rim` shader) sits in a wide, flat disk of light: a plane with the `accretion` shader (white-hot inner edge, violet noise bands, rune ticks), plus three ribbon arms winding in. A violet rune circle lies on the ground under it. Motes are pulled in from a shell around it (`hush-pull`: negative `radial` speed). A `lens` post shader bends the frame round the star like a black hole: each pixel is read from further out (`uv - ring^2 / r`), so the disk, the wall and the floor behind it curve round it, and its shadow is black. The shader finds the star's place on screen with `screen-pos` and leaves what is in front of it alone (`depth(uv)`); it and bloom cover the world's group, so the HUD stays sharp. Dummies near it lean in. It folds up into a flash and wide, flat shock rings while the screen's edges darken (a `vignette` shader on a rect over the world). |
 | **Dawnlance** | Three `rune` circles open, on the floor, at the waist and high up (planes with the shader), and rise turning against each other. A beam (a cylinder with the `beam` shader, plus a white core) drives down through them with an overshoot, the screen goes white for a moment (an added rect over the world) and a shock ring runs out over the floor. A dome of veined light (`light-dome`: Voronoi cells over a loop of 9 neighbours) swells over the spot and cools from gold to dusk violet. Sparks splash up (`dawn-sparks`). |
 | **Thornward** | A dome rises from a ring of thorns: a sphere with the `ward` shader (a lattice of triangles from three sets of lines, dim faces, a bright rim and a band that climbs it). Its lower half is hidden by the floor's depth. A green rune circle sits under it, and motes rise inside (`ward-motes`). Its strike is sung: a choir chord from detuned saws through the synth's `formant` vowels. When it ends it shatters into 40 triangles (one `ward-shard` mesh made by `mesh-make` at the start, with the `shard-edge` shader) that fly out, tumble and fall, worked out from their age like the props' pieces. |
+| **Still Hour** | A wave of gold light spreads from where it is cast, and the world's clock stops: casts, broken props and the dummies hold still, and colour drains from the world (a `still` post shader). A clock face of runes (a plane with the `clock` shader) hangs over the yard. Then its hands spin backward and the world's clock turns back for 1.8 s while the screen's edges split into red and blue: casts made after the clock's new time are undone (effects stopped, marks freed), props broken after it are whole again, and casts still running play out again from there. Every cast and prop is drawn from its age on the world's clock, so this costs almost nothing. The hour runs on the real clock (`src/22-hour.ys`). Particles hold still while it lasts. |
 
 A cast in the state is only `{spell at t0 seed}`, plus an instance of its effect file
 (`vfx/<id>.yaml`: when each particle system starts, where, and the sounds). Each spell's
@@ -65,7 +66,7 @@ away and the prop grows back. The props are in `src/25-props.ys`.
   `mesh-heightfield` patch read back with `heightfield-height`), the camera (`cam3-orbit`)
   and aiming. `cam3-ray` from the mouse meets the floor plane, and the point is pulled in to
   the yard's edge.
-- `src/20-spells.ys`: the six spells as data, casting (`vfx-play-3d` and the mark's
+- `src/20-spells.ys`: the seven spells as data, casting (`vfx-play-3d` and the mark's
   `mesh-decal`), and strikes on the dummies.
 - `src/30-shaders.ys`: the shaders, with value noise (`vnoise`) and flat fire bands (`fire-bands`) as `defshader-fn` helpers. The ground marks (`rune`, `frost`, `scorch`) work from
   `uv`, which a decal lays out as a `plane` does. The rest use the mesh-only inputs `world-normal`, `view-dir` and
@@ -76,7 +77,8 @@ away and the prop grows back. The props are in `src/25-props.ys`.
 - `src/60-view.ys`: the sky, the yard, the dummies, the props, the apprentice, the effect
   files' particles (`vfx-view(s "3d")`), the spell bar, the lens and bloom (in a group with
   the world, so they leave the HUD alone). The sky and HUD are laid out on 640 x 360 and scaled by `U` (3), and the text uses the Outfit font.
-- `vfx/`: six effect files, one a spell, and two for props breaking.
+- `vfx/`: seven effect files, one a spell, and two for props breaking.
+- `src/22-hour.ys`: Still Hour, which holds and turns back the world's clock.
 - `particles/`: twelve 3D particle files (`3d: true`).
 - `assets/` (a glow, a four-point spark, flagstones, straw, a crate face, planks, the icon) is
   made by `python3 tools/glimmerward_art.py glimmerward`, except the Outfit font
