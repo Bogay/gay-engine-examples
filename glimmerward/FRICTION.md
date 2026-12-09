@@ -112,3 +112,39 @@ Moved to the engine at rev 7d2afc8 (main with #732 to #737), 2026-12-08:
 | The demo, 2,400 updates headless (release) | 1.2 ms per update | 1.4 ms per update: `vfx-step` and `vfx-view` for up to 3 effects |
 | Tests | 19 checks | 30 checks: each spell has a good effect file, casts play and end it, marks are made on the mound and freed, and the ground's height |
 
+
+## 1080p, breakable props and a lens
+
+2026-12-09, same engine (7d2afc8). Bogay asked for more polish, a 1080p canvas, spells that
+change the yard, and a black hole that bends space.
+
+- **1080p**: `width: 1920, height: 1080, zoom: 1`. The 3D scene needed nothing: its sizes
+  are in world units. The sky and HUD were laid out in canvas pixels, so they are now laid
+  out on the old 640 x 360 and scaled by `U` (3). The 8 px bitmap font looked blocky at 3x,
+  so the HUD uses the Outfit TTF with an outline. The ribbons that were 24 to 48 points
+  long showed their corners at this size, so they now have 44 to 72 points.
+- **Breaking props without mesh slicing**: each crate and urn is made of its pieces from
+  the start (cubes: boards, splinters, shards). That was enough for a game this size, and
+  it keeps the state small: a broken prop is `{how at t0 crack}`, and each piece's path
+  (thrown, bounced, slid, turned flat) is a function of its age. With no 3D physics for
+  game objects, the bounce and slide are about 40 lines of YS (`fly`, `bounce-y`,
+  `rest-t`, `settle`). Pieces don't hit each other or the dummies. A real fracture tool
+  (cutting a mesh into pieces once, at load) would help larger props. That is gap 10 in the
+  spell gap report, and still not needed here.
+- **Black-hole lens**: a `post` defshader (`lens`) with a `reduce` loop over up to four
+  stars (a `param(vec4 4)` array), reading each pixel from `uv - ring^2 / r`, with the
+  middle darkened. The star's screen place comes from `cam3-project` with the same camera
+  map the view sends. It works the same on desktop and in the browser (WebGL2 checked).
+  Limits: a post pass covers the whole frame, so the HUD would bend too if a star sat
+  under it. It can't read depth, so things in front of the star bend as if they were
+  behind it. A post pass that runs before the HUD (or a 3D-only post) would fix both.
+- **Checking in the browser at 1080p**: a frame on a software GL renderer took longer
+  than `takePixels`' 5 s wait, so the check took a page screenshot of the canvas instead.
+  Headless WebGPU didn't start in this container, not even for `hello`, so only WebGL2 was
+  checked.
+
+| What | Before | After |
+|---|---|---|
+| Game size | 718 lines of YS | 1,169 lines of YS, plus 2 effect files and 3 particle files for breaking |
+| The demo, 2,400 updates headless (release) | 1.8 ms per update | 4.1 ms per update: most of the new cost is working out up to 90 pieces' paths in YS every frame |
+| Tests | 30 checks | 38 checks: a seed breaks the crate under it (with its crack), the pieces come to rest on the floor, the crate mends, Thornward wards it, and Hush Star takes hold of every prop in reach |

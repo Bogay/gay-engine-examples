@@ -7,7 +7,8 @@ The parts are additive meshes and billboards, `ribbon` strips, 3D particle files
 effect files (`vfx-play-3d`), `defshader` shaders on meshes and on ground decals
 (`mesh-decal`), point lights and the built-in `post: bloom`. The sounds come from the synth
 plugin. A mossy mound under one dummy shows the spells and their marks following the
-ground.
+ground. Crates and clay urns stand round the yard, and the spells break them. The game runs
+at 1920 x 1080.
 
 | | |
 |---|---|
@@ -24,8 +25,8 @@ ground.
 | **Cinder Seed** | A seed of fire flies in an arc. It is a white core, an orange sphere with a rim shader, a soft billboard glow, a tapering ribbon trail and a point light. It bursts into an expanding additive sphere and a ground shock ring (a ribbon lying on the floor). Particles throw sparks (`cinder-burst`: lines and glows) and flames (`cinder-flame`). A `scorch` shader on a ground decal leaves a burnt patch whose embers cool. |
 | **Rime Crown** | A `frost` shader on a ground decal grows six spikes. A ring of ice shards (lit cubes with an additive rim copy) springs up with an overshoot. Snow falls (`rime-snow`), then the shards burst into chips (`rime-shatter`). |
 | **Gale Coil** | Three ribbons wind up into a funnel, rebuilt from the cast's age every frame. Dust whirls round it (`gale-dust`: `orbit` plus `trail`), and a ground ring wobbles. |
-| **Hush Star** | A black unlit sphere sits inside a violet rim-shader shell. Two tilted ribbon rings spin around it. Motes are pulled in from a shell around it (`hush-pull`: negative `radial` speed). It folds up into a flash and a shock ring. |
-| **Dawnlance** | A turning `rune` circle opens on the floor. A beam (a cylinder with the `beam` shader, plus a white core) drives down into it with an overshoot. Sparks splash up (`dawn-sparks`). |
+| **Hush Star** | A black unlit sphere sits inside a violet rim-shader shell. Two tilted ribbon rings spin around it, and three ribbon arms of a disk wind in to it. Motes are pulled in from a shell around it (`hush-pull`: negative `radial` speed). A `lens` post shader bends the frame round the star like a black hole: each pixel is read from further out (`uv - ring^2 / r`), so the wall and the floor behind it curve into a ring, and its middle is dark. The star's place on screen comes from `cam3-project`. Dummies near it lean in. It folds up into a flash and a shock ring. |
+| **Dawnlance** | A turning `rune` circle opens on the floor. A beam (a cylinder with the `beam` shader, plus a white core) drives down into it with an overshoot and sends a shock ring out over the floor. Sparks splash up (`dawn-sparks`). |
 | **Thornward** | A dome rises from a ring of thorns: a sphere with the `ward` shader (a lattice, a bright rim and a band that climbs it). Its lower half is hidden by the floor's depth. A green rune circle sits under it, and motes rise inside (`ward-motes`). Its strike is sung: a choir chord from detuned saws through the synth's `formant` vowels. |
 
 A cast in the state is only `{spell at t0 seed}`, plus an instance of its effect file
@@ -36,6 +37,27 @@ dummies in reach rock back and glow in its colour, the camera shakes and its eff
 plays its sound. A spell with a mark makes it when cast: `mesh-decal` lays a grid on the
 ground's heights (the floor, or the mound's heightfield), and the mark's shader draws on
 it; the mesh is freed when the cast ends.
+
+## Things that break
+
+The engine can't cut a mesh, so each crate and urn is built from its pieces from the start.
+A crate is six boards and three splinters, and an urn is ten shards. While a prop is whole,
+it is drawn as one shape. When a spell breaks it, the view draws the pieces instead. Like a
+cast, a broken prop in the state is only what broke it and when. Every piece's place is
+worked out from its age: thrown pieces fall, bounce a few times on `ground` and slide to a
+stop, then turn to lie flat. So a replay or `shot` draws the same frame every time.
+
+| Spell | What it does to props in reach |
+|---|---|
+| Cinder Seed, Dawnlance | Blast them apart, away from the strike. |
+| Rime Crown | Freezes them (ice tint and a rim-shader shell) and shatters them with the crown. |
+| Gale Coil | Tears them apart and carries the pieces up the funnel, then flings them out. |
+| Hush Star | Takes hold of everything within 3.4 m. The props shake and crack, and the pieces circle into the star, crushed smaller and darker. When it folds, it throws them out. |
+| Thornward | Breaks nothing. A prop inside a standing ward can't be broken. |
+
+Each break plays an effect file (`vfx/crack-crate.yaml` or `vfx/crack-urn.yaml`): a synth
+crack, a puff of dust and splinters or clay chips. After about six seconds the pieces sink
+away and the prop grows back. The props are in `src/25-props.ys`.
 
 ## How it is made
 
@@ -48,14 +70,18 @@ it; the mesh is freed when the cast ends.
 - `src/30-shaders.ys`: the shaders. The ground marks (`rune`, `frost`, `scorch`) work from
   `uv`, which a decal lays out as a `plane` does. The rest use the mesh-only inputs `world-normal`, `view-dir` and
   `world-pos` for rims and the beam's bright middle.
+- `src/25-props.ys`: the crates and urns, what each spell does to them, and their pieces' paths.
 - `src/40-spells-view.ys`: each spell's view.
 - `src/50-play.ys`: one update, and the demo.
-- `src/60-view.ys`: the sky, the yard, the dummies, the apprentice, the effect files'
-  particles (`vfx-view(s "3d")`), the spell bar and bloom.
-- `vfx/`: six effect files, one a spell.
-- `particles/`: eight 3D particle files (`3d: true`).
-- `assets/` (a glow, a four-point spark, flagstones, straw, the icon) is made by
-  `python3 tools/glimmerward_art.py glimmerward`.
+- `src/60-view.ys`: the sky, the yard, the dummies, the props, the apprentice, the effect
+  files' particles (`vfx-view(s "3d")`), the spell bar, the lens and bloom. The sky and HUD
+  are laid out on 640 x 360 and scaled by `U` (3), and the text uses the Outfit font.
+- `vfx/`: six effect files, one a spell, and two for props breaking.
+- `particles/`: eleven 3D particle files (`3d: true`).
+- `assets/` (a glow, a four-point spark, flagstones, straw, a crate face, planks, the icon) is
+  made by `python3 tools/glimmerward_art.py glimmerward`, except the Outfit font
+  (`assets/outfit.ttf`, SIL Open Font License, `assets/outfit-OFL.txt`), copied from the
+  engine's samples.
 
 ## Running it
 

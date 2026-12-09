@@ -29,7 +29,7 @@ defn loop-points(centre u v r n):
 
 # A ring y above the ground round at, each point on the ground under it.
 defn ground-ring(at y r width col):
-  pts =: partition(3 loop-points(vector(at.0 y at.1) [1 0 0] [0 0 1] r 40))
+  pts =: partition(3 loop-points(vector(at.0 y at.1) [1 0 0] [0 0 1] r 72))
   =>: hash-map("ribbon" vec(mapcat(\(vector(_.0 (_.1 + ground(_.0 _.2)) _.2)) pts)) "width" width "color" col "facing" [0 1 0] "blend" "add")
 
 # --- Cinder Seed: a seed of fire arcs from the hand, bursts, and leaves a
@@ -93,28 +93,31 @@ defn rime-view(c a):
 # --- Gale Coil: three strands of wind wind up into a funnel, with dust
 # whirled round it.
 
+# Five strands, thin at the foot and wide at the top.
+STRANDS =: 5
+
 defn strand-point(c a j grow n k):
   f =: k / (n - 1)
   h =: f * 3.8 * grow
   r =: 0.35 + (1.5 * f * f)
-  ang =: (((j * PI2) / 3) + (h * 2.4)) - (a * 7)
+  ang =: (((j * PI2) / STRANDS) + (h * 2.4)) - (a * 7)
   x =: c.at.0 + (r * det-cos(ang))
   z =: c.at.1 + (r * det-sin(ang))
   =>: vector(x (h + 0.05 + ground(x z)) z)
 
 defn strand(c a j):
-  n =: 24
+  n =: 44
   grow =: ease-out-cubic(ramp(a 0 0.5))
   fade =: 1 - ramp(a 2.1 2.8)
   =>: hash-map("ribbon" vec(mapcat(partial(strand-point c a j grow n) range(n)))
-    "widths" mapv(\(0.04 + (0.3 * (_ / (n - 1)))) range(n))
+    "widths" mapv(\(0.03 + (0.2 * (_ / (n - 1)))) range(n))
     "colors" mapv(\(color-alpha("#c8ffd8" (fade * 0.8 * det-sin(3.14159 * (_ / (n - 1)))))) range(n))
     "blend" "add")
 
 defn gale-view(c a):
   fade =: 1 - ramp(a 2.1 2.8)
   =>: concat(
-    map(partial(strand c a) range(3))
+    map(partial(strand c a) range(STRANDS))
     vector(
       ground-ring(c.at 0.05 (1.2 + (0.3 * det-sin(a * 9))) 0.12 color-alpha("#a8f0c0" (0.6 * fade)))
       light(p3(c.at 1.5) "#a0ffc0" (1.5 * fade) 5)))
@@ -128,7 +131,28 @@ FOLD =: 2.55
 defn hush-ring(centre r a tilt spin):
   u =: vector(det-cos(spin) 0 det-sin(spin))
   v =: v3-norm(vector((0 - (det-sin(spin) * det-sin(tilt))) det-cos(tilt) (det-cos(spin) * det-sin(tilt))))
-  =>: hash-map("ribbon" vec(loop-points(centre u v r 48)) "width" 0.07 "color" "#c8a8ff" "blend" "add")
+  =>: hash-map("ribbon" vec(loop-points(centre u v r 72)) "width" 0.07 "color" "#c8a8ff" "blend" "add")
+
+# Light falling into the star: arms of a disk that wind in from far out,
+# faint at the edge and white-hot at the star, turning faster near it.
+DISK-TILT =: 0.38
+DISK-U =:: [1, 0, 0]
+# Tipped toward the camera, so it shows as a swirl, not a line.
+DISK-V =: vector(0 (0 - det-sin(DISK-TILT)) det-cos(DISK-TILT))
+DISK-N =: vector(0 det-cos(DISK-TILT) det-sin(DISK-TILT))
+
+defn disk-point(centre r a arm n k):
+  f =: k / (n - 1)
+  rad =: r * (1.15 + (2.1 * (1 - f)))
+  ang =: ((arm * PI2) / 3) + (2.6 * (1 - f)) + (a * (1.2 + (2.5 * f)))
+  =>: v3-add(centre v3-add(v3-scale(DISK-U (rad * det-cos(ang))) v3-scale(DISK-V (rad * det-sin(ang)))))
+
+defn disk-arm(centre r a g arm):
+  n =: 36
+  =>: hash-map("ribbon" vec(mapcat(partial(disk-point centre r a arm n) range(n)))
+    "widths" mapv(\(r * (0.08 + (0.32 * (_ / (n - 1))))) range(n))
+    "colors" mapv(\(color-alpha(color-mix("#7a4cff" "#f4ecff" (_ / (n - 1))) (g * 0.85 * det-sin(3.0 * (_ / (n - 1)))))) range(n))
+    "facing" DISK-N "blend" "add")
 
 defn hush-view(c a):
   centre =: p3(c.at HUSH-Y)
@@ -140,6 +164,7 @@ defn hush-view(c a):
     vector(
       hash-map("mesh" "sphere" "pos" centre "scale" (2 * r) "color" "#000000" "unlit" true)
       hash-map("mesh" "sphere" "pos" centre "scale" (2.5 * r) "color" "#a070ff" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 2.2 "fade" 1))
+      disk-arm(centre r a g 0) disk-arm(centre r a g 1) disk-arm(centre r a g 2)
       hush-ring(centre (r * 1.9) a 1.1 (a * 2.2))
       hush-ring(centre (r * 2.3) a 0.5 (0 - (a * 1.6)))
       light(centre "#8a5cff" (1.2 * g) 5))
@@ -164,9 +189,13 @@ defn dawn-view(c a):
       hash-map("mesh" "cylinder" "pos" p3(c.at 12) "scale" vector((w * 0.3) 24 (w * 0.3)) "color" "#fffbe8" "unlit" true "blend" "add")
       glow-ball(p3(c.at 0.4) (3 * w) color-alpha("#ffe8a0" 0.9)))
     vector())
+  b =: a - 0.45
+  shock =: if(((b > 0) && (b < 0.5))
+    vector(ground-ring(c.at 0.06 (0.4 + (3 * ease-out-cubic(ramp(b 0 0.45)))) (0.35 * (1 - ramp(b 0 0.45))) color-alpha("#fff0b0" (1 - ramp(b 0.1 0.45)))))
+    vector())
   =>: concat(
     vector(mark(c "rune" "#ffd870" hash-map("fade" fade "spin" 0.6) "add"))
-    beam
+    beam shock
     vector(light(p3(c.at 1) "#ffe0a0" ((0.6 * fade) + (6 * w)) 7)))
 
 # --- Thornward: a lattice dome springs up from a ring of thorns.
