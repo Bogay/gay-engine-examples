@@ -1,0 +1,103 @@
+!ys-0
+
+# FERNREACH: hex tactics in the fens. Moss and Ember, five units each, take
+# turns: every unit may walk once and then strike, mend or wait. Win by
+# routing the other side, or by holding the standing stones longest over
+# twelve rounds.
+#
+#   click a unit, then a hex      walk there (blue)
+#   click an enemy (red ring)     strike it; it strikes back if it can reach
+#   click a friend (mender)       mend it
+#   space  wait    backspace  undo a walk    tab  next unit    E  end the turn
+#   arrows + enter                the same with the keyboard or a pad
+#
+# Play the computer, play a friend at one machine (hotseat), or play by
+# turns online through a gay-server app of your own (fernreach-post, run
+# locally), and watch a match recorded online.
+#
+# src/10-rules.ys is the whole game as data in, data out; 20-ai.ys the
+# computer; 30-play.ys turns clicks into actions; 40-online.ys the online
+# match; 50-view.ys draws.
+
+defn config()::
+  title: Fernreach
+  width: 960
+  height: 540
+  zoom: 1
+  tick-rate: 60
+  background: '#121812'
+  fonts: [outfit]
+  engine: "0.3"
+  requires: [hex, synth, cloud-save]
+  http: [127.0.0.1, localhost]
+  history: 60
+
+MENU =:: [ai, hotseat, online, replay]
+
+defn init(env):
+  s =: hash-map(
+    "maps" env.data.maps.maps
+    "replays" get-in(env.data ["replays" "replays"] [])
+    "binds" input-binds(env)
+    "act" nil
+    "mode" "title"
+    "map-i" 0
+    "item" 0
+    "clock" 0
+    "g" nil
+    "replay" nil
+    "online" online-init(env))
+  =>: apply(fx cloud-init(s env) make-sounds())
+
+defn make-sounds():
+  vector:
+    make-sound("step" synth-sfx(hash-map("wave" "triangle" "freq" 300 "slide" -2 "sustain" 0.02 "decay" 0.06 "volume" 0.25)))
+    make-sound("hit" synth-sfx(synth-preset("hit" 4)))
+    make-sound("fall" synth-sfx(synth-preset("explosion" 2)))
+    make-sound("heal" synth-sfx(synth-preset("powerup" 5)))
+    make-sound("turn" synth-tone(hash-map("wave" "sine" "note" "E5" "secs" 0.12 "fm-ratio" 3.5 "fm-depth" 1.2 "release" 0.5 "volume" 0.35)))
+    make-sound("win" synth-tone(hash-map("wave" "square" "note" "A4" "secs" 0.4 "glide-from" "E4" "glide" 0.2 "release" 0.6 "volume" 0.3)))
+
+defn go-title(s):
+  s =: merge(s hash-map("mode" "title" "sel" nil "replay" nil))
+  =>: assoc-in(s ["online" "match"] nil)
+
+defn title-update(s in act):
+  p =: act.pressed
+  n =: count(s.maps)
+  k =: count(MENU)
+  row =: menu-row-at(in.mouse.x in.mouse.y)
+  s =: if((row && ((in.mouse.dx != 0) || (in.mouse.dy != 0))) assoc(s "item" row) s)
+  pick =: cond((in.mouse.pressed && row) row get(p "confirm") s.item true nil)
+  cond:
+    get(p "up"): assoc(s "item" rem((s.item + (k - 1)) k))
+    get(p "down"): assoc(s "item" rem((s.item + 1) k))
+    get(p "left"): assoc(s "map-i" rem((s.map-i + (n - 1)) n))
+    get(p "right"): assoc(s "map-i" rem((s.map-i + 1) n))
+    get(p "watch"): start-match(s get(s.maps s.map-i) ["ai" "ai"])
+    nil?(pick): s
+    else: choose(s get(MENU pick))
+
+defn choose(s what):
+  m =: get(s.maps s.map-i)
+  case what:
+    "ai": start-match(s m ["human" "ai"])
+    "hotseat": start-match(s m ["human" "human"])
+    "online": online-open(s)
+    else: start-replay(s)
+
+defn update(s in):
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act)
+  online =: (s.mode == "online") || boolean(s.online.match)
+  r =: cond(
+    (s.mode == "online") online-update(s in act)
+    s.online.match online-match-step(s in act)
+    (s.mode == "play") play-update(s in act)
+    (s.mode == "over") over-update(s in act)
+    true title-update(s in act))
+  r =: if(online cloud-step(flush(r) in) r)
+  s2 effects =: fx-split(r)
+  =>: apply(fx assoc(s2 "clock" (s2.clock + in.dt)) effects)
+
+defn view(s): draw-all(s)

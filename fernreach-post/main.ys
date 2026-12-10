@@ -1,0 +1,208 @@
+!ys-0
+
+# FERNREACH'S POST: Fernreach matches played by turns, each player on their
+# own machine and in their own time. A gay-server app with the auth package
+# (accounts with a name and a password, API tokens), SQLite for matches and
+# turns, and the server's files (blobs) for the record of each finished match.
+#
+#   POST /api/sign-up   {name password}    -> {account token}   a new account and a token for the game
+#   POST /api/sign-in   {name password}    -> {account token}
+#   GET  /api/matches                      -> {mine [...] open [...]}
+#   POST /api/matches   {map}              -> {id}   open a match, as Moss
+#   POST /api/matches/:id/join             -> the match, as Ember
+#   GET  /api/matches/:id                  -> {id map moss ember status winner turns}
+#   POST /api/matches/:id/turns {n actions sum winner?}  -> the match: your turn, in order
+#   GET  /api/records                      -> the finished matches' record files
+#   GET  /records/:name                    -> one record (YAML), for the game's Replays
+#
+#   gay-server dev fernreach-post          # http://127.0.0.1:8790
+#   gay-server test fernreach-post --db
+#
+# The server keeps the order of turns and who may play them. It does not
+# play the rules: both games replay every turn and compare `sum`, the
+# match's fingerprint after it, so a game that disagrees says so.
+
+routes =::
+- [GET,  /,                        home]
+- [POST, /api/sign-up,             sign-up]
+- [POST, /api/sign-in,             sign-in]
+- [GET,  /api/matches,             matches, [need-token]]
+- [POST, /api/matches,             open-match, [need-token]]
+- [POST, /api/matches/:id/join,    join-match, [need-token]]
+- [GET,  /api/matches/:id,         get-match, [need-token]]
+- [POST, /api/matches/:id/turns,   add-turn, [need-token]]
+- [GET,  /api/records,             records]
+- [GET,  /records/:name,           record]
+
+middleware =:: [cors]
+
+MAPS =:: [ferry, cairn]
+# A turn holds at most this many actions (five units, two each, and the end).
+MOST-ACTIONS =: 16
+# How a match can end, as the game names it.
+WINNERS =:: [Moss, Ember, draw]
+
+defn home(req): text("Fernreach's post, for matches by turns. See main.ys for the API.\n")
+
+defn fail(status msg): json(status hash-map('error' msg))
+
+# --- accounts ----------------------------------------------------------------
+
+# Signed in by name and password: a new API token for the game, which keeps
+# it as a secret and sends it as a bearer token.
+defn with-token(req):
+  fn(r):
+    if get(r 'ok'):
+      then:
+        auth-token-new req get(r 'account') 'fernreach':
+          fn(t): json(if(get(t 'ok') 200 500) hash-map('account' get(r 'account') 'token' get(t 'token')))
+      else: fail(400 get(r 'error'))
+
+defn sign-up(req): auth-sign-up(req get(req.body 'name') get(req.body 'password') with-token(req))
+
+defn sign-in(req): auth-sign-in(req get(req.body 'name') get(req.body 'password') with-token(req))
+
+defn me(req): get(req.account 'id')
+
+# --- matches -----------------------------------------------------------------
+
+MATCH-COLS =: 'id, map, moss, moss_name, ember, ember_name, status, winner, updated, (SELECT COUNT(*) FROM turns t WHERE t.match = matches.id) AS played'
+
+defn match-out(m turns):
+  =>: hash-map(
+    'id' m.id
+    'map' m.map
+    'moss' m.moss_name
+    'ember' m.ember_name
+    'status' m.status
+    'winner' m.winner
+    'updated' m.updated
+    'played' m.played
+    'turns' mapv(\(json/load(_.actions)) turns)
+    'sums' mapv(\(_.sum) turns))
+
+defn summary(m): dissoc(match-out(m []) 'turns' 'sums')
+
+defn matches(req):
+  mine =: str('SELECT ' MATCH-COLS ' FROM matches WHERE moss = ? OR ember = ? ORDER BY updated DESC LIMIT 20')
+  open =: str('SELECT ' MATCH-COLS ' FROM matches WHERE status = ? AND moss != ? ORDER BY updated DESC LIMIT 20')
+  qs =: vector(sql(mine me(req) me(req)) sql(open 'open' me(req)))
+  ask-all qs:
+    fn(rs):
+      json(hash-map('mine' mapv(summary get(first(rs) 'rows')) 'open' mapv(summary get(second(rs) 'rows'))))
+
+defn open-match(req):
+  m =: get(req.body 'map')
+  q =: 'INSERT INTO matches (map, moss, moss_name, status, created, updated) VALUES (?, ?, ?, ?, ?, ?)'
+  if some(\(_ == m) MAPS):
+    then:
+      ask sql(q m me(req) get(req.account 'name') 'open' req.now req.now):
+        fn(r): json(201 hash-map('id' get(r 'last-id')))
+    else: fail(422 'no such map')
+
+defn match-id(req): if(re-matches(/^[0-9]{1,9}$/ req.params.id) parse-long(req.params.id) nil)
+
+# The match and its turns, to `k`; a 404 when there is none.
+defn with-match(id k):
+  qs =: vector(sql(str('SELECT ' MATCH-COLS ' FROM matches WHERE id = ?') id)
+                sql('SELECT actions, sum FROM turns WHERE match = ? ORDER BY n' id))
+  ask-all qs:
+    fn(rs):
+      m =: first(get(first(rs) 'rows'))
+      if m: k(m get(second(rs) 'rows')) fail(404 'no such match')
+
+defn get-match(req):
+  id =: match-id(req)
+  if id:
+    then:
+      with-match id:
+        fn(m turns): json(match-out(m turns))
+    else: fail(404 'no such match')
+
+defn join-match(req):
+  id =: match-id(req)
+  q =: 'UPDATE matches SET ember = ?, ember_name = ?, status = ?, updated = ? WHERE id = ? AND status = ? AND moss != ?'
+  if id:
+    then:
+      ask sql(q me(req) get(req.account 'name') 'playing' req.now id 'open' me(req)):
+        fn(r):
+          if (get(r 'changes') == 1):
+            then:
+              with-match id:
+                fn(m turns): json(match-out(m turns))
+            else: fail(409 'that match is not open to you')
+    else: fail(404 'no such match')
+
+defn actions-ok?(as):
+  vector?(as) && (count(as) >= 1) && (count(as) <= MOST-ACTIONS) && every?(map? as)
+
+# A turn: the player whose turn it is (Moss on even turns, and Moss may play
+# the first before anyone joins), the next number in order, and a winner
+# when the turn ended the match. Two tries at the same
+# turn can't both land: (match, n) is the turns table's key.
+defn add-turn(req):
+  id =: match-id(req)
+  b =: req.body
+  n =: get(b 'n')
+  cond:
+    not(id): fail(404 'no such match')
+    not(int?(n) && actions-ok?(get(b 'actions')) && string?(get(b 'sum'))): fail(422 'a turn is {n actions sum}')
+    (contains?(b 'winner') && not(some(\(_ == get(b 'winner')) WINNERS))): fail(422 'a winner is Moss, Ember or draw')
+    else:
+      with-match id:
+        fn(m turns):
+          side =: rem(n 2)
+          player =: if((side == 0) m.moss m.ember)
+          cond:
+            (m.status == 'done'): fail(409 'the match is over')
+            (player != me(req)): fail(403 'it is not your turn')
+            (n != count(turns)): fail(409 str('the next turn is ' count(turns)))
+            else: save-turn(req m n)
+
+defn save-turn(req m n):
+  b =: req.body
+  w =: get(b 'winner')
+  done =: contains?(b 'winner')
+  ins =: vector('INSERT INTO turns (match, n, actions, sum, at) VALUES (?, ?, ?, ?, ?)' m.id n json/dump(get(b 'actions')) get(b 'sum') req.now)
+  upd =: if(done
+           vector('UPDATE matches SET status = ?, winner = ?, updated = ? WHERE id = ?' 'done' w req.now m.id)
+           vector('UPDATE matches SET updated = ? WHERE id = ?' req.now m.id))
+  ask sql-batch(vector(ins upd)):
+    fn(r):
+      if get(r 'ok'):
+        then:
+          with-match m.id:
+            fn(m2 turns): if(done keep-record(m2 turns) json(match-out(m2 turns)))
+        else: fail(409 'that turn was already played')
+
+# --- records: the server's files ---------------------------------------------
+
+defn record-name(m): str('match-' m.id '.yaml')
+
+# A finished match's record, as the game's Replays read it (data/replays/):
+# YAML, one turn's actions (JSON, which YAML reads too) a line.
+defn field(k v): str(k ":" " " v "\n")
+
+defn record-text(m turns):
+  str("# A Fernreach match played by turns on fernreach-post.\n"
+      field('name' json/dump(str(m.moss_name ' (Moss) and ' m.ember_name ' (Ember)')))
+      field('map' m.map)
+      field('moss' json/dump(m.moss_name))
+      field('ember' json/dump(m.ember_name))
+      field('winner' if(nil?(m.winner) 'null' m.winner))
+      "turns:\n"
+      apply(str map(\(str('- ' _.actions "\n")) turns)))
+
+defn keep-record(m turns):
+  ask blob-put-text(str('records/' record-name(m)) record-text(m turns) 'text/yaml; charset=utf-8'):
+    fn(r): json(match-out(m turns))
+
+defn records(req):
+  ask blob-list('records/'):
+    fn(r): json(mapv(\(subs(_ 8)) get(r 'keys' [])))
+
+defn record(req):
+  name =: req.params.name
+  if re-matches(/^match-[0-9]{1,9}\.yaml$/ name):
+    blob-reply(str('records/' name))
+    fail(404 'no such record')

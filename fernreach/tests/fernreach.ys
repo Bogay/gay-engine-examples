@@ -1,0 +1,145 @@
+!ys-0
+
+# Fernreach without a window: the rules (walking, striking, the stones, the
+# end of a match), the computer playing both sides to the end, replaying a
+# match from its actions, and the screens: picking and walking a unit, the
+# hotseat curtain, an online match's turns going out and coming in (with
+# the post's answers faked as input), and the recorded match.
+
+s0 =: test-init(1)
+maps =: s0.maps
+ferry =: first(maps)
+g0 =: new-match(ferry)
+
+defn at(col row): hex-from-offset(vector(col row) KIND)
+defn put(g id h & kv): set-unit(g merge(unit(g id) hash-map("hex" h) apply(hash-map kv)))
+defn idle(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+defn click(s x y): test-step(s hash-map("mouse" hash-map("x" x "y" y "pressed" true)))
+defn press(s k): test-step(s hash-map("pressed" [k]))
+
+# --- the maps ----------------------------------------------------------------
+
+defn bad-map(m):
+  rows =: m.rows
+  units =: concat(m.moss m.ember)
+  =>: cond(
+    (count(rows) != 9) str(m.id " has " count(rows) " rows")
+    not(every?(\(count(_) == 13) rows)) str(m.id " has a row that isn't 13 hexes")
+    not(every?(\(open?(new-match(m) at(_.1 _.2))) units)) str(m.id " has a unit on water or rock")
+    true nil)
+
+# --- walking -----------------------------------------------------------------
+
+warden =: unit(g0 "moss-0")
+r0 =: reach(g0 warden)
+far =: first(sort-by(\(0 - hex-distance(_ warden.hex)) remove(\(_ == warden.hex) keys(r0))))
+g1 =: apply-action(g0 hash-map("move" "moss-0" "to" far))
+again =: apply-action(g1 hash-map("move" "moss-0" "to" warden.hex))
+not-yours =: apply-action(g0 hash-map("move" "ember-0" "to" unit(g0 "ember-0").hex))
+
+# An enemy next to the lancer holds it: it can't walk past.
+lancer =: unit(g0 "moss-1")
+free =: count(reach(g0 lancer))
+held =: count(reach(put(g0 "ember-1" hex-neighbor(lancer.hex 0)) lancer))
+
+# --- striking ----------------------------------------------------------------
+
+# The Ember warden right beside the Moss warden, on meadow.
+gs =: put(g0 "ember-0" hex-neighbor(warden.hex 3))
+fc =: strike-forecast(gs warden warden.hex unit(gs "ember-0"))
+gs2 =: apply-action(gs hash-map("attack" "moss-0" "target" "ember-0"))
+dealt =: unit(gs "ember-0").hp - unit(gs2 "ember-0").hp
+taken =: unit(gs "moss-0").hp - unit(gs2 "moss-0").hp
+
+# An archer can't shoot what stands beside it.
+archer =: unit(g0 "moss-2")
+ga =: put(g0 "ember-3" hex-neighbor(archer.hex 0))
+close =: apply-action(ga hash-map("attack" "moss-2" "target" "ember-3"))
+
+# --- turns, stones, the end --------------------------------------------------
+
+stone =: first(filter(\(hex-to-offset(_ KIND).1 > 4) shrines(g0)))
+ge =: apply-action(put(g0 "moss-0" stone) hash-map("end" 0))
+ge2 =: apply-action(ge hash-map("end" 1))
+routed =: check-over(reduce(\(put(_1 _2 unit(_1 _2).hex "hp" 0)) g0 ["ember-0" "ember-1" "ember-2" "ember-3" "ember-4"]))
+late =: apply-action(merge(g0 hash-map("round" ROUNDS "side" 1 "points" [3 1])) hash-map("end" 1))
+
+# --- the computer plays both sides --------------------------------------------
+
+defn ai-game(g):
+  loop [g g n 0]:
+    if (g.over || (n > 400)): g recur(reduce(apply-action g ai-actions(g)) (n + 1))
+
+done =: ai-game(g0)
+turns =: done-turns(done)
+
+# --- the screens -------------------------------------------------------------
+
+play =: press(s0 "enter")
+wp =: hex-to-pixel(LAYOUT warden.hex)
+picked =: click(play wp.0 wp.1)
+seat =: press(press(s0 "down") "enter")
+seat2 =: press(seat "enter")
+seat3 =: press(seat2 "e")
+
+# --- online ------------------------------------------------------------------
+
+mt =: hash-map("id" 7 "map" "ferry" "moss" "Rowan" "ember" "Wren" "status" "playing"
+               "winner" nil "turns" [] "sums" [])
+on0 =: merge(s0 hash-map("online" merge(s0.online hash-map("signed" "Rowan"))))
+on1 =: enter-match(on0 mt)
+on2 =: test-update(idle(on1 2) hash-map("pressed" ["e"]))
+sent =: first(filter(\(get(_ "id") == "turn") on2.1))
+after =: on2.0
+# The post takes the turn, then Wren's turn comes back on a poll.
+took =: test-step(after hash-map("http" hash-map("turn" hash-map("ok" true "status" 200 "body" assoc(mt "turns" [[hash-map("end" 0)]] "sums" [sent.body.sum])))))
+wren =: vector([hash-map("end" 0)] vector(hash-map("move" "ember-1" "to" at(10 2)) hash-map("wait" "ember-1") hash-map("end" 1)))
+wren-sum =: match-sum(replay-actions(ferry apply(concat wren)))
+came =: idle(test-step(took hash-map("http" hash-map("match" hash-map("ok" true "status" 200 "body" assoc(mt "turns" wren "sums" [sent.body.sum wren-sum]))))) 120)
+gone =: test-step(came hash-map("http" hash-map("match" hash-map("ok" false "status" 401 "body" hash-map("error" "no token")))))
+blank =: click(online-open(merge(s0 hash-map("mode" "online"))) 558 380)
+
+# --- the recorded match ------------------------------------------------------
+
+rec =: first(s0.replays)
+watch =: idle(press(press(press(press(s0 "down") "down") "down") "enter") 4000)
+
+=>: check(
+  expect("two maps" mapv(\(_.id) maps) ["ferry" "cairn"])
+  expect("maps are 13 by 9, units on open ground" keep(bad-map maps) [])
+  expect("ten units, Moss first" [count(g0.units) g0.side g0.round] [10 0 1])
+  truthy("the warden can walk" \(_ > 3) count(r0))
+  truthy("no walking onto water or rock" \(every?(\(open?(g0 _)) _)) keys(r0))
+  truthy("a walk costs at most the walk" \(every?(\(_.0 <= 3) _)) vals(r0))
+  expect("the warden walked" unit(g1 "moss-0").hex far)
+  expect("one walk a turn" again g1)
+  expect("Ember can't move on Moss's turn" not-yours g0)
+  truthy("an enemy beside holds a unit" \(_ < free) held)
+  expect("the strike does what the forecast said" [dealt taken] fc)
+  expect("5 against guard 2 is 3, and a strike back is 1 less" fc [3 2])
+  expect("an archer can't shoot point blank" close ga)
+  expect("holding a stone scores at the end of the turn" ge.points [1 0])
+  expect("then it is Ember's turn" [ge.side ge.round] [1 1])
+  expect("and round 2 after Ember's" [ge2.side ge2.round] [0 2])
+  expect("a routed side loses" routed.over hash-map("winner" 0 "why" "rout"))
+  expect("after twelve rounds the stones decide" late.over hash-map("winner" 0 "why" "time"))
+  truthy("the computer finishes a match" \(_ != nil) done.over)
+  expect("replaying the actions gives the same match" match-sum(replay-actions(ferry done.log)) match-sum(done))
+  truthy("turns end with an end, or the rout" \(every?(\(get(peek(_) "end") || (_ == peek(turns))) _)) turns)
+  expect("Enter plays the computer" [play.mode play.players] ["play" ["human" "ai"]])
+  expect("a click picks a unit" picked.sel "moss-0")
+  expect("hotseat starts behind the curtain" seat.curtain 0)
+  expect("Enter lifts it" seat2.curtain nil)
+  expect("ending the turn draws it for Ember" seat3.curtain 1)
+  expect("online, Rowan is Moss and Wren is far away" on1.players ["human" "remote"])
+  expect("ending the turn sends it" [sent.url sent.body.n sent.body.actions] ["http://127.0.0.1:8790/api/matches/7/turns" 0 [hash-map("end" 0)]])
+  expect("with the match's sum" sent.body.sum match-sum(after.g))
+  expect("the token goes as a secret" get-in(sent ["headers" "Authorization"]) http-secret("fernreach-post-Rowan"))
+  expect("the post has it" took.online.match.known 1)
+  expect("Wren's turn plays here" [came.g.side came.g.round unit(came.g "ember-1").hex] [0 2 at(10 2)])
+  expect("and the sums agree" came.online.match.bad nil)
+  expect("a lost token signs out" [gone.online.signed gone.online.screen] [nil "sign-in"])
+  expect("a name and a password, please" blank.online.msg "A name and a password, please.")
+  expect("one recorded match, on Cairn Steps" rec.map "cairn")
+  expect("watching it plays to the end" watch.mode "over")
+  expect("with the winner it had online" side-name(watch.g.over.winner) rec.winner))

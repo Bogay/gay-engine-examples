@@ -1,0 +1,244 @@
+!ys-0
+
+# The rules, as plain data in and out: a match is its map and the list of
+# actions taken, and `apply-action` is the only thing that changes one. So
+# the same code plays offline, replays a match, checks an online opponent's
+# turn and undoes a move.
+#
+# An action is one of
+#   {"move" id "to" [q r]}        a unit walks (once a turn, before it acts)
+#   {"attack" id "target" id}     strike an enemy in range; it strikes back if it can
+#   {"heal" id "target" id}       a mender mends a neighbour
+#   {"wait" id}                   the unit is done for the turn
+#   {"end" side}                  the side ends its turn
+
+KIND =: "odd-r"
+SIDES =:: [moss, ember]
+ROUNDS =: 12
+
+UNITS =::
+  warden: {hp: 12, move: 3, atk: 5, def: 2, min: 1, max: 1, name: Warden}
+  lancer: {hp: 10, move: 5, atk: 4, def: 1, min: 1, max: 1, name: Lancer}
+  archer: {hp: 8,  move: 3, atk: 4, def: 0, min: 2, max: 3, name: Archer}
+  mender: {hp: 7,  move: 3, atk: 0, def: 0, min: 1, max: 1, name: Mender, heal: 4}
+
+TERRAIN =::
+  '.': {name: Meadow, cost: 1, def: 0}
+  f: {name: Fernwood, cost: 2, def: 1}
+  h: {name: Hill, cost: 2, def: 1}
+  s: {name: Standing stone, cost: 1, def: 0}
+  w: {name: Water}
+  r: {name: Rock}
+
+# A lancer that walked this far before striking hits 2 harder.
+CHARGE =: 3
+
+defn stat(u k): get-in(UNITS [u.kind k])
+
+# --- the map -----------------------------------------------------------------
+
+defn map-grid(m): mapv(\(mapv(str _)) m.rows)
+
+defn tile(g h): hex-grid-get(g.grid h KIND)
+
+defn terrain(g h): get(TERRAIN tile(g h))
+
+defn open?(g h): boolean(get(terrain(g h) "cost"))
+
+defn shrines(g): filterv(\(tile(g _) == "s") hex-grid-hexes(13 9 KIND))
+
+# --- a new match -------------------------------------------------------------
+
+defn new-unit(side i spec):
+  kind =: spec.0
+  =>: hash-map("id" str(get(SIDES side) "-" i) "side" side "kind" kind
+               "hex" hex-from-offset(vector(spec.1 spec.2) KIND)
+               "hp" get-in(UNITS [kind "hp"]) "moved" false "acted" false "walked" 0)
+
+defn new-match(m):
+  units =: concat(map-indexed(\(new-unit(0 _1 _2)) m.moss)
+                  map-indexed(\(new-unit(1 _1 _2)) m.ember))
+  =>: hash-map("map" m.id "grid" map-grid(m) "units" into(hash-map() map(\(vector(_.id _)) units))
+               "side" 0 "round" 1 "points" [0 0] "over" nil "log" [])
+
+defn unit(g id): get(g.units id)
+
+defn alive(g): filter(\(_.hp > 0) vals(g.units))
+
+defn side-units(g side): filter(\(_.side == side) alive(g))
+
+defn unit-at(g h): first(filter(\(_.hex == h) alive(g)))
+
+defn enemy?(a b): a.side != b.side
+
+# --- moving ------------------------------------------------------------------
+
+# Where a unit can walk this turn: Dijkstra over move points, where entering
+# a hex costs its terrain, enemies block, friends can be passed but not
+# stood on, and stepping next to an enemy ends the walk (its zone of
+# control). Answers {hex [cost from]} for every hex it may stop on, its own
+# included.
+defn zoc?(g u h): some(\(when-enemy(g u _)) hex-neighbors(h))
+
+defn when-enemy(g u h):
+  o =: unit-at(g h)
+  =>: o && enemy?(o u)
+
+defn reach(g u):
+  mp =: if(u.moved 0 stat(u "move"))
+  loop [front [[0 u.hex]] seen hash-map(u.hex vector(0 nil))]:
+    if empty?(front):
+      then: into(hash-map() filter(\(stand?(g u _.0)) seen))
+      else:
+        best =: first(sort-by(\(vector(_.0 _.1)) front))
+        front =: remove(\(_ == best) front)
+        c h =: best
+        stop =: (h != u.hex) && zoc?(g u h)
+        nexts =: if(stop [] filter(\(step?(g u seen c _ mp)) hex-neighbors(h)))
+        recur:
+          concat(front map(\(vector((c + get(terrain(g _) "cost")) _)) nexts))
+          reduce(\(assoc(_1 _2 vector((c + get(terrain(g _2) "cost")) h))) seen nexts)
+
+defn step?(g u seen c h mp):
+  o =: unit-at(g h)
+  cost =: get(terrain(g h) "cost")
+  old =: get(seen h)
+  =>: cost && ((c + cost) <= mp) && not(o && enemy?(o u)) &&
+      (not(old) || ((c + cost) < old.0))
+
+defn stand?(g u h): (h == u.hex) || not(unit-at(g h))
+
+# The hexes from a unit to a hex it can reach, both ends included.
+defn walk-path(r to):
+  loop [h to out []]:
+    if h: recur(get(r h).1 cons(h out)) vec(out)
+
+# --- striking ----------------------------------------------------------------
+
+defn max-range(g u h): stat(u "max") + if(((u.kind == "archer") && (tile(g h) == "h")) 1 0)
+
+# Arrows don't pass rock.
+defn clear?(g a b): not(some(\(tile(g _) == "r") butlast(rest(hex-line(a b)))))
+
+defn in-range?(g u from t):
+  d =: hex-distance(from t.hex)
+  =>: (d >= stat(u "min")) && (d <= max-range(g u from)) && ((d == 1) || clear?(g from t.hex))
+
+defn hit(g a from d):
+  charge =: if(((a.kind == "lancer") && (a.walked >= CHARGE)) 2 0)
+  =>: max(1 (((stat(a "atk") + charge) - stat(d "def")) - get(terrain(g d.hex) "def")))
+
+# What a strike from hex `from` would do: [damage to the target, damage back].
+defn strike-forecast(g a from t):
+  dmg =: hit(g a from t)
+  back =: if(((t.hp > dmg) && (stat(t "atk") > 0) && in-range?(g t t.hex assoc(a "hex" from)))
+    max(1 (hit(g t t.hex assoc(a "hex" from)) - 1))
+    0)
+  =>: vector(dmg back)
+
+defn targets(g u from):
+  filterv(\(enemy?(u _) && in-range?(g u from _)) alive(g))
+
+defn heal-targets(g u from):
+  if (u.kind == "mender"):
+    filterv(\((_.side == u.side) && (_.id != u.id) && (hex-distance(from _.hex) == 1) && (_.hp < stat(_ "hp"))) alive(g))
+    []
+
+# --- actions -----------------------------------------------------------------
+
+defn ready?(g u): u && (u.hp > 0) && (u.side == g.side) && not(u.acted) && not(g.over)
+
+defn legal?(g a):
+  cond:
+    g.over: false
+    get(a "end"): get(a "end") == g.side
+    get(a "move"):
+      u =: unit(g a.move)
+      =>: ready?(g u) && not(u.moved) && boolean(get(reach(g u) a.to)) && (a.to != u.hex)
+    get(a "attack"):
+      u =: unit(g a.attack)
+      t =: unit(g a.target)
+      =>: ready?(g u) && t && (t.hp > 0) && enemy?(u t) && in-range?(g u u.hex t) && (stat(u "atk") > 0)
+    get(a "heal"):
+      u =: unit(g a.heal)
+      =>: ready?(g u) && some(\(_.id == a.target) heal-targets(g u u.hex))
+    get(a "wait"): ready?(g unit(g a.wait))
+    else: false
+
+defn set-unit(g u): assoc-in(g ["units" u.id] u)
+
+defn do-move(g a):
+  u =: unit(g a.move)
+  cost =: get(reach(g u) a.to).0
+  =>: set-unit(g merge(u hash-map("hex" a.to "moved" true "walked" cost)))
+
+defn do-attack(g a):
+  u =: unit(g a.attack)
+  t =: unit(g a.target)
+  dmg back =: strike-forecast(g u u.hex t)
+  g =: set-unit(g assoc(t "hp" max(0 (t.hp - dmg))))
+  =>: set-unit(g merge(u hash-map("hp" max(0 (u.hp - back)) "acted" true "moved" true)))
+
+defn do-heal(g a):
+  u =: unit(g a.heal)
+  t =: unit(g a.target)
+  g =: set-unit(g assoc(t "hp" min(stat(t "hp") (t.hp + stat(u "heal")))))
+  =>: set-unit(g merge(u hash-map("acted" true "moved" true)))
+
+defn do-wait(g a): set-unit(g merge(unit(g a.wait) hash-map("acted" true "moved" true)))
+
+# The stones score for whoever ends a turn on them; the next side's units are
+# made ready, and those on a stone mend.
+defn do-end(g a):
+  side =: g.side
+  held =: count(filter(\(_.side == side) keep(\(unit-at(g _)) shrines(g))))
+  g =: assoc-in(g ["points" side] (get(g.points side) + held))
+  next =: 1 - side
+  g =: assoc(g "side" next "round" if((next == 0) (g.round + 1) g.round))
+  =>: reduce(\(ready-unit(_1 _2)) g side-units(g next))
+
+defn ready-unit(g u):
+  mend =: if((tile(g u.hex) == "s") 2 0)
+  =>: set-unit(g merge(u hash-map("moved" false "acted" false "walked" 0 "hp" min(stat(u "hp") (u.hp + mend)))))
+
+defn check-over(g):
+  a =: count(side-units(g 0))
+  b =: count(side-units(g 1))
+  cond:
+    g.over: g
+    (a == 0) || (b == 0): assoc(g "over" hash-map("winner" if((a == 0) 1 0) "why" "rout"))
+    g.round > ROUNDS: assoc(g "over" hash-map("winner" score-winner(g) "why" "time"))
+    else: g
+
+# At the end of the last round: the stones' points, then the hp left.
+defn score-winner(g):
+  p0 p1 =: g.points
+  h0 =: reduce(+ 0 map(\(_.hp) side-units(g 0)))
+  h1 =: reduce(+ 0 map(\(_.hp) side-units(g 1)))
+  cond:
+    p0 != p1: if((p0 > p1) 0 1)
+    h0 != h1: if((h0 > h1) 0 1)
+    else: nil
+
+# Apply an action; an illegal one changes nothing (`legal?` says which).
+defn apply-action(g a):
+  if legal?(g a):
+    then:
+      g2 =: cond(
+        get(a "end") do-end(g a)
+        get(a "move") do-move(g a)
+        get(a "attack") do-attack(g a)
+        get(a "heal") do-heal(g a)
+        true do-wait(g a))
+      =>: check-over(update-in(g2 ["log"] conj a))
+    else: g
+
+defn replay-actions(m actions): reduce(apply-action new-match(m) actions)
+
+# A short fingerprint of where things stand, which both players of an online
+# match work out after each turn to see they agree.
+defn match-sum(g):
+  parts =: map(\(str(_.id ":" _.hex.0 "," _.hex.1 ":" _.hp)) vals(g.units))
+  =>: str(g.side "/" g.round "/" g.points.0 "," g.points.1 "/" clojure::string/join(";" parts))
+
+defn side-name(i): get(["Moss" "Ember"] i)
