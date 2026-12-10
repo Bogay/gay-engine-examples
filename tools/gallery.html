@@ -126,12 +126,19 @@ if (isApp) {
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// On the website, /servers.json names the servers its online modes use (the
-// relay's wss:// URL); a game whose gallery.yaml says `online: relay` gets it as
-// ?relay=, which starts it with the relay's lobby.
+// On the website, /servers.json names the servers its online modes use: the
+// relay's wss:// URL, and the game servers by the names in config `servers:`.
+// A game whose gallery.yaml says `online: relay` gets the relay as ?relay=,
+// which starts it with the relay's lobby; each of its gallery.yaml `servers:`
+// the site runs goes in as ?server.NAME=URL (the engine's override).
 let servers = {};
-const onlineUrl = (g) => (g.online === 'relay' && servers.relay)
-  ? `${g.play}?relay=${encodeURIComponent(servers.relay)}` : g.play;
+const siteServers = (g) => (g.servers || []).filter((n) => typeof servers[n] === 'string');
+const onlineUrl = (g) => {
+  const q = [];
+  if (g.online === 'relay' && servers.relay) q.push(`relay=${encodeURIComponent(servers.relay)}`);
+  for (const n of siteServers(g)) q.push(`server.${encodeURIComponent(n)}=${encodeURIComponent(servers[n])}`);
+  return q.length ? `${g.play}?${q.join('&')}` : g.play;
+};
 
 // --- The cards ---
 function cards() {
@@ -144,6 +151,7 @@ $('grid').innerHTML = games.map((g) => `
       ${g.blurb ? `<p>${esc(g.blurb)}</p>` : ''}
       ${g.tests ? `<p class="tests"><b>Tests:</b> ${esc(g.tests)}</p>` : ''}
       ${g.online === 'relay' && servers.relay ? '<p class="tests"><b>Online:</b> play with others from its lobby on this site\'s relay.</p>' : ''}
+      ${siteServers(g).length ? '<p class="tests"><b>Online:</b> its server runs on this site, shared with everyone who plays here.</p>' : ''}
       <div class="actions">
         ${g.broken ? '' : `<a class="btn primary" href="#play-${esc(g.name)}">Play</a>`}
         ${g.friction ? `<a class="btn" href="#log-${esc(g.name)}">Friction log</a>` : ''}
@@ -231,7 +239,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('log').hidden)
 addEventListener('hashchange', route);
 // Route once the server list is in (or isn't there), so a linked #play-<name> gets it too.
 (GALLERY?.site ? fetch('/servers.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) : Promise.resolve({}))
-  .then((s) => { servers = s && typeof s === 'object' ? s : {}; if (servers.relay) cards(); route(); });
+  .then((s) => { servers = s && typeof s === 'object' ? s : {}; if (Object.keys(servers).length) cards(); route(); });
 
 function inline(s) {
   const codes = [];
