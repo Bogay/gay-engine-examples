@@ -142,3 +142,23 @@ defn here(req):
             json(hash-map("at" req.now))
             broken()
     else: bad("send client, name, color, x and y")
+
+# ---- the nightly clean-up (app.yaml cron), only with KEEP_DAYS
+
+defn keep-days(env):
+  v =: get(env 'KEEP_DAYS')
+  =>: when((string?(v) && re-matches(/^[0-9]{1,4}$/ v)) parse-long(v))
+
+defn cutoff(event days): event.time - (days * 86400000)
+
+defn scheduled(event):
+  days =: keep-days(event.env)
+  if days:
+    then:
+      t =: cutoff(event days)
+      steps =:
+        vector:
+          vector('DELETE FROM ops WHERE board IN (SELECT board FROM ops GROUP BY board HAVING max(at) < ?)' t)
+          vector('DELETE FROM here WHERE at < ?' t)
+      ask sql-batch(steps): \(_.ok)
+    else: nil
