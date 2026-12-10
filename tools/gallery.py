@@ -2,6 +2,8 @@
 """Build the web gallery: every example's web export, screenshot and friction log in one folder.
 
     python3 tools/gallery.py [--out out/gallery] [--only sprout,foundry] [--no-shots] [--standalone]
+                             [--kind game|app] [--site] [--smoke] [--no-repo-links]
+                             [--ge gaugeloft=path/to/gay-engine]
 
 A game is any folder here with a main.ys (folders with an app.yaml are gay-server apps
 and are skipped). Its card comes from the folder's gallery.yaml (see README.md); a game
@@ -20,6 +22,14 @@ engine) keeps its whole export. --standalone keeps every export whole.
 
 Serve the folder with any static server (python3 -m http.server -d out/gallery) and
 open index.html. --artifact writes the page as a fragment, for claude.ai artifacts.
+
+For the project website (ysengine's Website workflow puts the games at /examples/ and the
+apps at /apps/): --kind picks games or apps (gallery.yaml `kind: app`; games by default),
+--site adds the site's nav and links between the two, --smoke marks a game whose
+screenshot run fails as not playable on this engine (its card stays, without Play), and
+--no-repo-links leaves out the links to this repo on GitHub (for while it is private).
+--ge NAME=PATH builds one game with another gay-engine (Gaugeloft needs its own, with its
+native plugin); its export then keeps its own engine files.
 """
 
 import argparse
@@ -44,7 +54,7 @@ GE = os.environ.get("GE", "gay-engine")
 REPO_URL = "https://github.com/Bogay/gay-engine-examples"
 
 
-def games(only):
+def games(only, kind=None):
     for d in sorted(ROOT.iterdir()):
         if not (d / "main.ys").is_file() or (d / "app.yaml").is_file():
             continue
@@ -54,6 +64,8 @@ def games(only):
         if (d / "gallery.yaml").is_file():
             meta = yaml.safe_load((d / "gallery.yaml").read_text()) or {}
         if meta.get("hidden"):
+            continue
+        if kind and meta.get("kind", "game") != kind:
             continue
         if "title" not in meta:
             m = re.search(r"^\s+title:\s*(.+)$", (d / "main.ys").read_text(), re.M)
@@ -67,11 +79,11 @@ def run(cmd, **kw):
     return subprocess.run(cmd, **kw)
 
 
-def shot(d, meta, out_png):
+def shot(d, meta, out_png, ge=GE):
     """A screenshot after the input in gallery.yaml's `shot` (steps, or a recording)."""
     spec = meta.get("shot") or {}
     with tempfile.TemporaryDirectory() as tmp:
-        cmd = [GE, "shot", str(d), "--out", str(out_png), "--saves", str(Path(tmp) / "saves")]
+        cmd = [ge, "shot", str(d), "--out", str(out_png), "--saves", str(Path(tmp) / "saves")]
         ticks = spec.get("ticks")
         if spec.get("steps"):
             rec = Path(tmp) / "input.jsonl"
@@ -148,7 +160,23 @@ def main():
     ap.add_argument("--artifact", action="store_true",
                     help="write index.html as a fragment (no <html>/<head>/<body>), for hosts such as claude.ai "
                          "artifacts that wrap the page in their own document")
+    ap.add_argument("--kind", choices=("game", "app"), help="only games, or only apps (gallery.yaml kind: app)")
+    ap.add_argument("--site", action="store_true",
+                    help="for the project website: its nav, and links between /examples/ and /apps/")
+    ap.add_argument("--smoke", action="store_true",
+                    help="a game whose screenshot run fails gets no Play button and a note")
+    ap.add_argument("--no-repo-links", action="store_true", help="no links to this repo on GitHub")
+    ap.add_argument("--ge", action="append", default=[], metavar="NAME=PATH",
+                    help="build this game with another gay-engine")
     a = ap.parse_args()
+    if a.artifact and a.site:
+        ap.error("--artifact and --site don't go together")
+    ges = {}
+    for spec in a.ge:
+        name, sep, path = spec.partition("=")
+        if not sep or not name or not path:
+            ap.error(f"--ge {spec!r}: give NAME=PATH")
+        ges[name] = path
     out = Path(a.out).resolve()
     only = set(filter(None, a.only.split(",")))
 
@@ -161,13 +189,14 @@ def main():
     (out / "shots").mkdir()
     (out / "friction").mkdir()
     shared = {}
-    cards, failed = [], []
-    for d, meta in games(only):
+    cards, failed, broken = [], [], []
+    for d, meta in games(only, a.kind):
         name = d.name
+        ge = ges.get(name, GE)
         print(f"== {name}", flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             export = Path(tmp) / name
-            r = run([GE, "bundle", str(d), "--web", "--out", str(export)])
+            r = run([ge, "bundle", str(d), "--web", "--out", str(export)])
             if r.returncode != 0:
                 failed.append(name)
                 continue
@@ -179,32 +208,38 @@ def main():
         card = {k: meta.get(k) for k in ("name", "title", "genre", "blurb", "tests", "controls")}
         card["order"] = meta.get("order", 1000)
         card["play"] = f"games/{name}/"
-        card["source"] = f"{REPO_URL}/tree/main/{name}"
+        if not a.no_repo_links:
+            card["source"] = f"{REPO_URL}/tree/main/{name}"
         png = out / "shots" / f"{name}.png"
         if a.no_shots:
             if f"{name}.png" in old_shots:
                 png.write_bytes(old_shots[f"{name}.png"])
-        else:
-            shot(d, meta, png)
+        elif not shot(d, meta, png, ge) and a.smoke:
+            card["broken"] = True
+            broken.append(name)
         if png.is_file():
             card["shot"] = f"shots/{name}.png"
         if (d / "FRICTION.md").is_file():
             shutil.copy2(d / "FRICTION.md", out / "friction" / f"{name}.md")
             card["friction"] = f"friction/{name}.md"
-            card["friction_url"] = f"{REPO_URL}/blob/main/{name}/FRICTION.md"
+            if not a.no_repo_links:
+                card["friction_url"] = f"{REPO_URL}/blob/main/{name}/FRICTION.md"
         cards.append(card)
 
     cards.sort(key=lambda c: (c["order"], c["name"]))
     engine = run([GE, "--version"], capture_output=True, text=True).stdout.strip()
     page = (HERE / "gallery.html").read_text()
-    data = json.dumps({"games": cards, "engine": engine}, indent=1).replace("</", "<\\/")
+    rev = run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+    data = json.dumps({"games": cards, "engine": engine, "examples": rev or None,
+                       "kind": a.kind or "game", "site": a.site}, indent=1).replace("</", "<\\/")
     page = page.replace("/*GALLERY*/null", data, 1)
     if a.artifact:
         page = re.sub(r"(?im)^(<!doctype html>|</?html[^>]*>|</?head>|</?body>|<meta (charset|name=\"viewport\")[^>]*>)\n", "", page)
     (out / "index.html").write_text(page)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
-    print(f"\n{len(cards)} games in {out} ({size / 1e6:.1f} MB)"
-          + (f"; failed to export: {', '.join(failed)}" if failed else ""))
+    print(f"\n{len(cards)} {'apps' if a.kind == 'app' else 'games'} in {out} ({size / 1e6:.1f} MB)"
+          + (f"; failed to export: {', '.join(failed)}" if failed else "")
+          + (f"; no Play (didn't start headless): {', '.join(broken)}" if broken else ""))
     print(f"serve it: python3 -m http.server -d {out} 8000")
     return 1 if failed else 0
 

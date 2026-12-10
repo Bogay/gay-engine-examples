@@ -67,14 +67,20 @@ main.grid { max-width: 1180px; margin: 0 auto; padding: 16px 16px 48px; display:
 .md pre code { background: none; padding: 0; }
 .md li { margin: 3px 0; }
 
+nav.site { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; margin-bottom: 14px; }
+nav.site a { color: var(--dim); text-decoration: none; } nav.site a:hover, nav.site a[aria-current] { color: var(--fg); }
+.note { color: var(--dim); font-size: 13.5px; }
 footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 32px; color: var(--dim); font-size: 13px; }
 @media (max-width: 520px) { main.grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header class="top">
-  <h1><span>GAY Engine</span> examples</h1>
-  <p>Small, complete games built with GAY Engine the way an outside developer would, each
+  <nav class="site" id="site-nav" hidden>
+    <a href="/">GAY Engine</a><a href="/docs/">Docs</a><a href="/examples/">Games</a><a href="/apps/">Apps</a><a href="/repl/">REPL</a>
+  </nav>
+  <h1><span>GAY Engine</span> <span id="h-kind">examples</span></h1>
+  <p id="intro">Small, complete games built with GAY Engine the way an outside developer would, each
   testing a part of the engine. Pick one to play it here; its friction log says what
   building it showed about the engine.</p>
 </header>
@@ -106,32 +112,46 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 32px; color: var(--d
 const GALLERY = /*GALLERY*/null;
 const games = GALLERY ? GALLERY.games : [];
 const $ = (id) => document.getElementById(id);
+const isApp = GALLERY?.kind === 'app';
+// On the project website: its nav, and the apps page's own heading and intro.
+if (GALLERY?.site) {
+  $('site-nav').hidden = false;
+  $('site-nav').querySelector(`a[href="/${isApp ? 'apps' : 'examples'}/"]`).setAttribute('aria-current', 'page');
+}
+if (isApp) {
+  document.title = 'GAY Engine example apps';
+  $('h-kind').textContent = 'example apps';
+  $('intro').textContent = 'Not only games: tools and apps built with GAY Engine the way an outside developer would, '
+    + 'each testing a part of the engine. Pick one to run it here; its friction log says what building it showed about the engine.';
+}
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // --- The cards ---
 $('grid').innerHTML = games.map((g) => `
   <article class="card">
-    <a class="pic${g.shot ? '' : ' none'}" href="#play-${esc(g.name)}"
-       ${g.shot ? `style="background-image:url('${esc(g.shot)}')"` : ''} aria-label="Play ${esc(g.title)}">${g.shot ? '' : 'no screenshot'}</a>
+    <a class="pic${g.shot ? '' : ' none'}" ${g.broken ? '' : `href="#play-${esc(g.name)}"`}
+       ${g.shot ? `style="background-image:url('${esc(g.shot)}')"` : ''} aria-label="${esc(g.title)}">${g.shot ? '' : 'no screenshot'}</a>
     <div class="body">
       <h2>${esc(g.title)}${g.genre ? ` <span class="chip">${esc(g.genre)}</span>` : ''}</h2>
       ${g.blurb ? `<p>${esc(g.blurb)}</p>` : ''}
       ${g.tests ? `<p class="tests"><b>Tests:</b> ${esc(g.tests)}</p>` : ''}
       <div class="actions">
-        <a class="btn primary" href="#play-${esc(g.name)}">Play</a>
+        ${g.broken ? '' : `<a class="btn primary" href="#play-${esc(g.name)}">Play</a>`}
         ${g.friction ? `<a class="btn" href="#log-${esc(g.name)}">Friction log</a>` : ''}
-        <a class="btn" href="${esc(g.source)}" target="_blank" rel="noopener">Source</a>
+        ${g.source ? `<a class="btn" href="${esc(g.source)}" target="_blank" rel="noopener">Source</a>` : ''}
       </div>
+      ${g.broken ? '<p class="note">Not playable on this build of the engine: it didn\'t start in the gallery\'s check.</p>' : ''}
     </div>
   </article>`).join('') || '<p>No games built. Run tools/gallery.py.</p>';
-$('foot').textContent = `${games.length} games` + (GALLERY?.engine ? ` · built with ${GALLERY.engine}` : '');
+$('foot').textContent = `${games.length} ${isApp ? 'apps' : 'games'}` + (GALLERY?.engine ? ` · built with ${GALLERY.engine}` : '')
+  + (GALLERY?.examples ? ` · examples at ${GALLERY.examples}` : '');
 
 // --- Routing: #play-<name> and #log-<name>, so the browser's back button and links work ---
 let playing = null;
 function route() {
   const [, what, name] = location.hash.match(/^#(play|log)-(.+)$/) || [];
   const g = games.find((x) => x.name === decodeURIComponent(name || ''));
-  if (what === 'play' && g) play(g); else if (!g || what !== 'log') stop();
+  if (what === 'play' && g && !g.broken) play(g); else if (!g || what !== 'log') stop();
   if (what === 'log' && g) showLog(g); else $('log').hidden = true;
 }
 function play(g) {
@@ -158,11 +178,12 @@ function stop() {
   load('about:blank');
   $('player').hidden = true;
   document.body.style.overflow = '';
-  document.title = 'GAY Engine examples';
+  document.title = isApp ? 'GAY Engine example apps' : 'GAY Engine examples';
 }
 // Keys go to the game as soon as it loads, and again after a click on the bar.
 $('frame').addEventListener('load', () => { if (playing) $('frame').focus(); });
-const step = (d) => { const i = games.indexOf(playing); location.hash = `#play-${games[(i + d + games.length) % games.length].name}`; };
+const playable = games.filter((x) => !x.broken);
+const step = (d) => { const i = playable.indexOf(playing); location.hash = `#play-${playable[(i + d + playable.length) % playable.length].name}`; };
 $('p-prev').onclick = () => step(-1);
 $('p-next').onclick = () => step(1);
 $('back').onclick = () => { location.hash = ''; };
@@ -175,7 +196,8 @@ async function showLog(g) {
   logOf = g;
   $('log').hidden = false;
   $('l-title').textContent = `${g.title}: friction log`;
-  $('l-src').href = g.friction_url;
+  $('l-src').hidden = !g.friction_url;
+  if (g.friction_url) $('l-src').href = g.friction_url;
   $('l-body').innerHTML = '<p>loading…</p>';
   // Take focus from the game's frame, so Escape reaches this page and closes the log.
   $('l-close').focus();
@@ -184,7 +206,7 @@ async function showLog(g) {
     if (!r.ok) throw new Error(r.status);
     $('l-body').innerHTML = markdown(await r.text());
   } catch (e) {
-    $('l-body').innerHTML = `<p>Couldn't load it (${esc(e.message)}). <a href="${esc(g.friction_url)}">Read it on GitHub</a>.</p>`;
+    $('l-body').innerHTML = `<p>Couldn't load it (${esc(e.message)}).${g.friction_url ? ` <a href="${esc(g.friction_url)}">Read it on GitHub</a>.` : ''}</p>`;
   }
   $('l-body').scrollTop = 0;
 }
@@ -204,7 +226,9 @@ function inline(s) {
   s = esc(s)
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => {
       // Links relative to the game's folder go to GitHub, where they resolve.
-      const href = /^(https?:|#)/.test(u) ? u : new URL(u, logOf?.friction_url || location.href).href;
+      // Without the GitHub link (a private repo) such a link has nowhere to go: keep its text.
+      if (!/^(https?:|#)/.test(u) && !logOf?.friction_url) return t;
+      const href = /^(https?:|#)/.test(u) ? u : new URL(u, logOf.friction_url).href;
       if (!/^(https?:|#)/.test(href)) return t;  // no javascript: or data: links
       return `<a href="${href}" target="_blank" rel="noopener">${t}</a>`;
     })
