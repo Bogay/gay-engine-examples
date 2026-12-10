@@ -1,0 +1,108 @@
+!ys-0
+
+# Walking. The walker is a move of the floor, `pm`: where the origin
+# (facing -z) is taken to. A step is a short straight walk in the
+# walker's own frame, so turning and walking compose the way they do in
+# curved space: walk a loop and you come back turned.
+#
+# Walls are segments of tile edges. Every edge here lies on a straight
+# line, and every corner is square, so a point is beside an edge (not
+# past its ends) when it is inside both neighbouring edges' lines; past
+# them, the nearest part of the wall is the corner.
+
+SPEED =: 0.55
+TURN =: 1.9
+EYE =: 0.15
+# The walker's own reach: how near a wall's face it gets.
+BODY =: 0.06
+LIGHT-REACH =: 0.3
+
+TILE-INV =: mapv(\(minv(_.m)) TILES)
+# Each tile's lantern spot (its middle) and well, in the world.
+LANTERN-AT =: mapv(\(get-in(TILES [_ "at"])) TOWN.lanterns)
+
+defn held?(s in act): action-held?(in s.binds act)
+defn axis(s in neg pos): if(held?(s in pos) 1 0) - if(held?(s in neg) 1 0)
+
+# A straight walk by [mx mz] in the walker's frame.
+defn step-matrix(mx mz):
+  d =: clojure::math/sqrt((mx * mx) + (mz * mz))
+  a =: det-atan2((0 - mz) mx)
+  =>: mm(rot-y(a) mm(boost-x(d) rot-y((0 - a))))
+
+defn me(pm): mv(pm ORIGIN)
+
+# How near point p (world) is to tile i's wall on edge e: sinh of it.
+defn wall-near(p i e):
+  q =: mv(get(TILE-INV i) p)
+  n0 =: get(EDGE-NORMALS mod((e + 4) 5))
+  n1 =: get(EDGE-NORMALS mod(inc(e) 5))
+  beside =: (mdot(q n0) <= 0) && (mdot(q n1) <= 0)
+  if beside:
+    then: abs(mdot(q get(EDGE-NORMALS e)))
+    else: sinh(min(hdist(q get(CORNERS e)) hdist(q get(CORNERS mod(inc(e) 5)))))
+
+defn walled?(i e):
+  =>: get-in(TOWN.walls [i e]) || nil?(get-in(TOWN.across [i e]))
+
+# Tile i and the tiles across its edges: every wall that touches tile i.
+defn near-tiles(i):
+  =>: cons(i remove(nil? map(\(get-in(TOWN.across [i _ 0])) range(5))))
+
+LIMIT =: sinh(BODY + WALL-IN)
+
+# The well in the middle of the first tile is in the way too.
+WELL-R =: 0.1
+
+defn blocked?(p i):
+  walls =: some(fn([j] some(\(walled?(j _) && (wall-near(p j _) < LIMIT)) range(5))) near-tiles(i))
+  =>: walls || (hdist(p ORIGIN) < (WELL-R + BODY))
+
+# The tile p is in, starting from tile i: step across any edge it is past
+# (twice at most, for corners).
+defn tile-of(p i):
+  q =: mv(get(TILE-INV i) p)
+  e =: first(filter(\(mdot(q get(EDGE-NORMALS _)) > 0) range(5)))
+  j =: when(e get-in(TOWN.across [i e 0]))
+  =>: j || i
+
+defn try-move(s mx mz):
+  pm2 =: renorm(mm(s.pm step-matrix(mx mz)))
+  p =: me(pm2)
+  i =: tile-of(p tile-of(p s.tile))
+  when-not blocked?(p i):
+    assoc: s "pm" pm2 "tile" i
+
+# A blocked step slides along the wall: try its two parts on their own.
+defn move(s mx mz):
+  cond:
+    ((mx == 0) && (mz == 0)): s
+    else: try-move(s mx mz) || try-move(s mx 0) || try-move(s 0 mz) || s
+
+defn walk(s in):
+  dt =: in.dt
+  drag =: if(get(in.keys "mouse-left") (get-in(in ["mouse" "dx"] 0) * -0.006) 0)
+  turn =: (axis(s in "turn-right" "turn-left") * TURN * dt) + drag
+  turned =: if(zero?(turn) s assoc(s "pm" renorm(mm(s.pm rot-y(turn)))))
+  fwd =: axis(s in "back" "forward")
+  side =: axis(s in "left" "right")
+  k =: SPEED * dt * if(((fwd != 0) && (side != 0)) 0.7071 1)
+  moved =: move(turned (side * k) ((0 - fwd) * k))
+  far =: hdist(me(s.pm) me(moved.pm))
+  =>: assoc(moved "walked" (s.walked + far))
+
+# Light every lantern within reach.
+defn light(s):
+  p =: me(s.pm)
+  near =: map(\(hdist(p get(LANTERN-AT _)) < LIGHT-REACH) range(count(LANTERN-AT)))
+  lit =: mapv(fn([a b] (a || b)) s.lit near)
+  done =: every?(identity lit)
+  =>: assoc(s "lit" lit "won" (s.won || when(done s.t)))
+
+# The overview: V (or pad Y) lifts the eye over the square and back.
+UP-SPEED =: 0.9
+
+defn overview(s in):
+  on =: if(action-pressed?(in s.binds "overview") not(s.up-on) s.up-on)
+  to =: if(on 1 0)
+  =>: assoc(s "up-on" on "up" approach(s.up to (UP-SPEED * in.dt)))

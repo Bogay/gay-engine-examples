@@ -1,0 +1,84 @@
+!ys-0
+
+# The one shader the town is drawn with.
+#
+# Vertex part: a mesh position is [u h v] (Klein [u v] on the floor in
+# the tile's own frame, and a height h, see src/30-meshes.ys). Lift it to
+# the hyperboloid, move it by the tile's matrix and then the camera's, and
+# give the GPU its Klein coordinates. The camera sits at the middle of the
+# Klein ball, and every straight path from it is straight there, so the
+# ordinary perspective camera then shows hyperbolic space as it looks.
+#
+# Fragment part: world-pos is that Klein point, so how far a pixel is is
+# atanh of its length. The light is the walker's own (a soft lamp at the
+# eye), the lit lanterns near the camera, and a fog that eats what is far:
+# in hyperbolic space what is far shrinks very fast, and there is a lot of it.
+
+defshader-fn mrow(m q): vec4(dot(m.0 q) dot(m.1 q) dot(m.2 q) dot(m.3 q))
+
+defshader-vertex town(p):
+  tile =: param(vec4 4)
+  cam =: param(vec4 4)
+  k =: 1 / sqrt(max((1 - ((p.x * p.x) + (p.z * p.z))) 0.0000001))
+  ch =: cosh(p.y)
+  q =: vec4((p.x * k * ch) sinh(p.y) (p.z * k * ch) (k * ch))
+  c =: mrow(cam mrow(tile q))
+  =>: c.xyz / c.w
+
+# How near a Klein point is to a pentagon's edge (0 on it): the edges are
+# straight lines in the tile's Klein [u v].
+defshader-fn edge-gap(uv):
+  =>:
+    reduce _ 1 range(5):
+      fn(g e):
+        a =: (3.14159265 * ((2 * e) + 1)) / 5
+        =>: min(g (0.5559 - dot(uv vec2(cos(a) (0 - sin(a))))))
+
+# The inverse of a Lorentz matrix m (four rows) applied to q: eta m^T eta q.
+defshader-fn minv-apply(m q):
+  r =: ((m.0 * q.x) + (m.1 * q.y)) + ((m.2 * q.z) - (m.3 * q.w))
+  =>: vec4(r.xyz (0 - r.w))
+
+defshader town(uv color):
+  lights =: param(vec4 4)
+  tile =: param(vec4 4)
+  cam =: param(vec4 4)
+  k =: world-pos
+  w =: 1 / sqrt(max((1 - dot(k k)) 0.0000001))
+  pt =: vec4((k * w) w)
+  d =: acosh(w)
+  n =: normalize(cross(dpdx(k) dpdy(k)))
+  face =: abs(dot(n normalize(k)))
+  wall =: step(5 uv.x)
+  glass =: step(25 uv.x)
+  top =: wall * step(1.05 uv.y)
+  # Paving: grout along the edges, a ring and a star in the middle.
+  gap =: edge-gap(uv)
+  r =: length(uv)
+  ring =: (1 - smoothstep(0.006 0.012 abs(r - 0.33))) + (1 - smoothstep(0.006 0.012 abs(r - 0.1)))
+  ang =: atan2(uv.y uv.x)
+  star =: (1 - smoothstep(0.02 0.04 abs(((cos((ang * 5) + 1.5708) * 0.07) + 0.2) - r))) * step(r 0.33)
+  pave =: (1 - (0.45 * (1 - smoothstep(0.008 0.016 gap)))) * (1 - (0.25 * clamp((ring + star) 0 1)))
+  # Bricks: rows by the pixel's true height over the floor (back in the
+  # tile's frame, y is sinh of it; the uvs, spread across the flat
+  # triangles, only roughly follow the curved wall), each row's joints
+  # shifted half a brick.
+  local =: minv-apply(tile minv-apply(cam pt))
+  rows =: asinh(local.y) / 0.06
+  row =: floor(rows)
+  bu =: fract((uv.x * 3) + (row * 0.5))
+  brick =: 1 - (0.3 * max((1 - smoothstep(0.03 0.07 fract(rows))) (1 - smoothstep(0.02 0.05 bu))))
+  pattern =: mix(mix(pave brick wall) 0.9 top)
+  base =: color.rgb * pattern
+  lamp =: (0.25 + (0.75 * face)) * (1.25 / (1 + (d * d * 1.6)))
+  # The lit lanterns: warm pools of light; lights.$i.w 0 is an empty slot.
+  pools =:
+    reduce _ vec3(0 0 0) range(4):
+      fn(acc i):
+        l =: lights.$i
+        dl =: acosh(max(((l.w * pt.w) - dot(l.xyz pt.xyz)) 1))
+        =>: acc + (vec3(1 0.62 0.3) * (step(0.5 l.w) * 1.4 * exp((0 - (dl * dl)) * 9)))
+  lit =: (base * (lamp + pools + 0.07 + amb)) + (vec3(1 0.8 0.45) * glass * (0.25 + (glow * 1.4)))
+  fogt =: 1 - exp((0 - (d * fog)))
+  fogc =: vec3(0.16 0.12 0.24)
+  =>: vec4(mix(lit fogc (fogt * fogt)) 1)
