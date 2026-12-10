@@ -57,11 +57,11 @@ seconds and quits (use it with `run --profile`).
 ## Running and checking
 
 ```bash
-gay-engine run tidecairn          # play (bakes chunk files into tidecairn/assets/chunks)
-gay-engine test tidecairn         # 38 checks
-gay-engine shot tidecairn --out out/tidecairn.png --ticks 600   # headless, boxes only
-gay-engine script tools/tidecairn_bigsave.ys out/big 100 4000   # a save with 400,000 edits (see FRICTION.md)
-gay-engine shot tidecairn --saves out/big --out out/big.png --ticks 300
+gay run tidecairn          # play (bakes chunk files into tidecairn/assets/chunks)
+gay test tidecairn         # 38 checks
+gay shot tidecairn --out out/tidecairn.png --ticks 600   # headless, boxes only
+gay script tools/tidecairn_bigsave.ys out/big 100 4000   # a save with 400,000 edits (see FRICTION.md)
+gay shot tidecairn --saves out/big --out out/big.png --ticks 300
 ```
 
 `assets/chunks/` and `user/` are generated and ignored by git. Delete `assets/chunks/`

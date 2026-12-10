@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Take the screenshots mossmere-site shows: a morning, a night and the game in Chinese.
 
-    GE=path/to/gay-engine python3 tools/mossmere_site_shots.py
+    GE=path/to/gay python3 tools/mossmere_site_shots.py
 
-Each one is `gay-engine shot mossmere` after a recording from tools/make_input.ys, scaled up
+Each one is `gay shot mossmere` after a recording from tools/make_input.ys, scaled up
 2x with nearest-neighbour so the pixels stay sharp, into mossmere-site/public/shots/.
 The night one runs half an hour of game ticks headless (about 30 s).
 """
@@ -17,7 +17,7 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-GE = os.environ.get("GE", "gay-engine")
+GE = os.environ.get("GE", "gay")
 OUT = ROOT / "mossmere-site" / "public" / "shots"
 
 # New farm, then Space through Gran's letter (eight lines).

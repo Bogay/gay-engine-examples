@@ -30,10 +30,10 @@ the same controls a player has, in about 15 seconds. The tests and the screensho
   speed. One-shot clips (Jump, the emotes) stop on their last frame; looping ones wrap.
 - **Clip lengths come from the engine**: the game asks once with
   `{"pick" "mesh" "mesh" "robot"}` and uses the answer to know when an emote is over. Until
-  it answers (and in `gay-engine test`, which has no renderer) it uses its own table.
+  it answers (and in `gay test`, which has no renderer) it uses its own table.
 - **The yard is plain YS**, no physics engine: crates are boxes the robot can't walk into
   below their top, it stands on the highest top under its feet, and steps up the low stage.
-  So everything, the whole autopilot run included, is checked by `gay-engine test`.
+  So everything, the whole autopilot run included, is checked by `gay test`.
 - **The band** dances on the stage; within three units of one of them it turns and waves
   (both crossfaded the same way). When the last gear is found everyone nods and the robot
   dances.
@@ -41,10 +41,10 @@ the same controls a player has, in about 15 seconds. The tests and the screensho
 ## Running it
 
 ```bash
-gay-engine run gearyard          # play
-gay-engine test gearyard         # 24 checks, the autopilot run included
-gay-engine script tools/make_input.ys /tmp/watch.jsonl "30" "1 v" "1000"
-gay-engine shot gearyard --input /tmp/watch.jsonl --out /tmp/gearyard.png
+gay run gearyard          # play
+gay test gearyard         # 24 checks, the autopilot run included
+gay script tools/make_input.ys /tmp/watch.jsonl "30" "1 v" "1000"
+gay shot gearyard --input /tmp/watch.jsonl --out /tmp/gearyard.png
 ```
 
 It needs an engine with animated glTF meshes: ysengine main at 25959a6 or later ([ysengine#669](https://github.com/Bogay/ysengine/pull/669)).

@@ -53,10 +53,10 @@ two neighbouring edges' lines (`src/50-walk.ys`). All the math is plain YS on th
 ## Running it
 
 ```bash
-gay-engine run lanternfold
-gay-engine test lanternfold          # the tiling, walls, walking and lighting
-gay-engine script tools/make_input.ys /tmp/rise.jsonl "2" "60 q" "1 v" "35"
-gay-engine shot lanternfold --input /tmp/rise.jsonl --out shot.png
+gay run lanternfold
+gay test lanternfold          # the tiling, walls, walking and lighting
+gay script tools/make_input.ys /tmp/rise.jsonl "2" "60 q" "1 v" "35"
+gay shot lanternfold --input /tmp/rise.jsonl --out shot.png
 ```
 
 It needs `defshader-vertex` (ysengine #749, merged as `5d95b21`): build `gay-engine` from main at or after that. Without it the shader

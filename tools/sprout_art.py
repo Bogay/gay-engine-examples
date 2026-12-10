@@ -11,7 +11,7 @@ and the sound effects and music loop as WAV files.
 Run it from the repo root; it overwrites the files under the game folder.
 The hero's atlas and clips are then made by the engine's aseprite-import:
 
-    gay-engine edit sprout --cmd '[{cmd: aseprite-import, file: aseprite/hero.json}]'
+    gay edit sprout --cmd '[{cmd: aseprite-import, file: aseprite/hero.json}]'
 """
 
 import json

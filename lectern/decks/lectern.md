@@ -157,7 +157,7 @@ The two slides in it are the real slides, scaled into the panels.
 
 ## Two screens, one deck
 
-- Run a relay: `gay-engine serve`
+- Run a relay: `gay serve`
 + Start Lectern twice in one room
 + Player 1 is the **audience**, player 2 the **presenter**
 + Keys on either screen move both, in lockstep
@@ -175,7 +175,7 @@ the same room.
 - Joined into a PDF with ImageMagick
 
 ```bash
-gay-engine script tools/lectern_export.ys lectern/decks/lectern.md
+gay script tools/lectern_export.ys lectern/decks/lectern.md
 ```
 
 Notes:

@@ -32,12 +32,12 @@ drew Python's random numbers; a new run draws different, equally made-up ones.
 | `ferries.yaml` | 52 | an island ferry timetable, written by hand as YAML |
 | `trips.csv` | 20,000 | a year of bus trips: stops, hour, km, minutes, fare, how it was paid, rating. Fares went up in July |
 
-`gay-engine script tools/siftglass_data.ys --big 200000` also writes `siftglass/user/trips-big.csv`
+`gay script tools/siftglass_data.ys --big 200000` also writes `siftglass/user/trips-big.csv`
 (12 MB, 200,000 rows), for timing.
 
 ## Your own files
 
-Under `gay-engine run siftglass`, the player's folder is `siftglass/user/` (gitignored): copy
+Under `gay run siftglass`, the player's folder is `siftglass/user/` (gitignored): copy
 a `.csv`, `.tsv`, `.json`, `.yaml` or `.yml` file there and it shows up under Files (the folder
 is watched). In a desktop bundle it is the player's data folder (printed when the app starts),
 and in the browser it is the page's private storage, which you can't put files in: use
@@ -72,10 +72,10 @@ kit: lists, dropdowns, text fields, tabs, scroll views and a status bar.
 It needs a GAY Engine with the `table` plugin: main from [e7f3f39](https://github.com/Bogay/ysengine/commit/e7f3f39) on (#483), until it is in a release.
 
 ```bash
-gay-engine run siftglass
-gay-engine test siftglass
-gay-engine shot siftglass --out out/siftglass.png
-gay-engine bundle siftglass --web --out out/siftglass-web   # from an engine checkout, after scripts/build-web.sh
+gay run siftglass
+gay test siftglass
+gay shot siftglass --out out/siftglass.png
+gay bundle siftglass --web --out out/siftglass-web   # from an engine checkout, after scripts/build-web.sh
 ```
 
 A web export has only the JSON and YAML datasets (`data/` goes to the browser as one

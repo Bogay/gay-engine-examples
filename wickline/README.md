@@ -58,9 +58,9 @@ best beats and your shortest program (in lines) for each street.
 ## Running it
 
 ```bash
-gay-engine run wickline                    # from this repository's root (or `run .` inside wickline/)
-gay-engine test wickline                   # the game's own parts
-gay-engine test wickline/machine           # the streets, solved by reference programs
+gay run wickline                    # from this repository's root (or `run .` inside wickline/)
+gay test wickline                   # the game's own parts
+gay test wickline/machine           # the streets, solved by reference programs
 ```
 
 In a browser it runs through the engine's `web/serve.py` with the game copied to the
@@ -69,7 +69,7 @@ bundle or a static web export: those can't write `machine/src/bot.ys`, and a hos
 can only be opened from a folder (see FRICTION.md).
 
 `machine/src/bot.ys` is written by the game and isn't in git. If you leave one there with
-a clashing name, `gay-engine test wickline/machine` loads it too; delete it first.
+a clashing name, `gay test wickline/machine` loads it too; delete it first.
 
 `assets/code.otf` is a subset of GNU Unifont 15.1 (ASCII, Latin-1, punctuation, kana and
 9,237 common Chinese and Japanese characters; see `assets/code-LICENSE.txt`), made with

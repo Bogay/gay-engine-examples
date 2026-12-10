@@ -54,9 +54,9 @@ could jump).
 ## Checking it
 
 ```bash
-gay-engine test hollowpane          # panes, going through, plates, the autopilot's climb
-gay-engine script tools/make_input.ys /tmp/demo.jsonl "1 v" "3600"
-gay-engine shot hollowpane --input /tmp/demo.jsonl --at 88,300,1500 --out /tmp/h.png
+gay test hollowpane          # panes, going through, plates, the autopilot's climb
+gay script tools/make_input.ys /tmp/demo.jsonl "1 v" "3600"
+gay shot hollowpane --input /tmp/demo.jsonl --at 88,300,1500 --out /tmp/h.png
 ```
 
 The game needs the engine from ysengine #748 on (mesh shaders' `xy` is the pixel's own

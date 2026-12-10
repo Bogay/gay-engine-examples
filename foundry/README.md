@@ -39,12 +39,12 @@ cell it faces.
 ## Running it
 
 ```bash
-gay-engine run foundry                       # play
-gay-engine test foundry                      # the tests in tests/
-gay-engine replay foundry foundry/demos/circuits.jsonl   # watch a circuit factory build itself
+gay run foundry                       # play
+gay test foundry                      # the tests in tests/
+gay replay foundry foundry/demos/circuits.jsonl   # watch a circuit factory build itself
 ```
 
 `assets/` is made by `python3 tools/foundry_art.py` and the demo by
-`gay-engine script tools/foundry_demo.ys foundry/demos/circuits.jsonl`.
+`gay script tools/foundry_demo.ys foundry/demos/circuits.jsonl`.
 
 See [FRICTION.md](FRICTION.md) for what building it showed about the engine.

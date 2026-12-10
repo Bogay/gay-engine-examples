@@ -52,9 +52,9 @@ computers play, or throw two armies of 100 to 800 units at each other.
 ## Playing online
 
 ```bash
-gay-engine serve                                     # a relay, on port 7878
-gay-engine run saltmarch --relay ws://HOST:7878      # each player: Play online, then a room
-gay-engine run saltmarch --net ws://HOST:7878/marsh  # or straight into a room
+gay serve                                     # a relay, on port 7878
+gay run saltmarch --relay ws://HOST:7878      # each player: Play online, then a room
+gay run saltmarch --net ws://HOST:7878/marsh  # or straight into a room
 ```
 
 The first player to join is blue, the second red. Esc (with nothing selected to cancel)
@@ -64,11 +64,11 @@ ends the match for both.
 
 ```bash
 cargo install --git https://github.com/Bogay/ysengine --rev 96f5e46 gay-engine --locked
-gay-engine run saltmarch
-gay-engine test saltmarch     # 28 checks, online agreement included
+gay run saltmarch
+gay test saltmarch     # 28 checks, online agreement included
 ```
 
 `assets/` is made by `python3 tools/saltmarch_art.py saltmarch`, the map by
-`gay-engine script tools/saltmarch_map.ys saltmarch`.
+`gay script tools/saltmarch_map.ys saltmarch`.
 
 See [FRICTION.md](FRICTION.md) for what building it showed about the engine.

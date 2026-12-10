@@ -56,13 +56,13 @@ keep their distance and shoot bolts you can step out of the way of.
 ## Running it
 
 ```bash
-gay-engine run brassdeep        # play
-gay-engine test brassdeep       # the tests in tests/
-gay-engine edit brassdeep       # the scene editor (Tool menu: 3d)
+gay run brassdeep        # play
+gay test brassdeep       # the tests in tests/
+gay edit brassdeep       # the scene editor (Tool menu: 3d)
 
 # The whole autopilot run, headless (about 7,900 updates, back to the title).
-gay-engine script tools/make_input.ys out/bd.jsonl "30" "1 v" "7900"
-gay-engine shot brassdeep --input out/bd.jsonl --out out/bd.png --profile
+gay script tools/make_input.ys out/bd.jsonl "30" "1 v" "7900"
+gay shot brassdeep --input out/bd.jsonl --out out/bd.png --profile
 ```
 
 In the editor's 3D tool the title shows the level with its ceiling and its dark, as the
@@ -74,7 +74,7 @@ so for now it shows the first level whichever scene is open.
 
 It needs the engine from main at 8341b2c or newer (point lights and fog, batches,
 billboards). `assets/` is made by `python3 tools/brassdeep_art.py brassdeep`. `scenes/`
-and `prefabs/` were first made by `gay-engine script tools/brassdeep_levels.ys brassdeep`; the
+and `prefabs/` were first made by `gay script tools/brassdeep_levels.ys brassdeep`; the
 scene files are the source now, so don't run it again unless you mean to start the levels
 over.
 

@@ -47,12 +47,12 @@ Falling in the sea takes you back to the last cairn you touched (the flag turns 
 ## Running it
 
 ```bash
-gay-engine run skerrywind        # play
-gay-engine test skerrywind       # the tests in tests/ (no physics: see FRICTION.md)
+gay run skerrywind        # play
+gay test skerrywind       # the tests in tests/ (no physics: see FRICTION.md)
 
 # The whole course with real physics, headless: the autopilot finishes with no falls.
-gay-engine script tools/make_input.ys out/sk.jsonl "30" "1 v" "3300"
-gay-engine shot skerrywind --input out/sk.jsonl --out out/sk.png --state out/sk.json
+gay script tools/make_input.ys out/sk.jsonl "30" "1 v" "3300"
+gay shot skerrywind --input out/sk.jsonl --out out/sk.png --state out/sk.json
 ```
 
 `out/sk.json` then has `"scene": "won"`, five `true`s in `"got"` and `"falls": 0`.

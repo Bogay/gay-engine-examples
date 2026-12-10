@@ -49,8 +49,8 @@ soak test; its runs don't count).
 ## Running it
 
 ```bash
-gay-engine run thornwake                 # play
-gay-engine test thornwake                # the tests in tests/
+gay run thornwake                 # play
+gay test thornwake                # the tests in tests/
 ```
 
 `assets/` is made by `python3 tools/thornwake_art.py thornwake`, except the Outfit font

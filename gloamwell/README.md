@@ -18,9 +18,9 @@ of the fourth floor, and the run is won back on that floor's stairs.
 ## Playing online
 
 ```bash
-gay-engine serve                                   # a relay, on port 7878
-gay-engine run gloamwell --relay ws://HOST:7878    # each player: Play online, then a room
-gay-engine run gloamwell --net ws://HOST:7878/my-room   # or straight into a room
+gay serve                                   # a relay, on port 7878
+gay run gloamwell --relay ws://HOST:7878    # each player: Play online, then a room
+gay run gloamwell --net ws://HOST:7878/my-room   # or straight into a room
 ```
 
 The game uses rollback netcode (`netcode: rollback`): each machine runs ahead on a guess of
@@ -55,8 +55,8 @@ Without the server the title says the hall is closed and everything else works.
 ## Running it
 
 ```bash
-gay-engine run gloamwell
-gay-engine test gloamwell     # 25 checks, online and hall ones included
+gay run gloamwell
+gay test gloamwell     # 25 checks, online and hall ones included
 ```
 
 `assets/` is made by `python3 tools/gloamwell_art.py gloamwell`.

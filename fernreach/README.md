@@ -60,8 +60,8 @@ the server's files for the record of each finished match.
 
 ```bash
 gay-server dev fernreach-post            # http://127.0.0.1:8790
-gay-engine run fernreach                 # Online by turns: make an account, N opens a match
-gay-engine run fernreach                 # a second copy (or another machine): sign up, join it
+gay run fernreach                 # Online by turns: make an account, N opens a match
+gay run fernreach                 # a second copy (or another machine): sign up, join it
 ```
 
 - The post keeps each match's turns in order and says whose turn it is. It does not play the
@@ -88,8 +88,8 @@ copied from Thornwake.
 ## Checks
 
 ```bash
-gay-engine test fernreach                  # rules, the computer, the screens, online turns (faked answers), the recording
-gay-engine lint fernreach
+gay test fernreach                  # rules, the computer, the screens, online turns (faked answers), the recording
+gay lint fernreach
 gay-server test fernreach-post --db         # what needs no account
 gay-server lint fernreach-post
 gay-server dev fernreach-post & python3 fernreach-post/e2e.py   # two accounts play a match over HTTP
