@@ -196,7 +196,10 @@ def main():
         print(f"== {name}", flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             export = Path(tmp) / name
-            r = run([ge, "bundle", str(d), "--web", "--out", str(export)])
+            # bundle looks for web/engine/pkg in the working folder first, then beside
+            # its own binary: run another engine from a folder with no web/, so it
+            # takes its own wasm module, not the one of the engine checkout we're in.
+            r = run([ge, "bundle", str(d), "--web", "--out", str(export)], cwd=tmp if name in ges else None)
             if r.returncode != 0:
                 failed.append(name)
                 continue
