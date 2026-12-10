@@ -206,3 +206,30 @@ defn record(req):
   if re-matches(/^match-[0-9]{1,9}\.yaml$/ name):
     blob-reply(str('records/' name))
     fail(404 'no such record')
+
+# ---- the nightly clean-up (app.yaml cron), only with KEEP_DAYS
+
+defn keep-days(env):
+  v =: get(env 'KEEP_DAYS')
+  =>: when((string?(v) && re-matches(/^[0-9]{1,4}$/ v)) parse-long(v))
+
+defn cutoff(event days): event.time - (days * 86400000)
+
+# Accounts stay: they are a name and a password hash.
+defn scheduled(event):
+  days =: keep-days(event.env)
+  if days:
+    then:
+      t =: cutoff(event days)
+      ask sql('SELECT id FROM matches WHERE updated < ?' t):
+        fn(r):
+          if r.ok:
+            ask-all mapv(\(blob-delete(str('records/' record-name(_)))) r.rows):
+              fn(_):
+                steps =:
+                  vector:
+                    vector('DELETE FROM turns WHERE match IN (SELECT id FROM matches WHERE updated < ?)' t)
+                    vector('DELETE FROM matches WHERE updated < ?' t)
+                ask sql-batch(steps): \(_.ok)
+            =>: false
+    else: nil
