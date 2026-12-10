@@ -3,7 +3,7 @@
 What building Lanternfold showed about drawing curved (non-Euclidean) space with GAY Engine,
 used the way an outside developer would. The game came with one engine PR, ysengine #749
 (`defshader-vertex`: a vertex part for mesh shaders), and needs it. Engine: main `cbc1f66`
-plus #749. Same machine as the other examples: Linux x86_64 cloud container, 4 cores, no GPU
+plus #749 (merged as `5d95b21`). Same machine as the other examples: Linux x86_64 cloud container, 4 cores, no GPU
 (lavapipe on the desktop, SwiftShader in Chromium).
 
 The game's job is to find what a non-Euclidean game needs. The scope chosen was **3D
