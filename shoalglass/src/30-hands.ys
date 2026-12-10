@@ -1,0 +1,62 @@
+!ys-0
+
+# The keys and the mouse.
+
+defn key-presses(s in):
+  p =: in.pressed
+  n =: count(LEVELS)
+  nxt =: rem((s.level + 1) n)
+  cond:
+    get(p "escape"): push-fx(s hash-map("quit" true))
+    get(p "r"): start-level(s s.level)
+    get(p "1"): start-level(s 0)
+    get(p "2"): start-level(s 1)
+    get(p "3"): start-level(s 2)
+    ((s.mode == "won") && (get(p "enter") || get(p "n"))): start-level(s nxt)
+    ((s.mode == "lost") && get(p "enter")): start-level(s s.level)
+    else: s
+
+defn stir-pressed?(in): boolean(get(in.pressed "mouse-right") || get(in.pressed "s"))
+
+defn hands(s in):
+  cond:
+    (s.mode == "start"): s
+    s.real: window-hands(s in)
+    else: desk-hands(s in)
+
+# Windows of their own: the left button drags the pond under the mouse (the
+# engine moves the window), the right button or S stirs it.
+defn window-hands(s in):
+  over =: window-under-mouse(in)
+  b =: box-of(s over)
+  m =: window-mouse(in)
+  cond:
+    not(b && pond?(b)): s
+    in.mouse.pressed: push-fx(s hash-map("window-drag" true))
+    (stir-pressed?(in) && m): stir(s over m)
+    else: s
+
+# All in the main window: the game drags the ponds itself.
+defn desk-hands(s in):
+  m =: vector(in.mouse.x in.mouse.y)
+  top =: last(filter(\(and(pond?(_) window-contains?(rect(_) m))) s.boxes))
+  cond:
+    (in.mouse.pressed && top): assoc(s "drag" hash-map("id" top.id "dx" (m.0 - top.x) "dy" (m.1 - top.y)))
+    (s.drag && in.mouse.down): drag-to(s m)
+    s.drag: assoc(s "drag" nil)
+    (top && stir-pressed?(in)): stir(s top.id m)
+    else: s
+
+defn drag-to(s m):
+  d =: s.drag
+  b =: box-of(s d.id)
+  x =: clamp((m.0 - d.dx) 0 (s.sw - b.w))
+  y =: clamp((m.1 - d.dy) 0 (s.sh - b.h))
+  =>: assoc(s "boxes" mapv(\(if((_.id == d.id) assoc(_ "x" x "y" y) _)) s.boxes))
+
+# Where windows can be placed: ponds take their new sizes, herons their new
+# places.
+defn move-windows(s):
+  s =: resize-windows(s)
+  hs =: filter(\(and(heron?(_) (_.rest <= 0))) s.boxes)
+  =>: reduce(\(push-fx(_1 window-set(_2.id hash-map("xy" vector(round(_2.x) round(_2.y)))))) s hs)

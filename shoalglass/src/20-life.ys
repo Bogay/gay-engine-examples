@@ -1,0 +1,168 @@
+!ys-0
+
+# What lives on the desk: the spring hatches fish, fish swim toward the
+# moonwell through water only, ponds dry and shrink (stirring fills them),
+# and herons walk their paths and eat fish under them.
+
+# A fish: n (its number), x y, vx vy, and home, the id of the water it was
+# last in.
+defn hatch(s):
+  sp =: box-of(s "spring")
+  n =: s.hatched
+  a =: noise(n 3) * 6.283
+  f =: hash-map("n" n "x" (sp.x + (sp.w / 2) + (det-cos(a) * 20)) "y" (sp.y + (sp.h / 2) + (det-sin(a) * 14))
+    "vx" 0 "vy" 0 "home" "spring")
+  =>: assoc(s "fish" conj(s.fish f) "hatched" (n + 1) "next" (s.t + HATCH))
+
+defn hatching(s):
+  cond:
+    (s.hatched >= s.total): s
+    (s.t < s.next): s
+    else: hatch(s)
+
+# --- fish --------------------------------------------------------------------
+
+defn swim(s ws d dt f):
+  p =: vector(f.x f.y)
+  goal =: way-on(ws d p)
+  # Without a way on, a fish idles around the middle of its water.
+  home =: box-of(s f.home)
+  aim =: goal || (home && window-center(water-rect(home))) || p
+  wob =: det-sin((s.t * 1.9) + (f.n * 2.3)) * 0.8
+  ang =: det-atan2((aim.1 - f.y) (aim.0 - f.x)) + wob
+  speed =: if(goal SPEED (SPEED * 0.35))
+  sx sy =: apart(s f)
+  vx =: lerp(f.vx ((det-cos(ang) * speed) + sx) min(1 (dt * 3)))
+  vy =: lerp(f.vy ((det-sin(ang) * speed) + sy) min(1 (dt * 3)))
+  =>: move-fish(ws f vx vy dt)
+
+# A small push away from fish close by, so a shoal spreads out.
+defn apart(s f):
+  close =: filter(\(and((_.n != f.n) (dist(_.x _.y f.x f.y) < 14))) s.fish)
+  =>: reduce(\(push-off(f _1 _2)) [0 0] close)
+
+defn push-off(f acc o):
+  dx =: f.x - o.x
+  dy =: f.y - o.y
+  d =: max(1 dist(f.x f.y o.x o.y))
+  =>: vector((acc.0 + ((dx / d) * 30)) (acc.1 + ((dy / d) * 30)))
+
+# Move by v, but only into water: the whole step, else along one axis, else
+# turn back.
+defn move-fish(ws f vx vy dt):
+  nx =: f.x + (vx * dt)
+  ny =: f.y + (vy * dt)
+  wet =: \(some(fn([b] in-water?(b _)) ws))
+  cond:
+    wet([nx ny]): settle(ws merge(f hash-map("x" nx "y" ny "vx" vx "vy" vy)))
+    wet([nx f.y]): settle(ws merge(f hash-map("x" nx "vx" vx "vy" (0 - (vy * 0.5)))))
+    wet([f.x ny]): settle(ws merge(f hash-map("y" ny "vx" (0 - (vx * 0.5)) "vy" vy)))
+    else: merge(f hash-map("vx" (0 - (vx * 0.5)) "vy" (0 - (vy * 0.5))))
+
+defn settle(ws f):
+  b =: first(filter(\(in-water?(_ [f.x f.y])) ws))
+  =>: if(b assoc(f "home" b.id) f)
+
+# A fish left outside water (its pond shrank under it) goes back into its
+# home pond's water; if that pond has dried up, the fish is lost.
+defn keep-wet(s ws f):
+  p =: vector(f.x f.y)
+  home =: box-of(s f.home)
+  cond:
+    some(\(in-water?(_ p)) ws): f
+    (home && wet?(home)): pull-in(f water-rect(home))
+    else: nil
+
+defn pull-in(f r):
+  assoc(f "x" clamp(f.x (r.0 + 2) ((r.0 + r.2) - 2)) "y" clamp(f.y (r.1 + 2) ((r.1 + r.3) - 2)))
+
+defn home?(s f):
+  w =: box-of(s "well")
+  c =: window-center(water-rect(w))
+  =>: in-water?(w [f.x f.y]) && (dist(f.x f.y c.0 c.1) < 30)
+
+defn fish-step(s dt):
+  ws =: waters(s)
+  d =: hops(ws)
+  moved =: mapv(partial(swim s ws d dt) s.fish)
+  kept =: mapv(partial(keep-wet s ws) moved)
+  alive =: vec(remove(nil? kept))
+  saved =: filter(partial(home? s) alive)
+  s =: assoc(s "fish" vec(remove(partial(home? s) alive)) "hops" d
+    "saved" (s.saved + count(saved)) "lost" (s.lost + (count(kept) - count(alive))))
+  s =: reduce(\(splash(_1 _2.x _2.y [1 0.9 0.6])) s saved)
+  =>: if(seq(saved) push-fx(s hash-map("sound" "saved")) s)
+
+# --- ponds -------------------------------------------------------------------
+
+# Ponds dry at the level's rate and shrink with their water, from a third of
+# their size (dry) to all of it (full), around their top-left corner.
+defn dry-step(s dt):
+  assoc(s "boxes" mapv(partial(dry-box (s.rate * dt)) s.boxes))
+
+defn dry-box(by b):
+  cond:
+    pond?(b): sized(assoc(b "water" max(0 (b.water - by))))
+    else: b
+
+defn sized(b):
+  k =: 0.35 + (0.65 * b.water)
+  =>: assoc(b "w" round(b.bw * k) "h" round(b.bh * k))
+
+# Stirring a pond fills it a third of the way.
+defn stir(s id p):
+  b =: box-of(s id)
+  cond:
+    not(b && pond?(b)): s
+    else:
+      s =: assoc(s "boxes" mapv(\(if((_.id == id) sized(assoc(_ "water" min(1 (_.water + 0.34)))) _)) s.boxes))
+      =>: push-fx(splash(s p.0 p.1 [0.5 0.85 0.9]) hash-map("sound" "stir"))
+
+# Where windows can be placed, a pond whose size changed by 2 pixels or more
+# is resized.
+defn resize-windows(s):
+  grown =: filter(\(and(pond?(_) ((abs(_.w - _.sw) >= 2) || (abs(_.h - _.sh) >= 2)))) s.boxes)
+  s =: reduce(\(push-fx(_1 window-set(_2.id hash-map("size" vector(_2.w _2.h))))) s grown)
+  ids =: set(map(\(_.id) grown))
+  =>: assoc(s "boxes" mapv(\(if(contains?(ids _.id) assoc(_ "sw" _.w "sh" _.h) _)) s.boxes))
+
+# --- herons ------------------------------------------------------------------
+
+# A heron walks from point to point of its path and back, and stops to eat.
+defn heron-step(s dt):
+  hs =: filter(heron? s.boxes)
+  s =: reduce(\(heron-eat(_1 _2)) s hs)
+  =>: assoc(s "boxes" mapv(\(if(heron?(_) walk(_ dt) _)) s.boxes))
+
+defn walk(b dt):
+  b =: assoc(b "rest" max(0 (b.rest - dt)) "gulp" max(0 (b.gulp - dt)))
+  to =: nth(b.path b.leg)
+  d =: dist(b.x b.y to.0 to.1)
+  step =: 38 * dt
+  cond:
+    (b.rest > 0): b
+    (d <= step): assoc(b "x" to.0 "y" to.1 "leg" rem((b.leg + 1) count(b.path)) "rest" 0.8)
+    else: assoc(b "x" (b.x + (((to.0 - b.x) / d) * step)) "y" (b.y + (((to.1 - b.y) / d) * step)))
+
+# The beak is near the bottom middle of a heron's window.
+defn beak(b): vector((b.x + (b.w / 2)) (b.y + (b.h * 0.72)))
+
+defn heron-eat(s h):
+  bk =: beak(h)
+  prey =: first(filter(\(dist(_.x _.y bk.0 bk.1) < 26) s.fish))
+  cond:
+    (h.rest > 0): s
+    nil?(prey): s
+    else:
+      boxes =: mapv(\(if((_.id == h.id) assoc(_ "rest" GULP "gulp" 0.6) _)) s.boxes)
+      s =: assoc(s "boxes" boxes "fish" vec(remove(\(_.n == prey.n) s.fish)) "lost" (s.lost + 1))
+      =>: push-fx(splash(s prey.x prey.y [1 0.55 0.45]) hash-map("sound" "gulp"))
+
+# --- ripples -----------------------------------------------------------------
+
+# color is [r g b].
+defn splash(s x y color):
+  assoc(s "ripples" conj(s.ripples hash-map("x" x "y" y "t" s.t "color" color)))
+
+defn ripple-step(s):
+  assoc(s "ripples" filterv(\((s.t - _.t) < 1.2) s.ripples))

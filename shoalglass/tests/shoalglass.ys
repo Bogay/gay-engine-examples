@@ -1,0 +1,88 @@
+!ys-0
+
+# Shoalglass without windows (the whole desk in the main window, as in
+# `shot`), and with windows faked in the input as the engine reports them.
+
+s0 =: test-init(1)
+laid =: test-step(s0 hash-map())
+
+defn idle(s n): test-idle(s n)
+defn ids(s): mapv(\(_.id) s.boxes)
+defn centre(s id): window-center(rect(box-of(s id)))
+
+# The ponds moved into a line from the spring to the well.
+defn chain(s):
+  a =: centre(s "spring")
+  b =: centre(s "well")
+  ponds =: filterv(pond? s.boxes)
+  n =: count(ponds)
+  =>: reduce(\(put-pond(_1 _2 a b n)) s range(n))
+
+defn put-pond(s i a b n):
+  id =: str("pond-" (i + 1))
+  t =: (i + 1) / (n + 1)
+  p =: box-of(s id)
+  x =: lerp(a.0 b.0 t) - (p.w / 2)
+  y =: lerp(a.1 b.1 t) - (p.h / 2)
+  =>: assoc(s "boxes" mapv(\(if((_.id == id) assoc(_ "x" x "y" y) _)) s.boxes))
+
+# Stir every pond (right-click on it) every five seconds.
+defn stir-all(s):
+  ps =: filterv(pond? s.boxes)
+  =>: reduce(\(test-step(_1 hash-map("pressed" ["mouse-right"] "mouse" hash-map("x" (_2.x + 20) "y" (_2.y + 20))))) s ps)
+
+defn tend(s secs): nth(iterate(\(idle(stir-all(_) 300)) s) (secs / 5))
+
+lined =: chain(laid)
+later =: tend(lined 30)
+left =: idle(laid 1500)
+
+# --- drying and stirring -------------------------------------------------------
+
+dried =: idle(laid 2400)
+p1 =: box-of(dried "pond-1")
+stirred =: test-step(dried hash-map("pressed" ["mouse-right"] "mouse" hash-map("x" (p1.x + 10) "y" (p1.y + 10))))
+q1 =: box-of(stirred "pond-1")
+
+# --- herons ------------------------------------------------------------------
+
+l3 =: test-step(test-step(laid hash-map("pressed" ["3"])) hash-map())
+h0 =: box-of(l3 "heron-1")
+walked =: idle(l3 60)
+bk =: beak(box-of(walked "heron-1"))
+# A fish in a pond moved under the heron's beak.
+under =: assoc(walked "boxes" mapv(\(if((_.id == "pond-1") assoc(_ "x" (bk.0 - 100) "y" (bk.1 - 60)) _)) walked.boxes))
+bait =: assoc(under "fish" [hash-map("n" 99 "x" bk.0 "y" bk.1 "vx" 0 "vy" 0 "home" "pond-1")])
+eaten =: test-step(bait hash-map())
+
+# --- real windows, as the engine reports them ----------------------------------
+
+MON =:: [{xy: [0, 0], size: [1920, 1080], scale: 1, primary: true}]
+defn desk-in(wins & more):
+  merge(hash-map("windows" merge(hash-map("main" hash-map("xy" [800 40] "size" [340 190] "focused" true)) wins) "monitors" MON "window-moves" true) apply(hash-map more))
+
+r1 =: test-update(s0 desk-in(hash-map()))
+w1 =: r1.0
+opens =: filterv(\(get(_ "window")) r1.1)
+moved =: test-step(w1 desk-in(hash-map("pond-1" hash-map("xy" [500 600] "size" [300 200] "focused" false "canvas" "pond-1"))))
+reopen =: test-effects(w1 desk-in(hash-map() "window-closed" ["pond-2"]))
+drag =: test-effects(w1 desk-in(hash-map() "mouse" hash-map("window" "pond-1" "x" 30 "y" 30 "pressed" true "down" true)))
+
+=>: check(
+  expect("the first update lays out the level" [laid.mode laid.real ids(laid)] ["play" false ["spring" "well" "pond-1" "pond-2" "pond-3"]])
+  expect("a line of ponds leads to the well" mapv(\(get(hops(waters(lined)) _)) ["spring" "pond-1" "pond-2" "pond-3" "well"]) [4 3 2 1 0])
+  expect("left as they are, the ponds lead nowhere" get(laid.hops "spring") nil)
+  expect("so no fish gets home" left.saved 0)
+  expect("along the line the shoal gets home" [later.mode later.saved] ["won" 5])
+  truthy("ponds dry" \(_ < 0.9) p1.water)
+  truthy("and shrink" \(_ < 300) p1.w)
+  truthy("stirring fills a pond a third" \(_ > 0.33) (q1.water - p1.water))
+  expect("level 3 has two herons" mapv(\(_.id) filterv(heron? l3.boxes)) ["heron-1" "heron-2"])
+  truthy("herons walk" \(_ != [h0.x h0.y]) [box-of(walked "heron-1").x box-of(walked "heron-1").y])
+  expect("a fish under a heron's beak is eaten" [count(eaten.fish) eaten.lost] [0 1])
+  truthy("and the heron rests" \(_ > 0) box-of(eaten "heron-1").rest)
+  expect("with windows, each box opens one, and the main one is placed" [w1.real mapv(\(get-in(_ ["window" "id"])) opens)] [true ["spring" "well" "pond-1" "pond-2" "pond-3" "main"]])
+  expect("ponds are see-through and borderless" mapv(\(get-in(opens [2 "window" _])) ["transparent" "decorations" "size"]) [true false [300 200]])
+  expect("a dragged pond is where its window is" mapv(\(get(box-of(moved "pond-1") _)) ["x" "y"]) [500 600])
+  expect("a closed pond opens again" mapv(\(get-in(_ ["window" "id"])) filterv(\(get(_ "window")) reopen)) ["pond-2"])
+  expect("pressing on a pond drags its window" filterv(\(contains?(_ "window-drag")) drag) [hash-map("window-drag" true)]))

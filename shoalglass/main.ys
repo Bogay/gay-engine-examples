@@ -1,0 +1,113 @@
+!ys-0
+
+# SHOALGLASS: glowing fish hatch in a spring and swim for the moonwell, but
+# fish swim only in water, and the water is in windows. Drag the pond
+# windows into a path from the spring to the well: a fish crosses from one
+# pond to the next only where their windows overlap. Ponds dry up and
+# shrink; stir one to fill it. Herons in windows of their own walk over the
+# desktop and eat any fish under their beak.
+#
+#   drag a pond          move it (left button)
+#   right-click, or S    stir the pond under the mouse
+#   R                    start the level again
+#   Enter or N           the next level, once the shoal is home
+#   1 2 3                pick a level
+#   Escape               quit
+#
+# Where windows can be placed, every pond, the spring, the well and each
+# heron is a see-through, borderless window, and the main window is a small
+# panel. In a browser they are popups or frames on the page. Where windows
+# can't be placed (Wayland without XWayland, `shot`), the main window shows
+# the whole desk and the ponds are dragged inside it.
+#
+# src/05-levels.ys has the levels; 10-desk.ys the boxes, their water and the
+# way to the well; 20-life.ys the fish, ponds and herons; 30-hands.ys the
+# mouse and keys; 50-view.ys draws.
+
+defn config()::
+  title: Shoalglass
+  width:: W
+  height:: H
+  resizable: true
+  tick-rate: 60
+  background: '#0b1022'
+  window-moves: true
+  fonts: [outfit]
+  engine: "0.3"
+  requires: [windows, synth]
+
+defn init(env):
+  s =: hash-map(
+    "level" 0 "mode" "start" "t" 0 "real" false "sw" W "sh" H
+    "area" [0 0 W H] "boxes" [] "opened" [] "fish" [] "ripples" [] "hops" {}
+    "hatched" 0 "saved" 0 "lost" 0 "next" 0 "total" 0 "need" 0 "rate" 0
+    "drag" nil "out" [])
+  =>: apply(fx start-level(s 0) make-sounds())
+
+defn make-sounds():
+  vector:
+    make-sound("saved" synth-tone(hash-map("wave" "sine" "note" "E6" "secs" 0.12 "glide-from" "B5" "glide" 0.05 "release" 0.3 "volume" 0.25)))
+    make-sound("stir" synth-sfx(hash-map("wave" "noise" "freq" 420 "slide" -0.6 "sustain" 0.05 "decay" 0.25 "volume" 0.18)))
+    make-sound("gulp" synth-sfx(synth-preset("hurt" 4)))
+    make-sound("won" synth-tone(hash-map("wave" "triangle" "note" "C6" "secs" 0.5 "glide-from" "C5" "glide" 0.2 "release" 0.6 "volume" 0.3)))
+    make-sound("lost" synth-tone(hash-map("wave" "triangle" "note" "C4" "secs" 0.5 "glide-from" "G4" "glide" 0.3 "release" 0.5 "volume" 0.25)))
+
+# Level n from the start; it is laid out on the next update, once the
+# desktop is known.
+defn start-level(s n):
+  L =: level(n)
+  merge s::
+    level:: n
+    mode: start
+    t: 0
+    fish: []
+    ripples: []
+    hatched: 0
+    saved: 0
+    lost: 0
+    next: 0.5
+    total:: L.fish
+    need:: L.need
+    rate:: L.dry
+    drag: null
+
+defn lay-out(s in):
+  a =: play-area(s in)
+  s =: assoc(s "area" a "boxes" level-boxes(level(s.level) a) "mode" "play")
+  =>: if(s.real lay-out-windows(s) s)
+
+# Open, move or close windows for the level, and make the main window a
+# panel above the play area.
+defn lay-out-windows(s):
+  a =: s.area
+  s =: reduce(push-fx s level-windows(s))
+  panel =: window-place("main" vector(round((a.0 + (a.2 / 2)) - (PANEL.0 / 2)) round(a.1) PANEL.0 PANEL.1))
+  =>: assoc(push-fx(s panel) "opened" mapv(\(_.id) s.boxes))
+
+defn update(s in):
+  scr =: get(in "screen")
+  real =: boolean(window-moves?(in) && window-box(in "main"))
+  s =: assoc(s "out" [] "real" real "sw" if(scr scr.width s.sw) "sh" if(scr scr.height s.sh))
+  s =: key-presses(s in)
+  s =: if((s.mode == "start") lay-out(s in) s)
+  s =: if(s.real sync-boxes(s in) s)
+  s =: hands(s in)
+  s =: if((s.mode == "play") live(s in.dt) ripple-step(s))
+  s =: if(s.real move-windows(s) s)
+  =>: apply(fx assoc(s "out" []) s.out)
+
+# One tick of life on the desk, then whether the level is won or lost.
+defn live(s dt):
+  s =: hatching(assoc(s "t" (s.t + dt)))
+  s =: dry-step(s dt)
+  s =: fish-step(s dt)
+  s =: heron-step(s dt)
+  =>: judge(ripple-step(s))
+
+defn judge(s):
+  cond:
+    (s.saved >= s.need): push-fx(assoc(s "mode" "won") hash-map("sound" "won"))
+    ((s.total - s.lost) < s.need): push-fx(assoc(s "mode" "lost") hash-map("sound" "lost"))
+    else: s
+
+defn view(s): draw-all(s)
