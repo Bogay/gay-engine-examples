@@ -39,6 +39,7 @@ blurb: One line on what the game is.
 tests: One line on what part of the engine it tests.
 controls: One line on the keys, shown above the game.
 order: 1                      # place in the gallery (games without one go last, by name)
+# kind: app                  # an app, not a game: on the website's /apps/ page (--kind app)
 shot:                         # the screenshot: `gay-engine shot` after this input
   steps: ["30", "1 enter", "120 right"]    # tools/make_input.py's steps, or
   # input: demos/play.jsonl                # a recording (ticks: N to stop earlier)
@@ -47,6 +48,12 @@ shot:                         # the screenshot: `gay-engine shot` after this inp
 
 The games share one copy of the engine's files (about 14 MB) in `engine/`; each game's folder
 holds only its page and `game/`.
+
+The project website (ysengine's Website workflow) builds two of these: `--kind game --site`
+at `/examples/` and `--kind app --site` at `/apps/`. `--site` adds the site's nav, `--smoke`
+takes Play away from a game whose screenshot run fails on that engine (with a note on its
+card), `--no-repo-links` leaves out the GitHub links while this repo is private, and
+`--ge gaugeloft=PATH` builds Gaugeloft with its own engine (`gaugeloft/native/build-engine.sh`).
 
 `--artifact` writes the page without its `<html>`, `<head>` and `<body>` wrapper, for hosts such as
 claude.ai artifacts that wrap a page in their own document.
