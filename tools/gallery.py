@@ -176,7 +176,8 @@ def main():
         name, sep, path = spec.partition("=")
         if not sep or not name or not path:
             ap.error(f"--ge {spec!r}: give NAME=PATH")
-        ges[name] = path
+        # A path is resolved here: its bundle runs from another folder.
+        ges[name] = str(Path(path).resolve()) if os.sep in path else path
     out = Path(a.out).resolve()
     only = set(filter(None, a.only.split(",")))
 
