@@ -8,7 +8,7 @@ CREATE TABLE matches (
   ember INTEGER,
   ember_name TEXT,
   status TEXT NOT NULL,          -- open, playing, done
-  winner INTEGER,                -- 0 Moss, 1 Ember, null a draw or not over
+  winner TEXT,                   -- Moss, Ember or draw; null while not over
   created INTEGER NOT NULL,
   updated INTEGER NOT NULL
 );
