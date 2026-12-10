@@ -1,0 +1,84 @@
+!ys-0
+
+# The computer player. Greedy and deterministic: for each of its units in
+# turn, every hex it can walk to and every strike, mend or wait from there
+# gets a score, and the best one is played. The same match always gets the
+# same answer, so tests, replays and the gallery's shots stay put.
+
+# How much an enemy could hurt a unit standing at hex h next turn: every
+# enemy that could walk somewhere it could strike h from.
+defn threat-map(g side):
+  foes =: side-units(g (1 - side))
+  =>: reduce(\(add-threat(g _1 _2)) hash-map() foes)
+
+defn add-threat(g m f):
+  stands =: keys(reach(g assoc(f "moved" false)))
+  span =: stat(f "max") + 1
+  hits =: distinct(mapcat(\(hex-range(_ span)) stands))
+  dmg =: stat(f "atk")
+  =>: if((dmg > 0) reduce(\(assoc(_1 _2 (get(_1 _2 0) + dmg))) m hits) m)
+
+defn nearest-foe(g u h):
+  ds =: map(\(hex-distance(h _.hex)) side-units(g (1 - u.side)))
+  =>: if(seq(ds) apply(min ds) 0)
+
+defn nearest-free-stone(g u h):
+  ss =: remove(\(when-let-side(g u _)) shrines(g))
+  =>: if(seq(ss) apply(min map(\(hex-distance(h _)) ss)) 9)
+
+defn when-let-side(g u h):
+  o =: unit-at(g h)
+  =>: o && (o.side == u.side) && (o.id != u.id)
+
+defn kind-worth(t): get(hash-map("archer" 3 "mender" 4 "lancer" 1 "warden" 0) t.kind 0)
+
+# The score of standing at h and then doing `act` (nil: wait).
+defn plan-score(g u h act threat):
+  push =: 1 + (g.round / 4)
+  danger =: (get(threat h 0) * if((u.kind == "warden") 0.15 0.35)) / push
+  def =: get(terrain(g h) "def") * 1.2
+  stone =: if((tile(g h) == "s") 3 0)
+  close =: (nearest-foe(g u h) * if((u.kind == "archer") 0.35 0.7)) * push
+  base =: ((def + stone) - danger) - close
+  =>: cond(
+    nil?(act) base
+    get(act "attack") (base + attack-score(g u h unit(g act.target)))
+    true (base + heal-score(u unit(g act.target))))
+
+defn attack-score(g u h t):
+  dmg back =: strike-forecast(g u h t)
+  =>: ((dmg * 2) + if((dmg >= t.hp) (10 + kind-worth(t)) 0)) - (back * 1.6)
+
+defn heal-score(u t): min((stat(t "hp") - t.hp) stat(u "heal")) * 2.2
+
+# Every plan for a unit: [score hex act].
+defn unit-plans(g u threat):
+  r =: reach(g u)
+  =>: map(\(hex-plans(g assoc(u "hex" _ "walked" get(r _).0) threat)) keys(r))
+
+defn plan(g u h act threat): vector(plan-score(g u h act threat) h act)
+
+defn hex-plans(g u threat):
+  h =: u.hex
+  =>: concat(
+    vector(plan(g u h nil threat))
+    map(\(plan(g u h hash-map("attack" u.id "target" _.id) threat)) targets(g u h))
+    map(\(plan(g u h hash-map("heal" u.id "target" _.id) threat)) heal-targets(g u h)))
+
+# The actions for the best plan of the next unit that hasn't acted, or
+# [{"end" side}] when all have.
+defn ai-actions(g):
+  side =: g.side
+  u =: first(filter(\(not(_.acted)) sort-by(\(ai-order(_)) side-units(g side))))
+  if u:
+    then:
+      plans =: apply(concat unit-plans(g u threat-map(g side)))
+      best =: first(sort-by(\(vector((- _.0) _.1)) plans))
+      h =: best.1
+      act =: best.2
+      =>: vec(concat(if((h != u.hex) vector(hash-map("move" u.id "to" h)) [])
+                     vector(or(act hash-map("wait" u.id)))))
+    else: vector(hash-map("end" side))
+
+# Archers and lancers first (they strike from afar or charge), menders last.
+defn ai-order(u): vector(get(hash-map("archer" 0 "lancer" 1 "warden" 2 "mender" 3) u.kind) u.id)

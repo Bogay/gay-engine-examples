@@ -1,0 +1,256 @@
+!ys-0
+
+# Drawing: the fen as hexes, the units as tokens, the side panel, and the
+# title, online and end screens. All shapes, no images.
+
+SIDE-COLORS =:: ['#79b85f', '#e0714c']
+SIDE-DARK =:: ['#2d4a24', '#5a2516']
+TILE-COLORS =:: {'.': '#3f5a33', f: '#2c4a2b', h: '#6d6744', s: '#56664a', w: '#2a4f63', r: '#4f4c48'}
+
+
+defn px(h): hex-to-pixel(LAYOUT h)
+
+# --- the board ---------------------------------------------------------------
+
+defn deco(c h):
+  x y =: px(h)
+  case c:
+    "f": vector(
+           hash-map("poly" vector(vector((x - 9) (y + 6)) vector((x - 4) (y - 8)) vector(x (y + 6))) "color" '#1f3a20')
+           hash-map("poly" vector(vector((x + 1) (y + 9)) vector((x + 6) (y - 5)) vector((x + 11) (y + 9))) "color" '#1f3a20')
+           hash-map("poly" vector(vector((x - 4) (y - 1)) vector(x (y - 13)) vector((x + 4) (y - 1))) "color" '#244526'))
+    "h": vector(hash-map("polyline" vector(vector((x - 12) (y + 5)) vector((x - 3) (y - 6)) vector((x + 3) (y + 1)) vector((x + 7) (y - 3)) vector((x + 13) (y + 5)))
+                         "color" '#8c845a' "width" 2.5 "joint" "round"))
+    "w": vector(hash-map("polyline" vector(vector((x - 11) y) vector((x - 5) (y - 3)) vector(x y) vector((x + 5) (y - 3)) vector((x + 11) y))
+                         "color" '#3f7089' "width" 2 "joint" "round"))
+    "r": vector(hash-map("poly" vector(vector((x - 10) (y + 7)) vector((x - 6) (y - 6)) vector((x + 3) (y - 9)) vector((x + 10) (y - 1)) vector((x + 8) (y + 8)))
+                         "color" '#69655f'))
+    "s": vector(hash-map("rect" vector((x - 4) (y - 12) 8 20) "color" '#b9b8a6')
+                hash-map("rect" vector((x - 4) (y - 12) 8 4) "color" '#d9d8c6'))
+    else: vector()
+
+# The ground never changes during a match, so its shapes are worked out once
+# per map (memoize) instead of every frame.
+defn board-shapes(grid):
+  g =: hash-map("grid" grid)
+  hexes =: hex-grid-hexes(13 9 KIND)
+  tiles =: mapv(\(hash-map("poly" hex-corners(LAYOUT _ 0.96) "color" get(TILE-COLORS tile(g _)))) hexes)
+  =>: vec(concat(tiles apply(concat map(\(deco(tile(g _) _)) hexes))))
+
+board-shapes-of =: memoize(board-shapes)
+
+defn board-view(s): board-shapes-of(s.g.grid)
+
+defn hex-fill(h color): hash-map("poly" hex-corners(LAYOUT h 0.9) "color" color)
+
+defn hex-ring-line(h color width): hash-map("polyline" hex-corners(LAYOUT h 0.86) "closed" true "color" color "width" width)
+
+# What the selected unit can do: where it walks, whom it strikes or mends.
+defn options-view(s):
+  g =: s.g
+  u =: s.sel && unit(g s.sel)
+  if (u && not(u.acted) && human-turn?(s) && not(anim-busy?(s))):
+    then:
+      walks =: if(u.moved [] remove(\(_ == u.hex) keys(reach(g u))))
+      foes =: if((stat(u "atk") > 0) targets(g u u.hex) [])
+      =>: concat(
+        mapv(\(hex-fill(_ '#7fb6e055')) walks)
+        mapv(\(hex-ring-line(_.hex '#ff7a5c' 3)) foes)
+        mapv(\(hex-ring-line(_.hex '#9be38f' 3)) heal-targets(g u u.hex))
+        vector(hex-ring-line(u.hex '#fff3a8' 3)))
+    else: vector()
+
+# The glyph of each kind, drawn on its token.
+defn glyph(kind x y c):
+  case kind:
+    "warden": vector(hash-map("poly" vector(vector((x - 7) (y - 7)) vector((x + 7) (y - 7)) vector((x + 7) (y + 1)) vector(x (y + 8)) vector((x - 7) (y + 1))) "color" c))
+    "lancer": vector(hash-map("line" vector((x - 8) (y + 8) (x + 7) (y - 7)) "color" c "width" 2.5)
+                     hash-map("poly" vector(vector((x + 9) (y - 9)) vector((x + 2) (y - 6)) vector((x + 6) (y - 2))) "color" c))
+    "archer": vector(hash-map("polyline" vector(vector((x - 3) (y - 9)) vector((x + 4) (y - 5)) vector((x + 6) y) vector((x + 4) (y + 5)) vector((x - 3) (y + 9))) "color" c "width" 2.5)
+                     hash-map("line" vector((x - 3) (y - 9) (x - 3) (y + 9)) "color" c "width" 1.2))
+    else: vector(hash-map("rect" vector((x - 2) (y - 8) 4 16) "color" c)
+                 hash-map("rect" vector((x - 8) (y - 2) 16 4) "color" c))
+
+# A unit is where it stands, or partway along its walk.
+defn unit-pos(s u):
+  a =: s.anim
+  if (a && (a.id == u.id) && anim-busy?(s)):
+    then:
+      f =: (s.clock - a.t0) / WALK-SECS
+      i =: int(floor(f))
+      p0 =: px(get(a.path i))
+      p1 =: px(get(a.path min((i + 1) (count(a.path) - 1))))
+      k =: f - i
+      =>: vector((p0.0 + ((p1.0 - p0.0) * k)) (p0.1 + ((p1.1 - p0.1) * k)))
+    else: px(u.hex)
+
+defn unit-view(s u):
+  x y =: unit-pos(s u)
+  done =: u.acted && (u.side == s.g.side)
+  col =: get(SIDE-COLORS u.side)
+  frac =: u.hp / stat(u "hp")
+  =>: concat(
+    vector(
+      hash-map("circle" vector(x (y + 2) 17) "color" '#00000066')
+      hash-map("circle" vector(x y 16) "color" if(done get(SIDE-DARK u.side) col))
+      hash-map("circle" vector(x y 16) "fill" false "line" 2 "color" get(SIDE-DARK u.side)))
+    glyph(u.kind x y if(done '#ffffff88' '#fbf8ec'))
+    vector(
+      hash-map("rect" vector((x - 14) (y + 18) 28 4) "color" '#00000099')
+      hash-map("rect" vector((x - 14) (y + 18) (28 * frac) 4) "color" if((frac > 0.5) '#cfe8a6' if((frac > 0.25) '#f2c35a' '#ff6a4f')))))
+
+defn pops-view(s):
+  mapv(\(pop-text(s _)) s.pops)
+
+defn pop-text(s p):
+  x y =: px(p.hex)
+  age =: s.clock - p.t
+  =>: txt(p.text x ((y - 30) - (age * 26)) 22 p.color "align" "center" "outline" [3 '#000000aa'])
+
+defn cursor-view(s):
+  if((human-turn?(s) && on-map?(s s.cursor)) vector(hex-ring-line(s.cursor '#ffffff55' 2)) vector())
+
+# --- the side panel ----------------------------------------------------------
+
+PANEL-X =: 712
+BUTTONS =:: [[end, End turn  (E), 452], [wait, Wait  (space), 410], [undo, Undo walk  (backspace), 368]]
+
+defn panel-button-at(s x y):
+  b =: first(filter(\((x >= PANEL-X) && (x < 940) && (y >= _.2) && (y < (_.2 + 34))) BUTTONS))
+  =>: when(b b.0)
+
+defn button-view(b enabled):
+  vector:
+    hash-map("rect" vector(PANEL-X b.2 228 34) "color" if(enabled '#2b3a2a' '#1a221a'))
+    txt(b.1 (PANEL-X + 114) (b.2 + 8) 17 if(enabled INK FAINT) "align" "center")
+
+defn forecast-lines(s):
+  g =: s.g
+  u =: s.sel && unit(g s.sel)
+  t =: unit-at(g s.cursor)
+  cond:
+    (u && t && enemy?(u t) && in-range?(g u u.hex t) && not(u.acted)):
+      dmg back =: strike-forecast(g u u.hex t)
+      =>: vector(str("Strike for " dmg " on the " stat(t "name") if((dmg >= t.hp) ", which falls" ""))
+                 if((back > 0) str("It strikes back for " back) "It can't strike back"))
+    else: vector()
+
+defn unit-card(g u y):
+  ter =: terrain(g u.hex)
+  =>: vector(
+    txt(str(side-name(u.side) " " stat(u "name")) PANEL-X y 22 get(SIDE-COLORS u.side))
+    txt(str("hp " u.hp "/" stat(u "hp") "   strike " stat(u "atk") "   guard " stat(u "def")) PANEL-X (y + 30) 16 INK)
+    txt(str("walk " stat(u "move") "   reach " stat(u "min") "-" max-range(g u u.hex) "   on " ter.name) PANEL-X (y + 52) 16 DIM))
+
+defn panel-view(s):
+  g =: s.g
+  u =: s.sel && unit(g s.sel)
+  hover =: unit-at(g s.cursor)
+  whose =: get(s.players g.side)
+  mine =: human-turn?(s)
+  turn =: cond(
+    g.over ""
+    (whose == "ai") str(side-name(g.side) " is thinking")
+    (whose == "remote") str("Waiting for " side-name(g.side) "'s turn")
+    (whose == "replay") str(side-name(g.side) "'s turn, recorded")
+    true str(side-name(g.side) " to play"))
+  =>: concat(
+    vector(
+      hash-map("rect" [696 0 264 540] "color" '#161e16')
+      txt(s.m.name PANEL-X 16 24 INK)
+      txt(str("Round " min(g.round ROUNDS) " of " ROUNDS) PANEL-X 48 17 DIM)
+      txt(str("Stones   Moss " g.points.0 "   Ember " g.points.1) PANEL-X 70 17 DIM)
+      txt(turn PANEL-X 100 18 get(SIDE-COLORS g.side)))
+    if(u unit-card(g u 136) if(hover unit-card(g hover 136) vector()))
+    map-indexed(\(txt(_2 PANEL-X (218 + (_1 * 20)) 15 '#f2c35a')) forecast-lines(s))
+    map-indexed(\(txt(_2 PANEL-X (266 + (_1 * 16)) 13 FAINT)) take-last(5 s.said))
+    if(mine apply(concat mapv(\(button-view(_ button-ok?(s _.0))) BUTTONS)) vector())
+    map-indexed(\(txt(_2 PANEL-X (492 + (_1 * 15)) 13 if((_1 == 3) '#ff8a6a' FAINT))) panel-notes(s)))
+
+defn button-ok?(s b):
+  u =: s.sel && unit(s.g s.sel)
+  case b:
+    "end": true
+    "wait": boolean(u && not(u.acted))
+    else: boolean(s.undo)
+
+defn curtain-view(s):
+  if s.curtain:
+    then:
+      vector:
+        hash-map("rect" [0 0 960 540] "color" '#0b100bf2')
+        txt(str(side-name(s.curtain) "'s turn") 480 200 48 get(SIDE-COLORS s.curtain) "align" "center")
+        txt("Pass the machine over. Enter or a click to play." 480 270 20 DIM "align" "center")
+    else: vector()
+
+defn play-view(s):
+  units =: sort-by(\(px(_.hex).1) alive(s.g))
+  =>: concat(
+    board-view(s)
+    options-view(s)
+    cursor-view(s)
+    apply(concat map(\(unit-view(s _)) units))
+    pops-view(s)
+    panel-view(s)
+    vector(txt(if(s.online.match "Esc  back to your matches" "Esc  back to the menu") 24 512 13 FAINT))
+    curtain-view(s))
+
+# --- title and end -----------------------------------------------------------
+
+MENU-Y =: 250
+MENU-LABELS =:: ['Play the computer (you are Moss)', 'Hotseat: two players, one machine', 'Online by turns (your own fernreach-post)', 'Watch a match recorded online']
+
+defn menu-row-at(x y):
+  i =: int(floor((y - MENU-Y) / 44))
+  =>: if(((x > 250) && (x < 710) && (y >= MENU-Y) && (i < 4)) i nil)
+
+defn title-view(s):
+  m =: get(s.maps s.map-i)
+  rows =: map-indexed(\(menu-row(s _1 _2)) MENU-LABELS)
+  =>: concat(
+    vector(
+      txt("FERNREACH" 480 54 64 INK "align" "center" "shadow" [0 3 '#00000099'])
+      txt("hex tactics in the fens" 480 128 22 DIM "align" "center")
+      txt(str("<  " m.name "  >") 480 180 26 '#f2c35a' "align" "center")
+      txt(m.blurb 480 214 16 DIM "align" "center"))
+    apply(concat rows)
+    vector(
+      txt("Up and down pick, left and right change the map, Enter plays. P watches the computer play both sides." 480 448 15 DIM "align" "center")
+      txt("Walk once, then strike, mend or wait. Rout the other side, or hold the standing stones over twelve rounds." 480 474 15 FAINT "align" "center")
+      txt(online-line(s) 480 506 13 FAINT "align" "center")))
+
+defn menu-row(s i label):
+  y =: MENU-Y + (i * 44)
+  on =: i == s.item
+  =>: vector(
+    hash-map("rect" vector(250 y 460 38) "color" if(on '#2b3a2ae6' '#18201899'))
+    txt(label 480 (y + 9) 19 if(on INK DIM) "align" "center"))
+
+defn over-view(s):
+  g =: s.g
+  o =: g.over
+  w =: o.winner
+  mm =: s.online.match
+  head =: cond(
+    nil?(w) "A draw"
+    mm if((w == mm.side) "You win" str(side-name(w) " wins"))
+    true str(side-name(w) " wins"))
+  hint =: cond(
+    mm "Enter  back to your matches"
+    s.replay "Enter  the menu"
+    true "Enter  the menu      R  play again")
+  why =: if((o.why == "rout") "The other side is routed." str("Twelve rounds are up. Stones " g.points.0 " to " g.points.1 "."))
+  =>: concat(
+    play-view(s)
+    vector(
+      hash-map("rect" [90 170 520 200] "color" '#0e140ef0')
+      txt(head 350 196 48 if(nil?(w) INK get(SIDE-COLORS w)) "align" "center")
+      txt(why 350 262 18 DIM "align" "center")
+      txt(hint 350 320 17 INK "align" "center")))
+
+defn draw-all(s):
+  case s.mode:
+    "play": play-view(s)
+    "over": over-view(s)
+    "online": online-view(s)
+    else: title-view(s)

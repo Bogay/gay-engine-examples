@@ -1,0 +1,193 @@
+!ys-0
+
+# Playing a match on this machine: the player's clicks and keys become
+# actions, actions are applied one at a time with a little animation, and
+# the computer, the online opponent and recorded matches feed the same
+# queue.
+
+# Seconds between queued actions (the computer's, a replay's).
+STEP-WAIT =: 0.45
+WALK-SECS =: 0.08
+
+# The board on screen: pointy hexes, 28 px to a corner.
+LAYOUT =: hex-layout("pointy" 27 [50 102])
+
+defn hex-at(x y): hex-from-pixel(LAYOUT vector(x y))
+
+defn on-map?(s h): hex-grid-in?(s.g.grid h KIND)
+
+defn start-match(s m players):
+  g =: new-match(m)
+  s2 =: merge(s hash-map("mode" "play" "m" m "g" g "players" players "sel" nil "undo" nil
+                         "queue" [] "rq" [] "replay" nil "wait" 0.6 "anim" nil "pops" [] "said" []
+                         "cursor" hex-from-offset([6 4] KIND)
+                         "curtain" if((players == ["human" "human"]) 0 nil)))
+  =>: fx(s2 play-sound("turn"))
+
+defn human-turn?(s): (get(s.players s.g.side) == "human") && not(s.g.over)
+
+# --- applying actions --------------------------------------------------------
+
+defn describe(g a):
+  cond:
+    get(a "end"): str(side-name(a.end) " ends the turn")
+    get(a "move"): str(unit-label(g a.move) " walks")
+    get(a "attack"): str(unit-label(g a.attack) " strikes " unit-label(g a.target))
+    get(a "heal"): str(unit-label(g a.heal) " mends " unit-label(g a.target))
+    else: str(unit-label(g a.wait) " waits")
+
+defn unit-label(g id):
+  u =: unit(g id)
+  =>: str(side-name(u.side) " " stat(u "name"))
+
+defn add-pop(s h text color): update-in(s ["pops"] conj hash-map("hex" h "text" text "color" color "t" s.clock))
+
+# Apply one action: the match, a walk to animate, numbers that float up,
+# a line in the log and a sound.
+defn act(s a):
+  g =: s.g
+  g2 =: apply-action(g a)
+  if (g2 == g):
+    then: s
+    else:
+      s =: merge(s hash-map("g" g2 "said" vec(take-last(6 conj(s.said describe(g a))))))
+      s =: cond(
+        get(a "move") walk-anim(s g a)
+        get(a "attack") strike-pops(s g g2 a)
+        get(a "heal") add-pop(s unit(g a.target).hex str("+" (unit(g2 a.target).hp - unit(g a.target).hp)) "#9be38f")
+        true s)
+      sound =: cond(
+        g2.over "win"
+        get(a "end") "turn"
+        get(a "attack") if((unit(g2 a.target).hp == 0) "fall" "hit")
+        get(a "heal") "heal"
+        get(a "move") "step"
+        true nil)
+      s =: if((get(a "end") && both-human?(s) && not(g2.over)) assoc(s "curtain" g2.side) s)
+      =>: if(sound fx(s play-sound(sound "volume" 0.7)) s)
+
+defn both-human?(s): s.players == ["human" "human"]
+
+defn walk-anim(s g a):
+  u =: unit(g a.move)
+  path =: walk-path(reach(g u) a.to)
+  =>: assoc(s "anim" hash-map("id" u.id "path" path "t0" s.clock))
+
+defn strike-pops(s g g2 a):
+  t0 =: unit(g a.target)
+  t1 =: unit(g2 a.target)
+  u0 =: unit(g a.attack)
+  u1 =: unit(g2 a.attack)
+  s =: add-pop(s t0.hex str("-" (t0.hp - t1.hp)) "#ff8a6a")
+  =>: if((u1.hp < u0.hp) add-pop(s u0.hex str("-" (u0.hp - u1.hp)) "#ffb36a") s)
+
+defn anim-busy?(s):
+  a =: s.anim
+  =>: a && ((s.clock - a.t0) < (count(a.path) * WALK-SECS))
+
+# f on the state in r, keeping the effects of both (either may be fx).
+defn chain(r f):
+  s e =: fx-split(r)
+  s2 e2 =: fx-split(f(s))
+  =>: apply(fx s2 concat(e e2))
+
+# --- the computer, the opponent, replays -------------------------------------
+
+defn feeder(s): get(s.players s.g.side)
+
+# Queued actions play one at a time; the computer thinks when the queue is
+# empty and it is its turn.
+defn run-queue(s dt):
+  s =: assoc(s "wait" max(0 (s.wait - dt)))
+  cond:
+    s.g.over || s.curtain || anim-busy?(s) || (s.wait > 0): s
+    seq(s.queue):
+      a =: first(s.queue)
+      =>: act(assoc(s "queue" vec(rest(s.queue)) "wait" if(get(a "move") 0.12 STEP-WAIT)) a)
+    feeder(s) == "ai": assoc(s "queue" ai-actions(s.g))
+    feeder(s) == "replay": replay-next(s)
+    else: s
+
+# --- the player --------------------------------------------------------------
+
+defn ready-units(s): filterv(\(not(_.acted)) sort-by(\(_.id) side-units(s.g s.g.side)))
+
+defn select(s id): merge(s hash-map("sel" id "undo" nil))
+
+defn next-unit(s):
+  us =: ready-units(s)
+  i =: find-index(\(_.id == s.sel) us)
+  =>: if(seq(us) select(s get(us if(i rem((i + 1) count(us)) 0)).id) s)
+
+# A click (or Enter) on hex h.
+defn click-hex(s h):
+  g =: s.g
+  u =: s.sel && unit(g s.sel)
+  o =: unit-at(g h)
+  cond:
+    not(on-map?(s h)): assoc(s "sel" nil)
+    (o && (o.side == g.side) && not(o.acted) && (not(u) || (o.id != u.id)) && not(u && heal-ok?(g u o))):
+      select(s o.id)
+    not(u) || u.acted: assoc(s "sel" nil)
+    (o && enemy?(o u) && legal?(g hash-map("attack" u.id "target" o.id))):
+      act(assoc(s "undo" nil) hash-map("attack" u.id "target" o.id))
+    (o && heal-ok?(g u o)): act(assoc(s "undo" nil) hash-map("heal" u.id "target" o.id))
+    legal?(g hash-map("move" u.id "to" h)):
+      act(assoc(s "undo" g) hash-map("move" u.id "to" h))
+    else: s
+
+defn heal-ok?(g u o): legal?(g hash-map("heal" u.id "target" o.id))
+
+# Undo a walk the unit hasn't acted after.
+defn undo-move(s): if(s.undo merge(s hash-map("g" s.undo "undo" nil "anim" nil)) s)
+
+defn wait-unit(s): if(s.sel act(assoc(s "undo" nil) hash-map("wait" s.sel)) s)
+
+defn end-turn(s): act(merge(s hash-map("sel" nil "undo" nil)) hash-map("end" s.g.side))
+
+defn move-cursor(s act):
+  dir =: cond(
+    get(act.pressed "right") 0
+    get(act.pressed "left") 3
+    get(act.pressed "up") if(odd?(hex-to-offset(s.cursor KIND).1) 1 2)
+    get(act.pressed "down") if(odd?(hex-to-offset(s.cursor KIND).1) 5 4)
+    true nil)
+  h =: if(dir hex-neighbor(s.cursor dir) s.cursor)
+  =>: if(on-map?(s h) assoc(s "cursor" h) s)
+
+defn human-update(s in act):
+  p =: act.pressed
+  h =: hex-at(in.mouse.x in.mouse.y)
+  s =: if((((in.mouse.dx != 0) || (in.mouse.dy != 0)) && on-map?(s h)) assoc(s "cursor" h) s)
+  s =: move-cursor(s act)
+  b =: panel-button-at(s in.mouse.x in.mouse.y)
+  cond:
+    in.mouse.pressed && (b == "end"): end-turn(s)
+    in.mouse.pressed && (b == "wait"): wait-unit(s)
+    in.mouse.pressed && (b == "undo"): undo-move(s)
+    in.mouse.pressed: click-hex(s h)
+    get(in.pressed "mouse-right"): assoc(s "sel" nil)
+    get(p "confirm"): click-hex(s s.cursor)
+    get(p "end-turn"): end-turn(s)
+    get(p "wait"): wait-unit(s)
+    get(p "undo"): undo-move(s)
+    get(p "next"): next-unit(s)
+    get(p "cancel"): assoc(s "sel" nil)
+    else: s
+
+defn play-update(s in act):
+  s =: assoc(s "pops" filterv(\((s.clock - _.t) < 1.1) s.pops))
+  cond:
+    s.curtain:
+      if((get(act.pressed "confirm") || in.mouse.pressed) assoc(s "curtain" nil) s)
+    s.g.over:
+      if(((s.wait <= 0) && not(anim-busy?(s))) assoc(s "mode" "over") run-queue(s in.dt))
+    get(act.pressed "menu"): go-title(s)
+    human-turn?(s) && not(anim-busy?(s)): chain(human-update(s in act) \(run-queue(_ in.dt)))
+    else: run-queue(s in.dt)
+
+defn over-update(s in act):
+  cond:
+    get(act.pressed "retry"): if(s.replay s start-match(s s.m s.players))
+    get(act.pressed "confirm") || get(act.pressed "menu") || in.mouse.pressed: go-title(s)
+    else: s

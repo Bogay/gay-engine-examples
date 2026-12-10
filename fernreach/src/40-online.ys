@@ -1,0 +1,434 @@
+!ys-0
+
+# Online by turns, through fernreach-post (a gay-server app in this repo,
+# run on this machine) and recorded matches.
+#
+# The post keeps each match's turns in order and says whose turn it is; it
+# doesn't know the rules. This game plays a turn, sends its actions and the
+# match's fingerprint after them (match-sum), then asks every few seconds
+# whether the other player has sent theirs. Their actions go through the
+# same queue as the computer's, so they walk and strike on screen.
+#
+# The token the post gives on sign in is kept with secret-set (never in the
+# state, saves or recordings) and goes out as the Authorization header.
+# Your won/lost record is a save slot that cloud-save can also keep on
+# backend/cloud-saves (127.0.0.1:8788), so it follows you to another
+# machine. Finished matches are files on the post (/records/match-N.yaml):
+# data/replays.yaml holds one, for Watch a recorded match.
+
+POST-URL =: "http://127.0.0.1:8790"
+CLOUD-URL =: "http://127.0.0.1:8788"
+POLL-SECS =: 2.5
+LOBBY-SECS =: 5
+
+defn online-init(env):
+  hash-map("url" POST-URL "name" "" "pass" "" "field" "name" "screen" "sign-in"
+           "signed" get(saved-data(env "online") "name") "msg" "" "lobby" nil "row" 0
+           "poll" 0 "match" nil "send" [])
+
+# Start keeping the record slot with cloud-save; nothing is sent until the
+# online screens step it.
+defn cloud-init(s env):
+  s =: assoc(s "record" merge(hash-map("won" 0 "lost" 0 "drawn" 0) saved-data(env "record")))
+  =>: cloud-save-start(s env hash-map("url" CLOUD-URL "game" "fernreach" "slots" ["record"] "on-conflict" "cloud"))
+
+# --- small helpers -----------------------------------------------------------
+
+defn o-set(s k v): assoc-in(s ["online" k] v)
+
+defn push-fx(s e): update-in(s ["online" "send"] conj e)
+
+# The effects queued with `push-fx`, as fx.
+defn flush(r):
+  s e =: fx-split(r)
+  =>: apply(fx assoc-in(s ["online" "send"] []) concat(e get-in(s ["online" "send"])))
+
+defn secret-name(name): str("fernreach-post-" name)
+
+defn auth(s): hash-map("Authorization" http-secret(secret-name(s.online.signed)))
+
+defn api-get(s id path): push-fx(s http-get(id str(s.online.url path) auth(s)))
+
+defn api-post(s id path body): push-fx(s http-post(id str(s.online.url path) body auth(s)))
+
+defn map-by-id(s id): first(filter(\(_.id == id) s.maps))
+
+defn answer-error(in id):
+  a =: http-answer(in id)
+  =>: cond(
+    get-in(a ["body" "error"]) get-in(a ["body" "error"])
+    (get(a "status") == 0) "No answer from the post. Is fernreach-post running on 127.0.0.1:8790?"
+    true http-error(in id))
+
+# --- opening and leaving -----------------------------------------------------
+
+defn online-open(s):
+  s =: merge(s hash-map("mode" "online"))
+  =>: if(s.online.signed lobby-open(s) o-set(o-set(s "screen" "sign-in") "msg" ""))
+
+defn lobby-open(s):
+  s =: o-set(o-set(o-set(s "screen" "lobby") "match" nil) "msg" "")
+  =>: fetch-lobby(s)
+
+defn fetch-lobby(s): o-set(api-get(s "lobby" "/api/matches") "poll" LOBBY-SECS)
+
+defn sign-out(s):
+  name =: s.online.signed
+  s =: push-fx(push-fx(s secret-set(secret-name(name) nil)) hash-map("save" hash-map("name" nil) "slot" "online"))
+  =>: o-set(o-set(o-set(s "signed" nil) "screen" "sign-in") "lobby" nil)
+
+defn leave-match(s): lobby-open(merge(s hash-map("mode" "online" "g" nil)))
+
+# --- answers from the post ---------------------------------------------------
+
+ANSWERS =:: [sign, lobby, new, join, match, turn]
+
+defn answers(s in): reduce(\(answer(_1 in _2)) s filter(\(http-answer(in _)) ANSWERS))
+
+defn answer(s in id):
+  a =: http-answer(in id)
+  b =: http-body(in id)
+  cond:
+    (get(a "status") == 401) && (id != "sign"):
+      o-set(sign-out(s) "msg" "The post doesn't know that token any more. Sign in again.")
+    (id == "turn"): turn-answer(s in b)
+    not(b): o-set(s "msg" answer-error(in id))
+    (id == "sign"): signed-in(s b)
+    (id == "lobby"): o-set(s "lobby" b)
+    (id == "new"): api-get(s "match" str("/api/matches/" b.id))
+    (id == "join"): enter-match(s b)
+    (s.mode == "online"): enter-match(s b)
+    else: match-news(s b)
+
+defn signed-in(s b):
+  name =: s.online.name
+  s =: push-fx(s secret-set(secret-name(name) str("Bearer " b.token)))
+  s =: push-fx(s hash-map("save" hash-map("name" name) "slot" "online"))
+  =>: lobby-open(o-set(o-set(s "signed" name) "pass" ""))
+
+# --- signing in --------------------------------------------------------------
+
+defn field-at(x y):
+  cond:
+    (x < 330) || (x > 630): nil
+    (y >= 214) && (y < 254): "name"
+    (y >= 284) && (y < 324): "pass"
+    else: nil
+
+defn sign-button-at(x y):
+  cond:
+    (y < 360) || (y > 400): nil
+    (x >= 330) && (x < 474): "sign-in"
+    (x >= 486) && (x < 630): "sign-up"
+    else: nil
+
+defn try-sign(s kind):
+  o =: s.online
+  cond:
+    empty?(o.name) || empty?(o.pass): o-set(s "msg" "A name and a password, please.")
+    else:
+      e =: http-post("sign" str(o.url "/api/" kind) hash-map("name" o.name "password" o.pass))
+      =>: o-set(push-fx(s e) "msg" if((kind == "sign-up") "Making the account..." "Signing in..."))
+
+defn sign-in-update(s in):
+  p =: in.pressed
+  o =: s.online
+  f =: field-at(in.mouse.x in.mouse.y)
+  b =: sign-button-at(in.mouse.x in.mouse.y)
+  cond:
+    get(p "escape"): go-title(s)
+    in.mouse.pressed && f: o-set(s "field" f)
+    in.mouse.pressed && b: try-sign(s b)
+    get(p "tab"): o-set(s "field" if((o.field == "name") "pass" "name"))
+    get(p "enter"): if((o.field == "name") o-set(s "field" "pass") try-sign(s "sign-in"))
+    else: o-set(s o.field type-into(get(o o.field) in))
+
+# --- the lobby ---------------------------------------------------------------
+
+defn lobby-rows(s):
+  l =: s.online.lobby
+  =>: vec(concat(map(\(assoc(_ "kind" "mine")) get(l "mine" []))
+                 map(\(assoc(_ "kind" "open")) get(l "open" []))))
+
+ROW-Y =: 150
+ROW-H =: 34
+
+defn row-at(s x y):
+  i =: int(floor((y - ROW-Y) / ROW-H))
+  =>: if(((x > 120) && (x < 840) && (y >= ROW-Y) && (i < min(8 count(lobby-rows(s))))) i nil)
+
+defn open-row(s r):
+  if (r.kind == "open"):
+    o-set(api-post(s "join" str("/api/matches/" r.id "/join") hash-map()) "msg" "Joining...")
+    o-set(api-get(s "match" str("/api/matches/" r.id)) "msg" "Opening...")
+
+defn new-match-post(s):
+  m =: get(s.maps s.map-i)
+  =>: o-set(api-post(s "new" "/api/matches" hash-map("map" m.id)) "msg" str("Opening a match on " m.name "..."))
+
+defn lobby-step(s in act):
+  p =: act.pressed
+  rows =: lobby-rows(s)
+  k =: max(1 min(8 count(rows)))
+  n =: count(s.maps)
+  over =: row-at(s in.mouse.x in.mouse.y)
+  s =: if((over && ((in.mouse.dx != 0) || (in.mouse.dy != 0))) o-set(s "row" over) s)
+  row =: get(rows s.online.row)
+  cond:
+    get(p "menu"): go-title(s)
+    get(in.pressed "n"): new-match-post(s)
+    get(in.pressed "r"): fetch-lobby(s)
+    get(in.pressed "s"): sign-out(s)
+    get(in.pressed "c"): cloud-save-sign-up(s)
+    get(p "up"): o-set(s "row" rem((s.online.row + (k - 1)) k))
+    get(p "down"): o-set(s "row" rem((s.online.row + 1) k))
+    get(p "left"): assoc(s "map-i" rem((s.map-i + (n - 1)) n))
+    get(p "right"): assoc(s "map-i" rem((s.map-i + 1) n))
+    (in.mouse.pressed && over): open-row(s get(rows over))
+    (get(p "confirm") && row): open-row(s row)
+    else: s
+
+defn online-update(s in act):
+  s =: answers(s in)
+  s =: o-set(s "poll" (s.online.poll - in.dt))
+  s =: if(((s.online.screen == "lobby") && (s.online.poll <= 0)) fetch-lobby(s) s)
+  cond:
+    (s.mode != "online"): s
+    (s.online.screen == "lobby"): lobby-step(s in act)
+    else: sign-in-update(s in)
+
+# --- a match -----------------------------------------------------------------
+
+# A match's turns: its actions split at each "end", and the unfinished last
+# turn once the match is over (a rout can end it mid-turn).
+defn turn-split(acc a):
+  acc2 =: conj(pop(acc) conj(peek(acc) a))
+  =>: if(get(a "end") conj(acc2 []) acc2)
+
+defn done-turns(g):
+  parts =: reduce(turn-split [[]] g.log)
+  closed =: vec(butlast(parts))
+  =>: if((g.over && seq(peek(parts))) conj(closed peek(parts)) closed)
+
+defn my-side(s mt): if((mt.moss == s.online.signed) 0 1)
+
+defn enter-match(s mt):
+  m =: map-by-id(s mt.map)
+  side =: my-side(s mt)
+  s2 e =: fx-split(start-match(s m assoc(["remote" "remote"] side "human")))
+  g =: replay-actions(m apply(concat mt.turns))
+  mine =: hash-map("id" mt.id "side" side "known" count(mt.turns) "sending" false "poll" 0
+                   "info" mt "bad" nil "counted" boolean(g.over) "check" true)
+  s2 =: merge(s2 hash-map("g" g "curtain" nil "said" vector(str("Match " mt.id " on fernreach-post"))))
+  =>: reduce(push-fx o-set(o-set(s2 "match" mine) "msg" "") e)
+
+defn match-set(s k v): assoc-in(s ["online" "match" k] v)
+
+# The post's view of the match came back: queue the other player's new turns.
+defn match-news(s mt):
+  mm =: s.online.match
+  fresh =: drop(mm.known mt.turns)
+  s =: match-set(match-set(s "info" mt) "known" max(mm.known count(mt.turns)))
+  =>: if(seq(fresh) match-set(update-in(s ["queue"] \(vec(concat(_ apply(concat fresh))))) "check" true) s)
+
+defn turn-answer(s in mt):
+  s =: match-set(s "sending" false)
+  cond:
+    mt: match-set(match-set(s "known" count(mt.turns)) "info" mt)
+    (get(http-answer(in "turn") "status") == 409):
+      match-set(api-get(s "match" str("/api/matches/" s.online.match.id)) "poll" POLL-SECS)
+    else: match-set(o-set(s "msg" answer-error(in "turn")) "poll" POLL-SECS)
+
+# Send the turn this side just finished.
+defn post-turn(s):
+  mm =: s.online.match
+  g =: s.g
+  turns =: done-turns(g)
+  k =: mm.known
+  ready =: (count(turns) == (k + 1)) && (rem(k 2) == mm.side) && not(mm.sending) && empty?(s.queue)
+  if ready:
+    then:
+      body =: hash-map("n" k "actions" get(turns k) "sum" match-sum(g))
+      body =: if(g.over assoc(body "winner" if(nil?(g.over.winner) "draw" side-name(g.over.winner))) body)
+      =>: match-set(api-post(s "turn" str("/api/matches/" mm.id "/turns") body) "sending" true)
+    else: s
+
+defn poll-match(s dt):
+  mm =: s.online.match
+  t =: mm.poll - dt
+  wait =: (feeder(s) == "remote") && not(s.g.over) && not(mm.sending) && empty?(s.queue)
+  cond:
+    not(wait): match-set(s "poll" max(t 0))
+    (t > 0): match-set(s "poll" t)
+    else: match-set(api-get(s "match" str("/api/matches/" mm.id)) "poll" POLL-SECS)
+
+# Once the other side's turns have played here, the fingerprints must agree.
+defn check-sum(s):
+  mm =: s.online.match
+  sums =: get(mm.info "sums" [])
+  settled =: mm.check && empty?(s.queue) && not(anim-busy?(s)) && (count(done-turns(s.g)) == count(sums))
+  cond:
+    not(settled): s
+    seq(sums) && (match-sum(s.g) != peek(sums)):
+      match-set(match-set(s "bad" "This game and the post disagree about the match.") "check" false)
+    else: match-set(s "check" false)
+
+# The match is over here: count it on the record, once.
+defn count-result(s):
+  mm =: s.online.match
+  if (s.g.over && not(mm.counted)):
+    then:
+      w =: s.g.over.winner
+      k =: cond(nil?(w) "drawn" (w == mm.side) "won" true "lost")
+      rec =: update-in(s.record [k] inc)
+      =>: match-set(cloud-save-game(assoc(s "record" rec) rec "record") "counted" true)
+    else: s
+
+defn toggle-auto(s):
+  side =: s.online.match.side
+  now =: get(s.players side)
+  =>: assoc-in(s ["players" side] if((now == "human") "ai" "human"))
+
+# Each update of a match played online, around play-update.
+defn online-match-step(s in act):
+  p =: act.pressed
+  s =: answers(s in)
+  cond:
+    not(s.online.match): s
+    (get(p "menu") || ((s.mode == "over") && (get(p "confirm") || in.mouse.pressed))): leave-match(s)
+    get(p "retry") && (s.mode == "over"): s
+    else:
+      s =: if(get(p "watch") toggle-auto(s) s)
+      s =: if((s.mode == "over") s play-update(s in act))
+      s2 e =: fx-split(s)
+      s2 =: count-result(check-sum(poll-match(post-turn(s2) in.dt)))
+      =>: reduce(push-fx s2 e)
+
+# --- cloud-save, around every online update ----------------------------------
+
+defn cloud-events(s evs):
+  reduce(\(if(((_2.name == "pulled") && map?(_2.data)) assoc(_1 "record" merge(_1.record _2.data)) _1)) s evs)
+
+defn cloud-step(r in):
+  s e =: fx-split(r)
+  c =: cloud-save-step(s in)
+  =>: apply(fx cloud-events(c.0 c.2) concat(e c.1))
+
+defn record-line(s):
+  r =: s.record
+  st =: cloud-save-status(s)
+  cloud =: case(st
+    "signed-out" "only on this machine (C keeps it on cloud-saves too)"
+    "synced" "kept on cloud-saves"
+    "syncing" "sending to cloud-saves"
+    "offline" "cloud-saves isn't answering"
+    st)
+  =>: str("Your record is " r.won " won, " r.lost " lost, " r.drawn " drawn, " cloud)
+
+# --- recorded matches --------------------------------------------------------
+
+# A record from the post: {name map moss ember winner turns}, each turn the
+# list of its actions. They play through the queue like the computer's.
+defn start-replay(s):
+  rs =: s.replays
+  if empty?(rs):
+    then: s
+    else:
+      m0 =: get(s.maps s.map-i)
+      r =: first(concat(filter(\(_.map == m0.id) rs) rs))
+      s2 e =: fx-split(start-match(s map-by-id(s r.map) ["replay" "replay"]))
+      =>: apply(fx merge(s2 hash-map("replay" r "rq" vec(r.turns) "wait" 1)) e)
+
+defn replay-next(s):
+  if seq(s.rq):
+    merge(s hash-map("queue" vec(first(s.rq)) "rq" vec(rest(s.rq))))
+    s
+
+# --- what the screens say about it ------------------------------------------
+
+defn online-line(s):
+  cond:
+    s.online.signed: str("Signed in to fernreach-post as " s.online.signed)
+    else: "Online play needs fernreach-post running on this machine (see the README)"
+
+# Lines under the side panel's buttons, for a match online or a recorded one.
+defn panel-notes(s):
+  mm =: s.online.match
+  cond:
+    mm:
+      vector(str("Match " mm.id " on fernreach-post")
+             str(get(mm.info "moss") " (Moss) and " (get(mm.info "ember") || "nobody yet") " (Ember)")
+             if((get(s.players mm.side) == "ai") "P  you play again" "P  the computer plays for you")
+             (mm.bad || ""))
+    s.replay: vector("Recorded on fernreach-post" s.replay.name)
+    else: vector()
+
+defn status-of(s r):
+  me =: s.online.signed
+  side =: if((r.moss == me) 0 1)
+  cond:
+    (r.kind == "open"): "open, join it"
+    (r.status == "open"): if((rem(r.played 2) == 0) "your turn (nobody has joined yet)" "waiting for someone to join")
+    (r.status == "done"):
+      cond(
+        (r.winner == "draw") "a draw"
+        (r.winner == side-name(side)) "you won"
+        true "you lost")
+    (rem(r.played 2) == side): "your turn"
+    else: "their turn"
+
+defn row-label(s r):
+  m =: map-by-id(s r.map)
+  =>: str("#" r.id "   " get(m "name" r.map) "   " r.moss " (Moss) and " (r.ember || "?") " (Ember)")
+
+defn sign-in-view(s):
+  o =: s.online
+  field =: \(vector(
+    hash-map("rect" vector(330 _2 300 40) "color" if((o.field == _1) '#2b3a2a' '#1a221a'))
+    txt(_3 336 (_2 + 9) 20 INK)))
+  stars =: apply(str repeat(count(o.pass) "*"))
+  caret =: if((rem(int(s.clock * 2) 2) == 0) "|" "")
+  =>: concat(
+    vector(
+      txt("ONLINE BY TURNS" 480 60 40 INK "align" "center")
+      txt("Play a friend in your own time, through fernreach-post, a gay-server app in this repo." 480 116 17 DIM "align" "center")
+      txt("Run it on this machine with  gay-server dev fernreach-post  (port 8790), then sign in." 480 140 17 DIM "align" "center")
+      txt("Name" 250 223 18 DIM)
+      txt("Password" 250 293 18 DIM))
+    field("name" 214 str(o.name if((o.field == "name") caret "")))
+    field("pass" 284 str(stars if((o.field == "pass") caret "")))
+    vector(
+      hash-map("rect" [330 360 144 40] "color" '#3c5a34')
+      txt("Sign in" 402 369 19 INK "align" "center")
+      hash-map("rect" [486 360 144 40] "color" '#3a3424')
+      txt("New account" 558 369 19 INK "align" "center")
+      txt(o.msg 480 430 17 '#f2c35a' "align" "center")
+      txt("Tab  the other field      Enter  sign in      Esc  back" 480 500 15 FAINT "align" "center")))
+
+defn lobby-screen(s):
+  o =: s.online
+  rows =: take(8 lobby-rows(s))
+  m =: get(s.maps s.map-i)
+  =>: concat(
+    vector(
+      txt("MATCHES BY TURNS" 480 40 34 INK "align" "center")
+      txt(str("Signed in as " o.signed "     new matches on  <  " m.name "  >") 480 92 18 DIM "align" "center")
+      txt(if(o.lobby "" "Asking the post...") 480 150 17 DIM "align" "center"))
+    apply(concat map-indexed(\(lobby-row(s _1 _2)) rows))
+    vector(
+      txt(if((o.lobby && empty?(rows)) "No matches yet. N opens one, and a friend joins it from their own machine." "") 480 190 17 DIM "align" "center")
+      txt(o.msg 480 438 16 '#f2c35a' "align" "center")
+      txt(record-line(s) 480 466 15 DIM "align" "center")
+      txt("Enter or click  play or join      N  new match      R  refresh      S  sign out      Esc  back" 480 500 15 FAINT "align" "center")))
+
+defn lobby-row(s i r):
+  y =: ROW-Y + (i * ROW-H)
+  on =: i == s.online.row
+  st =: status-of(s r)
+  =>: vector(
+    hash-map("rect" vector(120 y 720 30) "color" if(on '#2b3a2ae6' '#18201899'))
+    txt(row-label(s r) 134 (y + 6) 16 if(on INK DIM))
+    txt(st 826 (y + 6) 16 if(clojure::string/starts-with?(st "your") '#f2c35a' DIM) "align" "right"))
+
+defn online-view(s):
+  if (s.online.screen == "lobby"): lobby-screen(s) sign-in-view(s)
