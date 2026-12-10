@@ -102,7 +102,7 @@ gay-engine run glimmerward      # play
 gay-engine test glimmerward     # the tests in tests/
 
 # The demo, headless: casts every spell in turn.
-python3 tools/make_input.py out/gw.jsonl "1 v" "2400"
+gay-engine script tools/make_input.ys out/gw.jsonl "1 v" "2400"
 gay-engine shot glimmerward --input out/gw.jsonl --out out/gw.png --at 250,600,900
 ```
 

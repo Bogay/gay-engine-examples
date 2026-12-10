@@ -1,0 +1,249 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Write Brassdeep's levels: gay-engine script tools/brassdeep_levels.ys brassdeep
+#
+# Each level is drawn here as text and written to scenes/<name>.yaml: the walls
+# as a tilemap layer (one cell is 2 x 2 world units), everything else as
+# entities with [x y z] positions, so the scene editor's 3D tool can move
+# them. After this first write, the scene files are the source: edit them in
+# the editor (or by hand) and don't run this again unless you mean to start a
+# level over. It also checks each map: closed, every thing on an open cell,
+# and the exit reachable once the gates it needs are open.
+#
+# Walls: # brass  % rust  = stone  | pipes   R red gate  B blue gate  X exit
+# Things: P start  t ticker  s stomper  g gazer  h tonic  a rivets  c shells
+#         W scatter cannon  r red cog  b blue cog  L lamp (on the ceiling)
+
+LEVELS =:
+  vector:
+    vector:
+      =>: "intake"
+      =>: |
+        ############################
+        #P.......#.........#.......#
+        #...L....#....L....#...L...#
+        #..............t...........#
+        #...a....#.........#..t....#
+        #........#....h....#.......#
+        ######.#####.....#####.#####
+             #.#   #######   #.#
+             #.#             #.#
+        ######.###############.####
+        #..........................#
+        #....t.........L......t....#
+        #...L.....%%%%RR%%%%.......#
+        #....h....%........%...a...#
+        #.........%...L....%.......#
+        #####.#####...g....%%%%%%%%#
+            #.#   %........%
+            #.#   %%%%XX%%%%
+            #.#
+            #.#
+          ###.###
+          #.....#
+          #..r..#
+          #t.L.t#
+          #######
+    vector:
+      =>: "boiler-hall"
+      =>: |
+        ################################
+        #P....#.....................#..#
+        #.....#....L.......====.....#..#
+        #..a..........t....=..=..g.....#
+        #.....#............=h.=........#
+        #..L..#............==.=...L....#
+        #.....#.....................#..#
+        ###.#######.#######.#########B##
+          #.#     #.#     #.#       #.#
+          #.#   ###.###   #.#   #####.####
+          #.#   |.....|   #.#   #........#
+          #.#   |..W..|   #.#   #..s..L..#
+          #.#   |..L..|   #.#   #........#
+          #.#   |.c.a.|   #.#   #...s....#
+          #.#   |||.|||   #.#   #..h.....#
+          #.#     #.#     #.#   #...XX...#
+          #.#######.#######.#   #######g##
+          #.................#         #.#
+          #..t....L....b....#         ###
+          #.....h......t....#
+          ###################
+    vector:
+      =>: "mainspring"
+      =>: |
+        ##################################
+        #P....#....................#.....#
+        #..L..|....L..........L....|..b..#
+        #.....|..==..........==....R..s..#
+        #..a..|..==....g.....==....|.....#
+        #.....|....................|..L..#
+        #.....|.........##.........|..c..#
+        ###.###...t.....##.....t...#######
+          #.# |....................|
+          #.# |....s.....L......c..|
+          #.# |..==............==..|
+          #.# |..==...h....g...==..|
+          #.# |....................|
+          #.# ||||.|||||||||||||B|||
+          #.######.##          #.#
+          #.........#        ###.#####
+          #..L..r...#        #.......#
+          #...t..a..#        #.s...s.#
+          #####.#####        #...L...#
+              #.#            #.......#
+             ##.##           ####.####
+             #...#              #.#
+             #.h.#         %%%%%%.%%%%%%
+             #####         %...........%
+                           %..L...g....%
+                           %....h......%
+                           %%%%%XXX%%%%%
+
+WALLS =: vector(["#" "brass"] ["%" "rust"] ["=" "stone"] ["|" "pipes"] ["R" "gate-red"] ["B" "gate-blue"] ["X" "exit"])
+WALL? =: set(map(first WALLS))
+THINGS =:
+  hash-map("P" ["start" nil] "t" ["ticker" "foe"] "s" ["stomper" "foe"] "g" ["gazer" "foe"]
+           "h" ["tonic" "item"] "a" ["rivets" "item"] "c" ["shells" "item"] "W" ["scatter" "item"]
+           "r" ["cog-red" "item"] "b" ["cog-blue" "item"] "L" ["lamp" "lamp"])
+CELL =: 2
+# Which way the player faces at the start (yaw: 0 looks to -z, -1.5708 to +x).
+START-YAW =: hash-map("intake" -1.5708 "boiler-hall" 3.1416 "mainspring" -1.5708)
+STEPS =: vector([1 0] [-1 0] [0 1] [0 -1])
+
+defn chars(s): mapv(str seq(s))
+
+# The walls as rows of text (things' cells open), and the things as [ch x y].
+defn parse(text):
+  rows =: lines(clojure::string/replace(text /^\n+|\n+$/ ""))
+  w =: apply(max map(count rows))
+  rows =: map(\(str(_ join(repeat((w - count(_)) " ")))) rows)
+  cell =:
+    fn(ch):
+      cond:
+        THINGS(ch) || (ch == "."): "."
+        WALL?(ch): ch
+        else: " "
+  walls =: mapv(\(join(map(cell chars(_)))) rows)
+  things =:
+    apply concat:
+      map-indexed _ rows:
+        fn(y row): keep-indexed(\(when(THINGS(_2) vector(_2 _1 y))) chars(row))
+  =>: vector(walls vec(things))
+
+defn at(walls x y): subs(nth(walls y) x (x + 1))
+
+defn open?(walls gates [x y]):
+  ch =: at(walls x y)
+  =>: (ch == ".") || boolean(gates(ch))
+
+defn around([x y]): map(\(vector((x + first(_)) (y + second(_)))) STEPS)
+
+# The open cells reached from start through "." and the open gates.
+defn reach(walls start gates):
+  loop seen hash-set(start), q [start]:
+    if empty?(q):
+      =>: seen
+      =>:
+        new =: distinct(filter(\(and(not(seen(_)) open?(walls gates _))) around(first(q))))
+        recur: into(seen new) into(vec(rest(q)) new)
+
+COGS =: set(["r" "b"])
+
+defn grid(w h): for([y range(h) x range(w)] vector(x y))
+
+# Check the map; the number of cells reached.
+defn check(name walls things):
+  h w =: vector(count(walls) count(first(walls)))
+  leaks =:
+    for y range(h), x range(w):
+      when at(walls x y) == ".":
+        bad =: filter(\(let([[xx yy] _] or((xx < 0) (yy < 0) (xx >= w) (yy >= h) (at(walls xx yy) == " ")))) around([x y]))
+        when seq(bad): "$name -- open cell $x,$y leaks to the outside"
+  leak =: first(remove(nil? leaks))
+  when leak: die(leak)
+  starts =: filter(\(first(_) == "P") things)
+  when count(starts) != 1: die("$name -- wants one start")
+  start =: vec(rest(first(starts)))
+  # Open the gates as their cogs come within reach; the exit must touch an open cell.
+  seen =:
+    loop gates hash-set():
+      seen =: reach(walls start gates)
+      got =: set(map(\(if((first(_) == "r") "R" "B")) filter(\(and(COGS(first(_)) seen(vec(rest(_))))) things)))
+      if every?(gates got): seen recur(into(gates got))
+  exits =: filter(\(at(walls first(_) second(_)) == "X") grid(w h))
+  when not(some(\(some(seen around(_))) exits)):
+    die: "$name -- the exit can't be reached"
+  lost =: remove(\(seen(vec(rest(_)))) things)
+  when seq(lost): die("$name -- things out of reach")
+  =>: count(seen)
+
+HEAD2 =: "# One wall cell is 2 x 2 world units: cell (col, row) is centred on x = col * 2 + 1, z = row * 2 + 1."
+WALLS-HEAD =: |-
+  layers:
+  - tilemap: walls
+    sheet: map
+    tile: 16
+    rows:
+
+defn legend():
+  items =: join(", " map(\(str("'" first(_) "'" ":" " " second(_))) WALLS))
+  =>: "  legend: {$items, '.': null, ' ': null}"
+
+defn entity(name kind n x y):
+  ident =: if((kind == "start") kind str(kind n))
+  height =: if((kind == "lamp") 2.2 0)
+  pos =: str("[" join(", " [((x * CELL) + 1) height ((y * CELL) + 1)]) "]")
+  yaw =: get(START-YAW name)
+  start =: "- {id: start, pos: $pos, rot: $yaw, tags: [start]}"
+  other =: "- {id: $ident, prefab: $kind, pos: $pos}"
+  =>: if((kind == "start") start other)
+
+defn number-of(before kind): inc(count(filter(\(_ == kind) before)))
+
+defn scene(name walls things):
+  sorted =: sort-by(\(vector(nth(_ 2) nth(_ 1))) things)
+  kinds =: map(\(first(THINGS(first(_)))) sorted)
+  # The n of each thing: how many of its kind came before it, plus one.
+  ns =: map-indexed(\(number-of(take(_1 kinds) _2)) kinds)
+  ents =: map(\(entity(name _1 _2 nth(_3 1) nth(_3 2))) kinds ns sorted)
+  head =: |-
+    # $name: written by tools/brassdeep_levels.ys, then edited in the scene editor.
+    $HEAD2
+    format: 2
+    size: [$(count(first(walls)) * 16), $(count(walls) * 16)]
+    $WALLS-HEAD
+  rows =: map(\(str("  - '" _ "'")) walls)
+  out =: concat([head] rows [legend() "entities:"] ents)
+  =>: str(join("\n" out) "\n")
+
+FOES =: set(["ticker" "stomper" "gazer"])
+
+defn prefab(name):
+  cond:
+    name == "lamp": |
+      look: {mesh: lamp, unlit: true}
+      tags: [lamp]
+      props: {radius: 9, color: '#ffd890'}
+    FOES(name): |
+      look: {mesh: ${name}-0, unlit: true}
+      tags: [foe]
+      props: {kind: $name}
+    else: |
+      look: {mesh: $name, unlit: true}
+      tags: [item]
+      props: {kind: $name}
+
+PREFABS =: vector("ticker" "stomper" "gazer" "lamp" "tonic" "rivets" "shells" "scatter" "cog-red" "cog-blue")
+
+defn main(game="brassdeep"):
+  asks:
+    ask: make-dir("$game/scenes")
+    ask: make-dir("$game/prefabs")
+    for-asks [[name text] LEVELS]:
+      walls things =: parse(text)
+      n =: check(name walls things)
+      ask: write-file("$game/scenes/$name.yaml" scene(name walls things))
+      say: "$name -- $count(first(walls)) x $count(walls) cells, $n reachable, $count(things) things"
+    for-asks [p PREFABS]:
+      ask: write-file("$game/prefabs/$p.yaml" prefab(p))

@@ -1,0 +1,164 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Write input recordings that draw on a Quillmoot board, for `gay-engine shot --input`,
+# `replay`, `movie` and `bench --rollback`.
+#
+#     gay-engine script tools/quillmoot_demo.ys quillmoot/demo.jsonl        # the gallery's sketch, alone
+#     gay-engine script tools/quillmoot_demo.ys OUT.jsonl --strokes 2000     # a crowded board, for timing
+#     gay-engine script tools/quillmoot_demo.ys OUT.jsonl --live             # a live room's recording: two players at once
+#
+# The pointer moves a few pixels a tick, as a hand does, so strokes have their real number
+# of points. With --live the recording starts on the board (as an online game does), so it
+# is what `bench --rollback --input` and `shot --input` take: player 1 draws the sketch while
+# player 2 scribbles strokes over the bottom half.
+
+DT =: 1 / 60
+PI =: 3.141592653589793
+
+# A recording being made: an atom of {lines t held mx my}.
+defn rec(): atom(hash-map('lines' [] 't' 0 'held' hash-set() 'mx' 0.0 'my' 0.0))
+
+# To 2 places, a half to the even neighbour (as Python's round does).
+defn round2(x):
+  r =: x * 100
+  f =: floor(r)
+  d =: r - f
+  n =: cond((d > 0.5) inc(f) (d < 0.5) f even?(int(f)) f :else inc(f))
+  =>: n / 100.0
+
+defn on(ks): zipmap(sort(ks) repeat(true))
+
+defn tick(r keys=[] text="" clicks=0):
+  st =: deref(r)
+  keys =: set(keys)
+  held =: st.held
+  pressed =: set(remove(held keys))
+  released =: set(remove(keys held))
+  left =: "mouse-left"
+  mouse =: hash-map('x' round2(st.mx) 'y' round2(st.my) 'down' contains?(keys left)
+                    'pressed' contains?(pressed left) 'released' contains?(released left)
+                    'wheel' 0 'wheel-x' 0 'clicks' if(contains?(pressed left) clicks 0))
+  line =: hash-map('dt' DT 'tick' st.t 'keys' on(keys) 'pressed' on(pressed) 'released' on(released)
+                   'mouse' mouse 'text' text 'screen' {"width" 1024 "height" 640})
+  reset! r: assoc(st 'lines' conj(st.lines line) 't' inc(st.t) 'held' keys)
+
+defn idle(r n=1): dotimes([_ n] tick(r))
+
+defn move(r x y n=8 keys=[]):
+  st =: deref(r)
+  x0 y0 =: vector(st.mx st.my)
+  doseq i range(1 inc(n)):
+    reset! r: assoc(deref(r) 'mx' (x0 + (((x - x0) * i) / n)) 'my' (y0 + (((y - y0) * i) / n)))
+    tick: r keys
+
+defn click(r x y clicks=1):
+  move: r x y 6
+  tick: r ["mouse-left"] "" clicks
+  tick: r
+
+defn press(r & keys):
+  tick: r keys
+  tick: r
+
+defn type-text(r text):
+  doseq ch map(str seq(text)):
+    if ch == "\n":
+      press: r "enter"
+      tick: r [] ch
+
+# Press at the first point, drag through the rest, let go.
+defn stroke(r pts speed=5.0):
+  move: r first(first(pts)) second(first(pts)) 6
+  tick: r ["mouse-left"]
+  doseq [[x0 y0] [x1 y1]] map(vector pts rest(pts)):
+    dist =: sqrt(((x1 - x0) * (x1 - x0)) + ((y1 - y0) * (y1 - y0)))
+    move: r x1 y1 max(1 int((dist / speed))) ["mouse-left"]
+  tick: r
+
+defn wave(x y w h n=40):
+  for i range(inc(n)):
+    =>: vector((x + ((w * i) / n)) (y + (h * clojure::math/sin(((i / n) * PI) * 3))))
+
+# A little plan: notes joined by arrows, a frame, a ring, a highlight, a tick and a scribble.
+defn sketch(r):
+  press: r "n"
+  notes =: vector([[200 170] "4" "Sketch\nthe idea"] [[460 170] "6" "Build it on\nGAY Engine"]
+                  [[720 170] "5" "Ship it!"] [[330 330] "2" "Everyone draws\non one board"])
+  doseq [[x y] ink text] notes:
+    press: r ink
+    click: r x y
+    type-text: r text
+    press: r "escape"
+  press: r "a"
+  press: r "1"
+  stroke: r [[362 190] [442 190]]
+  stroke: r [[622 190] [702 190]]
+  stroke: r [[530 232] [450 312]]
+  press: r "r"
+  press: r "["
+  press: r "2"
+  stroke: r [[172 140] [632 238]]
+  press: r "o"
+  press: r "]"
+  press: r "5"
+  stroke: r [[682 128] [904 254]]
+  press: r "m"
+  press: r "4"
+  stroke: r [[318 412] [500 412]] 6
+  press: r "p"
+  press: r "5"
+  press: r "]"
+  stroke: r [[760 330] [790 365] [850 290]] 3
+  press: r "7"
+  press: r "["
+  stroke: r wave(560 480 340 16) 3
+  press: r "v"
+  move: r 640 400 10
+  idle: r 20
+
+# n short wavy strokes over a wide area.
+defn crowd(r n):
+  press: r "p"
+  dotimes i n:
+    x =: 150 + mod((i * 37) 820)
+    y =: 80 + mod((i * 53) 520)
+    when zero?(mod(i 50)):
+      press: r str(inc(mod(i 8)))
+    stroke: r wave(x y 40 6 8) 8
+  idle: r 30
+
+defn jsonl(lines): str(join("\n" map(json/dump lines)) "\n")
+
+defn live-room():
+  a b =: vector(rec() rec())
+  sketch: a
+  press: b "7"
+  loop []:
+    when deref(b).t < deref(a).t:
+      i =: deref(b).t
+      stroke: b wave((150 + mod((i * 7) 600)) (380 + mod((i * 3) 200)) 60 8 10) 4
+      recur:
+  n =: min(deref(a).t deref(b).t)
+  strip =: \(dissoc(_ "dt" "tick"))
+  rows =: map-indexed(\(hash-map('dt' DT 'tick' _1 'players' _2))
+                      map(\(vector(strip(_1) strip(_2))) take(n deref(a).lines) take(n deref(b).lines)))
+  =>: cons({"seed" 1 "net" {"me" 0 "players" 2}} rows)
+
+defn solo(argv):
+  r =: rec()
+  idle: r 5
+  # "Open on this computer"
+  click: r 381 247
+  idle: r 5
+  i =: first(keep-indexed(\(when((_2 == "--strokes") _1)) argv))
+  if i:
+    crowd: r parse-long(nth(argv inc(i)))
+    sketch: r
+  =>: cons({"seed" 1} deref(r).lines)
+
+defn main(& _):
+  argv =: ARGV
+  lines =: if(some(\(_ == "--live") argv) live-room() solo(argv))
+  asks:
+    ask: write-file(first(argv) jsonl(lines))

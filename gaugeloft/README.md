@@ -115,7 +115,7 @@ $GE replay gaugeloft out/gl.jsonl                        # the same samples agai
 $GE test gaugeloft                                       # the app's 53 checks
 (cd gaugeloft/native/gay-sysstat && cargo test)          # the plugin's own tests
 $GE shot gaugeloft --input gaugeloft/demos/tour.jsonl --out out/gaugeloft.png
-python3 tools/gaugeloft_tour.py                          # make the tour again (gh api for GitHub's answers)
+gay-engine script tools/gaugeloft_tour.ys                          # make the tour again (gh api for GitHub's answers)
 ```
 
 The web build, from the engine checkout after `build-engine.sh --web`:

@@ -41,7 +41,7 @@ gay-engine bundle sprout --out sprout.zip
 ```
 
 The art and sounds come from `tools/sprout_art.py` and the levels were first drawn in
-`tools/sprout_levels.py` (see their headers). [FRICTION.md](FRICTION.md) is what building
+`tools/sprout_levels.ys` (see their headers). [FRICTION.md](FRICTION.md) is what building
 it taught us about the engine.
 
 `tools/sprout_bot.py` searches for a playthrough of a level by running `gay-engine shot`

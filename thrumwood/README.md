@@ -56,7 +56,7 @@ copied from Thornwake.
 ```bash
 gay-engine test thrumwood        # the songs' data, the chart, judging, holds, calibration, the autopilot
 gay-engine lint thrumwood
-python3 tools/make_input.py out/auto.jsonl "2" "1 p" "2200"
+gay-engine script tools/make_input.ys out/auto.jsonl "2" "1 p" "2200"
 gay-engine movie thrumwood --input out/auto.jsonl --out out/thrumwood.mp4   # the autopilot, with sound
 ```
 

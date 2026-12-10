@@ -55,7 +55,7 @@ could jump).
 
 ```bash
 gay-engine test hollowpane          # panes, going through, plates, the autopilot's climb
-python3 tools/make_input.py /tmp/demo.jsonl "1 v" "3600"
+gay-engine script tools/make_input.ys /tmp/demo.jsonl "1 v" "3600"
 gay-engine shot hollowpane --input /tmp/demo.jsonl --at 88,300,1500 --out /tmp/h.png
 ```
 

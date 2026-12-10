@@ -45,6 +45,6 @@ gay-engine replay foundry foundry/demos/circuits.jsonl   # watch a circuit facto
 ```
 
 `assets/` is made by `python3 tools/foundry_art.py` and the demo by
-`python3 tools/foundry_demo.py foundry/demos/circuits.jsonl`.
+`gay-engine script tools/foundry_demo.ys foundry/demos/circuits.jsonl`.
 
 See [FRICTION.md](FRICTION.md) for what building it showed about the engine.

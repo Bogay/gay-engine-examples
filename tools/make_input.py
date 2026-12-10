@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Write an input recording for `gay-engine shot --input` / `replay` / `movie`.
 
+Use tools/make_input.ys (`gay-engine script tools/make_input.ys ...`); this copy
+stays only for gallery.py and sprout_bot.py, which import it, until they move to YS.
+
     python3 tools/make_input.py OUT.jsonl "30" "1 enter" "60 right" "20 right+space" ...
     python3 tools/make_input.py --rate 120 OUT.jsonl ...   (a game with tick-rate 120)
 

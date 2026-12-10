@@ -21,8 +21,9 @@ where you left off.
 
 ## The datasets
 
-All four are invented by `tools/siftglass_data.py` (seeded, the same bytes every run), with a
-few things in them worth finding:
+All four are invented by `tools/siftglass_data.ys` (seeded, the same bytes every run), with a
+few things in them worth finding. The files here came from its earlier Python version, which
+drew Python's random numbers; a new run draws different, equally made-up ones.
 
 | File | Rows | What's in it |
 |---|---|---|
@@ -31,7 +32,7 @@ few things in them worth finding:
 | `ferries.yaml` | 52 | an island ferry timetable, written by hand as YAML |
 | `trips.csv` | 20,000 | a year of bus trips: stops, hour, km, minutes, fare, how it was paid, rating. Fares went up in July |
 
-`python3 tools/siftglass_data.py --big 200000` also writes `siftglass/user/trips-big.csv`
+`gay-engine script tools/siftglass_data.ys --big 200000` also writes `siftglass/user/trips-big.csv`
 (12 MB, 200,000 rows), for timing.
 
 ## Your own files

@@ -1,0 +1,188 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Make Siftglass's sample data: made-up, seeded, the same bytes every run.
+#
+#     gay-engine script tools/siftglass_data.ys              # siftglass/data/*
+#     gay-engine script tools/siftglass_data.ys --big 200000 # also siftglass/user/trips-big.csv, for timing
+#
+# Every dataset is invented (no real places or people), so it can ship under the
+# repository's licence. Each one has a few things worth finding with filters and
+# charts: seasons, a rainy town, a wet week, a variety that bears more, a fare rise.
+# Run it from the repository's top folder. (The data in the repository was made
+# by the Python version of this tool, with Python's random numbers; this one
+# draws its own, so a run makes different, equally made-up, numbers.)
+
+# ---- seeded draws (the prelude's roll), kept in an atom
+
+RNG =: atom({"seed" 1})
+PI =: 3.141592653589793
+
+defn draw(f & args):
+  v s =: apply(f deref(RNG) args)
+  reset! RNG: s
+  =>: v
+
+defn random(): draw(roll)
+defn uniform(lo hi): draw(roll-range lo hi)
+# A whole number from lo to hi, both included.
+defn randint(lo hi): draw(roll-int lo hi)
+defn choice(xs): draw(roll-pick xs)
+defn gauss(mean sd): draw(roll-normal mean sd)
+defn expovariate(rate): (0 - det-log(1 - random())) / rate
+defn lognormvariate(mu sigma): clojure::math/exp(gauss(mu sigma))
+# An item by weight: weights in the same order as xs.
+defn choices(xs weights): draw(roll-weighted mapv(vector xs weights))
+# k different items of xs.
+defn sample(xs k): vec(take(k draw(roll-shuffle xs)))
+
+# ---- numbers and dates as Python writes them
+
+# x to n places, a half to the even neighbour (as Python's round does).
+defn round-to-places(x n):
+  k =: pow(10 n)
+  r =: x * k
+  f =: floor(r)
+  d =: r - f
+  v =: cond((d > 0.5) inc(f) (d < 0.5) f even?(int(f)) f :else inc(f))
+  =>: if(zero?(n) int(v) (v / k))
+
+# Python's {x:g} for the numbers here: no ".0" on a whole number.
+defn g(x): if((x == floor(x)) str(int(x)) str(x))
+
+defn pad2(n): if((n < 10) str("0" n) str(n))
+defn pad3(n): str(join(repeat((3 - count(str(n))) "0")) n)
+
+# Days since 1970-01-01 to "YYYY-MM-DD", and back (H. Hinnant's civil dates).
+defn date-of(days):
+  z =: days + 719468
+  era =: quot(if((z >= 0) z (z - 146096)) 146097)
+  doe =: z - (era * 146097)
+  t =: ((doe - quot(doe 1460)) + quot(doe 36524)) - quot(doe 146096)
+  yoe =: quot(t 365)
+  doy =: doe - (((365 * yoe) + quot(yoe 4)) - quot(yoe 100))
+  mp =: quot(((5 * doy) + 2) 153)
+  d =: inc(doy - quot(((153 * mp) + 2) 5))
+  m =: if((mp < 10) (mp + 3) (mp - 9))
+  y =: (yoe + (era * 400)) + if((m <= 2) 1 0)
+  =>: "$y-$pad2(m)-$pad2(d)"
+
+defn days-of(y m d):
+  y =: if((m <= 2) dec(y) y)
+  era =: quot(if((y >= 0) y (y - 399)) 400)
+  yoe =: y - (era * 400)
+  doy =: (quot(((153 * if((m > 2) (m - 3) (m + 9))) + 2) 5) + d) - 1
+  doe =: ((yoe * 365) + quot(yoe 4)) - (quot(yoe 100) - doy)
+  =>: ((era * 146097) + doe) - 719468
+
+# ---- the datasets
+
+TOWNS =:
+  vector:
+    # name, mean temp, swing, rain chance, wind
+    =>: vector("Harrowmere" 11.0 9.0 0.45 18)
+    =>: vector("Saltreach" 14.5 6.0 0.30 26)
+    =>: vector("Upper Fell" 6.5 11.0 0.55 22)
+
+defn weather-row(d day season town):
+  name mean swing rain-p wind =: town
+  # a storm week in October 2024
+  wet =: (d >= 280) && (d < 287)
+  t =: (mean + (swing * season)) + gauss(0 2.2)
+  low =: t - abs(gauss(6 2))
+  raining =: random() < if(wet 0.95 rain-p)
+  rain =: if(raining round-to-places(expovariate(1 / if(wet 18 4.5)) 1) 0)
+  w =: max(0 round-to-places(gauss((wind + if(wet 25 0)) 7) 0))
+  sky =:
+    cond:
+      raining && (t < 1): "snow"
+      raining: "rain"
+      else: choices(["clear" "cloud" "fog"] [5 4 1])
+  # A broken gauge: Saltreach has no rain readings for nine days in March 2025.
+  rain-s =: if(((name == "Saltreach") && (d >= 435) && (d < 444)) "" g(rain))
+  =>: join("," [day name format('%.1f' t) format('%.1f' low) rain-s w sky])
+
+defn weather():
+  start =: days-of(2024 1 1)
+  rows =:
+    for d range(731), town TOWNS:
+      season =: 0 - clojure::math/cos(((mod(d 365.25) / 365.25) * 2) * PI)
+      =>: weather-row(d date-of(start + d) season town)
+  =>: str(join("\n" cons("date,town,temp_c,low_c,rain_mm,wind_kmh,sky" doall(rows))) "\n")
+
+VARIETIES =: vector(["Russet Lantern" 31] ["Ember Pip" 24] ["Greycoat" 19] ["Maidenblush" 27] ["Winter Bell" 22])
+NOTES =: vector("frost damage" "wasps" "new graft" "storm broke a limb")
+
+defn orchard():
+  doall:
+    for row range(1 9), i range(20), :let [tree inc(((row - 1) * 20) + i) [var size] choice(VARIETIES) age randint(3 40)], year [2023 2024 2025]:
+      base =: size * min(1.0 (((age + year) - 2023) / 12))
+      dip =: if(((year == 2024) && ((row == 7) || (row == 8))) 0.6 1)
+      kg =: round-to-places((max(0 gauss(base (base * 0.2))) * dip) 1)
+      picked =: date-of(days-of(year 9 1) + randint(0 45))
+      rec =: hash-map('tree' str("T" pad3(tree)) 'variety' var 'row' row 'year' year
+                      'age' ((age + year) - 2023) 'kg' kg 'picked' picked
+                      'grade' choice(["A" "A" "A" "B" "B" "C"]) 'organic' (row <= 3))
+      =>: if((random() < 0.03) assoc(rec "note" choice(NOTES)) rec)
+
+ROUTES =: vector(["Saltreach" "Gull Isle" 25] ["Saltreach" "Kestrel Point" 50] ["Gull Isle" "Kestrel Point" 35]
+                 ["Harrowmere" "Saltreach" 70])
+
+defn ferries():
+  doall:
+    for [from to mins] ROUTES, dep range(6 22 if((mins < 60) 2 4)), days ["weekdays" "weekends"]:
+      when not((days == "weekends") && (dep < 8)):
+        =>: vector(["route" "$from - $to"] ["from" from] ["to" to]
+                   ["departs" str(pad2(dep) ":" choice(["00" "15" "30" "45"]))] ["days" days]
+                   ["minutes" (mins + randint(-3 5))] ["fare" round-to-places((2.5 + (mins * 0.09)) 2)]
+                   ["seats" choice([40 60 60 120])] ["cars" (mins >= 50)])
+
+STOPS =: vector("Old Quay" "Mill Lane" "Market Cross" "Station" "Fell Road" "Hospital" "College" "Lighthouse"
+                "North Gate" "Bridgefoot")
+
+defn trips(n):
+  start =: days-of(2025 1 1)
+  rise =: days-of(2025 7 1)
+  rows =:
+    for i range(n):
+      day =: start + randint(0 364)
+      hour =: min(23 max(0 int(choice([gauss(8.5 1.5) gauss(17.5 1.8) uniform(6 24)]))))
+      a b =: sample(STOPS 2)
+      km =: round-to-places(lognormvariate(1.2 0.55) 2)
+      rush =: if(contains?(hash-set(8 17 18) hour) 6 0)
+      mins =: max(2 round-to-places(((km * uniform(2.2 3.6)) + rush) 0))
+      # fares rose in July
+      fare =: round-to-places((2.0 + (km * if((day < rise) 1.1 1.35))) 2)
+      paid =: choices(["card" "phone" "cash" "pass"] [5 4 1 2])
+      rating =: if((random() < 0.3) "" str(choices([1 2 3 4 5] [1 1 3 8 9])))
+      =>: join("," [inc(i) date-of(day) hour a b km mins fare paid rating])
+  =>: str(join("\n" cons("trip,date,hour,from,to,km,minutes,fare,paid_by,rating" doall(rows))) "\n")
+
+defn yaml-value(v): if(string?(v) json/dump(v) str(v))
+
+defn ferries-yaml(rows):
+  lines =:
+    for row rows, [i [k v]] map-indexed(vector row):
+      =>: str(if(zero?(i) "- " "  ") k ":" " " yaml-value(v))
+  =>: str("# The island ferries' timetable, by hand. One entry per sailing.\n" join("\n" lines) "\n")
+
+defn orchard-json(recs): str("[\n" join(",\n" map(json/dump recs)) "\n]\n")
+
+defn main(& _):
+  out =: "siftglass/data"
+  reset! RNG: hash-map("seed" 20261203)
+  weather-csv =: weather()
+  orchard-text =: orchard-json(orchard())
+  ferries-text =: ferries-yaml(remove(nil? ferries()))
+  trips-csv =: trips(20000)
+  big =: first(keep-indexed(\(when((_2 == "--big") _1)) ARGV))
+  asks:
+    ask: make-dir(out)
+    ask: write-file("$out/weather.csv" weather-csv)
+    ask: write-file("$out/orchard.json" orchard-text)
+    ask: write-file("$out/ferries.yaml" ferries-text)
+    ask: write-file("$out/trips.csv" trips-csv)
+    when big:
+      reset! RNG: hash-map("seed" 7)
+      ask: make-dir("siftglass/user")
+      ask: write-file("siftglass/user/trips-big.csv" trips(parse-long(nth(ARGV inc(big)))))

@@ -1,0 +1,154 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Make Bramblekeep's maps: the ground layer, the gates and the keep.
+#
+#     gay-engine script tools/bramblekeep_maps.ys bramblekeep
+#
+# Writes the `layers` and `entities` of scenes/meadow.yaml and scenes/mire.yaml
+# from a seeded noise, and keeps every other key already in the file as it is
+# written, comments too (the `waves`, written by hand), so the maps can be made
+# again without losing them.
+#
+# Tiles: . grass, , flowers, : dirt, % mud (walkable, costs more), ~ water
+# (closed to walkers, flyers cross it), # rock (closed). Walkers may be built
+# on; water and rock may not.
+
+LEGEND =: "{'.': grass, ',': flowers, ':': dirt, '%': mud, '~': water, '#': rock}"
+MADE =: hash-set("format" "size" "layers" "entities")
+
+# Value noise over a w x h map with grid cells of cell, from seeded draws:
+# the noise at [x y], and the seed after.
+defn value-noise(w h cell state):
+  gw gh =: vector((quot(w cell) + 2) (quot(h cell) + 2))
+  vals s =: reduce(\(let([[v s] _1 [r s2] roll(s)] vector(conj(v r) s2))) vector([] state) range(gw * gh))
+  g =: \(nth(vals ((_2 * gw) + _1)))
+  at =:
+    fn(x y):
+      fx fy =: vector((x / cell) (y / cell))
+      x0 y0 =: vector(int(fx) int(fy))
+      tx ty =: vector((fx - x0) (fy - y0))
+      tx =: (tx * tx) * (3 - (2 * tx))
+      ty =: (ty * ty) * (3 - (2 * ty))
+      a =: (g(x0 y0) * (1 - tx)) + (g(inc(x0) y0) * tx)
+      b =: (g(x0 inc(y0)) * (1 - tx)) + (g(inc(x0) inc(y0)) * tx)
+      =>: (a * (1 - ty)) + (b * ty)
+  =>: vector(at s)
+
+defn in?(w h x y): (x >= 0) && (x < w) && (y >= 0) && (y < h)
+
+# Rivers: a wandering band of water, crossed by fords of dirt. ["y" at fords]
+# runs down the map at column at; ["x" at fords] runs across it at row at.
+defn river(rows w h [axis at fords]):
+  span =: if((axis == "x") w h)
+  cells =:
+    for i range(span), d [-1 0 1]:
+      c =: at + int((3 * clojure::math/sin(i / 7.0)) + (2 * clojure::math/sin(i / 3.1)))
+      xy =: if((axis == "x") vector(i (c + d)) vector((c + d) i))
+      ford =: some(\(abs(i - _) <= 2) fords)
+      =>: vector(xy if(ford ":" "~"))
+  reduce _ rows cells:
+    fn(rows [[x y] t]): if(in?(w h x y) assoc-in(rows [y x] t) rows)
+
+defn gate-line([name [gx gy]]): "- {id: $name, tags: [gate], props: {cell: [$gx, $gy]}}"
+
+defn make(m):
+  w h =: vector(m.w m.h)
+  n1 s =: value-noise(w h 9 {"seed" m.seed})
+  n2 _ =: value-noise(w h 5 s)
+  ground =:
+    fn(x y):
+      a b =: vector(n1(x y) n2(x y))
+      cond:
+        a > 0.78: "#"
+        a < 0.2: "%"
+        b > 0.72: ","
+        else: "."
+  rows =: mapv(fn([y] mapv(\(ground(_ y)) range(w))) range(h))
+  rows =: reduce(\(river(_1 w h _2)) rows m.rivers)
+  # Clear the ground around the gates and the keep.
+  kx ky =: m.keep
+  keep-cells =:
+    for y range((ky - 3) (ky + 5)), x range((kx - 3) (kx + 5)):
+      inner =: (x >= (kx - 1)) && (x <= (kx + 2)) && (y >= (ky - 1)) && (y <= (ky + 2))
+      =>: vector(x y if(inner ":" "."))
+  gate-cells =:
+    for [_ [gx gy]] m.gates, y range((gy - 2) (gy + 3)), x range((gx - 2) (gx + 3)):
+      =>: vector(x y ":")
+  rows =:
+    reduce _ rows concat(keep-cells gate-cells):
+      fn(rows [x y t]): if(in?(w h x y) assoc-in(rows [y x] t) rows)
+  keep =: "- {id: keep, tags: [keep], props: {cell: [$kx, $ky]}}"
+  ents =: concat(map(gate-line m.gates) [keep])
+  =>: vector(mapv(join rows) ents)
+
+MAPS =:
+  vector:
+    hash-map:
+      =>: "name"
+      =>: "meadow"
+      =>: "w"
+      =>: 96
+      =>: "h"
+      =>: 60
+      =>: "seed"
+      =>: 11
+      =>: "rivers"
+      =>: vector(["y" 40 [20 48]])
+      =>: "gates"
+      =>: vector(["west" [1 14]] ["north" [52 1]])
+      =>: "keep"
+      =>: vector(70 50)
+    hash-map:
+      =>: "name"
+      =>: "mire"
+      =>: "w"
+      =>: 160
+      =>: "h"
+      =>: 100
+      =>: "seed"
+      =>: 23
+      =>: "rivers"
+      =>: vector(["y" 30 [20 75]] ["y" 125 [30 80]] ["x" 42 [12 60 100 150]])
+      =>: "gates"
+      =>: vector(["west" [1 60]] ["north" [40 1]] ["east" [158 20]] ["south" [90 98]])
+      =>: "keep"
+      =>: vector(78 64)
+
+# The old file's top-level keys that this doesn't make, as written: each
+# with the comment lines just above it.
+defn kept(old):
+  step =:
+    fn([out pending key] line):
+      top =: re-find(/^([A-Za-z0-9_-]+):/ line)
+      cond:
+        clojure::string/starts-with?(line "#"): vector(out conj(pending line) key)
+        top:
+          k =: second(top)
+          =>: vector(if(MADE(k) out into(out conj(pending line))) [] k)
+        else: vector(if(MADE(key) out conj(out line)) pending key)
+  out _ _ =: reduce(step vector([] [] nil) lines(old))
+  =>: out
+
+defn scene(m old):
+  rows ents =: make(m)
+  head =: |-
+    # $(m.name): made by tools/bramblekeep_maps.ys; `waves` is written by hand and kept.
+    format: 1
+    size: [$(m.w * 16), $(m.h * 16)]
+    layers:
+    - tilemap: ground
+      sheet: tiles
+      tile: 16
+  legend =: "  legend: $LEGEND"
+  out =: concat([head legend "  rows:"] map(\(str("  - '" _ "'")) rows) ["entities:"] ents kept(old))
+  =>: str(join("\n" out) "\n")
+
+defn main(game="bramblekeep"):
+  asks:
+    for-asks [m MAPS]:
+      path =: "$game/scenes/$(m.name).yaml"
+      there =: ask(file-exists?(path))
+      old =: if(there ask(read-file(path)) "")
+      ask: write-file(path scene(m old))
+      say: "wrote $path"

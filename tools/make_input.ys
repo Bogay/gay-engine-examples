@@ -1,0 +1,61 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Write an input recording for `gay-engine shot --input` / `replay` / `movie`.
+#
+#     gay-engine script tools/make_input.ys OUT.jsonl "30" "1 enter" "60 right" "20 right+space" ...
+#     gay-engine script tools/make_input.ys --rate 120 OUT.jsonl ...   (a game with tick-rate 120)
+#
+# Each argument is "TICKS [key+key...] [@X,Y] [wheel=N]": hold those keys for
+# that many ticks (no keys: idle), with the mouse at X,Y (canvas pixels; it
+# stays where it was last put). mouse-left / mouse-right are keys too. A key
+# held in a step that wasn't held in the step before is pressed on its first
+# tick; one held before and not now is released.
+
+defn on(ks): zipmap(sort(ks) repeat(true))
+
+# The recording's lines (as data) for these steps: the seed line, then one a tick.
+defn recording(steps dt):
+  start =: hash-map('lines' [{"seed" 1}] 'prev' hash-set() 'mx' 0 'my' 0)
+  get _ 'lines':
+    reduce _ start steps:
+      fn(acc step):
+        parts =: words(step)
+        n =: parse-long(first(parts))
+        st =:
+          reduce _ hash-map('held' hash-set() 'wheel' 0 'mx' acc.mx 'my' acc.my) rest(parts):
+            fn(st p):
+              cond:
+                clojure::string/starts-with?(p "@"):
+                  xy =: map(parse-double split(subs(p 1) ","))
+                  =>: assoc(st 'mx' first(xy) 'my' second(xy))
+                clojure::string/starts-with?(p "wheel="): assoc(st 'wheel' parse-double(subs(p 6)))
+                else: assoc(st 'held' set(split(p /\+/)))
+        held =: st.held
+        prev =: acc.prev
+        pressed =: set(remove(\(contains?(prev _)) held))
+        released =: set(remove(\(contains?(held _)) prev))
+        lines =:
+          for i range(n):
+            first? =: i == 0
+            pr =: if(first? pressed hash-set())
+            re =: if(first? released hash-set())
+            mouse =: hash-map('x' st.mx 'y' st.my 'down' contains?(held "mouse-left")
+                              'pressed' contains?(pr "mouse-left") 'released' contains?(re "mouse-left")
+                              'wheel' if(first? st.wheel 0) 'wheel-x' 0)
+            =>: hash-map('dt' dt 'tick' ((count(acc.lines) + i) - 1) 'keys' on(held)
+                         'pressed' on(pr) 'released' on(re) 'mouse' mouse)
+        =>: hash-map('lines' into(acc.lines lines) 'prev' if((n > 0) held prev) 'mx' st.mx 'my' st.my)
+
+defn write-recording(out steps dt):
+  text =: join("\n" map(json/dump recording(steps dt)))
+  write-file: out str(text "\n")
+
+defn main(& _):
+  args =: ARGV
+  rate =: if((first(args) == "--rate") parse-double(second(args)) 60)
+  args =: if((first(args) == "--rate") drop(2 args) args)
+  asks:
+    when empty?(args):
+      exit: 2 "usage -- make_input.ys [--rate N] OUT.jsonl STEP..."
+    ask: write-recording(first(args) rest(args) (1 / rate))

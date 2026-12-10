@@ -31,7 +31,7 @@ keep their distance and shoot bolts you can step out of the way of.
 - **Levels are scene files** (`scenes/*.yaml`): the walls are a tilemap layer (one cell
   is 2 x 2 world units, 3 high) and everything else (the start, foes, items, lamps) are
   entities with `[x y z]` positions and prefabs, so the scene editor's 3D tool shows and
-  moves them. `tools/brassdeep_levels.py` wrote the first version of each level from a
+  moves them. `tools/brassdeep_levels.ys` wrote the first version of each level from a
   text map and checks that it is closed and solvable.
 - **Walls are pixel-art geometry.** `tools/brassdeep_art.py` turns pixel art into meshes
   (written when the engine's meshes had no textures): each run of one colour in a row of
@@ -61,7 +61,7 @@ gay-engine test brassdeep       # the tests in tests/
 gay-engine edit brassdeep       # the scene editor (Tool menu: 3d)
 
 # The whole autopilot run, headless (about 7,900 updates, back to the title).
-python3 tools/make_input.py out/bd.jsonl "30" "1 v" "7900"
+gay-engine script tools/make_input.ys out/bd.jsonl "30" "1 v" "7900"
 gay-engine shot brassdeep --input out/bd.jsonl --out out/bd.png --profile
 ```
 
@@ -74,7 +74,7 @@ so for now it shows the first level whichever scene is open.
 
 It needs the engine from main at 8341b2c or newer (point lights and fog, batches,
 billboards). `assets/` is made by `python3 tools/brassdeep_art.py brassdeep`. `scenes/`
-and `prefabs/` were first made by `python3 tools/brassdeep_levels.py brassdeep`; the
+and `prefabs/` were first made by `gay-engine script tools/brassdeep_levels.ys brassdeep`; the
 scene files are the source now, so don't run it again unless you mean to start the levels
 over.
 
