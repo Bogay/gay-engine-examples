@@ -1,0 +1,292 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Build the web gallery: every example's web export, screenshot and friction log in one folder.
+#
+#     gay-engine script tools/gallery.ys [--out out/gallery] [--only sprout,foundry] [--no-shots] [--standalone]
+#                                        [--kind game|app] [--site] [--smoke] [--no-repo-links]
+#                                        [--ge gaugeloft=path/to/gay-engine] [--artifact]
+#
+# Run it from this repository's top folder. A game is any folder here with a main.ys
+# (folders with an app.yaml are gay-server apps and are skipped). Its card comes from the
+# folder's gallery.yaml (see README.md); a game without one still gets a card, named from
+# its config's title. `hidden: true` leaves a game out.
+#
+# It runs `gay-engine bundle <game> --web` for each game, so the engine has to find its
+# wasm packages: run it with the `gay-engine` of an engine checkout after
+# `scripts/build-web.sh` (GE=path/to/ysengine/target/release/gay-engine), as
+# `bundle --web` says. Screenshots come from `gay-engine shot` (lavapipe is fine).
+#
+# Every export holds the same engine files (about 14 MB), so the gallery keeps one copy in
+# engine/ and each game in games/<name>/ holds only its index.html and game/ (the page's
+# `ysweb-game` meta points there). A game whose engine files differ (built by another
+# engine) keeps its whole export. --standalone keeps every export whole.
+#
+# Serve the folder with any static server (python3 -m http.server -d out/gallery) and
+# open index.html. --artifact writes the page as a fragment, for claude.ai artifacts.
+#
+# For the project website (ysengine's Website workflow puts the games at /examples/ and the
+# apps at /apps/): --kind picks games or apps (gallery.yaml `kind: app`; games by default),
+# --site adds the site's nav and links between the two, --smoke marks a game whose
+# screenshot run fails as not playable on this engine (its card stays, without Play), and
+# --no-repo-links leaves out the links to this repo on GitHub (for while it is private).
+# --ge NAME=PATH builds one game with another gay-engine (Gaugeloft needs its own, with its
+# native plugin); its export then keeps its own engine files.
+
+GE =: ENV.get("GE" "gay-engine")
+REPO-URL =: "https://github.com/Bogay/gay-engine-examples"
+FLAGS =: set(["--no-shots" "--standalone" "--artifact" "--site" "--smoke" "--no-repo-links"])
+OPTIONS =: set(["--out" "--only" "--kind" "--ge"])
+# The files of an export that name the game, kept in its own folder.
+OWN =: set(["index.html" "README.txt"])
+OLD-META =: "<meta name=\"ysweb-game\" content=\"game/\">"
+OLD-SRC =: "src=\"play.js\""
+CHANGED =: "the player page changed; update tools/gallery.ys"
+
+# ---- the command line
+
+# An error on the command line: {"error" why}, which main stops on.
+defn usage(why): hash-map("error" str("gallery.ys -- " why))
+
+defn parse-args(argv):
+  loop a {"ge" {}}, xs argv:
+    if empty?(xs):
+      =>: a
+      =>:
+        x =: first(xs)
+        cond:
+          FLAGS(x): recur(assoc(a subs(x 2) true) rest(xs))
+          OPTIONS(x) && (count(xs) < 2): usage("$x wants a value")
+          x == "--ge":
+            name path =: clojure::string/split(second(xs) /=/ 2)
+            if name && path && seq(name) && seq(path):
+              recur: assoc-in(a ["ge" name] path) drop(2 xs)
+              usage: "--ge $second(xs) -- give NAME=PATH"
+          OPTIONS(x): recur(assoc(a subs(x 2) second(xs)) drop(2 xs))
+          else: usage("unknown argument $x")
+
+defn absolute(p):
+  if clojure::string/starts-with?(p "/") || not(clojure::string/includes?(p "/")):
+    =>: p
+    =>: "$CWD/$p"
+
+# ---- programs
+
+# Run a program, showing it first; its answer (check false: a failure is
+# answered, not a stop).
+defn run-shown(argv opts):
+  asks:
+    say: str("+ " join(" " argv))
+    =>: ask(run(argv merge({"check" false} opts)))
+
+defn capture(argv): run(argv {"capture" true "check" false})
+
+# ---- the games
+
+# The game's card data: its gallery.yaml, with a title and its folder name.
+defn game-meta(name):
+  asks:
+    has =: ask(file-exists?("$name/gallery.yaml"))
+    text =: if(has ask(read-file("$name/gallery.yaml")) "")
+    meta =: yaml/load(text) || {}
+    main =: ask(read-file("$name/main.ys"))
+    m =: re-find(/(?m)^\s+title:\s*(.+)$/ main)
+    title =: if(m clojure::string/replace(trim(second(m)) /^['"]|['"]$/ "") clojure::string/capitalize(name))
+    =>: assoc(merge({"title" title} meta) "name" name)
+
+# The games here, sorted: folders with a main.ys and no app.yaml.
+defn games(only kind):
+  asks:
+    names =: ask(list-dir("."))
+    found =:
+      map-asks names:
+        fn(n):
+          asks:
+            ys =: ask(file-exists?("$n/main.ys"))
+            app =: ask(file-exists?("$n/app.yaml"))
+            =>: when(and(ys not(app) (empty?(only) || only(n))) n)
+    metas =: map-asks(remove(nil? found) game-meta)
+    =>: filter(\(and(not(get(_ "hidden")) (nil?(kind) || (get(_ "kind" "game") == kind)))) metas)
+
+# ---- screenshots
+
+# A screenshot after the input in gallery.yaml's `shot` (steps, or a
+# recording); true when there is one.
+defn shot(game meta png ge work):
+  spec =: get(meta "shot") || {}
+  steps =: get(spec "steps")
+  input =: get(spec "input")
+  rec =: if(steps "$work/input.jsonl" (input && "$game/$input"))
+  asks:
+    when steps:
+      ask: run(concat([GE "script" "tools/make_input.ys" rec] map(str steps)))
+    text =: if(rec ask(read-file(rec)) "")
+    ticks =:
+      get(spec "ticks") ||
+        cond(steps dec(count(lines(text)))
+             input count(filter(\(clojure::string/includes?(_ "\"tick\"")) lines(text)))
+             :else 60)
+    cmd =: concat([ge "shot" game "--out" png "--saves" "$work/saves"] if(rec ["--input" rec] []) ["--ticks" str(ticks)])
+    r =: run-shown(cmd {"capture" true})
+    made =: ask(file-exists?(png))
+    when not(r.ok && made):
+      warn: str("  " game " -- no screenshot\n" clojure::string/join(take-last(2000 r.err)))
+    =>: r.ok && made
+
+# ---- one engine copy for every game
+
+HASH-ALL =: 'cd "$0" && find . -type f -print0 | sort -z | xargs -0 sha256sum'
+
+# Every file of an export outside game/ and the game's own pages: {path sha256}.
+defn engine-files(export):
+  asks:
+    r =: ask(run(["sh" "-c" HASH-ALL export] {"capture" true}))
+    pairs =:
+      for line lines(r.out):
+        digest path =: clojure::string/split(line /\s+/ 2)
+        rel =: clojure::string/replace(path /^\.\// "")
+        =>: when(not(or(OWN(rel) clojure::string/starts-with?(rel "game/"))) vector(rel digest))
+    =>: into({} remove(nil? pairs))
+
+# Move an export's game into dest, with its page loading the engine from
+# out/engine (dest is out/games/NAME). shared is the engine files so far
+# (empty before the first). The engine files, or nil (and the export left
+# whole) when they differ from the shared copy.
+defn share-engine(export dest out shared):
+  asks:
+    files =: engine-files(export)
+    =>: if((seq(shared) && (files != shared)) nil share-game(export dest out shared files))
+
+defn share-game(export dest out shared files):
+  asks:
+    when empty?(shared):
+      ask: run(["cp" "-r" export "$out/engine"])
+      ask: remove-tree("$out/engine/game")
+      ask: run(["rm" "-f" "$out/engine/index.html" "$out/engine/README.txt"])
+    page =: ask(read-file("$export/index.html"))
+    # play.js reads ysweb-game relative to the engine's root (its own folder).
+    game-dir =: str("../games/" last(clojure::string/split(dest /\//)) "/game/")
+    new-meta =: "<meta name=\"ysweb-game\" content=\"$game-dir\">"
+    new-src =: "src=\"../../engine/play.js\""
+    page =: clojure::string/replace-first(clojure::string/replace-first(page OLD-META new-meta) OLD-SRC new-src)
+    when not(clojure::string/includes?(page new-src) && clojure::string/includes?(page game-dir)):
+      die: "$export/index.html -- $CHANGED"
+    ask: make-dir(dest)
+    ask: write-file("$dest/index.html" page)
+    ask: move-file("$export/game" "$dest/game")
+    has-readme =: ask(file-exists?("$export/README.txt"))
+    when has-readme:
+      ask: copy-file("$export/README.txt" "$dest/README.txt")
+    =>: files
+
+# ---- one game
+
+# Export, share, screenshot one game; its card, or nil when its export failed.
+# st is {"shared" files "broken" [..]}, in an atom.
+defn build-game(a st out meta):
+  name =: meta.name
+  ges =: get(a "ge")
+  own-ge =: get(ges name)
+  ge =: if(own-ge absolute(own-ge) GE)
+  dest =: "$out/games/$name"
+  work =: "$out/.work/$name"
+  export =: "$work/$name"
+  asks:
+    say: "== $name"
+    ask: make-dir(work)
+    # bundle looks for web/engine/pkg in the working folder first, then beside
+    # its own binary: run another engine from a folder with no web/, so it
+    # takes its own wasm module, not the one of the engine checkout we're in.
+    r =: run-shown([ge "bundle" "$CWD/$name" "--web" "--out" export] if(own-ge {"cwd" work} {}))
+    =>: if(r.ok build-card(a st out meta ge dest work export) nil)
+
+defn build-card(a st out meta ge dest work export):
+  name =: meta.name
+  own-ge =: get-in(a ["ge" name])
+  asks:
+    # A game on another engine (--ge) never becomes the shared copy: the
+    # rest would all differ from it (Gaugeloft sorts first among the apps).
+    shared =: if(or(get(a "standalone") own-ge) nil share-engine(export dest out deref(st).shared))
+    when shared:
+      reset! st: assoc(deref(st) "shared" shared)
+    when not(shared):
+      cond:
+        own-ge: say("  $name -- built with its own engine; kept whole")
+        not(get(a "standalone")): say("  $name -- its engine files differ from the shared ones; kept whole")
+        else: nil
+      ask: run(["cp" "-r" export dest])
+    png =: "$out/shots/$name.png"
+    took =: if(get(a "no-shots") false shot(name meta png ge work))
+    broken =: not(get(a "no-shots")) && not(took) && get(a "smoke")
+    has-shot =: ask(file-exists?(png))
+    has-friction =: ask(file-exists?("$name/FRICTION.md"))
+    when has-friction:
+      ask: copy-file("$name/FRICTION.md" "$out/friction/$name.md")
+    ask: remove-tree(work)
+    links =: not(get(a "no-repo-links"))
+    card =: into({} map(\(vector(_ get(meta _))) ["name" "title" "genre" "blurb" "tests" "controls" "online" "servers"]))
+    =>:
+      merge card:
+        hash-map("order" get(meta "order" 1000) "play" "games/$name/")
+        if(links {"source" "$REPO-URL/tree/main/$name"} {})
+        if(broken {"broken" true} {})
+        if(has-shot {"shot" "shots/$name.png"} {})
+        if(has-friction {"friction" "friction/$name.md"} {})
+        if((has-friction && links) {"friction_url" "$REPO-URL/blob/main/$name/FRICTION.md"} {})
+
+# ---- the page
+
+defn page-of(html a cards engine rev):
+  data =: json/dump(hash-map("games" cards "engine" engine "examples" (rev || nil)
+                             "kind" get(a "kind" "game") "site" boolean(get(a "site"))))
+  page =: clojure::string/replace-first(html "/*GALLERY*/null" clojure::string/replace(data "</" "<\\/"))
+  frag =: /(?im)^(<!doctype html>|<\/?html[^>]*>|<\/?head>|<\/?body>|<meta (charset|name="viewport")[^>]*>)\n/
+  =>: if(get(a "artifact") clojure::string/replace(page frag "") page)
+
+defn main(& _):
+  a =: parse-args(ARGV)
+  kind =: get(a "kind")
+  why =:
+    cond:
+      get(a "error"): get(a "error")
+      get(a "artifact") && get(a "site"): "gallery.ys -- --artifact and --site don't go together"
+      kind && not(contains?(set(["game" "app"]) kind)): "gallery.ys -- --kind wants game or app"
+      else: nil
+  out =: absolute(get(a "out" "out/gallery"))
+  only =: set(remove(empty? clojure::string/split(get(a "only" "") /,/)))
+  st =: atom({"shared" nil})
+  asks:
+    when why:
+      exit: 2 why
+    # --no-shots: keep the screenshots already there.
+    old =: "$out.old-shots"
+    ask: remove-tree(old)
+    had =: ask(file-exists?("$out/shots"))
+    when get(a "no-shots") && had:
+      ask: move-file("$out/shots" old)
+    ask: remove-tree(out)
+    ask: make-dir("$out/games")
+    ask: make-dir("$out/friction")
+    kept =: ask(file-exists?(old))
+    ask: if(kept move-file(old "$out/shots") make-dir("$out/shots"))
+    metas =: games(only kind)
+    cards =: map-asks(metas \(build-card-or-nil(a st out _)))
+    ask: remove-tree("$out/.work")
+    built =: sort-by(\(vector(get(_ "order") get(_ "name"))) remove(nil? cards))
+    failed =: map(\(get(_ "name")) remove(nil? map(\(when(nil?(_2) _1)) metas cards)))
+    broken =: map(\(get(_ "name")) filter(\(get(_ "broken")) built))
+    v =: ask(capture([GE "--version"]))
+    rev =: ask(capture(["git" "rev-parse" "--short" "HEAD"]))
+    html =: ask(read-file("tools/gallery.html"))
+    ask: write-file("$out/index.html" page-of(html a built trim(v.out) trim(rev.out)))
+    du =: ask(capture(["du" "-sb" out]))
+    mb =: format('%.1f' (parse-long(first(words(du.out))) / 1000000.0))
+    what =: if((kind == "app") "apps" "games")
+    say: str("\n" count(built) " " what " in " out " (" mb " MB)"
+             if(seq(failed) str("; failed to export -- " join(", " failed)) "")
+             if(seq(broken) str("; no Play (didn't start headless) -- " join(", " broken)) ""))
+    say: "serve it with python3 -m http.server -d $out 8000"
+    when seq(failed):
+      exit: 1
+
+defn build-card-or-nil(a st out meta): build-game(a st out meta)

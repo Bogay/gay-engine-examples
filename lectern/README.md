@@ -98,12 +98,12 @@ shows the presenter's screen in place of the slides, to rehearse.
 ## Exporting
 
 ```bash
-GE=path/to/gay-engine python3 tools/lectern_export.py lectern [--scale 2] [--theme paper]
+GE=path/to/gay-engine gay-engine script tools/lectern_export.ys lectern [--scale 2] [--theme paper]
 ```
 
 plays the deck headless with `gay-engine shot`: it picks the deck, goes to each slide,
 brings out every build, waits for the transition and saves the frame, at `--scale 2` by
-default (2560 x 1440). The PNGs and a PDF of them (with Pillow) go to `out/lectern-<deck>/`.
+default (2560 x 1440). The PNGs and a PDF of them (with ImageMagick) go to `out/lectern-<deck>/`.
 
 ## How it is made
 
@@ -129,7 +129,7 @@ default (2560 x 1440). The PNGs and a PDF of them (with Pillow) go to `out/lecte
 ```bash
 gay-engine run lectern                 # pick a deck and present
 gay-engine test lectern                # 34 checks: the parser, moving through a deck, the presenter's screen, the pen
-python3 tools/lectern_export.py lectern   # PNGs and a PDF of the demo talk
+gay-engine script tools/lectern_export.ys lectern   # PNGs and a PDF of the demo talk
 ```
 
 Fonts: DejaVu Sans (`assets/dejavu-LICENSE.txt`), Outfit (`assets/outfit-OFL.txt`) and

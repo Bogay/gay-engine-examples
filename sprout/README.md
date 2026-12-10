@@ -44,5 +44,5 @@ The art and sounds come from `tools/sprout_art.py` and the levels were first dra
 `tools/sprout_levels.ys` (see their headers). [FRICTION.md](FRICTION.md) is what building
 it taught us about the engine.
 
-`tools/sprout_bot.py` searches for a playthrough of a level by running `gay-engine shot`
+`tools/sprout_bot.ys` searches for a playthrough of a level by running `gay-engine shot`
 on short input steps; it writes the best recording it found (try `replay` on it).

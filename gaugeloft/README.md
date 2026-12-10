@@ -126,5 +126,5 @@ python3 -m http.server -d ../out/gaugeloft-web 8000
 ```
 
 In the browser it plays the feed (there is no `/proc` in a page), the Repos tab asks
-GitHub from the page, and This checkout says process sources are desktop only. The gallery (`tools/gallery.py`) builds with this engine too: run it with
+GitHub from the page, and This checkout says process sources are desktop only. The gallery (`tools/gallery.ys`) builds with this engine too: run it with
 `GE=.engine/target/release/gay-engine`, as every other example runs on it unchanged.

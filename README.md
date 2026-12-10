@@ -35,13 +35,14 @@ numpy) are still Python.
 
 ## The gallery
 
-`tools/gallery.py` builds a web gallery of every game here: one page with a card per game (a
+`tools/gallery.ys` builds a web gallery of every game here: one page with a card per game (a
 screenshot, what it tests, its friction log) that plays the chosen game's web export in place.
 
 ```bash
 # with the gay-engine of an engine checkout, after its scripts/build-web.sh
-GE=../ysengine/target/release/gay-engine python3 tools/gallery.py    # writes out/gallery
-python3 -m http.server -d out/gallery 8000                           # open http://localhost:8000
+export GE=../ysengine/target/release/gay-engine
+$GE script tools/gallery.ys                   # writes out/gallery
+python3 -m http.server -d out/gallery 8000    # open http://localhost:8000
 ```
 
 A new game shows up by itself (any folder with a `main.ys`; gay-server apps, with an
