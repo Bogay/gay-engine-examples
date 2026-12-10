@@ -40,6 +40,8 @@ tests: One line on what part of the engine it tests.
 controls: One line on the keys, shown above the game.
 order: 1                      # place in the gallery (games without one go last, by name)
 # kind: app                  # an app, not a game: on the website's /apps/ page (--kind app)
+# online: relay              # its online mode uses the relay's lobby: on the website it is
+                              # started with ?relay=<the relay in the site's /servers.json>
 shot:                         # the screenshot: `gay-engine shot` after this input
   steps: ["30", "1 enter", "120 right"]    # tools/make_input.py's steps, or
   # input: demos/play.jsonl                # a recording (ticks: N to stop earlier)

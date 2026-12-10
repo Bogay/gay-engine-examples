@@ -126,7 +126,15 @@ if (isApp) {
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+// On the website, /servers.json names the servers its online modes use (the
+// relay's wss:// URL); a game whose gallery.yaml says `online: relay` gets it as
+// ?relay=, which starts it with the relay's lobby.
+let servers = {};
+const onlineUrl = (g) => (g.online === 'relay' && servers.relay)
+  ? `${g.play}?relay=${encodeURIComponent(servers.relay)}` : g.play;
+
 // --- The cards ---
+function cards() {
 $('grid').innerHTML = games.map((g) => `
   <article class="card">
     <a class="pic${g.shot ? '' : ' none'}" ${g.broken ? '' : `href="#play-${esc(g.name)}"`}
@@ -135,6 +143,7 @@ $('grid').innerHTML = games.map((g) => `
       <h2>${esc(g.title)}${g.genre ? ` <span class="chip">${esc(g.genre)}</span>` : ''}</h2>
       ${g.blurb ? `<p>${esc(g.blurb)}</p>` : ''}
       ${g.tests ? `<p class="tests"><b>Tests:</b> ${esc(g.tests)}</p>` : ''}
+      ${g.online === 'relay' && servers.relay ? '<p class="tests"><b>Online:</b> play with others from its lobby on this site\'s relay.</p>' : ''}
       <div class="actions">
         ${g.broken ? '' : `<a class="btn primary" href="#play-${esc(g.name)}">Play</a>`}
         ${g.friction ? `<a class="btn" href="#log-${esc(g.name)}">Friction log</a>` : ''}
@@ -143,6 +152,8 @@ $('grid').innerHTML = games.map((g) => `
       ${g.broken ? '<p class="note">Not playable on this build of the engine: it didn\'t start in the gallery\'s check.</p>' : ''}
     </div>
   </article>`).join('') || '<p>No games built. Run tools/gallery.py.</p>';
+}
+cards();
 $('foot').textContent = `${games.length} ${isApp ? 'apps' : 'games'}` + (GALLERY?.engine ? ` · built with ${GALLERY.engine}` : '')
   + (GALLERY?.examples ? ` · examples at ${GALLERY.examples}` : '');
 
@@ -161,10 +172,10 @@ function play(g) {
   document.body.style.overflow = 'hidden';
   $('p-title').textContent = g.title;
   $('p-controls').textContent = g.controls || '';
-  $('p-tab').href = g.play;
+  $('p-tab').href = onlineUrl(g);
   $('p-log').hidden = !g.friction;
   document.title = `${g.title} · GAY Engine examples`;
-  load(g.play);
+  load(onlineUrl(g));
 }
 // Replace the frame's page instead of setting src, so the frame adds no history
 // entries and the browser's back button leaves the game.
@@ -218,7 +229,9 @@ function closeLog() {
 $('l-close').onclick = closeLog;
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('log').hidden) closeLog(); });
 addEventListener('hashchange', route);
-route();
+// Route once the server list is in (or isn't there), so a linked #play-<name> gets it too.
+(GALLERY?.site ? fetch('/servers.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) : Promise.resolve({}))
+  .then((s) => { servers = s && typeof s === 'object' ? s : {}; if (servers.relay) cards(); route(); });
 
 function inline(s) {
   const codes = [];
