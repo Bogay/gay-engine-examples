@@ -205,8 +205,12 @@ def main():
                 failed.append(name)
                 continue
             dest = out / "games" / name
-            if a.standalone or not share_engine(export, dest, out / "engine", shared):
-                if not a.standalone:
+            # A game on another engine (--ge) never becomes the shared copy: the
+            # rest would all differ from it (Gaugeloft sorts first among the apps).
+            if a.standalone or name in ges or not share_engine(export, dest, out / "engine", shared):
+                if name in ges:
+                    print(f"  {name}: built with its own engine; kept whole")
+                elif not a.standalone:
                     print(f"  {name}: its engine files differ from the shared ones; kept whole")
                 shutil.copytree(export, dest)
         card = {k: meta.get(k) for k in ("name", "title", "genre", "blurb", "tests", "controls")}
