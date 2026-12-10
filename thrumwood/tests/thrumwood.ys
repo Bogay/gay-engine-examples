@@ -1,0 +1,84 @@
+!ys-0
+
+# Thrumwood without a window: the songs' data, the chart worked out from
+# it, judging presses and holds against the clock, calibration, and the
+# autopilot playing a whole song.
+
+s0 =: test-init(1)
+songs =: s0.songs
+
+defn idle(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+
+# Idle until the song is heard at time t (or later).
+defn run-to(s t):
+  loop [s s]:
+    if (heard(s s.play) >= t): s recur(test-step(s hash-map()))
+
+# Every drum line is 16 steps, every note line 16 notes.
+defn bad-line(song name k size):
+  v =: get(get(song.patterns name) k)
+  =>: if((v && (size(v) != 16)) str(song.id " " name " " k) nil)
+
+defn bad-lines(song):
+  vec: keep(identity for([name keys(song.patterns) k ["kick" "snare" "hat"]] bad-line(song name k count)))
+
+defn bad-notes(song):
+  vec: keep(identity for([name keys(song.patterns) k ["bass" "lead"]] bad-line(song name k \(count(words(_))))))
+
+defn hold-j(s n): nth(iterate(\(test-step(_ hash-map("keys" ["j"]))) s) n)
+
+defn idle-until(s t):
+  loop [s s]:
+    if (s.clock >= t): s recur(test-step(s hash-map()))
+
+moss =: first(songs)
+moss-a =: get(moss.patterns "a")
+chart-a =: auto-chart(moss moss-a)
+kicks-a =: mapv(\(_.step) filter(\(_.lane == 0) chart-a))
+holds-a =: filterv(\(_.hold > 0) chart-a)
+normal =: song-chart(moss "normal")
+easy =: song-chart(moss "easy")
+
+# Playing Mossgate Reel by hand: the first note is lane 1 on the first beat.
+p0 =: test-step(s0 hash-map("pressed" ["enter"]))
+at0 =: run-to(p0 0)
+hit =: test-step(at0 hash-map("pressed" ["d"]))
+late =: test-step(run-to(p0 0.1) hash-map("pressed" ["d"]))
+missed =: run-to(p0 0.3)
+
+# The lane 3 hold that starts the song (seven steps): kept, or let go early.
+held =: test-step(at0 hash-map("pressed" ["j"]))
+kept2 =: hold-j(held 70)
+dropped =: test-step(run-to(held 0.5) hash-map("released" ["j"]))
+
+# Calibration: taps 80 ms after each click give an offset of 80 ms.
+c0 =: test-step(s0 hash-map("pressed" ["c"]))
+defn tap-at(s t): test-step(idle-until(s t) hash-map("pressed" ["space"]))
+taps =: reduce(\(tap-at(_1 ((c0.calib.c0 + (_2 * CAL-BEAT)) + 0.08))) c0 range(16))
+cal-done =: idle(taps 60)
+kept-cal =: test-step(cal-done hash-map("pressed" ["enter"]))
+
+# The autopilot plays Owl Hours to the end.
+auto =: idle(test-step(test-step(s0 hash-map("pressed" ["up"])) hash-map("pressed" ["p"])) 2400)
+
+=>: check(
+  expect("three songs" count(songs) 3)
+  expect("drum lines are 16 steps" apply(concat map(bad-lines songs)) [])
+  expect("note lines are 16 notes" apply(concat map(bad-notes songs)) [])
+  expect("kicks where no snare lands" kicks-a [0 6 8])
+  expect("long lead notes are holds" count(holds-a) 2)
+  truthy("easy has fewer notes" \(_ < count(normal)) count(easy))
+  truthy("notes in time order" \(apply(<= _)) map(\(_.t) normal))
+  expect("a press on the note is perfect" first(hit.play.res) "perfect")
+  expect("100 ms late is good" first(late.play.res) "good")
+  expect("an unplayed note is a miss" first(missed.play.res) "miss")
+  expect("a miss breaks the combo" missed.play.combo 0)
+  expect("a hold kept to its end" kept2.play.counts.hold 1)
+  expect("a hold let go early is dropped" dropped.play.counts.drop 1)
+  truthy("calibration counts the taps" \(_ >= 12) count(cal-done.calib.taps))
+  truthy("calibration finds the offset (to a tick)" \(<= 80 _ 97) clojure::math/round(calib-offset(cal-done.calib) * 1000))
+  near("enter keeps it" kept-cal.settings.offset calib-offset(cal-done.calib))
+  expect("back on the title" kept-cal.mode "title")
+  expect("the autopilot finishes" auto.mode "results")
+  expect("the autopilot misses nothing" auto.play.counts.miss 0)
+  expect("every note is judged" count(remove(identity auto.play.res)) 0))

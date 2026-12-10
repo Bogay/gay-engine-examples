@@ -1,0 +1,173 @@
+!ys-0
+
+# Songs: data/songs.yaml read into steps, the chart worked out from the
+# same steps, and each pattern rendered to one bar of sound with the synth
+# plugin (`requires: [synth]`).
+
+# The canvas.
+W =: 960
+H =: 540
+
+STEPS =: 16
+RATE =: 32000
+# Every part of a bar is mixed at this share, so the loudest bars stay under clipping.
+MIX =: 0.6
+LANES =: 4
+
+# Seconds per sixteenth-note step and per bar.
+defn step-secs(song): 15.0 / song.bpm
+defn bar-secs(song): step-secs(song) * STEPS
+
+# "x..x" -> the steps that hit.
+defn ch(line i): if((i < count(line)) subs(line i (i + 1)) "")
+
+defn hits(pat key):
+  line =: str(get(pat key ""))
+  =>: filterv(\(ch(line _) == "x") range(min(STEPS count(line))))
+
+# "A2 ~ - C3" -> [{"step" 0 "note" "A2" "len" 2} {"step" 3 ...}]:
+# each note with how many steps it lasts ("~" holds the one before).
+defn notes-of(pat key):
+  toks =: filterv(seq words(str(get(pat key ""))))
+  loop [i 0 out []]:
+    if (i >= count(toks)):
+      then: out
+      else:
+        t =: get(toks i)
+        cond:
+          (t == "~"): recur((i + 1) if(seq(out) update-in(out [(count(out) - 1) "len"] inc) out))
+          (t == "-"): recur((i + 1) out)
+          else: recur((i + 1) conj(out hash-map("step" i "note" t "len" 1)))
+
+defn pattern-names(song): vec(distinct(song.order))
+
+# --- the chart ---------------------------------------------------------------
+# A note to play: lane, step in the bar, and how many steps a hold lasts
+# (0 for a tap).
+
+# A hand-written chart: "x" taps, "o" holds over the "=" after it.
+defn chart-note(line lane i):
+  c =: ch(line i)
+  len =: count(take-while(\(_ == "=") map(str drop((i + 1) line))))
+  cond:
+    c == "x": hash-map("lane" lane "step" i "hold" 0)
+    c == "o": hash-map("lane" lane "step" i "hold" len)
+    else: nil
+
+defn chart-from-strings(lines):
+  vec: keep(identity for([lane range(LANES) i range(STEPS)] chart-note(str(get(lines lane "")) lane i)))
+
+# The chart the game works out: kicks in lane 1 (only where no snare
+# lands), snares in lane 2, lead notes in lanes 3 and 4 by pitch (under
+# `split` in 3), and a long lead note is a hold. A lead note whose lane is
+# still held moves to the other one.
+defn lead-lanes(lead split):
+  loop [ns lead busy [-1 -1] out []]:
+    if empty?(ns):
+      then: out
+      else:
+        n =: first(ns)
+        want =: if((synth-freq(n.note) < split) 0 1)
+        lane =: if((get(busy want) >= n.step) (1 - want) want)
+        hold =: if((n.len >= 3) (n.len - 1) 0)
+        recur: rest(ns) assoc(busy lane (n.step + hold)) conj(out hash-map("lane" (lane + 2) "step" n.step "hold" hold))
+
+defn auto-chart(song pat):
+  snares =: hits(pat "snare")
+  kicks =: remove(\(some(hash-set(snares) [_])) hits(pat "kick"))
+  split =: synth-freq(song.split)
+  lead =: notes-of(pat "lead")
+  leads =: lead-lanes(lead split)
+  =>: concat(map(\(hash-map("lane" 0 "step" _ "hold" 0)) kicks)
+             map(\(hash-map("lane" 1 "step" _ "hold" 0)) snares)
+             leads)
+
+defn pattern-chart(song pat):
+  if get(pat "chart"): chart-from-strings(pat.chart) auto-chart(song pat)
+
+# Easy keeps the notes on the beat (every fourth step) and all the holds.
+defn easy?(n): (rem(n.step 4) == 0) || (n.hold > 0)
+
+defn placed(n bar sd):
+  t =: ((bar * STEPS) + n.step) * sd
+  =>: hash-map("lane" n.lane "t" t "end" if((n.hold > 0) (t + (n.hold * sd)) nil))
+
+defn bar-notes(charts diff sd bar pat):
+  ns =: get(charts pat)
+  ns =: if((diff == "easy") filter(easy? ns) ns)
+  =>: map(\(placed(_ bar sd)) ns)
+
+# Every note of the song in time order, as maps with "lane", "t" (seconds
+# from the first beat), "end" (when a hold lets go, nil for a tap) and "i"
+# (its index, which the play state judges it by).
+defn song-chart(song diff):
+  sd =: step-secs(song)
+  charts =: into(hash-map() map(\(vector(_ pattern-chart(song get(song.patterns _)))) pattern-names(song)))
+  notes =: apply(concat map-indexed(\(bar-notes(charts diff sd _1 _2)) song.order))
+  sorted =: sort-by(\(vector(_.t _.lane)) notes)
+  =>: vec(map-indexed(\(assoc(_2 "i" _1)) sorted))
+
+# --- the sound ---------------------------------------------------------------
+
+DRUMS =::
+  kick:  {wave: sine, freq: 48, glide-from: 170, glide: 0.05, secs: 0.12, attack: 0.001, decay: 0.2, sustain: 0, release: 0.08, volume: 0.9}
+  click: {wave: noise, freq: 3000, sustain: 0, decay: 0.006, volume: 0.5}
+  snare: {wave: noise, freq: 6000, highpass: 1300, sustain: 0.01, decay: 0.16, volume: 0.55}
+  body:  {wave: triangle, freq: 190, glide-from: 240, glide: 0.02, secs: 0.04, attack: 0.001, decay: 0.08, sustain: 0, release: 0.04, volume: 0.6}
+  hat:   {wave: noise, freq: 9000, highpass: 7000, sustain: 0, decay: 0.035, volume: 0.22}
+
+defn rated(m): assoc(m "rate" RATE)
+
+defn drum-kit():
+  =>: hash-map(
+    "kick" synth-mix(vector(synth-tone(rated(DRUMS.kick)) synth-sfx(rated(DRUMS.click))) hash-map("rate" RATE))
+    "snare" synth-mix(vector(synth-sfx(rated(DRUMS.snare)) synth-tone(rated(DRUMS.body))) hash-map("rate" RATE))
+    "hat" synth-sfx(rated(DRUMS.hat)))
+
+defn tone-part(inst n sd gate):
+  hash-map("at" (n.step * sd)
+           "samples" synth-tone(merge(rated(inst) hash-map("note" n.note "secs" ((n.len * sd) * gate)))))
+
+defn tone-parts(inst notes sd gate): mapv(\(tone-part(inst _ sd gate)) notes)
+
+defn drum-part(kit d step sd):
+  hash-map("samples" get(kit d) "at" (step * sd) "gain" if((d == "hat") if(even?(step) 1 0.6) 1))
+
+defn pad-part(song n):
+  hash-map("samples" synth-tone(merge(rated(song.pad) hash-map("note" n "secs" (bar-secs(song) - 0.2)))))
+
+# One bar of a pattern as samples: drums, bass, lead and the pad chord.
+defn render-pattern(song pat kit):
+  sd =: step-secs(song)
+  drums =: for([d ["kick" "snare" "hat"] step hits(pat d)] drum-part(kit d step sd))
+  pad =: mapv(\(pad-part(song _)) get(pat "pad" []))
+  =>: synth-mix(mapv(\(assoc(_ "gain" (get(_ "gain" 1) * MIX))) concat(drums
+                           tone-parts(song.bass notes-of(pat "bass") sd 0.85)
+                           tone-parts(song.lead notes-of(pat "lead") sd 0.9)
+                           pad))
+                hash-map("rate" RATE))
+
+defn sound-name(song pat): str(song.id "-" pat)
+
+# A bar's make-sound effect. Rendering one takes about 80 ms, so the title
+# screen makes the chosen song's bars one a tick while the player looks at
+# the list, and starting a song makes only those still missing.
+defn bar-sound(song p):
+  make-sound(sound-name(song p) render-pattern(song get(song.patterns p) drum-kit()) RATE)
+
+defn missing-bars(s song): remove(\(contains?(s.made sound-name(song _))) pattern-names(song))
+
+defn made-all(s song): assoc(s "made" into(s.made map(\(sound-name(song _)) pattern-names(song))))
+
+# Make the next missing bar of the chosen song, if any.
+defn prepare-step(s):
+  song =: get(s.songs s.sel)
+  p =: first(missing-bars(s song))
+  =>: if(p fx(assoc(s "made" conj(s.made sound-name(song p))) bar-sound(song p)) s)
+
+# The metronome's tick (the count-in and calibration): a short bright blip,
+# higher on the bar's first beat.
+defn click-sounds():
+  vector:
+    make-sound("tock" synth-tone(hash-map("wave" "sine" "note" "E6" "secs" 0.02 "attack" 0.001 "decay" 0.05 "sustain" 0 "release" 0.03 "volume" 0.5 "rate" RATE)) RATE)
+    make-sound("tick" synth-tone(hash-map("wave" "sine" "note" "A5" "secs" 0.02 "attack" 0.001 "decay" 0.05 "sustain" 0 "release" 0.03 "volume" 0.45 "rate" RATE)) RATE)

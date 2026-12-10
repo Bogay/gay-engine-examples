@@ -1,0 +1,102 @@
+!ys-0
+
+# THRUMWOOD: a rhythm game in a night wood. Notes fall down four lanes and
+# you play them as they reach the line, on the beat of music the synth
+# plugin makes from data/songs.yaml while the game runs.
+#
+#   D F J K, arrows, pad   play the lanes (hold a long note to its end)
+#   up / down, enter       pick a song and play it; left / right: easy or normal
+#   C                      calibrate: tap along to a metronome to set your offset
+#   [ ]                    nudge the offset by 5 ms;  - =  note speed
+#   P                      watch the autopilot play the song
+#   R                      play again (results);  Esc  back
+#
+# src/10-songs.ys reads the songs, works out the chart and renders the bars,
+# 20-play.ys keeps the clock and judges the notes, 30-calib.ys is the
+# calibration, 40-view.ys draws.
+
+defn config()::
+  title: Thrumwood
+  width:: W
+  height:: H
+  zoom: 1
+  tick-rate: 60
+  background: '#0b1110'
+  fonts: [outfit]
+  engine: "0.3"
+  requires: [synth]
+  history: 120
+
+SETTINGS =:: {"offset": 0.07, "speed": 1.0}
+
+defn save-settings(st): hash-map("save" st "slot" "settings")
+
+defn init(env):
+  settings =: merge(SETTINGS get(env.saves "settings" hash-map()))
+  s =: hash-map(
+    "songs" env.data.songs.songs
+    "settings" settings
+    "best" get(env.saves "best" hash-map())
+    "binds" input-binds(env)
+    "act" nil
+    "mode" "title"
+    "sel" 0
+    "diff" "normal"
+    "clock" 0
+    "made" hash-set()
+    "play" nil
+    "calib" nil
+    "new-best" false
+    "mouse" [0 0])
+  =>: apply(fx s click-sounds())
+
+defn go-title(s): assoc(s "mode" "title")
+
+defn nudge(st key by lo hi): assoc(st key clamp((get(st key) + by) lo hi))
+
+defn title-update(s in act):
+  n =: count(s.songs)
+  p =: act.pressed
+  row =: title-row-at(s in.mouse.x in.mouse.y)
+  clicked =: in.mouse.pressed && row
+  st =: s.settings
+  st2 =: cond(
+    get(p "offset-down") nudge(st "offset" -0.005 -0.3 0.5)
+    get(p "offset-up") nudge(st "offset" 0.005 -0.3 0.5)
+    get(p "slower") nudge(st "speed" -0.1 0.5 2.5)
+    get(p "faster") nudge(st "speed" 0.1 0.5 2.5)
+    true st)
+  s =: if((st2 == st) s fx(assoc(s "settings" st2) save-settings(st2)))
+  cond:
+    (st2 != st): s
+    clicked && (row == s.sel): start-song(s s.sel s.diff false)
+    clicked: assoc(s "sel" row)
+    get(p "up"): assoc(s "sel" rem((s.sel + (n - 1)) n))
+    get(p "down"): assoc(s "sel" rem((s.sel + 1) n))
+    get(p "left") || get(p "right"): assoc(s "diff" if((s.diff == "easy") "normal" "easy"))
+    get(p "confirm"): start-song(s s.sel s.diff false)
+    get(p "watch"): start-song(s s.sel s.diff true)
+    get(p "calibrate"): start-calib(s)
+    else: s
+
+defn title-prepare(r):
+  s effects =: fx-split(r)
+  s2 e2 =: fx-split(prepare-step(s))
+  =>: apply(fx s2 concat(effects e2))
+
+defn update(s in):
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act "mouse" vector(in.mouse.x in.mouse.y))
+  r =: case(s.mode
+    "play" play-update(s in act)
+    "calib" calib-update(s act)
+    "results" results-update(s act)
+    title-update(s in act))
+  # On the title, the chosen song's bars are made ahead, one a tick.
+  r =: if((fx-split(r).0.mode == "title") title-prepare(r) r)
+  # The clock moves on after the update: this tick's work is timed at its start.
+  s2 effects =: fx-split(r)
+  s3 =: assoc(s2 "clock" (s2.clock + in.dt))
+  =>: apply(fx s3 effects)
+
+defn view(s): draw-all(s)
