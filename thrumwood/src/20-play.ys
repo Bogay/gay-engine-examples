@@ -1,0 +1,213 @@
+!ys-0
+
+# Playing a song: the clock, scheduling the bars, and judging the notes.
+#
+# The clock is the game's own: `s.clock` is the nominal time of the tick
+# (the sum of every update's dt), the time the engine's `"at"` counts from.
+# Each bar of the song is a one-shot sound started with `"at"` on the exact
+# time its first step falls, so the music plays on the same clock the game
+# judges by, however the frames fall. The player's offset (calibration)
+# moves the judging and the drawing to when they hear the music.
+
+# How far off a hit may be, in seconds, for each grade.
+PERFECT =: 0.045
+GREAT =: 0.09
+GOOD =: 0.135
+POINTS =:: {perfect: 300, great: 200, good: 100, hold: 100}
+# A hold may be let go this early and still count.
+LET-GO =: 0.12
+# Seconds between starting a song and its count-in's first tick.
+LEAD-IN =: 0.4
+# How far ahead the bars are started (with "at", so early is fine).
+AHEAD =: 0.15
+
+defn lane-action(l): str("lane" l)
+
+# Where the song is, in seconds from its first beat, as the player hears it.
+defn heard(s p): (s.clock - p.t0) - s.settings.offset
+
+defn lane-notes(notes l): mapv(\(_.i) filter(\(_.lane == l) notes))
+
+defn new-play(s i diff auto):
+  song =: get(s.songs i)
+  notes =: song-chart(song diff)
+  beat =: 60.0 / song.bpm
+  t0 =: s.clock + LEAD-IN + (4 * beat)
+  lanes =: mapv(\(lane-notes(notes _)) range(LANES))
+  =>: hash-map(
+    "song" i
+    "diff" diff
+    "auto" auto
+    "t0" t0
+    "beat" beat
+    "notes" notes
+    "lanes" lanes
+    "heads" [0 0 0 0]
+    "held" [nil nil nil nil]
+    "res" vec(repeat(count(notes) nil))
+    "bar" 0
+    "score" 0
+    "combo" 0
+    "max-combo" 0
+    "counts" hash-map("perfect" 0 "great" 0 "good" 0 "miss" 0 "hold" 0 "drop" 0)
+    "deltas" []
+    "fb" []
+    "last" nil
+    "flash" [-9 -9 -9 -9]
+    "end" ((count(song.order) * bar-secs(song)) + 1.2))
+
+# Start a song: make its sounds (the first time) and count in four ticks.
+defn start-song(s i diff auto):
+  song =: get(s.songs i)
+  p =: new-play(s i diff auto)
+  makes =: mapv(\(bar-sound(song _)) missing-bars(s song))
+  clicks =: mapv(\(play-sound(if((_ == 0) "tock" "tick") "at" (((p.t0 - (4 * p.beat)) + (_ * p.beat)) - s.clock))) range(4))
+  s2 =: merge(made-all(s song) hash-map("mode" "play" "play" p))
+  =>: apply(fx s2 concat(makes clicks))
+
+# Start every bar that falls before the clock passes now + AHEAD.
+defn schedule-bars(s p):
+  song =: get(s.songs p.song)
+  bs =: bar-secs(song)
+  loop [p p out []]:
+    at =: (p.t0 + (p.bar * bs)) - s.clock
+    if ((p.bar < count(song.order)) && (at < AHEAD)):
+      then:
+        name =: sound-name(song get(song.order p.bar))
+        recur: assoc(p "bar" (p.bar + 1)) conj(out play-sound(name "at" max(0 at)))
+      else: vector(p out)
+
+defn grade-of(d):
+  a =: abs(d)
+  cond:
+    a <= PERFECT: "perfect"
+    a <= GREAT: "great"
+    a <= GOOD: "good"
+    else: nil
+
+# Record a judgement on note i: points, combo, counts and the feedback.
+defn judge(p i grade d hp):
+  note =: get(p.notes i)
+  hit =: grade != "miss"
+  combo =: if(hit (p.combo + 1) 0)
+  merge p::
+    res:: assoc(p.res i grade)
+    score:: p.score + get(POINTS grade 0)
+    combo:: combo
+    max-combo:: max(p.max-combo combo)
+    counts:: update-in(p.counts [grade] inc)
+    deltas:: if(hit conj(p.deltas d) p.deltas)
+    last:: hash-map("grade" grade "d" d "t" hp "lane" note.lane)
+    fb:: conj(vec(take-last(8 p.fb)) hash-map("grade" grade "t" hp "lane" note.lane))
+
+defn head-note(p l):
+  idx =: get-in(p.lanes [l get(p.heads l)])
+  =>: if(idx get(p.notes idx) nil)
+
+defn advance(p l): update-in(p ["heads" l] inc)
+
+# A press in lane l: the lane's next note, if it is near enough.
+defn press(p l hp):
+  p =: assoc-in(p ["flash" l] hp)
+  n =: head-note(p l)
+  if n:
+    then:
+      d =: hp - n.t
+      g =: grade-of(d)
+      if g:
+        then:
+          p =: advance(judge(p n.i g d hp) l)
+          =>: if(n.end assoc-in(p ["held" l] n.i) p)
+        else: p
+    else: p
+
+# A lane's hold: kept to its end, or let go too soon.
+defn hold-step(p l hp released):
+  i =: get(p.held l)
+  if i:
+    then:
+      n =: get(p.notes i)
+      cond:
+        hp >= n.end:
+          assoc-in(judge-hold(p n "hold" hp) ["held" l] nil)
+        released:
+          g =: if((hp >= (n.end - LET-GO)) "hold" "drop")
+          =>: assoc-in(judge-hold(p n g hp) ["held" l] nil)
+        else: p
+    else: p
+
+defn judge-hold(p n g hp):
+  merge p::
+    score:: p.score + get(POINTS g 0)
+    combo:: if((g == "hold") p.combo 0)
+    counts:: update-in(p.counts [g] inc)
+    fb:: conj(vec(take-last(8 p.fb)) hash-map("grade" g "t" hp "lane" n.lane))
+
+# Notes that went by unplayed.
+defn miss-step(p l hp):
+  loop [p p]:
+    n =: head-note(p l)
+    if (n && (n.t < (hp - GOOD))):
+      recur: advance(judge(p n.i "miss" 0 hp) l)
+      else: p
+
+# The autopilot presses each note on the tick it comes due.
+defn auto-due?(p l hp):
+  n =: head-note(p l)
+  =>: n && (n.t <= (hp + 0.008)) && not(get(p.held l))
+
+defn auto-presses(p hp): filterv(\(auto-due?(p _ hp)) range(LANES))
+
+defn play-update(s in act):
+  p =: s.play
+  hp =: heard(s p)
+  presses =: if(p.auto auto-presses(p hp)
+    filterv(\(get(act.pressed lane-action(_))) range(LANES)))
+  p =: reduce(\(miss-step(_1 _2 hp)) p range(LANES))
+  p =: reduce(\(press(_1 _2 hp)) p presses)
+  p =: reduce(\(hold-step(_1 _2 hp (not(p.auto) && get(act.released lane-action(_2))))) p range(LANES))
+  p bars =: schedule-bars(s p)
+  s =: assoc(s "play" p)
+  cond:
+    get(act.pressed "cancel"): go-title(s)
+    hp > p.end: apply(fx finish(s) bars)
+    else: apply(fx s bars)
+
+# --- results -----------------------------------------------------------------
+
+defn total-notes(p): count(p.notes)
+
+# Accuracy, 0 to 1: perfect counts whole, great 0.7, good 0.4.
+defn accuracy(p):
+  c =: p.counts
+  n =: max(1 total-notes(p))
+  =>: ((c.perfect + (c.great * 0.7)) + (c.good * 0.4)) / n
+
+defn grade-letter(acc):
+  cond:
+    acc >= 0.95: "S"
+    acc >= 0.88: "A"
+    acc >= 0.78: "B"
+    acc >= 0.65: "C"
+    else: "D"
+
+defn mean(xs): if(seq(xs) (reduce(+ xs) / count(xs)) 0)
+
+# The song is over: keep the best score (not the autopilot's).
+defn finish(s):
+  p =: s.play
+  song =: get(s.songs p.song)
+  key =: str(song.id "-" p.diff)
+  acc =: accuracy(p)
+  old =: get(s.best key)
+  better =: not(p.auto) && (not(old) || (p.score > old.score))
+  rec =: hash-map("score" p.score "acc" acc "grade" grade-letter(acc) "combo" p.max-combo)
+  s2 =: merge(s hash-map("mode" "results" "new-best" better
+                         "best" if(better assoc(s.best key rec) s.best)))
+  =>: if(better fx(s2 hash-map("save" s2.best "slot" "best")) s2)
+
+defn results-update(s act):
+  cond:
+    get(act.pressed "retry"): start-song(s s.play.song s.play.diff s.play.auto)
+    get(act.pressed "confirm") || get(act.pressed "cancel"): go-title(s)
+    else: s

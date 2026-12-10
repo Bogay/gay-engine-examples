@@ -1,0 +1,59 @@
+!ys-0
+
+# Calibration: a metronome at 120 beats a minute. The player taps along,
+# and the offset is the middle of how late (or early) the taps land against
+# the clicks' times on the clock. That covers everything between the clock
+# and the player: the engine's 50 ms of "at" headroom, the sound device,
+# the speakers or headphones and the player's own habit.
+
+CAL-BEAT =: 0.5
+CAL-BEATS =: 16
+# The first taps are the player finding the beat: they don't count.
+CAL-SKIP =: 3
+
+defn new-calib(s):
+  hash-map("c0" (s.clock + 0.6) "taps" [] "done" false)
+
+defn start-calib(s):
+  c =: new-calib(s)
+  clicks =: mapv(\(play-sound(if((rem(_ 4) == 0) "tock" "tick") "at" ((c.c0 + (_ * CAL-BEAT)) - s.clock))) range(CAL-BEATS))
+  =>: apply(fx merge(s hash-map("mode" "calib" "calib" c)) clicks)
+
+defn median(xs):
+  v =: vec(sort(xs))
+  n =: count(v)
+  cond:
+    n == 0: 0
+    odd?(n): get(v quot(n 2))
+    else: (get(v (quot(n 2) - 1)) + get(v quot(n 2))) / 2
+
+# A tap's distance from its nearest click, by the raw clock (no offset).
+defn tap-delta(c t):
+  raw =: t - c.c0
+  k =: clojure::math/round(raw / CAL-BEAT)
+  =>: vector(k (raw - (k * CAL-BEAT)))
+
+defn calib-tap(c t):
+  k d =: tap-delta(c t)
+  if ((k >= CAL-SKIP) && (k < CAL-BEATS) && (abs(d) < 0.24)):
+    assoc: c "taps" conj(c.taps d)
+    =>: c
+
+defn calib-offset(c): median(c.taps)
+
+defn tapped?(act):
+  some(\(get(act.pressed _)) ["tap" "lane0" "lane1" "lane2" "lane3"])
+
+defn calib-update(s act):
+  c =: s.calib
+  c =: if(tapped?(act) calib-tap(c s.clock) c)
+  over =: s.clock > ((c.c0 + (CAL-BEATS * CAL-BEAT)) + 0.3)
+  c =: assoc(c "done" over)
+  s =: assoc(s "calib" c)
+  cond:
+    get(act.pressed "cancel"): go-title(s)
+    get(act.pressed "retry"): start-calib(s)
+    over && get(act.pressed "confirm") && (count(c.taps) >= 6):
+      settings =: assoc(s.settings "offset" calib-offset(c))
+      =>: fx(go-title(assoc(s "settings" settings)) save-settings(settings))
+    else: s

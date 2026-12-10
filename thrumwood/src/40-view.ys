@@ -1,0 +1,256 @@
+!ys-0
+
+# Drawing: the wood behind everything, the title, the lanes and notes, the
+# calibration ring and the results.
+
+LANE-X =: 312
+LANE-W =: 84
+HIT-Y =: 452
+# Pixels a second a note falls at speed 1.
+FALL =: 520
+COLORS =:: ['#8ad86f', '#f2b35a', '#5ec8d8', '#e58ab4']
+KEYS =:: [D, F, J, K]
+INK =: '#e9efe4'
+DIM =: '#7d8f86'
+GRADE-COLORS =:: {perfect: '#fff3a8', great: '#9be38f', good: '#7cc4ff', miss: '#e0605e', hold: '#c9b3ff', drop: '#e0605e'}
+
+defn txt(t x y size color & more):
+  merge(hash-map("text" t "x" x "y" y "size" (size * 8) "color" color "font" "outfit") apply(hash-map more))
+
+defn lane-x(l): LANE-X + (l * LANE-W)
+
+defn frac(x): x - floor(x)
+
+# How bright the beat is: 1 on it, fading to 0 by the next.
+defn pulse(t beat): if((t < 0) 0 pow((1 - frac(t / beat)) 3))
+
+# --- the wood ----------------------------------------------------------------
+
+defn tree(i):
+  x =: (i * 61) + rem((i * 37) 29)
+  h =: 150 + rem((i * 53) 130)
+  w =: 26 + rem((i * 17) 22)
+  base =: H + 4
+  =>: vector(vector((x - w) base) vector(x (base - h)) vector((x + w) base))
+
+TREES =: mapv(tree range(17))
+
+defn firefly(i t beat p):
+  x =: (rem((i * 97) 900) + 30) + (24 * clojure::math/sin((t * 0.4) + i))
+  y =: (rem((i * 71) 300) + 60) + (14 * clojure::math/cos((t * 0.3) + (i * 2)))
+  on =: if(even?(i) p pulse((t - (beat / 2)) beat))
+  =>: hash-map("circle" vector(x y (2 + (3 * on))) "color" vector(0.95 0.9 0.5 (0.25 + (0.6 * on))) "blend" "add")
+
+defn wood-view(t beat):
+  p =: pulse(t beat)
+  flies =: mapv(\(firefly(_ t beat p)) range(14))
+  =>: concat(
+    vector(
+      hash-map("rect" [0 0 960 180] "color" '#0f1a1b')
+      hash-map("rect" [0 180 960 200] "color" '#0d1615')
+      hash-map("circle" [812 92 38] "color" vector(0.92 0.93 0.82 (0.85 + (0.15 * p))))
+      hash-map("circle" [812 92 (52 + (10 * p))] "color" vector(0.9 0.95 0.8 0.025) "blend" "add"))
+    mapv(\(hash-map("poly" _ "color" '#081010')) TREES)
+    flies)
+
+# --- title -------------------------------------------------------------------
+
+ROW-Y =: 196
+ROW-H =: 70
+ROW-X =: 250
+ROW-W =: 460
+
+defn title-row-at(s x y):
+  i =: quot((y - ROW-Y) ROW-H)
+  =>: if(((x >= ROW-X) && (x < (ROW-X + ROW-W)) && (y >= ROW-Y) && (i < count(s.songs))) i nil)
+
+defn fmt-ms(secs): str(if((secs >= 0) "+" "") clojure::math/round(secs * 1000) " ms")
+
+defn song-secs(song): count(song.order) * bar-secs(song)
+
+defn title-row(s i):
+  song =: get(s.songs i)
+  y =: ROW-Y + (i * ROW-H)
+  on =: i == s.sel
+  b =: get(s.best str(song.id "-" s.diff))
+  =>: vector(
+
+      hash-map("rect" vector(ROW-X y ROW-W (ROW-H - 8)) "color" if(on '#1d2d28e6' '#121d1acc'))
+      hash-map("rect" vector(ROW-X y 4 (ROW-H - 8)) "color" if(on get(COLORS rem(i 4)) '#26342f'))
+      txt(song.title (ROW-X + 18) (y + 10) 2.6 if(on INK '#b9c6bd'))
+      txt(str(song.by "   " song.bpm " bpm   " fmt-time(song-secs(song))) (ROW-X + 18) (y + 38) 1.5 DIM)
+      txt(if(b str(b.grade "  " b.score) "-") ((ROW-X + ROW-W) - 16) (y + 18) 2.4 if(b '#fff3a8' '#3d4d46') "align" "right"))
+
+defn title-view(s):
+  rows =: map(\(title-row(s _)) range(count(s.songs)))
+  st =: s.settings
+  =>: concat(
+    vector(
+      txt("THRUMWOOD" 480 64 6 INK "align" "center" "shadow" [0 3 '#00000088'])
+      txt("a rhythm game in a night wood" 480 122 2 DIM "align" "center")
+      txt(str("< " if((s.diff == "easy") "Easy" "Normal") " >") 480 162 2 '#f2b35a' "align" "center"))
+    apply(concat rows)
+    vector(
+      txt(str("Offset " fmt-ms(st.offset) "    C calibrates    [ ] nudge") 480 422 1.8 INK "align" "center")
+      txt(str("Note speed " format("%.1f" double(st.speed)) "    - =") 480 448 1.8 INK "align" "center")
+      txt("Enter plays    P watches the autopilot    D F J K or arrows or a pad play the lanes" 480 494 1.5 DIM "align" "center")
+      txt("Click the page once for sound in a browser" 480 514 1.3 '#55655d' "align" "center")))
+
+# --- playing -----------------------------------------------------------------
+
+defn note-y(s t hp): HIT-Y - ((t - hp) * (FALL * s.settings.speed))
+
+defn note-view(s p n hp):
+  l =: n.lane
+  x =: lane-x(l)
+  y =: note-y(s n.t hp)
+  c =: get(COLORS l)
+  held =: get(p.held l) == n.i
+  body =: if(n.end
+    vector(hash-map("rect" vector((x + 27) note-y(s n.end hp) 30 (if(held HIT-Y y) - note-y(s n.end hp)))
+                    "color" str(c if(held "dd" "77"))))
+    vector())
+  head =: if(held vector()
+    vector(hash-map("rect" vector((x + 7) (y - 9) (LANE-W - 14) 18) "color" c)
+           hash-map("rect" vector((x + 7) (y - 9) (LANE-W - 14) 5) "color" '#ffffff55')))
+  =>: concat(body head)
+
+defn visible?(s p n hp):
+  ahead =: (H / (FALL * s.settings.speed)) + 0.1
+  =>: (n.t < (hp + ahead)) && (if(n.end n.end n.t) > (hp - 0.3)) &&
+      (not(get(p.res n.i)) || (get(p.held n.lane) == n.i))
+
+defn lanes-view(s p hp):
+  mapv(\(lane-view(p hp _)) range(LANES))
+
+defn lane-view(p hp l):
+    f =: max(0 (1 - ((hp - get(p.flash l)) / 0.15)))
+    x =: lane-x(l)
+    =>: vector(
+      hash-map("rect" vector(x 0 LANE-W H) "color" if(even?(l) '#0a1412cc' '#0d1816cc'))
+      hash-map("rect" vector(x (HIT-Y - 40) LANE-W 80) "color" vector(1 1 1 (0.18 * f)) "blend" "add")
+      hash-map("rect" vector((x + 4) (HIT-Y - 3) (LANE-W - 8) 6) "color" get(COLORS l))
+      txt(get(KEYS l) (x + (LANE-W / 2)) (HIT-Y + 22) 2 if((f > 0) INK DIM) "align" "center"))
+
+defn fb-view(p hp):
+  mapv(\(fb-box(_ hp)) filter(\((hp - _.t) < 0.35) p.fb))
+
+defn fb-box(f hp):
+    age =: hp - f.t
+    x =: lane-x(f.lane)
+    a =: 1 - (age / 0.35)
+    =>: hash-map("rect" vector((x + 4) ((HIT-Y - 12) - (age * 60)) (LANE-W - 8) 24) "line" 2 "fill" false
+                 "color" str(get(GRADE-COLORS f.grade) format("%02x" int(a * 255))))
+
+defn judgement-view(p hp):
+  l =: p.last
+  if (l && ((hp - l.t) < 0.6)):
+    then:
+      g =: l.grade
+      ms =: clojure::math/round(l.d * 1000)
+      sub =: cond((g == "miss") "" (abs(ms) < 10) "on time" (ms < 0) str((- ms) " ms early") true str(ms " ms late"))
+      =>: vector(
+        txt(clojure::string/upper-case(g) 480 286 3.4 get(GRADE-COLORS g) "align" "center" "shadow" [0 2 '#000000aa'])
+        txt(sub 480 324 1.6 DIM "align" "center"))
+    else: vector()
+
+defn hud-view(s p hp):
+  song =: get(s.songs p.song)
+  c =: p.counts
+  prog =: clamp((hp / (p.end - 1.2)) 0 1)
+  judged =: ((c.perfect + c.great) + (c.good + c.miss))
+  acc =: if((judged > 0) (((c.perfect + (c.great * 0.7)) + (c.good * 0.4)) / judged) 1)
+  =>: vector(
+    hash-map("rect" [0 0 960 4] "color" '#1c2925')
+    hash-map("rect" vector(0 0 (960 * prog) 4) "color" get(COLORS 0))
+    txt(song.title 32 30 2.4 INK)
+    txt(str(if((p.diff == "easy") "Easy" "Normal") "  " song.bpm " bpm" if(p.auto "   AUTOPILOT" "")) 32 64 1.6 DIM)
+    txt(fmt-int(p.score) 32 110 4 INK)
+    txt(str(fmt-percent(acc 1)) 32 160 2.2 DIM)
+    txt(if((p.combo > 1) str(p.combo) "") 32 220 4.6 '#fff3a8')
+    txt(if((p.combo > 1) "combo" "") 32 276 1.8 DIM)
+    txt(str("perfect " c.perfect) 760 300 1.6 get(GRADE-COLORS "perfect"))
+    txt(str("great   " c.great) 760 326 1.6 get(GRADE-COLORS "great"))
+    txt(str("good    " c.good) 760 352 1.6 get(GRADE-COLORS "good"))
+    txt(str("miss    " c.miss) 760 378 1.6 get(GRADE-COLORS "miss"))
+    txt(str("holds   " c.hold " / " (c.hold + c.drop)) 760 404 1.6 get(GRADE-COLORS "hold"))
+    txt("Esc leaves" 32 506 1.4 '#55655d'))
+
+defn countdown-view(p hp):
+  if (hp < 0):
+    then:
+      n =: int(clojure::math/ceil((- hp) / p.beat))
+      =>: if((n <= 4) vector(txt(str(n) 480 200 6 INK "align" "center")) vector())
+    else: vector()
+
+defn play-view(s):
+  p =: s.play
+  hp =: heard(s p)
+  notes =: map(\(note-view(s p _ hp)) filter(\(visible?(s p _ hp)) p.notes))
+  =>: concat(
+    wood-view(hp p.beat)
+    apply(concat lanes-view(s p hp))
+    apply(concat notes)
+    fb-view(p hp)
+    hud-view(s p hp)
+    judgement-view(p hp)
+    countdown-view(p hp)
+    touch-controls-view(s.act))
+
+# --- calibration -------------------------------------------------------------
+
+defn calib-view(s):
+  c =: s.calib
+  off =: if((count(c.taps) > 0) calib-offset(c) s.settings.offset)
+  t =: (s.clock - c.c0) - off
+  p =: pulse(t CAL-BEAT)
+  k =: int(floor(t / CAL-BEAT))
+  =>: concat(
+    wood-view(t CAL-BEAT)
+    vector(
+      txt("CALIBRATION" 480 52 3.4 INK "align" "center")
+      txt("Tap space (or any lane key) on every click." 480 104 2 DIM "align" "center")
+      hash-map("circle" vector(480 270 (70 + (26 * p))) "color" vector(0.55 0.85 0.45 (0.15 + (0.5 * p))) "blend" "add")
+      hash-map("circle" [480 270 64] "color" '#0f1a17')
+      txt(if(c.done "done" if((t < 0) "listen" str(min(CAL-BEATS (k + 1)) " / " CAL-BEATS))) 480 256 2.4 INK "align" "center")
+      txt(str("taps counted " count(c.taps)) 480 392 1.8 DIM "align" "center")
+      txt(str("offset " fmt-ms(off)) 480 420 2.4 '#fff3a8' "align" "center")
+      txt(cond(
+            not(c.done) "The ring flashes when you should hear the click, with the offset found so far."
+            (count(c.taps) >= 6) "Enter keeps this offset    R tries again    Esc leaves it as it was"
+            true "Too few taps landed near a click.    R tries again    Esc leaves")
+          480 470 1.6 DIM "align" "center")))
+
+# --- results -----------------------------------------------------------------
+
+defn results-view(s):
+  p =: s.play
+  song =: get(s.songs p.song)
+  c =: p.counts
+  acc =: accuracy(p)
+  late =: mean(p.deltas)
+  hint =: cond(
+    (count(p.deltas) < 8) ""
+    (abs(late) < 0.012) "Your timing sits right on the beat."
+    (late > 0) str("You played " clojure::math/round(late * 1000) " ms late on average, so a higher offset (]) would centre it.")
+    true str("You played " clojure::math/round((- late) * 1000) " ms early on average, so a lower offset ([) would centre it."))
+  =>: concat(
+    wood-view(s.clock 0.6)
+    vector(
+      hash-map("rect" [230 40 500 460] "color" '#0d1715ee')
+      txt(song.title 480 64 2.6 INK "align" "center")
+      txt(grade-letter(acc) 480 104 11 '#fff3a8' "align" "center" "shadow" [0 4 '#00000099'])
+      txt(fmt-int(p.score) 480 212 3.4 INK "align" "center")
+      txt(str(fmt-percent(acc 1) "    max combo " p.max-combo) 480 256 2 DIM "align" "center")
+      txt(str("perfect " c.perfect "   great " c.great "   good " c.good "   miss " c.miss) 480 300 1.7 INK "align" "center")
+      txt(str("holds kept " c.hold " of " (c.hold + c.drop)) 480 326 1.7 INK "align" "center")
+      txt(hint 480 370 1.4 DIM "align" "center")
+      txt(cond(p.auto "The autopilot's scores aren't kept." s.new-best "A new best!" true "") 480 406 2 '#9be38f' "align" "center")
+      txt("Enter goes back    R plays again" 480 456 1.7 DIM "align" "center")))
+
+defn draw-all(s):
+  case s.mode:
+    "play": play-view(s)
+    "calib": calib-view(s)
+    "results": results-view(s)
+    else: concat(wood-view(s.clock 0.6) title-view(s))
