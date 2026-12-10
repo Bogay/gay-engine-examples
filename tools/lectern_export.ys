@@ -1,0 +1,110 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Export a Lectern deck: one PNG per slide (every build out), and a PDF.
+#
+#     gay-engine script tools/lectern_export.ys DECK [--out DIR] [--scale N] [--theme dusk|paper]
+#
+# DECK is a deck's name as the picker lists it (`lectern`, `standup`) or a path
+# to a Markdown deck in lectern/decks/. The deck is played headless by
+# `gay-engine shot` (GE=path/to/gay-engine, default `gay-engine` on the PATH),
+# so the pictures are exactly what the audience sees: it picks the deck, jumps
+# to each slide by typing its number, brings out its builds and waits for the
+# transitions, at `--scale` (2: 2560 x 1440). The PDF needs ImageMagick
+# (`magick`, or `convert`). Run it from the repository's top folder.
+#
+# Three runs of `shot`: one to find the deck in the picker, one to read the
+# deck (the slides and their builds, from `--state`), one to take the pictures.
+
+GE =: ENV.get("GE" "gay-engine")
+DT =: 1 / 60
+NO-MOUSE =: hash-map('x' 0 'y' 0 'down' false 'pressed' false 'released' false 'wheel' 0 'wheel-x' 0)
+
+# ---- an input recording, a tick at a time (as tools/make_input.ys writes them)
+
+defn on(ks): zipmap(ks repeat(true))
+
+defn frame(inp keys pressed released=[]):
+  ticks =: count(inp)
+  conj inp:
+    hash-map('dt' DT 'tick' ticks 'keys' on(keys) 'pressed' on(pressed) 'released' on(released) 'mouse' NO-MOUSE)
+
+defn idle(inp n): reduce(\(frame(_1 [] [])) inp range(n))
+
+defn press(inp key gap=2):
+  idle: frame(frame(inp [key] [key]) [] [] [key]) gap
+
+defn press-all(inp keys gap=2): reduce(\(press(_1 _2 gap)) inp keys)
+
+defn jsonl(inp): str(join("\n" map(json/dump cons({"seed" 1} inp))) "\n")
+
+defn open-deck(inp index):
+  inp =: press-all(idle(inp 3) repeat(index "down"))
+  =>: press(inp "enter" 6)
+
+# ---- shot
+
+defn shot(inp tmp name at=nil scale=1):
+  path =: "$tmp/$name.jsonl"
+  state =: "$tmp/$name.json"
+  cmd =: concat([GE "shot" "lectern" "--input" path "--out" "$tmp/$name.png" "--state" state "--scale" str(scale)]
+                if(at ["--at" join("," at)] []))
+  asks:
+    ask: write-file(path jsonl(inp))
+    r =: ask(run(cmd {"capture" true "check" false}))
+    when not(r.ok):
+      exit: 1 str("shot failed\n" r.out "\n" r.err)
+    text =: ask(read-file(state))
+    =>: json/load(text)
+
+defn option(argv name):
+  i =: first(keep-indexed(\(when((_2 == name) _1)) argv))
+  =>: when(i nth(argv inc(i)))
+
+defn pad(n w): str(join(repeat((w - count(str(n))) "0")) n)
+
+defn main(& _):
+  argv =: ARGV
+  deck =: first(argv)
+  theme =: option(argv "--theme")
+  scale =: option(argv "--scale") || "2"
+  name =: clojure::string/replace(last(clojure::string/split((deck || "") /\//)) /\.[^.]*$/ "")
+  out =: option(argv "--out") || "out/lectern-$name"
+  asks:
+    when not(deck) || (theme && not(contains?(set(["dusk" "paper"]) theme))):
+      exit: 2 "usage -- lectern_export.ys DECK [--out DIR] [--scale N] [--theme dusk|paper]"
+    ask: make-dir(out)
+    tmp =: ask(temp-dir())
+    # 1. Where the deck is in the picker.
+    picker =: shot(idle([] 3) tmp "picker")
+    names =: mapv(\(get(_ "name")) get(picker "decks"))
+    index =: first(keep-indexed(\(when((_2 == name) _1)) names))
+    when not(index):
+      exit: 1 str("no deck " pr-str(name) "; the picker lists " join(", " names))
+    # 2. The deck itself: how many slides, how many builds each.
+    state =: shot(idle(open-deck([] index) 3) tmp "deck")
+    flip =: theme && (theme != get(state "theme"))
+    slides =: get-in(state ["deck" "slides"])
+    # 3. Each slide: type its number, Enter, every build, wait, picture.
+    start =: if(flip press(open-deck([] index) "t") open-deck([] index))
+    made =:
+      reduce _ [start []] map-indexed(vector slides):
+        fn([inp at] [i sl]):
+          inp =: press-all(inp map(str seq(str(inc(i)))))
+          inp =: press(inp "enter" 4)
+          inp =: press-all(inp repeat(get(sl "steps" 0) "space") 4)
+          inp =: idle(inp 40)
+          =>: vector(idle(inp 1) conj(at count(inp)))
+    inp at =: made
+    shot: inp tmp "slides" at scale
+    pngs =: map-indexed(\(vector(str(tmp "/slides-" pad(_2 5) ".png") str(out "/slide-" pad(inc(_1) 2) ".png"))) at)
+    for-asks [[src dst] pngs]:
+      ask: move-file(src dst)
+    ask: remove-tree(tmp)
+    say: "$count(pngs) slides in $out"
+    pdf =: "$out/$name.pdf"
+    density =: str((144 * parse-double(scale)) / 2)
+    files =: map(second pngs)
+    m =: ask(run(concat(["magick"] files ["-density" density pdf]) {"capture" true "check" false}))
+    c =: if(m.ok m ask(run(concat(["convert"] files ["-density" density pdf]) {"capture" true "check" false})))
+    say: if(c.ok "wrote $pdf" "no ImageMagick (magick or convert) -- the PNGs are there, but no PDF")

@@ -170,12 +170,12 @@ the same room.
 
 ## Exporting
 
-- `tools/lectern_export.py` plays the deck headless
+- `tools/lectern_export.ys` plays the deck headless
 - One PNG per slide with `shot --scale 2`: 2560 x 1440
-- Joined into a PDF with Pillow
+- Joined into a PDF with ImageMagick
 
 ```bash
-python3 tools/lectern_export.py lectern/decks/lectern.md
+gay-engine script tools/lectern_export.ys lectern/decks/lectern.md
 ```
 
 Notes:

@@ -1,0 +1,87 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# One-hour soak of the examples in windows under one display:
+#   xvfb-run -a -s "-screen 0 1920x1080x24" gay-engine script tools/soak.ys
+# Samples each game's RSS (kB) about once a minute into out/soak/rss.csv.
+# SOAK_MINUTES=5 for a short check; GE=path/to/gay-engine for an uninstalled build;
+# SOAK_DIR for another folder. Run it from the repository's top folder. Needs xdotool.
+
+GE =: ENV.get("GE" "gay-engine")
+DIR =: ENV.get("SOAK_DIR" "out/soak")
+MINUTES =: parse-long(ENV.get("SOAK_MINUTES" "60"))
+GAMES =: vector("sprout" "foundry" "nightglow" "gloamwell" "thornwake" "bramblekeep")
+
+# The game in its window, its output (stdout and stderr) in DIR/NAME.log.
+START =: 'exec "$0" run "$1" > "$2" 2>&1'
+# Keys to the window named $0 (focused first, when there is one).
+KEY =: 'W=$(xdotool search --name "$0" | head -1); [ -n "$W" ] && xdotool windowfocus --sync $W 2>/dev/null; shift; xdotool key "$@"'
+
+# Send keys (xdotool key's arguments) to the window titled title.
+defn send-keys(title & keys): run(concat(["sh" "-c" KEY title "-"] keys) {"check" false})
+
+# The game's resident memory in kB, or "dead".
+defn rss(proc):
+  status =: "/proc/$(proc.pid)/status"
+  asks:
+    alive =: ask(file-exists?(status))
+    text =: if(alive ask(read-file(status)) "")
+    m =: re-find(/VmRSS:\s+(\d+)/ text)
+    =>: if(m second(m) "dead")
+
+defn sample(procs m):
+  asks:
+    rows =: map-asks(GAMES \(rss(get(procs _))))
+    ask: append-file("$DIR/rss.csv" str(join("," cons(m rows)) "\n"))
+
+# Keep things going: Sprout walks right a bit, Nightglow/Gloamwell/Bramblekeep
+# restart after a run ends.
+defn minute():
+  asks:
+    ask: send-keys("Sprout" "--delay" "0" "Right" "Right" "space")
+    ask: send-keys("Nightglow" "Return")
+    ask: send-keys("Gloamwell" "Return")
+    ask: send-keys("Bramblekeep" "Return")
+    for-asks [_ range(2)]:
+      ask: sleep(25000)
+      ask: send-keys("Gloamwell" "--delay" "0" "Right" "Down" "space")
+    ask: sleep(8000)
+
+defn main():
+  asks:
+    ask: remove-tree(DIR)
+    ask: make-dir(DIR)
+    procs =:
+      map-asks GAMES:
+        fn(g):
+          asks:
+            p =: ask(spawn(["sh" "-c" START GE g "$DIR/$g.log"]))
+            ask: sleep(4000)
+            =>: p
+    procs =: zipmap(GAMES procs)
+    # Start each: Sprout play level 1; Foundry new factory + stress; Nightglow watch; Gloamwell delve;
+    # Thornwake watch (its autopilot starts a new run whenever one ends); Bramblekeep watch the
+    # gardener on the meadow (Return on the results picks Again).
+    ask: send-keys("Sprout" "Return")
+    ask: sleep(1000)
+    ask: send-keys("Sprout" "Return")
+    ask: send-keys("Foundry" "Return")
+    ask: sleep(1000)
+    ask: send-keys("Foundry" "b")
+    ask: send-keys("Nightglow" "Down")
+    ask: sleep(500)
+    ask: send-keys("Nightglow" "Return")
+    ask: send-keys("Gloamwell" "Return")
+    for-asks [k ["Down" "Down" "Return"]]:
+      ask: send-keys("Thornwake" k)
+      ask: sleep(500)
+    for-asks [k ["Down" "Down" "Return"]]:
+      ask: send-keys("Bramblekeep" k)
+      ask: sleep(500)
+    ask: write-file("$DIR/rss.csv" str(join("," cons("minute" GAMES)) "\n"))
+    for-asks [m range(inc(MINUTES))]:
+      sample: procs m
+      _ =: minute()
+    for-asks [g GAMES]:
+      ask: kill(get(procs g))
+    ask: append-file("$DIR/rss.csv" "done\n")

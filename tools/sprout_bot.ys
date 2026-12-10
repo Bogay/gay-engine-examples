@@ -1,0 +1,94 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Find an input recording that plays a Sprout level to the flag.
+#
+# A greedy search over short input steps: each round tries a few steps
+# (run, jump while running, wait, back off) after the best recordings so far,
+# runs them headless with `gay-engine shot --state`, and keeps the steps that
+# got the hero furthest along without a fall. The result is a normal recording
+# for `gay-engine replay`, `shot --input` and `movie`.
+#
+#     gay-engine script tools/sprout_bot.ys LEVEL OUT.jsonl [--saves DIR] [--rounds N] [--beam N] [--vertical]
+#
+# Run it from the repository's top folder (GE: the gay-engine to use). Slow (a
+# shot per try, eight at once) but needs nothing but the engine.
+
+GE =: ENV.get("GE" "gay-engine")
+TRIES =: vector("20 right" "12 right+space" "24 right+space" "36 right+space"
+                "8 left" "10" "16 left+space" "6 right+space")
+WORKERS =: 8
+
+defn menu-steps(level):
+  concat(["5" "1 enter" "5"] apply(concat repeat(dec(level) ["1 down" "2"])) ["1 enter" "40"])
+
+defn result(s):
+  lv =: get(s "lv" {})
+  hero =: get-in(s ["physics" "bodies" "hero"] {})
+  =>: hash-map('x' get(hero "x" 0) 'y' get(hero "y" 0) 'deaths' get(lv "deaths" 0)
+               'got' get(lv "got" 0) 'done' get(lv "done" false) 'scene' get(s "scene"))
+
+defn score(r vertical):
+  if r.done:
+    =>: 1000000000
+    # A tower climbs up: progress is height; elsewhere it is x.
+    =>: (if(vertical (0 - r.y) r.x) + (20 * r.got)) - (1000 * r.deaths)
+
+# Play each list of steps (at most WORKERS of them) at once: their results.
+defn play-wave(wave dirs saves):
+  asks:
+    ask-all: mapv(\(run(concat([GE "script" "tools/make_input.ys" str(_2 "/in.jsonl")] _1))) wave dirs)
+    ask-all:
+      vec:
+        for [steps d] map(vector wave dirs):
+          =>: run(concat([GE "shot" "sprout" "--input" "$d/in.jsonl" "--out" "$d/o.png" "--state" "$d/state.json"]
+                         if(saves ["--saves" saves] []))
+                  {"capture" true "check" false})
+    texts =: ask-all(mapv(\(read-file(str(_ "/state.json"))) take(count(wave) dirs)))
+    =>: mapv(\(result(json/load(_))) texts)
+
+defn play-all(cands dirs saves):
+  asks:
+    waves =: partition-all(WORKERS cands)
+    results =: map-asks(waves \(play-wave(_ dirs saves)))
+    =>: apply(concat results)
+
+defn option(argv name):
+  i =: first(keep-indexed(\(when((_2 == name) _1)) argv))
+  =>: when(i nth(argv inc(i)))
+
+defn main(& _):
+  argv =: ARGV
+  level =: parse-long(get(argv 0 "0"))
+  out =: get(argv 1)
+  saves =: option(argv "--saves")
+  rounds =: parse-long(option(argv "--rounds") || "60")
+  beam-width =: parse-long(option(argv "--beam") || "3")
+  vertical =: some(\(_ == "--vertical") argv)
+  asks:
+    when not(out) || (level < 1):
+      exit: 2 "usage -- sprout_bot.ys LEVEL OUT.jsonl [--saves DIR] [--rounds N] [--beam N] [--vertical]"
+    root =: ask(temp-dir())
+    dirs =: mapv(\(str(root "/" _)) range(WORKERS))
+    each-ask: dirs \(ask(make-dir(_)))
+    found =: search(0 [menu-steps(level)] nil rounds beam-width vertical dirs saves)
+    steps best =: found
+    ask: run(concat([GE "script" "tools/make_input.ys" out] steps ["90"]))
+    ask: remove-tree(root)
+    say: str(if(best.done "done " "not done ") json/dump(best))
+
+# One round after another: try each step after each recording of the beam,
+# keep the best few. [the best steps, their result] at the end.
+defn search(i beam best rounds width vertical dirs saves):
+  if (i >= rounds) || (best && best.done):
+    =>: vector(first(beam) best)
+    =>: search-round(i beam rounds width vertical dirs saves)
+
+defn search-round(i beam rounds width vertical dirs saves):
+  cands =: for([b beam t TRIES] conj(vec(b) t))
+  asks:
+    results =: play-all(cands dirs saves)
+    ranked =: sort-by(\(0 - score(second(_) vertical)) map(vector cands results))
+    top =: first(ranked)
+    say: str(i " " last(first(top)) " " json/dump(second(top)))
+    =>: search(inc(i) mapv(first take(width ranked)) second(top) rounds width vertical dirs saves)
