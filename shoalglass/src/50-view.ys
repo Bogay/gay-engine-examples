@@ -1,0 +1,148 @@
+!ys-0
+
+# Drawing. Everything on the desk is drawn in desktop pixels; a window's
+# canvas draws its box's part, moved so the box's corner is at 0 0.
+
+defn draw-all(s):
+  cond:
+    (s.mode == "start"): backdrop(s)
+    s.real: vec(concat(mapv(partial(box-canvas s) s.boxes) backdrop(s) panel(s)))
+    else: vec(concat(backdrop(s) desk(s) bar(s)))
+
+# --- one box ------------------------------------------------------------------
+
+# Each window's canvas, the size its window was last given.
+defn box-canvas(s b):
+  hash-map("canvas" b.id "size" vector(b.sw b.sh)
+    "draw" vector(hash-map("group" box-scene(s b) "x" (0 - b.x) "y" (0 - b.y))))
+
+defn box-scene(s b):
+  cond:
+    heron?(b): heron-draw(b)
+    else: vec(concat(water-draw(b) ripples-in(s b) fish-in(s b)))
+
+defn water-draw(b):
+  r =: water-rect(b)
+  c =: window-center(r)
+  rim =: hash-map("rect" r "color" RIM "fill" false "line" 2)
+  halo =: hash-map("rect" rect(b) "color" '#7fd8e61c')
+  cond:
+    (b.kind == "spring"): spring-draw(r c halo rim)
+    (b.kind == "well"): well-draw(r c halo rim)
+    (b.water > 0): pond-draw(b r halo rim)
+    else: mud-draw(r c halo)
+
+defn spring-draw(r c halo rim):
+  body =: hash-map("rect" r "color" '#1f6f7acc')
+  glow =: hash-map("circle" vector(c.0 c.1 34) "color" '#9ff6ff22')
+  eye =: hash-map("circle" vector(c.0 c.1 14) "color" '#c9fbff66')
+  =>: vector(halo body rim glow eye txt("spring" (r.0 + 8) (r.1 + 6) 13 DIM))
+
+defn well-draw(r c halo rim):
+  body =: hash-map("rect" r "color" '#141f4add')
+  glow =: hash-map("circle" vector(c.0 c.1 40) "color" '#f4f0c814')
+  glow2 =: hash-map("circle" vector(c.0 c.1 26) "color" '#f4f0c833')
+  moon =: hash-map("circle" vector(c.0 c.1 15) "color" '#f4f0c8')
+  bite =: hash-map("circle" vector((c.0 + 6) (c.1 - 4) 12) "color" '#141f4a')
+  =>: vector(halo body rim glow glow2 moon bite txt("moonwell" (r.0 + 8) (r.1 + 6) 13 DIM))
+
+defn pond-draw(b r halo rim):
+  body =: hash-map("rect" r "color" WATER)
+  deep =: hash-map("rect" vector((r.0 + 14) (r.1 + 14) max(0 (r.2 - 28)) max(0 (r.3 - 28))) "color" DEEP)
+  meter =: hash-map("rect" vector((r.0 + 8) ((r.1 + r.3) - 8) ((r.2 - 16) * b.water) 3) "color" '#bff4ffaa')
+  =>: vector(halo body deep rim meter)
+
+defn mud-draw(r c halo):
+  body =: hash-map("rect" r "color" MUD)
+  crack =: hash-map("polyline" vector((r.0 + 10) (c.1 - 6) (c.0 - 8) (c.1 + 4) (c.0 + 12) (c.1 - 3) ((r.0 + r.2) - 10) (c.1 + 6)) "color" '#3b2c1e' "width" 2)
+  =>: vector(halo body crack txt("dry, stir it" (r.0 + 8) (r.1 + 6) 12 '#c8b49a'))
+
+defn fish-draw(f):
+  a =: det-atan2(f.vy f.vx)
+  tx =: f.x - (det-cos(a) * 6)
+  ty =: f.y - (det-sin(a) * 6)
+  glow =: hash-map("circle" vector(f.x f.y 11) "color" '#9ff6ff26')
+  tail =: hash-map("circle" vector(tx ty 3.2) "color" '#6fd3e0')
+  =>: vector(glow tail hash-map("circle" vector(f.x f.y 4.5) "color" GLOW))
+
+defn fish-in(s b):
+  r =: vector((b.x - 12) (b.y - 12) (b.w + 24) (b.h + 24))
+  =>: vec(mapcat(fish-draw filter(\(window-contains?(r [_.x _.y])) s.fish)))
+
+defn ripple-draw(s p):
+  age =: s.t - p.t
+  c =: p.color
+  =>: hash-map("circle" vector(p.x p.y (5 + (age * 45))) "fill" false "line" 1.5
+    "color" vector(c.0 c.1 c.2 max(0 (0.9 - (age * 0.75)))))
+
+defn ripples-in(s b):
+  mapv(partial(ripple-draw s) filter(\(window-contains?(rect(b) [_.x _.y])) s.ripples))
+
+# A heron from the side, its beak down while it swallows.
+defn heron-draw(b):
+  cx =: b.x + (b.w / 2)
+  y =: b.y
+  h =: b.h
+  bk =: beak(b)
+  eating =: b.gulp > 0
+  head =: if(eating vector((cx + 4) (y + (h * 0.5))) vector((cx + 14) (y + (h * 0.2))))
+  tip =: if(eating vector(bk.0 bk.1) vector((head.0 + 24) (head.1 + 5)))
+  leg =: '#9aa6b2'
+  vector:
+    hash-map("circle" vector(bk.0 bk.1 26) "fill" false "line" 1 "color" if((b.rest > 0) '#ff8f7a22' '#ff8f7a66'))
+    hash-map("polyline" vector((cx - 6) (y + (h * 0.55)) (cx - 9) ((y + h) - 6)) "color" leg "width" 2)
+    hash-map("polyline" vector((cx + 2) (y + (h * 0.55)) (cx + 4) ((y + h) - 6)) "color" leg "width" 2)
+    hash-map("circle" vector((cx - 4) (y + (h * 0.46)) 18) "color" '#b8c4cf')
+    hash-map("circle" vector((cx - 12) (y + (h * 0.44)) 12) "color" '#8d9aa8')
+    hash-map("polyline" vector((cx + 6) (y + (h * 0.4)) head.0 head.1) "color" '#c9d3dc' "width" 5 "cap" "round")
+    hash-map("polyline" vector(head.0 head.1 tip.0 tip.1) "color" '#f2c14e' "width" 3 "cap" "round")
+    hash-map("circle" vector(head.0 head.1 7) "color" '#dfe6ec')
+    hash-map("circle" vector((head.0 + 2) (head.1 - 2) 1.6) "color" '#1b2230')
+
+# --- the main window ---------------------------------------------------------
+
+defn star(s i):
+  hash-map("circle" vector((noise(i 1) * s.sw) (noise(i 2) * s.sh) (0.6 + noise(i 3))) "color" '#5d6b8a')
+
+defn backdrop(s): mapv(partial(star s) range(70))
+
+# Where the game plays in the main window alone: each box as it would be on
+# the desktop, cut to its own edges, with a faint frame for its window.
+defn desk-box(s b):
+  frame =: hash-map("rect" rect(b) "color" if((get(s.drag "id") == b.id) '#bff4ff' '#7fd8e640') "fill" false "line" 1)
+  =>: vector(hash-map("group" box-scene(s b) "clip" rect(b)) frame)
+
+defn desk(s):
+  dragged =: filter(\(get(s.drag "id") == _.id) s.boxes)
+  rest =: remove(\(get(s.drag "id") == _.id) s.boxes)
+  order =: concat(remove(heron? rest) dragged filter(heron? rest))
+  =>: vec(mapcat(partial(desk-box s) order))
+
+defn message(s):
+  cond:
+    (s.mode == "won"): "The shoal is home! Enter for the next level"
+    (s.mode == "lost"): "Too few fish are left. R to try again"
+    else: "Drag the ponds into a path. Right-click or S stirs a pond"
+
+# A dot per fish of the level: home (gold), lost (red), swimming, to come.
+defn dots(s x y):
+  n =: s.total
+  alive =: count(s.fish)
+  kinds =: concat(repeat(s.saved '#ffe08a') repeat(s.lost '#ff8f7a') repeat(alive GLOW) repeat((n - s.saved - s.lost - alive) '#2e4456'))
+  =>: vec(map-indexed(\(hash-map("circle" vector((x + (_1 * 15)) y 5) "color" _2)) kinds))
+
+defn counts(s): str("Home " s.saved " / " s.need "    Lost " s.lost)
+defn level-name(s): str("Level " (s.level + 1) " - " get(level(s.level) "name"))
+
+# The small panel window beside the ponds.
+defn panel(s):
+  bg =: hash-map("rect" vector(0 0 PANEL.0 PANEL.1) "color" '#0e1830')
+  words =: vector(txt("Shoalglass" 18 14 22 INK) txt(level-name(s) 18 44 15 DIM) txt(counts(s) 18 70 17 INK))
+  more =: vector(txt(message(s) 18 126 12 DIM) txt("R again   1 2 3 levels   Esc quit" 18 156 12 FAINT))
+  =>: vec(concat([bg] words dots(s 24 108) more))
+
+# A bar across the top of the desk where it is all in the main window.
+defn bar(s):
+  words =: vector(txt("Shoalglass" 30 16 24 INK) txt(level-name(s) 190 22 16 DIM) txt(counts(s) 420 20 18 INK))
+  more =: vector(txt(message(s) 30 (s.sh - 26) 14 DIM) txt("R again   1 2 3 levels   Esc quit" (s.sw - 30) (s.sh - 26) 13 FAINT "align" "right"))
+  =>: vec(concat(words dots(s 640 31) more))

@@ -1,0 +1,127 @@
+!ys-0
+
+# The desk: every window of the level as a box on the desktop, the water in
+# each, and which water leads to the moonwell.
+#
+# A box is a map: id, kind (spring, well, pond or heron), x y w h on the
+# desktop, the full size bw bh it shrinks from, water (1 full, 0 dry), and
+# sw sh, the size last sent to its window. Where windows can be placed
+# (s.real) each is a window of its own; elsewhere the main window draws the
+# whole desk and the game moves the boxes itself.
+
+# The play area: the middle of the primary monitor, or of the main window
+# when the game plays in that alone.
+defn play-area(s in):
+  cond:
+    s.real: monitor-area(window-monitor(in))
+    else: vector(30 70 (s.sw - 60) (s.sh - 100))
+
+defn monitor-area(m):
+  aw =: min(1100 (m.2 - 60))
+  ah =: min(640 (m.3 - 100))
+  =>: vector((m.0 + ((m.2 - aw) / 2)) (m.1 + ((m.3 - ah) / 2)) aw ah)
+
+# A box of size sz at fraction f of area a (its top-left corner, kept inside).
+defn place-at(a f sz): vector(round(a.0 + (f.0 * (a.2 - sz.0))) round(a.1 + (f.1 * (a.3 - sz.1))))
+
+defn make-box(id kind xy sz):
+  hash-map("id" id "kind" kind "x" xy.0 "y" xy.1 "w" sz.0 "h" sz.1 "bw" sz.0 "bh" sz.1 "water" 1 "sw" sz.0 "sh" sz.1)
+
+defn heron-box(a i path):
+  pts =: mapv(fn([f] place-at(a f HERON)) path)
+  =>: merge(make-box(str("heron-" (i + 1)) "heron" first(pts) HERON) hash-map("path" pts "leg" 1 "rest" 0 "gulp" 0))
+
+defn pond-box(L a i f): make-box(str("pond-" (i + 1)) "pond" place-at(a f L.pond) L.pond)
+
+# Every box of level L in area a, in drawing order.
+defn level-boxes(L a):
+  spring =: make-box("spring" "spring" place-at(a L.spring [200 150]) [200 150])
+  well =: make-box("well" "well" place-at(a L.well [210 160]) [210 160])
+  ponds =: map-indexed(partial(pond-box L a) L.ponds)
+  herons =: map-indexed(partial(heron-box a) L.herons)
+  =>: vec(concat([spring well] ponds herons))
+
+defn box-of(s id): first(filter(\(_.id == id) s.boxes))
+defn rect(b): vector(b.x b.y b.w b.h)
+defn heron?(b): b.kind == "heron"
+defn pond?(b): b.kind == "pond"
+
+# Water: inside a box's rim, in every box but the herons' and the dry ponds.
+defn wet?(b): not(heron?(b)) && (not(pond?(b)) || (b.water > 0))
+defn water-rect(b): vector((b.x + 6) (b.y + 6) (b.w - 12) (b.h - 12))
+defn waters(s): filterv(wet? s.boxes)
+defn in-water?(b p): window-contains?(water-rect(b) p)
+
+# How many crossings from each wet box to the moonwell: well 0, a pond whose
+# water overlaps the well's 1, and so on; boxes with no way there are left out.
+defn hops(ws):
+  start =: reduce(\(if((_2.kind == "well") assoc(_1 _2.id 0) _1)) hash-map() ws)
+  pairs =: mapcat(fn([a] map(fn([b] vector(a b)) ws)) ws)
+  =>: reduce(fn([d _] reduce(relax-pair d pairs)) start range(count(ws)))
+
+defn relax-pair(d ab):
+  a =: ab.0
+  b =: ab.1
+  da =: get(d a.id)
+  db =: get(d b.id)
+  cond:
+    nil?(da): d
+    nil?(window-overlap(water-rect(a) water-rect(b))): d
+    (nil?(db) || (db > (da + 1))): assoc(d b.id (da + 1))
+    else: d
+
+# Where a fish at p heads: the middle of the moonwell, or of the water its
+# box shares with the next box on the way there; nil with no way.
+defn way-on(ws d p):
+  here =: filter(\(in-water?(_ p)) ws)
+  best =: first(sort-by(\(get(d _.id 99)) here))
+  k =: when(best get(d best.id))
+  cond:
+    nil?(k): nil
+    (k == 0): window-center(water-rect(best))
+    else: crossing(ws d best k)
+
+defn crossing(ws d best k):
+  nexts =: filter(\(get(d _.id) == (k - 1)) ws)
+  shared =: remove(nil? map(\(window-overlap(water-rect(best) water-rect(_))) nexts))
+  =>: when(seq(shared) window-center(first(shared)))
+
+# --- windows ------------------------------------------------------------------
+
+# The look of each kind of window: see-through and borderless, herons on top
+# and letting clicks through to the ponds under them.
+defn looks(b):
+  base =: hash-map("transparent" true "decorations" false "title" str("Shoalglass " b.id))
+  cond:
+    heron?(b): merge(base hash-map("always-on-top" true "click-through" true))
+    else: base
+
+defn open-fx(b): window-open(b.id b.id merge(looks(b) hash-map("xy" vector(b.x b.y) "size" vector(b.w b.h))))
+
+# The effects that make the open windows the level's boxes: close the ones the
+# level has no box for, place the ones it has, open the rest.
+defn level-windows(s):
+  ids =: set(map(\(_.id) s.boxes))
+  shut =: map(window-shut remove(ids s.opened))
+  keep =: map(\(if(contains?(set(s.opened) _.id) window-place(_.id rect(_)) open-fx(_))) s.boxes)
+  =>: vec(concat(shut keep))
+
+# Each update where windows can be placed: the ponds, spring and well are
+# where the player left them (herons are where the game put them), and a
+# window the player closed opens again.
+defn sync-boxes(s in):
+  closed =: set(window-closed(in))
+  s =: assoc(s "opened" vec(remove(closed s.opened)))
+  boxes =: mapv(partial(read-box in) s.boxes)
+  missing =: filter(\(not(contains?(set(s.opened) _.id))) boxes)
+  s =: assoc(s "boxes" boxes "opened" vec(concat(s.opened map(\(_.id) missing))))
+  =>: reduce(\(push-fx(_1 open-fx(_2))) s missing)
+
+defn read-box(in b):
+  r =: window-box(in b.id)
+  cond:
+    heron?(b): b
+    nil?(r): b
+    else: assoc(b "x" r.0 "y" r.1)
+
+defn push-fx(s e): update-in(s ["out"] conj e)
