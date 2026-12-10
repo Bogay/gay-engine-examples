@@ -94,11 +94,11 @@ editor's preview.
 ## Running and checking
 
 ```bash
-gay-engine run weftwork          # the app (saves go to weftwork/user/)
-gay-engine test weftwork         # 2 files, 40 checks
-gay-engine shot weftwork --out out/weftwork.png --ticks 2
+gay run weftwork          # the app (saves go to weftwork/user/)
+gay test weftwork         # 2 files, 40 checks
+gay shot weftwork --out out/weftwork.png --ticks 2
 # the web export, from an engine checkout after scripts/build-web.sh (#355)
-gay-engine bundle ../gay-engine-examples/weftwork --web --out ../gay-engine-examples/out/web
+gay bundle ../gay-engine-examples/weftwork --web --out ../gay-engine-examples/out/web
 ```
 
 Assets: the Outfit font (`assets/outfit.ttf`, SIL Open Font License, `outfit-OFL.txt`) and

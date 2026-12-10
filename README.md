@@ -1,7 +1,7 @@
 # GAY Engine examples
 
 Small, complete games built with [GAY Engine](https://github.com/Bogay/ysengine), used the way an
-outside developer would: an installed `gay-engine`, packages through `gay-engine pkg`, and no
+outside developer would: an installed `gay`, packages through `gay pkg`, and no
 changes to the engine itself. Each game keeps a friction log of what was missing, broken or
 unclear, and every gap becomes an issue in the engine repository.
 
@@ -20,17 +20,17 @@ fixed.
 
 ## Tools
 
-`tools/*.ys` are command-line tools in YS, run from this folder with `gay-engine script`
+`tools/*.ys` are command-line tools in YS, run from this folder with `gay script`
 (the engine's docs/scripts.md): level and map writers, data makers, input recordings.
 
 ```bash
-gay-engine script tools/make_input.ys out/play.jsonl "30" "1 enter" "60 right"
-gay-engine script tools/ys_infix_check.ys nightglow/main.ys nightglow/src/*.ys
-gay-engine script --test tools/make_input.ys     # tools/make_input.test.yaml
+gay script tools/make_input.ys out/play.jsonl "30" "1 enter" "60 right"
+gay script tools/ys_infix_check.ys nightglow/main.ys nightglow/src/*.ys
+gay script --test tools/make_input.ys     # tools/make_input.test.yaml
 ```
 
-A tool that makes a recording runs `tools/make_input.ys` with the `gay-engine` on the PATH, or
-`GE=path/to/gay-engine`. The art and sound makers (`tools/*_art.py` and the like, Pillow and
+A tool that makes a recording runs `tools/make_input.ys` with the `gay` on the PATH, or
+`GE=path/to/gay`. The art and sound makers (`tools/*_art.py` and the like, Pillow and
 numpy) are still Python.
 
 ## The gallery
@@ -39,8 +39,8 @@ numpy) are still Python.
 screenshot, what it tests, its friction log) that plays the chosen game's web export in place.
 
 ```bash
-# with the gay-engine of an engine checkout, after its scripts/build-web.sh
-export GE=../ysengine/target/release/gay-engine
+# with the gay of an engine checkout, after its scripts/build-web.sh
+export GE=../ysengine/target/release/gay
 $GE script tools/gallery.ys                   # writes out/gallery
 python3 -m http.server -d out/gallery 8000    # open http://localhost:8000
 ```
@@ -60,7 +60,7 @@ order: 1                      # place in the gallery (games without one go last,
                               # started with ?relay=<the relay in the site's /servers.json>
 # servers: [gloamwell-hall]  # config `servers:` names the website runs: each one /servers.json
                               # has is passed as ?server.NAME=URL
-shot:                         # the screenshot: `gay-engine shot` after this input
+shot:                         # the screenshot: `gay shot` after this input
   steps: ["30", "1 enter", "120 right"]    # tools/make_input.ys's steps, or
   # input: demos/play.jsonl                # a recording (ticks: N to stop earlier)
 # hidden: true                # leave it out of the gallery

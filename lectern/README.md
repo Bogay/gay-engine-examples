@@ -85,9 +85,9 @@ The engine draws one window per game, so the presenter's screen is a second copy
 Lectern in the same online room (Bogay/ysengine#467):
 
 ```bash
-gay-engine serve --host 127.0.0.1                                   # the relay
-gay-engine run lectern --net ws://127.0.0.1:7878/talk --players 2   # player 1: the slides
-gay-engine run lectern --net ws://127.0.0.1:7878/talk --players 2   # player 2: the presenter
+gay serve --host 127.0.0.1                                   # the relay
+gay run lectern --net ws://127.0.0.1:7878/talk --players 2   # player 1: the slides
+gay run lectern --net ws://127.0.0.1:7878/talk --players 2   # player 2: the presenter
 ```
 
 Player 1 shows the slides, player 2 the presenter's screen, and keys on either move both.
@@ -98,10 +98,10 @@ shows the presenter's screen in place of the slides, to rehearse.
 ## Exporting
 
 ```bash
-GE=path/to/gay-engine gay-engine script tools/lectern_export.ys lectern [--scale 2] [--theme paper]
+GE=path/to/gay gay script tools/lectern_export.ys lectern [--scale 2] [--theme paper]
 ```
 
-plays the deck headless with `gay-engine shot`: it picks the deck, goes to each slide,
+plays the deck headless with `gay shot`: it picks the deck, goes to each slide,
 brings out every build, waits for the transition and saves the frame, at `--scale 2` by
 default (2560 x 1440). The PNGs and a PDF of them (with ImageMagick) go to `out/lectern-<deck>/`.
 
@@ -127,9 +127,9 @@ default (2560 x 1440). The PNGs and a PDF of them (with ImageMagick) go to `out/
 ## Running and checking
 
 ```bash
-gay-engine run lectern                 # pick a deck and present
-gay-engine test lectern                # 34 checks: the parser, moving through a deck, the presenter's screen, the pen
-gay-engine script tools/lectern_export.ys lectern   # PNGs and a PDF of the demo talk
+gay run lectern                 # pick a deck and present
+gay test lectern                # 34 checks: the parser, moving through a deck, the presenter's screen, the pen
+gay script tools/lectern_export.ys lectern   # PNGs and a PDF of the demo talk
 ```
 
 Fonts: DejaVu Sans (`assets/dejavu-LICENSE.txt`), Outfit (`assets/outfit-OFL.txt`) and

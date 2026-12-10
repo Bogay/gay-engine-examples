@@ -37,7 +37,7 @@ over everything, straight at the keep) and the stag beetle.
 
 - **Maps** are scene files, `scenes/meadow.yaml` and `scenes/mire.yaml`: the ground is a
   tilemap layer, the burrows and the keep are entities tagged `gate` and `keep`. The
-  scene editor opens them (`gay-engine edit bramblekeep`) and keeps the game's own keys.
+  scene editor opens them (`gay edit bramblekeep`) and keeps the game's own keys.
 - **Waves** live in the same files under `waves`, written by hand: each group sends
   `count` bugs of one kind, one every `every` seconds, from `at` seconds into the wave,
   from a named burrow or each in turn; `hp`, `speed` and `bonus` per wave. `start` is the
@@ -70,8 +70,8 @@ keeps every other key in the file (the waves).
 ## Running it
 
 ```bash
-gay-engine run bramblekeep                 # play
-gay-engine test bramblekeep                # the tests in tests/
+gay run bramblekeep                 # play
+gay test bramblekeep                # the tests in tests/
 ```
 
 `assets/` is made by `python3 tools/bramblekeep_art.py bramblekeep`.

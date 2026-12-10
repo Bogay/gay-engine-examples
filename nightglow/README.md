@@ -43,8 +43,8 @@ Rekindle (all your light back).
 ## Running it
 
 ```bash
-gay-engine run nightglow                 # play
-gay-engine test nightglow                # the tests in tests/
+gay run nightglow                 # play
+gay test nightglow                # the tests in tests/
 ```
 
 `assets/` is made by `python3 tools/nightglow_art.py nightglow`.

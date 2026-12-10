@@ -80,22 +80,22 @@ click or a key.
 ## Running and checking
 
 ```bash
-gay-engine run reedloom          # play
-gay-engine test reedloom         # 59 checks, about 4 seconds
-gay-engine shot reedloom --out out/reedloom.png --ticks 30
+gay run reedloom          # play
+gay test reedloom         # 59 checks, about 4 seconds
+gay shot reedloom --out out/reedloom.png --ticks 30
 python3 tools/reedloom_icon.py   # draw the icon again
 NODE_PATH=$(npm root -g) node tools/reedloom_timing.mjs out/web --query offscreen   # step timing in a browser (see FRICTION.md)
 ```
 
 To hear a demo without a sound card, or bounce a song to a file, play it into
-`gay-engine movie`, which mixes the sound offline beside the frames:
+`gay movie`, which mixes the sound offline beside the frames:
 
 ```bash
 # Space after two ticks, then 25 seconds of the first demo (add "2 mouse-left @784,26" "2"
 # before "1 space" once per Demo press for the next ones)
-gay-engine script tools/make_input.ys out/play.jsonl "2" "1 space" "1500"
-gay-engine movie reedloom --input out/play.jsonl --out out/bounce --fps 1   # out/bounce/audio.wav
-gay-engine movie reedloom --input out/play.jsonl --out out/lantern-walk.mp4 # video with sound (ffmpeg)
+gay script tools/make_input.ys out/play.jsonl "2" "1 space" "1500"
+gay movie reedloom --input out/play.jsonl --out out/bounce --fps 1   # out/bounce/audio.wav
+gay movie reedloom --input out/play.jsonl --out out/lantern-walk.mp4 # video with sound (ffmpeg)
 ```
 
 For the web, `bundle --web` from an engine checkout (see the repository README).

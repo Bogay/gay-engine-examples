@@ -6,17 +6,17 @@
 # engine's scripts build with that gay-extra in place of its empty one
 # (GAY_PLUGINS, cargo's [patch]), so nothing in the engine changes.
 #
-# The plugin crates name the engine's gay-plugin and ysc by path, as the docs
+# The plugin crates name the engine's gay-plugin and gay-ys by path, as the docs
 # ask, so the engine has to be at ../../.engine (this repository's .engine/,
 # gitignored), which is where this script puts it.
 #
 # Usage: native/build-engine.sh [--web]
 #   --web   also build the browser's module (scripts/build-web.sh engine)
 #
-# Then: .engine/target/release/gay-engine run gaugeloft
+# Then: .engine/target/release/gay run gaugeloft
 set -euo pipefail
 
-REV=${GAUGELOFT_ENGINE_REV:-e9a2489}
+REV=${GAUGELOFT_ENGINE_REV:-42fa28c}
 HERE=$(cd "$(dirname "$0")" && pwd)
 DIR=$HERE/../../.engine
 WEB=0
@@ -42,4 +42,4 @@ scripts/build.sh -p gay-engine
 if [ "$WEB" = 1 ]; then
   scripts/build-web.sh engine
 fi
-echo "built: $DIR/target/release/gay-engine (with sysstat)"
+echo "built: $DIR/target/release/gay (with sysstat)"

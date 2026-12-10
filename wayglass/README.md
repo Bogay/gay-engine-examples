@@ -24,20 +24,20 @@ pip install shapely                     # once, for the tile cutter
 python3 tools/wayglass_tiles.py         # once: cut Natural Earth into tiles (about 75 s, 18 MB)
 python3 tools/wayglass_relief.py        # once, for the Relief layer: map images (about 16 s, 7 MB)
 gay-server run wayglass-atlas &         # the atlas on http://127.0.0.1:8790
-gay-engine run wayglass
+gay run wayglass
 ```
 
 Without the atlas, Wayglass shows the bundled tiles (zoom 0 to 2) and says the atlas is offline;
 it asks again now and then, and searches the 1,188 biggest places it carries itself. The
 tile cutter writes both the atlas's database (`wayglass-atlas/.data/atlas.sqlite`, not in git)
-and the bundled tiles (`wayglass/data/basemap.json`, in git). `gay-engine test wayglass` and
+and the bundled tiles (`wayglass/data/basemap.json`, in git). `gay test wayglass` and
 `gay-server test wayglass-atlas --db` run the checks.
 
-The browser export (`gay-engine bundle wayglass --web`, from an engine checkout) reaches the
+The browser export (`gay bundle wayglass --web`, from an engine checkout) reaches the
 atlas the same way, from the page, since the atlas's routes answer with CORS headers. Its
 static files (the relief pictures) don't yet (Bogay/ysengine#684), so for the Relief layer in a
 browser, serve the export from the atlas itself:
-`gay-engine bundle wayglass --web --out wayglass-atlas/static/app`, then open
+`gay bundle wayglass --web --out wayglass-atlas/static/app`, then open
 http://127.0.0.1:8790/app/.
 
 ## Vector tiles, and map images under them

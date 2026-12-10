@@ -54,10 +54,10 @@ copied from Thornwake.
 ## Checks
 
 ```bash
-gay-engine test thrumwood        # the songs' data, the chart, judging, holds, calibration, the autopilot
-gay-engine lint thrumwood
-gay-engine script tools/make_input.ys out/auto.jsonl "2" "1 p" "2200"
-gay-engine movie thrumwood --input out/auto.jsonl --out out/thrumwood.mp4   # the autopilot, with sound
+gay test thrumwood        # the songs' data, the chart, judging, holds, calibration, the autopilot
+gay lint thrumwood
+gay script tools/make_input.ys out/auto.jsonl "2" "1 p" "2200"
+gay movie thrumwood --input out/auto.jsonl --out out/thrumwood.mp4   # the autopilot, with sound
 ```
 
 The friction log is in [FRICTION.md](FRICTION.md).

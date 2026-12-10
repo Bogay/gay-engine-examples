@@ -33,9 +33,9 @@
 use gay_plugin::source::{Json, SourceBackend, SourceOp, SourceOpKind};
 use gay_plugin::{NativeFunction, NativePlugin};
 use std::collections::HashMap;
-use ysc::eval::{R, err};
-use ysc::map::Map;
-use ysc::value::{Value, pr_str};
+use gay_ys::eval::{R, err};
+use gay_ys::map::Map;
+use gay_ys::value::{Value, pr_str};
 
 /// The plugin, as the engine's `ysc_host::plugins` lists it.
 pub struct SysStat;
@@ -103,7 +103,7 @@ impl SourceBackend for Sampler {
     fn call(&mut self, op: &str, _args: &Json) -> Result<Json, String> {
         match op {
             // sys_sample answers its own errors as {"supported" false "error" ...}.
-            "sample" => sys_sample(&[]).map(|v| ysc::value::to_json(&v)).map_err(|_| "sysstat: sample failed".to_string()),
+            "sample" => sys_sample(&[]).map(|v| gay_ys::value::to_json(&v)).map_err(|_| "sysstat: sample failed".to_string()),
             _ => Err(format!("sysstat has no call {op} (it has sample)")),
         }
     }

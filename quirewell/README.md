@@ -24,9 +24,9 @@ and a Japanese one. Notes changed by another program while Quirewell runs (an ed
 pull`) are read again; the note open in the editor keeps unsaved edits.
 
 ```bash
-gay-engine run quirewell
-gay-engine test quirewell
-gay-engine bundle quirewell --web --out out/quirewell-web
+gay run quirewell
+gay test quirewell
+gay bundle quirewell --web --out out/quirewell-web
 ```
 
 It needs the engine's `markdown` native plugin (`requires: [markdown]`), which comes with the

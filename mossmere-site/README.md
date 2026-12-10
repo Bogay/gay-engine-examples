@@ -16,7 +16,7 @@ gay-server dev mossmere-site              # http://127.0.0.1:8791, reloads on sa
 gay-server export mossmere-site           # the site as files, in mossmere-site/dist/site
 gay-server test mossmere-site --db        # 13 checks
 gay-server lint mossmere-site             # 0 errors, 0 warnings
-python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/gay-engine)
+python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/gay)
 ```
 
 | Page | From |
@@ -49,6 +49,6 @@ python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/g
   instead (`htmx-retarget`, `htmx-reswap`). Without JavaScript, the form posts and
   redirects back. Notes live in SQLite (`migrations/001-guestbook.sql`).
 
-The screenshots are real ones: `tools/mossmere_site_shots.py` runs `gay-engine shot
+The screenshots are real ones: `tools/mossmere_site_shots.py` runs `gay shot
 mossmere` on three recordings (a morning, 10:37 pm, and the game in Chinese) and scales
 them up 2x.

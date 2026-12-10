@@ -68,9 +68,9 @@ for being carried home.
 ## Running it
 
 ```bash
-gay-engine run mossmere                    # play
-gay-engine run mossmere --locale zh-TW     # in Traditional Chinese
-gay-engine test mossmere                   # the tests in tests/
+gay run mossmere                    # play
+gay run mossmere --locale zh-TW     # in Traditional Chinese
+gay test mossmere                   # the tests in tests/
 ```
 
 The art and sounds come from `tools/mossmere_art.py` (see its header).
@@ -80,7 +80,7 @@ To watch it play itself for a while (the soak test), start it, pick New farm, an
 B. Headless, a recording that does the same is enough:
 
 ```bash
-gay-engine script tools/make_input.ys /tmp/start.jsonl 10 "1 enter" 20 "1 space" 10 "1 space" \
+gay script tools/make_input.ys /tmp/start.jsonl 10 "1 enter" 20 "1 space" 10 "1 space" \
   10 "1 space" 10 "1 space" 10 "1 space" 10 "1 space" 20 "1 b" 10
-gay-engine shot mossmere --input /tmp/start.jsonl --ticks 216000 --out /tmp/day.png
+gay shot mossmere --input /tmp/start.jsonl --ticks 216000 --out /tmp/day.png
 ```

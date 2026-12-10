@@ -55,10 +55,10 @@ copied from Thornwake.
 ## Checks
 
 ```bash
-gay-engine test thistlebout        # seats, keys and pads, the rig, blows, guarding, ledges, falling off, four computers to the end
-gay-engine lint thistlebout
-gay-engine script tools/make_input.ys out/watch.jsonl "2" "1 p" "3600"
-gay-engine movie thistlebout --input out/watch.jsonl --out out/thistlebout.mp4   # four computers, with sound
+gay test thistlebout        # seats, keys and pads, the rig, blows, guarding, ledges, falling off, four computers to the end
+gay lint thistlebout
+gay script tools/make_input.ys out/watch.jsonl "2" "1 p" "3600"
+gay movie thistlebout --input out/watch.jsonl --out out/thistlebout.mp4   # four computers, with sound
 ```
 
 The friction log is in [FRICTION.md](FRICTION.md).

@@ -62,12 +62,12 @@ plugin of your own"): `native/gay-extra` is the crate that lists it, and the eng
 
 ```bash
 gaugeloft/native/build-engine.sh                 # clones the engine into .engine/, builds it
-.engine/target/release/gay-engine run gaugeloft  # needs this engine: requires: [tui, sysstat, gitstat]
+.engine/target/release/gay run gaugeloft  # needs this engine: requires: [tui, sysstat, gitstat]
 gaugeloft/native/build-engine.sh --web           # also the browser's module
 ```
 
-The plugin crates name the engine's `gay-plugin` and `ysc` by path, so the checkout has to be
-`.engine/` (the docs explain why). A stock `gay-engine` stops at the start with *unknown
+The plugin crates name the engine's `gay-plugin` and `gay-ys` by path, so the checkout has to be
+`.engine/` (the docs explain why). A stock `gay` stops at the start with *unknown
 capability or package "sysstat"*.
 
 ## The process source
@@ -108,23 +108,23 @@ thing every time.
 
 ```bash
 gaugeloft/native/build-engine.sh                         # once: the engine with sysstat
-GE=.engine/target/release/gay-engine
+GE=.engine/target/release/gay
 $GE run gaugeloft                                        # this machine, live
 $GE run gaugeloft --record out/gl.jsonl                  # live, recorded: the samples are in it
 $GE replay gaugeloft out/gl.jsonl                        # the same samples again
 $GE test gaugeloft                                       # the app's 53 checks
 (cd gaugeloft/native/gay-sysstat && cargo test)          # the plugin's own tests
 $GE shot gaugeloft --input gaugeloft/demos/tour.jsonl --out out/gaugeloft.png
-gay-engine script tools/gaugeloft_tour.ys                          # make the tour again (gh api for GitHub's answers)
+gay script tools/gaugeloft_tour.ys                          # make the tour again (gh api for GitHub's answers)
 ```
 
 The web build, from the engine checkout after `build-engine.sh --web`:
 
 ```bash
-cd .engine && target/release/gay-engine bundle ../gaugeloft --web --out ../out/gaugeloft-web
+cd .engine && target/release/gay bundle ../gaugeloft --web --out ../out/gaugeloft-web
 python3 -m http.server -d ../out/gaugeloft-web 8000
 ```
 
 In the browser it plays the feed (there is no `/proc` in a page), the Repos tab asks
 GitHub from the page, and This checkout says process sources are desktop only. The gallery (`tools/gallery.ys`) builds with this engine too: run it with
-`GE=.engine/target/release/gay-engine`, as every other example runs on it unchanged.
+`GE=.engine/target/release/gay`, as every other example runs on it unchanged.

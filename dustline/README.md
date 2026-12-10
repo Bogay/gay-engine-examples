@@ -49,12 +49,12 @@ same driver as the rivals. The demo, the checks and the numbers in
 ## Running it
 
 ```bash
-gay-engine run dustline        # race
-gay-engine test dustline       # the tests in tests/
+gay run dustline        # race
+gay test dustline       # the tests in tests/
 
 # A whole race, headless: the autopilot finishes first in about 1:10.
-gay-engine script tools/make_input.ys out/dl.jsonl "30" "1 v" "5500"
-gay-engine shot dustline --input out/dl.jsonl --out out/dl.png --state out/dl.json
+gay script tools/make_input.ys out/dl.jsonl "30" "1 v" "5500"
+gay shot dustline --input out/dl.jsonl --out out/dl.png --state out/dl.json
 ```
 
 `assets/` is made by `python3 tools/dustline_art.py dustline`.

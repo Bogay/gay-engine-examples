@@ -98,12 +98,12 @@ vowels (#725), and from the friction below `cubic` and `back` eases (#733), `vfx
 `depth`/`screen-pos` in post shaders (#741).
 
 ```bash
-gay-engine run glimmerward      # play
-gay-engine test glimmerward     # the tests in tests/
+gay run glimmerward      # play
+gay test glimmerward     # the tests in tests/
 
 # The demo, headless: casts every spell in turn.
-gay-engine script tools/make_input.ys out/gw.jsonl "1 v" "2400"
-gay-engine shot glimmerward --input out/gw.jsonl --out out/gw.png --at 250,600,900
+gay script tools/make_input.ys out/gw.jsonl "1 v" "2400"
+gay shot glimmerward --input out/gw.jsonl --out out/gw.png --at 250,600,900
 ```
 
 See [FRICTION.md](FRICTION.md) for what building it showed about the engine.

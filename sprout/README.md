@@ -35,14 +35,14 @@ rebind the keys; both are saved for the player.
 ## Running it
 
 ```bash
-gay-engine run sprout              # play
-gay-engine test sprout             # the tests in tests/
-gay-engine bundle sprout --out sprout.zip
+gay run sprout              # play
+gay test sprout             # the tests in tests/
+gay bundle sprout --out sprout.zip
 ```
 
 The art and sounds come from `tools/sprout_art.py` and the levels were first drawn in
 `tools/sprout_levels.ys` (see their headers). [FRICTION.md](FRICTION.md) is what building
 it taught us about the engine.
 
-`tools/sprout_bot.ys` searches for a playthrough of a level by running `gay-engine shot`
+`tools/sprout_bot.ys` searches for a playthrough of a level by running `gay shot`
 on short input steps; it writes the best recording it found (try `replay` on it).

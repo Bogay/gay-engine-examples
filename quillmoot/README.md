@@ -11,7 +11,7 @@ There are three ways to open a board:
 |---|---|---|
 | **On this computer** | `user://boards/<name>.json`, saved a moment after each change | you |
 | **Shared board** | the board server, `../quillmoot-server` (a gay-server app) | anyone who opens the same name, whenever they like; it stays there |
-| **Live room** | a room on a relay (`gay-engine serve`), by rollback netcode | up to 8 people, coming and going while it runs; every stroke shows as it is drawn; up to 32 more can **watch** without drawing |
+| **Live room** | a room on a relay (`gay serve`), by rollback netcode | up to 8 people, coming and going while it runs; every stroke shows as it is drawn; up to 32 more can **watch** without drawing |
 
 ## Controls
 
@@ -35,16 +35,16 @@ Undo is your own: it takes back the last thing you did, even if someone else dre
 ```bash
 cargo install --git https://github.com/Bogay/ysengine --rev c455c85 gay-engine gay-server --locked
 
-gay-engine run quillmoot                       # boards on this computer
+gay run quillmoot                       # boards on this computer
 gay-server run quillmoot-server                # shared boards: http://127.0.0.1:8790
-gay-engine run quillmoot                       # ...then "Open shared board", in as many windows as you like
+gay run quillmoot                       # ...then "Open shared board", in as many windows as you like
 
-gay-engine serve                               # a relay on port 7878, for live rooms
-gay-engine run quillmoot --relay ws://HOST:7878           # "Live room", then a room in the lobby
-gay-engine run quillmoot --net ws://HOST:7878/my-room --name Ann  # or straight into a room
-gay-engine run quillmoot --net ws://HOST:7878/my-room --watch     # watch a room without a seat
+gay serve                               # a relay on port 7878, for live rooms
+gay run quillmoot --relay ws://HOST:7878           # "Live room", then a room in the lobby
+gay run quillmoot --net ws://HOST:7878/my-room --name Ann  # or straight into a room
+gay run quillmoot --net ws://HOST:7878/my-room --watch     # watch a room without a seat
 
-gay-engine test quillmoot                      # 35 checks
+gay test quillmoot                      # 35 checks
 gay-server test quillmoot-server --db          # the server's 16 checks
 ```
 
@@ -99,7 +99,7 @@ the same room.
 - `tests/quillmoot.ys`: the ops, the tools, two clients of a shared board, two machines of
   a live room
 - `demo.jsonl`: the gallery's sketch, `bench.jsonl`: two players drawing at once (for
-  `bench --rollback`); both from `gay-engine script tools/quillmoot_demo.ys`
+  `bench --rollback`); both from `gay script tools/quillmoot_demo.ys`
 - `assets/cubic.ttf`: [Cubic 11](https://github.com/ACh-K/Cubic-11), an OFL pixel font with
   Chinese characters (`assets/cubic-OFL.txt`), for the toolbar and the notes. `dot.png` and
   `icon.png` come from `python3 tools/quillmoot_art.py quillmoot`.

@@ -27,7 +27,7 @@ Get enough fish home (the dots on the panel: gold are home, red were lost) to wi
   it can place its windows.
 - **In a browser** the windows are popups when the browser allows them, and otherwise frames
   on the page that drag the same way (`?windows=desk` or `?windows=popup` picks one).
-- **Where windows can't be placed** (`gay-engine shot`, a Wayland session without XWayland,
+- **Where windows can't be placed** (`gay shot`, a Wayland session without XWayland,
   Steam Deck game mode) the main window draws the whole desk, and the ponds are dragged inside
   it. The levels, the fish and the herons are the same.
 
@@ -57,8 +57,8 @@ Get enough fish home (the dots on the panel: gold are home, red were lost) to wi
 ## Running it
 
 ```bash
-gay-engine run shoalglass
-gay-engine test shoalglass
+gay run shoalglass
+gay test shoalglass
 ```
 
 The tests play the first level along a line of ponds to a win, dry and stir ponds, let a heron
