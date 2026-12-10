@@ -1,0 +1,64 @@
+!ys-0
+
+# Who plays which scrapper, and what each one asks for this tick.
+#
+# A seat is {"by" "k1"} or {"by" "k2"} (the two halves of the keyboard),
+# {"by" "pad" "pad" id} (a gamepad, by its id in input.pads) or {"by" "cpu"}.
+# Gamepads are read one by one from input.pads: an input.yaml binding like
+# pad-a is on when *any* pad presses it, which is no use with four of them.
+
+# Controls for one tick: "mx" -1..1, "up" "down" held, and "jump" "punch"
+# "kick" "drop" pressed this tick, "guard" held.
+NO-CONTROL =:: {mx: 0, up: false, down: false, jump: false, punch: false, kick: false, drop: false, guard: false}
+
+# A pseudo-random number in [0 1) from an integer seed (no state needed).
+defn noise(k): rem(abs((k * 2654435761) + 12345) 1000003) / 1000003.0
+
+defn kb-control(act k):
+  a =: \(str(k "-" _))
+  held =: act.held
+  p =: act.pressed
+  =>: hash-map(
+    "mx" input-axis(held a("left") a("right"))
+    "up" boolean(get(held a("up")))
+    "down" boolean(get(held a("down")))
+    "jump" boolean(get(p a("up")))
+    "punch" boolean(get(p a("punch")))
+    "kick" boolean(get(p a("kick")))
+    "drop" boolean(get(p a("down")))
+    "guard" boolean(get(held a("guard"))))
+
+defn pad-of(in id): first(filter(\(get(_ "id") == id) get(in "pads" [])))
+
+defn on?(m k): boolean(get(m k))
+
+defn pad-control(pad):
+  if pad:
+    then:
+      b =: get(pad "buttons" {})
+      p =: get(pad "pressed" {})
+      lx =: get-in(pad ["axes" "lx"] 0)
+      ly =: get-in(pad ["axes" "ly"] 0)
+      mx =: cond(
+        (abs(lx) > 0.3) lx
+        on?(b "left") -1
+        on?(b "right") 1
+        true 0)
+      =>: hash-map(
+        "mx" mx
+        "up" (on?(b "up") || (ly < -0.55))
+        "down" (on?(b "down") || (ly > 0.6))
+        "jump" on?(p "a")
+        "punch" on?(p "x")
+        "kick" (on?(p "b") || on?(p "y"))
+        "drop" (on?(p "down") || on?(p "lstick-down"))
+        "guard" (on?(b "lb") || on?(b "rb") || on?(b "lt") || on?(b "rt")))
+    else: NO-CONTROL
+
+# What the seat's player asks for (a CPU's controls come from 40-cpu.ys).
+defn seat-control(seat in act):
+  case seat.by:
+    "k1": kb-control(act "k1")
+    "k2": kb-control(act "k2")
+    "pad": pad-control(pad-of(in seat.pad))
+    else: NO-CONTROL

@@ -1,0 +1,111 @@
+!ys-0
+
+# A scrapper's rig: a hip, a spine, a head, and four two-bone limbs posed
+# with the prelude's ik-two-bone. The game moves only the feet's point on
+# the ground (x, y); the pose is worked out from that each tick, the same
+# way for the hits (30-fight.ys) and the drawing (50-view.ys).
+
+THIGH =: 26
+SHIN =: 25
+UPPER-ARM =: 22
+FOREARM =: 22
+SPINE =: 36
+HEAD-R =: 13
+FIST-R =: 14
+RUN =: 330
+
+# The blows: when the limb reaches (seconds of wind-up, then the blow is
+# live, then the recovery), what it does, and where the limb reaches to,
+# from the shoulder (hands) or the hip (feet), facing right.
+ATTACKS =::
+  jab:   {limb: hand, start: 0.06, active: 0.07, end: 0.14, dmg: 4, kb: 170, grow: 6.5, angle: -0.35, reach: [46, 2]}
+  kick:  {limb: foot, start: 0.12, active: 0.08, end: 0.22, dmg: 9, kb: 250, grow: 10, angle: -0.5, reach: [54, -10]}
+  upper: {limb: back-hand, start: 0.10, active: 0.08, end: 0.26, dmg: 8, kb: 300, grow: 9, angle: -1.35, reach: [8, -46]}
+  air:   {limb: foot, start: 0.08, active: 0.12, end: 0.18, dmg: 8, kb: 220, grow: 8, angle: 0.55, reach: [36, 34]}
+
+defn attack-of(f): when(f.atk get(ATTACKS f.atk.kind))
+
+defn attack-secs(a): a.start + a.active + a.end
+
+# How far the blow's limb is out: drawn back a little in the wind-up, all
+# the way while it is live, then back in.
+defn ext(f):
+  a =: attack-of(f)
+  t =: get-in(f ["atk" "t"] 0)
+  cond:
+    not(a): 0
+    (t < a.start): -0.25 * (t / a.start)
+    (t < (a.start + a.active)): 1
+    true: max(0 (1 - ((t - (a.start + a.active)) / a.end)))
+
+defn live?(f):
+  a =: attack-of(f)
+  t =: get-in(f ["atk" "t"] 0)
+  =>: boolean(a && (t >= a.start) && (t < (a.start + a.active)))
+
+defn off(p f dx dy): vector((p.0 + (f * dx)) (p.1 + dy))
+
+defn mix(a b k): v-lerp(a b clamp(k 0 1))
+
+defn limb-of(f): get(attack-of(f) "limb")
+
+# Where the feet go.
+defn feet(f hip):
+  face =: f.face
+  k =: ext(f)
+  kicking =: limb-of(f) == "foot"
+  reach =: when(kicking get(attack-of(f) "reach"))
+  cond:
+    not(f.ground):
+      front =: off(hip face 12 34)
+      =>: vector(if(kicking mix(front off(hip face reach.0 reach.1) k) front) off(hip face -8 30))
+    kicking:
+      =>: vector(mix(vector((f.x + (face * 7)) f.y) off(hip face reach.0 reach.1) k) vector((f.x - (face * 9)) f.y))
+    (abs(f.vx) > 20):
+      sv =: if((f.vx > 0) 1 -1)
+      step =: \(vector((f.x + (sv * 14 * det-sin(f.phase + _))) (f.y - (8 * max(0 det-cos(f.phase + _))))))
+      =>: vector(step(0) step(clojure::math/PI))
+    true: vector(vector((f.x + (face * 8)) f.y) vector((f.x - (face * 8)) f.y))
+
+# Where the hands go.
+defn hands(f shoulder):
+  face =: f.face
+  k =: ext(f)
+  limb =: limb-of(f)
+  reach =: get(attack-of(f) "reach")
+  front =: off(shoulder face 15 16)
+  back =: off(shoulder face 5 22)
+  cond:
+    (f.stun > 0): vector(off(shoulder face 10 -24) off(shoulder face -14 -20))
+    f.guarding: vector(off(shoulder face 20 -2) off(shoulder face 18 8))
+    (limb == "hand"): vector(mix(front off(shoulder face reach.0 reach.1) k) back)
+    (limb == "back-hand"): vector(front mix(back off(shoulder face reach.0 reach.1) k))
+    true:
+      sw =: if((abs(f.vx) > 20) (6 * det-sin(f.phase)) 0)
+      =>: vector(off(front face sw 0) off(back face (0 - sw) 0))
+
+# The whole pose: points to draw, the blow's point when it is live, and the
+# circles a blow can land on.
+defn pose(f):
+  face =: f.face
+  drop =: if(f.guarding 6 0)
+  hip =: vector(f.x (f.y - (if(f.ground 46 42) - drop)))
+  lean =: (clamp((f.vx / RUN) -1 1) * 0.12) + (0.12 * face * max(0 ext(f)))
+  shoulder =: vector((hip.0 + (lean * SPINE)) (hip.1 - SPINE))
+  head =: off(shoulder face 3 -17)
+  fs =: feet(f hip)
+  hs =: hands(f shoulder)
+  legs =: mapv(\(ik-two-bone(hip _ THIGH SHIN (0 - face))) fs)
+  arms =: mapv(\(ik-two-bone(shoulder _ UPPER-ARM FOREARM face)) hs)
+  limb =: limb-of(f)
+  tip =: when(live?(f)
+    case(limb
+      "hand" arms.0.end
+      "back-hand" arms.1.end
+      legs.0.end))
+  =>: hash-map(
+    "hip" hip "shoulder" shoulder "head" head
+    "legs" mapv(\(vector(hip _.joint _.end)) legs)
+    "arms" mapv(\(vector(shoulder _.joint _.end)) arms)
+    "tip" tip
+    "hurt" vector(vector(head HEAD-R) vector(mix(hip shoulder 0.55) 16) vector(off(hip face 0 10) 14)))
