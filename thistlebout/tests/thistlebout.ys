@@ -1,0 +1,93 @@
+!ys-0
+
+# Thistlebout without a window: joining with keys, pads and the computer,
+# the rigs' IK, blows and knockback, guarding, dropping through a ledge,
+# falling off the arch and coming back, and four computers fighting to the
+# end.
+
+s0 =: test-init(1)
+
+defn press(s ks): test-step(s hash-map("pressed" ks))
+defn hold(s ks n): nth(iterate(\(test-step(_ hash-map("keys" ks))) s) n)
+defn idle(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+defn pad(id pressed held lx): hash-map("id" id "name" "test pad" "buttons" held "pressed" pressed "released" hash-map() "axes" hash-map("lx" lx "ly" 0))
+
+# --- seats -------------------------------------------------------------------
+
+k1 =: press(s0 ["f"])
+k12 =: press(k1 [","])
+twice =: press(k1 ["f"])
+with-pad =: test-step(k12 hash-map("pads" vector(pad(2 hash-map("a" true) hash-map() 0))))
+full =: press(press(press(with-pad ["c"]) ["c"]) ["c"])
+fewer =: press(full ["x"])
+alone =: press(k1 ["enter"])
+
+# --- a fight between the two halves of the keyboard ---------------------------
+
+# Wick (keys 1) and Bramble (keys 2) on the arch, 50 apart, facing.
+defn place(s i x face):
+  update-in(s ["fight" "fighters" i] merge hash-map("x" x "y" 560 "face" face "vx" 0 "ground" true))
+
+duel =: place(place(idle(press(k12 ["enter"]) 1) 0 600 1) 1 650 -1)
+ready =: idle(duel 120)
+jabbed =: idle(press(ready ["f"]) 12)
+b1 =: get(jabbed.fight.fighters 1)
+guarded =: hold(press(hold(ready ["/"] 2) ["f" "/"]) ["/"] 12)
+g1 =: get(guarded.fight.fighters 1)
+kicked =: idle(press(ready ["g"]) 20)
+
+# What a kick does to Bramble unhurt and at 100%.
+defn kick-power(d):
+  a =: assoc(get(ready.fight.fighters 0) "atk" hash-map("kind" "kick" "t" 0.13 "hit" []))
+  b =: assoc(get(ready.fight.fighters 1) "dmg" d)
+  k =: knock(a b)
+  =>: clojure::math/sqrt((k.vx * k.vx) + (k.vy * k.vy))
+
+# --- the rig -----------------------------------------------------------------
+
+stand =: pose(get(ready.fight.fighters 0))
+mid-jab =: assoc(get(ready.fight.fighters 0) "atk" hash-map("kind" "jab" "t" 0.08 "hit" []))
+jp =: pose(mid-jab)
+
+# --- ledges, falling off, coming back ----------------------------------------
+
+on-ledge =: idle(place(ready 0 450 1) 1)
+on-ledge =: update-in(on-ledge ["fight" "fighters" 0] merge hash-map("y" 430))
+dropped =: idle(press(on-ledge ["s"]) 20)
+thrown =: update-in(ready ["fight" "fighters" 0] merge hash-map("x" -400 "y" 300 "ground" false))
+fell =: idle(thrown 1)
+back =: idle(fell 80)
+
+# --- a pad's controls --------------------------------------------------------
+
+pc =: pad-control(pad(0 hash-map("x" true) hash-map("rb" true) -0.8))
+
+# --- four computers ----------------------------------------------------------
+
+four =: idle(press(s0 ["p"]) 6000)
+kos =: reduce(+ 0 map(\(_.kos) four.fight.fighters))
+
+=>: check(
+  expect("F seats keys 1" k1.seats [hash-map("by" "k1")])
+  expect("comma seats keys 2" mapv(\(_.by) k12.seats) ["k1" "k2"])
+  expect("one seat for keys 1" count(twice.seats) 1)
+  expect("a pad's A seats that pad" last(with-pad.seats) hash-map("by" "pad" "pad" 2))
+  expect("four seats at most" count(full.seats) 4)
+  expect("X takes a computer away" mapv(\(_.by) fewer.seats) ["k1" "k2" "pad"])
+  expect("alone, the computer fights you" [alone.mode mapv(\(_.by) alone.seats)] ["fight" ["k1" "cpu"]])
+  expect("feet stand on the ground" mapv(\(round(_.2.1)) stand.legs) [560 560])
+  truthy("a jab is live mid-way" \(_ != nil) jp.tip)
+  near("and the hand is a whole arm out" v-dist(jp.shoulder jp.tip) (UPPER-ARM + FOREARM))
+  expect("the jab lands" b1.dmg 4)
+  truthy("and pushes Bramble away" \(_ > 0) b1.vx)
+  expect("guarding takes a third" g1.dmg 1)
+  expect("the kick lands" get-in(kicked ["fight" "fighters" 1 "dmg"]) 9)
+  truthy("hurt flies farther" \(_ > (2 * kick-power(0))) kick-power(100))
+  truthy("S drops through a ledge" \(_ > 440) get-in(dropped ["fight" "fighters" 0 "y"]))
+  expect("off the arch, a life is lost" [get-in(fell ["fight" "fighters" 0 "stocks"]) get-in(fell ["fight" "fighters" 0 "out"])] [2 true])
+  expect("and back from the sky, unhurt" [get-in(back ["fight" "fighters" 0 "out"]) get-in(back ["fight" "fighters" 0 "dmg"])] [false 0])
+  truthy("and safe for a moment" \(_ > 0) get-in(back ["fight" "fighters" 0 "invuln"]))
+  expect("a pad's stick and buttons" [pc.mx pc.punch pc.guard pc.kick] [-0.8 true true false])
+  expect("four computers fight to the end" four.mode "results")
+  truthy("with one winner" \(_ != nil) get(four.fight.winner "i"))
+  expect("eleven knock-offs for twelve lives" kos 11))

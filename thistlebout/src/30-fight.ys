@@ -1,0 +1,264 @@
+!ys-0
+
+# A fight: moving on the arch, blows and what they knock, falling off, and
+# the end. Everything here is plain data on the fight's state, so the
+# tests play whole fights without a window.
+
+GRAV =: 2300
+JUMP-V =: 780
+AIR-JUMP-V =: 700
+MAX-FALL =: 950
+GROUND-ACC =: 3200
+AIR-ACC =: 1500
+STOCKS =: 3
+COUNTDOWN =: 1.8
+
+defn new-fighter(i seat):
+  sp =: get(SPAWNS i)
+  =>: hash-map("i" i "seat" seat "x" sp.0 "y" sp.1 "vx" 0 "vy" 0 "face" if((sp.0 < 640) 1 -1)
+               "ground" true "jumps" 1 "dmg" 0 "stocks" STOCKS "atk" nil "stun" 0 "guarding" false
+               "phase" 0 "drop" 0 "out" false "respawn" 0 "invuln" 0 "kos" 0 "dealt" 0 "by" nil)
+
+defn start-fight(s):
+  f =: hash-map("fighters" vec(map-indexed(new-fighter s.seats)) "t" 0 "sparks" [] "winner" nil
+                "cam" hash-map("x" 640 "y" 400 "zoom" 1) "after" 0)
+  =>: fx(merge(s hash-map("mode" "fight" "fight" f)) play-sound("beep"))
+
+defn alive(fs): filter(\(not(_.out) && (_.stocks > 0)) fs)
+
+# --- moving ------------------------------------------------------------------
+
+defn toward(v target step):
+  if((v < target) min(target (v + step)) max(target (v - step)))
+
+defn platform-under(x prev-y y drop):
+  first(filter(\((x >= _.x0) && (x <= _.x1) && (prev-y <= (_.y + 1)) && (y >= _.y) && (_.solid || (drop <= 0))) PLATFORMS))
+
+defn standing-on(f):
+  first(filter(\((f.x >= _.x0) && (f.x <= _.x1) && (abs(f.y - _.y) < 1)) PLATFORMS))
+
+defn start-attack(f c):
+  kind =: cond(
+    not(f.ground) "air"
+    (c.punch && c.up) "upper"
+    c.punch "jab"
+    true "kick")
+  =>: assoc(f "atk" hash-map("kind" kind "t" 0 "hit" []))
+
+# One fighter's tick of movement under controls c. Returns [f sounds].
+defn move(f c dt):
+  can =: (f.stun <= 0) && not(f.atk)
+  guarding =: can && f.ground && c.guard
+  f =: assoc(f "guarding" guarding)
+  # turning, attacking, jumping, dropping
+  f =: if((can && (c.mx != 0) && not(guarding)) assoc(f "face" if((c.mx > 0) 1 -1)) f)
+  attack =: can && not(guarding) && (c.punch || c.kick)
+  jump =: can && not(guarding) && c.jump && (f.ground || (f.jumps > 0))
+  f =: if(attack start-attack(f c) f)
+  f =: cond(
+    (jump && f.ground) merge(f hash-map("vy" (0 - JUMP-V) "ground" false))
+    jump merge(f hash-map("vy" (0 - AIR-JUMP-V) "jumps" (f.jumps - 1)))
+    true f)
+  on =: standing-on(f)
+  f =: if((can && c.drop && f.ground && on && not(on.solid)) merge(f hash-map("drop" 0.25 "ground" false "y" (f.y + 2))) f)
+  # speed
+  want =: if((can && not(guarding)) (c.mx * RUN) 0)
+  acc =: if(f.ground GROUND-ACC AIR-ACC)
+  vx =: cond(
+    (f.stun > 0) (f.vx * (1 - min(1 (1.2 * dt))))
+    (f.atk && f.ground) toward(f.vx 0 (GROUND-ACC * dt))
+    true toward(f.vx want (acc * dt)))
+  vy =: if(f.ground 0 min(MAX-FALL (f.vy + (GRAV * dt))))
+  x =: f.x + (vx * dt)
+  y =: f.y + (vy * dt)
+  drop =: max(0 (f.drop - dt))
+  under =: when((vy >= 0) platform-under(x f.y y drop))
+  still =: f.ground && first(filter(\((x >= _.x0) && (x <= _.x1) && (abs(f.y - _.y) < 1)) PLATFORMS))
+  landed =: boolean(under) && not(f.ground)
+  ground =: boolean(under || still)
+  f2 =: merge(f hash-map(
+    "x" x "y" if(under under.y if(still f.y y)) "vx" vx "vy" if(ground 0 vy)
+    "ground" ground "jumps" if(ground 1 f.jumps) "drop" drop
+    "phase" (f.phase + ((abs(vx) * dt) / 9))
+    "stun" max(0 (f.stun - dt)) "invuln" max(0 (f.invuln - dt))))
+  # the blow's clock
+  a =: attack-of(f2)
+  t =: get-in(f2 ["atk" "t"] 0) + dt
+  f2 =: cond(
+    not(a) f2
+    (landed && (f2.atk.kind == "air")) assoc(f2 "atk" nil)
+    (t >= attack-secs(a)) assoc(f2 "atk" nil)
+    true assoc-in(f2 ["atk" "t"] t))
+  sounds =: cond(
+    jump ["jump"]
+    (attack && (f2.atk.kind != "jab")) ["whiff"]
+    true [])
+  =>: vector(f2 sounds)
+
+# Scrappers don't stand inside each other: two close on the same level
+# push apart (a blow reaches past a body, so overlapped ones can't trade).
+BODY =: 34
+
+defn push-from(f o dt):
+  dx =: f.x - o.x
+  close =: (o.i != f.i) && not(o.out) && (abs(f.y - o.y) < 50) && (abs(dx) < BODY)
+  side =: cond((dx > 0) 1 (dx < 0) -1 (f.i > o.i) 1 true -1)
+  =>: if(close (side * (BODY - abs(dx)) * min(0.5 (8 * dt))) 0)
+
+defn pushed(fs dt f):
+  if f.out:
+    then: f
+    else: update-in(f ["x"] + reduce(+ 0 map(\(push-from(f _ dt)) fs)))
+
+defn separate(fs dt): mapv(partial(pushed fs dt) fs)
+
+# --- blows -------------------------------------------------------------------
+
+defn touches?(tip hurt): some(\(v-dist(tip _.0) <= (FIST-R + _.1)) hurt)
+
+defn can-hit?(a b):
+  (a.i != b.i) && not(b.out) && (b.invuln <= 0) && not(some(\(_ == b.i) a.atk.hit))
+
+# What a blow does to b: damage, then knockback that grows with it.
+defn knock(a b):
+  k =: attack-of(a)
+  block =: b.guarding && (b.face != a.face)
+  dmg =: if(block max(1 quot(k.dmg 3)) k.dmg)
+  hurt =: b.dmg + dmg
+  power =: if(block 140 (k.kb + (hurt * k.grow)))
+  ang =: if(block 0 k.angle)
+  vx =: a.face * power * det-cos(ang)
+  vy =: power * det-sin(ang)
+  =>: merge(b hash-map("dmg" hurt "vx" vx "vy" if(block 0 vy) "ground" (block && b.ground)
+                       "stun" if(block 0.08 (0.12 + (power / 2600))) "atk" nil "by" a.i))
+
+# Every live blow against everyone it touches, once per blow.
+defn hits(fight):
+  fs =: fight.fighters
+  poses =: mapv(pose fs)
+  pairs =: for([a fs b fs] when((live?(a) && can-hit?(a b) && touches?(get-in(poses [a.i "tip"]) get-in(poses [b.i "hurt"]))) vector(a.i b.i)))
+  =>: vec(remove(nil? pairs))
+
+# A pair of blows on the same tick: the first to land cancels the other's.
+defn apply-hit(r pair):
+  a =: get(r.0.fighters pair.0)
+  =>: if(a.atk land(r pair) r)
+
+defn land(r pair):
+  fight sounds =: r
+  ai bi =: pair
+  a =: get(fight.fighters ai)
+  b =: get(fight.fighters bi)
+  b2 =: knock(a b)
+  block =: b2.stun < 0.1
+  dealt =: b2.dmg - b.dmg
+  a2 =: merge(update-in(a ["atk" "hit"] conj bi) hash-map("dealt" (a.dealt + dealt)))
+  tip =: get(pose(a) "tip")
+  fight =: assoc-in(assoc-in(fight ["fighters" ai] a2) ["fighters" bi] b2)
+  fight =: add-sparks(fight tip if(block '#cfd8ff' get(scrapper(ai) "color")) if(block 5 (6 + dealt)) a.face)
+  fight =: assoc(fight "stop" max(get(fight "stop" 0) if(block 0.03 (0.04 + (dealt * 0.006)))))
+  fight =: assoc(fight "shake" max(get(fight "shake" 0) if(block 0 (dealt * 0.9))))
+  snd =: cond(block "guard" (get(a.atk "kind") == "jab") "jab" true "kick")
+  =>: vector(fight conj(sounds snd))
+
+# --- falling off -------------------------------------------------------------
+
+defn off-arch?(f): (f.x < BLAST.x0) || (f.x > BLAST.x1) || (f.y > BLAST.y1) || (f.y < BLAST.y0)
+
+defn ko(r f):
+  fight sounds =: r
+  stocks =: f.stocks - 1
+  f2 =: merge(f hash-map("stocks" stocks "out" true "respawn" if((stocks > 0) 1.2 0) "atk" nil "vx" 0 "vy" 0))
+  fight =: assoc-in(fight ["fighters" f.i] f2)
+  fight =: if(nil?(f.by) fight update-in(fight ["fighters" f.by "kos"] inc))
+  fight =: add-sparks(fight vector(clamp(f.x 20 1260) clamp(f.y 20 700)) get(scrapper(f.i) "color") 26 if((f.x < 640) 1 -1))
+  =>: vector(assoc(fight "shake" 14) conj(sounds "ko"))
+
+defn respawn(f dt):
+  t =: f.respawn - dt
+  if ((f.stocks > 0) && (t <= 0)):
+    merge(f hash-map("out" false "x" 640 "y" 180 "vx" 0 "vy" 0 "dmg" 0 "ground" false "jumps" 1 "invuln" 1.6 "by" nil "stun" 0))
+    assoc(f "respawn" t)
+
+# --- sparks ------------------------------------------------------------------
+
+defn add-sparks(fight at color n dir):
+  seed =: (fight.t * 977) + n
+  new =: mapv(\(spark(at color dir (seed + (_ * 31)))) range(n))
+  =>: update-in(fight ["sparks"] \(vec(concat(_ new))))
+
+defn spark(at color dir k):
+  ang =: (noise(k) - 0.5) * 2.4
+  sp =: 160 + (420 * noise(k + 7))
+  =>: hash-map("x" at.0 "y" at.1 "vx" (dir * sp * det-cos(ang)) "vy" (sp * det-sin(ang)) "t" 0 "life" (0.25 + (0.3 * noise(k + 3))) "color" color)
+
+defn step-spark(dt p):
+  when ((p.t + dt) < p.life):
+    merge p:
+      hash-map("x" (p.x + (p.vx * dt)) "y" (p.y + (p.vy * dt)) "vy" (p.vy + (900 * dt)) "t" (p.t + dt))
+
+defn step-sparks(sparks dt): vec(keep(partial(step-spark dt) sparks))
+
+# --- the fight's tick --------------------------------------------------------
+
+defn controls(s in act fight):
+  mapv(\(if((_.seat.by == "cpu") cpu-control(fight _) seat-control(_.seat in act))) fight.fighters)
+
+defn fight-update(s in act):
+  fight =: s.fight
+  dt =: in.dt
+  stop =: max(0 (get(fight "stop" 0) - dt))
+  shake =: max(0 (get(fight "shake" 0) - (dt * 40)))
+  fight =: merge(fight hash-map("t" (fight.t + dt) "stop" stop "shake" shake "sparks" step-sparks(fight.sparks dt)))
+  go =: (fight.t >= COUNTDOWN)
+  beep =: when((((fight.t - dt) < COUNTDOWN) && go) "go")
+  cs =: controls(s in act fight)
+  cond:
+    get(act.pressed "back"): merge(s hash-map("mode" "join" "fight" nil))
+    fight.winner: end-update(s fight dt)
+    (not(go) || (stop > 0)):
+      =>: fx-all(assoc(s "fight" fight) if(beep ["go"] []))
+    else:
+      moved =: mapv(\(if(_1.out respawn(_1 dt) move(_1 _2 dt))) fight.fighters cs)
+      fs =: mapv(\(if(vector?(_) _.0 _)) moved)
+      sounds =: vec(concat(if(beep ["go"] []) apply(concat map(\(if(vector?(_) _.1 [])) moved))))
+      fight =: assoc(fight "fighters" separate(fs dt))
+      r =: reduce(apply-hit vector(fight sounds) hits(fight))
+      r =: reduce(ko r filter(\(not(_.out) && off-arch?(_)) r.0.fighters))
+      fight sounds =: r
+      fight =: assoc(fight "cam" frame-camera(fight dt))
+      standing =: filter(\(_.stocks > 0) fight.fighters)
+      fight =: if((count(standing) <= 1) assoc(fight "winner" hash-map("i" get(first(standing) "i"))) fight)
+      =>: fx-all(assoc(s "fight" fight) sounds)
+
+defn fx-all(s sounds): apply(fx s map(\(play-sound(_ "volume" 0.8)) distinct(sounds)))
+
+# After the last KO the fight runs on slowly for a moment, then the results.
+defn end-update(s fight dt):
+  t =: fight.after + dt
+  fight =: merge(fight hash-map("after" t "fighters" mapv(\(if(_.out _ first(move(_ NO-CONTROL (dt * 0.3))))) fight.fighters)))
+  =>: if((t > 1.6) merge(s hash-map("mode" "results" "fight" fight)) assoc(s "fight" fight))
+
+# The camera keeps everyone in the picture, closer when they are close.
+defn frame-camera(fight dt):
+  fs =: alive(fight.fighters)
+  if empty?(fs):
+    then: fight.cam
+    else:
+      xs =: map(\(_.x) fs)
+      ys =: map(\(_.y) fs)
+      cx =: clamp(((apply(min xs) + apply(max xs)) / 2) 400 880)
+      cy =: clamp((((apply(min ys) + apply(max ys)) / 2) - 40) 300 470)
+      wide =: (apply(max xs) - apply(min xs)) + 360
+      tall =: ((apply(max ys) - apply(min ys)) + 300) * 1.78
+      span =: max(wide tall)
+      zoom =: clamp((W / span) 0.8 1.25)
+      c =: camera-follow(fight.cam cx cy 3 dt)
+      =>: assoc(c "zoom" (c.zoom + ((zoom - c.zoom) * min(1 (2 * dt)))))
+
+defn results-update(s in act):
+  p =: act.pressed
+  cond:
+    get(p "again") || get(p "start"): start-fight(s)
+    get(p "back"): merge(s hash-map("mode" "join" "fight" nil))
+    else: s

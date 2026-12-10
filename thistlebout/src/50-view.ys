@@ -1,0 +1,199 @@
+!ys-0
+
+# Drawing: the gorge and the arch, the scrappers from their poses, sparks,
+# the damage cards, and the join and results screens. Shapes only.
+
+# --- the gorge (behind the camera) and the arch (in front of it) ------------
+
+defn hill(y0 amp k color):
+  pts =: mapv(\(vector((_ * 80) (y0 - (amp * (0.5 + (0.5 * det-sin((_ * 0.9) + k))))))) range(17))
+  =>: hash-map("poly" vec(concat(pts [[1280 720] [0 720]])) "color" color)
+
+# The sky is one wide polyline down the screen with a colour per point:
+# polylines blend between their points' colours, which makes a gradient.
+defn backdrop():
+  vector(
+    hash-map("polyline" [[640 0] [640 260] [640 470] [640 600]] "width" 1280
+             "colors" ['#16152a' '#2c2643' '#5b4357' '#7d5b5a'])
+    hash-map("circle" [1000 170 110] "color" '#f3dcae0c')
+    hash-map("circle" [1000 170 86] "color" '#f3dcae14')
+    hash-map("circle" [1000 170 66] "color" '#f3dcae')
+    hill(470 90 0.4 '#3a2f48')
+    hill(540 70 2.1 '#2c2539')
+    hash-map("rect" [0 600 1280 120] "color" '#1d1928')
+    hash-map("rect" [0 520 1280 40] "color" '#c9b7c714')
+    hash-map("rect" [0 646 1280 24] "color" '#c9b7c70e'))
+
+BACKDROP =: vec(backdrop())
+
+defn slab(p):
+  x0 x1 y =: vector(p.x0 p.x1 p.y)
+  if p.solid:
+    then:
+      vector:
+        hash-map("poly" vector(vector(x0 y) vector(x1 y) vector((x1 - 30) (y + 46)) vector((x0 + 30) (y + 46))) "color" '#5d5566')
+        hash-map("rect" vector((x0 + 90) (y + 46) 70 260) "color" '#4b4454')
+        hash-map("rect" vector((x1 - 160) (y + 46) 70 260) "color" '#4b4454')
+        hash-map("rect" vector(x0 (y - 2) (x1 - x0) 10) "color" '#6f9a54')
+        hash-map("rect" vector(x0 (y + 8) (x1 - x0) 4) "color" '#45663a')
+    else:
+      vector:
+        hash-map("poly" vector(vector(x0 y) vector(x1 y) vector((x1 - 14) (y + 22)) vector((x0 + 14) (y + 22))) "color" '#5d5566')
+        hash-map("rect" vector(x0 (y - 2) (x1 - x0) 7) "color" '#6f9a54')
+
+ARCH =: vec(apply(concat map(slab PLATFORMS)))
+
+# --- a scrapper --------------------------------------------------------------
+
+defn limb(pts color width): hash-map("polyline" pts "color" color "width" width "joint" "round" "cap" "round")
+
+defn rig-shapes(f p main dark):
+  face =: f.face
+  hd =: p.head
+  tuft =: mapv(\(limb(vector(v-add(hd vector((face * _ * 4) -10)) v-add(hd vector((face * _ * 9) -22))) '#b58ad6' 3)) [-1 0 1])
+  =>: concat(
+    vector(limb(p.legs.1 dark 9) limb(p.arms.1 dark 8)
+           hash-map("circle" vector(p.arms.1.2.0 p.arms.1.2.1 6) "color" dark))
+    vector(limb(vector(p.hip p.shoulder) main 15))
+    tuft
+    vector(
+      hash-map("circle" vector(hd.0 hd.1 HEAD-R) "color" main)
+      hash-map("circle" vector((hd.0 + (face * 5)) (hd.1 - 2) 3) "color" '#1b1a2b')
+      limb(p.legs.0 main 9)
+      limb(p.arms.0 main 8)
+      hash-map("circle" vector(p.arms.0.2.0 p.arms.0.2.1 6) "color" main)))
+
+defn boxes(p):
+  concat(
+    mapv(\(hash-map("circle" vector(_.0.0 _.0.1 _.1) "fill" false "line" 1.5 "color" '#7ad0ff')) p.hurt)
+    if(p.tip vector(hash-map("circle" vector(p.tip.0 p.tip.1 FIST-R) "color" '#ff5a5a88')) vector()))
+
+defn fighter-shapes(s f):
+  p =: pose(f)
+  look =: scrapper(f.i)
+  blink =: ((f.invuln > 0) || (f.stun > 0.15)) && (rem(int(s.clock * 16) 2) == 0)
+  main =: if(blink INK look.color)
+  dark =: if(blink '#cfc8d8' look.dark)
+  =>: concat(rig-shapes(f p main dark) if(s.boxes boxes(p) vector()))
+
+defn sparks-view(sparks):
+  mapv(\(hash-map("circle" vector(_.x _.y max(1 (5 * (1 - (_.t / _.life))))) "color" _.color)) sparks)
+
+# --- the cards along the bottom ----------------------------------------------
+
+defn seat-label(seat):
+  case seat.by:
+    "k1": "Keys 1"
+    "k2": "Keys 2"
+    "pad": str("Pad " (seat.pad + 1))
+    else: "Computer"
+
+defn dmg-color(d):
+  k =: clamp((d / 150) 0 1)
+  =>: if((k < 0.5) '#f1ece0' if((k < 0.8) '#f0a24a' '#ee4f4f'))
+
+defn card(f):
+  x =: 150 + (f.i * 260)
+  look =: scrapper(f.i)
+  =>: concat(
+    vector(
+      hash-map("rect" vector(x 628 230 76) "color" '#14131fcc')
+      hash-map("rect" vector(x 628 6 76) "color" look.color)
+      txt(look.name (x + 18) 636 20 look.color)
+      txt(seat-label(f.seat) (x + 18) 662 14 DIM)
+      txt(if((f.stocks > 0) str(int(f.dmg) "%") "out") (x + 214) 640 38 if((f.stocks > 0) dmg-color(f.dmg) FAINT) "align" "right"))
+    mapv(\(hash-map("circle" vector((x + 24 + (_ * 16)) 690 5) "color" if((_ < f.stocks) look.color '#3a3850'))) range(STOCKS)))
+
+defn countdown(t):
+  cond:
+    (t < 0.6): "3"
+    (t < 1.2): "2"
+    (t < 1.8): "1"
+    (t < 2.4): "Go!"
+    else: nil
+
+defn fight-view(s):
+  fight =: s.fight
+  fs =: fight.fighters
+  world =: concat(ARCH apply(concat map(\(fighter-shapes(s _)) remove(\(_.out) fs))) sparks-view(fight.sparks))
+  sh =: get(fight "shake" 0)
+  k =: int(fight.t * 60)
+  jiggle =: vector((sh * (noise(k) - 0.5)) (sh * (noise(k + 5) - 0.5)))
+  cam =: merge(fight.cam hash-map("x" (fight.cam.x + jiggle.0) "y" (fight.cam.y + jiggle.1)))
+  label =: countdown(fight.t)
+  =>: concat(
+    BACKDROP
+    vector(camera-view(cam W H world))
+    apply(concat map(card fs))
+    if(label vector(txt(label 640 230 110 INK "align" "center" "outline" [6 '#1b1a2b'])) vector())
+    if((fight.winner && (s.mode == "fight")) vector(txt("Game!" 640 230 110 INK "align" "center" "outline" [6 '#1b1a2b'])) vector())
+    vector(txt("Esc  back to the seats      B  hitboxes" 20 12 14 FAINT)))
+
+# --- seats and results -------------------------------------------------------
+
+defn idle-fighter(i seat x):
+  merge(new-fighter(i seat) hash-map("x" x "y" 330 "face" 1))
+
+JOIN-HELP =:: ['Keys 1 presses F', 'Keys 2 presses comma', 'a pad presses A', 'C adds the computer']
+
+defn seat-card(s i):
+  x =: 120 + (i * 270)
+  look =: scrapper(i)
+  seat =: get(s.seats i)
+  base =: vector(hash-map("rect" vector(x 170 230 250) "color" if(seat '#2a2740' '#201e30')))
+  if seat:
+    then:
+      f =: idle-fighter(i seat (x + 115))
+      p =: pose(f)
+      =>: concat(base rig-shapes(f p look.color look.dark)
+                 vector(txt(look.name (x + 115) 350 26 look.color "align" "center")
+                        txt(seat-label(seat) (x + 115) 384 16 DIM "align" "center")))
+    else:
+      =>: concat(base
+                 vector(txt("empty seat" (x + 115) 200 18 FAINT "align" "center"))
+                 map-indexed(\(txt(_2 (x + 115) (250 + (_1 * 26)) 16 DIM "align" "center")) JOIN-HELP))
+
+defn join-view(s):
+  n =: count(s.seats)
+  =>: concat(
+    BACKDROP
+    vector(hash-map("rect" [0 0 1280 720] "color" '#14131fb3')
+           txt("THISTLEBOUT" 640 46 72 INK "align" "center" "outline" [4 '#1b1a2b'])
+           txt("a couch brawl for two to four" 640 124 22 DIM "align" "center"))
+    apply(concat map(\(seat-card(s _)) range(4)))
+    vector(
+      txt(if((n >= 1) "Enter (or Start) fights; one scrapper alone gets the computer to fight" "Join with your keys or your pad") 640 470 20 INK "align" "center")
+      txt("Keys 1   A D move, W jump, S drop, F punch, G kick, H guard, W + F launches" 640 520 17 DIM "align" "center")
+      txt("Keys 2   arrows, comma punch, period kick, slash guard      Pad   stick, A jump, X punch, B kick, shoulders guard" 640 548 17 DIM "align" "center")
+      txt("Knock the others off the arch three times. The more hurt they are, the farther they fly." 640 592 17 FAINT "align" "center")
+      txt("C adds the computer, X takes one away, P watches four computers" 640 650 16 FAINT "align" "center")))
+
+defn results-view(s):
+  fight =: s.fight
+  w =: get(fight.winner "i")
+  head =: if(nil?(w) "Nobody stands" str(get(scrapper(w) "name") " wins"))
+  rows =: map(\(result-row(_ (300 + (_.i * 54)))) fight.fighters)
+  =>: concat(
+    fight-view(s)
+    vector(hash-map("rect" [240 150 800 450] "color" '#14131ff0')
+           txt(head 640 172 56 if(nil?(w) INK get(scrapper(w) "color")) "align" "center")
+           txt("knock-offs" 760 262 15 DIM "align" "right")
+           txt("hurt dealt" 880 262 15 DIM "align" "right")
+           txt("lives left" 980 262 15 DIM "align" "right"))
+    apply(concat rows)
+    vector(txt("R or Enter  again      Esc  the seats" 640 548 18 INK "align" "center")))
+
+defn result-row(f y):
+  look =: scrapper(f.i)
+  =>: vector(
+    txt(look.name 300 y 26 look.color)
+    txt(seat-label(f.seat) 440 (y + 8) 15 DIM)
+    txt(str(f.kos) 760 (y + 4) 22 INK "align" "right")
+    txt(str(int(f.dealt) "%") 880 (y + 4) 22 INK "align" "right")
+    txt(str(f.stocks) 980 (y + 4) 22 INK "align" "right"))
+
+defn draw-all(s):
+  case s.mode:
+    "fight": fight-view(s)
+    "results": results-view(s)
+    else: join-view(s)
