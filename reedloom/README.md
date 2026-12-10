@@ -93,7 +93,7 @@ To hear a demo without a sound card, or bounce a song to a file, play it into
 ```bash
 # Space after two ticks, then 25 seconds of the first demo (add "2 mouse-left @784,26" "2"
 # before "1 space" once per Demo press for the next ones)
-python3 tools/make_input.py out/play.jsonl "2" "1 space" "1500"
+gay-engine script tools/make_input.ys out/play.jsonl "2" "1 space" "1500"
 gay-engine movie reedloom --input out/play.jsonl --out out/bounce --fps 1   # out/bounce/audio.wav
 gay-engine movie reedloom --input out/play.jsonl --out out/lantern-walk.mp4 # video with sound (ffmpeg)
 ```

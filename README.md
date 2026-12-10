@@ -18,6 +18,21 @@ cargo install --git https://github.com/Bogay/ysengine gay-engine --locked
 The friction logs keep the gaps as they were found; the issue each one links says how it was
 fixed.
 
+## Tools
+
+`tools/*.ys` are command-line tools in YS, run from this folder with `gay-engine script`
+(the engine's docs/scripts.md): level and map writers, data makers, input recordings.
+
+```bash
+gay-engine script tools/make_input.ys out/play.jsonl "30" "1 enter" "60 right"
+gay-engine script tools/ys_infix_check.ys nightglow/main.ys nightglow/src/*.ys
+gay-engine script --test tools/make_input.ys     # tools/make_input.test.yaml
+```
+
+A tool that makes a recording runs `tools/make_input.ys` with the `gay-engine` on the PATH, or
+`GE=path/to/gay-engine`. The art and sound makers (`tools/*_art.py` and the like, Pillow and
+numpy) are still Python.
+
 ## The gallery
 
 `tools/gallery.py` builds a web gallery of every game here: one page with a card per game (a
@@ -45,7 +60,7 @@ order: 1                      # place in the gallery (games without one go last,
 # servers: [gloamwell-hall]  # config `servers:` names the website runs: each one /servers.json
                               # has is passed as ?server.NAME=URL
 shot:                         # the screenshot: `gay-engine shot` after this input
-  steps: ["30", "1 enter", "120 right"]    # tools/make_input.py's steps, or
+  steps: ["30", "1 enter", "120 right"]    # tools/make_input.ys's steps, or
   # input: demos/play.jsonl                # a recording (ticks: N to stop earlier)
 # hidden: true                # leave it out of the gallery
 ```

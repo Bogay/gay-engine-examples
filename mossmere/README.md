@@ -80,7 +80,7 @@ To watch it play itself for a while (the soak test), start it, pick New farm, an
 B. Headless, a recording that does the same is enough:
 
 ```bash
-python3 tools/make_input.py /tmp/start.jsonl 10 "1 enter" 20 "1 space" 10 "1 space" \
+gay-engine script tools/make_input.ys /tmp/start.jsonl 10 "1 enter" 20 "1 space" 10 "1 space" \
   10 "1 space" 10 "1 space" 10 "1 space" 10 "1 space" 20 "1 b" 10
 gay-engine shot mossmere --input /tmp/start.jsonl --ticks 216000 --out /tmp/day.png
 ```

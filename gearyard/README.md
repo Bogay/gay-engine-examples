@@ -43,7 +43,7 @@ the same controls a player has, in about 15 seconds. The tests and the screensho
 ```bash
 gay-engine run gearyard          # play
 gay-engine test gearyard         # 24 checks, the autopilot run included
-python3 tools/make_input.py /tmp/watch.jsonl "30" "1 v" "1000"
+gay-engine script tools/make_input.ys /tmp/watch.jsonl "30" "1 v" "1000"
 gay-engine shot gearyard --input /tmp/watch.jsonl --out /tmp/gearyard.png
 ```
 

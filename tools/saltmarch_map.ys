@@ -1,0 +1,140 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Write Saltmarch's map, scenes/marsh.yaml: 80 x 50 cells, the same for both
+# sides turned half a turn, with a hall, five rakers and salt pans at each base,
+# more pans in the middle, and rock, reeds (slow) and pools (closed) between.
+#
+#     gay-engine script tools/saltmarch_map.ys saltmarch
+#
+# The AI's build order lives in the same file, under `ai:`; this script keeps
+# whatever `ai:` block the file already has. The map is seeded (the prelude's
+# roll), so a run makes the same map every time.
+
+W =: 80
+H =: 50
+
+AI-DEFAULT =: |
+  ai:
+    # The computer opponent's plan, read by src/55-ai.ys. It thinks every
+    # `think` seconds and does the next thing of `order` once it can afford
+    # it, then loops over `then`. Names are prefabs (units it trains, buildings a raker
+    # puts up near its hall).
+    think: 0.5
+    order: [rake, rake, rake, cairn, rake, rake, muster, pike, rake, pike, sling, cairn, pike, sling, rake, pike, muster, sling, cairn]
+    then: [pike, sling, pike, cairn, pike, sling, muster, cairn]
+    # Soldiers waiting at home before it sends them all at your nearest
+    # building; each wave needs `grow` more.
+    attack-at: 16
+    grow: 6
+    # The most rakers it trains; a cairn in the plan is skipped while there is
+    # room for eight more.
+    rakers: 20
+
+# The seed, for the draws below.
+RNG =: atom({"seed" 7})
+
+# A whole number from lo up to (not including) hi.
+defn rand(lo hi):
+  n s =: roll-int(deref(RNG) lo dec(hi))
+  reset! RNG: s
+  =>: n
+
+defn mirror([x y]): vector(((W - 1) - x) ((H - 1) - y))
+
+defn cell(g x y): get-in(g [y x])
+
+# Set a cell and its mirror.
+defn put-cell(g x y t):
+  mx my =: mirror([x y])
+  =>: if(in?(x y) assoc-in(assoc-in(g [y x] t) [my mx] t) g)
+
+defn in?(x y): (x >= 0) && (x < W) && (y >= 0) && (y < H)
+
+defn fill(g cells f): reduce(\(put-cell(_1 first(_2) second(_2) f(_1 _2))) g cells)
+
+defn blobs(g):
+  reduce _ g [["#" 14 5] ["~" 8 6] ["," 16 8]]:
+    fn(g [kind n size]):
+      reduce _ g range(n):
+        fn(g _):
+          cx =: rand(4 (W - 4))
+          cy =: rand(4 (quot(H 2) + 6))
+          reduce _ g range(size * 3):
+            fn(g _):
+              x =: cx + rand((0 - quot(size 2)) (quot(size 2) + 1))
+              y =: cy + rand((0 - quot(size 3)) (quot(size 3) + 1))
+              if (cell(g x y) == ".") || (kind == ","): put-cell(g x y kind) g
+
+defn open?(g [x y]):
+  in?(x y) && not(clojure::string/includes?("#~" cell(g x y)))
+
+defn reached(g start):
+  loop seen hash-set(start), q [start]:
+    if empty?(q):
+      =>: seen
+      =>:
+        x y =: first(q)
+        new =: distinct(filter(\(and(not(seen(_)) open?(g _))) [[(x + 1) y] [(x - 1) y] [x (y + 1)] [x (y - 1)]]))
+        recur: into(seen new) into(vec(rest(q)) new)
+
+defn grid(xs ys): for([y ys x xs] vector(x y))
+
+defn make-map():
+  g =: vec(repeat(H vec(repeat(W "."))))
+  # edges are rock
+  g =: fill(g map(\(vector(_ 0)) range(W)) \("#"))
+  g =: fill(g map(\(vector(0 _)) range(H)) \("#"))
+  # blobs: rock, pools of brine water, reeds
+  g =: blobs(g)
+  # keep the base and the middle clear
+  inside =: filter(\(and((first(_) > 0) (first(_) < (W - 1)) (second(_) > 0) (second(_) < (H - 1))))
+                   grid(range(2 18) range(2 17)))
+  g =: fill(g inside \("."))
+  g =: fill(g grid(range(32 48) range(20 30)) \(if((cell(_1 first(_2) second(_2)) == ",") "," ".")))
+  # salt pans: one by each base, two between, one in the middle
+  pans =: mapcat(\(grid(range(first(_) (first(_) + 3)) range(second(_) (second(_) + 3))))
+                 [[15 4] [6 16] [24 20] [38 23]])
+  g =: fill(g pans \("$"))
+  # every open cell must reach every other
+  start =: vector(9 13)
+  seen =: reached(g start)
+  g =: reduce(\(if(and(open?(_1 _2) not(seen(_2))) assoc-in(_1 [second(_2) first(_2)] "#") _1)) g grid(range(W) range(H)))
+  when not(seen(mirror(start))): die("the two bases don't reach each other")
+  =>: g
+
+defn entities():
+  for [team [bx by]] [[0 [9 9]] [1 mirror([9 9])]]:
+    hall =: "- {id: hall-$team, prefab: hall, pos: [$(bx - 1), $(by - 1)], props: {team: $team}}"
+    rakes =:
+      for k range(5):
+        ux =: if(zero?(team) ((bx - 2) + k) ((bx + 2) - k))
+        uy =: if(zero?(team) (by + 3) (by - 3))
+        =>: "- {id: rake-$team-$k, prefab: rake, pos: [$ux, $uy], props: {team: $team}}"
+    =>: cons(hall rakes)
+
+defn main(game="saltmarch"):
+  path =: "$game/scenes/marsh.yaml"
+  g =: make-map()
+  rows =: join("\n" map(\(str("  - '" join(_) "'")) g))
+  ents =: join("\n" apply(concat entities()))
+  asks:
+    there =: ask(file-exists?(path))
+    old =: if(there ask(read-file(path)) "")
+    ai =: if(clojure::string/includes?(old "\nai:\n") str("ai:\n" second(clojure::string/split(old /\nai:\n/ 2))) AI-DEFAULT)
+    out =: |-
+      # Saltmarch's map, written by tools/saltmarch_map.ys (it keeps the ai: block).
+      # Cells are 12 px; positions below are cells (a building's top-left one).
+      size: [$(W * 12), $(H * 12)]
+      layers:
+      - tilemap: ground
+        sheet: tiles
+        tile: 12
+        rows:
+      $rows
+        legend: {'.': grass, ',': reeds, '~': pool, '#': rock, '$': salt}
+      entities:
+      $ents
+      $ai
+    ask: write-file(path out)
+    say: "wrote $path"

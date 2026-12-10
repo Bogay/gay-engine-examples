@@ -1,0 +1,71 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Flag YS call arguments that mix infix operators with other arguments.
+#
+#     gay-engine script tools/ys_infix_check.ys GAME/main.ys GAME/src/*.ys
+#
+# `f((a * b) / c d)` compiles to a call with the operator as an argument (or
+# fails at run time); write `f(((a * b) / c) d)`. Prints file:line for each
+# suspect call. `apply(+ 0 xs)` style calls are reported too: check by eye.
+# (`gay-engine lint` reports most of these now, as mixed-operators.)
+
+OPS =: set(["+" "-" "*" "/" "<" ">" "<=" ">=" "==" "!=" "&&" "||"])
+
+# The top-level arguments of a call's inside text, split on spaces outside
+# brackets and strings.
+defn tokens(s):
+  step =:
+    fn([out cur depth q] ch):
+      cond:
+        q: vector(out str(cur ch) depth (ch != "\""))
+        ch == "\"": vector(out str(cur ch) depth true)
+        else:
+          d =: cond(clojure::string/includes?("([{" ch) inc(depth)
+                    clojure::string/includes?(")]}" ch) dec(depth)
+                    :else depth)
+          =>:
+            if (ch == " ") && (d == 0):
+              vector(if(empty?(cur) out conj(out cur)) "" d false)
+              vector(out str(cur ch) d false)
+  st =: reduce(step [[] "" 0 false] map(str seq(s)))
+  out cur =: st
+  =>: if(empty?(cur) out conj(out cur))
+
+# The inside of the call whose "(" is at i, and where it ends.
+defn depth-after(c depth):
+  cond:
+    c == "(": inc(depth)
+    c == ")": dec(depth)
+    else: depth
+
+defn inside(code i):
+  loop j (i + 1), depth 1:
+    if (j < count(code)) && (depth > 0):
+      recur(inc(j) depth-after(subs(code j inc(j)) depth))
+      vector(subs(code inc(i) max(inc(i) dec(j))) j)
+
+COMMENT =: " #"
+
+# Is there a call's "(" at i: a name's last letter, then the bracket?
+defn call-at?(code i):
+  (i > 0) && (subs(code i (i + 1)) == "(") && re-find(/[A-Za-z0-9?!*-]/ subs(code (i - 1) i))
+
+defn suspect(path n code i):
+  args j =: inside(code i)
+  args =: tokens(args)
+  when some(OPS args) && not((count(args) == 3) && OPS(second(args))):
+    start =: max((i - 11) 0)
+    =>: str(path ":" n ":" " " trim(subs(code start j)))
+
+defn suspects(path text):
+  for [n line] map-indexed(\(vector(inc(_1) _2)) lines(text)):
+    code =: first(clojure::string/split(line re-pattern(COMMENT)))
+    =>: keep(\(when(call-at?(code _) suspect(path n code _))) range(count(code)))
+
+defn main(& paths):
+  asks:
+    for-asks [p ARGV]:
+      text =: ask(read-file(p))
+      for-asks [s apply(concat suspects(p text))]:
+        say: s

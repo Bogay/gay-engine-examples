@@ -1,0 +1,56 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# Write a big Tidecairn save, to time loading a world with many edits.
+#
+#     gay-engine script tools/tidecairn_bigsave.ys OUT_DIR CHUNKS EDITS_PER_CHUNK [SEED] [--in-slot]
+#
+# Writes OUT_DIR/main.json (the save slot) and tidecairn/user/world-SEED.json
+# (the edits): CHUNKS edited chunks in a square around the start, each with
+# EDITS_PER_CHUNK edits (blocks set to timber), the way the game saves them:
+# [cx cz [index block index block ...]]. With --in-slot the edits go in the
+# slot too, under "edits" (how the game first saved them; to measure that).
+# Use it with `gay-engine shot tidecairn --saves OUT_DIR ...`. Run it from the
+# repository's top folder.
+
+CELLS =: 16 * 16 * 32
+
+# per different cell indexes, sorted: the first per of a seeded shuffle.
+defn pick(state per):
+  cells s =: roll-shuffle(state range(CELLS))
+  =>: vector(sort(take(per cells)) s)
+
+defn edits(chunks per):
+  side =: int(clojure::math/ceil(sqrt(chunks)))
+  half =: quot(side 2)
+  get _ 0:
+    reduce _ [[] {"seed" 1}] range(chunks):
+      fn([out s] n):
+        idx s2 =: pick(s per)
+        flat =: vec(mapcat(\(vector(_ 6)) idx))
+        =>: vector(conj(out [(mod(n side) - half) (quot(n side) - half) flat]) s2)
+
+defn main(& _):
+  flags =: set(filter(\(clojure::string/starts-with?(_ "--")) ARGV))
+  args =: remove(flags ARGV)
+  asks:
+    when count(args) < 3:
+      exit: 2 "usage -- tidecairn_bigsave.ys OUT_DIR CHUNKS EDITS_PER_CHUNK [SEED] [--in-slot]"
+    write-save: args flags
+
+defn write-save(args flags):
+  out =: first(args)
+  chunks per =: map(parse-long take(2 rest(args)))
+  seed =: if((count(args) > 3) parse-long(nth(args 3)) 42)
+  all =: edits(chunks per)
+  save =: hash-map('seed' seed 'pos' [8.5 30 8.5] 'yaw' 0.6 'inv' vec(repeat(7 0)) 'lit' [] 't' 0)
+  save =: if(flags("--in-slot") assoc(save "edits" all) save)
+  world =: "tidecairn/user/world-$seed.json"
+  text =: json/dump(all)
+  asks:
+    ask: make-dir(out)
+    ask: write-file("$out/main.json" json/dump(save))
+    ask: make-dir("tidecairn/user")
+    ask: write-file(world text)
+    mb =: format('%.1f' (count(text) / 1000000.0))
+    say: "$world -- $mb MB, $(chunks * per) edits"

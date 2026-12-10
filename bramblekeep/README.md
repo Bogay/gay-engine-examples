@@ -46,7 +46,7 @@ over everything, straight at the keep) and the stag beetle.
   shot and its levels (each level only says what changes), `prefabs/beetle.yaml` the
   bug's hp, speed, bounty, harm, size and armor.
 
-`tools/bramblekeep_maps.py` makes the ground, burrows and keep from a seeded noise and
+`tools/bramblekeep_maps.ys` makes the ground, burrows and keep from a seeded noise and
 keeps every other key in the file (the waves).
 
 ## What it uses

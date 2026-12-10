@@ -99,7 +99,7 @@ the same room.
 - `tests/quillmoot.ys`: the ops, the tools, two clients of a shared board, two machines of
   a live room
 - `demo.jsonl`: the gallery's sketch, `bench.jsonl`: two players drawing at once (for
-  `bench --rollback`); both from `python3 tools/quillmoot_demo.py`
+  `bench --rollback`); both from `gay-engine script tools/quillmoot_demo.ys`
 - `assets/cubic.ttf`: [Cubic 11](https://github.com/ACh-K/Cubic-11), an OFL pixel font with
   Chinese characters (`assets/cubic-OFL.txt`), for the toolbar and the notes. `dot.png` and
   `icon.png` come from `python3 tools/quillmoot_art.py quillmoot`.

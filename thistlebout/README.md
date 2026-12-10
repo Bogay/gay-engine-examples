@@ -57,7 +57,7 @@ copied from Thornwake.
 ```bash
 gay-engine test thistlebout        # seats, keys and pads, the rig, blows, guarding, ledges, falling off, four computers to the end
 gay-engine lint thistlebout
-python3 tools/make_input.py out/watch.jsonl "2" "1 p" "3600"
+gay-engine script tools/make_input.ys out/watch.jsonl "2" "1 p" "3600"
 gay-engine movie thistlebout --input out/watch.jsonl --out out/thistlebout.mp4   # four computers, with sound
 ```
 

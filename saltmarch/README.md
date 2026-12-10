@@ -25,7 +25,7 @@ computers play, or throw two armies of 100 to 800 units at each other.
   houses. Change a number there and the next match uses it.
 - **The map** is the tilemap layer of `scenes/marsh.yaml` (80 x 50 cells: grass, reeds
   that slow units, pools and rock that block them, salt pans), with the starting halls and
-  rakers as its entities. `tools/saltmarch_map.py` writes it (the same for both sides,
+  rakers as its entities. `tools/saltmarch_map.ys` writes it (the same for both sides,
   turned half a turn).
 - **The computer's plan** is the `ai:` block of the same file: a build order, what to
   repeat after it, how many soldiers wait at home before it attacks and how many more each
@@ -69,6 +69,6 @@ gay-engine test saltmarch     # 28 checks, online agreement included
 ```
 
 `assets/` is made by `python3 tools/saltmarch_art.py saltmarch`, the map by
-`python3 tools/saltmarch_map.py saltmarch`.
+`gay-engine script tools/saltmarch_map.ys saltmarch`.
 
 See [FRICTION.md](FRICTION.md) for what building it showed about the engine.

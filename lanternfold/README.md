@@ -55,7 +55,7 @@ two neighbouring edges' lines (`src/50-walk.ys`). All the math is plain YS on th
 ```bash
 gay-engine run lanternfold
 gay-engine test lanternfold          # the tiling, walls, walking and lighting
-python3 tools/make_input.py /tmp/rise.jsonl "2" "60 q" "1 v" "35"
+gay-engine script tools/make_input.ys /tmp/rise.jsonl "2" "60 q" "1 v" "35"
 gay-engine shot lanternfold --input /tmp/rise.jsonl --out shot.png
 ```
 

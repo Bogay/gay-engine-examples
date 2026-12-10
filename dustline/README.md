@@ -53,7 +53,7 @@ gay-engine run dustline        # race
 gay-engine test dustline       # the tests in tests/
 
 # A whole race, headless: the autopilot finishes first in about 1:10.
-python3 tools/make_input.py out/dl.jsonl "30" "1 v" "5500"
+gay-engine script tools/make_input.ys out/dl.jsonl "30" "1 v" "5500"
 gay-engine shot dustline --input out/dl.jsonl --out out/dl.png --state out/dl.json
 ```
 
