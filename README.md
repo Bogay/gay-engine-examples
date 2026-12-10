@@ -77,3 +77,11 @@ card), `--no-repo-links` leaves out the GitHub links while this repo is private,
 
 `--artifact` writes the page without its `<html>`, `<head>` and `<body>` wrapper, for hosts such as
 claude.ai artifacts that wrap a page in their own document.
+
+## License
+
+The code is under the [MIT License](LICENSE). Assets that came from elsewhere keep their own
+licences, in a file next to them or in the game's README: the fonts are under the SIL Open Font
+License or similar (`assets/*-OFL.txt`, `assets/*-LICENSE.txt`), and Gearyard's `robot.glb` is
+CC0. The rest of the art and sound is made by this repo's `tools/` scripts and falls under the
+MIT License with the code.
