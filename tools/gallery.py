@@ -213,7 +213,7 @@ def main():
                 elif not a.standalone:
                     print(f"  {name}: its engine files differ from the shared ones; kept whole")
                 shutil.copytree(export, dest)
-        card = {k: meta.get(k) for k in ("name", "title", "genre", "blurb", "tests", "controls", "online")}
+        card = {k: meta.get(k) for k in ("name", "title", "genre", "blurb", "tests", "controls", "online", "servers")}
         card["order"] = meta.get("order", 1000)
         card["play"] = f"games/{name}/"
         if not a.no_repo_links:
