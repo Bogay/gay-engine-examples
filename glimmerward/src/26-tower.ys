@@ -1,0 +1,89 @@
+!ys-0
+
+# The old watchtower at the back of the yard, and what the spells do to
+# real bodies. The tower is a ring of welded bricks (the structure
+# package), so a blast snaps the welds it overloads and what they held
+# comes down. The spells push bodies with force fields, in the physics
+# world (phys-field), on the tower's bricks and on slabs Sever cut:
+#
+#   Cinder Seed, Dawnlance, Sunfall   a blast where they land
+#   Gale Coil                         a tornado: round, in and up
+#   Hush Star                         a pull toward the star, then a
+#                                     blast when it folds
+#
+# Fields run on the physics world's clock, so Still Hour holds them and a
+# rewind takes them back with everything else. The tower stands again
+# TOWER-MEND seconds after a weld last broke.
+#
+# State: "tower-broke" (when a weld last broke; nil while it stands whole).
+
+TOWER-AT =:: [1.4, 0, -6.6]
+TOWER =:: {radius: 0.95, sides: 12, rows: 16, brick: [0.5, 0.3, 0.26], break-force: 12, density: 1.5, friction: 0.9}
+TOWER-MEND =: 12
+
+defn tower-opts(): assoc(TOWER "at" TOWER-AT)
+
+defn tower-fx(): structure-tower("watch" tower-opts())
+
+defn tower-ids(): for([i range(TOWER.sides) j range(TOWER.rows)] structure-id("watch" i j))
+
+# The tower again, from nothing: its bricks taken away (and their welds
+# with them) and built again.
+defn rebuild-tower-fx(): concat(map(phys-remove tower-ids()) tower-fx())
+
+# Each spell's fields: when they start (seconds into the cast), their
+# kind, how high over the ground at the cast's spot they sit, and their
+# options. A blast is a pull the other way for a moment.
+defn blast(t r power):
+  =>: hash-map("t" t "kind" "pull" "y" 0.4 "opts" hash-map("radius" r "strength" (-100 * power) "life" 0.12))
+
+GALE =:: {t: 0.3, kind: swirl, y: 0, opts: {radius: 2.8, strength: 16, in: 7, lift: 17, height: 6, drag: 0.9, life: 2.3, grow: 0.3, fade: 0.5}}
+
+defn spell-fields(id):
+  case id:
+    "cinder": vector(blast(0.45 2.6 1))
+    "dawn": vector(blast(0.45 2.2 1.3))
+    "sun": vector(blast(1.75 3.4 1.6))
+    "gale": vector(GALE)
+    "hush": hush-fields()
+    else: vector()
+
+defn hush-fields():
+  opts =: hash-map("radius" 4.2 "strength" 26 "drag" 1.6 "life" (FOLD - 0.4) "grow" 0.6)
+  pull =: hash-map("t" 0.4 "kind" "pull" "y" HUSH-Y "opts" opts)
+  =>: vector(pull assoc(blast(FOLD 3.6 0.8) "y" HUSH-Y))
+
+# The fields a cast starts between world times t0 and t1.
+defn cast-fields(c t0 t1):
+  fs =: spell-fields(spell(c.spell).id)
+  starts =: filter(\(((c.t0 + _.t) > t0) && ((c.t0 + _.t) <= t1)) fs)
+  =>: map(\(phys-field(str("f" c.seed "-" _.t) _.kind assoc(_.opts "at" p3(c.at _.y)))) starts)
+
+# One update on the world's clock: the fields casts start, and the tower
+# rebuilt once it has lain still long enough. A rewind can mend the tower
+# before then; building it again over a whole tower changes nothing.
+defn tower-step(s t0 t1):
+  fields =: mapcat(\(cast-fields(_ t0 t1)) s.casts)
+  broke =: if(seq(phys-broken(s)) t1 s.tower-broke)
+  mend? =: broke && (t1 > (broke + TOWER-MEND))
+  more =: if(mend? concat(fields rebuild-tower-fx()) fields)
+  =>: assoc(s "tower-broke" if(mend? nil broke) "effects" into(s.effects more))
+
+defn tower-view(s):
+  size =: structure-tower-brick(tower-opts())
+  =>: structure-view(s "watch" hash-map("scale" size "color" "#9a93a8"))
+
+# A dummy's foot on the ground. The mound's first dummy stands where a ray
+# straight down finds the ground once Sever has cut it (asked each update:
+# stand-ray-fx), as the slab under it may have slid away.
+STAND-RAY =: "dummy-stand"
+
+defn stand-ray-fx(s):
+  at =: dummy-at(0)
+  when seq(s.cuts):
+    =>: phys-ray(STAND-RAY vector(at.0 3 at.1) vector(at.0 -1 at.1))
+
+defn dummy-ground(s i):
+  at =: get(DUMMIES i)
+  hit =: if(((i == 0) && seq(s.cuts)) phys-hit(s STAND-RAY) nil)
+  =>: if(hit max(0 get(hit "point").1) ground(at.0 at.2))
