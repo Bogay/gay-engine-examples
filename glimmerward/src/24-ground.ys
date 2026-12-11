@@ -1,0 +1,118 @@
+!ys-0
+
+# The mound as real ground: a solid (the slice plugin's
+# slice-heightfield-solid) that is fixed ground in a 3D physics world. A
+# Sever whose line crosses it cuts it along that line, leaning, and the
+# slab on the camera's side slides away as a body (slice-terrain). Still
+# Hour stops the physics world with the clock and plays it back when the
+# clock turns back: the slab slides up to where it was cut, and when the
+# rewind lands before the cut, the mound is whole again. A cut mound
+# mends MOUND-MEND seconds after its last cut.
+#
+# State: "mound" (the solid now), "cuts" ([{t before slabs}], oldest
+# first: when, the solid before it, the slab ids) and "slabs-made".
+
+MOUND-OX =: MOUND.0 - MOUND-HALF
+MOUND-OZ =: MOUND.1 - MOUND-HALF
+MOSS =:: [0.33, 0.38, 0.25, 1]
+SOIL =:: [0.42, 0.31, 0.2, 1]
+MOUND-MEND =: 9
+# How many seconds of the physics world Still Hour can wind back.
+RECORD-S =: 4
+
+# The mound's solid in yard coordinates: its heights (the rim just under
+# the floor, so it meets the flagstones without a seam), a flat bottom a
+# little under that, moss on every vertex (the cuts' caps are soil).
+defn mound-solid():
+  m =: slice-heightfield-solid(MOUND-HEIGHTS MOUND-N MOUND-CELL 0.02)
+  ps =: get(m "positions")
+  n =: quot(count(ps) 3)
+  =>: assoc(m "positions" mapv(+ ps cycle([MOUND-OX 0 MOUND-OZ])) "colors" vec(apply(concat repeat(n MOSS))))
+
+defn mound-ground-fx(m): slice-ground-fx("mound" m {"friction" 0.2})
+
+# The physics world, its floor, the recorder and the mound.
+defn ground-init-fx(m):
+  world =: phys-world({"dim" 3 "gravity" [0 -9.81 0]})
+  floor =: phys-add("floor" {"type" "fixed" "shape" "box" "size" [19 1 19] "pos" [0 -0.5 0] "friction" 0.8})
+  =>: concat([world floor phys-record(RECORD-S)] mound-ground-fx(m))
+
+# Whether a Sever's line runs over the mound.
+defn cuts-mound?(c):
+  d =: cut-dir(c)
+  rx =: MOUND.0 - c.at.0
+  rz =: MOUND.1 - c.at.1
+  along =: (rx * d.0) + (rz * d.1)
+  across =: (rx * d.1) - (rz * d.0)
+  =>: (abs(across) < (MOUND-HALF * 0.75)) && (abs(along) < (CUT-HALF + MOUND-HALF))
+
+# The cut: along the Sever's line, CUT-DEPTH under the ground where it
+# was aimed, falling away toward the camera (right of a -> b) at a
+# gentle slope, so it comes out through the mound's side (not its flat
+# bottom) and the slab on it slides off. Slivers where the slope dips
+# under the mound's thin rim are left out.
+CUT-TILT =: 1.35
+CUT-DEPTH =: 0.27
+
+defn sever-mound(s c):
+  d =: cut-dir(c)
+  a =: vector((c.at.0 - (d.0 * 4)) (c.at.1 - (d.1 * 4)))
+  b =: vector((c.at.0 + (d.0 * 4)) (c.at.1 + (d.1 * 4)))
+  y =: ground(c.at.0 c.at.1) - CUT-DEPTH
+  cut =: slice-terrain(s.mound a b {"tilt" CUT-TILT "y" y "cap-color" SOIL})
+  slabs =: filter(thick? cut.fall)
+  # Each slab starts a hair off the cut, so its hulls don't catch on the
+  # mound it was cut from.
+  lift =: vector(((0 - d.1) * det-cos(CUT-TILT) * 0.03) (det-sin(CUT-TILT) * 0.03) (d.0 * det-cos(CUT-TILT) * 0.03))
+  if empty?(slabs): s sever-slabs(s cut.stay map(\(moved(_ lift)) slabs) vector((0 - d.1) 0 d.0))
+
+defn moved(m by): assoc(m "positions" mapv(+ get(m "positions") cycle(by)))
+
+defn thick?(m):
+  ys =: map(second partition(3 get(m "positions")))
+  =>: (apply(max ys) - apply(min ys)) > 0.1
+
+# Slick slabs on a slick mound (frictions are averaged), so they slide
+# down a slope this gentle; the floor stops them.
+defn slab-fx(id m push): slice-piece-fx(id m {"density" 1.4 "friction" 0.05 "hulls" {"max" 1} "vel" mapv(\(_ * 2.4) push)})
+
+defn sever-slabs(s stay fall push):
+  ids =: mapv(\(str("slab-" (s.slabs-made + _))) range(count(fall)))
+  slabs =: mapcat(\(slab-fx(_1 _2 push)) ids fall)
+  rec =: hash-map("t" s.t "before" s.mound "slabs" ids)
+  =>: assoc(s "mound" stay "cuts" conj(s.cuts rec) "slabs-made" (s.slabs-made + count(ids))
+        "effects" into(s.effects concat(mound-ground-fx(stay) slabs)))
+
+# Severs that strike this update and cross the mound cut it.
+defn ground-step(s t0 t1):
+  cutting =: filter(\((spell(_.spell).id == "sever") && strikes-now?(_ t0 t1) && cuts-mound?(_)) s.casts)
+  =>: mend-mound(reduce(sever-mound s cutting))
+
+defn slab-ids(cs): mapcat(\(get(_ "slabs")) cs)
+
+# Undo cuts (the newest ones, cs): the mound as it was before the first
+# of them, their slabs gone.
+defn uncut(s cs):
+  gone =: slab-ids(cs)
+  m =: get(first(cs) "before")
+  fx =: concat(mound-ground-fx(m) map(phys-remove gone) map(\(hash-map("mesh-free" _)) gone))
+  =>: assoc(s "mound" m "cuts" vec(drop-last(count(cs) s.cuts)) "effects" into(s.effects fx))
+
+defn mend-mound(s):
+  last-cut =: last(s.cuts)
+  if (last-cut && (s.t > (last-cut.t + MOUND-MEND))): uncut(s s.cuts) s
+
+# When a physics rewind lands, the cuts whose slabs it took away (they
+# were made after where it landed) are undone.
+defn cut-gone?(s r): not-any?(\(phys-body(s _)) r.slabs)
+
+defn after-rewind(s):
+  gone =: vec(drop-while(\(not(cut-gone?(s _))) s.cuts))
+  if (phys-rewound?(s) && seq(gone)): uncut(s gone) s
+
+defn slab-view(s id):
+  b =: phys-body(s id)
+  when b:
+    =>: hash-map("mesh" id "pos" b.pos "rot" b.rot)
+
+defn ground-view(s): concat([{"mesh" "mound"}] keep(partial(slab-view s) slab-ids(s.cuts)))
