@@ -164,3 +164,27 @@ post shaders (#741), built from the limits above.
 - The ribbon rings and glows are `blend: add` and write no depth, so the lens sees what
   is behind them and bends them with it, as before.
 
+## Still Hour and Sever on real physics
+
+2026-12-11, engine 77afa6c: physics time scale and rewind (ysengine #799, #805), the slice
+plugin (#808) and its terrain helpers (#811), from the Small Magic gap plan.
+
+- The mound is now a solid (`slice-heightfield-solid`) that is fixed ground in a 3D physics
+  world. A Sever whose line crosses it cuts it with `slice-terrain`; the slab is a body
+  (`slice-piece-fx`) and the mound's ground is replaced by the part that stays. About 60
+  lines of YS in `src/24-ground.ys`.
+- Still Hour sends `phys-time 0` when the world stops, `phys-rewind` for the same 1.8 s the
+  clock turns back, and `phys-time 1` when it goes on. The game records 4 s of physics. When
+  the rewind lands, the cuts whose slabs it took away are undone, so the game's own state
+  follows the physics world rather than guessing from times.
+- **A slab on a low mound barely slides**: a cut that leans enough to slide on comes out
+  through the mound's flat bottom, and then the slab sits on the floor (the review of #811
+  found the same in landslip). On a 0.9-high dome the steepest cut that still comes out
+  through the side slopes about 13 degrees. Even with no friction the slab stopped after
+  about 15 cm, caught on the edges of the mound's triangles, so the cut gives the slab a
+  2.4 m/s shove away from the line and it slides off the flank onto the floor. Slivers where
+  the cut dips under the mound's thin rim are left out.
+- **Slab hulls caught on the ground**: the slab starts 3 cm off the cut, or its hulls catch
+  on the mound it was cut from. One hull is enough for a slab this shape.
+- The demo casts Sever (at the mound) just before Still Hour, so it shows the cut, the slide
+  and the slab sliding back. Demo: 4.8 ms per update (was about 4.1).
