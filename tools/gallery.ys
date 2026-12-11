@@ -27,8 +27,8 @@
 #
 # For the project website (ysengine's Website workflow puts the games at /examples/ and the
 # apps at /apps/): --kind picks games or apps (gallery.yaml `kind: app`; games by default),
-# --site adds the site's nav, links between the two and Open in studio (/repl/?open=
-# the game's folder), --smoke marks a game whose
+# --site writes the cards as gallery.json in place of index.html (the website draws the
+# page with its own layout, Play and Open in studio included), --smoke marks a game whose
 # screenshot run fails as not playable on this engine (its card stays, without Play), and
 # --no-repo-links leaves out the links to this repo on GitHub (for while it is private).
 # --ge NAME=PATH builds one game with another gay-engine (Gaugeloft needs its own, with its
@@ -245,9 +245,12 @@ defn build-card(a st out meta ge dest work export):
 
 # ---- the page
 
-defn page-of(html a cards engine rev):
-  data =: json/dump(hash-map("games" cards "engine" engine "examples" (rev || nil)
-                             "kind" get(a "kind" "game") "site" boolean(get(a "site"))))
+# The gallery as JSON: the cards, which engine and examples revs built them,
+# and the kind (game or app).
+defn gallery-data(a cards engine rev):
+  json/dump: hash-map("games" cards "engine" engine "examples" (rev || nil) "kind" get(a "kind" "game"))
+
+defn page-of(html a data):
   page =: clojure::string/replace-first(html "/*GALLERY*/null" clojure::string/replace(data "</" "<\\/"))
   frag =: /(?im)^(<!doctype html>|<\/?html[^>]*>|<\/?head>|<\/?body>|<meta (charset|name="viewport")[^>]*>)\n/
   =>: if(get(a "artifact") clojure::string/replace(page frag "") page)
@@ -286,8 +289,12 @@ defn main(& _):
     broken =: map(\(get(_ "name")) filter(\(get(_ "broken")) built))
     v =: ask(capture([GE "--version"]))
     rev =: ask(capture(["git" "rev-parse" "--short" "HEAD"]))
-    html =: ask(read-file("tools/gallery.html"))
-    ask: write-file("$out/index.html" page-of(html a built trim(v.out) trim(rev.out)))
+    # For the website, the cards as data: the site draws the page with its own
+    # layout. Otherwise the page itself, from tools/gallery.html.
+    data =: gallery-data(a built trim(v.out) trim(rev.out))
+    if get(a "site"):
+      ask: write-file("$out/gallery.json" data)
+      ask: write-file("$out/index.html" page-of(ask(read-file("tools/gallery.html")) a data))
     du =: ask(capture(["du" "-sb" out]))
     mb =: format('%.1f' (parse-long(first(words(du.out))) / 1000000.0))
     what =: if((kind == "app") "apps" "games")

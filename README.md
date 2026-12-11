@@ -70,9 +70,9 @@ The games share one copy of the engine's files (about 14 MB) in `engine/`; each 
 holds only its page and `game/`.
 
 The project website (ysengine's Website workflow) builds two of these: `--kind game --site`
-at `/examples/` and `--kind app --site` at `/apps/`. `--site` adds the site's nav and an **Open in studio** button
-(the site's studio at `/repl/?open=` on the game's folder, to read and change it as it runs; not for a
-`--ge` game), `--smoke`
+at `/examples/` and `--kind app --site` at `/apps/`. `--site` writes the cards as `gallery.json`
+in place of `index.html`: the site draws the pages with its own layout (a card per game, and a
+page per game with its frame, **Open in studio** for all but `--ge` games, and its friction log). `--smoke`
 takes Play away from a game whose screenshot run fails on that engine (with a note on its
 card), `--no-repo-links` leaves out the GitHub links while this repo is private, and
 `--ge gaugeloft=PATH` builds Gaugeloft with its own engine (`gaugeloft/native/build-engine.sh`).
