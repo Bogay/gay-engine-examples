@@ -7,7 +7,9 @@ The parts are additive meshes and billboards, `ribbon` strips, 3D particle files
 effect files (`vfx-play-3d`), `defshader` shaders on meshes and on ground decals
 (`mesh-decal`), point lights and the built-in `post: bloom`. The sounds come from the synth
 plugin. A mossy mound under one dummy shows the spells and their marks following the
-ground. Crates and clay urns stand round the yard, and the spells break them. The game runs
+ground. Crates and clay urns stand round the yard, and the spells break them. An old
+watchtower of welded bricks stands at the back, a real physics body: the spells' blasts,
+tornado and black hole push its bricks with force fields, and it comes down. The game runs
 at 1920 x 1080.
 
 | | |
@@ -59,6 +61,16 @@ stop, then turn to lie flat. So a replay or `shot` draws the same frame every ti
 | Thornward | Breaks nothing. A prop inside a standing ward can't be broken. |
 | Sever | Cuts the props on its line: their pieces part to either side of the cut. Across the mound, it cuts the mound and the slab slides off. |
 
+The watchtower at the back is 192 bricks, each welded to its neighbours (the structure
+package), in the physics world. The spells push real bodies with force fields
+(`phys-field`): Cinder Seed, Dawnlance and Sunfall blast where they land, Gale Coil is a
+tornado that turns, draws in and lifts, and Hush Star pulls toward the star and blasts
+when it folds. Welds the push overloads snap, and the tower comes down; its bricks and any
+slab Sever cut are pushed the same way. The fields run on the physics world's clock, so
+Still Hour holds them and winds them back with the rest. The tower stands again 12 s after
+a weld last broke. In the demo, Gale Coil and Hush Star are cast in front of the tower and
+Sunfall on it.
+
 Each break plays an effect file (`vfx/crack-crate.yaml` or `vfx/crack-urn.yaml`): a synth
 crack, a puff of dust and splinters or clay chips. After about six seconds the pieces sink
 away and the prop grows back. The props are in `src/25-props.ys`.
@@ -85,6 +97,9 @@ away and the prop grows back. The props are in `src/25-props.ys`.
 - `src/23-sever.ys`: Sever's cut line, and which props are on it.
 - `src/24-ground.ys`: the mound as solid ground in a physics world, cut by Sever, its slabs
   as bodies, and undone when Still Hour winds the physics world back past the cut.
+- `src/26-tower.ys`: the watchtower (`structure-tower`), the force fields each spell
+  starts, and where the mound's dummy stands once the mound is cut (a `phys-ray` down onto
+  the ground that is left, not the uncut mound's height).
 - `particles/`: thirteen 3D particle files (`3d: true`).
 - `assets/` (a glow, a four-point spark, flagstones, straw, a crate face, planks, the icon) is
   made by `python3 tools/glimmerward_art.py glimmerward`, except the Outfit font

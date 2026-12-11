@@ -188,3 +188,25 @@ plugin (#808) and its terrain helpers (#811), from the Small Magic gap plan.
   on the mound it was cut from. One hull is enough for a slab this shape.
 - The demo casts Sever (at the mound) just before Still Hour, so it shows the cut, the slide
   and the slab sliding back. Demo: 4.8 ms per update (was about 4.1).
+
+## A watchtower, a black hole and a tornado on real bodies
+
+2026-12-11, engine with force fields (ysengine #818) and the weld fix (#819).
+
+- A watchtower of 192 welded bricks (the structure package) stands at the back of the
+  yard. The spells push real bodies with `phys-field`: blasts (a pull the other way for
+  0.12 s), Gale Coil's swirl (`in`, `lift`, `height`, `drag`) and Hush Star's pull, then a
+  blast when it folds. About 40 lines of YS, all data and timing: the pushing is in Rust.
+- **Welds strained at rest**: a 12-sided tower fell apart by itself even with 75 N welds.
+  A fixed joint turned its bodies to face the same way, and the tower's bricks are turned
+  30 degrees apart. Fixed in the engine (#819): a weld now holds what it joins as it is.
+  After that, 10 N welds stand (bricks weigh about 0.5 N).
+- **An even push breaks nothing**: a field is an acceleration, so bricks in the same part of
+  it move together and the welds between them carry little. A swirl or pull centred on the
+  tower squeezes it evenly. Cast off to one side, the field drags the tower over, and the
+  welds snap when it lands. The demo casts Gale Coil 1.4 m and Hush Star 2.4 m in front of
+  the tower.
+- **The mound's dummy floated after a cut**: it stood at the uncut mound's height. Now,
+  once the mound is cut, a `phys-ray` down at its spot each update finds the ground that is
+  left (or the slab, if it slid under), one update late.
+- Demo: 6.6 ms per update, up from 5.7.
