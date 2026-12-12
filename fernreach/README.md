@@ -72,7 +72,7 @@ gay run fernreach                 # a second copy (or another machine): sign up,
 - The token from signing in is kept with `secret-set` (never in the state, saves or
   recordings) and goes out as the Authorization header. The game remembers only the name.
 - Your won/lost record is the save slot `record`; the cloud-save package can keep it on
-  backend/cloud-saves too (the engine repo's `gay-server run backend/cloud-saves`, port 8788;
+  examples/server/cloud-saves too (the engine repo's `gay-server run examples/server/cloud-saves`, port 8788;
   C in the matches list makes the account), so it follows you to another machine.
 - A finished match is written to the post's files as `records/match-N.yaml` and served at
   `/records/match-N.yaml`. `data/replays.yaml` holds one, a match on Cairn Steps played
