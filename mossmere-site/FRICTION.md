@@ -27,7 +27,7 @@ the games: Linux x86_64 cloud container, 4 cores.
   load means the exported page degrades to "the notes are on the server" with no special
   case in the code.
 - **htmx needed no JavaScript of our own.** The form, the list, the error line and the
-  no-JS fallback are about 30 lines, copied in spirit from `backend/htmx-todo`.
+  no-JS fallback are about 30 lines, copied in spirit from `examples/server/htmx-todo`.
 
 ## Friction
 
@@ -49,5 +49,5 @@ the games: Linux x86_64 cloud container, 4 cores.
    links, which feed readers accept.
 4. **htmx's 4xx answers don't swap** (low, htmx itself). An error line answered with
    422 stays invisible, because htmx 2 doesn't swap error answers by default.
-   `backend/htmx-todo` already answers htmx with 200 plus `HX-Retarget`, and so does this.
+   `examples/server/htmx-todo` already answers htmx with 200 plus `HX-Retarget`, and so does this.
    Plain posts still get the 422.

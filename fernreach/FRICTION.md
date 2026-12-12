@@ -67,9 +67,9 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
    already caught `pop` and `update` shadowing core and an `&&` in call arguments here).
 
 3. **Two accounts for one player** (ysengine #756). The post has accounts (the `auth`
-   package) and cloud-save has its own (backend/cloud-saves, anonymous, a second token). The
+   package) and cloud-save has its own (examples/server/cloud-saves, anonymous, a second token). The
    post could keep the saves, it has the accounts, a database and files, but cloud-save only
-   speaks to backend/cloud-saves. So the won/lost record follows the cloud-saves account, not
+   speaks to examples/server/cloud-saves. So the won/lost record follows the cloud-saves account, not
    the player's post account; two players taking turns on one machine share one record.
 
 4. **No push from the server, so the game polls.** The game asks for the match every 2.5 s
