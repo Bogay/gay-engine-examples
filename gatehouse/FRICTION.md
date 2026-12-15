@@ -19,6 +19,10 @@ Linux x86_64 cloud container, no GPU (lavapipe), checked under Xvfb.
 
 ## Friction
 
+Items 1 to 3 are fixed in [Bogay/ysengine#869](https://github.com/Bogay/ysengine/pull/869): a kept
+package asked for by its hash answers from the kept copy, `pack-forget` keeps a package a launched
+game runs from, and the preview gains `wants`, which the question before a run now shows.
+
 1. **A kept package can't be launched after a restart without downloading it again.** `launch`
    takes only a package this run of the launcher loaded, and loading one always fetches it,
    even when a copy with that hash is kept. A launcher wants "use the kept copy of this hash"
