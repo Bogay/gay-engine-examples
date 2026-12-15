@@ -40,15 +40,49 @@ defn game-key(g):
     get(g "hash"): get(g "hash")
     else: get(g "href")
 
-# Ask for a shelf (unless it was asked for already, or is too deep).
-defn shelf-ask(s url depth):
+# Ask for a shelf (unless it was asked for already, or is too deep). A shelf
+# the player typed in (or one it includes) is "typed": its games always ask.
+defn shelf-ask(s url depth typed):
   if (contains?(get(s "shelves") url) || (depth > SHELF-DEPTH)):
     vector(s [])
-    vector(assoc-in(s ["shelves" url] {"depth" depth "state" "asked"}) vector(http-get(str("shelf:" url) url)))
+    vector(assoc-in(s ["shelves" url] {"depth" depth "state" "asked" "typed" typed}) vector(http-get(str("shelf:" url) url)))
 
-# Read the shelves again, from the first one.
+# What the player typed: an address (https:// when it names none), or nil.
+defn typed-url(raw):
+  u =: clojure::string/trim(str(raw))
+  cond:
+    empty?(u): nil
+    absolute?(u): u
+    else: str("https://" u)
+
+# A typed address names one game when its path ends in .gay; else a shelf.
+defn game-url?(u): boolean(re-find(/^[^?#]*\.gay([?#].*)?$/ u))
+
+# The list entry for a game typed in by its address.
+defn typed-game(u):
+  name =: clojure::string/replace(last(clojure::string/split(first(clojure::string/split(u /[?#]/)) /\//)) /\.gay$/ "")
+  =>: hash-map("kind" "game" "name" name "url" u "href" u "from" "typed in" "typed" true)
+
+# Add a typed game to the list (once) and pick it.
+defn add-game(s g):
+  i =: first(keep-indexed(\(when((game-key(_2) == game-key(g)) _1)) get(s "games")))
+  if i:
+    assoc(s "pick" i)
+    merge(s hash-map("games" conj(get(s "games") g) "pick" count(get(s "games"))))
+
+# Add what the player typed: a game (listed and picked) or a shelf (read).
+# Both are remembered in "added", so R reads them again.
+defn add-typed(s u):
+  added =: vec(get(s "added" []))
+  s1 =: if(some(\(_ == u) added) s assoc(s "added" conj(added u)))
+  if game-url?(u):
+    vector(add-game(s1 typed-game(u)) [])
+    shelf-ask(s1 shelf-address(u) 0 true)
+
+# Read the shelves again, from the first one, then what was typed in.
 defn shelves-read(s):
-  r =: shelf-ask(merge(s {"shelves" {} "games" [] "status" "reading the shelf..."}) get(s "start") 0)
+  r =: shelf-ask(merge(s {"shelves" {} "games" [] "status" "reading the shelf..."}) get(s "start") 0 false)
+  r =: reduce(fn([r u] let([r2 add-typed(r.0 u)] vector(r2.0 concat(r.1 r2.1)))) r get(s "added" []))
   =>: apply(fx r.0 r.1)
 
 # A shelf's answer: its games (each with its full address, and the shelf it
@@ -61,13 +95,13 @@ defn shelf-took(s url a):
     not(shelf-v1?(body)): vector(assoc-in(s ["shelves" url] merge(sh {"state" "failed" "why" "not a gay-shelf/1 shelf"})) [])
     else:
       seen =: set(map(game-key get(s "games")))
-      gs =: map(\(assoc(_ "href" shelf-resolve(url get(_ "url")) "from" url)) shelf-games(body))
+      gs =: map(\(assoc(_ "href" shelf-resolve(url get(_ "url")) "from" url "typed" get(sh "typed"))) shelf-games(body))
       new =: reduce(fn([acc g] if(contains?(acc.0 game-key(g)) acc vector(conj(acc.0 game-key(g)) conj(acc.1 g)))) vector(seen []) gs)
       s1 =: assoc-in(s ["shelves" url] merge(sh {"state" "ok" "title" get(body "title")}))
       s1 =: assoc(s1 "games" vec(concat(get(s "games") new.1)))
       incs =: get(body "includes")
       urls =: map(\(shelf-resolve(url _)) filter(string? if(sequential?(incs) incs [])))
-      =>: reduce(fn([r u] let([r2 shelf-ask(r.0 u (get(sh "depth") + 1))] vector(r2.0 concat(r.1 r2.1)))) vector(s1 []) urls)
+      =>: reduce(fn([r u] let([r2 shelf-ask(r.0 u (get(sh "depth") + 1) get(sh "typed"))] vector(r2.0 concat(r.1 r2.1)))) vector(s1 []) urls)
 
 # Shelves still being read.
 defn shelves-asked(s): filter(\(get(second(_) "state") == "asked") get(s "shelves"))

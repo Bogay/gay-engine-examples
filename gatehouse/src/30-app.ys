@@ -3,9 +3,10 @@
 # The screen: the list, a download, the question before a run, the games
 # running. State: start (the first shelf), shelves {url {depth state title
 # why}}, games (entries, each with href and from), pick, kept {key {hash
-# pack verdict game}}, running {key state}, mode (list, download, ask), dl
-# (the download: key id), ask (the question: key decision), next (the next
-# pack number), status.
+# pack verdict game}}, running {key state}, mode (list, download, ask, url),
+# dl (the download: key id), ask (the question: key decision), typing (the
+# address being typed), added (the addresses typed in), next (the next pack
+# number), status.
 
 DL-ID =: "game"
 
@@ -19,6 +20,7 @@ defn update(s in):
     get(in "launched"): launched(s get(in "launched"))
     (get(s "mode") == "download"): assoc(s "got" get-in(in ["http-progress" DL-ID]))
     (get(s "mode") == "ask"): ask-update(s in)
+    (get(s "mode") == "url"): url-update(s in)
     else: list-update(s in)
 
 defn shelves-took(s in urls):
@@ -41,6 +43,7 @@ defn list-update(s in):
   k =: when(g game-key(g))
   cond:
     p.r: shelves-read(s)
+    p.u: merge(s {"mode" "url" "typing" "" "status" nil})
     (n == 0): s
     p.down: assoc(s "pick" mod((get(s "pick") + 1) n))
     p.up: assoc(s "pick" mod((get(s "pick") + (n - 1)) n))
@@ -50,6 +53,31 @@ defn list-update(s in):
     (p.delete && get-in(s ["kept" k])):
       fx: assoc(dissoc-in(s ["kept" k]) "status" str("forgot " get(g "title" get(g "name")))) {"pack-forget" get-in(s ["kept" k "hash"])}
     else: s
+
+# Typing an address: Enter loads it, Esc cancels, Backspace, Ctrl+V pastes.
+defn url-update(s in):
+  p =: in.pressed
+  typing =: get(s "typing" "")
+  cond:
+    p.escape: merge(s {"mode" "list" "typing" nil})
+    p.enter: load-typed(merge(s {"mode" "list" "typing" nil}) typing)
+    p.backspace: assoc(s "typing" subs(typing 0 max(0 (count(typing) - 1))))
+    else: assoc(s "typing" str(typing printable(get(in "text")) printable(get(in "paste"))))
+
+defn printable(t): clojure::string/replace(str(t) /[\x00-\x1f\x7f]/ "")
+
+# Load a typed address: a .gay game is listed and downloaded at once, any
+# other address is read as a shelf.
+defn load-typed(s raw):
+  u =: typed-url(raw)
+  cond:
+    nil?(u): s
+    game-url?(u):
+      s1 =: first(add-typed(s u))
+      =>: download(s1 picked-game(s1))
+    else:
+      r =: add-typed(assoc(s "status" str("reading " u "...")) u)
+      =>: if(empty?(r.1) assoc(r.0 "status" "that shelf is on the list already") apply(fx r.0 r.1))
 
 defn dissoc-in(m ks): update-in(m butlast(ks) dissoc last(ks))
 
@@ -72,7 +100,8 @@ defn downloaded(s a):
 
 # Run it, or ask first, as the policy says.
 defn decide(s k):
-  d =: policy-decide(POLICY get-in(s ["kept" k "verdict"]))
+  g =: first(filter(\(game-key(_) == k) get(s "games")))
+  d =: typed-decide(POLICY get-in(s ["kept" k "verdict"]) get(g "typed"))
   if get(d "ask"): merge(s hash-map("mode" "ask" "ask" hash-map("key" k "decision" d) "status" nil)) launch(s k get(d "allow"))
 
 defn launch(s k allow):
@@ -123,10 +152,11 @@ GOLD =: "#f2c14e"
 defn txt(t x y size color): hash-map("text" str(t) "x" x "y" y "size" size "color" color)
 
 defn view(s):
-  head =: vector(txt("GATEHOUSE" 24 18 4 GOLD) txt("Up/Down pick, Enter downloads and runs, Delete forgets, R reloads" 24 50 1.2 DIM))
+  head =: vector(txt("GATEHOUSE" 24 18 4 GOLD) txt("Up/Down pick   Enter downloads and runs   Delete forgets   R reloads   U opens an address" 24 50 1.2 DIM))
   body =:
     cond:
       (get(s "mode") == "ask"): ask-view(s)
+      (get(s "mode") == "url"): url-view(s)
       else: vec(concat(list-view(s) detail-view(s) dl-view(s)))
   status =: when(get(s "status") vector(txt(get(s "status") 24 (H - 26) 1.5 TEXT)))
   =>: vec(concat(head body status))
@@ -181,3 +211,11 @@ defn ask-view(s):
              txt(str("(" get(d "why") ")") 84 240 1.4 DIM)
              txt(wants-text(get-in(s ["kept" k "game" "wants"])) 84 266 1.4 DIM)
              txt("Enter runs it    S runs it with nothing allowed    Esc cancels" 84 310 1.3 GOLD))
+
+defn url-view(s):
+  vector(hash-map("rect" vector(60 120 (W - 120) 150) "color" "#1d2230")
+         txt("Load an address" 84 138 2.5 TEXT)
+         txt("A shelf (https://host/) or one game (https://host/name.gay)" 84 176 1.3 DIM)
+         hash-map("rect" vector(84 202 (W - 168) 28) "color" "#11141b")
+         txt(str(get(s "typing") "_") 92 208 1.6 TEXT)
+         txt("Enter loads it    Esc cancels    Ctrl+V pastes" 84 244 1.3 GOLD))
