@@ -44,8 +44,8 @@ engine repository), where the editor's **Publish game** uploads a game.
    `all`) and whether to ask first. The default trusts no one, allows nothing beyond the sandbox,
    asks before an unsigned game, and lists what the examples' own games need, by their verified
    ids.
-4. **Run**: the `launch` effect: `gay run <kept package> --sandboxed --allow ...` in a process of
-   its own, which ends when the launcher does. `input.launched` says when it runs and how it ended.
+4. **Run**: `launch(id hash allow)`, a game-open effect with `"display" "window"`: `gay run <kept package> --sandboxed --allow ...` in a process of
+   its own, which ends when the launcher does. `input.games` says when it runs and how it ended.
 
 5. **An address typed in** (U): a `.gay` is listed and downloaded at once (with no hash to pin
    it to); anything else is read as a shelf (`/shelf.json` added to a bare host). Either way the
