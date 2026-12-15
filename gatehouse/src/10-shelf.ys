@@ -1,0 +1,73 @@
+!ys-0
+
+# Reading shelves (gay-shelf/1, the engine's docs/shelf-format.md). Pure:
+# the app hands in each answer and gets back the state and what to fetch.
+
+SHELF-DEPTH =: 3     # how deep includes are followed
+
+# The address of a shelf as given: a server's top gets /shelf.json.
+defn shelf-address(base):
+  b =: clojure::string/replace(str(base) /\/+$/ "")
+  if clojure::string/ends-with?(b ".json"): b str(b "/shelf.json")
+
+defn absolute?(u): clojure::string/starts-with?(u "http://") || clojure::string/starts-with?(u "https://")
+
+# A url from a shelf: absolute, from the server's top (/x), or beside the shelf.
+defn shelf-resolve(shelf u):
+  u =: str(u)
+  cond:
+    absolute?(u): u
+    clojure::string/starts-with?(u "/"):
+      origin =: re-find(/^https?:\/\/[^\/]+/ shelf)
+      =>: str(origin u)
+    else: str(subs(shelf 0 (clojure::string/last-index-of(shelf "/") + 1)) u)
+
+# A gay-shelf/1 shelf: any 1.x reads as 1.
+defn shelf-v1?(body):
+  f =: when(map?(body) get(body "format"))
+  =>: string?(f) && boolean(re-matches(/gay-shelf\/1(\.\d+)?/ f))
+
+# The entries a launcher can run: whole games, on the gay runtime.
+defn shelf-games(body):
+  gs =: get(body "games")
+  ok =: \(map?(_) && string?(get(_ "url")) && string?(get(_ "name")) && (get(_ "kind") == "game") && (get(_ "runtime" "gay") == "gay"))
+  =>: filterv(ok if(sequential?(gs) gs []))
+
+# How a game is told apart: its id and (claimed) signer, else its hash, else its address.
+defn game-key(g):
+  cond:
+    get(g "id"): str(get(g "id") " " get(g "signer" ""))
+    get(g "hash"): get(g "hash")
+    else: get(g "href")
+
+# Ask for a shelf (unless it was asked for already, or is too deep).
+defn shelf-ask(s url depth):
+  if (contains?(get(s "shelves") url) || (depth > SHELF-DEPTH)):
+    vector(s [])
+    vector(assoc-in(s ["shelves" url] {"depth" depth "state" "asked"}) vector(http-get(str("shelf:" url) url)))
+
+# Read the shelves again, from the first one.
+defn shelves-read(s):
+  r =: shelf-ask(merge(s {"shelves" {} "games" [] "status" "reading the shelf..."}) get(s "start") 0)
+  =>: apply(fx r.0 r.1)
+
+# A shelf's answer: its games (each with its full address, and the shelf it
+# came from) after those already listed, and its includes asked for.
+defn shelf-took(s url a):
+  sh =: get-in(s ["shelves" url])
+  body =: get(a "body")
+  cond:
+    not(get(a "ok")): vector(assoc-in(s ["shelves" url] merge(sh {"state" "failed" "why" str(get(a "error" get(a "status")))})) [])
+    not(shelf-v1?(body)): vector(assoc-in(s ["shelves" url] merge(sh {"state" "failed" "why" "not a gay-shelf/1 shelf"})) [])
+    else:
+      seen =: set(map(game-key get(s "games")))
+      gs =: map(\(assoc(_ "href" shelf-resolve(url get(_ "url")) "from" url)) shelf-games(body))
+      new =: reduce(fn([acc g] if(contains?(acc.0 game-key(g)) acc vector(conj(acc.0 game-key(g)) conj(acc.1 g)))) vector(seen []) gs)
+      s1 =: assoc-in(s ["shelves" url] merge(sh {"state" "ok" "title" get(body "title")}))
+      s1 =: assoc(s1 "games" vec(concat(get(s "games") new.1)))
+      incs =: get(body "includes")
+      urls =: map(\(shelf-resolve(url _)) filter(string? if(sequential?(incs) incs [])))
+      =>: reduce(fn([r u] let([r2 shelf-ask(r.0 u (get(sh "depth") + 1))] vector(r2.0 concat(r.1 r2.1)))) vector(s1 []) urls)
+
+# Shelves still being read.
+defn shelves-asked(s): filter(\(get(second(_) "state") == "asked") get(s "shelves"))

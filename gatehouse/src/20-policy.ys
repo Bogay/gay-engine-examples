@@ -1,0 +1,59 @@
+!ys-0
+
+# The launcher's policy: what a game may do when it runs, and whether to ask
+# the player first. This is the launcher's call (the engine only enforces
+# it, docs/sharing.md "Sandboxed runs"), so make it yours:
+#
+#   trusted        signers (DIDs) whose games run with trusted-allow; only a
+#                  signature the engine verified counts, never the shelf's
+#                  signer field
+#   trusted-allow  "all" (no sandbox limits; saves stay in the game's own
+#                  folder) or a list of --allow words
+#   games          a verified game's id -> the --allow words it gets: the
+#                  launcher's own list, whatever the game asks for
+#   default-allow  what every other game gets ([] = nothing beyond the sandbox)
+#   ask            "always", "unverified" (only games without a verified
+#                  signature) or "never"
+#
+# A launcher that trusts every game and never asks: default-allow "all",
+# ask "never". The --allow words: net (online play), notify, open, secrets
+# (the OS keychain), http-local (this machine and its network), http=HOST.
+
+POLICY =::
+  trusted: []
+  trusted-allow: all
+  # The examples' games, as make-shelf.sh --sign packs them (example.org is
+  # a stand-in domain: sign with yours and put your ids here).
+  games:
+    example.org/gloamwell: [net, http-local, http=localhost:8787]
+    example.org/saltmarch: [net]
+  default-allow: []
+  ask: unverified
+
+# What to do with a downloaded game: {"allow" words-or-"all" "ask" bool
+# "why" text}. verdict is the engine's check of its signature.
+defn policy-decide(policy verdict):
+  verified =: boolean(get(verdict "verified"))
+  did =: when(verified get(verdict "did"))
+  id =: when(verified get(verdict "id"))
+  ask =: get(policy "ask" "unverified")
+  allow-why =:
+    cond:
+      (did && some(\(_ == did) get(policy "trusted" []))): vector(get(policy "trusted-allow" "all") str("you trust " did))
+      (id && contains?(get(policy "games" {}) id)): vector(get-in(policy ["games" id]) str("your list for " id))
+      else: vector(get(policy "default-allow" []) "every other game")
+  =>: hash-map("allow" allow-why.0 "why" allow-why.1 "ask" ((ask == "always") || ((ask == "unverified") && not(verified))))
+
+# The allow list in words, for the player.
+defn allow-text(allow):
+  cond:
+    (allow == "all"): "everything (no sandbox limits)"
+    empty?(allow): "nothing beyond the sandbox (no network, no files outside its own)"
+    else: clojure::string/join(", " allow)
+
+# The signature, in words.
+defn verdict-text(v):
+  cond:
+    get(v "verified"): str("signed by " get(v "did") " (verified)")
+    (get(v "why") == "unsigned"): "not signed"
+    else: str("signature not verified" ":" " " get(v "why"))

@@ -1,0 +1,76 @@
+# Gatehouse
+
+A game library: it reads shelves of game packages, downloads the game you pick and runs it in
+a sandbox, with what its policy allows. It is the engine's game-package flow from one end to the
+other, and a starting point for a launcher of your own: the shelf, the policy and the screen are
+all YS here, and the engine only checks, keeps and enforces.
+
+| | |
+|---|---|
+| Pick | Up, Down |
+| Download, then run | Enter |
+| Forget a downloaded game | Delete (not while it runs) |
+| Read the shelves again | R |
+
+Desktop only: the browser can't keep or launch game packages.
+
+## Try it
+
+```bash
+gatehouse/make-shelf.sh out/shelf             # pack four games here into a static shelf
+python3 -m http.server 8787 -d out/shelf &   # any web server is a shelf
+gay run gatehouse                             # or --server shelf=https://your.host/path
+```
+
+`make-shelf.sh` packs Sprout, Gloamwell, Saltmarch and Siftglass with `gay bundle <game> --out
+FILE.gay` and writes a [gay-shelf/1](https://github.com/Bogay/ysengine/blob/main/docs/shelf-format.md)
+`shelf.json` beside them. Those four each want something different: Sprout nothing, Gloamwell
+online play and its hall of fame on this machine, Saltmarch online play, and Siftglass (an app)
+only its own files.
+
+A shelf can also be the engine's gay-server shelf app (`examples/server/cart-shelf` in the
+engine repository), where the editor's **Publish game** uploads a game.
+
+## What happens
+
+1. **Shelves**: `GET <shelf>/shelf.json`, then every shelf it `includes`, at most 3 deep, each
+   once; the same game (its `id` and signer, else its hash) shows once. Only `kind: game` entries
+   on the `gay` runtime are listed (`src/10-shelf.ys`).
+2. **Download**: `http` `"as" "pack" "game" true`, pinned to the shelf's hash, with a progress bar
+   from `input.http-progress`. The engine checks the files, verifies the signature itself and
+   answers with its verdict: the shelf's `signer` is only a hint.
+3. **Policy** (`src/20-policy.ys`): from that verdict, what the game may do (`--allow` words, or
+   `all`) and whether to ask first. The default trusts no one, allows nothing beyond the sandbox,
+   asks before an unsigned game, and lists what the examples' own games need, by their verified
+   ids.
+4. **Run**: the `launch` effect: `gay run <kept package> --sandboxed --allow ...` in a process of
+   its own, which ends when the launcher does. `input.launched` says when it runs and how it ended.
+
+The question before an unsigned game offers **S**, run it with nothing allowed, beside Enter.
+
+## Your own policy
+
+Change `POLICY` in `src/20-policy.ys`:
+
+```yaml
+POLICY =::
+  trusted: [did:web:bogay.dev]          # games these signed run with trusted-allow
+  trusted-allow: all
+  games: {bogay.dev/fernreach: [net]}   # a verified game's id -> its --allow words
+  default-allow: []
+  ask: unverified                       # always, unverified or never
+```
+
+A launcher for friends who trust every game on their shelf: `default-allow: all`, `ask: never`.
+The words: `net` (online play), `notify`, `open`, `secrets` (the OS keychain), `http-local` (this
+machine and its network), `http=HOST`. Saves stay in each game's own folder either way.
+
+## Signing
+
+`make-shelf.sh --sign` signs the packages with the key of their ids' domain. The ids here are
+`example.org/<name>`, a stand-in: sign with a domain of yours (`gay pkg key new <domain>`, its
+`did.json` served at `https://<domain>/.well-known/did.json`) and change the ids in the games'
+`config()` and in `POLICY`. Unsigned games run too: their saves are kept by hash, so a new version
+starts afresh.
+
+Tests: `gay test gatehouse`.
