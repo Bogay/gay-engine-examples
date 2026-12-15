@@ -1,0 +1,55 @@
+!ys-0
+# Gatehouse tests: `gay test gatehouse`. Shelves, downloads and launches come
+# as answers (input.http, input.launched), so a test hands them in.
+
+HOP =:: {"kind": "game", "name": "hop", "id": "example.org/hop", "signer": "did:web:example.org", "title": "Hop", "url": "carts/1.gay", "hash": "sha256-h", "size": 2048}
+shelf =: hash-map("format" "gay-shelf/1" "title" "Mine" "includes" vector("https://friend.example/shelf.json" "/shelf.json")
+                  "games" vector(HOP hash-map("kind" "assets" "name" "note" "url" "carts/2.gay") hash-map("kind" "game" "name" "odd" "runtime" "fork" "url" "x.gay")))
+friend =: hash-map("format" "gay-shelf/1.2" "games" vector(HOP hash-map("kind" "game" "name" "far" "title" "Far" "url" "https://cdn.example/far.gay")))
+
+s0 =: test-init(1)
+one =: test-update(s0 {"http" {"shelf:http://localhost:8787/shelf.json" {"ok" true "status" 200 "body" shelf}}})
+both =: test-update(one.0 {"http" {"shelf:https://friend.example/shelf.json" {"ok" true "status" 200 "body" friend}}})
+old =: test-step(s0 {"http" {"shelf:http://localhost:8787/shelf.json" {"ok" true "status" 200 "body" {"carts" []}}}})
+asked =: test-update(both.0 {"pressed" ["enter"]})
+dl =: first(asked.1)
+going =: test-step(asked.0 {"http-progress" {"game" {"got" 1024 "size" 2048}}})
+unsigned =: hash-map("verified" false "why" "unsigned")
+got =: test-step(going {"http" {"game" {"ok" true "status" 200 "pack" "game1" "hash" "sha256-h" "signature" unsigned}}})
+run =: test-update(got {"pressed" ["enter"]})
+bare =: test-update(got {"pressed" ["s"]})
+started =: test-step(run.0 {"launched" {"game1" {"state" "running"}}})
+ended =: test-step(started {"launched" {"game1" {"state" "exited" "code" 0}}})
+forgot =: test-update(ended {"pressed" ["delete"]})
+busy =: test-update(started {"pressed" ["delete"]})
+signed =: hash-map("verified" true "did" "did:web:example.org" "id" "example.org/hop")
+
+=>: check(
+  expect("init reads the shelf" engine-split(init(engine-env)).1 [{"http" "get" "id" "shelf:http://localhost:8787/shelf.json" "url" "http://localhost:8787/shelf.json"}])
+  expect("the first shelf's address" shelf-address("http://localhost:8787/") "http://localhost:8787/shelf.json")
+  expect("addresses beside, above and away from a shelf" mapv(\(shelf-resolve("https://a.example/s/x/shelf.json" _)) ["g.gay" "/top.gay" "https://b.example/c.gay"])
+         ["https://a.example/s/x/g.gay" "https://a.example/top.gay" "https://b.example/c.gay"])
+  expect("only games on this runtime" mapv(\(get(_ "name")) get(one.0 "games")) ["hop"])
+  expect("with their full address" get-in(one.0 ["games" 0 "href"]) "http://localhost:8787/carts/1.gay")
+  expect("includes are read once each" mapv(\(get(_ "url")) one.1) ["https://friend.example/shelf.json"])
+  expect("the same game on two shelves shows once" mapv(\(get(_ "name")) get(both.0 "games")) ["hop" "far"])
+  expect("a shelf in no gay-shelf/1 format" get-in(old ["shelves" "http://localhost:8787/shelf.json" "why"]) "not a gay-shelf/1 shelf")
+  expect("Enter downloads it, pinned" dl {"http" "get" "id" "game" "url" "http://localhost:8787/carts/1.gay" "as" "pack" "name" "game1" "game" true "hash" "sha256-h"})
+  expect("with a progress bar" get(going "got") {"got" 1024 "size" 2048})
+  expect("an unsigned game asks first" [get(got "mode") get-in(got ["ask" "decision" "allow"])] ["ask" []])
+  expect("Enter runs it as the policy says" run.1 [{"launch" "sha256-h" "id" "game1" "allow" []}])
+  expect("S runs it with nothing allowed" get(first(bare.1) "allow") [])
+  expect("the list says it runs" game-state(started first(get(started "games"))) "running")
+  expect("and how it ended" game-state(ended first(get(ended "games"))) "exited (0)")
+  expect("Delete forgets it" forgot.1 [{"pack-forget" "sha256-h"}])
+  expect("but not while it runs" [busy.1 get(busy.0 "status")] [[] "it is running, quit it first"])
+  expect("a trusted signer runs with no limits, unasked"
+         policy-decide(assoc(POLICY "trusted" ["did:web:example.org"]) signed) {"allow" "all" "why" "you trust did:web:example.org" "ask" false})
+  expect("a verified game the launcher lists gets that list"
+         get(policy-decide(assoc(POLICY "games" {"example.org/hop" ["net"]}) signed) "allow") ["net"])
+  expect("but not when it only claims the id"
+         get(policy-decide(assoc(POLICY "games" {"example.org/hop" ["net"]}) {"verified" false "id" "example.org/hop" "why" "bad key"}) "allow") [])
+  expect("a launcher that trusts everyone never asks" policy-decide(assoc(POLICY "default-allow" "all" "ask" "never") unsigned) {"allow" "all" "why" "every other game" "ask" false})
+  expect("the verdict in words" mapv(verdict-text [signed unsigned {"verified" false "why" "bad key"}])
+         ["signed by did:web:example.org (verified)" "not signed" str("signature not verified" ":" " bad key")])
+  )

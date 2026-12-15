@@ -1,0 +1,182 @@
+!ys-0
+
+# The screen: the list, a download, the question before a run, the games
+# running. State: start (the first shelf), shelves {url {depth state title
+# why}}, games (entries, each with href and from), pick, kept {key {hash
+# pack verdict game}}, running {key state}, mode (list, download, ask), dl
+# (the download: key id), ask (the question: key decision), next (the next
+# pack number), status.
+
+DL-ID =: "game"
+
+defn picked-game(s): get-in(s ["games" get(s "pick")])
+
+defn update(s in):
+  shelf-ids =: filter(\(http-answer(in str("shelf:" first(_)))) shelves-asked(s))
+  cond:
+    seq(shelf-ids): shelves-took(s in map(first shelf-ids))
+    http-answer(in DL-ID): downloaded(s http-answer(in DL-ID))
+    get(in "launched"): launched(s get(in "launched"))
+    (get(s "mode") == "download"): assoc(s "got" get-in(in ["http-progress" DL-ID]))
+    (get(s "mode") == "ask"): ask-update(s in)
+    else: list-update(s in)
+
+defn shelves-took(s in urls):
+  r =: reduce(fn([r u] let([r2 shelf-took(r.0 u http-answer(in str("shelf:" u)))] vector(r2.0 concat(r.1 r2.1)))) vector(s []) urls)
+  s1 =: r.0
+  n =: count(get(s1 "games"))
+  failed =: filter(\(get(second(_) "state") == "failed") get(s1 "shelves"))
+  status =:
+    cond:
+      seq(shelves-asked(s1)): "reading the shelves..."
+      seq(failed): str("could not read " first(first(failed)) " - " get(second(first(failed)) "why"))
+      (n == 0): "no games on the shelf"
+      else: nil
+  =>: apply(fx assoc(s1 "status" status "pick" min(get(s1 "pick") max(0 (n - 1)))) r.1)
+
+defn list-update(s in):
+  n =: count(get(s "games"))
+  p =: in.pressed
+  g =: picked-game(s)
+  k =: when(g game-key(g))
+  cond:
+    p.r: shelves-read(s)
+    (n == 0): s
+    p.down: assoc(s "pick" mod((get(s "pick") + 1) n))
+    p.up: assoc(s "pick" mod((get(s "pick") + (n - 1)) n))
+    (p.enter && get-in(s ["kept" k])): decide(s k)
+    p.enter: download(s g)
+    (p.delete && contains?(hash-set("running" "starting") game-state(s g))): assoc(s "status" "it is running, quit it first")
+    (p.delete && get-in(s ["kept" k])):
+      fx: assoc(dissoc-in(s ["kept" k]) "status" str("forgot " get(g "title" get(g "name")))) {"pack-forget" get-in(s ["kept" k "hash"])}
+    else: s
+
+defn dissoc-in(m ks): update-in(m butlast(ks) dissoc last(ks))
+
+# Download the picked game: pinned to the shelf's hash, under a pack name
+# of its own (two shelves may list games of the same name).
+defn download(s g):
+  pack =: str("game" get(s "next"))
+  ask =: hash-map("http" "get" "id" DL-ID "url" get(g "href") "as" "pack" "name" pack "game" true)
+  ask =: if(get(g "hash") assoc(ask "hash" get(g "hash")) ask)
+  s1 =: merge(s hash-map("mode" "download" "dl" hash-map("key" game-key(g) "pack" pack "size" get(g "size")) "got" nil "next" (get(s "next") + 1) "status" str("downloading " get(g "title" get(g "name")) "...")))
+  =>: fx(s1 ask)
+
+defn downloaded(s a):
+  dl =: get(s "dl")
+  k =: get(dl "key")
+  s1 =: merge(s {"mode" "list" "dl" nil "got" nil})
+  if get(a "ok"):
+    decide(assoc-in(s1 ["kept" k] hash-map("hash" get(a "hash") "pack" get(dl "pack") "verdict" get(a "signature") "game" get(a "game"))) k)
+    assoc(s1 "status" str("could not download it" ":" " " get(a "error" get(a "status"))))
+
+# Run it, or ask first, as the policy says.
+defn decide(s k):
+  d =: policy-decide(POLICY get-in(s ["kept" k "verdict"]))
+  if get(d "ask"): merge(s hash-map("mode" "ask" "ask" hash-map("key" k "decision" d) "status" nil)) launch(s k get(d "allow"))
+
+defn launch(s k allow):
+  kept =: get-in(s ["kept" k])
+  s1 =: merge(s hash-map("mode" "list" "ask" nil "status" str("starting " title-of(s k) "...")))
+  =>: fx(assoc-in(s1 ["running" get(kept "pack")] "starting") {"launch" get(kept "hash") "id" get(kept "pack") "allow" allow})
+
+# The question: Enter runs it as the policy says, S runs it with nothing
+# allowed, Esc doesn't run it.
+defn ask-update(s in):
+  q =: get(s "ask")
+  p =: in.pressed
+  cond:
+    p.enter: launch(s get(q "key") get-in(q ["decision" "allow"]))
+    p.s: launch(s get(q "key") vector())
+    p.escape: merge(s {"mode" "list" "ask" nil})
+    else: s
+
+# input.launched: {pack {"state" ...}}.
+defn launched(s l):
+  s1 =: reduce(fn([s2 kv] assoc-in(s2 ["running" first(kv)] second(kv))) s seq(l))
+  msgs =: keep(fn([kv] let([st second(kv)] when((get(st "state") == "failed") str("it failed" ":" " " get(st "why"))))) seq(l))
+  =>: assoc(s1 "status" first(msgs))
+
+defn title-of(s k):
+  g =: first(filter(\(game-key(_) == k) get(s "games")))
+  =>: get(g "title") || get-in(s ["kept" k "game" "title"]) || get(g "name") || k
+
+# What the list says of a game: downloaded, running, exited.
+defn game-state(s g):
+  kept =: get-in(s ["kept" game-key(g)])
+  run =: when(kept get-in(s ["running" get(kept "pack")]))
+  st =: if(map?(run) get(run "state") run)
+  cond:
+    (st == "running"): "running"
+    (st == "starting"): "starting"
+    (st == "exited"): str("exited (" get(run "code") ")")
+    (st == "failed"): "failed"
+    kept: "downloaded"
+    else: nil
+
+# ---- view
+
+TEXT =: "#e6e8ef"
+DIM =: "#8a90a2"
+GOLD =: "#f2c14e"
+
+defn txt(t x y size color): hash-map("text" str(t) "x" x "y" y "size" size "color" color)
+
+defn view(s):
+  head =: vector(txt("GATEHOUSE" 24 18 4 GOLD) txt("Up/Down pick, Enter downloads and runs, Delete forgets, R reloads" 24 50 1.2 DIM))
+  body =:
+    cond:
+      (get(s "mode") == "ask"): ask-view(s)
+      else: vec(concat(list-view(s) detail-view(s) dl-view(s)))
+  status =: when(get(s "status") vector(txt(get(s "status") 24 (H - 26) 1.5 TEXT)))
+  =>: vec(concat(head body status))
+
+defn list-view(s):
+  rows =: map-indexed(partial(game-row s) take(9 get(s "games")))
+  =>: apply(concat rows)
+
+defn game-row(s i g):
+  y =: 82 + (i * 38)
+  on =: (i == get(s "pick"))
+  st =: game-state(s g)
+  =>: vector(hash-map("rect" vector(16 (y - 4) 420 34) "color" if(on "#283046" "#181c27"))
+             txt(get(g "title" get(g "name")) 28 y 2 if(on "#ffffff" "#c9cddb"))
+             txt(clojure::string/join("  " remove(nil? vector(get(g "category") get(g "version") st))) 28 (y + 17) 1.2 if(st GOLD DIM)))
+
+defn detail-view(s):
+  g =: picked-game(s)
+  if g:
+    then:
+      x =: 456
+      kept =: get-in(s ["kept" game-key(g)])
+      lines =: remove(nil? vector(when(get(g "author") str("by " get(g "author")))
+                                  when(get(g "id") get(g "id"))
+                                  if(kept verdict-text(get(kept "verdict")) when(get(g "signer") str("the shelf says signed by " get(g "signer"))))
+                                  when(get(g "size") str(quot(get(g "size") 1024) " KB"))
+                                  when(get(g "from") str("from " get(g "from")))))
+      about =: text-wrap(str(get(g "about" "")) 320 {"size" 1.4})
+      small =: mapcat(\(clojure::string/split-lines(text-wrap(_ 320 {"size" 1.2}))) lines)
+      =>: vec(concat(vector(txt(get(g "title" get(g "name")) x 82 2.5 TEXT) txt(about x 112 1.4 TEXT))
+                     map-indexed(\(txt(_2 x (230 + (_1 * 17)) 1.2 DIM)) small)))
+    else: vector()
+
+defn dl-view(s):
+  if (get(s "mode") == "download"):
+    then:
+      got =: get(s "got")
+      size =: get(got "size") || get-in(s ["dl" "size"])
+      f =: if((size && (size > 0)) min(1 (get(got "got" 0) / size)) 0)
+      =>: vector(hash-map("rect" vector(456 400 320 10) "color" "#283046") hash-map("rect" vector(456 400 (320 * f) 10) "color" GOLD))
+    else: vector()
+
+defn ask-view(s):
+  q =: get(s "ask")
+  k =: get(q "key")
+  d =: get(q "decision")
+  v =: get-in(s ["kept" k "verdict"])
+  =>: vector(hash-map("rect" vector(60 90 (W - 120) 260) "color" "#1d2230")
+             txt(str("Run " title-of(s k) "?") 84 108 2.5 TEXT)
+             txt(verdict-text(v) 84 150 1.6 if(get(v "verified") "#8fd18f" "#f5c26b"))
+             txt(text-wrap(str("It may use" ":" " " allow-text(get(d "allow"))) (W - 170) {"size" 1.6}) 84 180 1.6 TEXT)
+             txt(str("(" get(d "why") ")") 84 240 1.4 DIM)
+             txt("Enter runs it    S runs it with nothing allowed    Esc cancels" 84 310 1.3 GOLD))
