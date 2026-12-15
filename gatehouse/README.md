@@ -11,6 +11,7 @@ all YS here, and the engine only checks, keeps and enforces.
 | Download, then run | Enter |
 | Forget a downloaded game | Delete (not while it runs) |
 | Read the shelves again | R |
+| Open any address: a shelf, or one game's `.gay` | U (type or Ctrl+V, then Enter) |
 
 Desktop only: the browser can't keep or launch game packages.
 
@@ -46,6 +47,13 @@ engine repository), where the editor's **Publish game** uploads a game.
 4. **Run**: the `launch` effect: `gay run <kept package> --sandboxed --allow ...` in a process of
    its own, which ends when the launcher does. `input.launched` says when it runs and how it ended.
 
+5. **An address typed in** (U): a `.gay` is listed and downloaded at once (with no hash to pin
+   it to); anything else is read as a shelf (`/shelf.json` added to a bare host). Either way the
+   game runs sandboxed as the policy says, and the launcher always asks first (`ask-typed` in
+   `POLICY`), even for a verified signature: the player chose the source, not you. R reads the
+   typed shelves again too. The launcher can reach any host for this: `http: ["*"]` in its
+   `config()` (a launcher for one server lists only that host).
+
 The question before an unsigned game offers **S**, run it with nothing allowed, beside Enter.
 
 ## Your own policy
@@ -59,6 +67,7 @@ POLICY =::
   games: {bogay.dev/fernreach: [net]}   # a verified game's id -> its --allow words
   default-allow: []
   ask: unverified                       # always, unverified or never
+  ask-typed: true                       # always ask about a game from an address typed in
 ```
 
 A launcher for friends who trust every game on their shelf: `default-allow: all`, `ask: never`.
