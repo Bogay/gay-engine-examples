@@ -17,7 +17,7 @@ defn update(s in):
   cond:
     seq(shelf-ids): shelves-took(s in map(first shelf-ids))
     http-answer(in DL-ID): downloaded(s http-answer(in DL-ID))
-    get(in "launched"): launched(s get(in "launched"))
+    changed?(s get(in "games")): launched(s get(in "games"))
     (get(s "mode") == "download"): assoc(s "got" get-in(in ["http-progress" DL-ID]))
     (get(s "mode") == "ask"): ask-update(s in)
     (get(s "mode") == "url"): url-update(s in)
@@ -102,12 +102,12 @@ defn downloaded(s a):
 defn decide(s k):
   g =: first(filter(\(game-key(_) == k) get(s "games")))
   d =: typed-decide(POLICY get-in(s ["kept" k "verdict"]) get(g "typed"))
-  if get(d "ask"): merge(s hash-map("mode" "ask" "ask" hash-map("key" k "decision" d) "status" nil)) launch(s k get(d "allow"))
+  if get(d "ask"): merge(s hash-map("mode" "ask" "ask" hash-map("key" k "decision" d) "status" nil)) start-game(s k get(d "allow"))
 
-defn launch(s k allow):
+defn start-game(s k allow):
   kept =: get-in(s ["kept" k])
   s1 =: merge(s hash-map("mode" "list" "ask" nil "status" str("starting " title-of(s k) "...")))
-  =>: fx(assoc-in(s1 ["running" get(kept "pack")] "starting") {"launch" get(kept "hash") "id" get(kept "pack") "allow" allow})
+  =>: fx(assoc-in(s1 ["running" get(kept "pack")] "starting") launch(get(kept "pack") get(kept "hash") allow))
 
 # The question: Enter runs it as the policy says, S runs it with nothing
 # allowed, Esc doesn't run it.
@@ -115,16 +115,21 @@ defn ask-update(s in):
   q =: get(s "ask")
   p =: in.pressed
   cond:
-    p.enter: launch(s get(q "key") get-in(q ["decision" "allow"]))
-    p.s: launch(s get(q "key") vector())
+    p.enter: start-game(s get(q "key") get-in(q ["decision" "allow"]))
+    p.s: start-game(s get(q "key") vector())
     p.escape: merge(s {"mode" "list" "ask" nil})
     else: s
 
-# input.launched: {pack {"state" ...}}.
+# input.games: {pack {"display" "window" "status" ...}}, in every input
+# once a game ran; only a change is news.
+defn run-of(g): hash-map("state" get(g "status") "code" get(g "code") "why" get(g "error"))
+
+defn changed?(s l): boolean(some(fn([kv] (run-of(second(kv)) != get-in(s ["running" first(kv)]))) seq(l)))
+
 defn launched(s l):
-  s1 =: reduce(fn([s2 kv] assoc-in(s2 ["running" first(kv)] second(kv))) s seq(l))
-  msgs =: keep(fn([kv] let([st second(kv)] when((get(st "state") == "failed") str("it failed" ":" " " get(st "why"))))) seq(l))
-  =>: assoc(s1 "status" first(msgs))
+  failed =: keep(fn([kv] when(((get(second(kv) "status") == "failed") && (get-in(s ["running" first(kv) "state"]) != "failed")) str("it failed" ":" " " get(second(kv) "error")))) seq(l))
+  s1 =: reduce(fn([s2 kv] assoc-in(s2 ["running" first(kv)] run-of(second(kv)))) s seq(l))
+  =>: if(seq(failed) assoc(s1 "status" first(failed)) s1)
 
 defn title-of(s k):
   g =: first(filter(\(game-key(_) == k) get(s "games")))
