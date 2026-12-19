@@ -1,6 +1,6 @@
 // Check a web export in headless Chromium on WebGL2 and on WebGPU:
 //
-//   NODE_PATH=$(npm root -g) node tools/web_check.mjs out/web --press v --ticks 1200 --out out/web-check
+//   NODE_PATH=$(npm root -g) node tools/web_check.mjs out/web --press v --ticks 1200 --out out/web-check [--wait MS]
 //
 // For each renderer it serves the export, opens it offscreen (?offscreen: the
 // container's Chromium loses the WebGPU device on the first frame shown on a
@@ -22,6 +22,7 @@ const dir = args[0];
 const press = (opt('--press', '') || '').split(',').filter(Boolean);
 const ticks = Number(opt('--ticks', '600'));
 const out = opt('--out', 'out/web-check');
+const wait = Number(opt('--wait', '1500'));   // ms for meshes and images to arrive (a big model needs more)
 const port = 8000 + Math.floor(Math.random() * 900);
 mkdirSync(out, { recursive: true });
 
@@ -38,7 +39,7 @@ async function check(renderer) {
   await page.goto(`http://localhost:${port}/index.html?renderer=${renderer}&res=game&mute&offscreen`);
   await page.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
   const load = (Date.now() - t0) / 1000;
-  const got = await page.evaluate(async ({ press, ticks }) => {
+  const got = await page.evaluate(async ({ press, ticks, wait }) => {
     const g = window.game;
     g.paused = true;
     await g.start(1);
@@ -51,7 +52,7 @@ async function check(renderer) {
       await g.exclusive(() => g.update(dt));
     }
     const per = (performance.now() - t) / ticks;
-    await new Promise((r) => setTimeout(r, 1500));   // meshes and sprites arrive as they are met
+    await new Promise((r) => setTimeout(r, wait));   // meshes and sprites arrive as they are met
     const r0 = performance.now();
     g.render();
     const renderMs = performance.now() - r0;
@@ -60,7 +61,7 @@ async function check(renderer) {
     const px = await g.renderer.takePixels();
     return { backend: g.renderer.backend, error: g.error ?? null, per, renderMs, width: px?.width, height: px?.height,
              data: px ? Array.from(px.data) : null, scene: g.state?.scene ?? null };
-  }, { press, ticks });
+  }, { press, ticks, wait });
   if (got.data) {
     const url = await page.evaluate(({ width, height, data }) => {
       const c = document.createElement('canvas');
