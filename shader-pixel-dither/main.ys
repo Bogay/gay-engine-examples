@@ -1,0 +1,81 @@
+!ys-0
+
+# PIXEL DITHER: the frame drawn in big pixels and few colours, with ordered
+# (Bayer) dithering in place of the bands that cutting colours makes.
+# A post shader over the 3D scene: each block of `pixel` x `pixel` screen
+# pixels reads the frame once at its middle, adds the 8x8 Bayer matrix's
+# threshold for that block, and keeps `levels` steps per channel (mode 0)
+# or the nearest of an 8-colour palette (mode 1). See PROVENANCE.md.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Pixel dither
+  about: 'Big pixels, few colours and Bayer ordered dithering as one post shader. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#000000'
+  engine: "0.5"
+  requires: [shader-stage]
+
+# The Bayer matrix, built the usual way: M(2n) = 4 M(n) + M(2) per quadrant.
+# x and y are whole numbers 0..n-1; the result is 0..n*n-1, each once.
+defshader-fn bayer2(x y):
+  =>: (2 * mod((x + y) 2)) + mod(y 2)
+
+defshader-fn bayer4(x y):
+  =>: (4 * bayer2(mod(x 2) mod(y 2))) + bayer2(mod(floor(x / 2) 2) mod(floor(y / 2) 2))
+
+defshader-fn bayer8(x y):
+  =>: (4 * bayer4(mod(x 4) mod(y 4))) + bayer2(mod(floor(x / 4) 2) mod(floor(y / 4) 2))
+
+# The nearest of the palette's first n colours to c.
+defshader-fn nearest(c palette n):
+  =>:
+    reduce _ vec4(palette.0 1000) range(8):
+      fn(best i):
+        p =: palette.$i
+        d =: distance(c p)
+        =>: if(((i < n) && (d < best.w)) vec4(p d) best)
+
+defshader pixel-dither(uv color):
+  palette =: param(vec3 8)
+  block =: floor(xy / pixel)
+  c =: sample(((block + 0.5) * pixel) / size).rgb
+  # -0.5..0.5, a different step for each block of an 8x8 tile
+  t =: ((bayer8(mod(block.x 8) mod(block.y 8)) + 0.5) / 64) - 0.5
+  steps =: levels - 1
+  banded =: floor(((c * steps) + 0.5) + (t * spread)) / steps
+  pal =: nearest((c + ((t * spread) / steps)) palette colors).rgb
+  =>: vec4(saturate(mix(banded pal mode)) 1)
+
+# A muted 8-colour palette (sRGB as written; the frame is read as it is).
+PALETTE =::
+- [0.08, 0.07, 0.12]
+- [0.28, 0.24, 0.36]
+- [0.62, 0.32, 0.30]
+- [0.90, 0.62, 0.32]
+- [0.95, 0.90, 0.72]
+- [0.36, 0.58, 0.42]
+- [0.34, 0.50, 0.74]
+- [0.70, 0.80, 0.90]
+
+PARAMS =::
+- {name: pixel, min: 1, max: 12, step: 1, value: 4}
+- {name: levels, min: 2, max: 8, step: 1, value: 4}
+- {name: spread, min: 0, max: 1.5, step: 0.05, value: 1}
+- {name: mode, min: 0, max: 1, step: 1, value: 1}
+- {name: colors, min: 2, max: 8, step: 1, value: 8}
+
+defn init(env)::
+  stage:: stage-new("Pixel dither" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  post =: hash-map("post" "pixel-dither" "params" assoc(stage-values(s.stage) "palette" PALETTE))
+  world =: hash-map("group" conj(stage-scene(s.stage hash-map()) post))
+  =>: cons(world stage-panel(s.stage))

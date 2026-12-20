@@ -4,7 +4,7 @@
 # Build the web gallery: every example's web export, screenshot and friction log in one folder.
 #
 #     gay script tools/gallery.ys [--out out/gallery] [--only sprout,foundry] [--no-shots] [--standalone]
-#                                        [--kind game|app] [--site] [--smoke] [--no-repo-links]
+#                                        [--kind game|app|shader] [--site] [--smoke] [--no-repo-links]
 #                                        [--ge gaugeloft=path/to/gay] [--artifact]
 #
 # Run it from this repository's top folder. A game is any folder here with a main.ys
@@ -26,7 +26,10 @@
 # open index.html. --artifact writes the page as a fragment, for claude.ai artifacts.
 #
 # For the project website (ysengine's Website workflow puts the games at /examples/ and the
-# apps at /apps/): --kind picks games or apps (gallery.yaml `kind: app`; games by default),
+# apps at /apps/, the shader-* examples at /shaders/): --kind picks games, apps or shaders
+# (gallery.yaml `kind: app` or `kind: shader`; games by default). A shader's card also
+# carries its shader code (main.ys's top-level blocks that hold a defshader) and its
+# PROVENANCE.md, where it came from, which the site shows on its page.
 # --site writes the cards as gallery.json in place of index.html (the website draws the
 # page with its own layout, Play and Open in studio included), --smoke marks a game whose
 # screenshot run fails as not playable on this engine (its card stays, without Play), and
@@ -230,6 +233,14 @@ defn build-card(a st out meta ge dest work export):
       ask: copy-file("$name/FRICTION.md" "$out/friction/$name.md")
     ask: remove-tree(work)
     links =: not(get(a "no-repo-links"))
+    # A shader's card also carries its code and where it came from.
+    is-shader =: get(meta "kind") == "shader"
+    main =: if(is-shader ask(read-file("$name/main.ys")) "")
+    has-prov =: ask(file-exists?("$name/PROVENANCE.md"))
+    when is-shader && not(has-prov):
+      warn: "  $name -- a shader without PROVENANCE.md"
+    prov =: if((is-shader && has-prov) ask(read-file("$name/PROVENANCE.md")) nil)
+    shader =: if(is-shader hash-map("code" shader-code(main) "provenance" prov) {})
     # "studio": its files (with files.json) for the website's studio; not for
     # a game on another engine (--ge), which the site's engine may not run.
     card =: into({} map(\(vector(_ get(meta _))) ["name" "title" "genre" "blurb" "tests" "controls" "online" "servers"]))
@@ -240,8 +251,17 @@ defn build-card(a st out meta ge dest work export):
         if(own-ge {} {"studio" "games/$name/game/"})
         if(broken {"broken" true} {})
         if(has-shot {"shot" "shots/$name.png"} {})
+        shader
         if(has-friction {"friction" "friction/$name.md"} {})
         if((has-friction && links) {"friction_url" "$REPO-URL/blob/main/$name/FRICTION.md"} {})
+
+# ---- shaders
+
+# main.ys's shader code: its top-level blocks (runs of lines between blank
+# lines, with their comments) that define a shader or a shader helper.
+defn shader-code(main):
+  blocks =: clojure::string/split(main /\n[ \t]*\n/)
+  =>: join("\n\n" map(trim filter(\(re-find(/(?m)^defshader/ _)) blocks)))
 
 # ---- the page
 
@@ -262,7 +282,7 @@ defn main(& _):
     cond:
       get(a "error"): get(a "error")
       get(a "artifact") && get(a "site"): "gallery.ys -- --artifact and --site don't go together"
-      kind && not(contains?(set(["game" "app"]) kind)): "gallery.ys -- --kind wants game or app"
+      kind && not(contains?(set(["game" "app" "shader"]) kind)): "gallery.ys -- --kind wants game, app or shader"
       else: nil
   out =: absolute(get(a "out" "out/gallery"))
   only =: set(remove(empty? clojure::string/split(get(a "only" "") /,/)))
@@ -297,7 +317,7 @@ defn main(& _):
       ask: write-file("$out/index.html" page-of(ask(read-file("tools/gallery.html")) a data))
     du =: ask(capture(["du" "-sb" out]))
     mb =: format('%.1f' (parse-long(first(words(du.out))) / 1000000.0))
-    what =: if((kind == "app") "apps" "games")
+    what =: get({"app" "apps" "shader" "shaders"} kind "games")
     say: str("\n" count(built) " " what " in " out " (" mb " MB)"
              if(seq(failed) str("; failed to export -- " join(", " failed)) "")
              if(seq(broken) str("; no Play (didn't start headless) -- " join(", " broken)) ""))

@@ -1,0 +1,65 @@
+!ys-0
+
+# GOOCH: technical-illustration shading. The light doesn't darken a surface
+# toward black: it turns it from a warm tone (facing the sun) to a cool one
+# (facing away), so shapes read in shade too. A white highlight and black
+# silhouette lines finish the look. Mesh shaders: the shapes are drawn
+# `unlit` and light themselves from the scene's sun (sun-dir), then drawn
+# again pushed out along their normals with their front faces left out,
+# which leaves only the outline. See PROVENANCE.md.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Gooch shading
+  about: 'Warm-to-cool technical illustration shading with highlights and outlines, as mesh shaders. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  engine: "0.5"
+  requires: [shader-stage]
+
+# kd is the surface's own colour. The cool tone is blue plus `alpha` of it,
+# the warm tone yellow plus `beta` of it; t = (1 + n.l) / 2 runs between
+# them. The highlight is Phong's, sharpness `shine`, strength `spec`.
+defshader gooch(uv color):
+  kd =: color.rgb
+  cool =: (vec3(0 0 1) * b) + (kd * alpha)
+  warm =: (vec3(1 1 0) * y) + (kd * beta)
+  n =: normalize(world-normal)
+  t =: (1 + dot(n sun-dir)) / 2
+  tone =: mix(cool warm t)
+  r =: reflect((- sun-dir) n)
+  hi =: pow(max(dot(r view-dir) 0) shine) * spec
+  =>: vec4((tone + vec3(hi hi hi)) 1)
+
+# The outline: each shape again, pushed out by `width` (a share of the
+# distance to the camera, so the line keeps its width on screen).
+defshader-vertex gooch-edge(pos):
+  =>: pos + (world-normal * width * length(pos - cam-pos))
+
+defshader gooch-edge(uv color):
+  =>: vec4(0.02 0.02 0.03 1)
+
+PARAMS =::
+- {name: b, min: 0, max: 1, step: 0.05, value: 0.4}
+- {name: y, min: 0, max: 1, step: 0.05, value: 0.4}
+- {name: alpha, min: 0, max: 1, step: 0.05, value: 0.2}
+- {name: beta, min: 0, max: 1, step: 0.05, value: 0.6}
+- {name: shine, min: 2, max: 128, step: 2, value: 32}
+- {name: spec, min: 0, max: 1, step: 0.05, value: 0.6}
+- {name: width, min: 0, max: 0.02, step: 0.001, value: 0.006}
+
+defn init(env)::
+  stage:: stage-new("Gooch shading" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  st =: s.stage
+  v =: stage-values(st)
+  look =: hash-map("shader" "gooch" "unlit" true "params" dissoc(v "width"))
+  edge =: hash-map("shader" "gooch-edge" "unlit" true "cull" "front" "params" hash-map("width" v.width))
+  =>: concat(stage-camera(st) stage-floor(hash-map()) stage-shapes(st look) stage-shapes(st edge) stage-panel(st))
