@@ -1,0 +1,154 @@
+!ys-0
+
+# WATERCOLOR: the frame as a quick watercolour sketch on cream paper. Short
+# paths walk out from every pixel across the image: two follow the shapes'
+# outlines and pick up a noisy black-and-white copy of it (soft ink strokes
+# along edges), two run up and down the brightness slope and average a pale,
+# speckled copy of the colours (colour that spreads and pools past edges).
+# The ink is multiplied over the colour, then paper, grain and a vignette.
+# Written only from SPEC.md, a clean-room description of flockaroo's
+# Shadertoy "watercolor"; see PROVENANCE.md.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Watercolor
+  about: 'A watercolour sketch as one post shader: ink strokes along contours, colour washed along the brightness slope, paper and grain. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  engine: "0.5"
+  requires: [shader-stage]
+
+# ---- noise, made in the shader (no noise texture)
+
+defshader-fn wc-hash(p):
+  =>: fract(sin(dot(p vec2(127.1 311.7))) * 43758.5453)
+
+# Smooth value noise: 0..1, one cell per unit of p.
+defshader-fn wc-noise(p):
+  i =: floor(p)
+  f =: fract(p)
+  u =: (f * f) * (3 - (2 * f))
+  a =: wc-hash(i)
+  b =: wc-hash(i + vec2(1 0))
+  c =: wc-hash(i + vec2(0 1))
+  d =: wc-hash(i + vec2(1 1))
+  =>: mix(mix(a b u.x) mix(c d u.x) u.y)
+
+# ---- the source, at a canvas position p (pixels)
+
+# The frame as it looks (display space), and its brightness.
+defshader-fn wc-src(p):
+  =>: pow(max(sample(p / size).rgb vec3(0 0 0)) vec3(0.4545 0.4545 0.4545))
+
+defshader-fn wc-lum(p):
+  =>: dot(wc-src(p) vec3(0.3333 0.3333 0.3333))
+
+# The brightness gradient by differences 2 pixels out (forward ones: three
+# reads instead of four), with a tiny jitter so its direction is defined
+# on flat colour.
+defshader-fn wc-grad(p):
+  l0 =: wc-lum(p)
+  gx =: (wc-lum(p + vec2(2 0)) - l0) / 2
+  gy =: (wc-lum(p + vec2(0 2)) - l0) / 2
+  =>: vec2(gx gy) + ((vec2(wc-hash(p) wc-hash(p + 7.7)) - 0.5) * 0.0002)
+
+# Black or white, with a ragged halftone edge: the colour's length plus
+# coarse noise, through a soft step at 1.
+defshader-fn wc-ink-value(p vscale):
+  n =: wc-noise(p * 0.4)
+  tone =: clamp((((n + 0.3) * (n + 0.3)) - 0.45) 0 1)
+  =>: smoothstep(0.9 1.1 ((length(wc-src(p)) * vscale) + tone))
+
+# ---- the passes
+
+# One ink tracer: from p, `steps` moves of `len` pixels along the edge
+# (the gradient turned 90 degrees; side 1 or -1 picks the way). Each move
+# adds near-white on flat ground and the ink value on an edge, weighted
+# to fade along the stroke. The sum.
+defshader-fn wc-stroke(p side steps len edge vscale):
+  =>:
+    get _ 2:
+      reduce _ vec4(p.x p.y 0 0) range(16):
+        fn(acc i):
+          q =: acc.xy
+          g =: wc-grad(q)
+          strong =: clamp((length(g) * edge) 0 1)
+          t =: normalize(vec2((- g.y) g.x)) * side
+          q2 =: q + (t * len)
+          w =: 1 - (i / steps)
+          s =: mix(1.2 (2 * wc-ink-value(q2 vscale)) strong)
+          =>: if((i < steps) vec4(q2.x q2.y (acc.z + (s * w)) 0) acc)
+
+# One wash tracer, two channels at a time (sel picks r g or b, b): from p,
+# `steps` moves of `len` pixels up (side 1) or down (-1) the brightness
+# slope plus a drift, averaging a pale, speckled copy of the colour. Up
+# weighs 3w, down 4(0.7 - w): the first downhill samples count against,
+# which pushes colour and leaves a darker rim where it pools.
+defshader-fn wc-wash(p side steps len drift dilute grain sel):
+  =>:
+    reduce _ vec4(p.x p.y 0 0) range(16):
+      fn(acc i):
+        q =: acc.xy
+        n =: normalize(wc-grad(q))
+        q2 =: q + (((n * len) + drift) * side)
+        w =: 1 - (i / steps)
+        k =: if((side > 0) (3 * w) (4 * (0.7 - w)))
+        c =: (wc-src(q2) + dilute) + (wc-noise(q2) * grain)
+        two =: if((sel > 0.5) c.bb c.rg)
+        =>: if((i < steps) vec4(q2.x q2.y (acc.z + (two.x * k)) (acc.w + (two.y * k))) acc)
+
+defshader watercolor(uv color):
+  p =: xy
+  n =: floor(steps)
+  wsum =: (n + 1) / 2
+  # Ink: two tracers along the edge, both ways.
+  ink =: (wc-stroke(p 1 n stroke edge vscale) + wc-stroke(p -1 n stroke edge vscale)) / (wsum * 2.5)
+  ink =: clamp(((ink * 0.9) + floor-ink) 0 1)
+  # Colour: a drift that changes over tens of pixels, then up and down.
+  d =: (vec2(wc-noise(p * 0.07) wc-noise((p * 0.07) + 41.3)) - 0.5) * drift
+  up-rg =: wc-wash(p 1 n up d dilute grain 0)
+  up-b =: wc-wash(p 1 n up d dilute grain 1)
+  dn-rg =: wc-wash(p -1 n down d dilute grain 0)
+  dn-b =: wc-wash(p -1 n down d dilute grain 1)
+  total =: (2.8 * n) - wsum
+  wash =: vec3((up-rg.z + dn-rg.z) (up-rg.w + dn-rg.w) (up-b.z + dn-b.z)) / (total * darken)
+  c =: clamp((wash * ink) vec3(0 0 0) vec3(1 1 1))
+  # Paper: a warm tint, its fibres (layered noise), additive grain.
+  fibre =: (wc-noise(p * 0.05) * 0.5) + (wc-noise(p * 0.21) * 0.3) + (wc-noise(p * 0.9) * 0.2)
+  c =: c * vec3(0.93 0.93 0.85) * mix(1.2 fibre 0.3)
+  c =: c + (paper-grain * wc-noise(p * 2.5))
+  v =: length(p - (size * 0.5)) / size.x
+  c =: c * (1 - (vignette * v * v * v * v))
+  =>: vec4(pow(clamp(c vec3(0 0 0) vec3(1 1 1)) vec3(2.2 2.2 2.2)) 1)
+
+PARAMS =::
+- {name: steps, min: 4, max: 16, step: 1, value: 10}
+- {name: stroke, min: 0.4, max: 3, step: 0.1, value: 1.6}
+- {name: edge, min: 3, max: 40, step: 1, value: 12}
+- {name: vscale, min: 0.6, max: 1.2, step: 0.02, value: 0.9}
+- {name: up, min: 0.1, max: 2, step: 0.05, value: 0.5}
+- {name: down, min: 0.2, max: 3, step: 0.1, value: 1}
+- {name: drift, min: 0, max: 2, step: 0.05, value: 1}
+- {name: dilute, min: 0, max: 0.5, step: 0.05, value: 0.25}
+- {name: grain, min: 0, max: 0.8, step: 0.05, value: 0.4}
+- {name: darken, min: 1.2, max: 2.2, step: 0.05, value: 1.65}
+
+FIXED =::
+  floor-ink: 0.1
+  paper-grain: 0.15
+  vignette: 1
+
+defn init(env)::
+  stage:: stage-new("Watercolor" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  st =: s.stage
+  post =: hash-map("post" "watercolor" "params" merge(stage-values(st) FIXED))
+  world =: hash-map("group" conj(stage-scene(st hash-map("texture" false)) post))
+  =>: cons(world stage-panel(st))

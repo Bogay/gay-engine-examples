@@ -1,0 +1,88 @@
+!ys-0
+
+# HATCH MESH: hatching drawn on the surfaces themselves, with a tonal art
+# map. The map is six hatching images, light to dark (assets/tam-a.png and
+# tam-b.png, three tones each in the red, green and blue channels; made by
+# tools/hatch_tam.py). Each darker tone holds every stroke of the lighter
+# ones and more, so blending the two tones next to a pixel's brightness
+# fades strokes in one by one instead of swapping patterns. The strokes are
+# read by the mesh's own uv, so they stick to the surface and turn with it,
+# unlike the screen-space Hatch post. A mesh shader on unlit shapes that
+# lights itself from the sun, with inverted-hull outlines. See PROVENANCE.md.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Hatch mesh
+  about: 'Hatching on the surfaces with a tonal art map: six nested stroke images blended by the light, outlines. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  engine: "0.5"
+  requires: [shader-stage]
+
+# How much ink the tonal art map puts at uv for tone t (0 paper .. 6 the
+# darkest image): the two images either side of t, blended by how near.
+defshader-fn tam-ink(uv t):
+  a =: image("tam-a" uv).rgb
+  b =: image("tam-b" uv).rgb
+  ta =: vec3(t t t) - vec3(1 2 3)
+  tb =: vec3(t t t) - vec3(4 5 6)
+  wa =: saturate(vec3(1 1 1) - abs(ta))
+  wb =: saturate(vec3(1 1 1) - abs(tb))
+  # Past the darkest tone, stay on it.
+  last =: saturate(t - 6)
+  =>: dot(wa (vec3(1 1 1) - a)) + dot(wb (vec3(1 1 1) - b)) + (last * (1 - b.b))
+
+# The light (Lambert from the sun, times the shadow, plus the ambient)
+# picks the tone; `exposure` brightens it, `contrast` spreads it.
+defshader hatch-mesh(uv color):
+  paper =: param(vec3)
+  ink =: param(vec3)
+  n =: normalize(world-normal)
+  sun =: max(dot(n sun-dir) 0) * sunlit
+  amb =: dot(ambient vec3(0.333 0.333 0.334))
+  light =: saturate(((sun * 0.8) + amb) * exposure)
+  t =: pow((1 - light) contrast) * 6
+  k =: tam-ink(fract(uv * density) t)
+  under =: mix(paper (paper * color.rgb) tint)
+  =>: vec4(mix(under ink saturate(k * strength)) 1)
+
+# The outline: each shape again, pushed out by `width` (a share of the
+# distance to the camera, so the line keeps its width on screen).
+defshader-vertex hatch-edge(pos):
+  =>: pos + (world-normal * width * length(pos - cam-pos))
+
+defshader hatch-edge(uv color):
+  ink =: param(vec3)
+  =>: vec4(ink 1)
+
+PARAMS =::
+- {name: density, min: 0.5, max: 4, step: 0.25, value: 1.25}
+- {name: exposure, min: 0.5, max: 2, step: 0.05, value: 1.1}
+- {name: contrast, min: 0.5, max: 2, step: 0.05, value: 1}
+- {name: strength, min: 0, max: 1, step: 0.05, value: 0.9}
+- {name: tint, min: 0, max: 1, step: 0.05, value: 0.35}
+- {name: width, min: 0, max: 0.02, step: 0.001, value: 0.005}
+
+PAPER =: vector(0.93 0.9 0.82)
+INK =: vector(0.08 0.07 0.1)
+
+defn init(env)::
+  stage:: stage-new("Hatch mesh" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  st =: s.stage
+  v =: stage-values(st)
+  ps =: merge(dissoc(v "width") hash-map("paper" PAPER "ink" INK))
+  look =: hash-map("shader" "hatch-mesh" "unlit" true "texture" false "params" ps)
+  # The floor's uv spans a 4-unit tile, the shapes' about one unit: more
+  # repeats on it keep its strokes the same size.
+  floor =: hash-map("shader" "hatch-mesh" "unlit" true "texture" false "params" assoc(ps "density" (v.density * 3)))
+  edge =: hash-map("shader" "hatch-edge" "unlit" true "cull" "front" "texture" false "params" hash-map("width" v.width "ink" INK))
+  sky =: hash-map("sky" hash-map("top" "#ede6d2" "horizon" "#ede6d2" "bottom" "#ede6d2") "fog" hash-map("near" 14 "far" 40))
+  =>: concat(stage-camera-with(st sky) stage-floor(floor) stage-shapes(st look) stage-shapes(st edge) stage-panel(st))
