@@ -52,3 +52,21 @@ SwiftShader in Chromium).
 6. **Name clash, small**: the prelude already has `anim-play` and `anim-step` (sprite clips),
    so the game's first clip player shadowed them; lint caught it (`shadow-prelude`) and the
    functions became `player-*`.
+
+## Update: animation graphs (ysengine #987 to #999)
+
+The hand-written clip player is gone. Which clip plays when is now `animations/robot.yaml`, a
+graph of the engine's `anim-graph` plugin, and the band has its own (`animations/band.yaml`,
+`follow: mode`). What changed in the game:
+
+- `src/20-anim.ys` went from an 84-line clip player (crossfades, one-shot clips, clip lengths,
+  asking the engine for them) to about 50 lines that step a graph and draw its layers. The
+  robot's state machine (`robot-clip`, `clip-rate`, the ONCE set) is now a 37-line YAML file.
+- Walking to running is a blend space with `sync: true` instead of a cut with a crossfade, so
+  the feet stay in step through the change.
+- The clip lengths are baked into the graph's file by the editor (`graph-bake`), so the pick
+  from `init`, its retry and the fallback table are gone, and tests see real lengths.
+- The editor's Graphs tool draws both graphs and lights the robot's state while playing.
+
+One thing to know: a state only `ag-go` reaches is reported by `ag-check` as unreachable,
+so the win's dance is a trigger from any state (`from: '*'`) instead.
