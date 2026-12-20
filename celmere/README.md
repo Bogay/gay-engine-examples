@@ -64,3 +64,6 @@ gay shot celmere --input /tmp/smile.jsonl --out shot.png
 It needs the engine's toon support (ysengine #922: #952 mesh shaders that read images, #953
 mesh parts by material, #959 `cull` and the vertex inputs, #961 the sun inputs, #963 the toon
 package, the last merged as `ee4df87`). Build `gay-engine` from main at or after that.
+
+It draws at 1920 x 1080 (`zoom: auto` fits the window to the screen). The font is Outfit
+(SIL Open Font License, `assets/outfit-OFL.txt`).
