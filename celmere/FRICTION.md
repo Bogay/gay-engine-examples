@@ -16,8 +16,8 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
 | Game size | 162 lines of YS (33 more in tests), one model; 119 lines of Python to make the model |
 | The model | VRoid sample avatar: 17 materials, 17 base colour images (512 px), 41 morph targets on the face; 5.5 MB as kept here (17 MB as a VRM) |
 | Draws a frame | 17 parts and 17 outline parts from 2 mesh commands, the stage, the HUD |
-| Per update, desktop headless (release, 1,100 updates turning, faces, sun, all four looks) | 0.07 ms of YS, view included; p95 0.10 ms. Most of it is the toon package building each part's params (`toon-params`, `toon-impl-look`). State 5 KB |
-| GPU, headless `shot` (lavapipe, 960 x 540) | about 55 ms a frame on the software renderer, with sun shadows (2048) |
+| Per update, desktop headless (release, 1,100 updates turning, faces, sun, all four looks) | 0.07-0.09 ms of YS, view included; p95 0.13 ms. Most of it is the toon package building each part's params (`toon-params`, `toon-impl-look`). State 5 KB |
+| GPU, headless `shot` (lavapipe, 1920 x 1080) | about 100 ms a frame on the software renderer, with sun shadows (4096); about 55 ms at 960 x 540 with 2048 shadows, the size it was first made at |
 | Browser, headless Chromium (`tools/web_check.mjs --wait 15000`, 600 updates) | ready 0.85 s on WebGL2, 0.7 s on WebGPU (the model fills in a few seconds later); 0.21 ms per update on WebGL2, 0.23 on WebGPU. The two draw the same frame (3 pixels differ); the desktop frame matches except along a few edges (129 pixels) |
 | Tests | 14 checks in `tests/celmere.ys`: turning, the sun's limits, looks, faces, blinking, the parts each material gets |
 
