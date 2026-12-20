@@ -1,0 +1,104 @@
+!ys-0
+
+# MOEBIUS: a bande-dessinée look - flat colours in two or three tones, crisp
+# ink outlines, and hatching in the shade. The outlines come from the 3D
+# itself, not from colours: a pixel is on a line where the depth jumps
+# (one shape in front of another) or the surface turns sharply (a fold or a
+# corner). Two passes: the shapes are drawn once more into an image of their
+# normals, then one post shader reads the frame, its depth and that image.
+# See PROVENANCE.md.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Moebius
+  about: 'Ink outlines from depth and normals, flat tones and hatched shade, as a post shader over a normals pass. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  engine: "0.5"
+  requires: [shader-stage]
+
+# The normals pass: a surface's world normal as a colour (0..1 for -1..1).
+defshader normals(uv color):
+  =>: vec4(((world-normal * 0.5) + 0.5) 1)
+
+defshader-fn luma(c):
+  =>: dot(c vec3(0.299 0.587 0.114))
+
+# How much of a line is at uv. For each of 4 directions (across, down and
+# the two diagonals) it takes the neighbours `width` pixels away on both
+# sides: depth makes a line where it bends, not where it only slopes (the
+# two sides' mean differs from the middle, relative to the middle, so the
+# floor running off to the horizon stays clean); the normal makes one where
+# either side turns from the middle (1 - n . n').
+defshader-fn ink-at(uv width depth-k normal-k):
+  d0 =: depth(uv)
+  n0 =: (image("normals" uv).xyz * 2) - 1
+  =>:
+    reduce _ 0 range(4):
+      fn(e i):
+        # (1 0), (0 1), (1 1), (1 -1)
+        x =: if((i == 1) 0 1)
+        y0 =: if((i < 1) 0 1)
+        y =: if((i > 2) -1 y0)
+        o =: (vec2(x y) * width) / size
+        da =: depth(uv + o)
+        db =: depth(uv - o)
+        na =: (image("normals" (uv + o)).xyz * 2) - 1
+        nb =: (image("normals" (uv - o)).xyz * 2) - 1
+        dd =: abs((da + db) - (2 * d0)) / d0
+        dn =: max((1 - dot(na n0)) (1 - dot(nb n0)))
+        =>: max(e max(smoothstep(depth-k (depth-k * 2) dd) smoothstep(normal-k (normal-k * 2) dn)))
+
+defshader moebius(uv color):
+  paper =: param(vec3)
+  ink =: param(vec3)
+  # The frame is linear light: brighten it to how it looks before judging tones.
+  c =: pow(max(sample(uv).rgb vec3(0 0 0)) vec3(0.4545 0.4545 0.4545))
+  l =: luma(c)
+  # 1 on a surface, 0 on the sky (the depth is the camera's far, 1000, there).
+  drawn =: 1 - step(900 depth(uv))
+  # The colour at full strength, then two or three flat tones of it.
+  hue =: c / max(max(c.r c.g) max(c.b 0.001))
+  tone =: (floor(l * bands) + 0.5) / bands
+  flat =: mix(paper (hue * paper) saturation) * mix(0.55 1.05 tone)
+  # Hatching where it is darker than `shade`: diagonal lines `spacing`
+  # pixels apart, soft-edged.
+  t =: fract((xy.x + xy.y) / spacing)
+  line =: 1 - smoothstep(0.18 0.32 (abs(t - 0.5) * 2))
+  hatch =: if((l < shade) (line * 0.8) 0)
+  e =: ink-at(uv width depth-k normal-k)
+  # Where no shape was drawn (the sky) it is bare paper.
+  =>: vec4(mix(mix(paper flat drawn) ink (max(e hatch) * drawn)) 1)
+
+PARAMS =::
+- {name: width, min: 0.5, max: 3, step: 0.25, value: 1.25}
+- {name: depth-k, min: 0.005, max: 0.2, step: 0.005, value: 0.04}
+- {name: normal-k, min: 0.05, max: 1, step: 0.05, value: 0.3}
+- {name: bands, min: 2, max: 5, step: 1, value: 3}
+- {name: saturation, min: 0, max: 1, step: 0.05, value: 0.75}
+- {name: shade, min: 0, max: 0.6, step: 0.02, value: 0.3}
+- {name: spacing, min: 3, max: 12, step: 1, value: 5}
+
+LOOK =::
+  paper: [0.96, 0.91, 0.80]
+  ink: [0.10, 0.09, 0.14]
+
+defn init(env)::
+  stage:: stage-new("Moebius" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  st =: s.stage
+  normal-look =: hash-map("shader" "normals" "unlit" true "texture" false)
+  normals =: hash-map("group" concat(stage-floor(normal-look) stage-shapes(st normal-look)) "into" "normals")
+  post =: hash-map("post" "moebius" "params" merge(stage-values(st) LOOK))
+  plain =: hash-map("texture" false)
+  world =: hash-map("group" conj(vec(concat(stage-floor(plain) stage-shapes(st plain))) post))
+  # No fog: it would fade the normals pass's far normals into the sky's colour.
+  cam =: stage-camera-with(st hash-map("fog" hash-map("near" 900 "far" 1000)))
+  =>: concat(cam vector(normals world) stage-panel(st))

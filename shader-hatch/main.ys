@@ -1,0 +1,90 @@
+!ys-0
+
+# HATCH: pen-and-ink cross-hatching. Tone is built the way an illustrator
+# builds it, by laying more sets of parallel strokes over darker places:
+# light areas stay paper, then come diagonal lines, then lines across
+# them, then horizontal and vertical ones. Each set fades in over its own
+# range of brightness, and its strokes thicken as it gets darker, so tones
+# change smoothly. A post shader over the scene's 3D, with outlines where
+# the depth bends. See PROVENANCE.md.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Hatch
+  about: 'Pen-and-ink cross-hatching as one post shader: four stroke sets that build tone, on paper, with depth outlines. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  engine: "0.5"
+  requires: [shader-stage]
+
+defshader-fn luma(c):
+  =>: dot(c vec3(0.299 0.587 0.114))
+
+# Ink of one set of strokes at angle a (radians), `spacing` pixels apart:
+# 1 on a stroke, 0 between. `cover` (0..1) is how dark the set should make
+# its place: the strokes widen with it. The edge is a pixel soft.
+defshader-fn strokes(p a spacing cover):
+  t =: dot(p vec2(cos(a) sin(a))) / spacing
+  d =: abs(fract(t) - 0.5) * spacing
+  half =: cover * spacing * 0.5
+  =>: 1 - smoothstep((half - 0.5) (half + 0.5) d)
+
+# How dark set k (0..3) makes brightness l: none above its start, full
+# below its end; the four sets start at 1 - k/4 of `reach` and overlap.
+defshader-fn layer(l k reach):
+  hi =: reach * (1 - (k * 0.22))
+  =>: clamp(((hi - l) / (reach * 0.3)) 0 1)
+
+defshader hatch(uv color):
+  paper =: param(vec3)
+  ink =: param(vec3)
+  c0 =: pow(max(sample(uv).rgb vec3(0 0 0)) vec3(0.4545 0.4545 0.4545))
+  l =: clamp((luma(c0) * exposure) 0 1)
+  a =: angle * 0.0174533
+  p =: xy
+  s0 =: strokes(p (a + 0.785) spacing (layer(l 0 reach) * weight))
+  s1 =: strokes(p (a - 0.785) spacing (layer(l 1 reach) * weight))
+  s2 =: strokes(p a (spacing * 0.75) (layer(l 2 reach) * weight))
+  s3 =: strokes(p (a + 1.571) (spacing * 0.75) (layer(l 3 reach) * weight))
+  inked =: max(max(s0 s1) max(s2 s3))
+  # Outlines: the depth bends across or down (as in the Moebius shader).
+  o =: vec2(1.25 0) / size
+  q =: vec2(0 1.25) / size
+  d0 =: depth(uv)
+  bend =: max(abs((depth(uv + o) + depth(uv - o)) - (2 * d0)) abs((depth(uv + q) + depth(uv - q)) - (2 * d0))) / d0
+  line =: smoothstep(0.03 0.06 bend) * outline
+  base =: mix(paper (paper * mix(vec3(1 1 1) (c0 / max(max(c0.r c0.g) max(c0.b 0.001))) tint)) 1)
+  # The sky (the camera's far, 1000, away) stays bare paper.
+  drawn =: 1 - step(900 d0)
+  =>: vec4(mix(base ink (max(inked line) * drawn)) 1)
+
+PARAMS =::
+- {name: spacing, min: 3, max: 14, step: 0.5, value: 6}
+- {name: angle, min: 0, max: 90, step: 5, value: 0}
+- {name: weight, min: 0.1, max: 1, step: 0.05, value: 0.35}
+- {name: reach, min: 0.4, max: 1, step: 0.05, value: 0.75}
+- {name: exposure, min: 0.5, max: 2, step: 0.05, value: 1.1}
+- {name: tint, min: 0, max: 1, step: 0.05, value: 0.35}
+- {name: outline, min: 0, max: 1, step: 1, value: 1}
+
+LOOK =::
+  paper: [0.97, 0.95, 0.89]
+  ink: [0.12, 0.11, 0.16]
+
+defn init(env)::
+  stage:: stage-new("Hatch" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  st =: s.stage
+  post =: hash-map("post" "hatch" "params" merge(stage-values(st) LOOK))
+  # Untextured: the strokes are the texture.
+  plain =: hash-map("texture" false)
+  world =: hash-map("group" conj(vec(concat(stage-floor(plain) stage-shapes(st plain))) post))
+  cam =: stage-camera-with(st hash-map("fog" hash-map("near" 900 "far" 1000)))
+  =>: concat(cam vector(world) stage-panel(st))
