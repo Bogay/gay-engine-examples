@@ -33,6 +33,11 @@ a toon shader, with one look per material picked by the material's name:
 - **The outline** (looks 3 and 4) is the same mesh again, pushed out along its normals in the
   shader's vertex part and drawn with its front faces culled (`cull: front`), in one ink
   colour.
+- **Inner lines** (looks 3 and 4): the outline only shows where nothing of her is behind it,
+  so the sleeves' ends over her arms had no line. `toon-edges` draws her once more into an
+  image of normals and part tags and inks, after drawing, where the depth jumps, the surface
+  turns sharply or two parts meet (`DRESS` in `src/10-model.ys` gives skin, top, skirt, shoes
+  and bow their own parts). The painted-on eyes, brows and mouth make no lines.
 
 The faces are the model's own morph targets (`Fcl_ALL_Joy` and the like), and the blink is
 `Fcl_EYE_Close` going up and down for 0.16 s every 3.7 s. The stage is toon-shaded too, so
