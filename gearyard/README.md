@@ -22,32 +22,37 @@ the same controls a player has, in about 15 seconds. The tests and the screensho
   and 14 clips (Idle, Walking, Running, Jump, Wave, Punch, Dance and more). The game never
   touches a bone: it draws `{mesh: robot, anim: Walking, time: t}` and the engine samples the
   clip and skins the mesh. Five robots share the file.
-- **Crossfades** (`src/20-anim.ys`): each character keeps a small clip player in the state,
-  `{clip, t, prev, pt, fade}`. A change of clip keeps the old one playing for 0.2 s and draws
-  both, `anim: [[old t (1 - k)] [new t k]]`, so Idle eases into Walking and Running into
-  Jump instead of snapping. The HUD shows the blend as it happens.
-- **Clip speed follows the feet**: Walking and Running play faster or slower with the robot's
+- **Animation graphs** (the engine's `anim-graph` plugin): which clip plays when is data,
+  `animations/robot.yaml`, not code. The game sets the robot's params (speed, on the ground,
+  stride rate) and fires triggers (jump, the emotes, dance); the graph picks the states, and
+  `src/20-anim.ys` steps it (`ag-step`) and draws its layers (`ag-layers`) as the mesh's
+  `anim: [[clip time weight] ...]`. Every change crossfades, an interrupted fade never snaps,
+  and the HUD shows the blend as it happens. Open the editor's Graphs tool to see the graph.
+- **Walking eases into running**: the move state is a blend space on speed, Walking and
+  Running on one phase so the feet stay in step, played faster or slower with the robot's
   speed. One-shot clips (Jump, the emotes) stop on their last frame; looping ones wrap.
-- **Clip lengths come from the engine**: the game asks once with
-  `{"pick" "mesh" "mesh" "robot"}` and uses the answer to know when an emote is over. Until
-  it answers (and in `gay test`, which has no renderer) it uses its own table.
+- **Clip lengths are in the graph's file**, baked from the `.glb` by the editor
+  (`gay edit . --cmd '{cmd: graph-bake, graph: robot, mesh: robot}'`), so the game needs no
+  answer from the renderer and `gay test` sees the same numbers as a play.
+- **The band** follows its own small graph, `animations/band.yaml`, whose state the game
+  names (`follow: mode`): dance, wave, or nod.
 - **The yard is plain YS**, no physics engine: crates are boxes the robot can't walk into
   below their top, it stands on the highest top under its feet, and steps up the low stage.
   So everything, the whole autopilot run included, is checked by `gay test`.
 - **The band** dances on the stage; within three units of one of them it turns and waves
-  (both crossfaded the same way). When the last gear is found everyone nods and the robot
-  dances.
+  (crossfaded the same way). When the last gear is found everyone nods and the robot dances.
 
 ## Running it
 
 ```bash
 gay run gearyard          # play
-gay test gearyard         # 24 checks, the autopilot run included
+gay test gearyard         # 28 checks, the autopilot run included
 gay script tools/make_input.ys /tmp/watch.jsonl "30" "1 v" "1000"
 gay shot gearyard --input /tmp/watch.jsonl --out /tmp/gearyard.png
 ```
 
-It needs an engine with animated glTF meshes: ysengine main at 25959a6 or later ([ysengine#669](https://github.com/Bogay/ysengine/pull/669)).
+It needs an engine with the anim-graph plugin and its editor tool: ysengine main at 84b1aad or
+later ([ysengine#999](https://github.com/Bogay/ysengine/pull/999)).
 
 ## Credits
 

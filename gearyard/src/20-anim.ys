@@ -1,84 +1,46 @@
 !ys-0
 
-# The clip player: which of the robot's glTF clips plays, how far in, and
-# the one it is fading out of. Every change of clip crossfades over FADE
-# seconds: the draw blends the old clip and the new by weight
-# (anim: [[old t (1 - k)] [new t k]]), so the robot never snaps from one
-# pose to the next. A player is
-#   {"clip" name "t" seconds "prev" name-or-nil "pt" seconds "fade" 0..1}
+# Playing the robots' clips: two animation graphs in animations/ (the
+# anim-graph plugin), robot.yaml for the player's robot and band.yaml for
+# the band on the stage. A player is the plugin's plain map, kept in the
+# state with the name of its graph:
+#   {"graph" name "state" ... "t" ... "from" [...] ...}
+# Each update steps it with its params (ag-step) and the draw blends the
+# clips it gives (ag-layers: [[clip time weight loop] ...]), so every
+# change of clip crossfades and the robot never snaps from one pose to the
+# next. The graphs' files hold the clip lengths (baked by the editor), so
+# the game no longer asks the engine for them.
 
-FADE =: 0.2
+defn graph(s name): get(s.animations name)
 
-# Clips that play once and hold their last pose; the rest loop.
-ONCE =: #{"Jump" "Wave" "ThumbsUp" "Yes" "Punch" "Death"}
+defn graph-new(s name): assoc(ag-new(graph(s name)) "graph" name)
 
-# The clips' lengths in seconds, for when the engine has not answered yet
-# (and for `gay test`, which has no renderer to ask). The game asks
-# the engine with {"pick" "mesh"} from init and uses its answer, which comes
-# with the first update; if the answer is an error (the browser may still be
-# loading the file), it asks again.
-CLIP-LENGTHS =::
-  Dance: 3.3333
-  Death: 0.9583
-  Idle: 3.3333
-  Jump: 0.7083
-  'No': 1.6667
-  Punch: 0.8333
-  Running: 0.9583
-  Sitting: 0.4167
-  Standing: 0.4167
-  ThumbsUp: 1.5833
-  Walking: 0.9583
-  WalkJump: 0.8333
-  Wave: 1.8333
-  'Yes': 1.6667
+# A player on the band's graph in mode m (the title's robot waves).
+defn band-anim(s m): assoc(graph-new(s "band") "params" hash-map("mode" m))
 
-defn clip-len(s clip):
-  get-in(s ["clips" clip]) || get(CLIP-LENGTHS clip) || 1
+# Move player a on by dt with params; the graph's events are not needed.
+defn graph-step(s a params dt):
+  g =: graph(s get(a "graph"))
+  ps =: merge(get(g "params" {}) params)
+  p =: first(ag-step(g a ps dt))
+  =>: assoc(p "params" ps)
 
-CLIPS-PICK =:: {"pick": "mesh", "mesh": "robot", "tag": "robot"}
+# The band's member: its mode param, stepped.
+defn band-step-anim(s a m dt): graph-step(s a hash-map("mode" m) dt)
 
-# Take the engine's answer about the robot's clips: returns the state and
-# whether to ask again (an effect is added after the scene's update).
-defn clips-step(s in):
-  got =: get-in(in ["picks" "robot"])
-  cond:
-    (map?(got) && map?(get(got "anims"))): assoc(s "clips" get(got "anims") "asked" false)
-    got: assoc(s "asked" not(get(s "clips")))
-    else: assoc(s "asked" false)
-
-defn clips-ask(r s):
-  if(get(s "asked") fx(r CLIPS-PICK) r)
-
-defn player-new(clip): hash-map("clip" clip "t" 0 "prev" nil "pt" 0 "fade" 1)
-
-# Play clip from its start, fading out of what played (the same clip goes on).
-defn player-play(a clip):
-  if (get(a "clip") == clip):
-    then: a
-    else: hash-map("clip" clip "t" 0 "prev" get(a "clip") "pt" get(a "t") "fade" 0)
-
-# Move on by dt; rate speeds the current clip up or slows it (walking feet
-# keep pace with the ground).
-defn player-step(a dt rate):
-  done =: (get(a "fade") + (dt / FADE)) >= 1
-  =>: assoc(a "t" (get(a "t") + (dt * rate)) "pt" (get(a "pt") + dt) "fade" min(1 (get(a "fade") + (dt / FADE)))
-    "prev" if(done nil get(a "prev")))
-
-# A clip's time as drawn: looping clips wrap in the engine; one-shot clips
-# stop just before their end (at the end exactly the engine would wrap).
-defn player-time(s clip t):
-  if(contains?(ONCE clip) min(t (clip-len(s clip) - 0.001)) t)
-
-# The draw keys for a player: one clip, or two blended while it fades.
+# The draw keys for a player: its clips blended by weight.
 defn player-keys(s a):
-  clip =: get(a "clip")
-  t =: player-time(s clip get(a "t"))
-  prev =: get(a "prev")
-  if nil?(prev):
-    then: hash-map("anim" clip "time" t)
-    else: hash-map("anim" vector(vector(prev player-time(s prev get(a "pt")) (1 - get(a "fade"))) vector(clip t get(a "fade"))))
+  =>: hash-map("anim" ag-layers(graph(s get(a "graph")) a get(a "params" {})))
 
-# Is a one-shot clip over?
-defn player-over?(s a):
-  get(a "t") >= clip-len(s get(a "clip"))
+# A clip's length in seconds, from the robot graph's baked lengths.
+defn clip-len(s clip): get-in(graph(s "robot") ["lengths" clip]) || 1
+
+# The clip a state of the robot's graph plays.
+defn state-clip(s state): get-in(graph(s "robot") ["states" state "clip"])
+
+# "Walking", or "Idle > Walking 40%" while a fade runs, for the HUD.
+defn anim-label(s a):
+  st =: ag-state(a)
+  ws =: ag-weights(a)
+  old =: first(remove(\(_ == st) sort-by(\(- get(ws _)) keys(ws))))
+  =>: if(old str(old " > " st " " int((get(ws st) * 100)) "%") st)
