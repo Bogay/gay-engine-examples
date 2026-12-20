@@ -7,7 +7,8 @@
 #   stage-values(st)           {"levels" 4 ...}, for a draw's params:
 #   stage-scene(st look)       the sky, camera, sun and shapes; `look` is
 #                              merged into every shape (shader, params, ...)
-#   stage-camera(st), stage-floor(look), stage-shapes(st look): its parts,
+#   stage-camera(st), stage-floor(look), stage-shapes(st look): its parts
+#                              (stage-camera-with(st cam) changes the camera),
 #                              for a shader that draws the shapes twice
 #   stage-panel(st)            the panel, drawn last
 # Keys: H hides the panel, Space stops or starts the turning, R puts the
@@ -17,6 +18,8 @@ stage-px =: 12
 stage-py =: 12
 stage-pw =: 260
 stage-row =: 40
+# The shader examples are all 960 x 540: the help line sits along the bottom.
+stage-h =: 540
 
 defn stage-defaults(params):
   reduce _ {} params:
@@ -77,20 +80,51 @@ defn stage-values(st): st.values
 
 # One shape of the scene, with the look merged in.
 defn stage-shape(look mesh pos scale color rot):
-  merge: hash-map("mesh" mesh "pos" pos "scale" scale "color" color "rot" rot) look
+  merge: hash-map("mesh" mesh "pos" pos "scale" scale "color" color "rot" rot "texture" "stage-tex") look
+
+# A mottled grey texture, like rough paper or plaster, that every shape
+# and the floor wear (times their colour), so filters have detail to work
+# on: 260 soft blots, placed by a fixed hash, on a 256 x 256 canvas.
+defn- stage-hash(i): (det-sin(i * 12.9898) * 43758.5453) - floor(det-sin(i * 12.9898) * 43758.5453)
+
+stage-blots =:
+  vec:
+    for i range(260):
+      x =: 256 * stage-hash(i + 0.1)
+      y =: 256 * stage-hash(i + 0.2)
+      r =: 3 + (14 * stage-hash(i + 0.3))
+      g =: 0.62 + (0.38 * stage-hash(i + 0.4))
+      =>: hash-map("circle" vector(x y r) "color" vector(g g g 0.7))
+
+stage-texture =:
+  hash-map("canvas" "stage-tex" "size" [256 256] "background" "#f2f2f2" "draw" stage-blots)
 
 # The camera (turning round the middle) and the sun, which casts shadows.
-defn stage-camera(st):
+defn stage-camera(st): stage-camera-with(st hash-map())
+
+# The same, with `cam` merged into the camera3d command (such as
+# {"fog" {"near" 900 "far" 1000}} for a pass that mustn't fade).
+defn stage-camera-with(st cam):
   a =: st.turn
-  =>:
-    vector:
+  camera =:
+    merge:
       hash-map("camera3d" vector((7.5 * det-sin(a)) 2.2 (7.5 * det-cos(a))) "target" vector(0 1 0) "fov" 50
                "sky" hash-map("top" "#3a5f9e" "horizon" "#f2c9a0" "bottom" "#5a5048")
                "fog" hash-map("near" 9 "far" 30))
+      cam
+  =>:
+    vector:
+      stage-texture
+      camera
       hash-map("light3d" vector(-0.55 -1 -0.4) "ambient" "#505a78" "shadows" true)
 
+# The floor: 10 x 10 tiles of 4 units, so the texture repeats across it.
+stage-tiles =:
+  hash-map "meshes":
+    vec: mapcat(\(vector((4 * (mod(_ 10) - 4.5)) 0 (4 * (floor(_ / 10) - 4.5)))) range(100))
+
 defn stage-floor(look):
-  vector: stage-shape(look "plane" vector(0 0 0) 40 "#a89c84" 0)
+  vector: merge(hash-map("mesh" "plane" "scale" 4 "color" "#a89c84" "texture" "stage-tex") stage-tiles look)
 
 # The shapes on the floor, each with the look merged in.
 defn stage-shapes(st look):
@@ -120,8 +154,7 @@ defn stage-panel(st):
     if st.panel:
       vector: hash-map("rect" vector(stage-px (stage-py + 34) stage-pw (12 + (count(st.params) * stage-row))) "color" [0.05 0.05 0.08 0.55])
       =>: vector()
-  bottom =: stage-py + 34 + if(st.panel (12 + (count(st.params) * stage-row)) 0)
   help =:
     vector:
-      hash-map("text" "H panel  Space spin  R reset  drag / A D turn" "x" stage-px "y" (bottom + 6) "color" "#ffffff" "shadow" [1 1 "#000000"])
+      hash-map("text" "H panel  Space spin  R reset  drag / A D turn" "x" stage-px "y" (stage-h - 20) "color" "#ffffff" "shadow" [1 1 "#000000"])
   concat: head body ui-view(st.ui) help

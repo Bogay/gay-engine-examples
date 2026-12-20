@@ -1,0 +1,72 @@
+!ys-0
+
+# KUWAHARA: a painterly smoothing filter that keeps edges. Around each pixel,
+# a disc is cut into `sectors` wedges; each wedge's mean colour is taken, and
+# the wedges whose colours vary least count most, so a pixel near an edge
+# takes the colour of the side it is on. Flat areas turn into brush-like
+# patches and edges stay sharp. A post shader over the 3D scene; the disc is
+# read along rays (3 per wedge, `radius` steps each), not pixel by pixel.
+# See PROVENANCE.md.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Kuwahara
+  about: 'A generalized Kuwahara filter as one post shader: an oil-paint look that keeps edges. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  engine: "0.5"
+  requires: [shader-stage]
+
+# One wedge, from angle a0 over `width` radians: its colours summed
+# (.rgb) and their squared lengths summed (.a), over 3 rays of
+# `steps` samples, `spacing` pixels apart from the pixel itself. Every
+# wedge holds the pixel, so a wedge across an edge is never a quiet one.
+# 3 * steps samples in all.
+defshader-fn wedge(uv a0 width steps spacing):
+  =>:
+    reduce _ vec4(0 0 0 0) range(24):
+      fn(acc j):
+        ray =: floor(j / 8)
+        k =: mod(j 8)
+        a =: a0 + (width * ((ray + 0.5) / 3))
+        d =: vec2(cos(a) sin(a)) * (k * spacing)
+        c =: sample(uv + (d / size)).rgb
+        =>: if((k < steps) (acc + vec4(c dot(c c))) acc)
+
+defshader kuwahara(uv color):
+  n =: floor(sectors)
+  steps =: floor(radius)
+  width =: 6.2831853 / n
+  total =:
+    reduce _ vec4(0 0 0 0) range(8):
+      fn(acc i):
+        w =: wedge(uv (i * width) width steps spacing)
+        m =: w.rgb / (3 * steps)
+        # The wedge's variance, summed over r, g and b: E[|c|^2] - |E[c]|^2.
+        v =: max(((w.a / (3 * steps)) - dot(m m)) 0)
+        # The quieter the wedge, the more it counts: 1 / (1 + (k v)^(q/2)).
+        weight =: 1 / (1 + pow((v * 255) (sharp / 2)))
+        =>: if((i < n) (acc + vec4((m * weight) weight)) acc)
+  c =: total.rgb / total.a
+  =>: vec4(mix(sample(uv).rgb c amount) 1)
+
+PARAMS =::
+- {name: radius, min: 2, max: 8, step: 1, value: 8}
+- {name: spacing, min: 0.5, max: 4, step: 0.25, value: 2.5}
+- {name: sectors, min: 4, max: 8, step: 1, value: 8}
+- {name: sharp, min: 1, max: 16, step: 1, value: 8}
+- {name: amount, min: 0, max: 1, step: 0.05, value: 1}
+
+defn init(env)::
+  stage:: stage-new("Kuwahara" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  post =: hash-map("post" "kuwahara" "params" stage-values(s.stage))
+  world =: hash-map("group" conj(stage-scene(s.stage hash-map()) post))
+  =>: cons(world stage-panel(s.stage))
