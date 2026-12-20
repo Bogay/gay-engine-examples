@@ -1,0 +1,78 @@
+!ys-0
+
+# FORCE FIELD: a sci-fi shield dome over the scene. Its edges glow where you
+# look across the surface (Fresnel), it glows where it meets the ground, a
+# hexagon pattern scrolls over it, a bright scanline sweeps it and the whole
+# dome breathes in and out. Drawn as a glow (`blend: add`), unlit, both
+# sides. Ported from GDQuest's MIT-licensed Godot shader force_field.gdshader;
+# see PROVENANCE.md for what changed.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Force field
+  about: 'A shield dome with Fresnel edges, a ground glow, a scrolling hex pattern and a scanline: a port of an MIT Godot shader. H panel, Space spin, R reset, drag to turn.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  engine: "0.5"
+  requires: [shader-stage]
+
+# The breathing: every vertex in and out along its normal.
+defshader-vertex force-field(pos):
+  =>: pos + (world-normal * sin(time * pulse-speed) * 0.1 * pulse)
+
+# How near p is to the edge of its hexagon: 0 inside, 1 on the edge. Two
+# offset grids of hexagon centres; the nearer centre's cell wins.
+defshader-fn hex-edge(p w):
+  r =: vec2(1 1.732)
+  h =: r * 0.5
+  a =: (p - (r * floor(p / r))) - h
+  q =: p - h
+  b =: (q - (r * floor(q / r))) - h
+  g =: if((dot(a a) < dot(b b)) a b)
+  d =: max(((abs(g.x) * 0.5) + (abs(g.y) * 0.866)) abs(g.x))
+  =>: smoothstep((0.5 - w) 0.5 d)
+
+defshader force-field(uv color):
+  tint =: param(vec3)
+  # Fresnel: 0 facing the camera, 1 seen edge on (either side of the dome).
+  n =: normalize(world-normal)
+  fres =: (pow((1 - abs(dot(n view-dir))) power) * edge) + center
+  # The ground glow, where the dome meets the floor (y = 0).
+  ground =: pow((1 - saturate(world-pos.y / contact)) power) * edge
+  # The pattern scrolls with time; the cells are dim, their edges bright.
+  p =: (uv * vec2((scale * 2) scale)) + (vec2(1 1) * time * scroll)
+  pat =: mix(fill 1 hex-edge(p 0.08))
+  glow =: (fres + ground) * pat
+  # One band sweeping down the dome.
+  o =: (((- time) * scan-speed) - (2 * floor(((- time) * scan-speed) / 2))) - 1
+  y =: uv.y + o
+  scan =: smoothstep((0.5 - scan-width) 0.5 y) * (1 - smoothstep(0.5 (0.5 + scan-width) y)) * pat
+  a =: smoothstep(0 1 (glow + (scan * scanline)))
+  =>: vec4(tint a)
+
+PARAMS =::
+- {name: power, min: 0.5, max: 8, step: 0.25, value: 3}
+- {name: edge, min: 0, max: 2, step: 0.05, value: 1.5}
+- {name: center, min: 0, max: 1, step: 0.05, value: 0.1}
+- {name: contact, min: 0.05, max: 1, step: 0.05, value: 0.4}
+- {name: scale, min: 2, max: 24, step: 1, value: 10}
+- {name: fill, min: 0, max: 1, step: 0.05, value: 0.35}
+- {name: scroll, min: 0, max: 0.2, step: 0.005, value: 0.025}
+- {name: scanline, min: 0, max: 1, step: 0.05, value: 0.35}
+- {name: pulse, min: 0, max: 1, step: 0.05, value: 0.25}
+
+FIXED =: hash-map("pulse-speed" 1 "scan-speed" 0.5 "scan-width" 0.1 "tint" vector(0.25 0.75 1))
+
+defn init(env)::
+  stage:: stage-new("Force field" PARAMS)
+
+defn update(s in):
+  assoc: s "stage" stage-update(s.stage in)
+
+defn view(s):
+  st =: s.stage
+  dome =: hash-map("mesh" "sphere" "pos" vector(0 0 0) "scale" 7.4 "unlit" true "blend" "add" "shader" "force-field" "params" merge(stage-values(st) FIXED))
+  =>: concat(stage-scene(st hash-map()) vector(dome) stage-panel(st))

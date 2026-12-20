@@ -95,6 +95,9 @@ when it is MIT or CC0, with its credit and licence; a shader without such a lice
 Shadertoy) is used only through a clean room, where one person (or agent) reads it and writes
 a prose `SPEC.md` with no code, and another who never saw it implements from that spec.
 
+What the shaders ran into in the engine (and their workarounds) is listed in
+[SHADER-GAPS.md](SHADER-GAPS.md).
+
 ## License
 
 The code is under the [MIT License](LICENSE). Assets that came from elsewhere keep their own
