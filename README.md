@@ -56,6 +56,7 @@ tests: One line on what part of the engine it tests.
 controls: One line on the keys, shown above the game.
 order: 1                      # place in the gallery (games without one go last, by name)
 # kind: app                  # an app, not a game: on the website's /apps/ page (--kind app)
+                              # (kind: shader: a shader-* example, on /shaders/, --kind shader)
 # online: relay              # its online mode uses the relay's lobby: on the website it is
                               # started with ?relay=<the relay in the site's /servers.json>
 # servers: [gloamwell-hall]  # config `servers:` names the website runs: each one /servers.json
@@ -79,6 +80,20 @@ card), `--no-repo-links` leaves out the GitHub links while this repo is private,
 
 `--artifact` writes the page without its `<html>`, `<head>` and `<body>` wrapper, for hosts such as
 claude.ai artifacts that wrap a page in their own document.
+
+## The shader gallery
+
+The `shader-*` folders are one stylized shader each, for the website's `/shaders/` page
+(`--kind shader --site`): its card also carries the shader's code (the top-level blocks of
+`main.ys` that hold a `defshader`) and its `PROVENANCE.md`, which says where the technique
+came from and under what licence. Each draws the same test scene with a slider per param from
+`plugins/shader-stage`, a copy of `tools/shader-stage/`: change that copy, then run
+`gay script tools/shader_stage.ys` to copy it into every shader (`--check` only compares).
+
+Provenance rules: write from papers and published techniques where possible; port code only
+when it is MIT or CC0, with its credit and licence; a shader without such a licence (most of
+Shadertoy) is used only through a clean room, where one person (or agent) reads it and writes
+a prose `SPEC.md` with no code, and another who never saw it implements from that spec.
 
 ## License
 

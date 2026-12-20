@@ -1,0 +1,127 @@
+!ys-0
+# ---- shader-stage: the shader gallery's test scene and param panel ----
+# A shader example keeps one stage map in its state:
+#   stage-new(title params)    params: [{"name" "levels" "min" 2 "max" 16
+#                                        "step" 1 "value" 4} ...]
+#   stage-update(st in)        sliders, keys and the turning camera
+#   stage-values(st)           {"levels" 4 ...}, for a draw's params:
+#   stage-scene(st look)       the sky, camera, sun and shapes; `look` is
+#                              merged into every shape (shader, params, ...)
+#   stage-camera(st), stage-floor(look), stage-shapes(st look): its parts,
+#                              for a shader that draws the shapes twice
+#   stage-panel(st)            the panel, drawn last
+# Keys: H hides the panel, Space stops or starts the turning, R puts the
+# params back, left / right drag (or A / D) turns the camera.
+
+stage-px =: 12
+stage-py =: 12
+stage-pw =: 260
+stage-row =: 40
+
+defn stage-defaults(params):
+  reduce _ {} params:
+    fn(m p): assoc(m p.name p.value)
+
+defn stage-new(title params)::
+  ui:: ui-new()
+  title:: title
+  params:: params
+  values:: stage-defaults(params)
+  turn: 0.6
+  spin: true
+  panel: true
+  drag: null
+  t: 0
+
+defn stage-key?(in k): boolean(get(in.pressed k))
+
+defn stage-held?(in k): boolean(get(in.keys k))
+
+defn stage-sliders(st):
+  ui =: ui-begin(st.ui st.input)
+  ui =:
+    if st.panel:
+      reduce-kv _ ui vec(st.params):
+        fn(ui i p):
+          y =: stage-py + 44 + (i * stage-row)
+          ui =: ui-label(ui str(p.name " " stage-fmt-num(get(st.values p.name))) (stage-px + 12) y)
+          =>: ui-slider(ui p.name [(stage-px + 12) (y + 16) (stage-pw - 24) 18] get(st.values p.name)
+                        {"min" p.min "max" p.max "step" get(p "step" ((p.max - p.min) / 40))})
+      =>: ui
+  ui-end: ui
+
+defn stage-fmt-num(x):
+  if zero?(x - floor(x)):
+    str: int(x)
+    str: (round(x * 1000) / 1000.0)
+
+defn stage-update(st in):
+  ui =: stage-sliders(assoc(st "input" in))
+  values =:
+    reduce _ st.values st.params:
+      fn(m p): assoc(m p.name ui-value(ui p.name get(m p.name)))
+  values =: if(stage-key?(in "r") stage-defaults(st.params) values)
+  m =: in.mouse
+  over-panel =: st.panel && m && (m.x < (stage-px + stage-pw)) && (m.y < (stage-py + 52 + (count(st.params) * stage-row)))
+  drag =: if((m && m.down && not(over-panel) && not(st.drag == "panel")) m.x if((m && m.down && over-panel) "panel" nil))
+  pulled =: if((number?(drag) && number?(st.drag)) ((drag - st.drag) * 0.01) 0)
+  keys =: (if(stage-held?(in "d") 1 0) - if(stage-held?(in "a") 1 0))
+  spin =: if(stage-key?(in "space") not(st.spin) st.spin)
+  dt =: get(in "dt" (1 / 60.0))
+  =>: assoc(st "ui" ui "values" values "drag" drag "spin" spin
+            "panel" if(stage-key?(in "h") not(st.panel) st.panel)
+            "turn" (st.turn + pulled + (keys * 1.5 * dt) + if(spin (0.25 * dt) 0))
+            "t" (st.t + dt))
+
+defn stage-values(st): st.values
+
+# One shape of the scene, with the look merged in.
+defn stage-shape(look mesh pos scale color rot):
+  merge: hash-map("mesh" mesh "pos" pos "scale" scale "color" color "rot" rot) look
+
+# The camera (turning round the middle) and the sun, which casts shadows.
+defn stage-camera(st):
+  a =: st.turn
+  =>:
+    vector:
+      hash-map("camera3d" vector((7.5 * det-sin(a)) 2.2 (7.5 * det-cos(a))) "target" vector(0 1 0) "fov" 50
+               "sky" hash-map("top" "#3a5f9e" "horizon" "#f2c9a0" "bottom" "#5a5048")
+               "fog" hash-map("near" 9 "far" 30))
+      hash-map("light3d" vector(-0.55 -1 -0.4) "ambient" "#505a78" "shadows" true)
+
+defn stage-floor(look):
+  vector: stage-shape(look "plane" vector(0 0 0) 40 "#a89c84" 0)
+
+# The shapes on the floor, each with the look merged in.
+defn stage-shapes(st look):
+  bob =: 0.15 * det-sin(st.t * 1.3)
+  =>:
+    vector:
+      stage-shape(look "cube" vector(-1.6 0.6 -0.4) 1.2 "#d9534f" 0.5)
+      stage-shape(look "sphere" vector(0.4 (0.8 + bob) 0.6) 1.6 "#4f86d9" 0)
+      stage-shape(look "cylinder" vector(2 0.9 -1) vector(0.9 1.8 0.9) "#e8b931" 0)
+      stage-shape(look "sphere" vector(-0.3 0.35 2.2) 0.7 "#5cb85c" 0)
+      stage-shape(look "cube" vector(1.6 0.3 1.8) vector(1.4 0.6 0.5) "#9b59b6" 1.1)
+      stage-shape(look "cube" vector(-2.6 0.35 1.6) 0.7 "#f0ad4e" vector(0.5 0.8 0.3))
+      stage-shape(look "cube" vector(0 2.6 -2.6) vector(5 0.25 0.25) "#7a6a5a" 0)
+      stage-shape(look "cylinder" vector(-2.3 1.25 -2.6) vector(0.3 2.5 0.3) "#7a6a5a" 0)
+      stage-shape(look "cylinder" vector(2.3 1.25 -2.6) vector(0.3 2.5 0.3) "#7a6a5a" 0)
+
+# The whole scene: the camera (with its sky) and sun, the floor and the shapes.
+defn stage-scene(st look):
+  concat: stage-camera(st) stage-floor(look) stage-shapes(st look)
+
+defn stage-panel(st):
+  head =:
+    vector:
+      hash-map("rect" vector(stage-px stage-py stage-pw 34) "color" [0.05 0.05 0.08 0.7])
+      hash-map("text" st.title "x" (stage-px + 12) "y" (stage-py + 9) "color" "#ffffff")
+  body =:
+    if st.panel:
+      vector: hash-map("rect" vector(stage-px (stage-py + 34) stage-pw (12 + (count(st.params) * stage-row))) "color" [0.05 0.05 0.08 0.55])
+      =>: vector()
+  bottom =: stage-py + 34 + if(st.panel (12 + (count(st.params) * stage-row)) 0)
+  help =:
+    vector:
+      hash-map("text" "H panel  Space spin  R reset  drag / A D turn" "x" stage-px "y" (bottom + 6) "color" "#ffffff" "shadow" [1 1 "#000000"])
+  concat: head body ui-view(st.ui) help
