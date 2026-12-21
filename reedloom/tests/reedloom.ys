@@ -152,6 +152,7 @@ opened =: test-step(s0 hash-map("fs" hash-map("song" hash-map("data" write-song(
 
 # ---- the mixer: a bus per track
 
+defn truthy?(x): boolean(x)
 defn bus-change?(e): and(get(e "bus") not(get(e "sound")) not(get(e "sound-stop")))
 defn bus-fx(es): filter(bus-change? es)
 mix0 =: bus-fx(first-fx)
@@ -167,7 +168,19 @@ echo-fx =: bus-fx(echoed.1)
 wild =: read-song(hash-map("tracks" vector(hash-map("echo" 5 "level" -1) hash-map("verb" "lots"))))
 bus-sounds =: distinct(keep(\(if(get(_ "sound") get(_ "bus"))) log))
 
+# ---- sidechain pumping: a kick starts the silent pump sound
+
+pumps =: sounds(log "pump")
+unpumped =: run-fx(with-song(s0 assoc(song0 "pump" false)) cons(hash-map("pressed" vector("space")) idle(120)))
+pump-knob =: first(filter(\(_.id == "m-song-pump") mixer-controls(mixer-view)))
+pump-off =: test-update(assoc(mixed-s "view" "mix") click((bar-of(pump-knob).x + 5) (pump-knob.y + 8))).0
+
 =>: check(
+  expect("with Pump on, every kick starts the pump sound" count(pumps) count(kick-fx))
+  expect("on the pump bus, at the kick's own time" map(\(vector(get(_ "bus") _.tick get(_ "at"))) pumps) map(\(vector("pump" _.tick get(_ "at"))) kick-fx))
+  expect("made before it first plays" truthy?(some(\(get(_ "sound-make") == "pump") log)) true)
+  expect("with Pump off, none" count(sounds(unpumped.log "pump")) 0)
+  expect("the mixer's Pump turns it off" pump-off.song.pump false)
   expect("the first update sets the master and every track's bus" mix0-names set(conj(map(bus-of range(8)) "master")))
   expect("at once" distinct(map(\(get(_ "fade")) mix0)) [0])
   expect("Lantern Walk's lead has an echo of three steps at 96 BPM" get-in(lw-lead ["delay" "time"]) 0.469)
@@ -177,7 +190,7 @@ bus-sounds =: distinct(keep(\(if(get(_ "sound") get(_ "bus"))) log))
   expect("a drag on a knob sets that track's echo" get(track(echoed.0.song 1) "echo") 0.5)
   expect("and only that bus changes, ramped" map(\(vector(get(_ "bus") get(_ "fade"))) echo-fx) [["tr1" 0.06]])
   expect("a song file's knobs are kept in range" [get(track(wild 0) "echo") get(track(wild 0) "level") get(track(wild 1) "verb")] [1 0 0])
-  expect("every sound plays on its track's bus" set(bus-sounds) set(map(bus-of range(8))))
+  expect("every sound plays on its track's bus (and the pump on its own)" set(bus-sounds) set(conj(map(bus-of range(8)) "pump")))
   expect("every demo survives a save and a load" every?(true? trips) true)
   expect("drum rows read x, X and o" take(6 drums) [1, 0, 2, 0, 1, 0])
   expect("synth rows read 0-9 and a-k" take(6 notes) [0, -1, -1, 10, -1, 20])

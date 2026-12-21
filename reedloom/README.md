@@ -23,7 +23,7 @@ It opens on the first of three demo songs (Demo goes through them).
 | Ideas | E spreads one more drum hit evenly over the bar (a Euclidean rhythm); N writes a new melody or chord line for a synth |
 | Tempo | the BPM and swing boxes (click, right click or the wheel), the - and + buttons, `[` and `]` |
 | Key | KEY picks the root, the box beside it the scale (minor, major, dorian, phrygian, mixolydian, pentatonic, blues) |
-| Mixer | X (or the Mixer tab) swaps the panel for the mixer: a strip per track with Level, Filter, Echo and Reverb, and the master's Level and Glue; drag a knob or use the wheel on it |
+| Mixer | X (or the Mixer tab) swaps the panel for the mixer: a strip per track with Level, Filter, Echo and Reverb, and the master's Level, Glue and Pump; drag a knob or use the wheel on it |
 | Undo | Ctrl+Z (or Undo), Ctrl+Y (or right click on Undo) |
 | Files | Save writes `user://songs/<title>.yaml`; Open reads the songs there one after another |
 
@@ -83,6 +83,11 @@ click or a key.
   track carries its own echo and reverb because a bus can't send part of itself to a
   shared one (Bogay/ysengine#1043), and the strips' meters are the app's own guess at the
   level (Bogay/ysengine#1044).
+- **Sidechain pumping** (Pump on the master strip, on in two of the demos): every kick
+  also starts `pump`, a 70 ms silent sound made with `make-sound`, on a `pump` bus, timed
+  with the kick's `"at"`. The bass and chords buses `duck` by the pump bus (to 0.3 in
+  4 ms, back over 300 ms), so they breathe with the beat. A duck's depth and times are
+  fixed in `config()`, so Pump turns the triggers on and off rather than the duck.
 - **The UI** (`src/40-ui.ys`, `src/60-view.ys`): the view and the mouse read the same
   lists of controls (top bar, sliders, buttons, piano roll, drum pads), so what is drawn
   is what is clicked. The grid is one `rects` batch.
@@ -94,7 +99,7 @@ click or a key.
 
 ```bash
 gay run reedloom          # play
-gay test reedloom         # 69 checks, about 4 seconds
+gay test reedloom         # 74 checks, about 4 seconds
 gay shot reedloom --out out/reedloom.png --ticks 30
 python3 tools/reedloom_icon.py   # draw the icon again
 NODE_PATH=$(npm root -g) node tools/reedloom_timing.mjs out/web --query offscreen   # step timing in a browser (see FRICTION.md)
