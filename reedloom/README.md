@@ -94,7 +94,7 @@ click or a key.
 
 ```bash
 gay run reedloom          # play
-gay test reedloom         # 68 checks, about 4 seconds
+gay test reedloom         # 69 checks, about 4 seconds
 gay shot reedloom --out out/reedloom.png --ticks 30
 python3 tools/reedloom_icon.py   # draw the icon again
 NODE_PATH=$(npm root -g) node tools/reedloom_timing.mjs out/web --query offscreen   # step timing in a browser (see FRICTION.md)
