@@ -130,6 +130,7 @@ defn new-song()::
   pump: false
   tracks:: DEFAULT-TRACKS
   patterns:: vec(repeat(NP empty-pattern(DEFAULT-TRACKS)))
+  auto:: vec(repeat(NP hash-map()))
 
 defn cell-i(tr st): (tr * STEPS) + st
 
@@ -181,6 +182,27 @@ defn read-pat(tracks pats name):
   rows =: or(get(pats name) vector())
   =>: vec(mapcat(\(parse-row(get(_1 "kind") or(get(rows _2) ""))) tracks range(NT)))
 
+# Knob automation in a file: per pattern name, "<track>.<knob>" to a list of
+# sixteen values or nulls (src/38-mix.ys). Anything else is dropped.
+defn read-lane(v):
+  xs =: vec(take(STEPS concat(if(sequential?(v) v vector()) repeat(nil))))
+  =>: mapv(\(if(number?(_) min(1.25 max(0 _)) nil)) xs)
+
+defn lane-key?(k):
+  =>: and(string?(k) (count(k) > 2) contains?(AUTO-KNOBS subs(k 2)) contains?(hash-set("0" "1" "2" "3" "4" "5" "6" "7") subs(k 0 1)))
+
+defn read-auto(a name):
+  m =: get(a name)
+  =>: if(map?(m) into(hash-map() keep(\(if(lane-key?(key(_)) vector(key(_) read-lane(val(_))))) m)) hash-map())
+
+defn lane-text(l): mapv(\(if(some?(_) (clojure::math/round((_ * 100)) / 100.0) nil)) l)
+
+defn auto-text(lanes): into(hash-map() map(\(vector(key(_) lane-text(val(_)))) lanes))
+
+defn auto-entry(song p):
+  ls =: nth(song.auto p)
+  =>: if(empty?(ls) nil vector(nth(PAT-NAMES p) auto-text(ls)))
+
 # A song from file data (string keys), filling in what it leaves out.
 defn read-song(data):
   tracks =: vec(map-indexed(\(clamp-mix(merge(_2 or(get-in(data vector("tracks" _1)) hash-map())))) DEFAULT-TRACKS))
@@ -197,7 +219,8 @@ defn read-song(data):
                "glue" min(1 max(0 or(get(data "glue") 0.3)))
                "pump" boolean(get(data "pump"))
                "tracks" tracks
-               "patterns" mapv(partial(read-pat tracks pats) PAT-NAMES))
+               "patterns" mapv(partial(read-pat tracks pats) PAT-NAMES)
+               "auto" mapv(partial(read-auto or(get(data "auto") hash-map())) PAT-NAMES))
 
 defn pat-rows(song p):
   =>: mapv(\(row-text(get(track(song _) "kind") row(song p _))) range(NT))
@@ -208,7 +231,8 @@ defn write-song(song):
                "chain" chain-text(song.chain) "song-mode" song.song-mode
                "master" song.master "glue" song.glue "pump" song.pump
                "tracks" song.tracks
-               "patterns" zipmap(PAT-NAMES mapv(partial(pat-rows song) range(NP))))
+               "patterns" zipmap(PAT-NAMES mapv(partial(pat-rows song) range(NP)))
+               "auto" into(hash-map() keep(partial(auto-entry song) range(NP))))
 
 defn demo-songs(env):
   demos =: get-in(env vector("data" "demos" "songs"))
