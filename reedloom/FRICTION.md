@@ -8,6 +8,29 @@ instrument (sound made and shaped live, in time) and whether its UI and file pie
 enough for a tool people edit work in. Same machine as the other examples: Linux x86_64
 cloud container, 4 cores, no GPU (lavapipe), no sound card.
 
+## Update, 2026-12-21: a mixer on audio buses
+
+On Bogay/ysengine main at 80697a3 (audio buses, #910: #1034 and #1039), Reedloom has a
+mixer: a bus per track with a fader, a low-pass, an echo and a reverb, and a compressor
+on the master (`src/38-mix.ys`). Before it, the three demos clipped when bounced with
+`gay movie` (3,534 samples at full scale in Brass Pulse's first 12 seconds); with the
+master's glue on, none do, about 2-4 dB quieter on average. Adding the mixer took no
+engine workaround: `config()` names eight buses, every `sound` gets `"bus"`, and the app
+diffs the song's knobs against what it last sent and `set-bus`es only the changes. What
+it showed:
+
+- **No sends** (#1043): a bus has one parent, so there is no shared reverb or echo with a
+  send knob per track. Each track bus carries its own effects, up to eight reverbs at once.
+- **No meters** (#1044): the game can't read a bus's level, so the strips' meters are the
+  app's guess from the volumes it sent, blind to filters, tails and the compressor.
+- **No bounce in the browser** (#1045): `gay movie` mixes the buses offline into
+  `audio.wav` on the desktop (it was how the levels above were measured), but a song
+  played on the website can't be exported.
+- Small: the compressor adds back 0.6 of the gain it takes at full level (as Web Audio's
+  does), so a deep threshold makes a mix louder, not calmer. Glue turns the master down
+  by 0.7 of that to keep the peaks under full scale; a `makeup` setting would make this
+  the game's choice.
+
 ## Update, 2026-12-07: one clock, a drum kit from numbers, and a bounce
 
 On Bogay/ysengine main at 8cdb7e4 (after 0.3.0), three more items here are answered:

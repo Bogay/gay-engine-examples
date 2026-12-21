@@ -1,0 +1,77 @@
+!ys-0
+
+# The mixer: every track plays on its own audio bus (tr0 to tr7, under the
+# engine's `sound` bus), with a fader, a low-pass filter, an echo and a
+# reverb; the master bus has a compressor ("glue") and the master level.
+# The buses are made in config() (main.ys); mix-sync sends `bus` effects
+# (set-bus) whenever the song's mixer settings differ from what the buses
+# were last given, so a knob drag, an undo or a new song all just work.
+#
+# A track keeps its mixer settings as shares from 0 to 1 ("level", "cut",
+# "echo" and "verb"), the song its "master" and "glue"; the numbers the
+# engine wants are worked out here. An effect at its "does nothing" end
+# (filter wide open, echo or reverb at 0, glue at 0) is taken out of the bus
+# (`nil`), so an unused one costs nothing.
+
+MIX-FADE =: 0.06
+
+defn bus-of(tr): str("tr" tr)
+
+# Filter share f to a cutoff from 60 Hz to 18 kHz, evenly in octaves.
+defn cut-hz(f): int(60 * clojure::math/pow(300.0 f))
+
+defn hz-text(f):
+  hz =: cut-hz(f)
+  cond:
+    (f >= 0.995): "open"
+    (hz >= 1000): str((clojure::math/round((hz / 100.0)) / 10.0) "k")
+    else: str(hz)
+
+defn round3(x): clojure::math/round((x * 1000)) / 1000.0
+
+# The echo is a dotted eighth (three steps) at the song's tempo.
+defn echo-of(song e):
+  if (e <= 0):
+    then: nil
+    else: hash-map("time" round3((3 * step-len(song))) "feedback" round3((0.2 + (0.4 * e))) "mix" round3((0.45 * e)))
+
+defn verb-of(v):
+  if (v <= 0):
+    then: nil
+    else: hash-map("room" 0.75 "damp" 0.4 "mix" round3((0.5 * v)))
+
+defn track-mix(song tr):
+  tk =: track(song tr)
+  cut =: get(tk "cut" 1)
+  =>: hash-map("volume" round3(get(tk "level" 1))
+               "lowpass" if((cut >= 0.995) nil hash-map("freq" cut-hz(cut) "q" 0.9))
+               "delay" echo-of(song get(tk "echo" 0))
+               "reverb" verb-of(get(tk "verb" 0)))
+
+# Glue g from 0 to 1 sets the threshold from -4 to -22 dB at a ratio of 4.
+# The engine's compressor turns the bus up afterwards by 0.6 of what it
+# takes off a sound at full level (as Web Audio's does), so the master
+# level is turned down by about that much to keep the peaks where they were.
+defn master-mix(song):
+  g =: get(song "glue" 0)
+  depth =: 4 + (18 * g)
+  makeup =: 0.6 * (0.75 * depth)
+  keep =: if((g > 0) clojure::math/pow(10 ((makeup * 0.7) / -20.0)) 1)
+  =>: hash-map("volume" round3((get(song "master" 1) * keep))
+               "compressor" if((g > 0)
+                               hash-map("threshold" round3((0 - depth)) "knee" 6 "ratio" 4 "attack" 0.004 "release" 0.18)
+                               nil))
+
+defn mix-target(song):
+  =>: into(hash-map("master" master-mix(song)) map(\(vector(bus-of(_) track-mix(song _))) range(NT)))
+
+# Send the buses whatever changed since they were last set: all of them at
+# once on the first update, ramped over MIX-FADE after that.
+defn mix-sync(s):
+  want =: mix-target(s.song)
+  had =: get(s "mixed" hash-map())
+  fade =: if(empty?(had) 0 MIX-FADE)
+  changed =: filter(\(not((get(had key(_)) == val(_)))) want)
+  if empty?(changed):
+    then: s
+    else: apply(push-fx assoc(s "mixed" want) map(\(merge(val(_) hash-map("bus" key(_) "fade" fade))) changed))

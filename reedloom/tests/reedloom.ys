@@ -150,7 +150,32 @@ write-fx =: first(filter(\(get(_ "fs")) export.log))
 listed =: test-update(s0 hash-map("fs" hash-map("songs" hash-map("entries" vector(hash-map("name" "a.yaml" "dir" false "size" 10) hash-map("name" "notes.txt" "dir" false "size" 3))))))
 opened =: test-step(s0 hash-map("fs" hash-map("song" hash-map("data" write-song(assoc(new-song() "title" "Mine" "bpm" 140))))))
 
+# ---- the mixer: a bus per track
+
+defn bus-change?(e): and(get(e "bus") not(get(e "sound")) not(get(e "sound-stop")))
+defn bus-fx(es): filter(bus-change? es)
+mix0 =: bus-fx(first-fx)
+mix0-names =: set(map(\(get(_ "bus")) mix0))
+lw-lead =: first(filter(\(get(_ "bus") == "tr6") mix0))
+mixer-view =: test-step(s0 hash-map("pressed" vector("x")))
+mixed-s =: test-update(s0 hash-map()).0
+# Drag the Snare strip's Echo knob to its middle.
+echo-knob =: first(filter(\(_.id == "m-1-echo") mixer-controls(mixer-view)))
+echo-x =: bar-of(echo-knob).x + (bar-of(echo-knob).w / 2)
+echoed =: test-update(assoc(mixed-s "view" "mix") click(echo-x (echo-knob.y + 8)))
+echo-fx =: bus-fx(echoed.1)
+bus-sounds =: distinct(keep(\(if(get(_ "sound") get(_ "bus"))) log))
+
 =>: check(
+  expect("the first update sets the master and every track's bus" mix0-names set(conj(map(bus-of range(8)) "master")))
+  expect("at once" distinct(map(\(get(_ "fade")) mix0)) [0])
+  expect("Lantern Walk's lead has an echo of three steps at 96 BPM" get-in(lw-lead ["delay" "time"]) 0.469)
+  expect("and its filter open" [contains?(lw-lead "lowpass") get(lw-lead "lowpass")] [true nil])
+  expect("the master compresses" get-in(first(filter(\(get(_ "bus") == "master") mix0)) ["compressor" "ratio"]) 4)
+  expect("X opens the mixer" mixer-view.view "mix")
+  expect("a drag on a knob sets that track's echo" get(track(echoed.0.song 1) "echo") 0.5)
+  expect("and only that bus changes, ramped" map(\(vector(get(_ "bus") get(_ "fade"))) echo-fx) [["tr1" 0.06]])
+  expect("every sound plays on its track's bus" set(bus-sounds) set(map(bus-of range(8))))
   expect("every demo survives a save and a load" every?(true? trips) true)
   expect("drum rows read x, X and o" take(6 drums) [1, 0, 2, 0, 1, 0])
   expect("synth rows read 0-9 and a-k" take(6 notes) [0, -1, -1, 10, -1, 20])

@@ -23,6 +23,7 @@ It opens on the first of three demo songs (Demo goes through them).
 | Ideas | E spreads one more drum hit evenly over the bar (a Euclidean rhythm); N writes a new melody or chord line for a synth |
 | Tempo | the BPM and swing boxes (click, right click or the wheel), the - and + buttons, `[` and `]` |
 | Key | KEY picks the root, the box beside it the scale (minor, major, dorian, phrygian, mixolydian, pentatonic, blues) |
+| Mixer | X (or the Mixer tab) swaps the panel for the mixer: a strip per track with Level, Filter, Echo and Reverb, and the master's Level and Glue; drag a knob or use the wheel on it |
 | Undo | Ctrl+Z (or Undo), Ctrl+Y (or right click on Undo) |
 | Files | Save writes `user://songs/<title>.yaml`; Open reads the songs there one after another |
 
@@ -70,6 +71,18 @@ click or a key.
   sixteen characters (`x` a hit, `X` an accent, `0`-`9` and `a`-`k` a scale degree), so a
   saved song reads like the grid. The save slot, exported files and `data/demos.yaml`
   share the format. Every edit keeps the song before it for undo (64 deep).
+- **The mixer** (`src/38-mix.ys`): every track plays on its own audio bus (`tr0` to `tr7`
+  in `config()`'s `buses:`, under the engine's `sound` bus), and the master bus has a
+  compressor. A track's Level is its bus's volume, Filter a low-pass from 60 Hz to 18 kHz,
+  Echo a dotted-eighth delay at the song's tempo (more feedback and mix as it goes up) and
+  Reverb a room's mix. Glue sets the master compressor's threshold (-4 to -22 dB at 4:1)
+  and turns the master down by most of the gain the compressor adds back, so the peaks
+  stay put. The song keeps the knobs as shares from 0 to 1, and each update `set-bus`
+  sends a bus whatever changed (ramped over 60 ms), so a drag, an undo or a new song all
+  act on the sound; an effect at its "does nothing" end is taken out of its bus. Each
+  track carries its own echo and reverb because a bus can't send part of itself to a
+  shared one (Bogay/ysengine#1043), and the strips' meters are the app's own guess at the
+  level (Bogay/ysengine#1044).
 - **The UI** (`src/40-ui.ys`, `src/60-view.ys`): the view and the mouse read the same
   lists of controls (top bar, sliders, buttons, piano roll, drum pads), so what is drawn
   is what is clicked. The grid is one `rects` batch.
@@ -81,7 +94,7 @@ click or a key.
 
 ```bash
 gay run reedloom          # play
-gay test reedloom         # 59 checks, about 4 seconds
+gay test reedloom         # 68 checks, about 4 seconds
 gay shot reedloom --out out/reedloom.png --ticks 30
 python3 tools/reedloom_icon.py   # draw the icon again
 NODE_PATH=$(npm root -g) node tools/reedloom_timing.mjs out/web --query offscreen   # step timing in a browser (see FRICTION.md)
@@ -97,6 +110,8 @@ gay script tools/make_input.ys out/play.jsonl "2" "1 space" "1500"
 gay movie reedloom --input out/play.jsonl --out out/bounce --fps 1   # out/bounce/audio.wav
 gay movie reedloom --input out/play.jsonl --out out/lantern-walk.mp4 # video with sound (ffmpeg)
 ```
+
+The browser can't bounce a song yet (Bogay/ysengine#1045).
 
 For the web, `bundle --web` from an engine checkout (see the repository README).
 `assets/outfit.ttf` is the Outfit font (SIL Open Font License, `assets/outfit-OFL.txt`),
