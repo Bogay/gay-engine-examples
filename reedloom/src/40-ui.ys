@@ -85,8 +85,55 @@ defn patch-controls(s):
              btn("idea" "New idea (N)" b ys.6 98 "h" 20)
              btn("clear" "Clear" (b + 102) ys.6 98 "h" 20))
 
+# ---- the mixer (src/38-mix.ys): a strip per track and one for the master
+
+STRIP-W =: 104
+MIX-ROWS =: vector(410 436 462 488)
+
+defn strip-x(i): 12 + (i * STRIP-W)
+
+defn knob(tr key label x y lo hi fmt):
+  =>: hash-map("id" str("m-" tr "-" key) "kind" "slider" "key" key "label" label "tr" tr
+               "x" x "y" y "w" (STRIP-W - 8) "h" 20 "lo" lo "hi" hi "fmt" fmt "bx" 40 "bw" 54)
+
+defn strip-controls(tr):
+  x =: strip-x(tr)
+  =>: vector(knob(tr "level" "Level" x MIX-ROWS.0 0 1.25 "pct")
+             knob(tr "cut" "Filter" x MIX-ROWS.1 0 1 "hz")
+             knob(tr "echo" "Echo" x MIX-ROWS.2 0 1 "pct")
+             knob(tr "verb" "Reverb" x MIX-ROWS.3 0 1 "pct"))
+
+defn master-controls():
+  x =: strip-x(NT)
+  =>: vector(knob("song" "master" "Level" x MIX-ROWS.0 0 1.25 "pct")
+             knob("song" "glue" "Glue" x MIX-ROWS.1 0 1 "pct"))
+
+defn mixer-controls(s): into(vec(mapcat(strip-controls range(NT))) master-controls())
+
+# The two tabs at the panel's top right: the selected track, or the mixer.
+defn view-tabs(s):
+  =>: vector(btn("view-track" "Track" 820 (PANEL-Y + 5) 62 "h" 20 "on" (s.view == "track"))
+             btn("view-mix" "Mixer (X)" 886 (PANEL-Y + 5) 62 "h" 20 "on" (s.view == "mix")))
+
+# What the panel holds now: the track's controls or the mixer, and the tabs.
+defn panel-controls(s):
+  =>: into(view-tabs(s) if((s.view == "mix") mixer-controls(s) patch-controls(s)))
+
+# A control's value and setting it: a mixer knob names its track ("tr") or
+# the song; every other control is the selected track's.
+defn ctl-get(s c):
+  tr =: get(c "tr" s.sel)
+  =>: if((tr == "song") get(s.song c.key) get(track(s.song tr) c.key))
+
+defn ctl-set(song s c v):
+  tr =: get(c "tr" s.sel)
+  =>: if((tr == "song") assoc(song c.key v) set-track(song tr c.key v))
+
 # Where a slider's bar is, and its value as a share of it.
-defn bar-of(c): hash-map("x" (c.x + 64) "y" (c.y + 5) "w" 96 "h" 10)
+defn bar-of(c):
+  if get(c "bx"):
+    then: hash-map("x" (c.x + c.bx) "y" (c.y + 2) "w" c.bw "h" 16)
+    else: hash-map("x" (c.x + 64) "y" (c.y + 5) "w" 96 "h" 10)
 
 defn slider-share(c v): min(1 max(0 ((v - c.lo) / (c.hi - c.lo))))
 
@@ -98,6 +145,8 @@ defn slider-value(c x):
 
 defn control-text(c v):
   cond:
+    (get(c "fmt") == "pct"): str(int(clojure::math/round((v * 100))) "%")
+    (get(c "fmt") == "hz"): hz-text(v)
     get(c "cycle"): str(v)
     get(c "toggle"): if(toggle-on?(v) "on" "off")
     # Signed only where the range goes below zero (Tune, not Take).
@@ -154,15 +203,17 @@ defn buttons(s x y left right held):
 
 defn press(s x y right):
   top =: hit(top-controls(s) x y)
-  pc =: hit(patch-controls(s) x y)
+  pc =: hit(panel-controls(s) x y)
   g =: grid-hit(x y)
   h =: header-hit(x y)
   tk =: track(s.song s.sel)
+  mix =: (s.view == "mix")
   cond:
     top: top-action(s top.id right)
     pc: patch-press(s pc x right)
     g: grid-press(s g.0 g.1 right)
     h: header-press(s h x)
+    mix: s
     and(drum?(tk) hit(kit-pads() x y)): kit-press(s get(hit(kit-pads() x y) "id"))
     and(not(drum?(tk)) roll-hit(s x y)): roll-press(s roll-hit(s x y) right)
     else: s
@@ -178,8 +229,8 @@ defn drag(s x y):
       v =: if(and(r (d.val >= 0)) r.1 -1)
       =>: if(r edit-quiet(s set-cell(s.song s.pat s.sel r.0 v)) s)
     (d.kind == "slider"):
-      c =: first(filter(\(_.id == d.id) patch-controls(s)))
-      =>: if(c edit-quiet(s set-track(s.song s.sel c.key slider-value(c x))) s)
+      c =: first(filter(\(_.id == d.id) panel-controls(s)))
+      =>: if(c edit-quiet(s ctl-set(s.song s c slider-value(c x))) s)
     else: s
 
 # ---- the top bar
@@ -283,7 +334,7 @@ defn patch-press(s c x right):
       v =: if((c.toggle == true) not(on) if(empty?(on) c.toggle ""))
       =>: edit(s set-track(s.song s.sel k v) k)
     else:
-      s =: edit(s set-track(s.song s.sel k slider-value(c x)) k)
+      s =: edit(s ctl-set(s.song s c slider-value(c x)) k)
       =>: assoc(s "drag" hash-map("kind" "slider" "id" c.id))
 
 defn track-action(s id):
@@ -297,6 +348,8 @@ defn track-action(s id):
     (id == "accents"): edit(s set-row(song s.pat tr mapv(\(if(and((_2 > 0) (mod(_1 4) == 0)) 2 _2)) range(STEPS) cells)) "accents")
     (id == "clear"): edit(s set-row(song s.pat tr vec(repeat(STEPS empty-cell(tk)))) "clear")
     (id == "mute"): edit(s set-track(song tr "mute" not(tk.mute)) "mute")
+    (id == "view-track"): assoc(s "view" "track")
+    (id == "view-mix"): assoc(s "view" "mix")
     (id == "idea"): new-idea(s)
     (id == "take"):
       # Up to the Take slider's top.
@@ -323,16 +376,16 @@ defn new-idea(s):
 
 defn wheel(s x y dir):
   top =: hit(top-controls(s) x y)
-  pc =: hit(patch-controls(s) x y)
+  pc =: hit(panel-controls(s) x y)
   g =: grid-hit(x y)
   cond:
     and(top (top.id == "bpm")): bump-bpm(s dir)
     and(top (top.id == "swing")): bump(s "swing" (dir * 0.01) 0 0.5)
     and(pc (pc.kind == "slider") not(get(pc "cycle")) not(get(pc "toggle"))):
-      v =: get(track(s.song s.sel) pc.key)
+      v =: ctl-get(s pc)
       step =: if(get(pc "int") 1 ((pc.hi - pc.lo) / 50))
       v2 =: min(pc.hi max(pc.lo (v + (dir * step))))
-      =>: edit(s set-track(s.song s.sel pc.key if(get(pc "int") v2 (clojure::math/round((v2 * 100)) / 100.0))) pc.key)
+      =>: edit(s ctl-set(s.song s pc if(get(pc "int") v2 (clojure::math/round((v2 * 100)) / 100.0))) pc.key)
     and(g not(drum?(track(s.song g.0))) (cell(s.song s.pat g.0 g.1) >= 0)):
       d =: min((deg-rows(s.song) - 1) max(0 (cell(s.song s.pat g.0 g.1) + dir)))
       s =: edit(s set-cell(s.song s.pat g.0 g.1 d) "note")
