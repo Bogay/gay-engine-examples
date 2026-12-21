@@ -26,6 +26,14 @@ it showed:
 - **No bounce in the browser** (#1045): `gay movie` mixes the buses offline into
   `audio.wav` on the desktop (it was how the levels above were measured), but a song
   played on the website can't be exported.
+- **Sidechain pumping works, through a trick**: `duck` listens to "anything playing on
+  bus X", so the kick can't be the trigger directly (its 0.4 s tail would hold the duck
+  far too long, and the length would change with the drum's Take). Each kick also plays
+  a 70 ms silent sound on a `pump` bus, and the bass and chords duck by that. Bounced, the
+  duck starts within 5 ms of each kick. A duck can't be changed while the game runs
+  (`set-bus` covers volume and effects only), so the amount is fixed and Pump is an
+  on/off switch; a `duck` key in `set-bus`, or a duck that follows a bus's level rather
+  than whether anything plays, would make a Pump knob possible.
 - Small: the compressor adds back 0.6 of the gain it takes at full level (as Web Audio's
   does), so a deep threshold makes a mix louder, not calmer. Glue turns the master down
   by 0.7 of that to keep the peaks under full scale; a `makeup` setting would make this
