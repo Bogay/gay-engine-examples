@@ -14,8 +14,9 @@ in the repository:
 - The face's morph target names move from the primitive's extras (where
   VRoid writes them) to the mesh's, where the engine reads them, without the
   "Face.M_F00_000_00_" prefix: Fcl_ALL_Joy, Fcl_EYE_Close, Fcl_MTH_A, ...
-- The VRM extension keeps its meta (the licence: CC0 for this sample) and
-  drops the rest (spring bones, MToon settings), which the engine ignores.
+- The VRM extension stays, for the vrm package: humanoid bones, expressions,
+  spring bones, look-at, MToon settings and the meta (the licence: CC0 for
+  this sample). Only its pointers to dropped images go.
 
 Model: "Sendagaya Shibu" (VRoid Project, pixiv), a beta sample avatar, CC0:
 https://github.com/madjin/vrm-samples/blob/master/vroid/beta/Sendagaya_Shibu.vrm
@@ -97,9 +98,14 @@ def main(src, dst):
         if names:
             mesh.setdefault("extras", {})["targetNames"] = [n.split("_00_", 1)[-1] for n in names]
 
-    meta = dict(j["extensions"]["VRM"]["meta"])
-    meta.pop("texture", None)
-    j["extensions"] = {"VRM": {"meta": meta}}
+    # The VRM extension stays (the vrm package reads its humanoid bones,
+    # expressions, spring bones, look-at and MToon settings), less what
+    # points at images that are gone.
+    vrm = j["extensions"]["VRM"]
+    vrm["meta"].pop("texture", None)
+    for m in vrm.get("materialProperties", []):
+        m.pop("textureProperties", None)
+    j["extensions"] = {"VRM": vrm}
     j["extensionsUsed"] = ["VRM"]
     j["bufferViews"] = views
     j["buffers"] = [{"byteLength": len(out)}]

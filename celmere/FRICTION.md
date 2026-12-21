@@ -19,7 +19,7 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
 | Per update, desktop headless (release, 1,100 updates turning, faces, sun, all four looks) | 0.16 ms of YS with the inner lines (0.07-0.09 without), view included; p95 0.35 ms. Most of it is the toon package building each part's params (`toon-params`, `toon-impl-look`). State 5 KB |
 | GPU, headless `shot` (lavapipe, 1920 x 1080) | about 145 ms a frame on the software renderer with the inner lines (100 without), with sun shadows (4096); about 55 ms at 960 x 540 with 2048 shadows, the size it was first made at |
 | Browser, headless Chromium (`tools/web_check.mjs --wait 15000`, 600 updates) | ready 0.85 s on WebGL2, 0.7 s on WebGPU (the model fills in a few seconds later); 0.21 ms per update on WebGL2, 0.23 on WebGPU. The two draw the same frame (3 pixels differ); the desktop frame matches except along a few edges (129 pixels) |
-| Tests | 14 checks in `tests/celmere.ys`: turning, the sun's limits, looks, faces, blinking, the parts each material gets |
+| Tests | 21 checks in `tests/celmere.ys`: turning, the sun's limits, looks, faces, blinking, moves, springs, the look, the parts each material gets |
 
 ## What worked well
 
@@ -58,3 +58,29 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
 - **The model arrives late in the browser.** The page is ready in under a second and the 5.5
   MB model fills in a few seconds later, so the first frames show an empty stage.
   `tools/web_check.mjs` got a `--wait` option for it (the default 1.5 s caught a black frame).
+
+## The VRM update (December 2026)
+
+Celmere then became the first user of the engine's VRM work (ysengine: #1085 glTF alpha
+modes and VRM morph names, #1090 `pose` and #1095 `retarget` on mesh draws, #1098 the vrm package): moves
+borrowed from an animation library, eyes and head on the camera, spring-bone hair and skirt,
+expressions by name and a fifth look from the file's MToon settings. About 110 lines of YS
+changed or added; 7 more checks in the tests.
+
+- **Worked well.** The model tool no longer moves morph names for the engine (it still
+  shortens them), and keeps the VRM extension; the package reads everything else from the
+  file. Retargeting Quaternius' clips by humanoid bone needed no per-model tuning: the
+  package's bone map and the A-pose rest clip were right the first time. Expressions by name
+  (`happy`, `blink`) replace the hand-kept `Fcl_` names, and blinks stop on faces that close
+  the eyes as before.
+- **Spring bones cost YS time.** Stepping her 58 spring joints is about 3 ms an update of
+  YS (the whole update is now 3.7 ms at p50, 5.3 at p95, from 0.16). Fine for one character
+  in a booth; a scene with several would step far ones less often. The state is 281 KB, most
+  of it the avatar's settings read from the file.
+- **One tick behind, by design.** Joints come from a mesh pick answered the next update, so
+  the game asks at the next tick's time and pose. Easy once said, but it is the kind of
+  thing a first try gets wrong (the hair then trails the body by a frame).
+- **The toon face's ball** was a constant for a model standing still; with moves it has to
+  follow the head bone (one more joint in the same pick).
+- **`.vrm` files** still have to be renamed (`.glb`) for the engine to load them.
+

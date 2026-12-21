@@ -102,5 +102,5 @@ issue #970, "Shader gallery gaps".
 
 The code is under the [MIT License](LICENSE). Assets that came from elsewhere keep their own
 licences: each font's licence file (most are SIL Open Font License) sits next to it in the game's
-`assets/`, Gearyard's `robot.glb` is CC0, and Celmere's `shibu.glb` is made from VRoid's CC0 sample avatar "Sendagaya Shibu" (see its README). The rest of the art and sound is made by this repo's `tools/` scripts and falls under the
+`assets/`, Gearyard's `robot.glb` is CC0, Celmere's `shibu.glb` is made from VRoid's CC0 sample avatar "Sendagaya Shibu" and its `moves.glb` from Quaternius' CC0 Universal Animation Library (see its README). The rest of the art and sound is made by this repo's `tools/` scripts and falls under the
 MIT License with the code.
