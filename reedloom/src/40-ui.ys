@@ -126,9 +126,22 @@ defn ctl-get(s c):
   tr =: get(c "tr" s.sel)
   =>: if((tr == "song") get(s.song c.key) get(track(s.song tr) c.key))
 
+# While Rec is on and the song plays, a track's mixer knob is written into
+# the playing step of its automation lane (src/38-mix.ys) instead.
+defn recording-knob?(s c):
+  =>: and(s.rec s.playing (s.pstep >= 0) number?(get(c "tr")) contains?(AUTO-KNOBS c.key))
+
 defn ctl-set(song s c v):
   tr =: get(c "tr" s.sel)
-  =>: if((tr == "song") assoc(song c.key v) set-track(song tr c.key v))
+  cond:
+    (tr == "song"): assoc(song c.key v)
+    recording-knob?(s c): set-lane-step(song s.ppat tr c.key s.pstep v)
+    else: set-track(song tr c.key v)
+
+# What a knob shows: its value as the automation has it now.
+defn ctl-live(s c):
+  tr =: get(c "tr")
+  =>: if(number?(tr) get(track(mix-song(s) tr) c.key) ctl-get(s c))
 
 # Where a slider's bar is, and its value as a share of it.
 defn bar-of(c):
@@ -246,7 +259,7 @@ defn top-action(s id right):
   song =: s.song
   cond:
     (id == "play"): if(s.playing stop-play(s) start-play(s))
-    (id == "rec"): toast(assoc(s "rec" not(s.rec)) if(s.rec "Recording off." "Recording. Play A S D F G H J K L while it runs."))
+    (id == "rec"): toast(assoc(s "rec" not(s.rec)) if(s.rec "Recording off." "Recording. Play A S D F G H J K L, or turn the mixer's knobs, while it runs."))
     (id == "bpm-"): bump-bpm(s -1)
     (id == "bpm+"): bump-bpm(s 1)
     (id == "bpm"): bump-bpm(s if(right -5 5))
@@ -333,6 +346,10 @@ defn patch-press(s c x right):
       on =: ctl-get(s c)
       v =: if((c.toggle == true) not(on) if(empty?(on) c.toggle ""))
       =>: edit(s ctl-set(s.song s c v) k)
+    and(right number?(get(c "tr")) contains?(AUTO-KNOBS k)):
+      if automated?(s.song s.pat c.tr k):
+        then: toast(edit(s clear-lane(s.song s.pat c.tr k) "auto") str("Cleared " c.label " automation in pattern " nth(PAT-NAMES s.pat)))
+        else: toast(s "Rec while playing, then turn a knob, to automate it. Right click clears.")
     else:
       s =: edit(s ctl-set(s.song s c slider-value(c x)) k)
       =>: assoc(s "drag" hash-map("kind" "slider" "id" c.id))

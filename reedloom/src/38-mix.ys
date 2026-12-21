@@ -88,13 +88,70 @@ defn pump-for(s e):
     then: vector(merge(select-keys(e vector("at")) hash-map("sound" "pump" "bus" "pump")))
     else: vector()
 
-# Send the buses whatever changed since they were last set: all of them at
-# once on the first update, ramped over MIX-FADE after that.
-defn mix-sync(s):
-  want =: mix-target(s.song)
+# ---- knob automation
+#
+# Each pattern can remember the mixer knobs over its sixteen steps: the
+# song's "auto" is a map per pattern from "<track>.<knob>" ("5.cut") to a
+# lane of sixteen values, nil where the step leaves the knob alone. While a
+# pattern plays, a knob takes its lane's value from the last step that has
+# one, or its own setting before the first; when the song stops every knob
+# goes back to its setting. Each step's changes are sent as it fires, timed
+# with its "at" and ramped over the step, so a lane of rising values is a
+# smooth sweep. While Rec is on and the song plays, turning a track's knob
+# writes it into the playing step of the playing pattern; a right click on
+# a knob clears its lane in the pattern being edited.
+
+AUTO-KNOBS =: hash-set("level" "cut" "echo" "verb")
+
+defn lane-key(tr k): str(tr "." k)
+
+defn lane-track(key): parse-long(subs(key 0 1))
+
+defn lane-knob(key): subs(key 2)
+
+defn empty-lane(): vec(repeat(STEPS nil))
+
+defn lanes(song p): nth(get(song "auto" vec(repeat(NP hash-map()))) p)
+
+defn lane(song p tr k): get(lanes(song p) lane-key(tr k))
+
+defn automated?(song p tr k): boolean(lane(song p tr k))
+
+defn set-lane-step(song p tr k st v):
+  l =: or(lane(song p tr k) empty-lane())
+  =>: assoc-in(song vector("auto" p lane-key(tr k)) assoc(l st v))
+
+defn clear-lane(song p tr k):
+  =>: assoc-in(song vector("auto" p) dissoc(lanes(song p) lane-key(tr k)))
+
+# A lane's value at step st: the last one set at or before it, or nil.
+defn lane-at(l st): last(filter(some? subvec(l 0 (st + 1))))
+
+# The song as pattern p's lanes set its knobs at step st.
+defn auto-song(song p st):
+  =>: reduce(\(if(lane-at(val(_2) st) set-track(_1 lane-track(key(_2)) lane-knob(key(_2)) lane-at(val(_2) st)) _1))
+             song lanes(song p))
+
+# The song the buses follow now: the knobs as automated at the playing
+# step, or as set when stopped.
+defn mix-song(s):
+  =>: if(and(s.playing (s.pstep >= 0)) auto-song(s.song s.ppat s.pstep) s.song)
+
+# Send the buses whatever differs from what they were last given, each
+# change merged with more (its fade, and "at" for a step).
+defn mix-push(s more):
+  want =: mix-target(mix-song(s))
   had =: get(s "mixed" hash-map())
-  fade =: if(empty?(had) 0 MIX-FADE)
   changed =: filter(\(not((get(had key(_)) == val(_)))) want)
   if empty?(changed):
     then: s
-    else: apply(push-fx assoc(s "mixed" want) map(\(merge(val(_) hash-map("bus" key(_) "fade" fade))) changed))
+    else: apply(push-fx assoc(s "mixed" want) map(\(merge(val(_) hash-map("bus" key(_)) more)) changed))
+
+# Each update: all of them at once on the first update, ramped over
+# MIX-FADE after that (a knob turned, an undo, a new song, the stop).
+defn mix-sync(s):
+  =>: mix-push(s hash-map("fade" if(empty?(get(s "mixed" hash-map())) 0 MIX-FADE)))
+
+# As a step fires at time at: its automation, ramped over the step.
+defn mix-step(s at dur):
+  =>: mix-push(s hash-map("fade" round3(dur) "at" max(0 (at - s.now))))

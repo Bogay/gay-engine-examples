@@ -24,6 +24,7 @@ It opens on the first of three demo songs (Demo goes through them).
 | Tempo | the BPM and swing boxes (click, right click or the wheel), the - and + buttons, `[` and `]` |
 | Key | KEY picks the root, the box beside it the scale (minor, major, dorian, phrygian, mixolydian, pentatonic, blues) |
 | Mixer | X (or the Mixer tab) swaps the panel for the mixer: a strip per track with Level, Filter, Echo and Reverb, and the master's Level, Glue and Pump; drag a knob or use the wheel on it |
+| Automation | with Rec on and the song playing, turn a track's mixer knob: each step it passes remembers the value, for that pattern (a filter sweep, an echo throw); the knob shows its lane underneath, and a right click on it clears the lane in the pattern you are editing |
 | Undo | Ctrl+Z (or Undo), Ctrl+Y (or right click on Undo) |
 | Files | Save writes `user://songs/<title>.yaml`; Open reads the songs there one after another |
 
@@ -70,7 +71,8 @@ click or a key.
   patterns, each a flat list of numbers. In a file, each track's row is a string of
   sixteen characters (`x` a hit, `X` an accent, `0`-`9` and `a`-`k` a scale degree), so a
   saved song reads like the grid. The save slot, exported files and `data/demos.yaml`
-  share the format. Every edit keeps the song before it for undo (64 deep).
+  share the format. Every edit keeps the song before it for undo (64 deep). Ctrl+C / Ctrl+V copy a pattern's
+  automation with its steps.
 - **The mixer** (`src/38-mix.ys`): every track plays on its own audio bus (`tr0` to `tr7`
   in `config()`'s `buses:`, under the engine's `sound` bus), and the master bus has a
   compressor. A track's Level is its bus's volume, Filter a low-pass from 60 Hz to 18 kHz,
@@ -88,6 +90,13 @@ click or a key.
   with the kick's `"at"`. The bass and chords buses `duck` by the pump bus (to 0.3 in
   4 ms, back over 300 ms), so they breathe with the beat. A duck's depth and times are
   fixed in `config()`, so Pump turns the triggers on and off rather than the duck.
+- **Knob automation** (`src/38-mix.ys`): each pattern keeps a lane of sixteen values per
+  automated knob (the song's `auto`, `"5.cut"` for the bass's filter), `null` where a step
+  leaves it alone. While the pattern plays, a knob takes the value of its lane's last set
+  step (or its own setting before the first), and each step's changes go out with the
+  step, timed with its `"at"` and ramped over the step's length with `"fade"`, so rising
+  values are a smooth sweep. The stop puts every knob back. Lantern Walk's chords open
+  their filter over pattern A and close it over B; Brass Pulse's saw bass sweeps.
 - **The UI** (`src/40-ui.ys`, `src/60-view.ys`): the view and the mouse read the same
   lists of controls (top bar, sliders, buttons, piano roll, drum pads), so what is drawn
   is what is clicked. The grid is one `rects` batch.
@@ -99,7 +108,7 @@ click or a key.
 
 ```bash
 gay run reedloom          # play
-gay test reedloom         # 74 checks, about 4 seconds
+gay test reedloom         # 83 checks, about 4 seconds
 gay shot reedloom --out out/reedloom.png --ticks 30
 python3 tools/reedloom_icon.py   # draw the icon again
 NODE_PATH=$(npm root -g) node tools/reedloom_timing.mjs out/web --query offscreen   # step timing in a browser (see FRICTION.md)

@@ -174,7 +174,29 @@ unpumped =: run-fx(with-song(s0 assoc(song0 "pump" false)) cons(hash-map("presse
 pump-knob =: first(filter(\(_.id == "m-song-pump") mixer-controls(mixer-view)))
 pump-off =: test-update(assoc(mixed-s "view" "mix") click((bar-of(pump-knob).x + 5) (pump-knob.y + 8))).0
 
+# ---- knob automation: Lantern Walk's chords sweep their filter in pattern A
+
+defn tr7-cut?(e): and(bus-change?(e) (get(e "bus") == "tr7") contains?(e "lowpass"))
+sweep =: filter(tr7-cut? log)
+sweep-first =: first(filter(\(_.tick > 4) sweep))
+stop-at =: run-fx(played.s vector(hash-map("pressed" vector("space")) hash-map()))
+stop-cut =: first(filter(tr7-cut? stop-at.log))
+rec-s =: test-update(assoc(mixed-s "view" "mix" "rec" true) hash-map("pressed" vector("space"))).0
+rec-s2 =: reduce(\(test-update(_1 _2).0) rec-s idle(20))
+recorded =: test-update(rec-s2 click(echo-x (echo-knob.y + 8))).0
+rclick =: \(hash-map("pressed" vector("mouse-right") "mouse" hash-map("x" echo-x "y" (echo-knob.y + 8) "down" true "pressed" true)))
+cleared =: test-update(assoc(recorded "pat" recorded.ppat "playing" false) rclick(0)).0
+lane-song =: set-lane-step(set-lane-step(song0 2 6 "verb" 3 0.5) 2 6 "verb" 9 0.25)
+
 =>: check(
+  expect("an automated knob's bus changes as its steps fire, ramped over the step" vector((count(filter(\(_.tick < 160) sweep)) > 10) (get(sweep-first "fade") > 0.1)) [true true])
+  truthy("timed with the step" number? get(sweep-first "at"))
+  expect("the stop puts the knob back as set (filter open)" [contains?(stop-cut "lowpass") get(stop-cut "lowpass")] [true nil])
+  expect("Rec + playing + a knob writes the playing step's lane" some?(nth(lane(recorded.song recorded.ppat 1 "echo") recorded.pstep)) true)
+  expect("and leaves the knob's own setting alone" get(track(recorded.song 1) "echo") 0)
+  expect("a right click clears the lane in the pattern" automated?(cleared.song recorded.ppat 1 "echo") false)
+  expect("a lane holds its last value" [lane-at(lane(lane-song 2 6 "verb") 2) lane-at(lane(lane-song 2 6 "verb") 5) lane-at(lane(lane-song 2 6 "verb") 12)] [nil 0.5 0.25])
+  expect("lanes are saved and read back" lanes(read-song(write-song(lane-song)) 2) lanes(lane-song 2))
   expect("with Pump on, every kick starts the pump sound" count(pumps) count(kick-fx))
   expect("on the pump bus, at the kick's own time" map(\(vector(get(_ "bus") _.tick get(_ "at"))) pumps) map(\(vector("pump" _.tick get(_ "at"))) kick-fx))
   expect("made before it first plays" boolean(some(\(get(_ "sound-make") == "pump") log)) true)
