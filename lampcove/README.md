@@ -20,20 +20,23 @@ into the YAML by hand. How that went is in [FRICTION.md](FRICTION.md).
   with the `lamp` script and the tag `lamp`. Their windows and glasses are children with the
   `glow` script and `listens: {lit: ['..'], out: ['..']}`, so each hears only its own house.
   Add another `post` anywhere and the evening waits for it too.
-- **Light** comes from the glows with a `range` prop. The engine draws eight point lights, and
-  the cove uses all eight.
+- **Light** comes from the scene file. Each window or glass has a `light` child beside it, a
+  look `{light3d: true, range, color}` whose `shine` script brings `energy` up with its house.
+  The engine draws eight point lights, and the cove uses all eight. The file's `sky` and `sun`
+  are the evening; as the lamps come on, the code darkens them towards night.
 - **Clips** (`animations/`) turn the mill's sails, the beam and the gulls, rock the boat and
   bring it home. The gulls are children of an entity that turns, so one clip flies all three.
-- **The camera** is the entity `eye`: its place is what the camera looks at, its props say from
-  where.
+- **The camera** is the entity `view`, a look `{camera3d: true, fov: 36, look-at: eye}`. The
+  entity `eye` is what it looks at, and its props say from where it starts; turning the table
+  moves `view` round it.
 
 ## The code
 
 | File | What it does |
 |---|---|
-| `src/10-scripts.ys` | The scripts the entities name: lamp, glow, lighthouse, beam, player |
-| `src/20-table.ys` | Turning the table, choosing a lamp with the pointer or the keys, the tick |
-| `src/30-view.ys` | Sky and sun from evening to night, the point lights, the words |
+| `src/10-scripts.ys` | The scripts the entities name: lamp, glow, shine, lighthouse, beam, player |
+| `src/20-table.ys` | Turning the table, choosing a lamp with the pointer or the keys, the dusk, the tick |
+| `src/30-view.ys` | The scene and the words |
 
 `gay test lampcove` lights every lamp, waits for the boat, and checks clicks and drags.
 
