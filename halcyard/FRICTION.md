@@ -140,3 +140,39 @@ It was not tried on a real GPU.
    gets a line.
 6. **A long `gay shot` keeps the memory of meshes it freed** (low): 20 times into the ruin and out take it
    from 568 to 800 MB, where a window stays about level.
+
+## Step 5: more of it, and changing it while it runs
+
+The islet over the bridge was added to see whether the game grows the way its README says.
+
+| What | Measured |
+|---|---|
+| The islet | one line in `data/items.yaml`, 44 in `data/island-halcyard.yaml` (11 of them the autopilot's way), 6 in the script that draws the height map; none in `src/` |
+| The whole visit (V, 19,900 updates, 5 min 32 s) | 2.0 ms an update headless with the profiler on, 1.70 of it YS |
+| Browser (`tools/web_check.mjs`, 3,600 updates) | 3.0 to 3.4 ms an update on WebGL2 and 3.3 to 3.9 on WebGPU; 4,471 and 4,509 of 518,400 pixels differ from the desktop by more than 2%, along the ink lines |
+| The ending's check | 54,173 states in 1 min |
+
+### What worked well
+
+- **A save from before the islet**: the last version's autopilot played a whole visit, and its save
+  opens here with "Tablets 5 of 6" and the islet still to do. Keeping flags by name was enough.
+- **New data in a running visit**, since the engine reloads `data/` (#1181): a wall added to the
+  island's file stands on the beach a moment later, and it is solid.
+- **`defonce`** keeps what was read from `data/` when the file that holds it is edited: only a changed
+  `init` or changed data reads it again.
+
+### Friction
+
+1. **A game has to notice new data by itself** (low). What is drawn from the data changes at once, but
+   physics bodies were made by effects long ago. The game compares a hash of the data in every update and
+   makes the world again; an input that says "the data was reloaded" would do.
+2. **A character pressing the edge of a box reports "up"** (medium). `phys-touching` names a ceiling
+   with nothing overhead, and a game that stops the rise for it hangs the visitor in the air at the box's
+   rim. Here a bumped head also has to have stopped the rise.
+3. **A character between two edges sticks** (medium). Where two boxes leave a gap narrower than the
+   capsule, it neither falls nor is on the ground. The game lets go of the walking keys and allows a
+   jump, and the wheels in the ruin stand further from the walls. Of 135 jumps at every side of them none
+   hangs now; 19 did.
+4. **A post that steps by `1 / size` steps in the game's pixels, not the window's** (medium, found with
+   Celmere). In a window of another size it read between pixels, and far slopes were ruled with lines.
+   `fwidth(uv)` is one pixel of the window.

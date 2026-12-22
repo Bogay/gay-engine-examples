@@ -1,10 +1,10 @@
 # Halcyard
 
 A quiet island to walk, made with GAY Engine: about a kilometre across, with a beach to land on
-and a 119 m hill you can see all of it from. There is nobody to fight. This is the fourth of five
-steps toward an exploration game: a sundial moves the sun, a door waits for a shadow, and the ruin
-behind it has a stone to push, water to let in and out and a harp to tune. Five tablets tell what
-the place was. An autopilot plays it all and times the engine on the way.
+and a 119 m hill you can see all of it from. There is nobody to fight. A sundial
+moves the sun, a door waits for a shadow, and the ruin behind it has a stone to push, water to let
+in and out and a harp to tune, which raises a way over to an islet. Six tablets tell what the
+place was. An autopilot plays it all and times the engine on the way.
 
 | | |
 |---|---|
@@ -16,8 +16,8 @@ the place was. An autopilot plays it all and times the engine on the way.
 | Numbers | F3 |
 
 On the title, Enter starts or goes on with the saved visit, N begins a new one, and **V watches a
-walk**: an autopilot goes round the whole island and through the ruin to the ending in
-five minutes, through the same controls a player has.
+walk**: an autopilot goes round the whole island, through the ruin to the ending and
+over to the islet in under six minutes, through the same controls a player has.
 
 ## How it is made
 
@@ -78,6 +78,48 @@ Everything to find is in `data/`, and most additions need no code:
 - **The save** (`src/45-story-play.ys`) keeps flags by name. An old save opens in an island with
   more in it, and a flag this version doesn't know is kept for one that does.
 
+### What the islet took
+
+The islet over the bridge was added last, with nothing in `src/` changed for it, to see that this
+holds. It is a wind-blown peg, a small harp that wants it, and a door the harp opens to the sixth
+tablet:
+
+- in `data/items.yaml`, one line for the peg;
+- in `data/island-halcyard.yaml`, a flag, a place with a name, five things and the autopilot's way
+  round them:
+
+```yaml
+flags:
+  halcyard.islet-open: {max: 1}
+things:
+- id: halcyard.small-harp
+  kind: harp
+  at: [544, 870]
+  turn: 200
+  behind: {halcyard.bridge: 1}
+  needs: small-peg
+  sets: {halcyard.islet-open: 1}
+  says: "The small harp answers, a fifth above. Stone slides on stone."
+- id: halcyard.islet-door
+  kind: door
+  at: [560, 879]
+  turn: 180
+  open: {halcyard.islet-open: 1}
+```
+
+The land itself is five lines in `tools/halcyard_art.py`, which draws the height map. The count of
+tablets, the save and the ending's check took the new things in by themselves. A visit that was
+over before the islet had anything on it opens with "Tablets 5 of 6" and can go and find the last.
+
+### Trying it while the game runs
+
+Save a file in `data/` while `gay run halcyard` is open and the visit goes on with the new data: a
+stone you add is there at once, and solid. `island-changed` (`src/50-play.ys`) makes the physics
+world again when the data's `stamp` is a new one. A new height map is drawn again too, but the
+visitor stays at the height they were.
+
+### Whether the ending stays in reach
+
 A flag changes only through a **move**: when these flags are so, a visitor at the thing can make
 it, and it sets those (`src/15-story.ys`). That makes the whole logic of the game data, so it can
 be checked. `tools/halcyard_story.ys` hands the same moves to the
@@ -87,10 +129,10 @@ in and says whether the ending stays in reach from everywhere:
 ```bash
 # ../avgc is a checkout after `cargo build --release -p avgc`; needs typst too.
 gay script tools/halcyard_story.ys ../avgc
-# halcyard, the ending can be reached from all 27389 states
+# halcyard, the ending can be reached from all 54173 states
 ```
 
-It takes about two minutes, nearly all of it in avgc working out how often a random visitor gets
+It takes a minute or two, nearly all of it in avgc working out how often a random visitor gets
 there. It takes for granted that a visitor can walk to every thing, except where a room or a thing
 says `behind:` which flags they need for that. The autopilot shows that they can
 for the way it goes.
@@ -98,15 +140,15 @@ for the way it goes.
 ## Running it
 
 It needs the engine's main branch with `cascades`, `image-repeat` and `mesh-heightfield`'s
-`border` (after 0.6.0).
+`border`, and for new data in a running visit the one that reloads data files (all after 0.6.0).
 
 ```bash
 gay run halcyard
 gay test halcyard
 # The whole walk, with real physics; the state should end on the title with every place seen and
-# halcyard.bridge at 1:
+# halcyard.bridge and halcyard.tablet6 at 1:
 gay script tools/make_input.ys out/walk.jsonl "1" "1 v" "10"
-gay shot halcyard --out out/halcyard.png --input out/walk.jsonl --ticks 19000 --state out/halcyard.json
+gay shot halcyard --out out/halcyard.png --input out/walk.jsonl --ticks 21000 --state out/halcyard.json
 # In the browser, from an engine checkout with scripts/build-web.sh done:
 gay bundle halcyard --web --out out/web
 node tools/web_check.mjs out/web --press v --ticks 3600 --settle 20

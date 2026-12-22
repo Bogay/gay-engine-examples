@@ -83,4 +83,8 @@ changed or added; 7 more checks in the tests.
 - **The toon face's ball** was a constant for a model standing still; with moves it has to
   follow the head bone (one more joint in the same pick).
 - **`.vrm` files** still have to be renamed (`.glb`) for the engine to load them.
-
+- **Stray lines and a slow page** (fixed in the engine, ysengine #1190). In any window but
+  1920 x 1080 `toon-edges` drew thin lines round the eyes and temples, and lashes' clear parts got an
+  outline. Her hair is 46 parts that share one list of vertices, and the engine kept a whole copy for
+  each: 793,030 vertices posed a frame where 25,341 are drawn. In headless Chromium on WebGPU the draw
+  took 250 to 300 ms of CPU a frame, and takes 8 to 10 now.

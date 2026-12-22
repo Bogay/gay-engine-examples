@@ -59,7 +59,12 @@ def island():
     h = h * (1 - top) + 119 * top
     terrace = smooth(bump(x, z, 505, 500, 70) * 1.5)
     h = h * (1 - terrace) + 71 * terrace
-    return h
+    # The islet the bridge leads to, low where it lands and with a knoll behind.
+    a = np.arctan2(z - 890, x - 552)
+    inland = 54 + 5 * np.sin(2 * a + 1) + 4 * np.sin(5 * a) - np.hypot(x - 552, z - 890)
+    islet = np.where(inland > 0, 1.9 * smooth(inland / 14) + 2 * smooth((inland - 14) / 30), -9 * smooth(-inland / 34))
+    islet += 8 * bump(x, z, 566, 906, 34)
+    return np.maximum(h, islet)
 
 
 def heights(path):
