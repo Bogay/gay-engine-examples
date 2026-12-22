@@ -1,0 +1,39 @@
+!ys-0
+
+# One update of play: the ground around the visitor, the visitor, the
+# camera and the names of places.
+
+defn start-play(s walk):
+  sp =: isle("spawn")
+  yaw =: (180 - sp.look) * 0.0174533
+  pos =: v3-add(on-ground(sp.at) vector(0 1.1 0))
+  s =: merge(dissoc(s "grace" "want") hash-map("visitor" new-visitor(pos yaw) "cam" new-cam(pos (yaw + 3.14159)) "act" nil
+    "clock" 0 "seen" vector() "toast" nil "walk" if(walk new-walk() nil)))
+  =>: fx(scene-go(s "play") phys-remove("visitor") visitor-body(pos))
+
+# Coming near a place for the first time shows its name.
+defn places-step(s dt):
+  t =: s.toast
+  s =: assoc(s "toast" when((t && (t.t > dt)) assoc(t "t" (t.t - dt))))
+  pos =: s.visitor.pos
+  new =: first(filter(\((flat-dist(pos _.at) < 14) && not(contains?(set(s.seen) _.id))) isle("places")))
+  =>: if(new merge(s hash-map("seen" conj(s.seen new.id) "toast" hash-map("text" new.name "t" 4))) s)
+
+defn play-step(s in):
+  dt =: in.dt
+  iw =: if(s.walk walk-intent(s dt) vector(player-intent(s s.act) nil))
+  h =: visitor-step(assoc(s "walk" iw.1) in iw.0)
+  s =: h.0
+  c =: cam-step(s in if(s.walk walk-turn(s) player-turn(in s.act)))
+  s =: assoc(places-step(c.0 dt) "t" (s.t + dt) "clock" (s.clock + dt))
+  g =: ground-step(s s.visitor.pos STREAM)
+  =>: apply(fx g.0 concat(h.1 vector(c.1) g.1))
+
+defn play-update(s in):
+  s =: phys-sync(s in)
+  act =: input-actions(in s.binds s.act)
+  s =: assoc(s "act" act "stats" if(act.pressed.stats not(s.stats) s.stats))
+  cond:
+    (s.walk && (act.pressed.pause || act.pressed.confirm || walk-done?(s.walk))): scene-go(s "title")
+    act.pressed.pause: scene-go(s "pause")
+    else: play-step(s in)

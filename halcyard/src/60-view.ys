@@ -1,0 +1,98 @@
+!ys-0
+
+# Drawing: the ground and sea, the standing stones, the visitor and the HUD.
+
+# Sand by the sea, grass, and rock where it is steep. The second, larger
+# reading of the grass breaks up the tiling.
+defshader ground(uv color):
+  at =: world-pos.xz / 5
+  sand =: image-repeat("sand" at).rgb
+  grass =: image-repeat("grass" at).rgb * (0.7 + (image-repeat("grass" (at / 13)).g * 1.1))
+  rock =: image-repeat("rock" (at / 2)).rgb
+  rough =: noise2(world-pos.xz / 9) - 0.5
+  shore =: smoothstep(3.6 2.2 (world-pos.y + rough))
+  steep =: smoothstep(0.84 0.74 (world-normal.y + (rough * 0.08)))
+  wet =: mix(0.62 1 smoothstep(0.1 0.7 world-pos.y))
+  =>: vec4((mix(mix(grass sand shore) rock steep) * wet) 1)
+
+# The sea: small moving waves turn the surface, which mirrors the sky at a
+# low angle and shows its own colour from above.
+defshader sea(uv color):
+  far =: distance(world-pos cam-pos)
+  p =: world-pos.xz
+  a =: noise2((p / 4) + vec2((time * 0.35) (time * 0.2)))
+  b =: noise2((p / 1.7) - vec2((time * 0.3) (time * 0.5)))
+  k =: 0.22 / (1 + (far / 60))
+  n =: normalize(vec3(((a - 0.5) * k) 0.2 ((b - 0.5) * k)))
+  sky =: pow((1 - max(dot(n view-dir) 0)) 4)
+  half =: normalize(view-dir + sun-dir)
+  glint =: pow(max(dot(n half) 0) 260) * sunlit
+  deep =: vec3(0.02 0.14 0.2) * (0.35 + (0.65 * sunlit))
+  =>: vec4((mix(deep vec3(0.55 0.69 0.78) clamp(sky 0 0.85)) + (sun-color * glint)) 1)
+
+SEA-HALF =: 2600
+defn sea-mesh():
+  r =: SEA-HALF
+  lo =: 0 - r
+  =>: hash-map("mesh-make" "sea" "positions" vector(lo 0 lo lo 0 r r 0 lo r 0 r) "normals" [0 1 0 0 1 0 0 1 0 0 1 0] "indices" [0 1 2 2 1 3])
+
+SUN =:: {light3d: [-0.55, -0.62, -0.42], color: '#fff1dc', ambient: {sky: 0.75}, shadows: {distance: 420, cascades: 3, size: 2048}}
+
+defn chunk-view(s key):
+  name =: if(get(s.near key) near-name(key) far-name(key))
+  =>: hash-map("mesh" name "pos" vector((key.0 * CHUNK) 0 (key.1 * CHUNK)) "shader" "ground")
+
+defn stone-view(place):
+  p =: on-ground(place.at)
+  vector:
+    hash-map("mesh" "cube" "pos" v3-add(p [0 1.1 0]) "scale" [0.9 3.2 0.55] "rot" [0.05 0.4 0.04] "color" "#9a948a")
+    hash-map("mesh" "cube" "pos" v3-add(p [0.9 0.2 0.5]) "scale" [0.8 0.7 0.6] "rot" [0.2 1.1 0.1] "color" "#8b857b")
+
+# The visitor, in their own space (feet at y 0, facing +z): a long coat, a
+# scarf and a round hat. The legs swing with the stride.
+defn part(p):
+  =>: hash-map("mesh" p.0 "pos" p.1 "scale" p.2 "color" p.3)
+
+COAT-PARTS =::
+- [cylinder, [0, 0.86, 0], [0.5, 0.8, 0.4], '#b8573a']
+- [sphere, [0, 1.24, 0], [0.5, 0.3, 0.4], '#b8573a']
+- [cylinder, [0, 1.36, 0], [0.32, 0.12, 0.32], '#e8d9a8']
+- [cube, [0.1, 1.1, -0.24], [0.13, 0.5, 0.05], '#e8d9a8']
+- [sphere, [0, 1.54, 0], [0.3, 0.32, 0.3], '#e8bd98']
+- [cylinder, [0, 1.65, 0], [0.56, 0.04, 0.56], '#4a4238']
+- [sphere, [0, 1.67, 0], [0.34, 0.26, 0.34], '#4a4238']
+
+COAT =: mapv(part COAT-PARTS)
+
+defn leg-view(x a):
+  =>: hash-map("group" [{"mesh" "cylinder" "pos" [0 -0.25 0] "scale" [0.15 0.5 0.15] "color" "#3d4a5c"}] "pos" vector(x 0.52 0) "rot" vector(a 0 0))
+
+defn arm-view(x a):
+  =>: hash-map("group" [{"mesh" "cylinder" "pos" [0 -0.28 0] "scale" [0.13 0.58 0.13] "color" "#a34c33"}] "pos" vector(x 1.24 0) "rot" vector(a 0 0))
+
+defn visitor-view(h):
+  speed =: clojure::math/hypot(h.vel.0 h.vel.2)
+  a =: if((h.air > 0.15) 0.5 (det-sin((h.stride * 2.1)) * min(0.8 (speed * 0.13))))
+  b =: 0 - a
+  body =: concat(COAT vector(leg-view(-0.12 a) leg-view(0.12 b) arm-view(-0.3 (b * 0.8)) arm-view(0.3 (a * 0.8))))
+  =>: hash-map("group" vec(body) "pos" v3-add(h.pos vector(0 ((-0.5 * BODY-H) - h.drop) 0)) "rot" h.yaw)
+
+defn world-view(s cam):
+  =>: concat(vector(cam SUN) mapcat(stone-view isle("places")) map(partial(chunk-view s) isle("land")) vector(hash-map("mesh" "sea" "pos" [512 0 512] "shader" "sea" "unlit" true)))
+
+defn label(text x y size opts={}):
+  =>: merge(hash-map("text" text "x" x "y" y "font" "outfit" "size" size "align" "center" "color" "#fffaf0" "shadow" [1 1 "#22384a90"]) opts)
+
+defn stats-view(s):
+  p =: s.visitor.pos
+  near =: count(filter(val s.near))
+  =>: label(str("fine chunks " near " of " count(isle("land")) "   at " long(p.0) " " long(p.1) " " long(p.2)) 12 12 14 {"align" "left"})
+
+defn play-view(s):
+  toast =: s.toast
+  fade =: if(toast min(1 toast.t) 0)
+  =>: concat(world-view(s cam-look(s.cam)) vector(visitor-view(s.visitor))
+    keep(identity vector(
+      when(toast label(toast.text 480 100 36 hash-map("color" vector(1 0.98 0.94 fade) "shadow" vector(1 1 vector(0.1 0.2 0.3 (fade * 0.6))))))
+      when(s.walk label("watching a walk - Esc or Enter to stop" 480 508 14))
+      when(s.stats stats-view(s)))))

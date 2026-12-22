@@ -1,0 +1,132 @@
+!ys-0
+
+# The visitor and the camera. The visitor is a `character` capsule moved
+# with phys-move: speed, gravity and jumping are worked out here and the
+# engine slides them over the ground. The camera circles a point that
+# follows them; a ray keeps it out of the hillsides, and it stays over the sea.
+
+BODY-R =: 0.35
+BODY-H =: 1.7
+WALK =: 4.2
+RUN =: 7.5
+JUMP =: 8
+GRAVITY =: 22
+FALL-MAX =: 30
+WADE =: -0.7           # how deep they walk into the sea
+
+defn visitor-body(pos):
+  =>: phys-add("visitor" {"type" "character" "shape" "capsule" "radius" BODY-R "height" BODY-H "pos" pos "friction" 0})
+
+defn new-visitor(pos yaw)::
+  pos:: pos
+  vel: [0, 0, 0]
+  yaw:: yaw
+  air: 0
+  stride: 0
+  drop: 0
+
+defn visitor-pos(s):
+  b =: phys-body(s "visitor")
+  =>: if(b b.pos s.visitor.pos)
+
+# What the player asks for: "move" [x z] on the ground in world axes (length
+# up to 1), "run" and "jump". The autopilot gives the same shape.
+defn player-intent(s act):
+  ax =: input-axis(act.strength "left" "right")
+  ay =: input-axis(act.strength "back" "forward")
+  sn =: det-sin(s.cam.yaw)
+  cs =: det-cos(s.cam.yaw)
+  mx =: (cs * ax) - (sn * ay)
+  mz =: 0 - ((sn * ax) + (cs * ay))
+  k =: 1 / max(1 clojure::math/sqrt((mx * mx) + (mz * mz)))
+  =>: hash-map("move" vector((mx * k) (mz * k)) "run" act.held.run "jump" action-buffered?(act "jump" 0.12))
+
+defn toward(v goal step): if((v < goal) min((v + step) goal) max((v - step) goal))
+
+# A step along one axis, or none when it would lead into deeper water.
+defn shore-stop(pos dx dz):
+  y =: ground-at((pos.0 + dx) (pos.2 + dz))
+  =>: (y < WADE) && (y < ground-at(pos.0 pos.2))
+
+defn next-vy(vy jump ground touch dt):
+  cond:
+    jump: JUMP
+    (ground && (vy <= 0)): 0
+    (touch && get(touch "up") && (vy > 0)): 0
+    else: max((vy - (GRAVITY * dt)) (0 - FALL-MAX))
+
+STRIDE =: 1.5          # metres a footstep
+
+# One update of the visitor: [s effects].
+defn visitor-step(s in intent):
+  dt =: in.dt
+  h =: s.visitor
+  pos =: visitor-pos(s)
+  ground =: phys-grounded?(s "visitor")
+  s =: grace-tick(s "ground" ground dt)
+  jump =: intent.jump && grace?(s "ground" 0.1)
+  s =: if((jump && s.act) grace-end(assoc(s "act" action-consume(s.act "jump")) "ground") s)
+  top =: if(intent.run RUN WALK)
+  acc =: if(ground 36 12) * dt
+  vx =: toward(h.vel.0 (intent.move.0 * top) acc)
+  vz =: toward(h.vel.2 (intent.move.1 * top) acc)
+  vx =: if(shore-stop(pos (vx * 0.2) 0) 0 vx)
+  vz =: if(shore-stop(pos 0 (vz * 0.2)) 0 vz)
+  vy =: next-vy(h.vel.1 jump ground phys-touching(s "visitor") dt)
+  speed =: clojure::math/sqrt((vx * vx) + (vz * vz))
+  yaw =: if((speed > 0.4) angle-approach(h.yaw clojure::math/atan2(vx vz) (10 * dt)) h.yaw)
+  stride =: h.stride + if(ground (speed * dt) 0)
+  step =: ground && (quot(stride STRIDE) != quot(h.stride STRIDE))
+  # On a slope the capsule rests on its side and its foot hangs over the
+  # ground: how far, so the drawn feet reach it.
+  under =: phys-hit(s "under")
+  drop =: if((ground && under) clamp((under.dist - (BODY-H / 2)) 0 0.4) 0)
+  visitor =: merge(h hash-map("drop" drop "vel" vector(vx vy vz) "yaw" yaw "air" if(ground 0 (h.air + dt)) "pos" pos "stride" stride))
+  fxs =: vector(phys-move("visitor" vector((vx * dt) (vy * dt) (vz * dt)) {"snap" 0.4})
+    phys-ray("under" pos v3-add(pos [0 -2 0]) {"exclude" ["visitor"]}))
+  foot =: if((pos.1 < 3.4) "step-sand" "step-grass")
+  =>: vector(assoc(s "visitor" visitor) if(step conj(fxs play-sound(foot "volume" 0.25)) fxs))
+
+# ---- the camera
+
+CAM-DIST =: 7
+CAM-UP =: 0.9          # the focus above the visitor's middle
+
+defn new-cam(pos yaw)::
+  yaw:: yaw
+  pitch: 0.25
+  dist:: CAM-DIST
+  focus:: v3-add(pos vector(0 CAM-UP 0))
+
+defn cam-want(c): v3-add(c.focus v3-scale(vector((det-sin(c.yaw) * det-cos(c.pitch)) det-sin(c.pitch) (det-cos(c.yaw) * det-cos(c.pitch))) CAM-DIST))
+
+defn ease-k(rate dt): 1 - det-exp(0 - (rate * dt))
+
+# How far back the camera can go before it is under the sea.
+defn sea-limit(focus pitch):
+  down =: 0 - det-sin(pitch)
+  =>: if((down > 0.001) ((focus.1 - 0.35) / down) CAM-DIST)
+
+# turn: [yaw pitch] in radians a second, from the player or the autopilot.
+defn cam-step(s in turn):
+  c =: s.cam
+  dt =: in.dt
+  focus =: v3-lerp(c.focus v3-add(s.visitor.pos vector(0 CAM-UP 0)) ease-k(10 dt))
+  yaw =: c.yaw + (turn.0 * dt)
+  pitch =: clamp((c.pitch + (turn.1 * dt)) -0.35 1.3)
+  hit =: phys-hit(s "cam")
+  limit =: max(1.2 min(CAM-DIST sea-limit(focus pitch) if(hit (hit.dist - 0.4) CAM-DIST)))
+  dist =: if((limit < c.dist) limit (c.dist + ((limit - c.dist) * ease-k(3 dt))))
+  c2 =: merge(c hash-map("focus" focus "yaw" yaw "pitch" pitch "dist" dist))
+  =>: vector(assoc(s "cam" c2) phys-ray("cam" focus cam-want(c2) {"exclude" ["visitor"]}))
+
+defn player-turn(in act):
+  drag =: if(get(in.keys "mouse-left") mouse-delta(in) vector(0 0))
+  ty =: (input-axis(act.strength "cam-right" "cam-left") * 2.4) - (drag.0 * 0.35)
+  tp =: (input-axis(act.strength "cam-down" "cam-up") * 1.2) + (drag.1 * 0.22)
+  =>: vector(ty tp)
+
+# Far enough to see the island from its top; the sea fades into the sky.
+defn cam-look(c): merge(cam3-orbit(c.focus c.yaw c.pitch c.dist) CAM-SIGHT)
+
+CAM-SIGHT =:: {fov: 62, near: 0.2, far: 2400, sky: {top: '#4f86c0', horizon: '#cfdfe8', bottom: '#7fa3b4'}, fog: {near: 260, far: 2000}}
