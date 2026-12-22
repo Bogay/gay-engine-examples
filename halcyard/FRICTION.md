@@ -113,7 +113,7 @@ side by side before one was kept. Both were one file of shaders.
 | The whole visit (V, 17,800 updates) | 1.0 to 1.7 ms an update headless, 1.46 of it YS |
 | A frame on the software renderer (960 x 540, on the hillside) | 131 ms, from 82 before |
 | Browser (`tools/web_check.mjs`, 3,600 updates) | ready in 1.7 s on WebGL2 and 2.3 on WebGPU; 2.3 and 2.8 ms an update; 4,375 and 4,387 of 518,400 pixels differ from the desktop by more than 2%, along the ink lines |
-| Memory in a window, going into the ruin and out 20 times | 706 MB after the first, 700 to 712 after that (software renderer, so with the GPU's share) |
+| Memory in a window, going into the ruin and out 14 times | 701 MB after the first, 693 to 731 after that (software renderer, so with the GPU's share) |
 
 It was not tried on a real GPU.
 
@@ -139,4 +139,4 @@ It was not tried on a real GPU.
 5. **`depth` has to be read at whole pixels**: half way between two, a slope far away looks bent and
    gets a line.
 6. **A long `gay shot` keeps the memory of meshes it freed** (low): 20 times into the ruin and out take it
-   from 568 to 800 MB, where a window stays level.
+   from 568 to 800 MB, where a window stays about level.
