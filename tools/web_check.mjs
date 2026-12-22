@@ -1,6 +1,6 @@
 // Check a web export in headless Chromium on WebGL2 and on WebGPU:
 //
-//   NODE_PATH=$(npm root -g) node tools/web_check.mjs out/web --press v --ticks 1200 --out out/web-check [--wait MS]
+//   NODE_PATH=$(npm root -g) node tools/web_check.mjs out/web --press v --ticks 1200 --out out/web-check [--wait MS] [--settle N]
 //
 // For each renderer it serves the export, opens it offscreen (?offscreen: the
 // container's Chromium loses the WebGPU device on the first frame shown on a
@@ -8,7 +8,9 @@
 // keys given with --press on the second update, runs --ticks updates as fast
 // as it can (timing them) and reads the last frame back from the GPU into
 // <out>/<renderer>.png. It prints the load time, the time per update and
-// any errors the page logged.
+// any errors the page logged. --settle draws the first N updates and waits
+// 100 ms after each, for a game that asks for its files (pick-preload) and
+// starts once they are there.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -23,6 +25,7 @@ const press = (opt('--press', '') || '').split(',').filter(Boolean);
 const ticks = Number(opt('--ticks', '600'));
 const out = opt('--out', 'out/web-check');
 const wait = Number(opt('--wait', '1500'));   // ms for meshes and images to arrive (a big model needs more)
+const settle = Number(opt('--settle', '0'));   // updates drawn and waited for before the timed ones
 const port = 8000 + Math.floor(Math.random() * 900);
 mkdirSync(out, { recursive: true });
 
@@ -39,19 +42,24 @@ async function check(renderer) {
   await page.goto(`http://localhost:${port}/index.html?renderer=${renderer}&res=game&mute&offscreen`);
   await page.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
   const load = (Date.now() - t0) / 1000;
-  const got = await page.evaluate(async ({ press, ticks, wait }) => {
+  const got = await page.evaluate(async ({ press, ticks, wait, settle }) => {
     const g = window.game;
     g.paused = true;
     await g.start(1);
     const dt = 1 / (g.config['tick-rate'] || 60);
-    const t = performance.now();
+    let t = performance.now();
     for (let i = 0; i < ticks; i++) {
       // The keys go down on the second update and up on the third.
       if (i === 1) for (const k of press) { g.held[k] = true; g.pressed[k] = true; }
       if (i === 2) for (const k of press) { delete g.held[k]; g.released[k] = true; }
       await g.exclusive(() => g.update(dt));
+      if (i < settle) {
+        g.render();
+        await new Promise((r) => setTimeout(r, 100));
+        t = performance.now();
+      }
     }
-    const per = (performance.now() - t) / ticks;
+    const per = (performance.now() - t) / (ticks - settle);
     await new Promise((r) => setTimeout(r, wait));   // meshes and sprites arrive as they are met
     const r0 = performance.now();
     g.render();
@@ -61,7 +69,7 @@ async function check(renderer) {
     const px = await g.renderer.takePixels();
     return { backend: g.renderer.backend, error: g.error ?? null, per, renderMs, width: px?.width, height: px?.height,
              data: px ? Array.from(px.data) : null, scene: g.state?.scene ?? null };
-  }, { press, ticks, wait });
+  }, { press, ticks, wait, settle });
   if (got.data) {
     const url = await page.evaluate(({ width, height, data }) => {
       const c = document.createElement('canvas');

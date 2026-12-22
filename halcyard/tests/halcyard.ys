@@ -1,0 +1,52 @@
+!ys-0
+
+# The island's data, the fine ground against the map, the streaming, the
+# visitor's rules and the autopilot. The test runner has no physics, so these
+# set what it would report by hand; the whole walk with real physics is
+# checked under `gay shot` (README.md).
+
+defn wait(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+
+s0 =: test-init(1)
+loaded =: assoc(wait(s0 14) "loaded" true)
+play =: test-step(loaded hash-map("pressed" ["enter"]))
+watch =: test-step(loaded hash-map("pressed" ["v"]))
+
+defn at(s pos ground):
+  phys =: hash-map("bodies" hash-map("visitor" hash-map("pos" pos)) "grounded" hash-map("visitor" ground))
+  =>: assoc(s "physics" phys "visitor" assoc(s.visitor "pos" pos))
+
+# The fine height at column i, row j of a chunk (without its border).
+defn fine(key i j): get(near-heights(key) (((j + 1) * FINE-W) + i + 1))
+
+defn near-eq?(a b): abs((a - b)) < 0.001
+
+land =: isle("land")
+places =: isle("places")
+
+# Out at the shore: a step to deeper water is not taken, one back is.
+deep =: first(filter(\(ground-at(_ 512) < WADE) range(300 60 -2)))
+wading =: vector(deep 0 512)
+
+=>: check(
+  expect("the map is square" count(isle("map")) (isle("w") * isle("w")))
+  expect("the hill is 119 m high" ground-at(400 400) 119.0)
+  expect("open sea has no chunk" contains?(set(land) [0 0]) false)
+  expect("place ids are unique" count(set(map(\(_.id) places))) count(places))
+  expect("every place is on dry land" every?(\(ground-at(_.at.0 _.at.1) > 1) places) true)
+  expect("so is the autopilot's walk" every?(\(ground-at(_.0 _.1) > 1) isle("walk")) true)
+  expect("a fine chunk goes through the map's heights" near-eq?(fine([6 6] 16 16) map-height(52 52)) true)
+  expect("neighbours share their edge" near-eq?(fine([6 6] 32 7) fine([7 6] 0 7)) true)
+  expect("a fine mesh has a skirt" count(get(first(near-fx([6 6])) "positions")) (((33 * 33) + 128) * 3))
+  expect("its body has none" count(get(second(near-fx([6 6])) "indices")) (32 * 32 * 6))
+  expect("nothing starts before the ground is there" test-step(s0 hash-map("pressed" ["enter"])).scene "title")
+  expect("a choice made too early waits for it" wait(test-step(assoc(s0 "loaded" true) hash-map("pressed" ["v"])) 20).scene "play")
+  expect("the ground at the landing is ready" loaded.ready true)
+  expect("Enter starts" play.scene "play")
+  expect("standing at the landing" ((play.visitor.pos.1 - ground-at(545 762)) < 1.2) true)
+  expect("V watches" watch.walk.at 0)
+  expect("a place shows its name" test-step(at(play on-ground([560 742]) true) hash-map()).toast.text "The Landing")
+  expect("once" count(test-step(at(assoc(play "seen" ["halcyard.landing"]) on-ground([560 742]) true) hash-map()).seen) 1)
+  expect("deeper water stops them" shore-stop(wading -1 0) true)
+  expect("the way back doesn't" boolean(shore-stop(wading 1 0)) false)
+  expect("Esc pauses" test-step(play hash-map("pressed" ["escape"])).scene "pause"))

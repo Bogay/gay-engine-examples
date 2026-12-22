@@ -1,0 +1,78 @@
+!ys-0
+
+# The ground, in chunks of 64 m. Each has a coarse mesh (a height every 8 m,
+# straight from the map) made once at the start, so the whole island is
+# always in sight, and the chunks around the visitor have a fine one (every
+# 2 m, a smooth curve through the map's heights) which is solid too.
+
+CHUNK =: 64
+FINE =: 2              # metres between a fine chunk's heights
+FINE-W =: 35           # its heights a side: 33, and one more on every side
+STREAM =:: {radius: 3, keep: 1, per-tick: 1}
+
+defn far-name(key): str("far " key.0 " " key.1)
+defn near-name(key): str("near " key.0 " " key.1)
+
+# ---- the coarse chunks
+
+defn far-heights(key):
+  x =: key.0 * MAP-SPAN
+  z =: key.1 * MAP-SPAN
+  =>: vec(for([j range(-1 10) i range(-1 10)] map-height((x + i) (z + j))))
+
+defn far-mesh(key): mesh-heightfield(far-name(key) far-heights(key) 11 8 1 {"border" true "skirt" 6})
+
+# ---- the fine chunks
+
+# A Catmull-Rom curve's weights for the four heights around a point, k of
+# the way from the second to the third.
+defn curve-weights(k):
+  k2 =: k * k
+  k3 =: k2 * k
+  vector:
+    (((2 * k2) - k3 - k) * 0.5)
+    (((3 * k3) + (-5 * k2) + 2) * 0.5)
+    ((k + (4 * k2) + (-3 * k3)) * 0.5)
+    ((k3 - k2) * 0.5)
+
+# For each fine height of a side: which map height it starts from (counted
+# from two before the chunk's first) and the weights of the four there.
+FINE-AT =: mapv(\(vector(quot((_ + 4) 4) curve-weights((mod(_ 4) / 4.0)))) range(-1 34))
+
+defn mix4(w a b c d): (w.0 * a) + (w.1 * b) + (w.2 * c) + (w.3 * d)
+
+# One row of the map, made fine along x.
+defn fine-row(x j):
+  r =: mapv(\(map-height((x + _) j)) range(-2 11))
+  =>: mapv(fn([p] mix4(p.1 get(r p.0) get(r (p.0 + 1)) get(r (p.0 + 2)) get(r (p.0 + 3)))) FINE-AT)
+
+defn near-heights(key):
+  x =: key.0 * MAP-SPAN
+  z =: key.1 * MAP-SPAN
+  rows =: mapv(\(fine-row(x (z + _))) range(-2 11))
+  =>: vec(mapcat(fn([p] map(partial(mix4 p.1) get(rows p.0) get(rows (p.0 + 1)) get(rows (p.0 + 2)) get(rows (p.0 + 3)))) FINE-AT))
+
+# A fine chunk's effects: its mesh, and the same triangles as a fixed body
+# (without the skirt, which comes after the 33 x 33 corners).
+defn near-fx(key):
+  mesh =: mesh-heightfield(near-name(key) near-heights(key) FINE-W FINE 1 {"border" true "skirt" 1.5})
+  body =: hash-map("type" "fixed" "shape" "mesh" "friction" 0.9 "pos" vector((key.0 * CHUNK) 0 (key.1 * CHUNK))
+    "positions" subvec(get(mesh "positions") 0 (33 * 33 * 3)) "indices" subvec(get(mesh "indices") 0 (32 * 32 * 6)))
+  =>: vector(mesh phys-add(near-name(key) body))
+
+defn near-gone(key): vector(hash-map("mesh-free" near-name(key)) phys-remove(near-name(key)))
+
+# Everything the start sends: the physics world and the coarse island.
+defn world-fx():
+  =>: concat(vector(phys-world({"dim" 3 "gravity" [0 -22 0]}) sea-mesh()) map(far-mesh isle("land")))
+
+# Make the chunks near [x _ z] and drop those left behind: [s effects]. A
+# chunk of open sea is only noted as made. The ground is ready once there is
+# nothing left to make.
+defn ground-step(s pos opts):
+  land =: set(isle("land"))
+  st =: chunk-step(s.near chunk-key(pos.0 pos.2 CHUNK) opts \(contains?(land _)))
+  made =: filter(\(contains?(land _)) st.made)
+  gone =: filter(\(contains?(land _)) st.dropped)
+  s =: assoc(s "near" st.chunks "ready" empty?(st.made))
+  =>: vector(s concat(mapcat(near-fx made) mapcat(near-gone gone)))
