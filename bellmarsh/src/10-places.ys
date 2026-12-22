@@ -1,0 +1,50 @@
+!ys-0
+
+# Moving between scenes. One scene file is spawned at a time. What the player changed in a
+# scene (levers, gates, things taken) is kept by scene name and put back on the next visit.
+
+# Where feet can't go: a cell with a solid tile, unless the layer over it has another tile
+# there (boards over water). Which tiles are solid is the tileset's data.
+defn solid-grid(file):
+  layers =: scene-tilemaps(file)
+  data =: get-in(file ["tilesets" get(first(layers) "tileset") "tiles"] {})
+  under =: get(first(layers) "grid" [])
+  over =: get(second(layers) "grid" [])
+  vec:
+    for cy range(count(under)):
+      vec:
+        for cx range(count(first(under))):
+          top =: tile-at(over cx cy)
+          =>: boolean(get-in(data [if(nil?(top) tile-at(under cx cy) top) "solid"]))
+
+defn place-size(s): get-in(s ["scene-files" s.place "size"] [W H])
+
+# Keep the open scene's changeable props, then take it out.
+defn leave(s):
+  if s.place:
+    then:
+      kept =: into({} map(\(vector(_.id _.props)) scene-find(s "keep")))
+      s1 =: assoc-in(s ["kept" s.place] kept)
+      =>: first(fx-split(scene-despawn(s1 s.place)))
+    else: s
+
+# Spawn scene `name` as the player left it, with the hero at entity `at` (nil: where the
+# scene has them).
+defn enter(s name at):
+  file =: scene-file(s name)
+  s =: first(fx-split(scene-spawn(leave(s) file)))
+  s =: assoc(s "entities" into({} map(\(vector(_.id script-with-defaults(_))) vals(s.entities))))
+  s =: assoc(s "place" name "solid" solid-grid(assoc(file "tilesets" s.tilesets)) "shown" 0)
+  s =: reduce(\(first(fx-split(scene-remove(_1 _2)))) s get(s.gone name []))
+  s =: reduce(put-back s get(s.kept name {}))
+  spot =: when(at scene-entity(s at))
+  s =:
+    if spot:
+      then: assoc-in(assoc-in(s ["entities" "hero" "pos"] spot.pos) ["entities" "hero" "props" "face"] get-in(spot ["props" "face"] "down"))
+      else: s
+  scene-camera-init: s name W H
+
+defn put-back(s kv):
+  if scene-entity(s first(kv)):
+    then: assoc-in(s ["entities" first(kv) "props"] second(kv))
+    else: s
