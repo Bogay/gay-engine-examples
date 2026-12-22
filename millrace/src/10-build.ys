@@ -1,0 +1,81 @@
+!ys-0
+
+# Building the factory: copies of the block in data/factory.yaml, one piece
+# at a time. Each block sends its kits along its row, block to block, to a
+# depot at the row's left end, so a block can only stand once the one to its
+# left does.
+
+# The order blocks go up in: a square that grows by a column and a row.
+# plan(n) is the first n places, as [column row].
+defn ring(k): concat(mapv(\(vector(k _)) range(k)) mapv(\(vector(_ k)) range(0 (k + 1))))
+defn plan(n): vec(take(n mapcat(ring range(n))))
+
+# One block's pieces, in the order they are put down.
+defn pieces(block at):
+  depot =: when((at.0 == 0) [["machine" "depot" "depot" -5 14]])
+  home =: if((at.0 == 0) "depot" "left")
+  way =: if((at.0 == 0) [[21.5 15.5] [-3.5 15.5]] [[21.5 15.5] [-4.5 15.5]])
+  ms =: mapv(\(vec(cons("machine" _))) block.machines)
+  bs =: mapv(\(vector("belt" _.0 _.1 vec(drop(2 _)))) block.belts)
+  =>: vec(concat(depot ms bs vector(vector("belt" "out" home way))))
+
+defn block-key(at): str(at.0 "," at.1)
+
+# A block with nothing on it yet: "ids" its machines by name, "lines" its
+# belts, and the flat lists of rectangles that draw them.
+defn new-block(data at):
+  hash-map("at" at "x" (at.0 * data.block.size.0) "y" (at.1 * data.block.size.1) "ids" {} "lines" [] "edge" [] "track" [] "boxes" [] "colors" [])
+
+defn box-rects(x y size color):
+  rects =: vector(x y size.0 size.1 (x + 0.15) (y + 0.15) (size.0 - 0.3) (size.1 - 0.3))
+  =>: hash-map("rects" rects "colors" vector('#0c0e11' color))
+
+# A belt's straight parts as rectangles, w to each side of the middle.
+defn belt-rects(path w):
+  vec:
+    mapcat _ range(1 count(path)):
+      fn(i):
+        a =: nth(path (i - 1))
+        b =: nth(path i)
+        x =: min(a.0 b.0) - w
+        y =: min(a.1 b.1) - w
+        =>: vector(x y (abs(a.0 - b.0) + (w * 2)) (abs(a.1 - b.1) + (w * 2)))
+
+defn place-machine(s b p):
+  kind =: get(s.data.kinds p.2)
+  x =: b.x + p.3
+  y =: b.y + p.4
+  r =: box-rects(x y kind.size kind.color)
+  id =: count(s.f.machines)
+  b =: merge(b {"ids" assoc(b.ids p.1 id) "boxes" into(b.boxes r.rects) "colors" into(b.colors r.colors)})
+  =>: vector(assoc(s "f" factory-machine(s.f p.2 x y)) b)
+
+defn place-belt(s b p):
+  left =: get(s.blocks get(s.block-at block-key(vector((b.at.0 - 1) b.at.1))))
+  to =: if((p.2 == "left") left.ids.out get(b.ids p.2))
+  path =: mapv(\(vector((b.x + _.0) (b.y + _.1))) p.3)
+  b =: merge(b {"lines" conj(b.lines count(s.f.lines)) "edge" into(b.edge belt-rects(path 0.42)) "track" into(b.track belt-rects(path 0.32))})
+  =>: vector(assoc(s "f" factory-line(s.f get(b.ids p.1) to path)) b)
+
+# Puts the next piece down; the last block in s.blocks is the one in work.
+defn build-piece(s):
+  if empty?(s.todo):
+    then:
+      at =: nth(s.plan count(s.blocks) nil)
+      =>: if(at start-block(s at) s)
+    else:
+      p =: first(s.todo)
+      n =: count(s.blocks) - 1
+      r =: if((p.0 == "machine") place-machine(s nth(s.blocks n) p) place-belt(s nth(s.blocks n) p))
+      =>: merge(r.0 {"todo" vec(rest(s.todo)) "blocks" assoc(s.blocks n r.1)})
+
+defn start-block(s at):
+  merge(s {"todo" pieces(s.data.block at) "block-at" assoc(s.block-at block-key(at) count(s.blocks)) "blocks" conj(s.blocks new-block(s.data at))})
+
+defn built?(s): empty?(s.todo) && (count(s.blocks) >= count(s.plan))
+
+# Every block of the plan at once.
+defn build-all(s): if(built?(s) s recur(build-piece(s)))
+
+defn new-factory(data blocks):
+  hash-map("data" data "f" factory-new(data.kinds) "plan" plan(blocks) "blocks" [] "block-at" {} "todo" [])
