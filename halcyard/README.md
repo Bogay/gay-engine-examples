@@ -38,7 +38,6 @@ minutes, through the same controls a player has.
   the visitor's hat still has a sharp one.
 - **The visitor** (`src/30-visitor.ys`) is a `character` capsule moved with `phys-move`. They
   wade a little way into the sea and no further.
-
 - **The sun is a flag.** The dial's hour gives the sun's angle, and the cascaded shadows do the
   rest: a test works out that the needle's shadow really covers the door's seal at the answer.
 
