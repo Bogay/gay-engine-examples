@@ -127,15 +127,15 @@ be checked. `tools/halcyard_story.ys` hands the same moves to the
 in and says whether the ending stays in reach from everywhere:
 
 ```bash
-# ../avgc is a checkout after `cargo build --release -p avgc`; needs typst too.
+# ../avgc is a checkout (ac5ec06 or later) after `cargo build --release -p avgc`; needs typst too.
 gay script tools/halcyard_story.ys ../avgc
-# halcyard, the ending can be reached from all 54173 states
+# halcyard, the ending can be reached from everywhere (736447 states of the search)
 ```
 
-It takes a minute or two, nearly all of it in avgc working out how often a random visitor gets
-there. It takes for granted that a visitor can walk to every thing, except where a room or a thing
-says `behind:` which flags they need for that. The autopilot shows that they can
-for the way it goes.
+It takes about two seconds. When a visitor can get stuck it prints the moves that lead there:
+without the lever in the hall, the last of them pushes the stone against the wall. It takes for
+granted that a visitor can walk to every thing, except where a room or a thing says `behind:` which
+flags they need for that. The autopilot shows that they can for the way it goes.
 
 ## Running it
 

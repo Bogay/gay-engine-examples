@@ -176,3 +176,13 @@ The islet over the bridge was added to see whether the game grows the way its RE
 4. **A post that steps by `1 / size` steps in the game's pixels, not the window's** (medium, found with
    Celmere). In a window of another size it read between pixels, and far slopes were ruled with lines.
    `fwidth(uv)` is one pixel of the window.
+
+## After step 5: the ending's check, faster and with a path
+
+avgc now has the check asked for in its #116: `avgc verify` reports a play that can go on but can never
+reach an ending, with the way there. `tools/halcyard_story.ys` uses it in place of `avgc odds`.
+
+| What | Before | Now |
+|---|---|---|
+| The whole check, over the same island | 1 min 1 s | 2.4 s |
+| When a visitor can get stuck | says that they can | also prints the moves that lead there |
