@@ -1,0 +1,149 @@
+!ys-0
+
+# A tick of play: scripts, then their events; while somebody talks, only the talk moves.
+
+FADE =: 0.5
+BELLS =: 3
+NAMES =:: {quay: The Quay, marsh: The Drowned Marsh, chapel: Chapel of the Low Bell, undercroft: The Undercroft}
+
+BOX =:: {"box": [8, 124, 304, 50], "size": 1, "pad": 7, "bg": "#1c2430f0", "border": "#9a6b2f", "color": "#f1e9d6", "name-color": "#ffd27a", "dim-color": "#8d93a3", "cps": 45, "click": "screen"}
+
+defn box(s):
+  =>: merge(BOX hash-map("binds" s.binds "actions" {"next" "use" "up" "up" "down" "down"} "commands" COMMANDS "functions" ASKS))
+
+defn has?(s item): boolean(some(\(_ == item) s.bag))
+
+# <<give clapper>>, has("key") and rung() in the script.
+defn give(s cmd): assoc(s "bag" vec(distinct(conj(s.bag first(cmd.args)))))
+COMMANDS =: hash-map("give" give)
+ASKS =: hash-map("has" \(has?(_1 first(_2))) "rung" \(count(_1.rung) + (0 * count(_2))))
+
+# Start a node of the talk.
+defn tell(s node): dlg-start(s node box(s))
+
+#------------------------------------------------------------------ events
+defn on-talk(s ev):
+  if ev.sound: fx(tell(s ev.node) play-sound(ev.sound)) tell(s ev.node)
+
+defn on-take(s ev):
+  s =: first(fx-split(scene-remove(s ev.from)))
+  s =: update-in(s ["gone" s.place] \(conj(vec(_1) _2)) ev.from)
+  s =: assoc(s "bag" conj(s.bag ev.item))
+  =>: fx(tell(s str("Got_" ev.item)) play-sound("take"))
+
+defn on-leave(s ev): fx(assoc(s "going" hash-map("t" 0 "place" ev.place "at" ev.at)) play-sound("door"))
+
+defn on-pulled(s ev): fx(s play-sound("lever"))
+
+defn on-ring(s ev):
+  first? =: not(boolean(some(\(_ == s.place) s.rung)))
+  s =: scene-camera-shake(assoc(s "rung" vec(distinct(conj(s.rung s.place)))) 0.5)
+  s =: if(first? tell(s str("Rang_" s.place)) s)
+  =>: fx(s play-sound(ev.sound))
+
+HANDLERS =: hash-map("talk" on-talk "take" on-take "leave" on-leave "pulled" on-pulled "ring" on-ring)
+
+#------------------------------------------------------------------ the tick
+defn closed?(e): not((e.script == "gate") && e.props.open)
+
+defn gather(s in):
+  =>: hash-map("solid" s.solid "feet" vec(keep(footing filter(closed? vals(s.entities)))))
+
+PIPELINE =:
+  tick-stages:
+    vector("scripts" tick-scripts(scripts-table() gather))
+    vector("events" tick-events(scripts-table() HANDLERS))
+    vector("clips" \(first(scene-animate(_1 _2.dt))))
+    vector("camera" scene-camera-step)
+
+# Going through a door: dark, the other scene, light again.
+defn go-on(s in):
+  g =: s.going
+  t =: g.t + in.dt
+  half =: FADE / 2
+  s =: assoc-in(s ["going" "t"] t)
+  s =: if(((g.t < half) && (t >= half)) enter(s g.place g.at) s)
+  =>: if((t >= FADE) dissoc(s "going") s)
+
+defn won?(s): (count(s.rung) >= BELLS) && dlg-done?(s)
+
+defn play(s in):
+  cond:
+    s.going: go-on(s in)
+    dlg-running?(s):
+      scene-camera-step: first(scene-animate(dlg-update(s in box(s)) in.dt)) in
+    won?(s): assoc(first(scene-animate(s in.dt)) "clear" min(1 (get(s "clear" 0) + (in.dt / 4))))
+    else: tick-run(s in PIPELINE)
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt) "shown" (s.shown + in.dt))
+  use =: action-pressed?(in s.binds "use")
+  cond:
+    ((s.mode == "title") && use): tell(assoc(s "mode" "play" "shown" 0) "Wake")
+    (s.mode == "title"): first(scene-animate(s in.dt))
+    else: play(s in)
+
+#------------------------------------------------------------------ drawing
+defn faded(cmd a):
+  c =: assoc(cmd "color" color-alpha(get(cmd "color" "#ffffff") a))
+  =>: if(cmd.outline assoc(c "outline" vector(1 color-alpha("#1c2430" a))) c)
+
+defn view(s):
+  world =: scene-camera-view(s W H concat(scene-draw(s) prompt(s)))
+  vec:
+    concat: vector(world) fog(s) hud(s) dlg-view(s box(s)) title(s) ending(s) dark(s)
+
+# "..." over what Space would use.
+defn prompt(s):
+  it =: when(((s.mode == "play") && not(dlg-running?(s)) && not(s.going) && not(won?(s))) usable(s))
+  if it:
+    then:
+      vector: hash-map("sprite" "things" "region" "prompt" "x" it.pos.0 "y" ((it.pos.1 - get-in(it ["props" "tall"] 26)) + det-sin((s.t * 4))) "unlit" true)
+    else: vector()
+
+# Two sheets of fog drift over the outdoor scenes, thinner with every bell. They come in over
+# the first half second, so the editor, paused at the start, shows the scene without them.
+defn fog(s):
+  if contains?(set(["quay" "marsh"]) s.place):
+    then:
+      a =: (0.42 - (0.1 * count(s.rung))) * (1 - get(s "clear" 0)) * min(1 (s.shown * 2))
+      c =: s.camera
+      for i range(2):
+        =>: faded(hash-map("sprite" "fog" "x" 0 "y" 0 "w" W "h" H "repeat" true "offset" vector(((s.t * get([5 -8] i)) - c.x) ((40 * i) - c.y))) a)
+    else: vector()
+
+defn hud(s):
+  icons =:
+    for i range(count(s.bag)):
+      =>: hash-map("sprite" "things" "region" get(s.bag i) "x" (14 + (i * 18)) "y" 20)
+  bells =:
+    for i range(BELLS):
+      =>: hash-map("circle" vector((W - 12 - (i * 11)) 11 3.5) "color" if((i < count(s.rung)) "#ffd27a" "#3e4557"))
+  a =: clamp((2.6 - s.shown) 0 min(1 (s.shown * 3)))
+  name =: faded(hash-map("text" get(NAMES s.place s.place) "x" (W / 2) "y" 26 "size" 1 "align" "center" "color" "#f1e9d6" "outline" [1 "#1c2430"]) a)
+  =>: if((s.mode == "title") [] concat(icons bells if((a > 0) [name] [])))
+
+defn title(s):
+  if s.mode == "title":
+    then:
+      vector:
+        hash-map("text" "BELLMARSH" "x" (W / 2) "y" 44 "size" 3 "align" "center" "color" "#ffd27a" "outline" [1 "#1c2430"])
+        hash-map("text" "three bells, one fog" "x" (W / 2) "y" 74 "size" 1 "align" "center" "color" "#f1e9d6" "outline" [1 "#1c2430"])
+        faded(hash-map("text" "press Space" "x" (W / 2) "y" 150 "size" 1 "align" "center" "color" "#f1e9d6" "outline" [1 "#1c2430"]) (0.6 + (0.4 * det-sin((s.t * 3)))))
+    else: vector()
+
+defn ending(s):
+  c =: get(s "clear" 0)
+  if c > 0:
+    then:
+      vector:
+        faded(hash-map("text" "The fog lifts." "x" (W / 2) "y" 136 "size" 2 "align" "center" "color" "#ffd27a" "outline" [1 "#1c2430"]) c)
+        faded(hash-map("text" "The boat can cross again." "x" (W / 2) "y" 160 "size" 1 "align" "center" "color" "#f1e9d6" "outline" [1 "#1c2430"]) c)
+    else: vector()
+
+defn dark(s):
+  if s.going:
+    then:
+      k =: 1 - (abs((s.going.t - (FADE / 2))) / (FADE / 2))
+      vector: faded(hash-map("rect" vector(0 0 W H) "color" "#12151d") clamp(k 0 1))
+    else: vector()

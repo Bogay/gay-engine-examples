@@ -1,0 +1,129 @@
+!ys-0
+
+# The scripts the scene files' entities name. Each changes only its own entity; what
+# touches the rest of the game (talking, taking, leaving, ringing) is an event that
+# src/30-play.ys handles.
+
+SPEED =: 78
+
+# The hero's feet: a box 10 wide and 6 high that ends at pos.
+defn feet(pos): hash-map("x" (pos.0 - 5) "y" (pos.1 - 6) "w" 10 "h" 6)
+
+# The box an entity stands on (props foot: [w, h]), or nil.
+defn footing(e):
+  f =: get-in(e ["props" "foot"])
+  =>: when(f hash-map("x" (e.pos.0 - (f.0 / 2)) "y" (e.pos.1 - f.1) "w" f.0 "h" f.1))
+
+defn solid-at?(ctx x y): get-in(ctx.solid [int(floor((y / 16))) int(floor((x / 16)))] true)
+
+defn blocked?(ctx pos):
+  b =: feet(pos)
+  corners =: vector(vector(b.x b.y) vector((b.x + 9) b.y) vector(b.x (b.y + 5)) vector((b.x + 9) (b.y + 5)))
+  =>: (boolean(some(\(solid-at?(ctx _.0 _.1)) corners)) || boolean(some(\(hit?(b _)) ctx.feet)))
+
+# What the hero would use: the nearest entity tagged `use` within reach of the spot in
+# front of them.
+defn facing(hero):
+  d =: get({"up" [0 -10] "down" [0 10] "left" [-10 0] "right" [10 0]} hero.props.face [0 0])
+  =>: vector((hero.pos.0 + d.0) (hero.pos.1 + d.1))
+
+defn usable(s):
+  hero =: scene-entity(s "hero")
+  if hero:
+    then:
+      spot =: facing(hero)
+      near =: filter(\(v-dist(_.pos spot) < get-in(_ ["props" "reach"] 20)) scene-find(s "use"))
+      =>: first(sort-by(\(v-dist(_.pos spot)) near))
+    else: nil
+
+defscript hero:
+  props::
+    face: {type: string, default: down, options: [down, up, left, right]}
+  emits:: [use]
+  defn step(e ctx in):
+    act =: input-actions(in ctx.s.binds)
+    d =: input-vec(act.held "left" "right" "up" "down")
+    k =: (SPEED * in.dt) / if((not(zero?(d.0)) && not(zero?(d.1))) 1.41421356 1)
+    px =: vector((e.pos.0 + (d.0 * k)) e.pos.1)
+    p =: if(blocked?(ctx px) e.pos px)
+    py =: vector(p.0 (p.1 + (d.1 * k)))
+    p =: if(blocked?(ctx py) p py)
+    face =: cond((d.0 < 0) "left" (d.0 > 0) "right" (d.1 < 0) "up" (d.1 > 0) "down" true e.props.face)
+    way =: if(contains?(set(["left" "right"]) face) "side" face)
+    clip =: str(if((d == [0 0]) "hero-" "hero-walk-") way)
+    e =: assoc-in(assoc-in(assoc(e "pos" p) ["props" "face"] face) ["look" "flip-x"] (face == "left"))
+    e =: if((get-in(e ["anim" "clip"]) == clip) e assoc(e "anim" hash-map("clip" clip "t" 0)))
+    it =: when(act.pressed.use usable(ctx.s))
+    =>: if(it emit(e "use" hash-map("to" it.id)) e)
+
+# The lantern in the hero's hand lights the dark once Orla has handed it over.
+defscript lantern:
+  defn step(e ctx in):
+    on =: boolean(some(\(_ == "lantern") ctx.s.bag))
+    assoc-in e ["look" "energy"]: if(on (1.1 + (0.06 * det-sin((ctx.s.t * 9)))) 0.15)
+
+# Somebody or something with words: a node of dialogue/bellmarsh.yarn.
+defscript talker:
+  props::
+    node: {type: string, doc: 'the yarn node to start'}
+  emits:: [talk]
+  defn on-use(e ev ctx): emit(e "talk" hash-map("node" e.props.node))
+
+# Something to pick up by walking over it.
+defscript pickup:
+  props::
+    item: {type: string, options: [key, rope, clapper, lantern]}
+  emits:: [take]
+  defn step(e ctx in):
+    hero =: scene-entity(ctx.s "hero")
+    if (hero && (v-dist(hero.pos e.pos) < 12)):
+      then: emit(e "take" hash-map("item" e.props.item))
+      else: e
+
+# A way out: step on it to go to entity `at` of scene `to`. With `needs`, only once that
+# item is in the bag; until then the node `locked` says why not.
+defscript door:
+  props::
+    to: {type: string, options: [quay, marsh, chapel, undercroft]}
+    at: {type: string, doc: 'the entity in that scene to arrive at'}
+    size: {doc: '[w, h] of the ground it covers, up from pos'}
+    needs: {type: string}
+    locked: {type: string, doc: 'the yarn node that says it is locked'}
+  emits:: [leave, talk]
+  defn step(e ctx in):
+    hero =: scene-entity(ctx.s "hero")
+    box =: hash-map("x" (e.pos.0 - (e.props.size.0 / 2)) "y" (e.pos.1 - e.props.size.1) "w" e.props.size.0 "h" e.props.size.1)
+    on =: boolean((hero && hit?(feet(hero.pos) box)))
+    open =: (nil?(e.props.needs) || boolean(some(\(_ == e.props.needs) ctx.s.bag)))
+    e2 =: assoc(e "on" on)
+    cond:
+      (not(on) || get(e "on")): e2
+      open: emit(e2 "leave" hash-map("place" e.props.to "at" e.props.at))
+      else: emit(e2 "talk" hash-map("node" e.props.locked "sound" "locked"))
+
+# A lever sends `pulled`; the gates that listen to it open and close.
+defscript lever:
+  props::
+    on: {type: bool, default: false}
+  emits:: [pulled]
+  defn step(e ctx in): assoc-in(e ["look" "region"] if(e.props.on "lever-on" "lever-off"))
+  defn on-use(e ev ctx): emit(assoc-in(e ["props" "on"] not(e.props.on)) "pulled")
+
+defscript gate:
+  props::
+    open: {type: bool, default: false}
+  defn step(e ctx in): assoc-in(e ["look" "region"] if(e.props.open "gate-open" "gate"))
+  defn on-pulled(e ev ctx): assoc-in(e ["props" "open"] not(e.props.open))
+
+# One of the three bells. It rings once `needs` is in the bag; `node` is what is said about
+# it, before and after.
+defscript bell:
+  props::
+    sound: {type: string, options: [bell, bell-high, bell-low]}
+    needs: {type: string}
+    node: {type: string}
+  emits:: [ring, talk]
+  defn on-use(e ev ctx):
+    if (nil?(e.props.needs) || boolean(some(\(_ == e.props.needs) ctx.s.bag))):
+      then: emit(e "ring" hash-map("sound" e.props.sound))
+      else: emit(e "talk" hash-map("node" e.props.node))

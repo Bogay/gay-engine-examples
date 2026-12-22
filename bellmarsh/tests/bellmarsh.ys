@@ -1,0 +1,83 @@
+!ys-0
+
+# A playthrough: walk the way a player would, from the first word to the third bell.
+# go walks to a point (one axis, then the other), tap presses Space, hear reads to the end
+# of a talk.
+
+defn key-for(s x y):
+  p =: get-in(s ["entities" "hero" "pos"])
+  cond:
+    ((x - p.0) > 1): "right"
+    ((p.0 - x) > 1): "left"
+    ((y - p.1) > 1): "down"
+    ((p.1 - y) > 1): "up"
+    else: nil
+
+defn go(s x y):
+  loop s s, n 0:
+    k =: key-for(s x y)
+    if ((n > 600) || nil?(k) || s.going || dlg-running?(s)):
+      then: s
+      else: recur(test-step(s {"keys" [k]}) (n + 1))
+
+defn path(s & points): reduce(\(go(_1 _2.0 _2.1)) s points)
+
+defn idle(s n): nth(iterate(\(test-step(_ {})) s) n)
+
+defn tap(s): test-step(test-step(s {"pressed" ["space"] "keys" ["space"]}) {})
+
+defn hear(s):
+  loop s s, n 0:
+    if (dlg-running?(s) && (n < 60)): recur(tap(s) (n + 1)) s
+
+defn use(s): hear(tap(s))
+
+s0 =: test-init(1)
+s1 =: hear(tap(s0))
+orla =: use(path(s1 [178 214] [194 214]))
+early =: path(orla [178 186] [368 186] [368 138])
+marsh =: idle(path(hear(early) [368 186] [505 186]) 40)
+wall =: path(marsh [150 186] [232 186] [232 78])
+lever =: use(path(wall [232 80]))
+bell =: path(lever [232 104] [408 104] [408 252] [584 252] [584 214] [604 214] [604 152])
+rung1 =: use(bell)
+key =: hear(path(rung1 [604 172] [644 172]))
+back =: idle(path(key [604 172] [604 214] [584 214] [584 252] [408 252] [408 104] [232 104] [232 186] [4 186]) 40)
+chapel =: idle(path(back [368 186] [368 137]) 40)
+norope =: use(path(chapel [160 86]))
+under =: idle(path(norope [160 104] [264 104] [264 80]) 40)
+l1 =: use(path(under [56 100] [104 100] [104 78]))
+l2 =: use(path(l1 [104 108] [288 108] [288 128]))
+rope =: hear(path(l2 [248 128] [248 230] [344 230] [344 246]))
+again =: idle(path(rope [248 230] [248 108] [56 108] [56 62]) 40)
+rung2 =: use(path(again [264 104] [160 104] [160 86]))
+wren =: use(path(rung2 [160 104] [112 104]))
+home =: idle(path(wren [160 104] [160 236]) 40)
+rung3 =: use(path(home [368 186] [240 186] [240 172]))
+end =: idle(rung3 300)
+
+=>: check(
+  expect("starts on the title, over the quay" [s0.mode s0.place] ["title" "quay"])
+  expect("Orla hands over the lantern" orla.bag ["lantern"])
+  expect("the chapel is locked at first" early.place "quay")
+  truthy("and says so" dlg-running? early)
+  expect("the path leads to the marsh" marsh.place "marsh")
+  expect("the gate is shut" get-in(marsh ["entities" "gate" "props" "open"]) false)
+  expect("the lever opens the gate" get-in(lever ["entities" "gate" "props" "open"]) true)
+  expect("the marsh bell rings" rung1.rung ["marsh"])
+  expect("the key is taken" key.bag ["lantern" "key"])
+  expect("and gone from the scene" scene-entity(key "key") nil)
+  expect("back on the quay" back.place "quay")
+  expect("the key opens the chapel" chapel.place "chapel")
+  expect("no ring without the rope" norope.rung ["marsh"])
+  expect("down the stair" under.place "undercroft")
+  expect("lever one opens gate one and shuts gate two" [get-in(l1 ["entities" "gate1" "props" "open"]) get-in(l1 ["entities" "gate2" "props" "open"])] [true false])
+  expect("lever two opens gate two again" get-in(l2 ["entities" "gate2" "props" "open"]) true)
+  expect("the rope" rope.bag ["lantern" "key" "rope"])
+  expect("up again" again.place "chapel")
+  expect("the low bell rings" rung2.rung ["marsh" "chapel"])
+  expect("Wren gives the clapper" last(wren.bag) "clapper")
+  expect("three bells" rung3.rung ["marsh" "chapel" "quay"])
+  truthy("the fog lifts" \(_ > 0.9) get(end "clear" 0))
+  expect("the marsh lever stays pulled" get-in(end ["kept" "marsh" "lever" "on"]) true)
+  expect("scripts are in order" scripts-check(s0 scripts-table()) []))
