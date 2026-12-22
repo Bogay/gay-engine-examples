@@ -54,7 +54,7 @@ A machine's kind is a list of rules. One rule does one of three things:
 - The first `make` rule that has its items runs. `when: [[wire, '<', 6]]` adds conditions on what
   the machine holds (`<`, `<=`, `>`, `>=`), and all of them must hold.
 - For an item that arrives, the first rule that names it counts, and then a rule for `any`. An item
-  no rule wants stays on the belt and blocks it.
+  no rule wants stays on the belt and blocks it. Rules that `take` the same item share what is in.
 - An item one rule makes and another takes stays in the machine: a bench can make its own wire.
 - A kind may set `store`, how many of each item it takes in at least (default 2, and always enough
   for two runs), and `room`, how many made items may wait to get out before it stops (default 4).
@@ -107,4 +107,4 @@ view.
 
 `tests/factory.ys` in Millrace compares a belt with one that moves every item every tick, and a
 factory of sleeping machines with the same one where every machine wakes every tick, in reverse
-order.
+order. `tests/random.ys` does the second for 60 random factories.

@@ -25,24 +25,34 @@ FACTORY-NEVER =: -1000000000
 # ---- machine rules ----
 
 # What a kind's rules mean for an item that arrives: a map from the item (or
-# "any") to [what to do, its argument]. The first rule that names it counts.
+# "any") to [what to do, its argument]. The first rule that names it counts,
+# but rules that take the same item share its store: the largest one holds.
 defn factory-impl-on(on verb arg items):
   reduce(\(if(contains?(_1 _2) _1 assoc(_1 _2 vector(verb arg)))) on if(string?(items) vector(items) items))
 
+defn factory-impl-on-take(store on item n):
+  have =: get(on item)
+  most =: max(store (2 * n))
+  cond:
+    not(have): assoc(on item vector("take" most))
+    (have.0 == "take"): assoc(on item vector("take" max(have.1 most)))
+    else: on
+
 defn factory-impl-rule-on(store on r):
   cond:
-    r.take: reduce(\(factory-impl-on(_1 "take" max(store (2 * get(r.take _2))) vector(_2))) on keys(r.take))
+    r.take: reduce-kv(partial(factory-impl-on-take store) on r.take)
     r.pass: factory-impl-on(on "pass" r.to r.pass)
     r.eat: factory-impl-on(on "eat" nil r.eat)
     else: on
 
 # A kind as the step wants it: "makes" the rules that make something, "on"
 # what to do with each item that arrives, "inner" the items it makes for
-# itself (some rule takes them), which stay in.
+# itself (some rule takes them), which stay in: a map, not a set, so that a
+# machine's own rules come back from JSON as they were.
 defn factory-kind(k):
   makes =: filterv(\(some?(_.make)) k.rules)
   on =: reduce(partial(factory-impl-rule-on get(k "store" 2)) {} k.rules)
-  inner =: set(mapcat(\(keys(get(_ "take" {}))) k.rules))
+  inner =: reduce(\(assoc(_1 _2 true)) {} mapcat(\(keys(get(_ "take" {}))) k.rules))
   =>: assoc(k "makes" makes "on" on "inner" inner "room" get(k "room" 4))
 
 # ---- building ----
@@ -130,12 +140,13 @@ defn factory-impl-arrives(l):
     max((nth(l.items l.head) + l.len) (l.off + l.gap))
 
 # The tick there is room for one more at the start, or nil when that waits
-# for an item to get off.
+# for an item to get off. An empty line shorter than a gap is not free at
+# once either: the item that got off is still less than a gap ahead.
 defn factory-impl-room(l):
   end =: count(l.items)
   n =: quot((end - l.head) 2)
   cond:
-    (n == 0): 0
+    (n == 0): l.off + (l.gap - l.len)
     (n >= l.cap): nil
     else: max((nth(l.items (end - 2)) + l.gap) (l.off + (((n + 1) * l.gap) - l.len)))
 
