@@ -1,0 +1,63 @@
+!ys-0
+
+# Daylight: every lens throws a beam, worked out new each tick. It runs to
+# the first solid thing, bends off mirrors and goes through panes. A mirror
+# keeps some of it, so the beam's strength has to be passed along the
+# things it meets in order: a scene-scan over them.
+
+MIRROR-KEEPS =: 0.85
+BEAM-REACH =: 60
+
+defn mirror-normal(e): vector(det-sin(prop(e "turn")) 0 det-cos(prop(e "turn")))
+defn mirror-middle(e): v3-add(e.pos [0 1.25 0])
+
+# A mirror is a square that shines on both sides.
+defn mirror-hit(ray e):
+  n =: mirror-normal(e)
+  toward =: v3-dot(ray.dir n)
+  when (abs(toward) > 0.01):
+    t =: v3-dot(v3-sub(mirror-middle(e) ray.origin) n) / toward
+    off =: v3-sub(ray3-at(ray t) mirror-middle(e))
+    side =: v3-dot(off vector(n.2 0 (- n.0)))
+    =>: when(((t > 0.01) && (abs(side) < 0.6) && (abs(off.1) < 0.6)) hash-map("mirror" e.id "n" n "t" t))
+
+defn catcher-hit(ray e):
+  hit =: box-hit(ray box-of(e.id e.pos [0.8 0.8 0.8] false))
+  =>: when(hit hash-map("catcher" e.id "t" hit.t))
+
+defn reflect(d n): v3-sub(d v3-scale(n (2 * v3-dot(d n))))
+
+defn beam-hit(s boxes ray):
+  mirrors =: map(\(mirror-hit(ray _)) scene-find(s "mirror"))
+  catchers =: map(\(catcher-hit(ray _)) scene-find(s "catcher"))
+  =>: reduce(nearer first-box(ray boxes) concat(mirrors catchers vector(first-pane(s ray))))
+
+# One lens's beam: {"segs" [[from to] ..] "met" [ids of what it met]}.
+defn beam-path(s boxes from dir):
+  loop [ray ray3(from dir) segs [] met [] left 12]:
+    hit =: beam-hit(s boxes ray)
+    to =: ray3-at(ray if(hit hit.t BEAM-REACH))
+    segs =: conj(segs vector(ray.origin to))
+    P =: when(hit get(s.panes hit.pane))
+    Q =: when(P get(s.panes sister(hit.pane)))
+    cond:
+      (left == 0): hash-map("segs" segs "met" met)
+      P: recur(ray3(pane-point(P Q to) pane-turn(P Q ray.dir)) segs met (left - 1))
+      (hit && hit.mirror): recur(ray3(to reflect(ray.dir hit.n)) segs conj(met hit.mirror) (left - 1))
+      (hit && hit.catcher): hash-map("segs" segs "met" conj(met hit.catcher))
+      else: hash-map("segs" segs "met" met)
+
+# The light passed along: each thing takes what reaches it, and a mirror
+# hands on its share.
+defn take-light(power e): vector(if((e.script == "mirror") (power * MIRROR-KEEPS) power) assoc(e "power" max(get(e "power" 0) power)))
+
+defn light-lens(s boxes acc e):
+  path =: beam-path(s boxes v3-add(e.pos v3-scale(prop(e "dir") 0.35)) prop(e "dir"))
+  =>: vector(first(scene-scan(first(acc) path.met 1.0 take-light)) into(second(acc) path.segs))
+
+defn light-stage(s in):
+  dark =: \(assoc-in(_1 ["entities" _2 "power"] 0))
+  ids =: map(\(get(_ "id")) concat(scene-find(s "mirror") scene-find(s "catcher")))
+  boxes =: vec(concat(s.still moving-boxes(s true)))
+  r =: reduce(partial(light-lens s boxes) vector(reduce(dark s ids) []) scene-find(s "lens"))
+  =>: assoc(first(r) "beams" second(r))

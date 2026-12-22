@@ -1,95 +1,126 @@
 !ys-0
 
-# The two sister panes. A pane sits on one face of a solid cell: `cell`,
-# `n` the way the face looks (into the air) and `up` the way its top is.
-# Whatever goes into one comes out of the other, turned the way the panes
-# are turned: out of a floor pane after a fall is out of a wall pane at the
-# same speed.
+# The two sister panes, and rays through the tower. A pane is a window
+# standing on a pale face: `pos` its middle, `n` the way it faces, `up` the
+# way its top points. Whatever goes into one comes out of the other, turned
+# the way the panes are turned: a fall into a floor pane is a flight out of
+# a wall pane at the same speed.
 
 PANES =: vector("rose" "jade")
 PANE-COLORS =::
   rose: '#ff6f91'
   jade: '#3fd6a0'
+PANE-W =: 1.4        # a pane's size
+PANE-H =: 2.3
+PANE-LIFT =: 0.02    # how far it stands off its slab
+WEIGHT =: 0.8        # a counterweight's side
 
-defn other-pane(name): if((name == "rose") "jade" "rose")
-
-# A pane's top: straight up on a wall; on a floor or a ceiling, the way
-# the glasswright faced when setting it.
-defn pane-up(n yaw):
-  fx =: (- det-sin(yaw))
-  fz =: (- det-cos(yaw))
-  cond:
-    not(zero?(n.1)): if((abs(fx) > abs(fz)) vector(sgn(fx) 0 0) vector(0 0 sgn(fz)))
-    else: vector(0 1 0)
-
+defn sister(name): if((name == "rose") "jade" "rose")
+defn paired?(s): boolean(s.panes.rose && s.panes.jade)
+defn clamp-to(v lo hi): max(lo min(hi v))
 defn pane-right(p): v3-cross(p.up p.n)
 
-defn pane-mid(p): v3-add(cell-mid(p.cell) p.n)
+# How far point q is in front of pane p, and where it is on its face.
+defn pane-ahead(p q): v3-dot(v3-sub(q p.pos) p.n)
+defn pane-u(p q): v3-dot(v3-sub(q p.pos) pane-right(p))
+defn pane-v(p q): v3-dot(v3-sub(q p.pos) p.up)
+defn on-pane?(p q mu mv): (abs(pane-u(p q)) <= ((PANE-W / 2) - mu)) && (abs(pane-v(p q)) <= ((PANE-H / 2) - mv))
 
-defn paired?(s): boolean(s.panes.rose && s.panes.jade)
-
-# A direction through pane P, as it comes out of pane Q: its parts along
-# P's right, up and normal become Q's -right, up and -normal.
+# A direction into pane P as it comes out of pane Q: its parts along P's
+# right, up and normal become Q's -right, up and -normal.
 defn pane-turn(P Q v):
   a =: v3-dot(v pane-right(P))
   b =: v3-dot(v P.up)
   c =: v3-dot(v P.n)
   =>: v3-add(v3-add(v3-scale(pane-right(Q) (- a)) v3-scale(Q.up b)) v3-scale(Q.n (- c)))
 
-defn pane-point(P Q p): v3-add(pane-mid(Q) pane-turn(P Q v3-sub(p pane-mid(P))))
+defn pane-point(P Q p): v3-add(Q.pos pane-turn(P Q v3-sub(p P.pos)))
 
-# The axis a pane's face is across (0 x, 1 y, 2 z).
-defn n-axis(n): if(zero?(n.0) if(zero?(n.1) 2 1) 0)
+# ---- rays
 
-# Does a body from lo to hi fit in the pane's face, on the face's two axes?
-defn fits-axis?(p lo hi k):
-  a =: get(p.cell k) * CELL
-  =>: (get(lo k) >= (a - 0.02)) && (get(hi k) <= (a + CELL + 0.02))
+defn box-of(id pos size pale): hash-map("id" id "box" box3(pos size) "pos" pos "size" size "pale" pale)
 
-defn fits-face?(p lo hi):
-  k =: n-axis(p.n)
-  =>: every?(\((_ == k) || fits-axis?(p lo hi _)) [0 1 2])
+defn tagged?(e tag): boolean(some(\(_ == tag) get(e "tags" [])))
 
-defn pane-on?(p c lo hi): (p.cell == c) && fits-face?(p lo hi)
+# What never moves, worked out once when a floor starts.
+defn still-boxes(s):
+  walls =: filter(\(tagged?(_ "iron") || tagged?(_ "pale")) vals(s.entities))
+  =>: mapv(\(box-of(_.id _.pos _.scale tagged?(_ "pale"))) sort-by(\(get(_ "id")) walls))
 
-# A pane lets a body that fits in its face into its cell, while it has a
-# sister to send the body to.
-defn pane-lets?(s c lo hi):
-  =>: paired?(s) && (pane-on?(s.panes.rose c lo hi) || pane-on?(s.panes.jade c lo hi))
+# What moves and stops a ray: shutters and, for light and eyes, the weights.
+defn moving-boxes(s weights):
+  shut =: map(\(box-of(_.id _.pos _.scale false)) scene-find(s "shutter"))
+  loads =: if(weights map(\(box-of(_.id weight-pos(s _.id) [WEIGHT WEIGHT WEIGHT] false)) scene-find(s "weight")) [])
+  =>: concat(shut loads)
 
-# Which pane, if any, a body's middle went through from b0 to b1.
-defn crossed(s b0 b1):
-  m0 =: body-mid(b0)
-  m1 =: body-mid(b1)
-  went =:
-    fn(name):
-      p =: get(s.panes name)
-      c =: pane-mid(p)
-      =>: (v3-dot(v3-sub(m0 c) p.n) > 0) && (v3-dot(v3-sub(m1 c) p.n) <= 0) && fits-face?(p body-min(b1) body-max(b1))
-  =>: when(paired?(s) first(filter(went PANES)))
+defn weight-pos(s id): get(phys-body(s id) "pos") || get-in(s ["entities" id "pos"])
 
-defn clamp-to(v lo hi): max(lo min(hi v))
+defn nearer(a b): if((b && (not(a) || (b.t < a.t))) b a)
 
-# Keep a body that came out of pane Q inside Q's face on its two axes.
-defn fit-in-face(Q b):
-  k =: n-axis(Q.n)
-  lo =: \((get(Q.cell _) * CELL) + 0.01)
-  hi =: \(((get(Q.cell _) + 1) * CELL) - 0.01)
-  bx =: if((k == 0) b assoc(b "x" clamp-to(b.x (lo(0) + b.hw) (hi(0) - b.hw))))
-  by =: if((k == 1) bx assoc(bx "y" clamp-to(bx.y lo(1) (hi(1) - bx.h))))
-  =>: if((k == 2) by assoc(by "z" clamp-to(by.z (lo(2) + by.hw) (hi(2) - by.hw))))
+defn box-hit(ray b):
+  t =: ray3-box(ray b.box)
+  =>: when((t && (t > 0.001)) assoc(b "t" t))
 
-# Send a body through pane `name` to its sister: place and speed turned.
-defn through(s name b):
-  P =: get(s.panes name)
-  Q =: get(s.panes other-pane(name))
-  m =: pane-point(P Q body-mid(b))
-  v =: pane-turn(P Q vector(b.vx b.vy b.vz))
-  =>: fit-in-face(Q merge(b hash-map("x" m.0 "y" (m.1 - (b.h / 2)) "z" m.2 "vx" v.0 "vy" v.1 "vz" v.2)))
+# The first box along a ray, with "t" how far: or nil.
+defn first-box(ray boxes): reduce(\(nearer(_1 box-hit(ray _2))) nil boxes)
 
-# Setting a pane where the glasswright looks: only on pale stone, never on
-# a fixed pane or on its sister's face.
-defn can-set?(s name hit):
-  P =: get(s.panes name)
-  Q =: get(s.panes other-pane(name))
-  =>: boolean(hit && (get(s.lv.cells hit.cell) == "o") && not(P && P.fixed) && not(Q && (Q.cell == hit.cell) && (Q.n == hit.n)))
+defn clear-between?(s a b):
+  to =: v3-sub(b a)
+  dist =: v3-len(to)
+  hit =: first-box(ray3(a v3-scale(to (1 / dist))) concat(s.still moving-boxes(s true)))
+  =>: not(hit) || (hit.t > dist)
+
+# Where the ray goes into pane `name`, from in front: {"pane" "t"} or nil.
+defn pane-hit(s ray name):
+  p =: get(s.panes name)
+  toward =: when(p v3-dot(ray.dir p.n))
+  when (toward && (toward < -0.001)):
+    t =: (- pane-ahead(p ray.origin)) / toward
+    =>: when(((t > 0) && on-pane?(p ray3-at(ray t) 0 0)) hash-map("pane" name "t" t))
+
+defn first-pane(s ray): when(paired?(s) nearer(pane-hit(s ray "rose") pane-hit(s ray "jade")))
+
+# ---- setting a pane
+
+# The face of box b that point p is on: the axis where p is farthest out.
+defn face-normal(b p):
+  rel =: v3-sub(p b.pos)
+  out =: map(\(abs(get(rel _)) / (get(b.size _) / 2)) [0 1 2])
+  k =: first(sort-by(\(- nth(out _)) [0 1 2]))
+  =>: assoc([0 0 0] k if((get(rel k) < 0) -1 1))
+
+# A pane's top: straight up on a wall; on a floor or a ceiling, the way the
+# glasswright faces.
+defn flat-dir(yaw):
+  x =: (- det-sin(yaw))
+  z =: (- det-cos(yaw))
+  =>: if((abs(x) > abs(z)) vector(if((x > 0) 1 -1) 0 0) vector(0 0 if((z > 0) 1 -1)))
+
+defn along(size axis): (abs((axis.0 * size.0)) + abs((axis.1 * size.1)) + abs((axis.2 * size.2))) / 2
+
+# The pane that box hit b takes at p: slid to fit the face, or nil when the
+# face is too small for one.
+defn pane-at(b p yaw):
+  n =: face-normal(b p)
+  up =: if((n.1 == 0) [0 1 0] flat-dir(yaw))
+  right =: v3-cross(up n)
+  room-u =: along(b.size right) - (PANE-W / 2)
+  room-v =: along(b.size up) - (PANE-H / 2)
+  rel =: v3-sub(p b.pos)
+  u =: clamp-to(v3-dot(rel right) (- room-u) room-u)
+  v0 =: clamp-to(v3-dot(rel up) (- room-v) room-v)
+  # Near the foot of a wall it stands on it, so there is no sill to climb.
+  v =: if(((n.1 == 0) && ((v0 + room-v) < 0.5)) (- room-v) v0)
+  out =: v3-scale(n (along(b.size n) + PANE-LIFT))
+  pos =: v3-add(v3-add(b.pos out) v3-add(v3-scale(right u) v3-scale(up v)))
+  =>: when(((room-u > -0.001) && (room-v > -0.001)) hash-map("pos" pos "n" n "up" up "age" 0))
+
+defn panes-overlap?(a b):
+  =>: boolean(b && (v3-dot(a.n b.n) > 0.9) && (abs(pane-ahead(b a.pos)) < 0.1) && (abs(pane-u(b a.pos)) < PANE-W) && (abs(pane-v(b a.pos)) < PANE-H))
+
+# Pane `name` where the ray lands, or nil: only on pale stone, never where
+# a pane is fixed or on its sister.
+defn pane-from(s name ray yaw):
+  hit =: first-box(ray concat(s.still moving-boxes(s false)))
+  new =: when((hit && hit.pale) pane-at(hit ray3-at(ray hit.t) yaw))
+  =>: when((new && not(get-in(s ["panes" name "fixed"])) && not(panes-overlap?(new get(s.panes sister(name))))) new)

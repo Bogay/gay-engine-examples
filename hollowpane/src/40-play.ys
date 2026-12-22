@@ -1,174 +1,308 @@
 !ys-0
 
-# One update of play: look and walk, set panes, carry the counterweight,
-# go through panes, plates and shutters, and the way up.
+# One tick of play, as a pipeline of stages (docs: script, "The tick
+# pipeline"). `s.ctl` holds this tick's controls, from the keys or from the
+# autopilot; `s.at` is the glasswright's middle and `s.vel` their speed.
 
-SPEED =: 5.2
-JUMP =: 6.6
-EYE =: 1.55
+SPEED =: 4.8
+JUMP =: 6.2
+GRAVITY =: 12.5
+MAX-FALL =: 24
+EYE =: 0.65          # above the middle
+TALL =: 0.86         # half the glasswright's height, and
+WIDE =: 0.36         # half their width, with the skin
 TURN =: 2.4          # radians a second on the arrows
-LOOK =: 0.0035       # radians a pixel of mouse motion
-REACH =: 1.6         # how far ahead the counterweight is held
-GRAB-REACH =: 2.8
+LOOK =: 0.0026       # radians a pixel of mouse motion
+HOLD =: 1.7          # how far ahead the counterweight is held
+REACH =: 2.7         # how far a hand reaches
+HEALTH =: 100
 
-defn body(x y z hw h):
-  hash-map("x" x "y" y "z" z "vx" 0 "vy" 0 "vz" 0 "hw" hw "h" h "ground" false)
+# ---- starting a floor
 
-defn cell-feet(c): vector(((c.0 * CELL) + 1) (c.1 * CELL) ((c.2 * CELL) + 1))
+defn scene-pane(e): hash-map("pos" e.pos "n" prop(e "n") "up" prop(e "up") "age" 9 "fixed" true)
 
-defn new-player(lv):
-  f =: cell-feet(lv.start)
-  =>: merge(body(f.0 f.1 f.2 0.3 1.7) hash-map("yaw" lv.yaw "pitch" 0))
+defn start-floor(s n):
+  name =: floor-file(n)
+  old =: if(s.scene-name engine-split(scene-despawn(s s.scene-name)) vector(s []))
+  file =: scene-file(old.0 name)
+  spawned =: engine-split(scene-spawn(old.0 file))
+  s1 =: spawned.0
+  man =: scene-entity(s1 "glasswright")
+  panes =: into({} map(\(vector(prop(_ "color") scene-pane(_))) scene-find(s1 "pane")))
+  s2 =: merge(s1 hash-map(
+    "scene" "play" "floor" n "scene-name" name "still" still-boxes(s1) "panes" panes
+    "at" man.pos "vel" [0 0 0] "yaw" prop(man "yaw") "pitch" 0 "ground" false "turned" nil
+    "health" HEALTH "hurt-t" 9 "ray" nil "carry" nil "beams" [] "events" [] "tweens" {}
+    "t" 0 "msg" floor-info(n).hint "msg-t" 0 "bot" {"i" 0 "n" 0}))
+  =>: apply(fx s2 scene-physics(file) concat(old.1 spawned.1))
 
-defn new-box(lv):
-  when lv.box:
-    f =: cell-feet(lv.box)
-    =>: body(f.0 f.1 f.2 0.4 0.8)
+# ---- looking and setting panes
 
-defn fixed-panes(lv):
-  pane =: \(vector(_.pane hash-map("cell" _.cell "n" _.n "up" pane-up(_.n 0) "fixed" true)))
-  =>: into(hash-map() map(pane lv.fixed))
+defn eye(s): v3-add(s.at vector(0 EYE 0))
 
-defn start-level(s i):
-  lv =: load-level(i)
-  s1 =: merge(s hash-map("scene" "play" "li" i "lv" lv "p" new-player(lv) "box" new-box(lv)
-                          "carry" false "open" false "t" 0 "clear-t" 0 "msg-t" 0
-                          "bot" hash-map("i" 0 "n" 0)))
-  =>: refresh-vis(assoc(s1 "panes" fixed-panes(lv)))
+defn look-dir(s):
+  cp =: det-cos(s.pitch)
+  =>: vector((- (det-sin(s.yaw) * cp)) det-sin(s.pitch) (- (det-cos(s.yaw) * cp)))
 
-defn eye(p): vector(p.x (p.y + EYE) p.z)
-
-defn look-dir(p):
-  cp =: det-cos(p.pitch)
-  =>: vector((- (det-sin(p.yaw) * cp)) det-sin(p.pitch) (- (det-cos(p.yaw) * cp)))
-
-defn sfx-out(s sound): update-in(s ["out"] \(conj(_ play-sound(sound))))
-
-# The controls this update, from the keys and the mouse (or the autopilot).
-defn act-on(act name): if(get(act.held name) 1 0)
-
-defn read-controls(s in):
-  act =: input-actions(in s.binds)
-  md =: if(mouse-locked?(in) mouse-delta(in) [0 0])
-  =>: hash-map(
-    "fwd" (act-on(act "forward") - act-on(act "back"))
-    "side" (act-on(act "right") - act-on(act "left"))
-    "turn" (((act-on(act "turn-left") - act-on(act "turn-right")) * TURN * in.dt) - (md.0 * LOOK))
-    "look" (((act-on(act "look-up") - act-on(act "look-down")) * TURN * in.dt) - (md.1 * LOOK))
-    "jump" boolean(get(act.pressed "jump"))
-    "rose" boolean(get(act.pressed "pane-rose"))
-    "jade" boolean(get(act.pressed "pane-jade"))
-    "grab" boolean(get(act.pressed "grab")))
-
-# Yaw and pitch for looking along d.
-defn face-along(p d):
-  flat =: msqrt(((d.0 * d.0) + (d.2 * d.2)))
-  =>: if((flat < 0.05) p assoc(p "yaw" det-atan2((- d.0) (- d.2)) "pitch" clamp-to(det-atan2(d.1 flat) -1.45 1.45)))
-
-defn msqrt(x): clojure::math/sqrt(x)
-
-defn walk(p ctl dt):
-  yaw =: p.yaw + ctl.turn
-  fx =: (- det-sin(yaw))
-  fz =: (- det-cos(yaw))
-  mx =: (fx * ctl.fwd) + (det-cos(yaw) * ctl.side)
-  mz =: (fz * ctl.fwd) - (det-sin(yaw) * ctl.side)
-  len =: max(msqrt(((mx * mx) + (mz * mz))) 1)
-  tx =: (mx / len) * SPEED
-  tz =: (mz / len) * SPEED
-  moving =: not(zero?(ctl.fwd)) || not(zero?(ctl.side))
-  # On the ground the walk is the speed.
-  k =: min(1 (2.5 * dt))
-  # In the air the speed carries on (a fling flies) and the keys only
-  # steer it a little; a walking-speed hop with no keys settles.
-  slow =: ((p.vx * p.vx) + (p.vz * p.vz)) <= (SPEED * SPEED * 1.1)
-  vx =: if(p.ground tx if(moving (p.vx + ((tx - p.vx) * k)) if(slow (p.vx * (1 - (3 * k))) p.vx)))
-  vz =: if(p.ground tz if(moving (p.vz + ((tz - p.vz) * k)) if(slow (p.vz * (1 - (3 * k))) p.vz)))
-  vy =: if((p.ground && ctl.jump) JUMP p.vy)
-  =>: merge(p hash-map("yaw" yaw "pitch" clamp-to((p.pitch + ctl.look) -1.45 1.45) "vx" vx "vz" vz "vy" vy))
-
-# Through a pane, the glasswright also turns to look the way it leads.
-defn pass-player(s name p):
-  P =: get(s.panes name)
-  Q =: get(s.panes other-pane(name))
-  p2 =: through(s name p)
-  =>: face-along(p2 pane-turn(P Q look-dir(p)))
-
-# Where the held counterweight should be: ahead of the eyes.
-defn held-at(s p):
-  at =: v3-add(v3-add(eye(p) v3-scale(look-dir(p) REACH)) [0 -0.45 0])
-  =>: merge(s.box hash-map("x" at.0 "y" (at.1 - 0.4) "z" at.2 "vx" 0 "vy" 0 "vz" 0))
-
-defn fell?(b): b.y < -14
-
-defn step-player(s ctl dt):
-  p0 =: s.p
-  p1 =: body-step(s walk(p0 ctl dt) dt)
-  went =: crossed(s p0 p1)
-  p2 =: if(went pass-player(s went p1) p1)
-  s1 =: assoc(s "p" p2)
-  s2 =: if((went && s.carry) assoc(s1 "box" through(s went s1.box)) s1)
-  s3 =: if(went sfx-out(s2 "pass") s2)
-  if fell?(p2):
-    then: sfx-out(assoc(s3 "p" new-player(s.lv) "carry" false) "lost")
-    else: s3
-
-defn step-box(s dt):
-  b =: s.box
+defn look-stage(s in):
+  pitch =: clamp-to((s.pitch + s.ctl.look) -1.5 1.5)
+  s1 =: assoc(s "yaw" (s.yaw + s.ctl.turn) "pitch" pitch)
   cond:
-    not(b): s
-    s.carry:
-      want =: held-at(s s.p)
-      cond:
-        not(body-hits?(s want)): assoc(s "box" want)
-        (v3-dist(body-mid(b) body-mid(want)) > 2.5): assoc(s "carry" false)
-        else: s
-    else:
-      b1 =: body-step(s b dt)
-      went =: crossed(s b b1)
-      b2 =: if(went through(s went b1) b1)
-      =>: assoc(s "box" if(fell?(b2) new-box(s.lv) b2))
-
-defn grab(s):
-  b =: s.box
-  e =: eye(s.p)
-  to =: when(b v3-sub(body-mid(b) e))
-  near =: to && (v3-len(to) < GRAB-REACH) && (v3-dot(v3-norm(to) look-dir(s.p)) > 0.7)
-  cond:
-    s.carry: sfx-out(assoc(s "carry" false "box" merge(b hash-map("vx" s.p.vx "vy" 0 "vz" s.p.vz))) "drop")
-    near: sfx-out(assoc(s "carry" true) "grab")
-    else: s
+    s.ctl.rose: set-pane(s1 "rose")
+    s.ctl.jade: set-pane(s1 "jade")
+    else: s1
 
 defn set-pane(s name):
-  p =: s.p
-  hit =: ray-cells(s eye(p) look-dir(p) 60)
-  if can-set?(s name hit):
-    then: sfx-out(refresh-vis(assoc-in(s ["panes" name] hash-map("cell" hit.cell "n" hit.n "up" pane-up(hit.n p.yaw)))) str("set-" name))
-    else: sfx-out(s "fizzle")
+  p =: pane-from(s name ray3(eye(s) look-dir(s)) s.yaw)
+  if p:
+    then: play-at(assoc-in(s ["panes" name] p) str("set-" name) p)
+    else: fx(s play-sound("fizzle"))
 
-# A plate is pressed by a body standing in its cell.
-defn on-plate?(b c):
-  b && (cell-of(b.x) == c.0) && (cell-of(b.z) == c.2) && (b.y >= ((c.1 * CELL) - 0.05)) && (b.y < ((c.1 * CELL) + 0.35))
+# An effect (vfx/) standing on a pane, thrown the way the pane faces.
+defn play-at(s effect p):
+  vfx-play-3d(s effect v3-add(p.pos v3-scale(p.n 0.1)) {"with" {"dir" p.n}})
 
-defn pressed?(s c): on-plate?(s.p c) || on-plate?(s.box c)
+# ---- events the game itself answers
 
-defn step-plates(s):
-  plates =: s.lv.plates
-  open =: seq(plates) && every?(partial(pressed? s) plates)
+defn on-slide(s ev): tween-to(s ev.from "props.lift" ev.lift ev.secs "in-out-cubic")
+
+defn on-hurt(s ev):
+  s1 =: assoc(s "health" (s.health - ev.damage) "hurt-t" 0 "why" ev.why)
+  =>: if(ev.ray assoc(s1 "ray" hash-map("from" ev.ray "t" 0.15)) s1)
+
+# Which sounds the tower makes when a thing changes.
+defn on-opened(s ev): fx(s play-sound("open"))
+defn on-closed(s ev): fx(s play-sound("shut"))
+defn on-thrown(s ev): fx(s play-sound("lever"))
+
+HANDLERS =: hash-map("slide" on-slide "hurt" on-hurt "opened" on-opened "closed" on-closed "thrown" on-thrown)
+
+# Parents first, so a warden aims from where its gantry stands this tick.
+defn scripts-stage(s in):
+  r =: scripts-step-tree(s in scripts-table() fn([s in] hash-map("poses" scene-world-all(s))))
+  =>: apply(fx events-add(r.0 r.1) r.2)
+
+# ---- hands: the counterweight, mirrors and levers
+
+# Where a hand takes hold of a thing.
+defn grip(s e):
+  case e.script:
+    "mirror": mirror-middle(e)
+    "lever": v3-add(e.pos [0 0.5 0])
+    else: weight-pos(s e.id)
+
+# How far off thing e is, as [distance e], when a hand can reach it.
+defn in-reach(s e):
+  to =: v3-sub(grip(s e) eye(s))
+  d =: v3-len(to)
+  =>: when(((d < REACH) && (v3-dot(v3-norm(to) look-dir(s)) > 0.75)) vector(d e))
+
+# The nearest thing a hand can use in front of the glasswright, or nil.
+defn use-target(s):
+  things =: concat(scene-find(s "weight") scene-find(s "mirror") scene-find(s "lever"))
+  =>: second(first(sort-by(first keep(partial(in-reach s) things))))
+
+defn hands-stage(s in):
+  t =: when(s.ctl.grab use-target(s))
   cond:
-    (open && not(s.open)): sfx-out(assoc(s "open" true) "open")
-    (not(open) && s.open): sfx-out(assoc(s "open" false) "shut")
+    not(s.ctl.grab): s
+    s.carry: let-go(s)
+    not(t): s
+    (t.script == "mirror"): turn-mirror(s t)
+    (t.script == "lever"): assoc-in(s ["entities" t.id "pulled"] true)
+    else: fx(assoc(s "carry" t.id) play-sound("grab") phys-set(t.id {"gravity-scale" 0}))
+
+# An eighth of a turn, once the last one is done.
+defn turn-mirror(s e):
+  if tween-running?(s str(e.id " props.turn")):
+    then: s
+    else: fx(tween-to(s e.id "props.turn" (prop(e "turn") + (clojure::math/PI / 4)) 0.35 "in-out-sine") play-sound("grab"))
+
+defn let-go(s):
+  vel =: vector((s.vel.0 * 0.6) 0 (s.vel.2 * 0.6))
+  =>: fx(assoc(s "carry" nil) play-sound("drop") phys-set(s.carry hash-map("gravity-scale" 1 "vel" vel)))
+
+# Where the held counterweight goes: ahead of the eyes, short of a wall, or
+# out of the other pane when one is in the way.
+defn held-at(s):
+  ray =: ray3(v3-add(eye(s) [0 -0.3 0]) look-dir(s))
+  wall =: first-box(ray concat(s.still moving-boxes(s false)))
+  far =: if(wall max(1 min(HOLD (wall.t - 0.42))) HOLD)
+  p =: first-pane(s ray)
+  if (p && (p.t < HOLD)):
+    then: pane-point(get(s.panes p.pane) get(s.panes sister(p.pane)) ray3-at(ray max(HOLD (p.t + 0.45))))
+    else: ray3-at(ray far)
+
+defn held-stage(s in):
+  if s.carry:
+    then: fx(s phys-set(s.carry hash-map("pos" held-at(s) "rot" s.yaw "vel" [0 0 0] "spin" [0 0 0])))
     else: s
 
-defn at-exit?(s):
-  m =: body-mid(s.p)
-  =>: vector(cell-of(m.0) cell-of(m.1) cell-of(m.2)) == s.lv.exit
+# ---- a loose counterweight goes through a pane when it falls or is
+# thrown against one
 
-defn play-step(s ctl dt):
-  s1 =: if(ctl.grab grab(s) s)
-  s2 =: if(ctl.rose set-pane(s1 "rose") if(ctl.jade set-pane(s1 "jade") s1))
-  s3 =: step-plates(step-box(step-player(s2 ctl dt) dt))
-  s4 =: assoc(s3 "t" (s3.t + dt) "msg-t" (s3.msg-t + dt))
-  if at-exit?(s4):
-    then: sfx-out(assoc(s4 "scene" "clear" "clear-t" 0 "carry" false) "clear")
-    else: s4
+defn weights-stage(s in):
+  loose =: remove(\(_ == s.carry) map(\(get(_ "id")) scene-find(s "weight")))
+  =>: if(paired?(s) reduce(weight-through s loose) s)
+
+defn weight-through(s id):
+  b =: phys-body(s id)
+  into =: when(b first(filter(\(weight-enters?(get(s.panes _) b)) PANES)))
+  =>: if(into weight-out(s id b get(s.panes into) get(s.panes sister(into))) s)
+
+defn weight-enters?(P b):
+  toward =: v3-dot(b.vel P.n)
+  d =: pane-ahead(P b.pos)
+  =>: on-pane?(P b.pos 0.2 0.2) && (d > 0) && (d < (((WEIGHT / 2) + 0.1) - (toward / 40))) && ((toward < -0.3) || (P.n.1 > 0.7))
+
+defn weight-out(s id b P Q):
+  at =: v3-add(pane-point(P Q b.pos) v3-scale(Q.n (2 * WEIGHT)))
+  v =: push-out(Q pane-turn(P Q b.vel) 2.5 5)
+  s1 =: fx(s phys-set(id hash-map("pos" fit-pane(Q at 0.45 0.45) "vel" v)))
+  =>: fx(s1 play-sound("pass"))
+
+# Speed v with at least `wall` of it (`floor` out of a floor) away from Q.
+defn push-out(Q v wall floor):
+  least =: if((Q.n.1 > 0.7) floor wall)
+  =>: v3-add(v v3-scale(Q.n max(0 (least - v3-dot(v Q.n)))))
+
+# Point p moved to stay mu and mv inside pane Q's edges.
+defn fit-pane(Q p mu mv):
+  u =: pane-u(Q p)
+  v =: pane-v(Q p)
+  mu =: (PANE-W / 2) - mu
+  mv =: (PANE-H / 2) - mv
+  =>: v3-add(p v3-add(v3-scale(pane-right(Q) (clamp-to(u (- mu) mu) - u)) v3-scale(Q.up (clamp-to(v (- mv) mv) - v))))
+
+# ---- walking
+
+# On the ground the walk is the speed. In the air the speed carries on (a
+# fling flies) and the keys steer it; a hop with no keys settles.
+defn walk(s dt):
+  ctl =: s.ctl
+  fx0 =: (- det-sin(s.yaw))
+  fz0 =: (- det-cos(s.yaw))
+  mx =: (fx0 * ctl.fwd) + (det-cos(s.yaw) * ctl.side)
+  mz =: (fz0 * ctl.fwd) - (det-sin(s.yaw) * ctl.side)
+  len =: max(v3-len(vector(mx 0 mz)) 1)
+  tx =: (mx / len) * SPEED
+  tz =: (mz / len) * SPEED
+  v =: s.vel
+  moving =: (ctl.fwd != 0) || (ctl.side != 0)
+  k =: min(1 (2.5 * dt))
+  slow =: ((v.0 * v.0) + (v.2 * v.2)) <= (SPEED * SPEED * 1.1)
+  air =: fn([v t] if(moving (v + ((t - v) * k)) if(slow (v * (1 - (3 * k))) v)))
+  vx =: if(s.ground tx air(v.0 tx))
+  vz =: if(s.ground tz air(v.2 tz))
+  fall =: max((v.1 - (GRAVITY * dt)) (- MAX-FALL))
+  vy =: if(s.ground if(ctl.jump JUMP min(fall -1.2)) fall)
+  =>: vector(vx vy vz)
+
+# Half the glasswright's size along a pane's normal.
+defn half-along(p): if((p.n.1 == 0) WIDE TALL)
+
+# The pane the glasswright is walking or falling into, or standing in the
+# frame of. The slab behind it stops them everywhere but inside its edges.
+defn frame-of(s v dt):
+  in? =:
+    fn(name):
+      p =: get(s.panes name)
+      wall =: p.n.1 == 0
+      d =: pane-ahead(p s.at)
+      next =: d + (v3-dot(v p.n) * dt)
+      =>: (min(d next) < half-along(p)) && (d > -0.6) && on-pane?(p s.at 0.3 if(wall (TALL - 0.07) 0.3))
+  =>: when(paired?(s) first(filter(in? PANES)))
+
+defn walk-stage(s in):
+  v =: walk(s in.dt)
+  name =: frame-of(s v in.dt)
+  =>: if(name frame-step(s name v in.dt) fx(assoc(s "vel" v "frame" nil) phys-move("glasswright" v3-scale(v in.dt) {"push" 2 "ride" true})))
+
+# In a pane's frame the engine's solid slab is out of the way: the game
+# moves the glasswright itself, and keeps them between the edges.
+defn frame-step(s name v dt):
+  P =: get(s.panes name)
+  wall =: P.n.1 == 0
+  free =: v3-add(s.at v3-scale(v dt))
+  inside =: pane-ahead(P free) < (half-along(P) - 0.03)
+  fit =: if(inside fit-pane(P free 0.32 if(wall (TALL - 0.01) 0.32)) free)
+  # The frame's sill holds them up as the floor would.
+  sill =: wall && inside && (fit.1 > free.1)
+  s1 =: assoc(s "at" fit "vel" if(sill assoc(v 1 0) v) "ground" sill "frame" name)
+  =>: if(((pane-ahead(P fit) < 0.12) && (v3-dot(v P.n) < 0)) go-through(s1 name) fx(s1 phys-set("glasswright" hash-map("pos" fit))))
+
+# Out of the sister, turned the way the panes are. The eyes ease from where
+# the pane's turn put them to upright (eye-now in 50-view.ys).
+defn go-through(s name):
+  P =: get(s.panes name)
+  Q =: get(s.panes sister(name))
+  wall =: Q.n.1 == 0
+  at =: fit-pane(Q pane-point(P Q s.at) 0.32 if(wall (TALL - 0.01) 0.32))
+  dir =: pane-turn(P Q look-dir(s))
+  turned =: hash-map("off" v3-sub(pane-point(P Q eye(s)) v3-add(at vector(0 EYE 0))) "up" pane-turn(P Q [0 1 0]) "t" 0)
+  s1 =: assoc(s "at" at "vel" push-out(Q pane-turn(P Q s.vel) 2 6.5) "frame" sister(name) "ground" false "turned" turned "passes" inc((s.passes || 0)))
+  s2 =: play-at(face-along(s1 dir) str("pass-" sister(name)) Q)
+  =>: fx(s2 phys-set("glasswright" hash-map("pos" at)))
+
+defn face-along(s d):
+  flat =: v3-len(vector(d.0 0 d.2))
+  =>: assoc(s "yaw" if((flat < 0.05) s.yaw det-atan2((- d.0) (- d.2))) "pitch" clamp-to(det-atan2(d.1 flat) -1.5 1.5))
+
+# ---- the pipeline
+
+defn effects-stage(s in):
+  r =: vfx-step(s in.dt)
+  =>: apply(fx first(r) nth(r 2))
+
+defn age-pane(dt p): when(p assoc(p "age" (p.age + dt)))
+
+defn clocks-stage(s in):
+  dt =: in.dt
+  ray =: when((s.ray && (s.ray.t > dt)) update-in(s.ray ["t"] \(_ - dt)))
+  turned =: when((s.turned && (s.turned.t < 0.35)) update-in(s.turned ["t"] \(_ + dt)))
+  rest =: s.hurt-t > 2.5
+  =>: assoc(s "t" (s.t + dt) "msg-t" (s.msg-t + dt) "hurt-t" (s.hurt-t + dt) "ray" ray "turned" turned
+    "health" if(rest min(HEALTH (s.health + (25 * dt))) s.health)
+    "panes" into({} map(\(vector(_ age-pane(dt get(s.panes _)))) keys(s.panes))))
+
+pipeline =:
+  tick-stages:
+    vector("clocks" clocks-stage)
+    vector("look" look-stage)
+    vector("scripts" scripts-stage)
+    vector("events" tick-events(scripts-table() HANDLERS))
+    vector("tweens" tick-tweens)
+    vector("light" light-stage)
+    vector("hands" hands-stage)
+    vector("weights" weights-stage)
+    vector("walk" walk-stage)
+    vector("held" held-stage)
+    vector("effects" effects-stage)
+
+defn at-stair?(s):
+  stair =: scene-entity(s "stair")
+  d =: v3-sub(s.at stair.pos)
+  =>: (v3-len(vector(d.0 0 d.2)) < 0.8) && (abs((d.1 - TALL)) < 0.5)
+
+# The bodies as the last step left them, into the state.
+defn read-bodies(s in):
+  s0 =: if(in.scene-edit assoc(s "still" still-boxes(s)) s)
+  s1 =: phys-sync(s0 in)
+  b =: phys-body(s1 "glasswright")
+  s2 =: if((s.frame || not(b)) s1 assoc(s1 "at" b.pos "ground" (phys-grounded?(s1 "glasswright") && (s.vel.1 <= 0))))
+  =>: apply(fx s2 scene-follow-bodies(s1))
+
+defn play-step(s in):
+  r =: engine-split(read-bodies(s in))
+  r2 =: engine-split(tick-run(r.0 in pipeline))
+  s2 =: r2.0
+  effects =: concat(r.1 r2.1)
+  cond:
+    (s2.health <= 0): died(s2 effects)
+    (s2.at.1 < -20): died(assoc(s2 "why" "A long way down.") effects)
+    at-stair?(s2): apply(fx assoc(s2 "scene" "clear" "clear-t" 0) play-sound("clear") effects)
+    else: apply(fx s2 effects)
+
+defn died(s effects):
+  r =: engine-split(start-floor(s s.floor))
+  =>: apply(fx assoc(r.0 "msg" s.why) play-sound("lost") concat(effects r.1))

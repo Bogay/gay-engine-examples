@@ -1,22 +1,22 @@
 !ys-0
 
 # HOLLOWPANE: a glasswright's tower. Two sister panes, rose and jade, take
-# to pale stone; whatever goes into one comes out of the other. Climb the
-# tower floor by floor.
+# to pale stone; whatever goes into one comes out of the other. Climb
+# twelve floors to the lantern room.
 #
 #   W A S D           walk            mouse / arrows   look (click to lock)
 #   left click / J    set the rose pane   right click / K   set the jade pane
-#   space             jump            E                pick up / put down
+#   space             jump            E   pick up, put down, turn, pull
 #   R                 start the floor again
 #   T                 how deep the views through panes go (0 to 3)
 #   V                 the autopilot solves this floor (on the title: all)
 #   Esc               back to the title
 #
-# src/10-levels.ys has the floors as text, 20-world.ys the grid, bodies
-# and rays, 30-panes.ys the panes and going through them, 40-play.ys one
-# update of play, 45-bot.ys the autopilot, 50-view.ys the world and the
-# views through panes. Images: tools/hollowpane_art.py; the sounds are
-# made at start with the synth plugin.
+# Every floor is a scene file made to be edited (`gay edit hollowpane`):
+# scenes/floor01.yaml and on, from the prefabs. src/10-floors.ys has their
+# names, 20-scripts.ys what the things in them do, 30-panes.ys the panes
+# and rays, 35-light.ys the beams, 40-play.ys one tick, 45-bot.ys the
+# autopilot, 50-view.ys the world and the views through panes.
 
 W =: 640
 H =: 360
@@ -24,13 +24,14 @@ FONT =: "outfit"
 
 defn config()::
   title: Hollowpane
+  about: 'A first-person puzzle of two sister panes: whatever goes into one comes out of the other. V on the title watches the autopilot climb.'
   width:: W
   height:: H
   zoom: 2
   tick-rate: 60
   background: '#15131c'
   icon: icon
-  engine: "0.5"
+  engine: "0.6"
   requires: [synth]
 
 SFX =::
@@ -40,6 +41,7 @@ SFX =::
   pass: {wave: noise, freq: 400, attack: 0.05, sustain: 0.1, decay: 0.35, lowpass: 1200, lowpass-slide: 1.5, volume: 0.45}
   grab: {wave: square, freq: 220, slide: 0.6, sustain: 0.03, decay: 0.1, duty: 0.3, lowpass: 2000, volume: 0.35}
   drop: {wave: square, freq: 180, slide: -0.6, sustain: 0.03, decay: 0.12, duty: 0.3, lowpass: 1600, volume: 0.35}
+  lever: {wave: square, freq: 120, slide: 0.3, sustain: 0.04, decay: 0.16, duty: 0.4, lowpass: 1200, volume: 0.4}
   open: {wave: saw, freq: 110, slide: 0.5, attack: 0.05, sustain: 0.3, decay: 0.3, lowpass: 900, volume: 0.4}
   shut: {wave: saw, freq: 140, slide: -0.5, attack: 0.02, sustain: 0.15, decay: 0.2, lowpass: 900, volume: 0.4}
   clear: {wave: triangle, freq: 520, arp: 1.5, arp-at: 0.12, sustain: 0.3, decay: 0.6, volume: 0.45}
@@ -47,100 +49,152 @@ SFX =::
 
 defn sounds(): map(fn([[id p]] make-sound(id synth-sfx(p))) SFX)
 
+# ---- the game: a title, floors, and the top
+
 defn init(env):
-  s =: hash-map("binds" input-binds(env) "depth" 2 "demo" false "out" vector() "title-t" 0)
-  =>: apply(fx title(start-level(s 0)) sounds())
+  s =: merge(vfx-init({} env) hash-map(
+    "scenes" env.scenes "prefabs" env.prefabs "binds" input-binds(env) "depth" 2 "demo" false
+    "reached" clamp-to(load-save(env {"reached" 1}).reached 1 floor-count()) "ctl" idle-controls() "title-t" 0))
+  # In the scene editor the open floor starts, with no title over it.
+  editing =: first(filter(\(str("scenes/" floor-file(_) ".yaml") == get-in(env ["edit" "scene"])) range(1 (floor-count() + 1))))
+  r =: engine-split(start-floor(s (editing || 1)))
+  =>: apply(fx if(editing r.0 to-title(r.0)) concat(r.1 sounds()))
 
-defn title(s): assoc(s "scene" "title" "demo" false "title-t" 0)
+defn to-title(s): fx(assoc(s "scene" "title" "demo" false "title-t" 0) input-cursor("default"))
 
-defn flush(s): apply(fx assoc(s "out" vector()) s.out)
+defn play-floor(s n demo):
+  r =: engine-split(start-floor(assoc(s "demo" demo "passes" 0) n))
+  =>: apply(fx r.0 concat(if(demo [] vector(input-cursor("lock"))) r.1))
 
-defn number-pressed(in): first(filter(\(get(in.pressed str(inc(_)))) range(count(LEVELS))))
-
-defn title-update(s in):
+defn title-step(s in):
   act =: input-actions(in s.binds)
-  n =: number-pressed(in)
-  click =: get-in(in ["pressed" "mouse-left"])
+  up =: get-in(in ["pressed" "up"]) || act.pressed.forward
+  down =: get-in(in ["pressed" "down"]) || act.pressed.back
+  pick =: get(s "pick" s.reached)
   cond:
-    act.pressed.demo: assoc(start-level(s 0) "demo" true)
-    n: update-in(start-level(s n) ["out"] \(conj(_ input-cursor("lock"))))
-    (act.pressed.confirm || click): update-in(start-level(s 0) ["out"] \(conj(_ input-cursor("lock"))))
+    act.pressed.demo: play-floor(s 1 true)
+    (act.pressed.confirm || get-in(in ["pressed" "mouse-left"])): play-floor(s pick false)
+    up: assoc(s "pick" min(s.reached (pick + 1)))
+    down: assoc(s "pick" max(1 (pick - 1)))
     else: assoc(s "title-t" (s.title-t + in.dt))
 
-defn play-update(s in):
+defn floor-step(s in):
   act =: input-actions(in s.binds)
-  lock =: get-in(in ["pressed" "mouse-left"]) && not(mouse-locked?(in)) && not(s.demo)
   cond:
-    act.pressed.back-out: update-in(title(s) ["out"] \(conj(_ input-cursor("default"))))
-    act.pressed.reset: start-level(s s.li)
-    act.pressed.demo: assoc(start-level(s s.li) "demo" true)
+    act.pressed.back-out: to-title(s)
+    act.pressed.reset: play-floor(s s.floor false)
+    act.pressed.demo: play-floor(s s.floor true)
     act.pressed.depth: assoc(s "depth" mod(inc(s.depth) 4))
-    lock: update-in(s ["out"] \(conj(_ input-cursor("lock"))))
     s.demo:
       r =: bot-controls(s in.dt)
-      =>: play-step(second(r) first(r) in.dt)
-    else: play-step(s read-controls(s in) in.dt)
+      =>: play-step(assoc(second(r) "ctl" first(r)) in)
+    (get-in(in ["pressed" "mouse-left"]) && not(mouse-locked?(in))): fx(s input-cursor("lock"))
+    else: play-step(assoc(s "ctl" read-controls(s in)) in)
 
-defn clear-update(s in):
+# Up a floor. A floor the glasswright climbed is kept in the save slot; the
+# autopilot's climb isn't.
+defn clear-step(s in):
   t =: s.clear-t + in.dt
-  last =: (s.li + 1) >= count(LEVELS)
+  top =: s.floor >= floor-count()
   cond:
-    (t < 1.6): assoc(s "clear-t" t)
-    last: update-in(assoc(s "scene" "end" "clear-t" 0) ["out"] \(conj(_ input-cursor("default"))))
-    else: assoc(start-level(s (s.li + 1)) "demo" s.demo)
+    (t < 1.4): assoc(s "clear-t" t)
+    top: fx(assoc(s "scene" "end" "clear-t" 0) input-cursor("default"))
+    s.demo: play-floor(s (s.floor + 1) true)
+    else: climb(s (s.floor + 1))
 
-defn end-update(s in):
+defn climb(s n):
+  r =: engine-split(play-floor(s n false))
+  s1 =: assoc(r.0 "reached" max(n s.reached) "pick" n)
+  =>: apply(fx s1 save-effect(hash-map("reached" s1.reached)) r.1)
+
+defn end-step(s in):
   act =: input-actions(in s.binds)
   t =: s.clear-t + in.dt
-  if (act.pressed.confirm || (s.demo && (t > 4))):
-    then: title(start-level(s 0))
-    else: assoc(s "clear-t" t)
+  =>: if((act.pressed.confirm || act.pressed.back-out || (s.demo && (t > 4))) to-title(s) assoc(s "clear-t" t))
 
 defn update(s in):
-  s2 =:
-    case s.scene:
-      "title": title-update(s in)
-      "play": play-update(s in)
-      "clear": clear-update(s in)
-      else: end-update(s in)
-  =>: flush(s2)
+  case s.scene:
+    "title": title-step(s in)
+    "play": floor-step(s in)
+    "clear": clear-step(s in)
+    else: end-step(s in)
+
+# ---- controls
+
+defn held(act name): if(get(act.held name) 1 0)
+
+defn idle-controls():
+  hash-map("fwd" 0 "side" 0 "turn" 0 "look" 0 "jump" false "rose" false "jade" false "grab" false)
+
+defn read-controls(s in):
+  act =: input-actions(in s.binds)
+  md =: if(mouse-locked?(in) mouse-delta(in) [0 0])
+  =>: hash-map(
+    "fwd" (held(act "forward") - held(act "back"))
+    "side" (held(act "right") - held(act "left"))
+    "turn" (((held(act "turn-left") - held(act "turn-right")) * TURN * in.dt) - (md.0 * LOOK))
+    "look" (((held(act "look-up") - held(act "look-down")) * TURN * in.dt) - (md.1 * LOOK))
+    "jump" boolean(act.pressed.jump)
+    "rose" boolean(act.pressed.pane-rose)
+    "jade" boolean(act.pressed.pane-jade)
+    "grab" boolean(act.pressed.grab))
+
+# ---- what is on the screen
 
 defn label(text x y size color align):
   hash-map("text" text "x" x "y" y "font" FONT "size" size "align" align "color" color "shadow" [0 2 "#0a081899"])
 
 defn crosshair(s):
   c =: \(if(get(s.panes _) get(PANE-COLORS _) "#ffffff40"))
+  mid-x =: W / 2
+  mid-y =: H / 2
   =>: vector(
-    hash-map("rect" vector(((W / 2) - 1) ((H / 2) - 1) 2 2) "color" "#ffffffc0")
-    hash-map("rect" vector(((W / 2) - 9) ((H / 2) - 5) 3 10) "color" c("rose"))
-    hash-map("rect" vector(((W / 2) + 6) ((H / 2) - 5) 3 10) "color" c("jade")))
+    hash-map("rect" vector((mid-x - 1) (mid-y - 1) 2 2) "color" "#ffffffc0")
+    hash-map("rect" vector((mid-x - 9) (mid-y - 5) 3 10) "color" c("rose"))
+    hash-map("rect" vector((mid-x + 6) (mid-y - 5) 3 10) "color" c("jade")))
+
+defn hand-hint(s):
+  t =: when(not(s.carry) use-target(s))
+  =>: cond(s.carry "E puts it down" not(t) nil (t.script == "mirror") "E turns it" (t.script == "lever") "E pulls it" :else "E picks it up")
+
+defn hurt-veil(s):
+  k =: max((1 - (s.health / HEALTH)) max(0 (0.5 - s.hurt-t)))
+  =>: if((k > 0.01) vector(hash-map("rect" vector(0 0 W H) "color" vector(0.8 0.08 0.02 (k * 0.45)))) [])
 
 defn hud(s):
-  fade =: s.msg-t < 7
+  hint =: hand-hint(s)
   =>: concat(
+    hurt-veil(s)
     crosshair(s)
-    vector(label(str("Floor " inc(s.li) "  " s.lv.name) 16 12 18 "#f4ead8" "left"))
-    if(fade vector(label(s.lv.hint (W / 2) (H - 34) 15 "#f4ead8" "center")) vector())
-    if(s.carry vector(label("E puts it down" (W / 2) ((H / 2) + 18) 12 "#ffd27a" "center")) vector())
-    vector(label(str("views " s.depth " deep  (T)") (W - 12) 12 11 "#a89cb8" "right"))
-    if(s.demo vector(label("autopilot (Esc stops)" 16 34 12 "#ffd27a" "left")) vector()))
+    vector(label(str(s.floor "  " floor-info(s.floor).name) 16 12 18 "#f4ead8" "left")
+           label(str("views " s.depth " deep  (T)") (W - 12) 12 11 "#a89cb8" "right"))
+    if((s.msg-t < 7) vector(label(s.msg (W / 2) (H - 34) 15 "#f4ead8" "center")) [])
+    if(hint vector(label(hint (W / 2) ((H / 2) + 18) 12 "#ffd27a" "center")) [])
+    if(s.demo vector(label("autopilot (Esc stops)" 16 34 12 "#ffd27a" "left")) []))
 
-defn orbit-cam(s):
-  a =: s.title-t * 0.15
-  c =: vector(10 4.5 6)
-  e =: vector((c.0 + (det-sin(a) * 3)) c.1 (c.2 + (det-cos(a) * 1.5)))
-  =>: hash-map("eye" e "target" vector(12 2.5 3) "up" [0 1 0])
+defn title-cam(s):
+  a =: s.title-t * 0.12
+  =>: eye-cam(vector((det-sin(a) * 4) 3.6 (3 + det-cos(a))) v3-norm(vector((- (det-sin(a) * 0.45)) -0.28 -1)) [0 1 0])
+
+defn veil(color): hash-map("rect" vector(0 0 W H) "color" color)
+
+defn title-view(s):
+  pick =: get(s "pick" s.reached)
+  more =: if((s.reached > 1) str("Up and down pick a floor, " s.reached " open") "Enter or click to climb")
+  =>: concat(
+    world-view(s title-cam(s) false)
+    vector(veil("#15131c90")
+      label("Hollowpane" (W / 2) 84 64 "#f4ead8" "center")
+      label("A glasswright's tower of sister panes" (W / 2) 160 18 "#c9b8d8" "center")
+      label(str("Floor " pick "   " floor-info(pick).name) (W / 2) 226 20 "#ffd27a" "center")
+      label(str(more "     V watches the autopilot") (W / 2) 262 13 "#c9b8d8" "center")))
 
 defn view(s):
   case s.scene:
-    "title": concat(world-view(s orbit-cam(s))
-                    vector(hash-map("rect" [0 0 640 360] "color" "#15131c99")
-                           label("Hollowpane" (W / 2) 92 64 "#f4ead8" "center")
-                           label("A glasswright's tower of sister panes" (W / 2) 168 18 "#c9b8d8" "center")
-                           label("Enter or click to climb    1-4 pick a floor    V watch the autopilot" (W / 2) 260 14 "#ffd27a" "center")))
-    "end": concat(world-view(s main-cam(s.p))
-                  vector(hash-map("rect" [0 0 640 360] "color" "#15131cc0")
-                         label("The top of the tower" (W / 2) 120 40 "#f4ead8" "center")
+    "title": title-view(s)
+    "end": concat(world-view(s eye-now(s) false)
+                  vector(veil("#15131cc0")
+                         label("The lantern is lit" (W / 2) 120 40 "#f4ead8" "center")
                          label("Every floor climbed. Enter for the title." (W / 2) 190 16 "#c9b8d8" "center")))
-    else: concat(world-view(s main-cam(s.p))
-                 if((s.scene == "clear") vector(label("Up a floor" (W / 2) 140 36 "#ffd27a" "center")) hud(s)))
+    "clear": concat(world-view(s eye-now(s) false) vector(label("Up a floor" (W / 2) 140 36 "#ffd27a" "center")))
+    else: concat(world-view(s eye-now(s) false) hud(s))
