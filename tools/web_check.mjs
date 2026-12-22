@@ -64,9 +64,13 @@ async function check(renderer) {
     const r0 = performance.now();
     g.render();
     const renderMs = performance.now() - r0;
-    g.renderer.capture();
-    g.render();
-    const px = await g.renderer.takePixels();
+    // A software GPU may still be busy with the frames before: ask again.
+    let px;
+    for (let tries = 0; !px && tries < 5; tries++) {
+      g.renderer.capture();
+      g.render();
+      px = await g.renderer.takePixels().catch((e) => { if (tries === 4) throw e; });
+    }
     return { backend: g.renderer.backend, error: g.error ?? null, per, renderMs, width: px?.width, height: px?.height,
              data: px ? Array.from(px.data) : null, scene: g.state?.scene ?? null };
   }, { press, ticks, wait, settle });

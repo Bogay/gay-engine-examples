@@ -71,6 +71,38 @@ def heights(path):
     return h
 
 
+def fine_heights(h):
+    """The heights every 2 m, on the same curve src/20-ground.ys draws."""
+    def along(a):
+        n = a.shape[1]
+        i = np.arange((n - 1) * 4 + 1)
+        j, k = i // 4, (i % 4) / 4
+        at = lambda d: a[:, np.clip(j + d, 0, n - 1)]
+        return (at(-1) * (2 * k**2 - k**3 - k) + at(0) * (3 * k**3 - 5 * k**2 + 2) + at(1) * (k + 4 * k**2 - 3 * k**3) + at(2) * (k**3 - k**2)) / 2
+    return along(along(h / 10).T).T
+
+
+def from_linear(v):
+    """The byte a shader reads back as v: images hold sRGB, shaders read linear light."""
+    v = np.clip(v, 0, 1)
+    return np.round(255 * np.where(v < 0.0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - 0.055)).astype("uint8")
+
+
+def maps(h):
+    """What the shaders know about the ground, a pixel every 2 m. land: the
+    height in 16 bits, (metres + 20) * 400, high byte in red and low in green.
+    lay: the way it faces in red and green, and in blue 0 to 1 from 9 m under
+    the sea to 3 m above it."""
+    fine = fine_heights(h)
+    deep = np.round((fine + 20) * 400).astype(int)
+    zero = np.zeros_like(deep)
+    Image.fromarray(np.dstack([deep // 256, deep % 256, zero]).astype("uint8")).save(OUT / "assets/land.png")
+    dz, dx = np.gradient(fine, 2.0)
+    up = 1 / np.sqrt(1 + dx**2 + dz**2)
+    lay = np.dstack([from_linear(0.5 - dx * up / 2), from_linear(0.5 - dz * up / 2), from_linear((fine + 9) / 12)])
+    Image.fromarray(lay).save(OUT / "assets/lay.png")
+
+
 def tile(base, spread, blur, seed, streak=1.0, size=256):
     """A texture that tiles: filtered noise over a base colour."""
     noise = np.random.default_rng(seed).random((size, size))
@@ -125,8 +157,6 @@ def sounds():
 if __name__ == "__main__":
     OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "halcyard")
     h = heights(OUT / "data/heights-halcyard.json")
-    tile((216, 200, 156), (9, 9, 9), 5, 11).save(OUT / "assets/sand.png")
-    tile((104, 138, 70), (17, 17, 11), 7, 12, 0.5).save(OUT / "assets/grass.png")
-    tile((140, 133, 124), (18, 17, 16), 16, 13, 2.5).save(OUT / "assets/rock.png")
+    maps(h)
     icon(h)
     sounds()

@@ -100,3 +100,43 @@ trees and grass.
    passed the limit of 200,000 states, so the dial now rests there.
 2. **An invisible box also stops the camera's ray** (low). The ones over the water are named in the
    ray's `exclude` every update; a body that rays go through would be simpler.
+
+## Step 4: the look
+
+Two styles were built on the same meshes, a soft toon one and this one with ink lines, and compared
+side by side before one was kept. Both were one file of shaders.
+
+| What | Measured |
+|---|---|
+| Size | about 500 more lines of YS, two images made from the height map, three textures gone |
+| What stands on the island | 2,426 plants at three finenesses, 2,704 tufts of grass that go along with the camera |
+| The whole visit (V, 17,800 updates) | 1.0 to 1.7 ms an update headless, 1.46 of it YS |
+| A frame on the software renderer (960 x 540, on the hillside) | 131 ms, from 82 before |
+| Browser (`tools/web_check.mjs`, 3,600 updates) | ready in 1.7 s on WebGL2 and 2.3 on WebGPU; 2.3 and 2.8 ms an update; 4,375 and 4,387 of 518,400 pixels differ from the desktop by more than 2%, along the ink lines |
+| Memory in a window, going into the ruin and out 20 times | 706 MB after the first, 700 to 712 after that (software renderer, so with the GPU's share) |
+
+It was not tried on a real GPU.
+
+### What worked well
+
+- **`post` on a group with `depth`** gives an ink line in ten lines of shader, with the words left out.
+- **Images in a vertex shader** put the grass on the ground with no work an update: YS sends one point.
+- **`meshes` with `lod`** took one line for each kind of plant.
+- **Shaders that light themselves** (`sun-dir`, `sunlit`) made two whole styles a matter of one file.
+
+### Friction
+
+1. **Lamps don't reach an `unlit` shader** (medium). It can read the sun but not the `light3d` point
+   lights, so the ruin's lamps go to every shader as a parameter, by hand, and their glow is worked
+   out again there.
+2. **An image can't hold data as it is** (medium). Shaders read an asset as linear light, so a height
+   in 16 bits takes the sRGB curve back out of both bytes, and every map is written through it.
+3. **The editor loses the view of a game that draws its world in a group with a `post`** (medium): the
+   scene is drawn by the game's own camera, not the editor's, and the handles don't fit it. A room in the
+   editor is drawn without the ink line for that reason.
+4. **`lay` and `land` have to be `preload`ed**: until an image is there it reads as 0, which here is
+   the sea's floor.
+5. **`depth` has to be read at whole pixels**: half way between two, a slope far away looks bent and
+   gets a line.
+6. **A long `gay shot` keeps the memory of meshes it freed** (low): 20 times into the ruin and out take it
+   from 568 to 800 MB, where a window stays level.

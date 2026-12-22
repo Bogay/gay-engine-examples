@@ -1,0 +1,155 @@
+!ys-0
+
+# What grows and lies about on the island: umbrella pines, cypresses, bushes
+# and boulders. The island's data says how much of each (`plants:`); where
+# they stand is worked out once at the start, the same every time. The grass
+# isn't here: the look's own shader lays it around the camera.
+
+# A number from 0 to 1 for place i, the same every run (k picks which one).
+defn chance(i k): mod((det-sin((i * 12.9898) + (k * 78.233)) * 4375.85) 1)
+
+# ---- the shapes, made from round lumps [centre radii colour rough]
+
+# How finely they are made, near to far: [sides rings] and the distance in
+# metres where the next takes over.
+FINENESS =:: {near: [12, 8], mid: [8, 5], far: [5, 3]}
+PLANT-LOD =:: {mid: 45, far: 160}
+
+defn ring-point(fine c r rough j i):
+  up =: 3.14159 * (j / fine.1)
+  a =: 6.28319 * (i / fine.0)
+  # Rough by the angle, so that all three finenesses have the same bumps.
+  seed =: 40 * (c.0 + c.1 + c.2)
+  k =: 1 + (rough * 0.5 * det-sin(((3 * a) + seed)) * det-sin(((4 * up) + seed)))
+  n =: vector((det-sin(up) * det-cos(a)) det-cos(up) (det-sin(up) * det-sin(a)))
+  =>: vector(v3-add(c v3-mul(v3-scale(n k) r)) v3-norm(v3-mul(n vector((1 / r.0) (1 / r.1) (1 / r.2)))))
+
+defn lump(fine l):
+  c r color rough =: l
+  =>: hash-map(
+    "points" vec(for([j range((fine.1 + 1)) i range((fine.0 + 1))] ring-point(fine c r rough j i)))
+    "color" color)
+
+defn lump-indices(fine):
+  vec:
+    mapcat identity:
+      for [j range(fine.1) i range(fine.0)]:
+        a =: (j * (fine.0 + 1)) + i
+        b =: a + fine.0 + 1
+        =>: vector(a (a + 1) b b (a + 1) (b + 1))
+
+# One mesh from some lumps. With `flat` each side keeps its own light, as a
+# boulder's do.
+defn lumps-mesh(name fine flat lumps):
+  parts =: mapv(partial(lump fine) lumps)
+  indices =: lump-indices(fine)
+  points =: vec(mapcat(\(_.points) parts))
+  many =: count(first(parts).points)
+  mesh =: hash-map(
+    "mesh-make" name
+    "positions" vec(mapcat(first points))
+    "colors" vec(mapcat(fn([p] apply(concat repeat(many p.color))) parts))
+    "indices" vec(mapcat(fn([n] map(\(_ + (n * many)) indices)) range(count(parts)))))
+  =>: if(flat mesh assoc(mesh "normals" vec(mapcat(second points))))
+
+LEAF =:: [0.3, 0.5, 0.29, 1]
+LEAF2 =:: [0.36, 0.56, 0.3, 1]
+DARK =:: [0.2, 0.4, 0.31, 1]
+BARK =:: [0.5, 0.4, 0.33, 1]
+GREY =:: [0.73, 0.7, 0.68, 1]
+
+# Every shape is one metre high or so; a plant's size scales it.
+PLANT-MESHES =::
+  pine:: vector([[0 0.33 0] [0.035 0.42 0.035] BARK 0] [[-0.2 0.8 0.06] [0.3 0.12 0.27] LEAF 0.1] [[0.2 0.84 -0.05] [0.29 0.13 0.27] LEAF 0.1] [[0.02 0.92 0.02] [0.27 0.12 0.25] LEAF2 0.1])
+  cypress:: vector([[0 0.08 0] [0.03 0.14 0.03] BARK 0] [[0 0.55 0] [0.11 0.48 0.11] DARK 0.12])
+  bush:: vector([[-0.3 0.25 0] [0.42 0.4 0.4] LEAF 0.12] [[0.3 0.2 0.12] [0.4 0.34 0.38] LEAF2 0.12] [[0.05 0.3 -0.22] [0.36 0.36 0.34] DARK 0.12])
+  boulder:: vector([[0 0.2 0] [0.62 0.55 0.5] GREY 0.5] [[0.5 0.08 0.25] [0.3 0.26 0.28] GREY 0.5])
+
+# ---- the shapes made by turning a line round: [height radius] from the top
+# down, in a box of one metre around 0
+
+defn turned-point(sides turn ring i):
+  a =: 6.28319 * ((i + turn) / sides)
+  =>: vector((ring.1 * det-cos(a)) ring.0 (ring.1 * det-sin(a)))
+
+defn turned-mesh(name sides turn rings):
+  point =: fn([j i] turned-point(sides turn get(rings j) i))
+  side =: fn([[j i]] concat(point(j i) point(j (i + 1)) point((j + 1) i) point((j + 1) i) point(j (i + 1)) point((j + 1) (i + 1))))
+  =>: hash-map("mesh-make" name "positions" vec(mapcat(side for([j range((count(rings) - 1)) i range(sides)] vector(j i)))))
+
+# Every one is shaded flat, side by side.
+defn turned-fx():
+  vector:
+    turned-mesh("obelisk" 4 0.5 [[0.5 0] [0.45 0.44] [-0.42 0.66] [-0.42 0.78] [-0.5 0.78]])
+    turned-mesh("menhir" 6 0.2 [[0.5 0] [0.47 0.2] [0.3 0.36] [-0.2 0.46] [-0.5 0.5]])
+    turned-mesh("coat" 10 0 [[0.5 0] [0.47 0.18] [0.38 0.3] [0 0.33] [-0.5 0.5] [-0.46 0]])
+    turned-mesh("hat" 10 0 [[0.5 0] [0.44 0.16] [-0.2 0.24] [-0.3 0.5] [-0.4 0.48] [-0.36 0]])
+
+# The mesh a plant has at a distance.
+defn plant-mesh(name far): if((far == "near") name str(name " " far))
+
+defn plants-fx():
+  one =: fn([name far] lumps-mesh(plant-mesh(name far) get(FINENESS far) (name == "boulder") get(PLANT-MESHES name)))
+  =>: concat(turned-fx() for([name keys(PLANT-MESHES) far keys(FINENESS)] one(name far)))
+
+# ---- where they stand
+
+# Metres from [x z] to the line from a to b.
+defn line-dist(x z a b):
+  dx =: b.0 - a.0
+  dz =: b.1 - a.1
+  k =: clamp(((((x - a.0) * dx) + ((z - a.1) * dz)) / max(0.01 ((dx * dx) + (dz * dz)))) 0 1)
+  =>: clojure::math/hypot((x - (a.0 + (k * dx))) (z - (a.1 + (k * dz))))
+
+# Clear ground: around places and things, and along the walk.
+defn keep-clear():
+  points =: filterv(\(not(map?(_)) && (_.0 < 1024)) isle("walk"))
+  spots =: concat(map(\(_.at) isle("places")) keep(\(when((_.at && (_.at.0 < 1024)) _.at)) isle("things")) vector(isle("spawn").at))
+  =>: hash-map("lines" mapv(vector points rest(points)) "spots" vec(spots))
+
+defn clear?(clear x z room):
+  =>: every?(\(clojure::math/hypot((_.0 - x) (_.1 - z)) > (room + 9)) clear.spots) && every?(\(line-dist(x z _.0 _.1) > (room + 2.5)) clear.lines)
+
+# How level the ground is there: 1 is flat.
+defn level-at(x z):
+  dx =: ground-at((x + 3) z) - ground-at((x - 3) z)
+  dz =: ground-at(x (z + 3)) - ground-at(x (z - 3))
+  =>: 6 / clojure::math/sqrt(((dx * dx) + (dz * dz) + 36))
+
+# A line of `plants:`: one spot in each square of `every` metres, kept where
+# the ground suits it and it stands in a grove (noise over `grove` metres).
+defn scatter(clear kind n):
+  step =: kind.every
+  side =: quot(1024 step)
+  spot =:
+    fn(i):
+      k =: i + (n * 7919)
+      x =: (rem(i side) + chance(k 1)) * step
+      z =: (quot(i side) + chance(k 2)) * step
+      y =: ground-at(x z)
+      size =: kind.size.0 + (chance(k 3) * (kind.size.1 - kind.size.0))
+      grove =: det-sin((x / kind.grove) + (n * 2.1)) + det-cos((z / kind.grove) + (n * 1.3)) + (chance(k 5) * 0.7)
+      fits =: (kind.from < y < kind.to) && (grove > kind.sparse) && (level-at(x z) > kind.level) && clear?(clear x z size)
+      =>: when(fits hash-map("mesh" kind.mesh "pos" vector(x (y - (0.03 * size)) z) "size" size "turn" (6.28 * chance(k 4)) "solid" kind.solid))
+  =>: vec(keep(spot range((side * side))))
+
+# {"beds" [a `meshes` command each kind] "by" {chunk-key plants}}
+defn plants-load():
+  clear =: keep-clear()
+  all =: vec(map-indexed(\(scatter(clear _2 (_1 + 1))) isle("plants")))
+  =>: hash-map("beds" mapv(bed filterv(seq all)) "by" group-by(\(chunk-key(_.pos.0 _.pos.2 CHUNK)) filter(\(_.solid) apply(concat all))))
+
+defn bed(plants)::
+  meshes:: vec(mapcat(\(_.pos) plants))
+  mesh:: first(plants).mesh
+  lod:: mapv(\(vector(val(_) plant-mesh(first(plants).mesh key(_)))) PLANT-LOD)
+  rots:: mapv(\(_.turn) plants)
+  scales:: mapv(\(_.size) plants)
+
+# The solid part of the plants in a chunk: a trunk, or a boulder's middle.
+defn plant-body(p):
+  r =: p.size * p.solid
+  =>: phys-add(plant-name(p) hash-map("type" "fixed" "shape" "box" "size" vector(r (p.size * 1.1) r) "pos" v3-add(p.pos vector(0 (p.size * 0.2) 0)) "rot" vector(0 p.turn 0)))
+
+defn plant-name(p): str("plant " p.pos.0 " " p.pos.2)
+defn plants-in(key): get(isle("plants-at").by key)

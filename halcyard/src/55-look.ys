@@ -1,0 +1,332 @@
+!ys-0
+
+# How the island looks: every shader, the light that goes round with the
+# dial, the grass and the sky. Nothing else in the game knows about it: the
+# kinds of thing draw plain meshes, and `styled` here gives them a shader.
+#
+# It is drawn like a comic: flat colours, shade hatched with a pen, and an
+# ink line round everything (`outline`, over the whole picture).
+
+# The part of 0..1 that v is over 0, about a pixel wide.
+defshader-fn crisp(v): clamp(((v / max(fwidth(v) 0.00001)) + 0.5) 0 1)
+
+# How many parallel pen lines cover this point: they lie in the world and
+# double as the camera comes near, so they keep their distance on screen.
+defshader-fn pen(p far way thick):
+  steps =: log2((max(far 1.5) / 3))
+  near =: fract(steps)
+  c =: (dot(p way) * 9) / exp2(floor(steps))
+  wob =: (noise3((p * 1.3)) - 0.5) * 0.9
+  a =: abs(fract((c + wob)) - 0.5)
+  b =: abs(fract(((c * 0.5) + (wob * 0.5))) - 0.5)
+  aa =: 0.09
+  fine =: smoothstep((0.5 - (thick + aa)) ((0.5 - thick) + aa) a) * (1 - near)
+  wide =: smoothstep((0.5 - ((thick + aa) * 0.5)) (0.5 + ((aa - thick) * 0.5)) b)
+  =>: max(fine wide)
+
+INK =: "#282c49"
+
+# A colour in the light, inked over: `lines` is how much ink there is.
+defshader-fn inked(base light lines): mix((pow(base vec3(0.78 0.8 0.84)) * light) vec3(0.02 0.025 0.07) (lines * 0.75))
+
+# A surface of one colour: d is how much it faces the sun (-1 to 1), lit how
+# much of the sun gets there. Shade is hatched, and hatched across where it
+# faces well away.
+defshader-fn lit-flat(base d lit p far):
+  up =: smoothstep(-0.01 0.03 d) * smoothstep(0.35 0.65 lit)
+  one =: pen(p far vec3(0.8 1.3 0.55) 0.13) * (1 - up)
+  two =: pen(p far vec3(-0.9 1.1 0.7) 0.1) * (1 - smoothstep(-0.45 -0.4 d))
+  =>: inked(base mix(vec3(0.8 0.82 0.95) vec3(1 1 1) up) max(one two))
+
+# ---- the ground
+
+# The ground's own map (tools/halcyard_art.py): which way it faces there,
+# and in w its height near the shore, in metres.
+defshader-fn lay-at(p):
+  m =: image("lay" (((p / 2) + 0.5) / 513))
+  n =: (m.rg - 0.5) * 2
+  =>: vec4(n.x sqrt(max(0.001 (1 - dot(n n)))) n.y ((m.b * 12) - 9))
+
+# The meadow's greens, in patches with a clear edge.
+defshader-fn meadow(p):
+  q =: p + ((vec2(noise2((p / 5)) noise2(((p / 5) + 31))) - 0.5) * 7)
+  wide =: noise2((q / 46))
+  mid =: noise2(((q / 13) + 40))
+  a =: (wide * 0.65) + (mid * 0.35)
+  green =: mix(vec3(0.13 0.33 0.1) vec3(0.23 0.45 0.1) smoothstep(0.42 0.43 a))
+  light =: mix(green vec3(0.4 0.55 0.13) smoothstep(0.6 0.61 a))
+  =>: mix(light vec3(0.62 0.55 0.17) smoothstep(0.7 0.71 ((mid * 0.7) + ((1 - wide) * 0.3))))
+
+# How much grass there is at p, facing up by ny at height y: over 0 is some.
+defshader-fn turf(p y ny):
+  rough =: (noise2((p / 8)) - 0.5) + ((noise2((p / 2.3)) - 0.5) * 0.4)
+  =>: min(((y - 3.1) + (rough * 1.8)) (((ny - 0.79) + (rough * 0.1)) * 8))
+
+defshader ground(uv color):
+  p =: world-pos.xz
+  far =: distance(world-pos cam-pos)
+  lay =: lay-at(p)
+  y =: world-pos.y
+  wob =: noise2((p / 5)) - 0.5
+  grass =: turf(p y lay.y)
+  # Strokes of a darker green, near the camera.
+  dab =: smoothstep(0.7 0.74 noise2((p * vec2(2.1 3.4)))) * smoothstep(70 25 far)
+  green =: meadow(p) * (1 - (0.14 * dab))
+  # Rock in layers.
+  layer =: noise2(vec2(((y * 0.55) + (wob * 1.2)) 3))
+  rock =: mix(vec3(0.3 0.27 0.29) vec3(0.52 0.47 0.42) smoothstep(0.42 0.46 layer))
+  stone =: mix(rock vec3(0.66 0.6 0.52) smoothstep(0.7 0.73 layer))
+  # Wind ripples in the sand, and the damp part by the sea.
+  wave =: sin((((p.x * 0.5) + (p.y * 1.6)) * 2.2) + (noise2((p / 3.1)) * 9))
+  ripple =: smoothstep(0.72 0.86 wave) * smoothstep(0.45 0.6 noise2(((p / 6) + 9))) * smoothstep(60 20 far) * 0.07
+  dry =: mix(vec3(0.72 0.55 0.31) (vec3(0.88 0.74 0.47) * (1 - ripple)) crisp(((y - 0.75) + (wob * 0.7))))
+  sand =: mix(vec3(0.5 0.37 0.21) dry crisp(((y - 0.22) + (wob * 0.25))))
+  steep =: crisp(((0.79 - lay.y) + (wob * 0.1)))
+  base =: mix(mix(sand stone steep) green crisp(grass))
+  d =: dot(lay.xyz sun-dir) + (wob * 0.07)
+  =>: vec4(lit-flat(base d sunlit world-pos far) 1)
+
+# ---- things: stone, wood, cloth and leaves
+
+# Up to eight lamps [x y z reach]; in the open there are none.
+defshader-fn lamp-light(p n lamps many):
+  =>:
+    reduce _ 0 range(8):
+      fn(sum i):
+        l =: lamps.$i
+        to =: l.xyz - p
+        d =: length(to)
+        k =: clamp((1 - (d / max(l.w 0.1))) 0 1) * (0.35 + (0.65 * max(0 dot(n (to / max(d 0.01))))))
+        =>: if((i < many) (sum + (k * k)) sum)
+
+# The same by lamplight, k strong: three rings of light, then hatching.
+defshader-fn by-lamps(base k p far):
+  s =: (0.12 * smoothstep(0.06 0.07 k)) + (0.22 * smoothstep(0.2 0.21 k)) + (0.28 * smoothstep(0.4 0.41 k)) + (0.38 * smoothstep(0.68 0.69 k))
+  one =: pen(p far vec3(0.8 1.3 0.55) 0.13) * step(s 0.3)
+  two =: pen(p far vec3(-0.9 1.1 0.7) 0.1) * step(s 0.1)
+  =>: inked(base mix(vec3(0.42 0.46 0.72) vec3(1.3 1.02 0.62) s) max(one two))
+
+defshader thing(uv color):
+  lamps =: param(vec4 8)
+  far =: distance(world-pos cam-pos)
+  k =: lamp-light(world-pos world-normal lamps many)
+  out =: lit-flat(color.rgb dot(world-normal sun-dir) sunlit world-pos far)
+  =>: vec4(mix(out by-lamps(color.rgb k world-pos far) step(0.5 many)) color.a)
+
+# Leaves: two tones in clumps, lighter where they face up.
+defshader leaves(uv color):
+  far =: distance(world-pos cam-pos)
+  tuft =: noise3((world-pos * 2.4)) - 0.5
+  tone =: 0.86 + (0.3 * smoothstep(0.1 0.14 (tuft + (world-normal.y * 0.25))))
+  d =: dot(world-normal sun-dir) + (tuft * 0.5)
+  =>: vec4(lit-flat((color.rgb * tone) d sunlit world-pos far) 1)
+
+# Cut stone: courses of blocks, each its own shade, drawn on whichever plane
+# the side faces.
+defshader masonry(uv color):
+  lamps =: param(vec4 8)
+  n =: abs(world-normal)
+  p =: world-pos
+  far =: distance(p cam-pos)
+  flat =: step(0.6 n.y)
+  side =: mix(p.xy p.zy step(0.5 n.x))
+  at =: mix(side (p.xz + vec2(0.37 0.21)) flat)
+  row =: floor(at.y / 0.8)
+  col =: (at.x / 1.6) + (row * 0.5) + (hash(row) * 0.3)
+  brick =: abs(vec2(fract(col) fract((at.y / 0.8))) - 0.5)
+  gap =: (vec2(0.5 0.5) - brick) * vec2(1.6 0.8)
+  line =: smoothstep((0.02 + (far * 0.0012)) 0.012 min(gap.x gap.y)) * smoothstep(90 40 far)
+  tone =: 0.84 + (0.26 * hash2(vec2(floor(col) row)))
+  chip =: smoothstep(0.72 0.75 noise2((at * 2.7))) * 0.12
+  base =: color.rgb * (tone - chip) * (1 - (0.5 * line))
+  k =: lamp-light(p world-normal lamps many)
+  out =: lit-flat(base dot(world-normal sun-dir) sunlit p far)
+  =>: vec4(mix(out by-lamps(base k p far) step(0.5 many)) 1)
+
+# ---- the sea: shallows, a shelf and the deep, with foam that rolls in
+
+defshader sea(uv color):
+  p =: world-pos.xz
+  far =: distance(world-pos cam-pos)
+  drift =: noise2(((p / 7) + vec2((time * 0.22) (time * 0.13)))) - 0.5
+  wide =: noise2(((p / 45) - vec2(0 (time * 0.05)))) - 0.5
+  out =: max(abs(p.x - 512) abs(p.y - 512))
+  deep =: mix((0 - lay-at(p).w) 9 smoothstep(500 512 out)) + (drift * 0.5)
+  low =: vec3(0.27 0.72 0.6)
+  shelf =: mix(low vec3(0.06 0.43 0.5) crisp(((deep - 1.5) + wide)))
+  blue =: mix(shelf vec3(0.02 0.22 0.4) crisp(((deep - 5.2) + (wide * 3))))
+  # Rings of foam run up the beach, thinner further out.
+  ring =: abs(fract(((deep * 0.62) + (time * 0.16) + (wide * 1.2))) - 0.5)
+  rings =: crisp((((0.075 - (deep * 0.024)) - ring) + (drift * 0.05))) * smoothstep(420 120 far)
+  edge =: crisp(((0.2 + (drift * 0.35)) - deep))
+  # Flat strokes of light on open water.
+  crest =: noise2((((p * vec2(0.12 0.5)) + vec2((time * 0.25) 0)) + (wide * 2)))
+  strokes =: smoothstep(0.8 0.82 crest) * smoothstep(500 60 far) * 0.35
+  foam =: max(max(rings edge) strokes)
+  low-sky =: smoothstep(0.93 1 (1 - view-dir.y)) * 0.55
+  base =: mix(mix(blue vec3(0.62 0.8 0.86) low-sky) vec3(0.96 0.98 0.95) foam)
+  shade =: 0.8 + (0.2 * smoothstep(0.35 0.65 sunlit))
+  =>: vec4((mix(pow(base vec3(0.78 0.8 0.84)) vec3(0.03 0.05 0.12) (strokes * 1.6)) * shade) 1)
+
+SEA-HALF =: 2600
+defn sea-mesh():
+  r =: SEA-HALF
+  lo =: 0 - r
+  =>: hash-map("mesh-make" "sea" "positions" vector(lo 0 lo lo 0 r r 0 lo r 0 r) "normals" [0 1 0 0 1 0 0 1 0 0 1 0] "indices" [0 1 2 2 1 3])
+
+# Water in the ruin: a flat colour with slow rings.
+defshader pool(uv color):
+  p =: world-pos.xz
+  a =: noise2(((p * 0.8) + vec2((time * 0.2) 0))) + (noise2(((p * 1.9) - vec2(0 (time * 0.25)))) * 0.5)
+  line =: crisp((0.03 - abs(a - 0.78)))
+  =>: vec4(mix(vec3(0.04 0.24 0.27) vec3(0.45 0.75 0.68) line) (0.8 + (line * 0.2)))
+
+# ---- the sky: a sun, and clouds with a flat shaded foot
+
+defshader sky(uv color):
+  way =: 0 - view-dir
+  up =: max(way.y 0.001)
+  at =: ((way.xz / (up + 0.22)) * 1.6) + vec2((time * 0.006) (time * 0.002))
+  puff =: (noise2((at * 1.3)) * 0.55) + (noise2((at * 3.1)) * 0.28) + (noise2((at * 7.3)) * 0.17)
+  back =: at + (sun-dir.xz * 0.09)
+  over =: (noise2((back * 1.3)) * 0.55) + (noise2((back * 3.1)) * 0.28) + (noise2((back * 7.3)) * 0.17)
+  body =: crisp((puff - 0.6)) * smoothstep(0.02 0.1 way.y)
+  shade =: crisp((over - 0.67))
+  cloud =: mix(vec3(1 1 1) vec3(0.86 0.9 0.97) shade)
+  disc =: crisp((dot(way sun-dir) - 0.9994))
+  halo =: crisp((dot(way sun-dir) - 0.9975)) * 0.25
+  sun =: max(disc halo) * (1 - body)
+  =>: vec4(mix(cloud vec3(1 0.95 0.74) step(0.001 sun)) max((body * 0.94) sun))
+
+# ---- the grass: one batch of tufts that goes along with the camera
+
+TUFT-SPAN =: 80        # metres a side
+TUFT-SIDE =: 52        # tufts a side
+
+# The ground's height at p from its map: 16 bits in two colours, so read at
+# the four pixels around and mixed here.
+defshader-fn land-byte(v): floor((((pow(v (1 / 2.4)) * 1.055) - 0.055) * 255) + 0.5)
+defshader-fn land-texel(at):
+  c =: image("land" ((at + 0.5) / 513))
+  hi =: land-byte(max(c.r 0.0031309))
+  lo =: if((c.g < 0.0031308) floor((c.g * 12.92 * 255) + 0.5) land-byte(c.g))
+  =>: (((hi * 256) + lo) / 400) - 20
+defshader-fn land-at(p):
+  at =: p / 2
+  a =: floor(at)
+  k =: at - a
+  =>: mix(mix(land-texel(a) land-texel((a + vec2(1 0))) k.x) mix(land-texel((a + vec2(0 1))) land-texel((a + vec2(1 1))) k.x) k.y)
+
+defshader-vertex tuft(pos):
+  root =: param(vec2 each)
+  mid =: param(vec2)
+  p =: root + (span * floor(((mid - root) / span) + 0.5))
+  lay =: lay-at(p)
+  y =: land-at(p)
+  some =: smoothstep(0.02 0.5 turf(p y lay.y))
+  size =: some * smoothstep((span * 0.5) (span * 0.36) distance(p mid)) * (0.55 + (0.75 * noise2((p / 6))))
+  up =: 1 - uv.y
+  gust =: noise2(((p / 11) - vec2((time * 0.75) (time * 0.3))))
+  lean =: up * up * size * ((gust * gust * 0.55) + (sin((time * 5) + (p.x * 3) + p.y) * 0.03))
+  =>: vec3(p.x y p.y) + ((pos - vec3(root.x 0 root.y)) * size) + vec3(lean (0 - (lean * 0.35)) (lean * 0.4))
+
+defshader tuft(uv color):
+  root =: param(vec2 each)
+  luck =: param(float each)
+  p =: world-pos.xz
+  far =: distance(world-pos cam-pos)
+  up =: 1 - uv.y
+  green =: meadow(p) * mix(0.84 1.24 smoothstep(0.35 0.75 up))
+  bloom =: mix(vec3(0.95 0.9 0.8) vec3(0.93 0.5 0.3) step(0.5 fract((luck * 37))))
+  base =: mix(green bloom (step(0.92 luck) * step(0.8 up)))
+  d =: dot(lay-at(p).xyz sun-dir)
+  =>: vec4(lit-flat(base d sunlit world-pos far) 1)
+
+# A tuft: five blades fanned out, each a wide strip that narrows to a tip.
+defn tuft-blade(i):
+  a =: i * 1.2566
+  c =: det-cos(a)
+  s =: det-sin(a)
+  tall =: 0.36 + (0.07 * rem((i * 2) 5))
+  at =: fn([side out y] vector(((c * out) - (s * side)) y ((s * out) + (c * side))))
+  =>: vec(concat(at(-0.035 0.03 0) at(0.035 0.03 0) at(-0.026 0.09 (tall * 0.6)) at(0.026 0.09 (tall * 0.6)) at(0 0.2 tall)))
+
+defn tuft-mesh():
+  =>: hash-map(
+    "mesh-make" "tuft"
+    "positions" vec(mapcat(tuft-blade range(5)))
+    "uvs" vec(apply(concat repeat(5 [0 1 1 1 0 0.4 1 0.4 0.5 0])))
+    "indices" vec(mapcat(\(mapv(partial(+ (_ * 5)) [0 1 3 0 3 2 2 3 4])) range(5))))
+
+TUFTS =: TUFT-SIDE * TUFT-SIDE
+defn tuft-root(i):
+  step =: TUFT-SPAN / TUFT-SIDE
+  =>: vector(((rem(i TUFT-SIDE) + chance(i 1)) * step) ((quot(i TUFT-SIDE) + chance(i 2)) * step))
+TUFT-ROOTS =: mapv(tuft-root range(TUFTS))
+
+GRASS =::
+  meshes:: vec(mapcat(fn([r] vector(r.0 0 r.1)) TUFT-ROOTS))
+  mesh: tuft
+  rots:: mapv(\(chance(_ 3) * 6.28) range(TUFTS))
+  scale: 1.15
+  unlit: true
+  shader: tuft
+  params:
+    span:: TUFT-SPAN
+    root:: vec(apply(concat TUFT-ROOTS))
+    luck:: mapv(\(chance(_ 4)) range(TUFTS))
+
+# Around a point ahead of the camera, so little of it lies behind.
+defn grass-view(cam):
+  to =: cam3-flat-forward(cam)
+  at =: get(cam "camera3d")
+  mid =: vector((at.0 + (to.0 * TUFT-SPAN * 0.33)) (at.2 + (to.2 * TUFT-SPAN * 0.33)))
+  =>: assoc-in(GRASS ["params" "mid"] mid)
+
+# ---- the light
+
+defn sun-light(s): hash-map("light3d" sun-dir(s.sun) "shadows" {"distance" 420 "cascades" 3 "size" 2048})
+
+# What the camera sees on the island: far enough to see it all from its top,
+# with the hills fading into the sky.
+ISLAND-SIGHT =::
+  fov: 62
+  near: 0.2
+  far: 2400
+  sky: {top: '#8fd0d6', horizon: '#fbeccb', bottom: '#c8dcd0'}
+  fog: {near: 90, far: 1900}
+
+defn sky-view(cam): hash-map("mesh" "sphere" "pos" get(cam "camera3d") "scale" 4500 "unlit" true "fog" false "shader" "sky")
+
+# ---- giving things their shader
+
+defn styled(params cmd):
+  cond:
+    cmd.group: assoc(cmd "group" mapv(partial(styled params) cmd.group))
+    ((cmd.mesh || cmd.meshes) && not(cmd.unlit)): merge({"shader" "thing" "params" params} cmd {"unlit" true})
+    else: cmd
+
+# Pines, cypresses and bushes have leaves; a boulder is stone.
+defn plant-view(bed):
+  leafy =: bed.mesh != "boulder"
+  =>: styled(if(leafy {} DAYLIGHT) assoc(bed "shader" if(leafy "leaves" "thing")))
+
+DAYLIGHT =:: {many: 0, lamps: []}
+defn lamp-light-of(lamps): hash-map("many" count(lamps) "lamps" mapv(\(conj(_.pos _.props.range)) lamps))
+
+# ---- the ink line
+
+# Where the depth bends: at the rim of things and in their corners.
+defshader outline(uv color):
+  c =: sample(uv)
+  far =: depth(uv)
+  wob =: (vec2(noise2((xy / 9)) noise2(((xy / 9) + 70))) - 0.5) * 1.1
+  # Whole pixels: between two, a far slope would look bent.
+  at =: (floor(((uv * size) + wob)) + 0.5) / size
+  px =: vec2((1 / size.x) 0)
+  py =: vec2(0 (1 / size.y))
+  mid =: 1 / depth(at)
+  bend =: abs((((1 / depth((at + px))) + (1 / depth((at - px)))) - (2 * mid))) + abs((((1 / depth((at + py))) + (1 / depth((at - py)))) - (2 * mid)))
+  near =: min(min(min(far depth((at + px))) min(depth((at - px)) depth((at + py)))) depth((at - py)))
+  line =: smoothstep(0.012 0.03 (bend / mid)) * mix(1 0.35 smoothstep(150 900 near)) * smoothstep(2000 1500 near)
+  =>: vec4(mix(c.rgb vec3(0.02 0.025 0.07) (line * 0.92)) c.a)
