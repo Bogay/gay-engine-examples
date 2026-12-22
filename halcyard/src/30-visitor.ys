@@ -46,7 +46,7 @@ defn toward(v goal step): if((v < goal) min((v + step) goal) max((v - step) goal
 # A step along one axis, or none when it would lead into deeper water.
 defn shore-stop(pos dx dz):
   y =: ground-at((pos.0 + dx) (pos.2 + dz))
-  =>: (y < WADE) && (y < ground-at(pos.0 pos.2))
+  =>: (y < WADE) && (pos.1 < 1) && (y < ground-at(pos.0 pos.2))
 
 defn next-vy(vy jump ground touch dt):
   cond:
@@ -70,8 +70,9 @@ defn visitor-step(s in intent):
   acc =: if(ground 36 12) * dt
   vx =: toward(h.vel.0 (intent.move.0 * top) acc)
   vz =: toward(h.vel.2 (intent.move.1 * top) acc)
-  vx =: if(shore-stop(pos (vx * 0.2) 0) 0 vx)
-  vz =: if(shore-stop(pos 0 (vz * 0.2)) 0 vz)
+  shore =: get(s.flags AREA) == 0
+  vx =: if((shore && shore-stop(pos (vx * 0.2) 0)) 0 vx)
+  vz =: if((shore && shore-stop(pos 0 (vz * 0.2))) 0 vz)
   vy =: next-vy(h.vel.1 jump ground phys-touching(s "visitor") dt)
   speed =: clojure::math/sqrt((vx * vx) + (vz * vz))
   yaw =: if((speed > 0.4) angle-approach(h.yaw clojure::math/atan2(vx vz) (10 * dt)) h.yaw)
@@ -85,6 +86,10 @@ defn visitor-step(s in intent):
   fxs =: vector(phys-move("visitor" vector((vx * dt) (vy * dt) (vz * dt)) {"snap" 0.4})
     phys-ray("under" pos v3-add(pos [0 -2 0]) {"exclude" ["visitor"]}))
   foot =: if((pos.1 < 3.4) "step-sand" "step-grass")
+  # Where they last stood dry, for whoever falls off the bridge.
+  s =: if((ground && (pos.1 > 1.2)) assoc(s "dry" pos) s)
+  # And on the island's own ground, for the save: a bridge has no place there.
+  s =: if((shore && ground && (ground-at(pos.0 pos.2) > 0)) assoc(s "land" vector(pos.0 pos.2)) s)
   =>: vector(assoc(s "visitor" visitor) if(step conj(fxs play-sound(foot "volume" 0.25)) fxs))
 
 # ---- the camera
@@ -115,7 +120,7 @@ defn cam-step(s in turn):
   yaw =: c.yaw + (turn.0 * dt)
   pitch =: clamp((c.pitch + (turn.1 * dt)) -0.35 1.3)
   hit =: phys-hit(s "cam")
-  limit =: max(1.2 min(CAM-DIST sea-limit(focus pitch) if(hit (hit.dist - 0.4) CAM-DIST)))
+  limit =: max(1.2 min(CAM-DIST if((get(s.flags AREA) == 0) sea-limit(focus pitch) CAM-DIST) if(hit (hit.dist - 0.4) CAM-DIST)))
   dist =: if((limit < c.dist) limit (c.dist + ((limit - c.dist) * ease-k(3 dt))))
   c2 =: merge(c hash-map("focus" focus "yaw" yaw "pitch" pitch "dist" dist))
   =>: vector(assoc(s "cam" c2) phys-ray("cam" focus cam-want(c2) {"exclude" ["visitor"]}))
@@ -127,6 +132,6 @@ defn player-turn(in act):
   =>: vector(ty tp)
 
 # Far enough to see the island from its top; the sea fades into the sky.
-defn cam-look(c): merge(cam3-orbit(c.focus c.yaw c.pitch c.dist) CAM-SIGHT)
+defn cam-look(c sight): merge(cam3-orbit(c.focus c.yaw c.pitch c.dist) sight)
 
 CAM-SIGHT =:: {fov: 62, near: 0.2, far: 2400, sky: {top: '#4f86c0', horizon: '#cfdfe8', bottom: '#7fa3b4'}, fog: {near: 260, far: 2000}}

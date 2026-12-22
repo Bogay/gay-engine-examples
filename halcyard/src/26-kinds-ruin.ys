@@ -1,0 +1,240 @@
+!ys-0
+
+# The kinds the ruin brought (src/25-kinds.ys says what a kind is). Further
+# functions a kind may have:
+#
+#   "at"     (thing flags)       where it is now, when it moves about
+#   "side"   (thing flags pos)   which way a visitor there would push it
+#   "speed"  (thing)             how fast its view follows "goal", a second
+#
+#   gate     open                 a slab in a doorway, down while the flags are so
+#   passage  label to             the way into another area, `to` {area at look}
+#   tablet   text                 words that count once they are read
+#   lever    label sets           sets those flags, as often as you like
+#   wheel    label turns by max   turns a flag up or down one step
+#   block    grid start plate     a stone pushed about a grid, a cell at a time
+#   pool     size depth rise levels start raft dock
+#            water with a raft; its flag is the level
+#   harp     needs sets says      takes the item it needs and sets those flags
+#   bridge   length up            comes out of the sea when those flags are so
+
+# ---- gate
+
+defn gate-parts(thing flags): if(holds?(flags thing.open) [] [[[0 1.8 0] [2.6 3.6 0.4] "#6d675d"]])
+
+defn gate-kind()::
+  solid:: gate-parts
+  goal:: \(if(holds?(_2 _1.open) 1 0))
+  view:: fn([_ _ k] when((k < 1) seal-slab((-3.7 * k))))
+
+# ---- passage
+
+defn passage-moves(thing):
+  =>: vector(hash-map("id" str(thing.id ".go") "at" thing.id "label" thing.label "when" {} "to" thing.to
+    "set" hash-map(AREA thing.to.area) "sound" "turn"))
+
+STAIR =:: [[[0, 0.15, 0.3], [2.6, 0.3, 0.6], '#a89f90'], [[0, 0.45, -0.1], [2.6, 0.9, 0.3], '#a89f90'], [[0, 2.2, -0.4], [2.6, 3.2, 0.1], '#cfdfe8']]
+
+defn passage-kind()::
+  moves:: passage-moves
+  view:: fn([thing _ _] when((thing.to.area == 0) mapv(part-view STAIR)))
+
+# ---- tablet
+
+defn tablet-moves(thing):
+  =>: vector(hash-map("id" str(thing.id ".read") "at" thing.id "label" "Read the tablet"
+    "when" hash-map(thing.id 0) "set" hash-map(thing.id 1) "sound" "take"))
+
+defn tablet-view(thing flags k):
+  lit =: get(flags thing.id) == 1
+  vector:
+    part-view([[0 0.75 0] [1 1.7 0.2] "#5f6a6b"])
+    hash-map("mesh" "cube" "pos" [0 0.95 0.09] "scale" [0.72 0.9 0.06] "color" if(lit "#9fe0d0" "#2f3b3d") "unlit" lit)
+
+defn tablet-kind()::
+  flags:: \(hash-map(_1.id {"max" 1}))
+  moves:: tablet-moves
+  text:: \(when((get(_2 _1.id) == 1) _1.text))
+  solid:: fn([_ _] [[[0 0.75 0] [1 1.7 0.2]]])
+  view:: tablet-view
+
+# ---- lever
+
+defn lever-kind()::
+  moves:: \(vector(hash-map("id" str(_1.id ".pull") "at" _1.id "label" _1.label "when" {} "set" _1.sets "sound" "turn")))
+  solid:: fn([_ _] [[[0 0.4 0] [0.6 0.8 0.6]]])
+  view:: fn([_ _ _] mapv(part-view [[[0 0.4 0] [0.6 0.8 0.6] "#7d776d"] [[0 1.05 0] [0.1 0.7 0.1] "#d9a441"]]))
+
+# ---- wheel
+
+defn wheel-moves(thing):
+  turn =:
+    fn(i):
+      =>: hash-map("id" str(thing.id "." i) "at" thing.id "label" thing.label "sound" "turn"
+        "when" hash-map(thing.turns i) "set" hash-map(thing.turns (i + thing.by)))
+  =>: mapv(turn filter(\(((_ + thing.by) >= 0) && ((_ + thing.by) <= thing.max)) range((thing.max + 1))))
+
+defn wheel-view(thing flags k):
+  a =: get(flags thing.turns) * 0.7
+  spoke =: \(hash-map("mesh" "cube" "pos" [0 0 0.05] "scale" [0.08 0.9 0.08] "rot" vector(0 0 (a + _)) "color" "#d9a441"))
+  vector:
+    part-view([[0 0.55 -0.1] [0.4 1.1 0.3] "#7d776d"])
+    hash-map("group" vector(spoke(0) spoke(1.0472) spoke(2.0944)) "pos" [0 1.2 0.1])
+
+defn wheel-kind()::
+  moves:: wheel-moves
+  solid:: fn([_ _] [[[0 0.6 0] [0.8 1.2 0.6]]])
+  view:: wheel-view
+
+# ---- block
+
+# The grid is rows of text, north to south: `.` is floor, `#` a pillar and
+# `x` floor the block can't go on. Its flag is the cell the block is on, row
+# after row. A push needs a visitor on the far side, so a wall or a pillar
+# there stops it, and a block can get to where it won't leave again.
+CELL =: 2.0
+PUSHES =:: [[1, 0], [0, 1], [-1, 0], [0, -1]]
+
+defn grid-at(thing c r): str(get(vec(get(thing.grid r)) c))
+defn grid-floor?(thing c r): contains?(set(["." "x"]) grid-at(thing c r))
+defn grid-free?(thing c r): grid-at(thing c r) == "."
+defn grid-w(thing): count(first(thing.grid))
+defn grid-cell(thing c r): (r * grid-w(thing)) + c
+defn cells-of(thing): vec(for([r range(count(thing.grid)) c range(grid-w(thing))] vector(c r)))
+
+defn block-cell(thing flags):
+  n =: get(flags thing.id)
+  =>: vector(rem(n grid-w(thing)) quot(n grid-w(thing)))
+
+defn block-flags(thing):
+  most =: (count(thing.grid) * grid-w(thing)) - 1
+  =>: hash-map(thing.id hash-map("max" most "start" grid-cell(thing thing.start.0 thing.start.1)))
+
+defn block-moves(thing):
+  push =:
+    fn([[c r] d]):
+      by =: get(PUSHES d)
+      ok =: grid-free?(thing c r) && grid-floor?(thing (c - by.0) (r - by.1)) && grid-free?(thing (c + by.0) (r + by.1))
+      n =: grid-cell(thing c r)
+      =>: when(ok hash-map("id" str(thing.id "." n "-" d) "at" thing.id "label" "Push the stone" "side" d "sound" "turn"
+        "when" hash-map(thing.id n) "set" hash-map(thing.id grid-cell(thing (c + by.0) (r + by.1)))))
+  =>: vec(keep(push for([cell cells-of(thing) d range(4)] vector(cell d))))
+
+defn block-offset(thing flags):
+  cell =: block-cell(thing flags)
+  =>: vector((cell.0 * CELL) (cell.1 * CELL))
+
+defn block-at(thing flags):
+  o =: block-offset(thing flags)
+  =>: vector((thing.at.0 + o.0) (thing.at.1 + o.1))
+
+defn block-side(thing flags pos):
+  at =: block-at(thing flags)
+  dx =: at.0 - pos.0
+  dz =: at.1 - pos.2
+  =>: if((abs(dx) > abs(dz)) if((dx > 0) 0 2) if((dz > 0) 1 3))
+
+defn pillar-parts(thing):
+  =>: map(fn([[c r]] vector(vector((c * CELL) 3 (r * CELL)) [1.2 6 1.2] "#8f8678")) filter(fn([[c r]] (grid-at(thing c r) == "#")) cells-of(thing)))
+
+defn block-part(o): vector(vector(o.0 0.8 o.1) [1.6 1.6 1.6] "#b9ad97")
+
+defn block-view(thing flags k):
+  down =: get(flags thing.id) == grid-cell(thing thing.plate.0 thing.plate.1)
+  px =: thing.plate.0 * CELL
+  pz =: thing.plate.1 * CELL
+  plate =: hash-map("mesh" "cube" "pos" vector(px if(down 0.0 0.06) pz) "scale" [1.8 0.12 1.8] "color" if(down "#9fe0d0" "#d9a441") "unlit" down)
+  =>: concat(vector(plate part-view(block-part(k))) map(part-view pillar-parts(thing)))
+
+defn block-kind()::
+  flags:: block-flags
+  moves:: block-moves
+  at:: block-at
+  side:: block-side
+  solid:: fn([thing flags] cons(block-part(block-offset(thing flags)) pillar-parts(thing)))
+  goal:: block-offset
+  speed:: fn([_] 3)
+  view:: block-view
+
+# ---- pool
+
+# The raft's top at a level (or between two).
+defn raft-top(thing level): (1 - thing.depth) + (thing.rise * level)
+
+defn raft-part(thing level):
+  =>: vector(vector(thing.raft.0 (raft-top(thing level) - 0.5) 0) vector(thing.raft.1 1.0 (thing.size.1 - 0.1)) "#8a6a45")
+
+# A box over the water between two x, too high to jump on.
+defn pool-stop(thing x0 x1):
+  =>: vector(vector(((x0 + x1) / 2) ((1.9 - thing.depth) / 2) 0) vector((x1 - x0) (1.9 + thing.depth) thing.size.1))
+
+# Dry, a visitor can walk on the pool's floor. With water in it they can
+# only cross on the raft, and only while that lies level with the floor.
+defn pool-solid(thing flags):
+  level =: get(flags thing.id)
+  half =: thing.size.0 / 2
+  left =: thing.raft.0 - (thing.raft.1 / 2)
+  right =: thing.raft.0 + (thing.raft.1 / 2)
+  stops =:
+    cond:
+      (level == 0): vector()
+      (level == thing.dock): vector(pool-stop(thing (0 - half) left) pool-stop(thing right half))
+      else: vector(pool-stop(thing (0 - half) half))
+  =>: cons(raft-part(thing level) stops)
+
+defn pool-view(thing flags k):
+  y =: (thing.rise * k) - thing.depth
+  water =: hash-map("mesh" "plane" "pos" vector(0 y 0) "scale" vector(thing.size.0 1 thing.size.1) "color" [0.16 0.4 0.44 0.8])
+  =>: concat(vector(part-view(raft-part(thing k))) when((k > 0.05) vector(water)))
+
+defn pool-kind()::
+  flags:: \(hash-map(_1.id hash-map("max" (_1.levels - 1) "start" _1.start)))
+  solid:: pool-solid
+  goal:: \(get(_2 _1.id))
+  speed:: fn([_] 0.7)
+  view:: pool-view
+
+# ---- harp
+
+defn harp-set(thing): str(thing.id ".set")
+
+defn harp-moves(thing):
+  item =: item-flag(thing.needs)
+  =>: vector(hash-map("id" str(thing.id ".tune") "at" thing.id "label" str("Turn " get(isle("items") thing.needs).name) "says" thing.says "sound" "take"
+    "when" hash-map(item 1 harp-set(thing) 0) "set" merge(hash-map(item 0 harp-set(thing) 1) thing.sets)))
+
+HARP-FRAME =::
+- [[0, 0.3, 0], [2.8, 0.6, 0.9], '#8f8678']
+- [[-1.25, 1.9, 0], [0.3, 2.8, 0.5], '#a89f90']
+- [[1.25, 2.1, 0], [0.3, 3.2, 0.5], '#a89f90']
+- [[0, 3.5, 0], [2.9, 0.35, 0.5], '#a89f90']
+
+defn harp-view(thing flags k):
+  set =: get(flags harp-set(thing)) == 1
+  string =: \(hash-map("mesh" "cube" "pos" vector((-0.9 + (0.3 * _)) (1.7 + (0.08 * _)) 0) "scale" vector(0.03 (2.2 + (0.16 * _)) 0.03) "color" if(set "#9fe0d0" "#8d877c") "unlit" set))
+  key =: when(set vector(part-view(vector([0.6 0.8 0.5] [0.12 0.5 0.12] get(isle("items") thing.needs).color))))
+  =>: concat(map(part-view HARP-FRAME) map(string range(7)) key)
+
+defn harp-kind()::
+  flags:: \(hash-map(harp-set(_1) {"max" 1}))
+  moves:: harp-moves
+  text:: \(when(((get(_2 harp-set(_1)) + get(_2 item-flag(_1.needs))) == 0) "A harp of stone. One peg is bare, as if a key belonged there."))
+  solid:: fn([_ _] [[[0 1.8 0] [2.8 3.6 0.9]]])
+  view:: harp-view
+
+# ---- bridge
+
+defn bridge-deck(thing):
+  l =: thing.length
+  vector:
+    vector(vector(0 -0.2 (l / 2)) vector(3 0.5 l) "#a89f90")
+    vector(vector(-1.4 0.5 (l / 2)) vector(0.25 1 l) "#8f8678")
+    vector(vector(1.4 0.5 (l / 2)) vector(0.25 1 l) "#8f8678")
+
+defn bridge-piers(thing): mapv(\(vector(vector(0 -5 (_ * 8)) [2.2 10 1.2] "#7d776d")) range(1 (quot(thing.length 8) + 1)))
+
+defn bridge-kind()::
+  solid:: fn([thing flags] if(holds?(flags thing.up) bridge-deck(thing) []))
+  goal:: \(if(holds?(_2 _1.up) 1 0))
+  speed:: fn([_] 0.1)
+  view:: fn([thing _ k] when((k > 0) vector(hash-map("group" mapv(part-view concat(bridge-deck(thing) bridge-piers(thing))) "pos" vector(0 (-9 * (1 - k)) 0)))))

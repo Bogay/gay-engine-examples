@@ -1,0 +1,44 @@
+!ys-0
+
+# The areas under the island. Each room is a scene file: its `slab`s are
+# solid stone, its `lamp`s light it, and its `thing`s are things like the
+# island's, with their keys in `props`. They all end up in world space.
+
+defn area-things(isle): vec(mapcat(\(filter(\(_.kind) _.things)) isle.areas))
+
+defn load-area(env area n): merge(area hash-map("n" n "rooms" mapv(\(load-room(env area _)) area.rooms)))
+
+defn load-room(env area room):
+  o =: v3-add(area.origin room.at)
+  entities =: mapv(\(assoc(_ "pos" v3-add(o _.pos))) scene-entities(scene-file(env room.scene)))
+  tagged =: \(filter(fn([e] contains?(set(e.tags) _)) entities))
+  =>: hash-map("scene" room.scene "slabs" vec(tagged("solid")) "lamps" vec(tagged("lamp")) "things" mapv(\(room-thing(room _)) tagged("thing")))
+
+# A scene's entity as a thing: `at` and `turn` as the island's have, and
+# `pos` for its height.
+defn room-thing(room e):
+  p =: e.props
+  =>: merge(p hash-map("id" e.id "pos" e.pos "at" vector(e.pos.0 e.pos.2) "turn" ((e.rot || 0) / 0.0174533) "behind" merge({} room.behind p.behind)))
+
+defn slab-body(name e):
+  r =: e.rot || 0
+  =>: phys-add(name {"type" "fixed" "shape" "box" "size" e.scale "pos" e.pos "rot" if(number?(r) vector(0 r 0) r)})
+
+# The solid stone of the area with this number: {body-name phys-add}.
+defn area-bodies(n):
+  one =: fn([room] map(\(vector(str(room.scene "#" _.id) slab-body(str(room.scene "#" _.id) _))) room.slabs))
+  =>: into({} when((n > 0) mapcat(one area-at(n).rooms)))
+
+defn area-at(n): get(isle("areas") (n - 1))
+
+defn slab-view(e): hash-map("mesh" "cube" "pos" e.pos "scale" e.scale "rot" (e.rot || 0) "color" e.look.color "shader" "masonry")
+
+defn lamp-view(e):
+  =>: vector(hash-map("mesh" "sphere" "pos" e.pos "scale" e.scale "color" e.look.color "unlit" true) merge(e.props hash-map("light3d" true "pos" e.pos)))
+
+INDOORS =:: {light3d: [-0.3, -1, -0.4], color: '#4a443a', ambient: '#57503f'}
+CAVE-SIGHT =:: {fov: 62, near: 0.1, far: 200, sky: {top: '#14110f', horizon: '#14110f', bottom: '#14110f'}}
+
+defn area-view(n):
+  rooms =: area-at(n).rooms
+  =>: concat(vector(INDOORS) map(slab-view mapcat(\(_.slabs) rooms)) mapcat(lamp-view mapcat(\(_.lamps) rooms)))

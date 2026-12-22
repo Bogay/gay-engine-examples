@@ -1,10 +1,10 @@
 # Halcyard
 
 A quiet island to walk, made with GAY Engine: about a kilometre across, with a beach to land on
-and a 119 m hill you can see all of it from. There is nobody to fight. This is the second of five
-steps toward an exploration game: it has the island, a visitor who walks it, the first puzzle (a
-sundial that moves the sun, and a door that waits for a shadow) and an autopilot that plays it
-all and times the engine on the way. The ruin behind the door comes next.
+and a 119 m hill you can see all of it from. There is nobody to fight. This is the third of five
+steps toward an exploration game: a sundial moves the sun, a door waits for a shadow, and the ruin
+behind it has a stone to push, water to let in and out and a harp to tune. Five tablets tell what
+the place was. An autopilot plays it all and times the engine on the way.
 
 | | |
 |---|---|
@@ -16,8 +16,8 @@ all and times the engine on the way. The ruin behind the door comes next.
 | Numbers | F3 |
 
 On the title, Enter starts or goes on with the saved visit, N begins a new one, and **V watches a
-walk**: an autopilot goes round the whole island and opens the ruin in under three and a half
-minutes, through the same controls a player has.
+walk**: an autopilot goes round the whole island and through the ruin to the ending in
+five minutes, through the same controls a player has.
 
 ## How it is made
 
@@ -41,6 +41,14 @@ minutes, through the same controls a player has.
 - **The sun is a flag.** The dial's hour gives the sun's angle, and the cascaded shadows do the
   rest: a test works out that the needle's shadow really covers the door's seal at the answer.
 
+- **The ruin is three scene files** (`scenes/ruin-hall.yaml`, `ruin-pool.yaml`, `ruin-chamber.yaml`)
+  for the scene editor: `slab`s are its solid stone, `lamp`s light it and each `thing` is one of the
+  story's, with its keys in `props`. The island file's `areas:` says where each room stands. A
+  visitor who goes down leaves the island's fine chunks behind; they are made again, in the dark
+  of the stair, on the way up.
+- **A stone can be lost in a corner**, so there is a lever that puts it back. Without it the check
+  below fails.
+
 ## Adding to the island
 
 Everything to find is in `data/`, and most additions need no code:
@@ -52,8 +60,9 @@ Everything to find is in `data/`, and most additions need no code:
 - **Flags are the only wiring.** A flag is a whole number with a name. The dial sets
   `halcyard.ruin-open` at its answer and the door is open while that is 1; neither knows of the
   other, so a new puzzle can open the same door.
-- **A new kind** is one map of functions in `src/25-kinds.ys`: its flags, the moves a visitor can
-  make at it, its text, its solid boxes and how it looks. The ones it leaves out are not needed.
+- **A new kind** is one map of functions, listed in `src/25-kinds.ys`: its flags, the moves a
+  visitor can make at it, its text, its solid boxes and how it looks. The ones it leaves out are
+  not needed.
 - **The save** (`src/45-story-play.ys`) keeps flags by name. An old save opens in an island with
   more in it, and a flag this version doesn't know is kept for one that does.
 
@@ -66,10 +75,12 @@ in and says whether the ending stays in reach from everywhere:
 ```bash
 # ../avgc is a checkout after `cargo build --release -p avgc`; needs typst too.
 gay script tools/halcyard_story.ys ../avgc
-# halcyard, the ending can be reached from all 8 states
+# halcyard, the ending can be reached from all 27389 states
 ```
 
-It takes for granted that a visitor can walk to every thing. The autopilot shows that they can
+It takes about two minutes, nearly all of it in avgc working out how often a random visitor gets
+there. It takes for granted that a visitor can walk to every thing, except where a room or a thing
+says `behind:` which flags they need for that. The autopilot shows that they can
 for the way it goes.
 
 ## Running it
@@ -81,9 +92,9 @@ It needs the engine's main branch with `cascades`, `image-repeat` and `mesh-heig
 gay run halcyard
 gay test halcyard
 # The whole walk, with real physics; the state should end on the title with every place seen and
-# halcyard.ruin-open at 1:
+# halcyard.bridge at 1:
 gay script tools/make_input.ys out/walk.jsonl "1" "1 v" "10"
-gay shot halcyard --out out/halcyard.png --input out/walk.jsonl --ticks 13500 --state out/halcyard.json
+gay shot halcyard --out out/halcyard.png --input out/walk.jsonl --ticks 19000 --state out/halcyard.json
 # In the browser, from an engine checkout with scripts/build-web.sh done:
 gay bundle halcyard --web --out out/web
 node tools/web_check.mjs out/web --press v --ticks 3600 --settle 20

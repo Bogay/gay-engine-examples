@@ -10,29 +10,39 @@ REACH =: 2.8
 # Nil when there is neither.
 defn spot-near(s):
   pos =: s.visitor.pos
-  near =: sort-by(\(flat-dist(pos _.at)) filter(\(flat-dist(pos _.at) < REACH) island-things()))
-  text =: some(\(kind-ask(_ "text" s.flags)) near)
-  move =: some(\(move-at(s.flags _.id)) near)
+  away =: \(flat-dist(pos thing-at(_ s.flags)))
+  near =: sort-by(away filter(\(away(_) < REACH) things-here(s.flags)))
+  text =: some(\(when(holds?(s.flags _.behind) kind-ask(_ "text" s.flags))) near)
+  move =: some(\(move-at(s.flags _.id kind-ask(_ "side" s.flags pos))) near)
   =>: when((text || move) hash-map("text" text "move" move))
+
+# What a move says: the ending's words, its own, or what was there.
+defn move-toast(s move over):
+  text =: if(over isle("ending").text move.says)
+  =>: if(text hash-map("text" text "t" 8 "size" 24) s.toast)
 
 defn make-move(s move):
   flags =: merge(s.flags move.set)
   over =: story-over?(flags) && not(story-over?(s.flags))
-  s2 =: assoc(s "flags" flags "toast" if(over hash-map("text" isle("ending").text "t" 8 "size" 24) s.toast))
+  s2 =: assoc(s "flags" flags "toast" move-toast(s move over))
   =>: saved(s2 conj(vec(bodies-fx(s.flags flags)) play-sound(move.sound "volume" 0.5)))
 
 # One update of the things around the visitor: [s effects].
 defn story-step(s dt use):
   s =: assoc(s "spot" spot-near(s) "sun" angle-toward(s.sun sun-goal(s.flags) (1.2 * dt)) "moved" moved-step(s dt))
-  =>: if((use && s.spot && s.spot.move) make-move(s s.spot.move) vector(s []))
+  =>: if((use && s.spot && s.spot.move) if(s.spot.move.to vector(start-pass(s s.spot.move) vector(play-sound(s.spot.move.sound "volume" 0.5))) make-move(s s.spot.move)) vector(s []))
 
 defn moved-goal(flags thing): kind-ask(thing "goal" flags)
 
-defn moved-start(flags): into({} keep(\(when(moved-goal(flags _) vector(_.id moved-goal(flags _)))) island-things()))
+defn moved-start(flags): into({} keep(\(when(moved-goal(flags _) vector(_.id moved-goal(flags _)))) things-here(flags)))
 
 defn moved-step(s dt):
   goals =: moved-start(s.flags)
-  =>: into({} map(\(vector(key(_) toward(get(s.moved key(_) 0) val(_) (0.35 * dt)))) goals))
+  step =: fn([id] ((kind-ask(thing-by(id) "speed") || 0.35) * dt))
+  =>: into({} map(\(vector(key(_) toward-all(get(s.moved key(_) val(_)) val(_) step(key(_))))) goals))
+
+# toward for a number or a list of them.
+defn toward-all(v goal step): if(vector?(goal) mapv(\(toward(_1 _2 step)) v goal) toward(v goal step))
 
 # ---- the sun
 
@@ -56,8 +66,7 @@ defn sun-dir(a):
 SAVE-V =: 1
 
 defn save-data(s):
-  p =: s.visitor.pos
-  =>: hash-map("v" SAVE-V "flags" s.flags "seen" s.seen "at" vector(p.0 p.2) "yaw" s.visitor.yaw)
+  =>: hash-map("v" SAVE-V "flags" s.flags "seen" s.seen "at" (s.land || isle("spawn").at) "yaw" s.visitor.yaw)
 
 # A flag from a save, kept inside the range this version gives it.
 defn flag-in(kv):
@@ -73,3 +82,46 @@ defn saved(s fxs):
     else:
       data =: save-data(s)
       =>: vector(assoc(s "save" data) conj(vec(fxs) save-effect(data)))
+
+# ---- going from one area to another
+
+# Where someone who comes into the area these flags name stands, and the way
+# they look: `to` when it says, else the area's `arrive`.
+defn arrival(flags to):
+  n =: get(flags AREA)
+  if n == 0:
+    then: hash-map("pos" v3-add(on-ground(to.at) vector(0 1.1 0)) "yaw" look-yaw(to.look))
+    else:
+      area =: area-at(n)
+      a =: area.arrive
+      =>: hash-map("pos" v3-add(area.origin vector(a.at.0 1.1 a.at.1)) "yaw" look-yaw(a.look))
+
+# The compass way a visitor looks (0 is north) as their yaw.
+defn look-yaw(look): (180 - look) * 0.0174533
+
+PASS =: 0.4            # seconds to go dark, and to come back
+
+# The dark between two areas: "t" counts up to PASS, then the visitor is
+# moved, and once the ground there is made it counts back down.
+defn start-pass(s move): assoc(s "pass" hash-map("move" move "t" 0 "there" false))
+
+# One update of the dark: [s effects].
+defn pass-step(s dt):
+  p =: s.pass
+  cond:
+    (not(p.there) && (p.t < PASS)): vector(assoc-in(s ["pass" "t"] (p.t + dt)) [])
+    not(p.there): pass-over(s)
+    (p.t <= 0): vector(assoc(s "pass" nil) [])
+    s.ready: vector(assoc-in(s ["pass" "t"] (p.t - dt)) [])
+    else: vector(s [])
+
+defn pass-over(s):
+  move =: s.pass.move
+  flags =: merge(s.flags move.set)
+  to =: arrival(flags move.to)
+  bodies =: bodies-fx(s.flags flags)
+  g =: if((get(flags AREA) == 0) vector(assoc(s "ready" false) []) ground-clear(assoc(s "ready" true)))
+  s2 =: merge(g.0 hash-map("flags" flags "moved" moved-start(flags) "spot" nil "visitor" new-visitor(to.pos to.yaw)
+    "cam" new-cam(to.pos (to.yaw + 3.14159)) "pass" assoc(s.pass "there" true)))
+  r =: saved(s2 concat(bodies g.1))
+  =>: vector(r.0 concat(vector(phys-remove("visitor") visitor-body(to.pos)) r.1))

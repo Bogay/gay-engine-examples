@@ -8,11 +8,14 @@
 flags0 =: start-flags()
 moves =: isle("moves")
 
+defn near-eq?(a b): abs((a - b)) < 0.001
+
 defn known?(m):
   =>: every?(fn([[name n]] (get(isle("all-flags") name) && (n >= 0) && (n <= get(isle("all-flags") name).max))) m)
 
-# Two moves can never both be offered when some flag they ask for differs.
-defn apart?(a b): boolean(some(\(contains?(b.when key(_)) && (get(b.when key(_)) != val(_))) a.when))
+# Two moves can never both be offered when they are for different sides of
+# the thing, or some flag they ask for differs.
+defn apart?(a b): (a.side != b.side) || boolean(some(\(contains?(b.when key(_)) && (get(b.when key(_)) != val(_))) a.when))
 
 defn pairs-apart?(ms): every?(identity for([a ms b ms :when (a.id != b.id)] apart?(a b)))
 
@@ -24,6 +27,32 @@ defn go(flags id):
 dial =: thing-by("halcyard.sundial")
 held =: go(flags0 "halcyard.hand")
 opened =: nth(iterate(\(go(_ dial.id)) held) 6)
+
+# The stone's floor: from every cell it can be pushed to, a visitor can still
+# walk from the way in to the lever, so it is never lost for good.
+block =: thing-by("halcyard.block")
+defn next-to([c r]): map(\(vector((c + _.0) (r + _.1))) PUSHES)
+defn walked(stone from):
+  loop seen hash-set(from), edge vector(from):
+    more =: distinct(filter(\((_ != stone) && grid-floor?(block _.0 _.1) && not(contains?(seen _))) mapcat(next-to edge)))
+    =>: if(empty?(more) seen recur(into(seen more) more))
+defn stone-moves(cell): filter(\(get(_.when block.id) == cell) get(isle("moves-at") block.id))
+defn stone-cells(from):
+  loop seen hash-set(from), edge vector(from):
+    more =: distinct(remove(\(contains?(seen _)) map(\(get(_.set block.id)) mapcat(stone-moves edge))))
+    =>: if(empty?(more) seen recur(into(seen more) more))
+stone-at =: stone-cells(22)
+defn lever-near?(n): contains?(walked(vector(rem(n 7) quot(n 7)) [3 5]) [0 5])
+
+# In the ruin: the flags with the stone pushed on, as the player does it.
+inside =: merge(opened hash-map(AREA 1))
+defn push(flags d): merge(flags move-at(flags block.id d).set)
+pushed =: reduce(push inside [0 0 0 3 3 0])
+drained =: nth(iterate(\(go(_ "halcyard.wheel-drain")) pushed) 3)
+filled =: nth(iterate(\(go(_ "halcyard.wheel-fill")) go(drained "halcyard.key")) 2)
+tuned =: go(filled "halcyard.harp")
+read =: reduce(\(assoc(_1 str("halcyard.tablet" _2) 1)) tuned range(1 6))
+pool =: thing-by("halcyard.water")
 
 # Where the shadow of the needle's tip crosses the door: how far beside its
 # middle, and how high above its foot.
@@ -52,7 +81,7 @@ defn at(s id):
   =>: assoc(s "physics" hash-map("bodies" hash-map("visitor" hash-map("pos" vector((p.0 + 1.2) ground-at(p.0 p.1) p.1)))))
 near =: test-step(at(play "halcyard.hand") hash-map())
 ISLAND-WAS =: deref(ISLAND)
-swap!: ISLAND update-in ["things"] conj {"id" "sign" "kind" "sign" "at" [498 488.5] "text" "Hello"}
+swap!: ISLAND update-in ["things-in" 0] conj {"id" "sign" "kind" "sign" "at" [498 488.5] "text" "Hello"}
 beside =: spot-near(assoc(play "visitor" {"pos" [498 0 489]} "flags" merge(flags0 {"halcyard.hand" 1 "item.gnomon" 1})))
 reset!: ISLAND ISLAND-WAS
 took =: test-step(near hash-map("pressed" ["f"]))
@@ -62,14 +91,26 @@ took =: test-step(near hash-map("pressed" ["f"]))
   expect("every kind is known" every?(\(get(kinds() _.kind)) island-things()) true)
   expect("moves use known flags, in range" every?(\(known?(_.when) && known?(_.set)) moves) true)
   expect("so does the ending" known?(isle("ending").when) true)
-  expect("so do doors" every?(\(known?(_.open)) filter(\(_.kind == "door") island-things())) true)
+  expect("so do doors and rooms" every?(\(known?(merge({} _.open _.up _.behind))) island-things()) true)
   expect("a thing has one move at a time" every?(pairs-apart? vals(isle("moves-at"))) true)
   expect("the dial wants its hand first" move-at(flags0 dial.id) nil)
   expect("the hand goes in and is used up" get(go(held dial.id) "item.gnomon") 0)
-  expect("five turns open the ruin" story-over?(opened) true)
-  expect("four don't" story-over?(nth(iterate(\(go(_ dial.id)) held) 5)) false)
-  expect("turning on keeps it open" story-over?(go(opened dial.id)) true)
+  expect("five turns open the ruin" get(opened "halcyard.ruin-open") 1)
+  expect("four don't" get(nth(iterate(\(go(_ dial.id)) held) 5) "halcyard.ruin-open") 0)
+  expect("and the dial rests there" move-at(opened dial.id) nil)
   expect("the open door is not solid" count(all-bodies(flags0)) (count(all-bodies(opened)) + 1))
+  expect("the way down is behind the door" move-at(flags0 "halcyard.ruin-down") nil)
+  expect("and leads to the ruin" get(go(opened "halcyard.ruin-down") AREA) 1)
+  expect("six pushes put the stone on the plate" get(pushed block.id) 12)
+  expect("the gate opens for it" count(filter(\(clojure::string/starts-with?(_ "halcyard.hall-gate")) keys(all-bodies(pushed)))) 0)
+  expect("the stone has corners it can't leave" boolean(some(\(empty?(stone-moves(_))) stone-at)) true)
+  expect("but the lever is always in reach" every?(lever-near? stone-at) true)
+  expect("and puts it back" get(go(pushed "halcyard.block-lever") block.id) 22)
+  expect("the key is out of reach under water" move-at(pushed "halcyard.key") nil)
+  expect("the raft is level with the floor at its dock" near-eq?(raft-top(pool pool.dock) 0) true)
+  expect("the harp is across the water" move-at(go(drained "halcyard.key") "halcyard.harp") nil)
+  expect("it raises the bridge" get(tuned "halcyard.bridge") 1)
+  expect("the visit is over with the tablets read" vector(story-over?(tuned) story-over?(read)) [false true])
   expect("the shadow points at the door" (shadow-on-door(opened).along > 0.999) true)
   expect("and covers its seal, 1.9 m up" (shadow-on-door(opened).high > 2.45) true)
   expect("an old save gets what is new" old merge(flags0 {"halcyard.hand" 1 "item.gnomon" 1}))
