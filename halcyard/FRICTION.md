@@ -98,5 +98,5 @@ trees and grass.
    takes a moment; the rest is the exact odds of a random visitor, which this check doesn't need.
    avgc #116 asks for the check alone. With the dial still turning after its answer the graph
    passed the limit of 200,000 states, so the dial now rests there.
-2. **An invisible box also stops the camera's ray** (low). The ones over the water are only as high
-   as a jump, so the camera passes over them; a body that rays go through would be simpler.
+2. **An invisible box also stops the camera's ray** (low). The ones over the water are named in the
+   ray's `exclude` every update; a body that rays go through would be simpler.

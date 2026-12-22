@@ -40,7 +40,6 @@ five minutes, through the same controls a player has.
   wade a little way into the sea and no further.
 - **The sun is a flag.** The dial's hour gives the sun's angle, and the cascaded shadows do the
   rest: a test works out that the needle's shadow really covers the door's seal at the answer.
-
 - **The ruin is three scene files** (`scenes/ruin-hall.yaml`, `ruin-pool.yaml`, `ruin-chamber.yaml`)
   for the scene editor: `slab`s are its solid stone, `lamp`s light it and each `thing` is one of the
   story's, with its keys in `props`. The island file's `areas:` says where each room stands. A
