@@ -1,7 +1,7 @@
 # Halcyard
 
 A quiet island to walk, made with GAY Engine: about a kilometre across, with a beach to land on
-and a 119 m hill you can see all of it from. There is nobody to fight. This is the third of five
+and a 119 m hill you can see all of it from. There is nobody to fight. This is the fourth of five
 steps toward an exploration game: a sundial moves the sun, a door waits for a shadow, and the ruin
 behind it has a stone to push, water to let in and out and a harp to tune. Five tablets tell what
 the place was. An autopilot plays it all and times the engine on the way.
@@ -23,26 +23,38 @@ five minutes, through the same controls a player has.
 
 - **The island is data.** `data/island-halcyard.yaml` names its height map, where a visitor
   lands, the places with a name and the autopilot's walk. The code knows no place by name.
-  `tools/halcyard_art.py` draws the height map (129 x 129 heights, 8 m apart), the ground
-  textures and the sounds.
+  `tools/halcyard_art.py` draws the height map (129 x 129 heights, 8 m apart), the two maps
+  of it that the shaders read and the sounds.
 - **Two grounds** (`src/20-ground.ys`). Every 64 m chunk with land in it has a coarse mesh,
   straight from the map, made at the start, so the whole island is always in sight. The chunks
   up to three away from the visitor also have a fine one, a height every 2 m on a smooth curve
   through the map's, which is solid too. The chunk package says which to make and drop, one an
   update. `mesh-heightfield`'s `border` makes neighbours shade alike and its `skirt` hides the
   cracks between fine and coarse.
-- **One shader paints the ground** (`src/60-view.ys`): sand by the sea, grass, and rock where it
-  is steep, from three tiling images, with a second, larger reading of the grass so the tiling
-  doesn't show.
+- **It is drawn like a comic** (`src/55-look.ys`, every shader is there): flat colours, shade
+  hatched with a pen, and an ink line round everything. The hatching lies in the world and doubles
+  as the camera comes near, so the strokes keep their distance on screen. The line is a `post` that
+  finds where `depth` bends, over a group with the world in it, so the words stay clean. The kinds
+  of thing draw plain meshes; `styled` gives them their shader and the ruin's lamps.
+- **No texture paints the ground**: sand, grass and layered rock are worked out from the place, the
+  height and the slope. The slope comes from an image (`assets/lay.png`), so near and far chunks
+  shade alike, and the sea reads the depth under it from the same one for its shallows and foam.
+- **The grass is one `meshes` command that never changes** but for one point ahead of the camera. The
+  vertex shader puts each tuft at the nearest place that repeats, reads the ground's height there
+  from an image (`assets/land.png`, 16 bits in two colours) and shrinks it away on sand and rock.
+- **Pines, cypresses, bushes and boulders** (`src/22-plants.ys`) are round lumps made in YS, each at
+  three finenesses that `lod` picks between. Where they stand is worked out at the start, in groves,
+  clear of the paths and the things.
 - **Shadows reach 420 m** in three cascades, so the hill's own shadow shows from the beach and
   the visitor's hat still has a sharp one.
 - **The visitor** (`src/30-visitor.ys`) is a `character` capsule moved with `phys-move`. They
   wade a little way into the sea and no further.
 - **The sun is a flag.** The dial's hour gives the sun's angle, and the cascaded shadows do the
   rest: a test works out that the needle's shadow really covers the door's seal at the answer.
-- **The ruin is three scene files** (`scenes/ruin-hall.yaml`, `ruin-pool.yaml`, `ruin-chamber.yaml`)
-  for the scene editor: `slab`s are its solid stone, `lamp`s light it and each `thing` is one of the
-  story's, with its keys in `props`. The island file's `areas:` says where each room stands. A
+- **The ruin is three scene files** (`scenes/ruin-hall.yaml`, `ruin-pool.yaml`,
+  `ruin-chamber.yaml`) for the scene editor, which shows the open one as the ruin does
+  (`src/80-editor.ys`): `slab`s are its solid stone, `lamp`s light it and each `thing` is one of
+  the story's, with its keys in `props`. The island file's `areas:` says where each room stands. A
   visitor who goes down leaves the island's fine chunks behind; they are made again, in the dark
   of the stair, on the way up.
 - **A stone can be lost in a corner**, so there is a lever that puts it back. Without it the check
@@ -54,6 +66,7 @@ Everything to find is in `data/`, and most additions need no code:
 
 - **A thing** is an entry under `things:` in `data/island-halcyard.yaml`: an id that starts with
   the island's name, a `kind`, where it stands and the kind's own keys.
+- **More trees** are a line under `plants:`: which one, how many, and the ground it likes.
 - **An item** is an entry in `data/items.yaml`. Whoever carries `gnomon` has the flag
   `item.gnomon`.
 - **Flags are the only wiring.** A flag is a whole number with a name. The dial sets
@@ -99,5 +112,5 @@ gay bundle halcyard --web --out out/web
 node tools/web_check.mjs out/web --press v --ticks 3600 --settle 20
 ```
 
-`tools/halcyard_art.py halcyard` makes the height map, textures, icon and sounds again. The font
+`tools/halcyard_art.py halcyard` makes the height map, its images, icon and sounds again. The font
 is Outfit (SIL Open Font License, `assets/outfit-OFL.txt`).
