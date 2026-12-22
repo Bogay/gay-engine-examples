@@ -1,0 +1,89 @@
+!ys-0
+
+# The table: an orbit camera round the entity `eye` (its pos is what the camera looks at, its
+# props where from), choosing a lamp, and the tick.
+
+DRAG =: 5     # canvas pixels a press may move and still be a click
+
+defn start-view(s):
+  eye =: scene-entity(s "eye")
+  =>: hash-map("yaw" eye.props.yaw "pitch" eye.props.pitch "dist" eye.props.dist)
+
+defn camera(s):
+  v =: s.view
+  =>: assoc(cam3-orbit(get(scene-entity(s "eye") "pos") v.yaw v.pitch v.dist) "fov" 36)
+
+defn key-axis(in neg pos):
+  any =: fn([names] boolean(some(\(get(in.keys _)) names)))
+  =>: (if(any(pos) 1 0) - if(any(neg) 1 0))
+
+# Dragging and the keys turn the view; the wheel and + - move it nearer.
+defn turn-table(s in):
+  m =: in.mouse
+  press =: if(m.pressed 0 get(s "press"))
+  d =: if((press && m.down) mouse-delta(in) [0 0])
+  press =: when(press (press + abs(d.0) + abs(d.1)))
+  far =: mouse-wheel(in) + (key-axis(in ["=" "+"] ["-"]) * in.dt * 8)
+  v =: s.view
+  yaw =: (v.yaw - (d.0 * 0.007)) + (key-axis(in ["left" "a"] ["right" "d"]) * in.dt * 1.4)
+  pitch =: v.pitch + (d.1 * 0.005) + (key-axis(in ["down" "s"] ["up" "w"]) * in.dt)
+  =>: assoc(s "press" press "view" hash-map("yaw" yaw "pitch" clamp(pitch 0.12 1.35) "dist" clamp((v.dist + (far * 0.9)) 12 34)))
+
+defn lamps(s): sort-by(\(get(_ "id")) scene-find(s "lamp"))
+
+# What the pointer or the keys chose this tick: [s effects]. The engine answers a pick on the
+# next update, topmost first; a window belongs to the house it is a child of.
+defn choose(s in):
+  hits =: keep(\(lamp-of(s _)) picked(in "table"))
+  tap =: get-in(in ["pressed" "tab"])
+  go =: boolean(some(\(get-in(in ["pressed" _])) ["space" "enter"]))
+  ids =: mapv(\(get(_ "id")) lamps(s))
+  s =: if(tap assoc(s "mark" get(ids mod((index-of(ids s.mark) + 1) count(ids)))) s)
+  id =: first(hits) || when(go get(s "mark"))
+  s =: assoc(s "used" id)
+  up =: (get(s "press") && not(in.mouse.down))
+  click =: (up && (s.press < DRAG))
+  s =: if(up assoc(s "press" nil) s)
+  s =: if(click assoc(s "mark" nil) s)
+  =>: vector(s if(click vector(pick-mouse(in "table")) vector()))
+
+defn index-of(xs x): first(keep-indexed(\(when((_2 == x) _1)) xs)) || -1
+
+defn lamp-of(s id):
+  top =: when(scene-entity(s id) scene-root(s id))
+  =>: when((top && (get(scene-entity(s top) "script") == "lamp")) top)
+
+#------------------------------------------------------------------ the tick
+defn gather(s in):
+  =>: hash-map("all-lit" (some?(seq(lamps(s))) && every?(\(get-in(_ ["props" "lit"])) lamps(s))))
+
+# The chosen lamp hears `use`.
+defn tell-lamp(s in):
+  if get(s "used"): assoc(s "events" conj(vec(get(s "events")) hash-map("name" "use" "to" s.used))) s
+
+defn on-lit(s ev): fx(s play-sound("lit"))
+defn on-out(s ev): fx(s play-sound("out"))
+defn on-awake(s ev): fx(s play-sound("horn"))
+
+defn on-moored(s ev): assoc(s "home" true)
+
+HANDLERS =: hash-map("lit" on-lit "out" on-out "awake" on-awake "moored" on-moored)
+
+# Clips move on, and the events in them (the boat's `moored`) join the queue.
+defn clips(s in):
+  r =: scene-animate(s in.dt)
+  =>: events-add(first(r) second(r))
+
+# It gets darker with every lamp lit.
+defn darken(s in):
+  all =: lamps(s)
+  goal =: count(filter(\(get-in(_ ["props" "lit"])) all)) / max(1 count(all))
+  =>: assoc(s "dusk" approach(s.dusk goal (in.dt * 0.25)))
+
+PIPELINE =:
+  tick-stages:
+    vector("choice" tell-lamp)
+    vector("scripts" tick-scripts(scripts-table() gather))
+    vector("events" tick-events(scripts-table() HANDLERS))
+    vector("clips" clips)
+    vector("dusk" darken)
