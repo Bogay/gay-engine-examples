@@ -1,6 +1,6 @@
 !ys-0
 
-# Drawing: the sea, the chunks (from their files, or as boxes), the block
+# Drawing: the sea, the chunks (a mesh each), the block
 # under the crosshair, the lit cairns' beams, then the HUD over it all.
 
 TAU =: 6.283185307
@@ -13,27 +13,13 @@ defn camera(s):
   e =: eye(s.p)
   =>: hash-map("camera3d" e "target" v3-add(e look-dir(s.p)) "fov" 70 "near" 0.05 "far" ((s.view-r + 1.5) * CS))
 
-# Leave out chunks well behind the camera.
-defn facing?(e d key):
-  vx =: ((key.0 * CS) + (CS / 2)) - e.0
-  vz =: ((key.1 * CS) + (CS / 2)) - e.2
-  dist =: clojure::math/sqrt((vx * vx) + (vz * vz))
-  =>: (dist < (CS * 1.6)) || ((((vx * d.0) + (vz * d.2)) / dist) > -0.3)
-
-# While baking, a chunk with no file yet is drawn as boxes only near the
-# player; farther out it waits for its file.
-BOX-NEAR =: 2
-
-defn chunk-draw(s here key):
-  cond:
-    baked?(s key): vector(hash-map("mesh" get(s.disk key) "pos" vector((key.0 * CS) 0 (key.1 * CS))))
-    ((s.mode == "obj") && (cheb(key here) > BOX-NEAR)): nil
-    else: boxes-draw(key get(s.boxes key))
+# The chunks within the view distance that have a mesh. The engine leaves
+# out the ones the camera can't see.
+defn chunk-draw(key):
+  hash-map("mesh" mesh-name(key) "pos" vector((key.0 * CS) 0 (key.1 * CS)))
 
 defn visible-keys(s here):
-  e =: eye(s.p)
-  d =: look-dir(s.p)
-  =>: filter(partial(facing? e d) filter(\(contains?(s.chunks _)) ring(here.0 here.1 s.view-r)))
+  filter(\(get(s.meshed _)) chunk-around(here s.view-r))
 
 defn sea-view(s here):
   size =: ((s.view-r * 2) + 3) * CS
@@ -62,12 +48,11 @@ defn beam-view(s pos):
                "color" vector((0.9 * pulse) (0.45 * pulse) (0.12 * pulse)) "unlit" true "blend" "add")
 
 defn world-view(s):
-  here =: chunk-key(cell-of(s.p.pos.0) cell-of(s.p.pos.2))
+  here =: here-key(s)
   keys =: visible-keys(s here)
   =>: concat(vector(camera(s) hash-map("light3d" vector(-0.35 -1 -0.5) "ambient" vector(0.45 0.47 0.52)))
-             mapcat(partial(chunk-draw s here) keys)
+             map(chunk-draw keys)
              vector(sea-view(s here))
-             probe-view(s)
              map(partial(beam-view s) vals(s.lit)))
 
 # ---- HUD ----
@@ -100,7 +85,7 @@ defn crosshair():
 defn details(s):
   p =: s.p.pos
   lines =: vector(str("at " long(p.0) " " long(p.1) " " long(p.2) "   chunks " count(s.chunks) "   view " s.view-r " (N M)")
-                  str("drawn as " s.mode (if(s.why str(" (" s.why ")") "")) "   files " count(s.disk) "   baked this run " s.bakes)
+                  str("meshes " count(s.meshed) "   meshed this run " s.meshes)
                   str("made " s.made "   edits in " count(s.edits) " chunks   tide " (long(tide(s) * 10) / 10.0)))
   =>: map-indexed(\(hud-text(_2 8 (24 + (_1 * 11)) "color" "#e8f4f8")) lines)
 
