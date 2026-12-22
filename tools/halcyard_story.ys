@@ -1,0 +1,81 @@
+#!/usr/bin/env -S gay script
+!ys-0
+
+# Check that Halcyard's ending can be reached from everywhere a visitor can
+# get to, whatever they do and in whatever order.
+#
+#     gay script tools/halcyard_story.ys AVGC [GAME]
+#
+# AVGC is a checkout of the avgc compiler (github.com/Bogay/avgc) built with
+# `cargo build --release -p avgc`. It also needs `typst`; the environment's
+# TYPST and GAY name other programs than those on the PATH.
+#
+# The game's story-model test prints its flags, moves and ending. Each move
+# becomes an event on one hub of an avgc story, and `avgc odds` walks every
+# state the events can lead to. Status 1: a visitor can get stuck, or there
+# are too many states to tell.
+
+DECLARE =:: '#declare("NAME", t-int(0, MAX), START)'
+EVENT =:: '#event("ID", hook: "island", title: "ID", when: WHEN, once: false)[ SETS #back() ]'
+SET =:: '#assign("NAME", N)'
+IS =:: 'eq(v("NAME"), N)'
+HUB =:: |
+  #import "LIB": *
+  FLAGS
+  #scene("island")[
+    #anchor("hub")
+    #jump("out", when: WHEN)
+    #dispatch("island", idle: true)
+    #jump("hub")
+    #anchor("out")
+    #end(ending: "done")
+  ]
+  EVENTS
+
+# The text with each WORD of the map replaced.
+defn fill(text words): reduce(fn([t [word by]] clojure::string/replace(t word str(by))) text words)
+
+# A flag's name in the story, where only letters, digits and _ are sure.
+defn story-name(flag): clojure::string/replace(flag /[^a-zA-Z0-9]/ "_")
+
+defn story-when(flags):
+  =>: str("all-of(" join(", " map(fn([[flag n]] fill(IS hash-map("NAME" story-name(flag) "N" n))) flags)) ")")
+
+defn declare-line(flag def): fill(DECLARE hash-map("NAME" story-name(flag) "MAX" def.max "START" (def.start || 0)))
+
+defn event-line(move):
+  sets =: map(fn([[flag n]] fill(SET hash-map("NAME" story-name(flag) "N" n))) move.set)
+  =>: fill(EVENT hash-map("ID" move.id "WHEN" story-when(move.when) "SETS" join(" " sets)))
+
+defn story-text(lib model):
+  flags =: join("\n" map(fn([[flag def]] declare-line(flag def)) model.flags))
+  =>: fill(HUB hash-map("LIB" lib "FLAGS" flags "WHEN" story-when(model.ending) "EVENTS" join("\n" map(event-line model.moves))))
+
+defn model-in(out):
+  line =: first(filter(\(clojure::string/starts-with?(_ "STORY ")) lines(out)))
+  =>: when(line json/load(subs(line 6)))
+
+# What `avgc odds` found, as [status words].
+defn verdict(odds):
+  cond:
+    not(odds.complete): vector(1 str("too many states to look at them all (" odds.states ")"))
+    (odds.never.lo > 0): vector(1 "a visitor can get to where the ending is out of reach")
+    else: vector(0 str("the ending can be reached from all " odds.states " states"))
+
+defn main(avgc game="halcyard"):
+  asks:
+    lib =: ask(run(["realpath" "$avgc/typst/lib/avg.typ"] {"capture" true}))
+    test =: ask(run([(ENV.GAY || "gay") "test" game "story-model"] {"capture" true}))
+    model =: model-in(str(test.out test.err))
+    when not(model):
+      exit: 1 "no STORY line from $game's story-model test"
+    dir =: ask(temp-dir())
+    ask: write-file("$dir/story.typ" story-text(trim(lib.out) model))
+    ops =: ask(run([(ENV.TYPST || "typst") "eval" "query(<avg-op>).map(it => it.value)" "--root" "/" "--format" "json" "--input" "mode=data" "--in" "$dir/story.typ"] {"capture" true}))
+    ask: write-file("$dir/ops.json" ops.out)
+    ask: run(["$avgc/target/release/avgc" "build" "$dir/ops.json" "-o" "$dir/ir.json" "--max-states" "1"] {"capture" true})
+    odds =: ask(run(["$avgc/target/release/avgc" "odds" "$dir/ir.json" "--json"] {"capture" true}))
+    ask: remove-tree(dir)
+    found =: verdict(json/load(odds.out))
+    say: "$game, $(found.1)"
+    exit: found.0

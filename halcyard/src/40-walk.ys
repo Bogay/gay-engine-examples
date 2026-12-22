@@ -10,7 +10,7 @@ defn new-walk()::
 
 defn flat-dist(pos to): clojure::math/hypot((to.0 - pos.0) (to.1 - pos.2))
 
-STILL =:: {move: [0, 0], run: false, jump: false}
+STILL =:: {move: [0, 0], run: false, jump: false, use: false}
 
 defn walk-done?(w): w.at >= count(isle("walk"))
 
@@ -18,18 +18,35 @@ defn walk-done?(w): w.at >= count(isle("walk"))
 # while.
 defn walk-intent(s dt):
   w =: s.walk
-  pos =: s.visitor.pos
   to =: get(isle("walk") w.at)
-  if not(to):
-    then: vector(STILL w)
-    else:
-      d =: flat-dist(pos to)
-      slow =: v3-dist(pos (w.was || pos)) < (1.5 * dt)
-      stuck =: if(slow (w.stuck + dt) 0)
-      w =: merge(w hash-map("was" pos "stuck" if((stuck > 0.6) 0 stuck)))
-      w =: if((d < 2.5) assoc(w "at" (w.at + 1)) w)
-      move =: vector(((to.0 - pos.0) / max(d 0.01)) ((to.1 - pos.2) / max(d 0.01)))
-      =>: vector(hash-map("move" move "run" true "jump" (stuck > 0.6)) w)
+  cond:
+    not(to): vector(STILL w)
+    map?(to): walk-use(s dt to)
+    else: walk-to(s dt to 2.5)
+
+# At a `use`: go to the thing, then use it now and then until its flags are
+# so.
+defn walk-use(s dt step):
+  w =: s.walk
+  at =: thing-by(step.use).at
+  wait =: (w.wait || 1) - dt
+  cond:
+    (holds?(s.flags step.until) && (wait <= 0)): vector(STILL assoc(w "at" (w.at + 1) "wait" 1))
+    (flat-dist(s.visitor.pos at) > 2): walk-to(s dt at 0)
+    (wait > 0): vector(STILL assoc(w "wait" wait))
+    else: vector(assoc(STILL "use" true) assoc(w "wait" 1.5))
+
+# Run toward [x z]; within `near` of it the walk goes on to its next point.
+defn walk-to(s dt to near):
+  w =: s.walk
+  pos =: s.visitor.pos
+  d =: flat-dist(pos to)
+  slow =: v3-dist(pos (w.was || pos)) < (1.5 * dt)
+  stuck =: if(slow (w.stuck + dt) 0)
+  w =: merge(w hash-map("was" pos "stuck" if((stuck > 0.6) 0 stuck)))
+  w =: if((d < near) assoc(w "at" (w.at + 1)) w)
+  move =: vector(((to.0 - pos.0) / max(d 0.01)) ((to.1 - pos.2) / max(d 0.01)))
+  =>: vector(hash-map("move" move "run" true "jump" (stuck > 0.6) "use" false) w)
 
 defn walk-pitch(t): 0.22 + (0.12 * det-sin((t * 0.3)))
 
