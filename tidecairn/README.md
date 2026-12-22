@@ -17,7 +17,7 @@ made from the seed as you walk, and your changes to it are saved.
 | Place | right click, C, pad LT |
 | Pick a block | 1 to 7, wheel, Tab, pad bumpers |
 | Draw distance | N nearer, M farther |
-| Details (chunks, files, how it is drawn) | G |
+| Details (chunks, meshes, edits) | G |
 | Pause | Esc, P, pad Start (then Q saves and goes back to the title) |
 
 On the title, Enter or a click goes ashore (or carries on a saved world), N starts a new
@@ -34,18 +34,16 @@ seconds and quits (use it with `run --profile`).
   hilltops; embers deep down. A chunk is packed into 512 numbers (4 bits a block, 16
   blocks a long), and the top and bottom of each column into one more vector, because
   small vectors cost about 4 KB each on ysc (see FRICTION.md).
-- **Streaming** (`src/30-world.ys`): the chunks within the draw distance are made nearest
-  first, one a tick, and chunks far behind are dropped. Edits are kept per chunk as a flat
-  list and applied when a chunk is made again; a chunk's version is a hash of its edits and
-  its neighbours' edge edits.
-- **Meshing** (`src/40-mesh.ys`, `src/45-bake.ys`): the engine can't take a mesh from data
-  (Bogay/ysengine#427), so there are two routes. Near chunks are drawn as boxes: each run
-  of equal blocks along x is one `cube` command. When the game can write files under
-  `assets/` (a `run` on the desktop), it also writes each chunk's visible faces as a
-  vertex-coloured `.obj` file, a few at a time, and draws chunks that have a file of their
-  current version as one mesh. That reaches twice as far. The game checks the route first:
-  it writes a probe mesh, draws it and picks it, and only bakes if the renderer drew it (in
-  the browser it doesn't, Bogay/ysengine#430).
+- **Streaming** (`src/30-world.ys`): the engine's chunk package (`requires: [chunk]`) says
+  which chunks to make, nearest first, one a tick, within the draw distance + 1, and which to
+  drop once they are 2 past it. Edits are kept per chunk as a flat list and applied when a
+  chunk is made again.
+- **Meshing** (`src/40-mesh.ys`): each chunk's visible faces become one mesh with a
+  `mesh-make` effect (corners, normals and a colour a corner), drawn by name at the chunk's
+  corner. A chunk is meshed once its four neighbours are made, so its edge faces are right;
+  an edit marks its chunk (and a neighbour, on an edge) to be meshed again under the same
+  name, and a dropped chunk's mesh is freed. An update makes a chunk or meshes one, not
+  both. The draw distance starts at 4 chunks, on the desktop and in the browser.
 - **Player** (`src/50-player.ys`): walking, jumping, swimming under the tide and flying,
   with box collision against the blocks; block picking is a 3D grid walk (DDA) along the
   view ray, up to 6 blocks.
@@ -57,12 +55,11 @@ seconds and quits (use it with `run --profile`).
 ## Running and checking
 
 ```bash
-gay run tidecairn          # play (bakes chunk files into tidecairn/assets/chunks)
-gay test tidecairn         # 38 checks
-gay shot tidecairn --out out/tidecairn.png --ticks 600   # headless, boxes only
+gay run tidecairn          # play
+gay test tidecairn         # 37 checks
+gay shot tidecairn --out out/tidecairn.png --ticks 600   # headless
 gay script tools/tidecairn_bigsave.ys out/big 100 4000   # a save with 400,000 edits (see FRICTION.md)
 gay shot tidecairn --saves out/big --out out/big.png --ticks 300
 ```
 
-`assets/chunks/` and `user/` are generated and ignored by git. Delete `assets/chunks/`
-before `bundle`, or the bundle carries the chunks of your last run.
+`user/` is generated and ignored by git.

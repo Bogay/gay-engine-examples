@@ -7,6 +7,31 @@ streaming an endless world, large saves, 3D procedural terrain and block picking
 Same machine as the other examples: Linux x86_64 cloud container, 4 cores, no GPU
 (lavapipe).
 
+## Update, 2026-12-22: meshes made at run time and the chunk package
+
+The rest of this log is the first build, on 0.2.0. Since then the engine gained `mesh-make`
+(#427, 0.3) and a chunk-streaming package taken from this game's own streaming (`requires:
+[chunk]`, 0.6), and the game now uses both:
+
+- Each chunk's visible faces are one `mesh-make` effect (corners, normals and a colour a
+  corner) instead of boxes or a baked `.obj` file. `src/45-bake.ys`, the probe mesh and
+  the box fallback are gone, and the browser draws the same meshes as the desktop.
+- `chunk-step` decides which chunks to make and drop; the game keeps its rings and Chebyshev
+  distance no more.
+- The draw distance starts at 4 chunks everywhere (it was 2 with boxes, 4 only on the
+  desktop with baked files).
+
+| What | Measured (same container, lavapipe) |
+|---|---|
+| Meshing a chunk | about 16 ms of YS (`--profile`): finding the faces is most of it, as it was for the OBJ text |
+| Headless, 600 ticks on the title | 4.5 ms per update (11.9 ms before, with boxes 2 chunks out) |
+| Headless autopilot (V), 900 ticks, 4 chunks out | 6.8 ms per update; making or meshing a chunk still makes a 20-30 ms tick, so an update does one or the other |
+| Browser (headless Chromium, autopilot, 900 updates) | WebGL2 10.4 ms per update, WebGPU 10.7 ms, both ready in about 1 s and drawing the same picture as the desktop, 4 chunks out (before: boxes 2 chunks out, 14.5 and 12.5 ms) |
+
+What is left from the list below: making a chunk (16 ms) and meshing one (16 ms) are both
+YS work in an update, so streaming still shows as tick spikes; and a far chunk draws as much
+as a near one (a `lod` list would need a simpler mesh to swap in).
+
 ## The first question: can a game make a mesh at runtime?
 
 **No.** A game can draw the four built-in meshes and meshes from files in `assets/`, but it

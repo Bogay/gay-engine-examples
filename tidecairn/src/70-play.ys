@@ -3,33 +3,30 @@
 # One update of play, the autopilot that "watches a flight", and saving.
 
 AUTOSAVE =: 60      # seconds between autosaves
-BOX-PER-TICK =: 2   # chunks turned into boxes an update
 
-defn here-key(s): chunk-key(cell-of(s.p.pos.0) cell-of(s.p.pos.2))
+defn here-key(s): chunk-key(cell-of(s.p.pos.0) cell-of(s.p.pos.2) CS)
 
-# Chunks whose boxes are out of date: the edited ones and, for an edit on
-# an edge, the neighbour across it.
-defn forget-boxes(s):
-  if empty?(s.dirty):
-    then: s
-    else: assoc(s "boxes" apply(dissoc s.boxes s.dirty) "dirty" hash-set())
+# Mesh the nearest chunk in view that has no mesh, or an old one: an
+# edited chunk and, for an edit on an edge, the neighbour across it are in
+# "dirty". An old mesh keeps its name and draws until the new one replaces
+# it. Making a chunk and meshing one each cost about 16 ms of YS, so an
+# update does one or the other: n is 0 when it made a chunk.
+defn mesh-step(s here n):
+  want =: filter(\(meshable?(s.chunks _) && (not(contains?(s.meshed _)) || contains?(s.dirty _))) chunk-around(here s.view-r))
+  =>: reduce(mesh-chunk s take(n want))
 
-# Boxes for chunks in view that will be drawn as boxes, a couple an update.
-defn box-step(s here):
-  r =: if((s.mode == "obj") BOX-NEAR s.view-r)
-  want =: filter(\(not(contains?(s.boxes _)) && not(baked?(s _)) && meshable?(s.chunks _)) ring(here.0 here.1 r))
-  =>: reduce(\(assoc-in(_1 ["boxes" _2] chunk-boxes(_1.chunks _2))) s take(BOX-PER-TICK want))
+defn mesh-chunk(s key):
+  m =: chunk-mesh(s.chunks key)
+  s =: assoc(s "meshed" assoc(s.meshed key boolean(m)) "dirty" disj(s.dirty key) "meshes" (s.meshes + 1))
+  =>: emit(s if(m m hash-map("mesh-free" mesh-name(key))))
 
 # The world's upkeep, in play and behind the title.
 defn world-step(s in here):
   s =: assoc(s "clock" (s.clock + in.dt) "msg-t" max(0 (s.msg-t - in.dt)))
-  s =: bake-answers(s in)
-  s =: check-step(s in)
   s =: world-answer(s in)
+  made =: s.made
   s =: if(s.edits-wait s stream(s here))
-  s =: forget-boxes(s)
-  s =: box-step(s here)
-  =>: bake-step(s here)
+  =>: mesh-step(s here if((s.made == made) 1 0))
 
 defn view-range(s act):
   r =: (s.view-r + if(act.pressed.farther 1 0)) - if(act.pressed.nearer 1 0)

@@ -1,7 +1,7 @@
 !ys-0
 
 # Tidecairn's rules: making the islands, the packed blocks, meshing,
-# editing, walking and picking, lighting a waystone, baking and saving.
+# streaming, editing, walking and picking, lighting a waystone and saving.
 
 s0 =: test-init(3)
 title =: test-idle(s0 30)
@@ -27,10 +27,11 @@ reset =: bset(bset(packed 0 31 EMBER) 0 0 WAYSTONE)
 flown =: test-run(s0 cons({"pressed" ["v"]} repeat(240 {})))
 w =: assoc(flown "auto" false "bench" nil)
 key =: here-key(w)
-boxes =: chunk-boxes(w.chunks key)
-obj =: chunk-obj(w.chunks key)
-vs =: count(re-seq(re-pattern("(?m)^v ") obj))
-fs =: count(re-seq(re-pattern("(?m)^f ") obj))
+m =: chunk-mesh(w.chunks key)
+faces =: quot(count(m.indices) 6)
+far-key =: vector((key.0 + 40) key.1)
+far =: assoc(w "chunks" assoc(w.chunks far-key get(w.chunks key)) "meshed" assoc(w.meshed far-key true) "out" vector())
+streamed =: stream(far key).out
 
 # Stand on the ground in the middle of the chunk the autopilot is over.
 mx =: (key.0 * CS) + 8
@@ -55,14 +56,9 @@ cairn =: reduce(\(set-block(_1 wx (wy + _2) wz CHALK)) w range(1 5))
 short =: light-check(set-block(set-block(w wx (wy + 1) wz CHALK) wx (wy + 2) wz EMBER) vector(wx (wy + 2) wz))
 lit =: light-check(set-block(cairn wx (wy + 5) wz EMBER) vector(wx (wy + 5) wz))
 
-# ---- baking ----
-probed =: test-step(s0 {"fs" {"probe" {"ok" true}}})
-refused =: test-step(s0 {"fs" {"probe" {"error" "read-only"}}})
-drawn =: test-step(probed {"fs" {"probe-mesh" {"ok" true}} "picks" {"probe" ["tidecairn-probe"]}})
-unseen =: test-idle(test-step(probed {"fs" {"probe-mesh" {"ok" true}}}) 300)
-baking =: assoc(w "mode" "obj" "view-r" 1 "writing" hash-map() "baked-at" -100 "out" vector())
-baked-fx =: bake-step(baking here-key(baking)).out
-answered =: bake-answers(assoc(baking "writing" hash-map("chunks/x.obj" key)) {"fs" {"bake chunks/x.obj" {"ok" true}}})
+# ---- remeshing after an edit ----
+remesh-fx =: test-effects(assoc(dug "out" vector()) {})
+remeshed =: filter(\(get(_ "mesh-make") == mesh-name(key)) remesh-fx)
 
 # ---- saving ----
 edited =: assoc(set-block(set-block(w mx 1 mz AIR) (mx + 1) (g + 1) mz TIMBER) "out" vector())
@@ -85,10 +81,15 @@ regen =: gen-chunk(saved.seed key.0 key.1 get(back.edits key))
   expect("setting a packed block" vector(bget(reset 0 0) bget(reset 0 1) bget(reset 0 31)) vector(WAYSTONE 1 EMBER))
   truthy("the title makes chunks around the start" \(_ >= 9) count(title.chunks))
   truthy("the autopilot streams chunks in" \(_ > 30) flown.made)
-  truthy("chunks far behind are dropped" \(_ <= 121) count(flown.chunks))
-  truthy("a chunk makes boxes, 6 numbers each" \(zero?(mod(count(_) 6)) && (count(_) > 0)) boxes)
-  expect("each obj face has 4 corners" vs (fs * 4))
-  truthy("and there are faces" pos? fs)
+  truthy("chunks far behind are dropped" \(_ <= 225) count(flown.chunks))
+  truthy("chunks in view are meshed" \(_ >= 9) count(filter(val flown.meshed)))
+  expect("a chunk's mesh is named for it" m.mesh-make str("chunk " key.0 " " key.1))
+  truthy("and has faces" pos? faces)
+  expect("4 corners a face" count(m.positions) (faces * 12))
+  expect("a normal a corner" count(m.normals) (faces * 12))
+  expect("a colour a corner" count(m.colors) (faces * 16))
+  truthy("every index is a corner" \(every?(\(_ < (faces * 4)) _)) m.indices)
+  expect("a dropped chunk frees its mesh" vector(hash-map("mesh-free" mesh-name(far-key))) streamed)
   truthy("falling lands on the ground" \(abs(_ - (g + 1)) < 0.05) fallen.p.pos.1)
   truthy("jumping goes up" pos? jumped.p.vel.1)
   expect("looking down picks the block underfoot" hit.0 vector(mx g mz))
@@ -97,16 +98,11 @@ regen =: gen-chunk(saved.seed key.0 key.1 get(back.edits key))
   expect("and drops the column's top" ground-at(dug.chunks mx mz) (g - 1))
   expect("placing puts one back" block-at(put.chunks mx g mz) TURF)
   expect("from the bag" get(put.inv TURF) 2)
-  truthy("an edit changes the chunk's version" \(_ != get(get(w.chunks key) "ver")) get(get(dug.chunks key) "ver"))
+  truthy("an edit marks the chunk's mesh out of date" \(contains?(_ key)) dug.dirty)
+  truthy("the old mesh draws until then" \(get(_ key)) dug.meshed)
+  expect("and the next update meshes it again" count(remeshed) 1)
   truthy("a short cairn doesn't light" empty? short.lit)
   expect("a cairn of four with an ember lights the waystone" count(lit.lit) 1)
-  expect("writing works, so it checks the renderer" probed.mode "probe-mesh")
-  expect("the renderer drew the probe, so it bakes" drawn.mode "obj")
-  expect("baking draws farther" drawn.view-r OBJ-VIEW)
-  expect("the renderer never drew it, so boxes" unseen.mode "boxes")
-  expect("writing refused, so boxes" refused.mode "boxes")
-  truthy("bake writes chunk files" \(some(\(get(_ "fs") == "write") _)) baked-fx)
-  expect("a written file is drawn" get(answered.disk key) "chunks/x.obj")
   expect("the save has the seed" saved.seed 3)
   truthy("saving writes the slot and the world file" \(count(_) == 2) save-fx)
   truthy("a saved game asks for its world file" \(some(\(get(_ "fs") == "read") _)) loading.out)
