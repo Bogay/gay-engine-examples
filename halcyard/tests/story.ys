@@ -1,0 +1,81 @@
+!ys-0
+
+# The story as data: every flag a move or a thing names is one the island
+# has, a thing never offers two moves at once, the shadow falls where the
+# sign says, and a visit survives a save. Whether the ending can always be
+# reached is tools/halcyard_story.ys's to check, with avgc.
+
+flags0 =: start-flags()
+moves =: isle("moves")
+
+defn known?(m):
+  =>: every?(fn([[name n]] (get(isle("all-flags") name) && (n >= 0) && (n <= get(isle("all-flags") name).max))) m)
+
+# Two moves can never both be offered when some flag they ask for differs.
+defn apart?(a b): boolean(some(\(contains?(b.when key(_)) && (get(b.when key(_)) != val(_))) a.when))
+
+defn pairs-apart?(ms): every?(identity for([a ms b ms :when (a.id != b.id)] apart?(a b)))
+
+# Make the moves with these ids, each only if it is offered.
+defn go(flags id):
+  m =: move-at(flags id)
+  =>: if(m merge(flags m.set) flags)
+
+dial =: thing-by("halcyard.sundial")
+held =: go(flags0 "halcyard.hand")
+opened =: nth(iterate(\(go(_ dial.id)) held) 6)
+
+# Where the shadow of the needle's tip crosses the door: how far beside its
+# middle, and how high above its foot.
+needle =: thing-by("halcyard.needle")
+door =: thing-by("halcyard.ruin-door")
+defn shadow-on-door(flags):
+  d =: sun-dir(sun-goal(flags))
+  to =: vector((door.at.0 - needle.at.0) (door.at.1 - needle.at.1))
+  far =: clojure::math/hypot(to.0 to.1)
+  flat =: clojure::math/hypot(d.0 d.2)
+  along =: ((d.0 * to.0) + (d.2 * to.1)) / (flat * far)
+  tip =: ground-at(needle.at.0 needle.at.1) + (needle.size.1 - 0.4)
+  high =: (tip + ((d.1 / flat) * far)) - ground-at(door.at.0 door.at.1)
+  =>: hash-map("along" along "high" high)
+
+# An old save, from before the island had the dial, and one from a newer
+# version with a flag this one doesn't know.
+old =: read-flags({"v" 1 "flags" {"halcyard.hand" 1 "item.gnomon" 1}})
+newer =: read-flags({"v" 1 "flags" {"islet.bell" 3 "halcyard.sundial" 99}})
+
+s0 =: assoc(test-init(1) "loaded" true)
+defn wait(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+play =: test-step(wait(s0 14) hash-map("pressed" ["enter"]))
+defn at(s id):
+  p =: thing-by(id).at
+  =>: assoc(s "physics" hash-map("bodies" hash-map("visitor" hash-map("pos" vector((p.0 + 1.2) ground-at(p.0 p.1) p.1)))))
+near =: test-step(at(play "halcyard.hand") hash-map())
+ISLAND-WAS =: deref(ISLAND)
+swap!: ISLAND update-in ["things"] conj {"id" "sign" "kind" "sign" "at" [498 488.5] "text" "Hello"}
+beside =: spot-near(assoc(play "visitor" {"pos" [498 0 489]} "flags" merge(flags0 {"halcyard.hand" 1 "item.gnomon" 1})))
+reset!: ISLAND ISLAND-WAS
+took =: test-step(near hash-map("pressed" ["f"]))
+
+=>: check(
+  expect("thing ids are unique" count(set(map(\(_.id) island-things()))) count(island-things()))
+  expect("every kind is known" every?(\(get(kinds() _.kind)) island-things()) true)
+  expect("moves use known flags, in range" every?(\(known?(_.when) && known?(_.set)) moves) true)
+  expect("so does the ending" known?(isle("ending").when) true)
+  expect("so do doors" every?(\(known?(_.open)) filter(\(_.kind == "door") island-things())) true)
+  expect("a thing has one move at a time" every?(pairs-apart? vals(isle("moves-at"))) true)
+  expect("the dial wants its hand first" move-at(flags0 dial.id) nil)
+  expect("the hand goes in and is used up" get(go(held dial.id) "item.gnomon") 0)
+  expect("five turns open the ruin" story-over?(opened) true)
+  expect("four don't" story-over?(nth(iterate(\(go(_ dial.id)) held) 5)) false)
+  expect("turning on keeps it open" story-over?(go(opened dial.id)) true)
+  expect("the open door is not solid" count(all-bodies(flags0)) (count(all-bodies(opened)) + 1))
+  expect("the shadow points at the door" (shadow-on-door(opened).along > 0.999) true)
+  expect("and covers its seal, 1.9 m up" (shadow-on-door(opened).high > 2.45) true)
+  expect("an old save gets what is new" old merge(flags0 {"halcyard.hand" 1 "item.gnomon" 1}))
+  expect("a flag it doesn't know is kept" get(newer "islet.bell") 3)
+  expect("and one out of range is brought in" get(newer "halcyard.sundial") 7)
+  expect("near the hand it can be taken" near.spot.move.label "Take the golden hand")
+  expect("a sign beside a thing doesn't hide it" [beside.text beside.move.label] ["Hello" "Set the golden hand in the dial"])
+  expect("F takes it" get(took.flags "item.gnomon") 1)
+  expect("and the visit is saved" took.save.flags took.flags))

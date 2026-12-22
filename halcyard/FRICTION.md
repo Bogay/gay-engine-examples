@@ -46,3 +46,31 @@ trees and grass.
    `tools/web_check.mjs` never let the page fetch in between updates, so it got `--settle`.
 4. **YS traps**: a `=>: vector:` with lines under it is a YAML error (drop the `=>:`), and a
    top-level name can't use one defined further down in the same file, though a function can.
+
+## Step 2: things, flags, the sundial and the save
+
+| What | Measured |
+|---|---|
+| Size | about 330 more lines of YS and 90 of tests; two sounds, 44 KB |
+| The whole walk (V, 12,100 updates), now with the puzzle | 1.1 to 1.4 ms an update headless, 1.13 of it YS (1.0 before the things) |
+| Browser (`tools/web_check.mjs`, 7,760 updates, to where the door opens) | 1.4 ms an update on WebGL2 and 1.9 on WebGPU; 78 of 518,400 pixels differ from the desktop by more than 2% |
+| The ending's check (`tools/halcyard_story.ys`) | 0.3 s for 8 states; the same island with a second dial that swallows the hand is caught |
+
+### What worked well
+
+- **`cascades` made a puzzle of the sun**: the needle's 13 m shadow is drawn sharp on a door
+  while the hill keeps its own, with one `light3d` whose direction comes from a flag.
+- **Logic as data** cost nothing at run time and gave the check, the autopilot's `until` and the
+  tests the same moves the player has.
+- **`gay script` with `run` and `temp-dir`** is enough to drive a compiler and read its JSON.
+
+### Friction
+
+1. **A tool can't ask a game for its data** (low). `gay script` doesn't load a game's sources, and
+   `gay dump` prints the start state, not what the code worked out. A test that prints one line
+   of JSON does it, at the price of that line in every test run.
+2. **`avgc odds` says that a visitor can get stuck, not how** (medium, avgc). Its own check with a
+   path is asked for in avgc #116.
+3. **YS traps**: a `{..}` under `defn f()::` is all plain data, so `{a: f()}` holds the text
+   "f()"; write a line with `::` for each key. In `\(..)` the arguments are `_1` and `_2`, not
+   `%1`. Text with `": "` in it can't stand in a call on a code line.

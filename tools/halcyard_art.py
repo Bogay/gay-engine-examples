@@ -114,6 +114,10 @@ def sounds():
     save_wav("sea", band(n, 90, 900, 1) * swell)
     m = 2600
     env = np.exp(-np.arange(m) / 420) * np.minimum(1, np.arange(m) / 60)
+    # Taking something (a small chime), the dial's stone turning.
+    t = np.arange(9000) / 22050
+    save_wav("take", sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) for f, d in ((880, 9), (1320, 12), (2640, 20))))
+    save_wav("turn", band(12000, 60, 420, 4) * np.sin(np.pi * np.arange(12000) / 12000) ** 0.5)
     save_wav("step-sand", band(m, 700, 3200, 2) * env)
     save_wav("step-grass", band(m, 250, 1500, 3) * env)
 

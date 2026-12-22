@@ -1,0 +1,75 @@
+!ys-0
+
+# Playing the story: the thing in reach and its move, doors on their way,
+# the sun, and the save.
+
+REACH =: 2.8
+
+# What the things in reach offer: {"text" "move"}, the nearest one's words
+# and the nearest one's move, so a sign never hides what stands beside it.
+# Nil when there is neither.
+defn spot-near(s):
+  pos =: s.visitor.pos
+  near =: sort-by(\(flat-dist(pos _.at)) filter(\(flat-dist(pos _.at) < REACH) island-things()))
+  text =: some(\(kind-ask(_ "text" s.flags)) near)
+  move =: some(\(move-at(s.flags _.id)) near)
+  =>: when((text || move) hash-map("text" text "move" move))
+
+defn make-move(s move):
+  flags =: merge(s.flags move.set)
+  over =: story-over?(flags) && not(story-over?(s.flags))
+  s2 =: assoc(s "flags" flags "toast" if(over hash-map("text" isle("ending").text "t" 8 "size" 24) s.toast))
+  =>: saved(s2 conj(vec(bodies-fx(s.flags flags)) play-sound(move.sound "volume" 0.5)))
+
+# One update of the things around the visitor: [s effects].
+defn story-step(s dt use):
+  s =: assoc(s "spot" spot-near(s) "sun" angle-toward(s.sun sun-goal(s.flags) (1.2 * dt)) "moved" moved-step(s dt))
+  =>: if((use && s.spot && s.spot.move) make-move(s s.spot.move) vector(s []))
+
+defn moved-goal(flags thing): kind-ask(thing "goal" flags)
+
+defn moved-start(flags): into({} keep(\(when(moved-goal(flags _) vector(_.id moved-goal(flags _)))) island-things()))
+
+defn moved-step(s dt):
+  goals =: moved-start(s.flags)
+  =>: into({} map(\(vector(key(_) toward(get(s.moved key(_) 0) val(_) (0.35 * dt)))) goals))
+
+# ---- the sun
+
+defn sun-goal(flags):
+  sun =: isle("sun")
+  =>: (sun.from + (get(flags sun.dial) * sun.step)) * 0.0174533
+
+defn angle-toward(a b step): a + clamp(angle-diff(a b) (0 - step) step)
+
+# Which way the light goes with the sun at angle a.
+defn sun-dir(a):
+  up =: isle("sun").height * 0.0174533
+  =>: vector((0 - (det-sin(a) * det-cos(up))) (0 - det-sin(up)) (0 - (det-cos(a) * det-cos(up))))
+
+# ---- the save
+
+# A save names everything by its id, so an island with more in it still reads
+# an old one: what is new starts as it does for a new visitor, and what this
+# version doesn't know is kept for one that does. SAVE-V goes up only when
+# the shape changes, with a step here that brings an older save forward.
+SAVE-V =: 1
+
+defn save-data(s):
+  p =: s.visitor.pos
+  =>: hash-map("v" SAVE-V "flags" s.flags "seen" s.seen "at" vector(p.0 p.2) "yaw" s.visitor.yaw)
+
+# A flag from a save, kept inside the range this version gives it.
+defn flag-in(kv):
+  def =: get(isle("all-flags") key(kv))
+  =>: vector(key(kv) if(def clamp(val(kv) 0 def.max) val(kv)))
+
+defn read-flags(data): merge(start-flags() into({} map(flag-in (data.flags || {}))))
+
+# [s effects] with the visit saved. The autopilot's is not.
+defn saved(s fxs):
+  if s.walk:
+    then: vector(s fxs)
+    else:
+      data =: save-data(s)
+      =>: vector(assoc(s "save" data) conj(vec(fxs) save-effect(data)))
