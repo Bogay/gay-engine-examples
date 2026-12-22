@@ -74,3 +74,29 @@ trees and grass.
 3. **YS traps**: a `{..}` under `defn f()::` is all plain data, so `{a: f()}` holds the text
    "f()"; write a line with `::` for each key. In `\(..)` the arguments are `_1` and `_2`, not
    `%1`. Text with `": "` in it can't stand in a call on a code line.
+
+## Step 3: the ruin
+
+| What | Measured |
+|---|---|
+| Size | about 430 more lines of YS, three scene files and three prefabs |
+| The whole visit (V, 17,800 updates, 4 min 57 s) | 1.0 to 1.4 ms an update headless, 1.22 of it YS |
+| Browser (`tools/web_check.mjs`, 9,500 updates, in the ruin's hall) | 1.6 ms an update on WebGL2 and 1.9 on WebGPU; 266 of 518,400 pixels differ from the desktop by more than 2% |
+| The ending's check | 27,389 states in 1 min 50 s |
+
+### What worked well
+
+- **Scene files as content for a game with its own drawing**: `scene-file` gives the entities with
+  their prefabs merged, and the game takes the solid ones, the lamps and the things from the tags.
+- **Point lights** made rooms of plain boxes read as rooms, with no shadow maps underground.
+- **Fixed bodies are cheap to swap**: the solid boxes are worked out again after every move and only
+  those that changed are sent.
+
+### Friction
+
+1. **`avgc odds` is slow where a visitor can go round in circles** (medium, avgc). Building the graph
+   takes a moment; the rest is the exact odds of a random visitor, which this check doesn't need.
+   avgc #116 asks for the check alone. With the dial still turning after its answer the graph
+   passed the limit of 200,000 states, so the dial now rests there.
+2. **An invisible box also stops the camera's ray** (low). The ones over the water are named in the
+   ray's `exclude` every update; a body that rays go through would be simpler.

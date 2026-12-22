@@ -15,6 +15,20 @@ defshader ground(uv color):
   wet =: mix(0.62 1 smoothstep(0.1 0.7 world-pos.y))
   =>: vec4((mix(mix(grass sand shore) rock steep) * wet) 1)
 
+# The ruin's stone: the rock image on whichever plane the side faces, and
+# courses of blocks 0.8 m high drawn over it.
+defshader masonry(uv color):
+  n =: abs(world-normal)
+  p =: world-pos
+  flat =: step(0.6 n.y)
+  side =: mix(p.xy p.zy step(0.5 n.x))
+  at =: mix(side p.xz flat)
+  stone =: mix(vec3(0.8) (image-repeat("rock" (at / 3)).rgb * 1.5) 0.4)
+  row =: floor(at.y / 0.8)
+  brick =: abs(fract(vec2(((at.x / 1.6) + (row * 0.5)) (at.y / 0.8))) - 0.5)
+  joint =: max(smoothstep(0.485 0.495 brick.x) smoothstep(0.47 0.49 brick.y))
+  =>: vec4((color.rgb * stone * (1 - (joint * 0.45))) 1)
+
 # The sea: small moving waves turn the surface, which mirrors the sky at a
 # low angle and shows its own colour from above.
 defshader sea(uv color):
@@ -78,7 +92,11 @@ defn visitor-view(h):
   =>: hash-map("group" vec(body) "pos" v3-add(h.pos vector(0 ((-0.5 * BODY-H) - h.drop) 0)) "rot" h.yaw)
 
 defn world-view(s cam):
-  =>: concat(vector(cam assoc(SUN "light3d" sun-dir(s.sun))) mapcat(stone-view isle("places")) map(partial(thing-view s) island-things()) map(partial(chunk-view s) isle("land")) vector(hash-map("mesh" "sea" "pos" [512 0 512] "shader" "sea" "unlit" true)))
+  n =: get(s.flags AREA)
+  =>: if((n == 0) island-view(s cam) concat(vector(cam) area-view(n) map(partial(thing-view s) things-here(s.flags))))
+
+defn island-view(s cam):
+  =>: concat(vector(cam assoc(SUN "light3d" sun-dir(s.sun))) mapcat(stone-view isle("places")) map(partial(thing-view s) get(isle("things-in") 0)) map(partial(chunk-view s) isle("land")) vector(hash-map("mesh" "sea" "pos" [512 0 512] "shader" "sea" "unlit" true)))
 
 defn label(text x y size opts={}):
   =>: merge(hash-map("text" text "x" x "y" y "font" "outfit" "size" size "align" "center" "color" "#fffaf0" "shadow" [1 1 "#22384a90"]) opts)
@@ -101,11 +119,18 @@ defn carried-view(s):
   has =: filter(\(get(s.flags item-flag(key(_))) == 1) isle("items"))
   =>: map-indexed(\(label(str("Carrying " val(_2).name) 948 (12 + (_1 * 20)) 15 hash-map("align" "right"))) has)
 
+# How many of the tablets this visitor has read, from the first on.
+defn tablets-view(s):
+  all =: filter(\(_.kind == "tablet") island-things())
+  read =: count(filter(\(get(s.flags _.id) == 1) all))
+  =>: when((read > 0) vector(label(str("Tablets " read " of " count(all)) 948 32 15 {"align" "right"})))
+
 defn play-view(s):
   toast =: s.toast
   fade =: if(toast min(1 toast.t) 0)
-  =>: concat(world-view(s cam-look(s.cam)) vector(visitor-view(s.visitor)) spot-view(s) carried-view(s)
+  =>: concat(world-view(s cam-look(s.cam if((get(s.flags AREA) == 0) CAM-SIGHT CAVE-SIGHT))) vector(visitor-view(s.visitor)) spot-view(s) carried-view(s) tablets-view(s)
     keep(identity vector(
       when(toast label(toast.text 480 100 (toast.size || 36) hash-map("color" vector(1 0.98 0.94 fade) "shadow" vector(1 1 vector(0.1 0.2 0.3 (fade * 0.6))))))
       when(s.walk label("watching a walk - Esc or Enter to stop" 480 508 14))
-      when(s.stats stats-view(s)))))
+      when(s.stats stats-view(s))
+      when(s.pass hash-map("rect" [0 0 960 540] "color" vector(0.05 0.04 0.04 min(1 (s.pass.t / PASS))))))))

@@ -6,23 +6,40 @@
 # Start a visit: where the save left it, or a new one (data nil).
 defn start-play(s data walk):
   sp =: isle("spawn")
-  yaw =: data.yaw || ((180 - sp.look) * 0.0174533)
-  pos =: v3-add(on-ground(start-at(data)) vector(0 1.1 0))
   flags =: read-flags(data)
-  bodies =: concat(map(phys-remove keys(all-bodies(start-flags()))) bodies-fx(nil flags))
-  s =: merge(dissoc(s "grace" "want") hash-map("visitor" new-visitor(pos yaw) "cam" new-cam(pos (yaw + 3.14159)) "act" nil
-    "clock" 0 "seen" (data.seen || vector()) "flags" flags "moved" moved-start(flags) "sun" sun-goal(flags) "spot" nil "toast" nil "walk" if(walk new-walk() nil)))
-  =>: apply(fx scene-go(s "play") phys-remove("visitor") visitor-body(pos) bodies)
+  from =: arrival(flags hash-map("at" start-at(data) "look" sp.look))
+  pos =: from.pos
+  inside =: get(flags AREA) > 0
+  yaw =: if(inside from.yaw (data.yaw || from.yaw))
+  bodies =: concat(map(phys-remove keys(all-bodies(s.flags))) bodies-fx(nil flags))
+  g =: if(inside ground-clear(s) vector(s []))
+  s =: merge(dissoc(g.0 "grace" "want" "sure" "pass" "dry" "land") hash-map("visitor" new-visitor(pos yaw) "cam" new-cam(pos (yaw + 3.14159)) "act" nil
+    "clock" 0 "land" start-at(data) "seen" (data.seen || vector()) "flags" flags "moved" moved-start(flags) "sun" sun-goal(flags) "spot" nil "toast" nil "walk" if(walk new-walk() nil)))
+  =>: apply(fx scene-go(s "play") phys-remove("visitor") visitor-body(pos) concat(bodies g.1))
 
-defn start-at(data): data.at || isle("spawn").at
+# A save's place, unless this version of the island has the sea there.
+defn start-at(data): if((data.at && (ground-at(data.at.0 data.at.1) > WADE)) data.at isle("spawn").at)
 
 # Coming near a place for the first time shows its name.
 defn places-step(s dt):
   t =: s.toast
   s =: assoc(s "toast" when((t && (t.t > dt)) assoc(t "t" (t.t - dt))))
   pos =: s.visitor.pos
-  new =: first(filter(\((flat-dist(pos _.at) < 14) && not(contains?(set(s.seen) _.id))) isle("places")))
+  new =: when((get(s.flags AREA) == 0) first(filter(\((flat-dist(pos _.at) < 14) && not(contains?(set(s.seen) _.id))) isle("places"))))
   =>: if(new merge(s hash-map("seen" conj(s.seen new.id) "toast" hash-map("text" new.name "t" 4))) s)
+
+# While it is dark between two areas only the ground and the camera go on.
+defn passing-step(s in):
+  c =: cam-step(s in [0 0])
+  g =: if((get(s.flags AREA) == 0) ground-step(c.0 s.visitor.pos assoc(STREAM "per-tick" 4)) vector(c.0 []))
+  p =: pass-step(g.0 in.dt)
+  =>: apply(fx p.0 concat(vector(c.1) g.1 p.1))
+
+# Whoever falls off the bridge comes back to where they last stood dry.
+defn fished-out(s):
+  =>: if(((get(s.flags AREA) == 0) && s.dry && (s.visitor.pos.1 < -1.6))
+    vector(assoc(s "visitor" new-visitor(s.dry s.visitor.yaw)) vector(phys-remove("visitor") visitor-body(s.dry)))
+    vector(s []))
 
 defn play-step(s in):
   dt =: in.dt
@@ -31,9 +48,11 @@ defn play-step(s in):
   s =: h.0
   c =: cam-step(s in if(s.walk walk-turn(s) player-turn(in s.act)))
   s =: assoc(places-step(c.0 dt) "t" (s.t + dt) "clock" (s.clock + dt))
-  g =: ground-step(s s.visitor.pos STREAM)
+  out =: fished-out(s)
+  s =: out.0
+  g =: if((get(s.flags AREA) == 0) ground-step(s s.visitor.pos STREAM) vector(s []))
   u =: story-step(g.0 dt iw.0.use)
-  =>: apply(fx u.0 concat(h.1 vector(c.1) g.1 u.1))
+  =>: apply(fx u.0 concat(h.1 vector(c.1) out.1 g.1 u.1))
 
 defn pause-visit(s):
   r =: saved(s [])
@@ -46,4 +65,5 @@ defn play-update(s in):
   cond:
     (s.walk && (act.pressed.pause || act.pressed.confirm || walk-done?(s.walk))): scene-go(s "title")
     act.pressed.pause: pause-visit(s)
+    s.pass: passing-step(s in)
     else: play-step(s in)

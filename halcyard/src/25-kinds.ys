@@ -18,8 +18,10 @@
 #   pickup   item                       lies there until it is taken
 #   dial     needs hours start answer sets
 #            takes the item it needs, then turns an hour at a time and sets
-#            those flags at the answer
+#            those flags at the answer, where it stays
 #   door     open                       slides down when those flags are so
+#
+# The ruin's kinds are in src/26-kinds-ruin.ys.
 
 defn kinds()::
   stone:: stone-kind()
@@ -27,6 +29,15 @@ defn kinds()::
   pickup:: pickup-kind()
   dial:: dial-kind()
   door:: door-kind()
+  gate:: gate-kind()
+  passage:: passage-kind()
+  tablet:: tablet-kind()
+  lever:: lever-kind()
+  wheel:: wheel-kind()
+  block:: block-kind()
+  pool:: pool-kind()
+  harp:: harp-kind()
+  bridge:: bridge-kind()
 
 # Ask a thing's kind for something, or nil when it hasn't got that.
 defn kind-ask(thing what *args):
@@ -34,6 +45,11 @@ defn kind-ask(thing what *args):
   =>: when(f apply(f thing args))
 
 defn thing-by(id): first(filter(\(_.id == id) island-things()))
+
+# Where a thing stands: [x z], and in space. A room's have a height of their
+# own; the island's stand on the ground.
+defn thing-at(thing flags): kind-ask(thing "at" flags) || thing.at
+defn thing-pos(thing): thing.pos || on-ground(thing.at)
 defn thing-turn(thing): (thing.turn || 0) * 0.0174533
 
 defn part-view(p): hash-map("mesh" "cube" "pos" p.0 "scale" p.1 "color" p.2)
@@ -86,7 +102,8 @@ defn dial-set(thing): str(thing.id ".set")
 defn dial-flags(thing):
   =>: hash-map(dial-set(thing) {"max" 1} thing.id hash-map("max" (thing.hours - 1) "start" thing.start))
 
-# One move to put the hand in, and one for each hour it can stand at.
+# One move to put the hand in, and one for each hour it can stand at. It
+# rests at the answer.
 defn dial-moves(thing):
   id =: thing.id
   item =: item-flag(thing.needs)
@@ -98,7 +115,7 @@ defn dial-moves(thing):
       sets =: hash-map(id to)
       =>: hash-map("id" str(id "." h) "at" id "label" "Turn the dial" "sound" "turn"
         "when" hash-map(id h dial-set(thing) 1) "set" if((to == thing.answer) merge(sets thing.sets) sets))
-  =>: vec(cons(put map(turn range(thing.hours))))
+  =>: vec(cons(put map(turn remove(\(_ == thing.answer) range(thing.hours)))))
 
 defn dial-text(thing flags):
   bare =: (get(flags dial-set(thing)) == 0) && (get(flags item-flag(thing.needs)) == 0)
@@ -144,14 +161,14 @@ DOOR =:: [[0, 1.6, 0], [2.3, 3.6, 0.35], '#6d675d']
 
 defn door-parts(thing flags): if(holds?(flags thing.open) HOUSE-PARTS conj(HOUSE-PARTS DOOR))
 
-defn door-view(thing flags k):
-  down =: -3.7 * k
-  slab =:
-    vector:
-      part-view(update-in(DOOR [0 1] + down))
-      hash-map("mesh" "cylinder" "pos" vector(0 (1.9 + down) 0.2) "rot" [1.5708 0 0] "scale" [1.1 0.1 1.1] "color" "#d9a441")
-      hash-map("mesh" "cylinder" "pos" vector(0 (1.9 + down) 0.23) "rot" [1.5708 0 0] "scale" [0.7 0.1 0.7] "color" "#6d675d")
-  =>: concat(map(part-view HOUSE-PARTS) when((k < 1) slab))
+# The slab with the gold ring on it, moved down this far.
+defn seal-slab(down):
+  vector:
+    part-view(update-in(DOOR [0 1] + down))
+    hash-map("mesh" "cylinder" "pos" vector(0 (1.9 + down) 0.2) "rot" [1.5708 0 0] "scale" [1.1 0.1 1.1] "color" "#d9a441")
+    hash-map("mesh" "cylinder" "pos" vector(0 (1.9 + down) 0.23) "rot" [1.5708 0 0] "scale" [0.7 0.1 0.7] "color" "#6d675d")
+
+defn door-view(thing flags k): concat(map(part-view HOUSE-PARTS) when((k < 1) seal-slab((-3.7 * k))))
 
 defn door-kind()::
   solid:: door-parts
@@ -162,7 +179,7 @@ defn door-kind()::
 
 # A thing's solid boxes as bodies: {body-name phys-add}.
 defn thing-bodies(thing flags):
-  p =: on-ground(thing.at)
+  p =: thing-pos(thing)
   a =: thing-turn(thing)
   body =:
     fn(i part):
@@ -176,15 +193,22 @@ defn turn-y(v a):
   cs =: det-cos(a)
   =>: vector(((v.0 * cs) + (v.2 * sn)) v.1 ((v.2 * cs) - (v.0 * sn)))
 
-defn all-bodies(flags): into({} mapcat(\(thing-bodies(_ flags)) island-things()))
+# The bodies the camera looks through.
+defn unseen-bodies(flags):
+  one =: fn([thing] map(\(str(thing.id "#" _)) kind-ask(thing "unseen" flags)))
+  =>: vec(mapcat(one things-here(flags)))
+
+# Every solid box where the visitor is.
+defn all-bodies(flags): into(area-bodies(get(flags AREA)) mapcat(\(thing-bodies(_ flags)) things-here(flags)))
 
 # The effects that take the bodies from what `was` needs to what `now` does.
 defn bodies-fx(was now):
   a =: if(was all-bodies(was) {})
   b =: all-bodies(now)
-  gone =: remove(\(contains?(b _)) keys(a))
-  =>: concat(map(phys-remove gone) vals(apply(dissoc b keys(a))))
+  gone =: remove(\(get(a _) == get(b _)) keys(a))
+  new =: remove(\(get(a _) == get(b _)) keys(b))
+  =>: concat(map(phys-remove gone) map(\(get(b _)) new))
 
 defn thing-view(s thing):
   k =: get(s.moved thing.id 0)
-  =>: hash-map("group" vec(kind-ask(thing "view" s.flags k)) "pos" on-ground(thing.at) "rot" thing-turn(thing))
+  =>: hash-map("group" vec(kind-ask(thing "view" s.flags k)) "pos" thing-pos(thing) "rot" thing-turn(thing))
