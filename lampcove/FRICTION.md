@@ -69,9 +69,11 @@ editor taking every entity for a box one unit wide.
    limits"). Here `eye` is an entity with yaw, pitch and dist props, and the code reads the
    lamps' props and adds the lights.
    *Wanted: a `light3d` look, a scene's sun, ambient and sky in the inspector, and a 3D camera
-   with "set from this view".*
+   with "set from this view".* Done in the engine (ysengine #1124); the cove now uses it, see
+   "Moving the light and camera into the file" below.
 6. **The 3D tool shows the scene without its sky**, on the plain background: it puts its own
-   camera in place of the game's, and the sky is a key of the game's camera.
+   camera in place of the game's, and the sky is a key of the game's camera. Fixed with 5: the
+   sky is now the file's, and the 3D tool keeps it.
 7. **Every mesh in Assets has the same picture, a cube.** Sixteen of them are told apart by name.
 8. **The game's words stay on the 3D view** while it is edited ("Click a lamp or a house").
 
@@ -82,6 +84,20 @@ editor taking every entity for a box one unit wide.
 10. **A mesh named without its extension costs two failed requests in the browser**: `boat` is
     looked for as `boat.glb` and `boat.gltf` before `boat.obj`. The sixteen meshes here log 32
     errors in the console of the web export.
+
+## Moving the light and camera into the file
+
+After ysengine #1124 the sky, the sun, the eight lights and the camera went into the files,
+again only through `--cmd`. The code lost its `sky`, `sun` and `lights` and keeps the dusk,
+which darkens the file's sky and sun, and the orbit, which moves the camera entity.
+
+11. **A child written inside a scene entity has no id of its own.** `prefab-unpack` names a
+    prefab's children `x/<child>`, but `boathouse/window`, written under the boathouse's
+    `children:`, is "no entity". It took `{cmd: set, id: boathouse, path: children.light,
+    value: {...}}` to add its light.
+12. **A prefab's children are changed by a round trip.** To give the `cottage` prefab a light:
+    add one to the scene, unpack it, add the child, `prefab-from` with `replace: true`, delete
+    it. Four commands where "add a child to the prefab" would do.
 
 ## What worked well
 

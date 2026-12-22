@@ -1,7 +1,7 @@
 !ys-0
 
-# The table: an orbit camera round the entity `eye` (its pos is what the camera looks at, its
-# props where from), choosing a lamp, and the tick.
+# The table: the camera entity `view` orbits the entity `eye` (its pos is what the camera looks
+# at, its props where from), choosing a lamp, and the tick.
 
 DRAG =: 5     # canvas pixels a press may move and still be a click
 
@@ -9,9 +9,13 @@ defn start-view(s):
   eye =: scene-entity(s "eye")
   =>: hash-map("yaw" eye.props.yaw "pitch" eye.props.pitch "dist" eye.props.dist)
 
-defn camera(s):
+defn camera(s): scene-camera-cmd(s "view")
+
+# The camera entity goes where the orbit puts it; it looks at `eye` itself.
+defn place-view(s):
   v =: s.view
-  =>: assoc(cam3-orbit(get(scene-entity(s "eye") "pos") v.yaw v.pitch v.dist) "fov" 36)
+  at =: get(cam3-orbit(get(scene-entity(s "eye") "pos") v.yaw v.pitch v.dist) "camera3d")
+  =>: assoc-in(s ["entities" "view" "pos"] at)
 
 defn key-axis(in neg pos):
   any =: fn([names] boolean(some(\(get(in.keys _)) names)))
@@ -27,7 +31,7 @@ defn turn-table(s in):
   v =: s.view
   yaw =: (v.yaw - (d.0 * 0.007)) + (key-axis(in ["left" "a"] ["right" "d"]) * in.dt * 1.4)
   pitch =: v.pitch + (d.1 * 0.005) + (key-axis(in ["down" "s"] ["up" "w"]) * in.dt)
-  =>: assoc(s "press" press "view" hash-map("yaw" yaw "pitch" clamp(pitch 0.12 1.35) "dist" clamp((v.dist + (far * 0.9)) 12 34)))
+  =>: place-view(assoc(s "press" press "view" hash-map("yaw" yaw "pitch" clamp(pitch 0.12 1.35) "dist" clamp((v.dist + (far * 0.9)) 12 34))))
 
 defn lamps(s): sort-by(\(get(_ "id")) scene-find(s "lamp"))
 
@@ -74,11 +78,21 @@ defn clips(s in):
   r =: scene-animate(s in.dt)
   =>: events-add(first(r) second(r))
 
-# It gets darker with every lamp lit.
+# It gets darker with every lamp lit: the scene file's sky and sun go from evening to night.
 defn darken(s in):
   all =: lamps(s)
   goal =: count(filter(\(get-in(_ ["props" "lit"])) all)) / max(1 count(all))
-  =>: assoc(s "dusk" approach(s.dusk goal (in.dt * 0.25)))
+  k =: approach(s.dusk goal (in.dt * 0.25))
+  =>: dusk(assoc(s "dusk" k) k)
+
+defn dusk(s k):
+  file =: get-in(s ["scene-files" "cove"])
+  day =: get(s "day") || select-keys(file ["sky" "sun"])
+  mix =: \(color-mix(get-in(day _1) _2 k))
+  sky =: hash-map("top" mix(["sky" "top"] "#0b1024") "horizon" mix(["sky" "horizon"] "#27304f")
+           "bottom" mix(["sky" "bottom"] "#141a30"))
+  sun =: assoc(day.sun "color" mix(["sun" "color"] "#3c4a78") "ambient" mix(["sun" "ambient"] "#2a3050"))
+  =>: assoc(assoc-in(s ["scene-files" "cove"] assoc(file "sky" sky "sun" sun)) "day" day)
 
 PIPELINE =:
   tick-stages:
