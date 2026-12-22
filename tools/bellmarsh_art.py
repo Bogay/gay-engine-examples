@@ -414,8 +414,11 @@ def sounds():
     save("bell", bell(262, 3.5))
     save("bell-high", bell(392, 3))
     save("bell-low", bell(174, 4))
+    # Two notes, each faded in and out over 5 ms so neither the change nor the end clicks.
     t = np.arange(int(RATE * .35)) / RATE
-    save("take", .4 * (np.sin(2 * np.pi * 660 * t) * (t < .12) + np.sin(2 * np.pi * 990 * t) * (t >= .12)) * np.exp(-6 * t))
+    first = np.clip(t / .005, 0, 1) * np.clip((.12 - t) / .005, 0, 1)
+    second = np.clip((t - .12) / .005, 0, 1) * np.clip((t[-1] - t) / .01, 0, 1)
+    save("take", .4 * (np.sin(2 * np.pi * 660 * t) * first + np.sin(2 * np.pi * 990 * (t - .12)) * second) * np.exp(-6 * t))
     t = np.arange(int(RATE * .4)) / RATE
     save("lever", (.5 * rng.uniform(-1, 1, t.size) * np.exp(-40 * t) + .5 * np.sin(2 * np.pi * 90 * t) * np.exp(-12 * np.abs(t - .15))) * .7)
     save("door", .4 * np.sin(2 * np.pi * (110 - 60 * t) * t) * np.exp(-9 * t) + .15 * rng.uniform(-1, 1, t.size) * np.exp(-25 * t))
