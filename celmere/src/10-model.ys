@@ -8,17 +8,19 @@ EYES =: vector("F00_000_00_EyeWhite_00_EYE" "F00_000_00_EyeIris_00_EYE" "F00_000
 FACE =: "F00_000_00_Face_00_SKIN"
 CLOTHES =: vector("F00_001_01_Tops_01_CLOTH" "F00_001_01_Bottoms_01_CLOTH")
 
-# Where the head is (world units, the model standing at the origin): the
-# toon face's normals bend toward a ball round it.
+# Where the head is (world units, the model standing at the origin, at
+# rest): the toon face's normals bend toward a ball round it. As she moves,
+# the ball follows her head bone (head-center in src/15-avatar.ys).
 HEAD =: vector(0 1.43 0)
 
-# The faces: a name and the morph targets (blend shapes) it sets.
-FACES =: vector(["Calm" {}]
-          ["Joy" {"Fcl_ALL_Joy" 1}]
-          ["Fun" {"Fcl_ALL_Fun" 1}]
-          ["Angry" {"Fcl_ALL_Angry" 1}]
-          ["Sorrow" {"Fcl_ALL_Sorrow" 1}]
-          ["Surprised" {"Fcl_ALL_Surprised" 1}])
+# The faces: a name, the avatar's expressions (the vrm package reads them
+# from the file) and any morph targets (blend shapes) of the face besides.
+FACES =: vector(["Calm" {} {}]
+          ["Joy" {"happy" 1} {}]
+          ["Fun" {"relaxed" 1} {}]
+          ["Angry" {"angry" 1} {}]
+          ["Sorrow" {"sad" 1} {}]
+          ["Surprised" {} {"Fcl_ALL_Surprised" 1}])
 
 # The clothes and skin each in a group of their own, so toon-edges draws a
 # line where one meets another (the sleeve over the arm).
@@ -28,31 +30,43 @@ DRESS =: hash-map("F00_001_01_Body_00_SKIN" "skin" "F00_001_01_Tops_01_CLOTH" "c
                   "F00_001_01_AccessoryNeck_01_CLOTH" {"look" "cloth" "group" "bow"})
 
 # Each look's parts: toon, then the face, hair and the drawn-on eyes their own way.
-defn parts(look):
-  base =: merge(zipmap(HAIR repeat("hair")) zipmap(EYES repeat("plain")) {FACE {"look" "face" "center" HEAD}} DRESS)
+defn parts(look center=HEAD):
+  base =: merge(zipmap(HAIR repeat("hair")) zipmap(EYES repeat("plain")) {FACE {"look" "face" "center" center}} DRESS)
   =>: if((look == "ramp") merge(base zipmap(CLOTHES repeat("ramp"))) base)
 
 # The model's morph weights: the face, and a blink every few seconds (not
 # on faces that close the eyes themselves).
 defn morph(s):
-  f =: second(nth(FACES s.face))
-  =>: if(contains?(f "Fcl_ALL_Joy") f assoc(f "Fcl_EYE_Close" blink(s.t)))
+  f =: nth(FACES s.face)
+  blinks =: not(contains?(second(f) "happy"))
+  =>:
+    if s.av:
+      then: merge(vrm-face(s.av merge(second(f) when(blinks {"blink" blink(s.t)}))) nth(f 2))
+      else: hash-map()
 
 # 0 open .. 1 shut: a blink 0.16 s long every 3.7 s.
 defn blink(t):
   u =: mod(t 3.7)
   =>: if((u < 0.16) det-sin((u / 0.16) * 3.14159) 0)
 
-# The commands that draw her: plain (the engine's own light) or a toon look.
+# Her place and pose, as every draw of her takes them: turned, playing the
+# move (borrowed from assets/moves.glb), her hair and skirt swinging, her
+# eyes on the camera.
+defn at(s):
+  =>: merge(model(s) (pose-keys(s) || {}) {"morph" morph(s)})
+
+# The commands that draw her: plain (the engine's own light), a toon look,
+# or the file's own MToon settings through the vrm package.
 defn model-draws(s):
-  at =: hash-map("rot" vector(0 (3.14159 + s.turn) 0) "morph" morph(s))
+  a =: at(s)
   =>:
     case s.look:
-      "plain": vector(merge(at {"mesh" "shibu"}))
-      "toon": toon-mesh("shibu" merge(at {"parts" parts("toon") "outline" 0}))
-      else: toon-mesh("shibu" merge(at {"parts" parts(s.look)}))
+      "plain": vector(merge(a {"mesh" "shibu"}))
+      "toon": toon-mesh("shibu" merge(a {"parts" parts("toon" head-center(s)) "outline" 0}))
+      "file": if(s.av vrm-toon("shibu" s.av merge(a {"center" head-center(s)})) vector())
+      else: toon-mesh("shibu" merge(a {"parts" parts(s.look head-center(s))}))
 
 # The inner lines (toon-edges) for the looks with an outline.
 defn model-edges(s):
-  at =: hash-map("rot" vector(0 (3.14159 + s.turn) 0) "morph" morph(s) "parts" parts(s.look))
-  =>: if(((s.look == "outline") || (s.look == "ramp")) toon-edges(camera(s) [["shibu" at]] {"reach" if(s.close 2 1)}) vector())
+  a =: merge(at(s) {"parts" parts(s.look head-center(s))})
+  =>: if(((s.look == "outline") || (s.look == "ramp")) toon-edges(camera(s) [["shibu" a]] {"reach" if(s.close 2 1)}) vector())

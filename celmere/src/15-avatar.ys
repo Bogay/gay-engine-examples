@@ -1,0 +1,56 @@
+!ys-0
+
+# She is a VRM avatar: the vrm package reads the file's extension (a mesh
+# pick with "gltf" true, answered once) into her humanoid bones,
+# expressions, spring bones and look-at, kept in the state as "av".
+
+# The moves M steps through: clips of Quaternius' animation library
+# (assets/moves.glb, CC0), played on her bone by humanoid bone.
+MOVES =: vector(["Idle" "Idle_Loop"] ["Talk" "Idle_Talking_Loop"] ["Dance" "Dance_Loop"]
+                ["Walk" "Walk_Loop"] ["Spell" "Spell_Simple_Shoot"])
+
+# Where she stands: turned to face the camera (VRoid avatars face -z).
+defn model(s): hash-map("rot" vector(0 (3.14159 + s.turn) 0))
+
+# The draw keys that pose her: the move, the springs' and the eyes' turns.
+defn pose-keys(s):
+  =>: when(s.av
+    hash-map("anim" second(nth(MOVES s.move)) "time" s.t "retarget" vrm-retarget(s.av "moves")
+             "pose" merge(get(s.hair "pose") get(s.look-at "pose"))))
+
+# The eyes and head turn to the camera while it is in front of her, and
+# back to straight ahead when it goes round behind.
+defn look-at(s neck):
+  ang =: if(neck vrm-look-angles(s.av m4-mul(m4-compose([0 0 0] get(model(s) "rot") 1) neck)
+                                 get(camera(s) "camera3d"))
+            [0 0])
+  ahead =: abs(first(ang)) < 1.4
+  =>: vrm-look(s.av if(ahead clamp(first(ang) -0.9 0.9) 0) if(ahead clamp(second(ang) -0.5 0.5) 0) {"head" 0.4})
+
+# The face's ball (HEAD at rest) where her head is now, from the head
+# bone's place the last pick answered.
+defn head-center(s):
+  =>: if(s.head v3-add(s.head v3-sub(HEAD get(s.av "head"))) HEAD)
+
+# Each update: read the file once it is answered (asking again while it is
+# still loading), step her springs from the joints the last update asked
+# for, and ask again at the next tick's pose (the neck too, for the look).
+defn avatar-time(s in):
+  g =: get-in(in ["picks" "shibu" "gltf"])
+  s =: if(g assoc(s "av" vrm-avatar(g)) s)
+  joints =: get-in(in ["picks" "hair" "joints"])
+  dt =: in.dt
+  =>:
+    if s.av:
+      then:
+        bones =: get(s.av "bones")
+        head =: get(joints get(bones "head"))
+        s =: assoc(s "hair" vrm-spring-step(s.hair s.av joints model(s) dt)
+                     "look-at" look-at(s get(joints get(bones "neck")))
+                     "head" when(head m4-apply(m4-compose([0 0 0] get(model(s) "rot") 1) vector(get(head 12) get(head 13) get(head 14)))))
+        ask =: merge(vrm-spring-pick(s.av "shibu" "hair" merge(pose-keys(s) {"time" (s.t + dt) "pose" get(s.look-at "pose")}))
+                     {"joints" conj(vrm-spring-nodes(s.av) get(bones "neck") get(bones "head"))})
+        =>: fx(s ask)
+      # In the browser the file is still loading when the first pick is
+      # answered ({"error" ...}): ask again until it comes.
+      else: if(get-in(in ["picks" "shibu" "error"]) fx(s vrm-pick("shibu")) s)
