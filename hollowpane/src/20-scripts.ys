@@ -1,0 +1,177 @@
+!ys-0
+
+# What the tower's things do, as scripts on scene entities (`script: door`
+# in prefabs/ and scenes/). A hook reads the state as the tick began
+# (ctx.s) and returns its own entity; the rest goes by events. Who hears
+# whom is in the scene file: a shutter `listens` to a plate, a catcher or a
+# relay lamp, and none of those knows about the shutter.
+
+defn prop(e k): get-in(e ["props" k])
+
+# A pane set in the floor from the start, which can't be moved.
+defscript pane:
+  props::
+    color: {type: string, default: rose, options: [rose, jade]}
+    n: {type: vector, default: [0, 0, 1], doc: 'The way the pane faces'}
+    up: {type: vector, default: [0, 1, 0], doc: 'The way its top points'}
+
+# Where the glasswright starts.
+defscript glasswright:
+  props::
+    yaw: {type: number, default: 0, min: -3.2, max: 3.2, step: 0.1, doc: 'Facing at the start, in radians (0 looks along -z)'}
+
+# A plate sinks under the glasswright or a counterweight.
+defscript plate:
+  props::
+    radius: {type: number, default: 0.95, min: 0.3, max: 2, step: 0.05}
+  emits:: [opened, closed]
+  defn step(e ctx in): latch(e "pressed" plate-pressed?(ctx.s e))
+  defn draw(e ctx): plate-cmds(e)
+
+# Entity e with flag k set to `on`, saying opened or closed when it changes.
+defn latch(e k on):
+  was =: boolean(get(e k))
+  =>: if((was == on) e emit(assoc(e k on) if(on "opened" "closed")))
+
+defn over-plate?(e p):
+  r =: prop(e "radius")
+  =>: boolean(p && (abs((p.0 - e.pos.0)) < r) && (abs((p.2 - e.pos.2)) < r) && ((p.1 - e.pos.1) > 0) && ((p.1 - e.pos.1) < 1.3))
+
+defn plate-pressed?(s e):
+  =>: over-plate?(e s.at) || boolean(some(\(over-plate?(e weight-pos(s get(_ "id")))) scene-find(s "weight")))
+
+# A shutter slides up while it is open. Its handler asks the game for a
+# tween of props.lift (on-slide in 40-play.ys); the step moves the body.
+defscript shutter:
+  props::
+    lift: {type: number, default: 0, min: 0, max: 1, step: 0.05, doc: 'How far open: 0 shut, 1 open'}
+    height: {type: number, default: 2.5, min: 0.5, max: 5, step: 0.1}
+    secs: {type: number, default: 0.7, min: 0.1, max: 3, step: 0.1}
+  emits:: [slide]
+  defn spawn(e ctx): assoc(e "home" e.pos)
+  defn step(e ctx in):
+    y =: e.home.1 + (prop(e "lift") * prop(e "height"))
+    pos =: assoc(e.home 1 y)
+    =>: if((pos == e.pos) e fx(assoc(e "pos" pos) phys-set(e.id hash-map("pos" pos))))
+  defn on-opened(e ev ctx): emit(e "slide" hash-map("lift" 1 "secs" prop(e "secs")))
+  defn on-closed(e ev ctx): emit(e "slide" hash-map("lift" 0 "secs" prop(e "secs")))
+
+# A gantry swings along its axis, `span` either side of where it stands.
+# It tells what rides on it ("*") when it turns round, and waits a moment
+# when a rider's shot kicks it (kick, sent by the rider to "..").
+defscript gantry:
+  props::
+    axis: {type: vector, default: [0, 0, 1]}
+    span: {type: number, default: 3, min: 0, max: 10, step: 0.25}
+    speed: {type: number, default: 0.6, min: 0.05, max: 3, step: 0.05}
+    phase: {type: number, default: 0, min: 0, max: 6.3, step: 0.1}
+  emits:: [turned]
+  defn spawn(e ctx): assoc(e "home" e.pos "t" prop(e "phase") "wait" 0 "way" 0)
+  defn step(e ctx in):
+    wait =: max(0 (e.wait - in.dt))
+    speed =: if((wait > 0) 0 prop(e "speed"))
+    t =: e.t + (in.dt * speed)
+    axis =: v3-norm(prop(e "axis"))
+    v =: det-cos(t) * prop(e "span") * speed
+    pos =: v3-add(e.home v3-scale(axis (det-sin(t) * prop(e "span"))))
+    way =: if((det-cos(t) < 0) -1 1)
+    e2 =: assoc(e "t" t "pos" pos "wait" wait "way" way)
+    e3 =: if((way == e.way) e2 emit(e2 "turned" hash-map("to" "*" "dir" v3-scale(axis way))))
+    =>: fx(e3 phys-set(e.id hash-map("pos" pos "vel" v3-scale(axis v))))
+  defn on-kick(e ev ctx): assoc(e "wait" 0.5)
+
+# A lamp warden sees a cone ahead of it, as far as `range` and as long as
+# nothing solid stands between. It takes `aim` seconds to fire.
+defscript warden:
+  props::
+    face: {type: vector, default: [0, 0, 1], doc: 'The way it looks'}
+    range: {type: number, default: 10, min: 2, max: 30, step: 0.5}
+    aim: {type: number, default: 0.6, min: 0.1, max: 3, step: 0.1}
+    period: {type: number, default: 1.2, min: 0.3, max: 5, step: 0.1}
+    damage: {type: number, default: 34, min: 1, max: 100, step: 1}
+  emits:: [hurt, kick]
+  defn step(e ctx in):
+    eye =: v3-add(get-in(ctx ["poses" e.id "pos"]) [0 0.45 0])
+    sees =: warden-sees?(ctx.s eye prop(e "face") prop(e "range"))
+    cool =: max(0 (get(e "cool" 0) - in.dt))
+    aim =: if(sees (get(e "aim" 0) + in.dt) 0)
+    e2 =: assoc(e "aim" aim "cool" cool "sees" sees)
+    fires =: sees && (aim >= prop(e "aim")) && (cool <= 0)
+    =>: if(fires warden-fires(e2 eye) e2)
+  defn on-turned(e ev ctx): assoc-in(e ["props" "face"] ev.dir)
+  defn draw(e ctx): warden-cmds(e get(scene-posed(ctx.s e.id) "pos"))
+
+defn warden-sees?(s eye face range):
+  to =: v3-sub(s.at eye)
+  dist =: v3-len(to)
+  =>: (dist < range) && (v3-dot(v3-norm(to) v3-norm(face)) > 0.5) && clear-between?(s eye s.at)
+
+defn warden-fires(e eye):
+  e2 =: assoc(e "cool" prop(e "period"))
+  e3 =: emit(e2 "hurt" hash-map("damage" prop(e "damage") "why" "A warden's light burns." "ray" eye))
+  =>: emit(e3 "kick" hash-map("to" ".."))
+
+# Molten glass burns whoever stands in it.
+defscript molten:
+  props::
+    damage: {type: number, default: 100, min: 1, max: 100, step: 1}
+  emits:: [hurt]
+  defn step(e ctx in):
+    p =: ctx.s.at
+    k =: e.scale
+    inside =: not(ctx.s.frame) && (abs((p.0 - e.pos.0)) < (k.0 / 2)) && (abs((p.2 - e.pos.2)) < (k.2 / 2)) && ((p.1 - e.pos.1) < 1.1)
+    =>: if(inside emit(e "hurt" hash-map("damage" prop(e "damage") "why" "The glass was still molten.")) e)
+
+# A lens throws a beam of daylight along `dir`; light-stage in
+# 35-light.ys follows it. A mirror turns when used; a catcher answers to
+# enough light.
+defscript lens:
+  props::
+    dir: {type: vector, default: [1, 0, 0]}
+
+defscript mirror:
+  props::
+    turn: {type: number, default: 0, min: -3.2, max: 3.2, step: 0.1, doc: 'The way its face points at the start, in radians'}
+  defn draw(e ctx): mirror-cmds(e)
+
+defscript catcher:
+  props::
+    need: {type: number, default: 0.5, min: 0.1, max: 1, step: 0.05, doc: 'The share of the lens light it takes; a mirror keeps some'}
+  emits:: [opened, closed]
+  defn step(e ctx in): latch(e "lit" (get(e "power" 0) >= prop(e "need")))
+  defn draw(e ctx): glow-cmds(e.pos 0.5 boolean(e.lit))
+
+# A lever says thrown each time it is used (use-thing in 40-play.ys).
+defscript lever:
+  emits:: [thrown]
+  defn step(e ctx in): if(e.pulled emit(assoc(e "pulled" false "down" not(e.down)) "thrown") e)
+  defn draw(e ctx): lever-cmds(e)
+
+# A relay lamp lights while `need` of the things it hears are on. Those are
+# in its `listens`, handed to on-feed and on-unfeed (`as:`). Its `cord` is
+# one more, which a lever plugs in and out while the game runs.
+defscript relay:
+  props::
+    need: {type: int, default: 1, min: 1, max: 8}
+    cord: {type: entity, default: '', doc: 'What the lever plugs in and out'}
+    plugged: {type: bool, default: true}
+  emits:: [opened, closed]
+  defn spawn(e ctx):
+    e2 =: assoc(e "fed" [])
+    =>: if((prop(e "plugged") && (prop(e "cord") != "")) relay-plug(e2) e2)
+  defn step(e ctx in): latch(e "lit" (count(e.fed) >= prop(e "need")))
+  defn on-feed(e ev ctx): relay-feed(e ev.from true)
+  defn on-unfeed(e ev ctx): relay-feed(e ev.from false)
+  defn on-thrown(e ev ctx):
+    cord =: prop(e "cord")
+    src =: get(ctx.s.entities cord)
+    on =: boolean(get(src "pressed") || get(src "lit"))
+    =>: if(e.plugged relay-feed(relay-unplug(e) cord false) relay-feed(relay-plug(e) cord on))
+  defn draw(e ctx): concat(glow-cmds(e.pos 0.34 boolean(e.lit)) cord-cmds(e ctx.s))
+
+defn relay-plug(e): listen(listen(assoc(e "plugged" true) "opened" prop(e "cord") "feed") "closed" prop(e "cord") "unfeed")
+defn relay-unplug(e): unlisten(unlisten(assoc(e "plugged" false) "opened" prop(e "cord")) "closed" prop(e "cord"))
+
+defn relay-feed(e from on):
+  others =: vec(remove(\(_ == from) e.fed))
+  =>: assoc(e "fed" if(on conj(others from) others))

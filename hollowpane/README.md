@@ -1,9 +1,8 @@
 # Hollowpane
 
-A first-person puzzle game made with GAY Engine to find out what views into other places
-(portals) need from its renderer. A glasswright's tower: two sister panes, **rose** and
-**jade**, take to pale stone, and whatever goes into one comes out of the other, turned
-the way the panes are turned. Climb four floors.
+A first-person puzzle game made with GAY Engine. A glasswright's tower: two sister panes,
+**rose** and **jade**, take to pale stone, and whatever goes into one comes out of the other,
+turned the way the panes are turned. Climb twelve floors to the lantern room.
 
 | | |
 |---|---|
@@ -12,52 +11,67 @@ the way the panes are turned. Climb four floors.
 | Set the rose pane | left click, J, pad LT |
 | Set the jade pane | right click, K, pad RT |
 | Jump | space, pad A |
-| Pick up / put down the counterweight | E or F, pad X |
+| Pick up, put down, turn a mirror, pull a lever | E or F, pad X |
 | Start the floor again | R |
 | How deep the views through panes go (0 to 3) | T |
 | The autopilot solves this floor | V |
 | Back to the title | Esc |
 
-On the title, Enter (or a click) starts the first floor, 1 to 4 start a later one, and
-**V watches the autopilot** climb every floor by itself, through the same controls a
-player uses. The demo, the tests and the numbers in [FRICTION.md](FRICTION.md) all use it.
+On the title, up and down pick any floor you have reached (kept in the save slot), Enter or a
+click starts it, and **V watches the autopilot** climb all twelve by itself, through the same
+controls a player uses. The demo, the tests and the numbers in [FRICTION.md](FRICTION.md) all
+use it.
 
-The floors: **The Sill** (one pane is set for you across a gap; set the other and walk
-through), **The Loft** (one pane up high, one down low), **The Counterweight** (bring the
-counterweight down from the loft to the plate that opens the shutter) and **The Plunge**
-(fall into a floor pane and fly out of a wall pane at the same speed, over a gap no one
-could jump).
+| Floor | What is new on it |
+|---|---|
+| 1 The Sill, 2 Sister Panes, 3 Pale Stone | walking, the panes, setting them yourself |
+| 4 The Plunge | fall into a floor pane and fly out of a wall pane at the same speed |
+| 5 The Counterweight, 6 Through the Wall | a weight on a plate holds a shutter open; what you carry goes through too |
+| 7 The Gantry | a moving platform over molten glass |
+| 8 The Wardens | lamp wardens that burn whoever they see ahead |
+| 9 Daylight | a beam, a mirror you turn, and light through panes |
+| 10 The Relay | a lever moves the lamp cord from one shutter to another |
+| 11 The Patrol | a warden riding a gantry, turning at each end |
+| 12 The Lantern Room | light and weight together |
 
 ## How it is made
 
-- **Floors are text** (`src/10-levels.ys`): layers of rows of cells, every cell 2 x 2 x 2
-  world units. `#` is dark iron, `o` pale stone (panes take to it), `D` a shutter.
-  The exposed cells are drawn as a few `meshes` batches of `cube`, one per kind.
-- **A pane** sits on one face of a solid cell: the cell, `n` (the way the face looks)
-  and `up`. Going through it maps a point's and a speed's parts along the pane's right,
-  up and normal to the sister's -right, up and -normal (`src/30-panes.ys`). A body walks
-  into a pane's cell only while it fits the face, so the wall stays solid around it.
-- **The view through a pane** is a `group` drawn `into` an image (`src/50-view.ys`): the
-  whole world again, from the camera carried through the pair, leaving out every cell
-  behind the sister's wall (they line up with cell faces, so this is exact for the
-  level; the counterweight and the glasswright are left out by their middles). The pane
-  is a `plane` mesh with a `defshader` that reads the image at the pixel's own place on
-  the screen, `sample(xy / size)`, so the view lines up with the room behind the pane.
-  Inside a view, the pane shows a view one step deeper (at half size), two deep by
-  default; the deepest shows the pane's colour. Views are only drawn for panes the
-  camera could see.
-- Everything is plain YS: walking, falling and landing against the grid, grid rays for
-  setting panes, carrying, plates and shutters. Images come from
-  `tools/hollowpane_art.py`, the sounds from the synth plugin at start, the font is
-  Outfit (OFL, `assets/outfit-OFL.txt`).
+- **A floor is a scene file** (`scenes/floor01.yaml` and on) made to be edited in the scene
+  editor: `gay edit hollowpane` opens the floor and Play starts on it. Everything in a floor is
+  one of the 17 prefabs in `prefabs/`: walls, plates, shutters, wardens and so on.
+- **What things do is scripts** (`src/20-scripts.ys`, `defscript`). Who hears whom is in the
+  scene file: a shutter `listens` to a plate, a catcher or a relay lamp, and none of those know
+  about it. The last floor's relay hears two things under other names (`{from: plate1, as:
+  feed}`), and the lever's relay calls `listen` and `unlisten` while the game runs. A gantry
+  tells what rides on it when it turns (`to: "*"`), and a warden kicks what carries it
+  (`to: ".."`).
+- **One tick is a pipeline** (`src/40-play.ys`, `tick-run`): look, scripts, events, tweens (a
+  shutter's easing), light, hands, loose weights, walking. Bodies are the engine's 3D physics.
+- **Going through** maps a point's and a speed's parts along one pane's right, up and normal to
+  the sister's -right, up and -normal (`src/30-panes.ys`). In a pane's frame the game moves the
+  glasswright itself, since the slab behind is solid to the engine, and crosses a hand's breadth
+  before the glass, so nothing jumps on the screen. After a floor pane the eyes ease upright.
+- **The view through a pane** (`src/50-view.ys`) is a `group` drawn `into` an image: the same
+  world commands from the camera carried through the pair. `clip` on that camera cuts off what
+  is behind the sister pane, and `scissor` on the group draws only the pane's part of the
+  screen. The pane is a mesh whose shader reads the image at `xy / size`. A pane inside a view
+  shows a view one deeper, two deep by default.
+- **Beams** (`src/35-light.ys`) run to the first solid thing, bend off mirrors and go through
+  panes. Each mirror keeps some of the light, so the strength is handed along what the beam
+  meets with `scene-scan`.
+- The bursts are effect files (`vfx/`, `particles/`), the images come from
+  `tools/hollowpane_art.py`, the sounds from the synth plugin at start, and the font is Outfit
+  (OFL, `assets/outfit-OFL.txt`).
+
+The floors with gantries, wardens and beams grew out of ssstand's portals sample for the
+engine (ysengine #917).
 
 ## Checking it
 
 ```bash
-gay test hollowpane          # panes, going through, plates, the autopilot's climb
-gay script tools/make_input.ys /tmp/demo.jsonl "1 v" "3600"
-gay shot hollowpane --input /tmp/demo.jsonl --at 88,300,1500 --out /tmp/h.png
+gay test hollowpane          # panes, weights, light, wardens, the save, the climb of all twelve
+gay script tools/make_input.ys /tmp/demo.jsonl "1 v" "8500"
+gay shot hollowpane --input /tmp/demo.jsonl --at 240,1232,3570 --out /tmp/h.png
 ```
 
-The game needs the engine from ysengine #748 on (mesh shaders' `xy` is the pixel's own
-place; before it, a pane seen at a slant shows its view bent along the triangles).
+The game needs an engine from ysengine main at #1100 or later: `clip` on `camera3d` and `scissor` on groups.
