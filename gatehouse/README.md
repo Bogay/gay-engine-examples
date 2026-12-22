@@ -13,7 +13,8 @@ all YS here, and the engine only checks, keeps and enforces.
 | Read the shelves again | R |
 | Open any address: a shelf, or one game's `.gay` | U (type or Ctrl+V, then Enter) |
 
-Desktop only: the browser can't keep or launch game packages.
+It runs on the desktop and on a web page. On a page a game runs in a sandboxed frame over the
+launcher instead of a window of its own, and keeps its saves in the page's storage.
 
 ## Try it
 
@@ -31,6 +32,21 @@ only its own files.
 
 A shelf can also be the engine's gay-server shelf app (`examples/server/cart-shelf` in the
 engine repository), where the editor's **Publish game** uploads a game.
+
+## On a web page
+
+```bash
+gay bundle gatehouse --web --out out/gatehouse-web    # needs GAY Engine 0.6 or later
+```
+
+Serve that folder with the headers in its `_headers` file, and open it with the shelf to read:
+`index.html?server.shelf=https://your.host/path`. A shelf named in the address counts as typed in,
+so every game from it asks first: anyone can hand out such a link. The shelf, its `.gay` files and
+each signer's `did.json` must allow the page with CORS (`Access-Control-Allow-Origin: *`); a
+signature whose DID document can't be read counts as not verified.
+
+A game runs in a sandboxed frame over the launcher, under a strip with its name, its signer and a
+Close button. Its saves stay in the page's storage, keyed by its signer and id as on the desktop.
 
 ## What happens
 
