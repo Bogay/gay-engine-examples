@@ -1,0 +1,62 @@
+!ys-0
+
+# The scripts the scene's entities name. Each changes only its own entity and tells the
+# others with events; who hears whom is the scene's `listens`.
+
+# A lamp post or a house: a click (or Space) lights it or puts it out. Once the lighthouse
+# is awake they all stay lit.
+defscript lamp:
+  props::
+    lit: {type: bool, default: false}
+    held: {type: bool, default: false, doc: 'cannot be put out any more'}
+  emits:: [lit, out]
+  listens:: {awake: [lighthouse]}
+  defn on-use(e ev ctx):
+    cond:
+      e.props.held: e
+      e.props.lit: emit(assoc-in(e ["props" "lit"] false) "out")
+      else: emit(assoc-in(e ["props" "lit"] true) "lit")
+  defn on-awake(e ev ctx): assoc-in(e ["props" "held"] true)
+
+# Something that shines: a window, the glass of a lamp, the lighthouse's room. It eases
+# between dark and `color`; with a `range` it also lights what is around it (src/30-view.ys).
+defscript glow:
+  props::
+    on: {type: bool, default: false}
+    color: {type: string, default: '#ffc668'}
+    dark: {type: string, default: '#39435a', doc: 'its colour when it is out'}
+    range: {type: number, default: 0, doc: 'how far its light reaches; 0 lights nothing'}
+    energy: {type: number, default: 1}
+  defn step(e ctx in):
+    k =: approach(get(e "level" 0) if(e.props.on 1 0) (in.dt * 2.5))
+    shine =: color-mix(e.props.dark e.props.color k)
+    =>: assoc-in(assoc(e "level" k) ["look" "color"] shine)
+  defn on-lit(e ev ctx): assoc-in(e ["props" "on"] true)
+  defn on-out(e ev ctx): assoc-in(e ["props" "on"] false)
+
+# The lighthouse wakes, once, when every lamp in the scene is lit.
+defscript lighthouse:
+  props::
+    awake: {type: bool, default: false}
+  emits:: [awake]
+  defn step(e ctx in):
+    if (not(e.props.awake) && ctx.all-lit):
+      then: emit(assoc-in(e ["props" "awake"] true) "awake")
+      else: e
+
+# The beam: nothing until the lighthouse is awake (an added black adds nothing), then it
+# comes up. Its clip turns it.
+defscript beam:
+  props::
+    on: {type: bool, default: false}
+    color: {type: string, default: '#5a4a24'}
+  defn step(e ctx in):
+    k =: approach(get(e "level" 0) if(e.props.on 1 0) (in.dt * 0.6))
+    =>: assoc-in(assoc(e "level" k) ["look" "color"] color-mix("#000000" e.props.color k))
+  defn on-awake(e ev ctx): assoc-in(e ["props" "on"] true)
+
+# Plays the timeline clip `clip` when it hears `awake`.
+defscript player:
+  props::
+    clip: {type: string, doc: 'the clip in animations/ to play'}
+  defn on-awake(e ev ctx): assoc(e "anim" hash-map("clip" e.props.clip "t" 0))

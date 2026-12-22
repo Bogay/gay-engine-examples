@@ -1,0 +1,49 @@
+!ys-0
+
+# Light every lamp with the keys: the lighthouse wakes and the boat sails home. Then the
+# pointer: a click lights what it lands on, a drag turns the table.
+
+defn idle(s n): nth(iterate(\(test-step(_ {})) s) n)
+defn press(s k): test-step(test-step(s hash-map("pressed" [k] "keys" [k])) {})
+defn lit(s): count(filter(\(get-in(_ ["props" "lit"])) lamps(s)))
+defn light-next(s): press(press(s "tab") "space")
+defn prop(s id k): get-in(s ["entities" id "props" k])
+defn level(s id): get(scene-entity(s id) "level" 0)
+
+s0 =: test-init(1)
+n =: count(lamps(s0))
+one =: idle(light-next(s0) 60)
+first-id =: get(first(lamps(s0)) "id")
+off =: idle(press(one "space") 60)
+all =: idle(nth(iterate(light-next s0) n) 5)
+home =: idle(all (60 * 10))
+late =: press(home "space")
+
+# The pointer. A click asks the engine what is under it; the test answers for it.
+defn mouse(x y & more): hash-map("mouse" apply(hash-map "x" x "y" y more))
+at =: cam3-project(camera(s0) v3-add(get-in(s0 ["entities" "cottage" "pos"]) [0 0.4 0]) W H)
+down =: test-step(s0 mouse(at.0 at.1 "down" true "pressed" true))
+up =: test-update(down mouse(at.0 at.1 "down" false))
+asked =: test-picks(up.0 up.1)
+clicked =: test-step(up.0 hash-map("picks" asked))
+moved =: test-step(down mouse((at.0 + 40) at.1 "down" true "dx" 40 "dy" 0))
+let-go =: test-update(moved mouse((at.0 + 40) at.1 "down" false))
+
+=>: check(
+  expect("seven lamps, none lit" [n lit(s0)] [7 0])
+  expect("Tab and Space light one" [lit(one) prop(one first-id "lit")] [1 true])
+  truthy("its glow comes up" \(_ > 0.99) level(one str(first-id "/window")))
+  expect("the lighthouse waits for the rest" prop(one "lighthouse" "awake") false)
+  expect("Space again puts it out" [lit(off) level(off str(first-id "/window"))] [0 0])
+  expect("all lit" lit(all) 7)
+  expect("the lighthouse wakes" prop(all "lighthouse" "awake") true)
+  expect("the boat sets sail" get-in(all ["entities" "boat" "anim" "clip"]) "sail-home")
+  near("and moors at the jetty" get(scene-posed(home "boat") "pos") [1.95 0.02 4.1])
+  expect("which ends the evening" home.home true)
+  truthy("it is night" \(_ > 0.99) home.dusk)
+  expect("the lamps stay lit now" lit(late) 7)
+  truthy("the pick finds the cottage" \(some(\(_ == "cottage") _)) map(\(lamp-of(up.0 _)) get(asked "table")))
+  expect("a click lights it" prop(clicked "cottage" "lit") true)
+  truthy("a drag turns the table" \(_ < s0.view.yaw) moved.view.yaw)
+  expect("and lights nothing" empty?(let-go.1) true)
+  expect("scripts are in order" scripts-check(s0 scripts-table()) []))
