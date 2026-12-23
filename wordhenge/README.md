@@ -14,10 +14,17 @@ sentence starts to hold. A sentence that is not one does nothing, so every try s
 | Swap a slot with your hand | stand by a stele, then 1 to 9, or click the slot |
 | Start the room again | R |
 | Go on, once you are through | Enter |
+| Open or shut the notebook | Tab, or click `Tab: notes` |
 
 The row at the bottom shows every stele's slots. Dark tiles are carved in and stay. The bar over a
 stele is teal while it speaks, amber while it waits, red when its tiles are not a sentence, and
 violet when it and another stele want one thing two ways.
+
+The notebook lists every sign met so far. Up and Down choose one, and typing writes your guess at
+what it means, ten characters at most, in Latin letters or Chinese (an input method works too). The
+game never says whether a guess is right. Under the slots it reads the stele you stand by in your
+own words, with `?` for a sign that has no note yet and `.` for an empty slot. Notes
+are saved when the notebook shuts.
 
 ## The language
 
@@ -63,7 +70,11 @@ tests say whether a room teaches its rule, not whether a person sees it: that ta
   `settle`, about 100 lines, with no picture. `tests/words.ys` reads like a grammar.
 - **A room is data**: rows of marks, the things, and the steles with their slots
   (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
-- **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`. No font and no image.
+- **The notebook is the player's own words** (`src/35-notes.ys`): a map from sign to note, edited
+  with the prelude's `type-into` and kept in a save slot.
+- **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`, so there is no image. The
+  one font is for the notes: [Cubic 11](https://github.com/ACh-K/Cubic-11) (`assets/cubic.ttf`, SIL
+  Open Font License, see `assets/cubic-OFL.txt`), which has Chinese characters.
 
 ```bash
 gay run wordhenge
@@ -72,5 +83,5 @@ gay test wordhenge
 
 ## Not here yet
 
-Words for this and that, both and all, and a stele that speaks of another stele; a notebook; people
-to talk to. [FRICTION.md](FRICTION.md) has what making it showed about the engine.
+Words for this and that, both and all, and a stele that speaks of another stele; people to
+talk to. [FRICTION.md](FRICTION.md) has what making it showed about the engine.
