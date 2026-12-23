@@ -3,7 +3,7 @@
 A building toy in Edo Japan, made with GAY Engine and drawn like a coloured woodblock print. Draw a
 line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
-bridge, a path that ends among trees a shrine. The album keeps what you have come upon, and gives a
+bridge, a path that ends among trees a shrine, and a castle wall that closes raises a keep. The album keeps what you have come upon, and gives a
 hint only when asked.
 
 It was inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_Glade/) by Pounce Light:
@@ -14,9 +14,10 @@ font is Yuji Syuku (`assets/yuji-OFL.txt`).
 | | |
 |---|---|
 | Draw, plant, rub out | hold the left button and move; a click stands for one house |
-| Tools | keys 1 to 9 or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out, pull |
+| Tools | keys 1 to 9 and 0 or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out, pull, castle |
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
+| Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
 | Turn a row's front round | F over it |
@@ -26,7 +27,7 @@ font is Yuji Syuku (`assets/yuji-OFL.txt`).
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
-The seal 町 puts down a town that is ready, first one, then the other. The town is saved by itself.
+The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. The town is saved by itself.
 
 ## How it is made
 
@@ -43,6 +44,11 @@ The seal 町 puts down a town that is ready, first one, then the other. The town
   shrines, notice boards, a water wheel, lanterns over a street, a fire bell, and by the season a
   picnic, a dance, a table for the moon or a snowman. They are pieces like
   any other, on a line nobody drew.
+- **A castle wall is a line that likes corners** (`src/22-walls.ys`). The hand's line is straightened
+  first; where it turns sharply a turret stands, and between two corners the wall is cut into
+  even lengths. The stone base leans in more steeply towards its top, as real ones do
+  (`src/33-castle.ys`), and the ink between its stones comes from the shader. The keep looks out over the gate. A ring's own land
+  stays dry when a pond is drawn round it, which is what makes the pond a moat.
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `src/32-house.ys`), 150 to 300 each, their ends
@@ -61,7 +67,7 @@ The seal 町 puts down a town that is ready, first one, then the other. The town
 
 ## Files
 
-`tools/eaveline_town.py` writes the two towns in `data/towns.yaml`, `tools/eaveline_art.py` the
+`tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_art.py` the
 sounds, the icon and the cut-down font. The font is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
 

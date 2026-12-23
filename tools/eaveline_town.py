@@ -53,6 +53,28 @@ VILLAGE_TREES = [(-36, -30, "pine"), (-28, -31, "pine"), (-26, -26, "pine"), (-3
                  (36, 30, "pine"), (16, 38, "pine"), (-26, -46, "pine"), (44, 24, "cherry"), (28, -46, "pine")]
 
 
+# The third: a town below its castle.
+CASTLE_TOWN = [
+    ("river", [(-29, -41), (25, -41), (27, 4.5), (-30, 4.5), (-29, -41)], 1, 2, 1),
+    ("castle", [(-18, -32), (15, -32), (17, -5), (-20, -5), (-18, -32)], 1, 2, 5),
+    ("path", [(-1, -9), (-1, 6), (0, 14), (-1, 30), (3, 52)], 1, 2, 3),
+    ("path", [(-52, 17), (-26, 13), (0, 13.6), (26, 13), (52, 9)], 1, 2, 9),
+    ("house", [(5.6, 19.5), (5, 30), (8, 44)], 1, 2, 12),
+    ("house", [(-5.8, 19.5), (-6.8, 30), (-4, 45)], -1, 2, 31),
+    ("house", [(13, 18.6), (26, 18.4), (40, 16.4)], -1, 2, 44),
+    ("house", [(-12.5, 18.8), (-26, 18.4), (-39, 20.2)], 1, 1, 21),
+    ("house", [(33, 7), (43, 5.4)], 1, 1, 27),
+    ("house", [(-46, 8), (-40.6, 7.4)], 1, 1, 35),
+    ("field", [(-34, 28), (-18, 28)], 1, 1, 2),
+    ("field", [(-32, 35), (-18, 35)], 1, 1, 4),
+    ("fence", [(18, 27), (28, 27), (28, 37), (18, 37), (18, 27)], 1, 1, 6),
+]
+CASTLE_TREES = [(-14, -27, "pine"), (-15, -10, "pine"), (11, -27, "pine"), (12, -10, "pine"), (-37, -30, "pine"), (-36, -14, "pine"),
+                (33, -28, "pine"), (35, -12, "pine"), (34, -20, "cherry"), (-8, 10.5, "willow"), (8, 10.6, "willow"), (20, 9.8, "willow"),
+                (-20, 9.8, "willow"), (33, 24, "cherry"), (36, 30, "cherry"), (31, 33, "cherry"), (-42, 26, "pine"), (-10, 42, "cherry"),
+                (16, 44, "pine"), (-24, 44, "pine"), (-46, -4, "pine"), (44, -4, "pine"), (0, -47, "pine"), (-16, -48, "pine")]
+
+
 def smooth(pts):
     """Catmull-Rom through pts, then points STEP apart."""
     fine = []
@@ -90,7 +112,7 @@ def town(lines, trees):
     rows = ["  v: 1", "  season: 0", "  night: false", "  rain: false", "  lines:"]
     for n, (kind, pts, side, floors, seed) in enumerate(lines):
         ring = pts[0] == pts[-1] or math.dist(pts[0], pts[-1]) < 0.01
-        line = corners(pts) if ring and kind == "fence" else smooth(pts)
+        line = corners(pts) if ring and (kind in ("fence", "castle") or pts is not POND) and kind != "house" else smooth(pts)
         rows.append("  - " + json.dumps({"kind": kind, "seed": seed, "side": side, "floors": floors, "ring": ring, "id": f"t{n}",
                                          "gaps": [], "pts": [round(v * 100) for p in line for v in p]}))
     rows.append("  trees:")
@@ -102,7 +124,7 @@ def town(lines, trees):
 
 def main():
     rows = ["# The sample towns, written by tools/eaveline_town.py. The format is src/45-keep.ys's."]
-    rows += ["first:"] + town(LINES, TREES) + ["second:"] + town(VILLAGE, VILLAGE_TREES)
+    rows += ["first:"] + town(LINES, TREES) + ["second:"] + town(VILLAGE, VILLAGE_TREES) + ["third:"] + town(CASTLE_TOWN, CASTLE_TREES)
     Path(__file__).resolve().parent.parent.joinpath("eaveline/data/towns.yaml").write_text("\n".join(rows) + "\n")
 
 

@@ -155,6 +155,26 @@ defn tea-finds(s homes):
           near =: apply(min map(\(p-dist(c _)) pond.pts))
           =>: when(((near < 9) && (laid-dist(s.grid "river" c.0 c.1 5) > 3.4) && (laid-dist(s.grid "path" c.0 c.1 4) > 2.6) && clear-of?(homes c 4)) placed(str("tea/" id) "tea" c vector((f.0 * k) (f.1 * k)) 3 {"half" 1}))
 
+# In a closed castle, where there is room, the keep: the wider the ring the more
+# floors.
+defn keep-finds(s homes):
+  =>:
+    keep _ filter(\((_.kind == "castle") && _.ring && (_.keep != "none")) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        room =:
+          fn(c):
+            wall =: apply(min map(\(p-dist(c _)) line.pts)) - 2.6
+            n =: first(filter(\((keep-half(_) + 2.2) < wall) [5 4 3]))
+            r =: when(n (keep-half(n) + 1.5))
+            =>: when((n && clear-of?(homes c (r + 2.2)) && (laid-dist(s.grid "path" c.0 c.1 (r + 1.2)) > (r + 1)) && (laid-dist(s.grid "river" c.0 c.1 (r + 2.5)) > (r + 2.2))) vector(n c))
+        spots =: cons(m map(\(let([a (_ * 0.7854)] vector((m.0 + (4 * cos(a))) (m.1 + (4 * sin(a)))))) range(8)))
+        best =: first(sort-by(\(0 - _.0) keep(room spots)))
+        # It looks out over the gate, or over the wall that was drawn first.
+        walls =: get(s.plan line.id [])
+        gate =: first(filter(\(_.kind == "castle-gate") walls)) || first(walls)
+        =>: when(best placed(str("keep/" line.id) if((line.keep == "bare") "bare-foot" "keep") best.1 if(gate front-of(gate) [0 1]) (keep-half(best.0) * 2) {"half" keep-half(best.0) "floors" best.0}))
+
 # One bell is enough for the rows around it.
 defn lone-bells(finds):
   near? =: fn([p out] some(\((_.kind == "tower") && (p-dist([_.at.0 _.at.2] [p.at.0 p.at.2]) < 30)) out))
@@ -172,7 +192,7 @@ SEARCHES =:
     fn([s homes] board-finds(s homes))
     fn([s homes] wheel-finds(s))
     fn([s homes] string-finds(s homes))
-    fn([s homes] concat(stage-finds(s homes) picnic-finds(s homes) tea-finds(s homes)))
+    fn([s homes] concat(keep-finds(s homes) stage-finds(s homes) picnic-finds(s homes) tea-finds(s homes)))
     fn([s homes] lone-bells(row-finds(s homes)))
 
 defn plant-finds(s finds):
@@ -227,6 +247,16 @@ ALBUM =::
 - [bon, '祭', Bon dance, 'A summer night in a wide yard with a gate.']
 - [moon, '月', Moon viewing, 'An autumn night before a row of homes.']
 - [snowman, '雪', Snowman, 'Winter before a row of homes.']
+- [rampart, '塁', Castle wall, 'Draw with the castle seal.']
+- [turret, '櫓', Turret, 'Turn a corner with a castle wall.']
+- [castle-gate, '楼', Castle gate, 'Draw a path through a castle wall.']
+- [keep, '天', Keep, 'Close a castle wall into a wide ring.']
+- [moat, '堀', Moat, 'Lead a river round a closed castle.']
+
+# Is there water along most of a closed castle?
+defn moat?(s):
+  by-water =: fn([line] let([ps keep-indexed(\(when((rem(_1 4) == 0) _2)) line.pts)] (count(filter(\(laid-dist(s.grid "river" _.0 _.1 9) < 8.5) ps)) > (0.6 * count(ps)))))
+  =>: boolean(some(\((_.kind == "castle") && _.ring && by-water(_)) vals(s.lines)))
 
 defn present-now(s finds):
   ps =: mapcat(val s.plan)
@@ -243,6 +273,7 @@ defn present-now(s finds):
         when(ring?("river") ["pond"])
         when(ring?("fence") ["garden"])
         when(some(\(_.kind == "field") vals(s.lines)) ["field"])
+        when(moat?(s) ["moat"])
         when((evening && contains?(kinds "stage")) ["bon"])
         when((evening && wet) ["firefly"])
         when((evening && contains?(kinds "bridge")) ["fireworks"])
