@@ -44,6 +44,7 @@ defn next-light(s):
 # ---- where paths meet
 
 DOT-CELL =: 2.4
+IN-CELL =: 8           # points of one path that count in a cell
 defn dot-key(x z): (int(floor(((x + 200) / DOT-CELL))) * 1000) + int(floor(((z + 200) / DOT-CELL)))
 
 # Of hits in a row, [i j far], the nearest of each run along the first path.
@@ -59,7 +60,9 @@ defn nearest-hits(hits):
 
 defn roads-of(s):
   dots =: vec(mapcat(fn([l] map-indexed(fn([i p] vector(l.id i p.0 p.1)) l.pts)) ways(s "path")))
-  cells =: group-by(\(dot-key(_.2 _.3)) dots)
+  # Of a path scribbled over one spot a few points are enough.
+  cells =: into({} map(fn([[k ds]] vector(k vec(take(IN-CELL ds)))) group-by(\(vector(_.0 dot-key(_.2 _.3))) dots)))
+  cells =: into({} map(fn([[k all]] vector(k vec(take((3 * IN-CELL) mapcat(second all))))) group-by(\(_.0.1) cells)))
   round =: vec(for([i [-1000 0 1000] j [-1 0 1]] (i + j)))
   near =:
     fn(d):
@@ -67,13 +70,15 @@ defn roads-of(s):
       =>:
         for [c round e get(cells (k + c)) :when ((compare(d.0 e.0) < 0) && (p-dist([d.2 d.3] [e.2 e.3]) < 2))]:
           =>: vector(vector(d.0 e.0) vector(d.1 e.1 p-dist([d.2 d.3] [e.2 e.3])))
-  met =: group-by(first mapcat(near dots))
+  met =: group-by(first mapcat(near mapcat(val cells)))
   links =: vec(mapcat(fn([[ab hits]] map(\(vector(ab.0 _.0 ab.1 _.1)) nearest-hits(map(second hits)))) met))
   ends =: mapcat(fn([n] let([l nth(links n)] vector(vector(l.0 n l.1) vector(l.2 n l.3)))) range(count(links)))
   =>: hash-map("links" links "on" into({} map(fn([[line all]] vector(line mapv(\(vector(_.1 _.2)) all))) group-by(first ends))))
 
 # Where on a line a link lies.
 defn link-at(link line): if((link.0 == line) link.1 link.3)
+
+MOST-LINKS =: 100      # looked at for one way
 
 # The way from one [line i] to another, as [line from to] legs, or nil. The
 # nearest link is settled first, and the first one on the goal's line ends it.
@@ -86,7 +91,8 @@ defn route(roads from to):
         n =: when(seq(open) key(first(sort-by(\(val(_).0) open))))
         link =: when(n nth(roads.links n))
         cond:
-          nil?(n): nil
+          # Nobody thinks for long about a way through a maze.
+          (nil?(n) || (count(done) > MOST-LINKS)): nil
           ((link.0 == to.0) || (link.2 == to.0)): legs-back(roads assoc(done n get(open n)) n from to)
           else:
             here =: get(open n)
@@ -134,7 +140,10 @@ defn leg-spots(s [id from to]):
 defn way-to(s who place):
   from =: road-by(s who.at.0 who.at.2 14)
   legs =: when(from route(s.roads from place.node))
-  =>: when(legs conj(vec(mapcat(\(leg-spots(s _)) legs)) place.spot))
+  # While the player changes a path the net is still that of before. A way over
+  # points that have gone is none.
+  there? =: fn([[id a b]] let([line get(s.lines id)] (line && (line.kind == "path") && (max(a b) < count(line.pts)))))
+  =>: when((legs && every?(there? legs)) conj(vec(mapcat(\(leg-spots(s _)) legs)) place.spot))
 
 # The path nearest to x, z, within r: [line i].
 defn road-by(s x z r):
@@ -261,10 +270,12 @@ defn wish(s who):
   stay =: fn([a b] (a + ((b - a) * chance(2))))
   home =: vector(who.home stay(5 9))
   go =: fn([kinds a b] let([p pick(kinds)] if(p vector(p stay(a b)) home)))
+  # The gate may have gone a moment ago.
+  posts =: get(s.places "guard" [])
   cond:
     (who.job == "watch"): if(((h > 19.8) || (h < 4.8)) go(["shop" "board" "bridge" "shrine"] 1.5 3) home)
     late?(h): home
-    (who.job == "guard"): if(((6.5 < h) && (h < 19)) vector(nth(get(s.places "guard") rem(who.n count(get(s.places "guard")))) stay(10 18)) home)
+    (who.job == "guard"): if(((6.5 < h) && (h < 19) && seq(posts)) vector(nth(posts rem(who.n count(posts))) stay(10 18)) home)
     (who.job == "keeper"):
       cond:
         (h < 6.8): home
