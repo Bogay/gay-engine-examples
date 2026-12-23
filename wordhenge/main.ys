@@ -10,6 +10,7 @@
 #   src/10-words.ys   the language: what a sentence means, what the steles do
 #   src/20-room.ys    a room, where you can walk, moving a tile
 #   src/30-solve.ys   every way through a room, for the tests
+#   src/35-notes.ys   the notebook: your own guesses at the signs
 #   src/40-view.ys    the picture
 
 defn config()::
@@ -24,10 +25,12 @@ defn enter(s n):
   room =: nth(s.rooms n)
   slots =: first-slots(room)
   =>: merge(s hash-map("n" n "room" room "slots" slots "hand" room.hand "pos" room.start
+      "seen" met(get(s "seen" []) slots room.hand)
       "world" world(room slots) "swaps" 0 "won" false "done" false))
 
 defn init(env):
-  enter: hash-map("rooms" mapv(prepare env.data.henge.rooms) "t" 0) 0
+  notes =: get(load-save(env {"notes" {}}) "notes")
+  =>: enter(hash-map("rooms" mapv(prepare env.data.henge.rooms) "t" 0 "notes" notes) 0)
 
 DIRS =:: {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]}
 
@@ -51,9 +54,25 @@ defn handle(s i):
 
 defn onward(s): if(((s.n + 1) < count(s.rooms)) enter(s (s.n + 1)) assoc(s "done" true))
 
+# The notebook takes every key while it is open, so a note can hold any letter.
+# Shutting it saves the notes.
+defn book(s in):
+  row =: when(in.mouse.pressed book-row-under(s in))
+  cond:
+    (in.pressed.tab || in.pressed.escape || in.pressed.enter || (in.mouse.pressed && not(row))):
+      fx(book-shut(s) save-effect({"notes" s.notes}) {"ime" false})
+    row: assoc(s "book" row)
+    (in.pressed.up || in.repeated.up): book-move(s -1)
+    (in.pressed.down || in.repeated.down): book-move(s 1)
+    else: book-type(s in)
+
+defn wants-book?(s in): in.pressed.tab || (in.mouse.pressed && point-in-rect?([in.mouse.x in.mouse.y] BOOK-BUTTON))
+
 defn update(s in):
   s =: assoc(s "t" (s.t + 1))
   cond:
+    s.book: book(s in)
+    wants-book?(s in): fx(book-open(s) {"ime" {"x" 300 "y" 300 "w" 2 "h" 16}})
     s.done: if(in.pressed.r enter(s 0) s)
     in.pressed.r: enter(s s.n)
     s.won: if((in.pressed.enter || in.pressed.space) onward(s) s)
