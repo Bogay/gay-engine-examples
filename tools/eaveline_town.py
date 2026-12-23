@@ -9,6 +9,7 @@ from pathlib import Path
 
 STEP = 0.8
 
+# Kind "one" is a house set down with a click, from its start to its end.
 # The first town. Kind, points [x z] the line runs smoothly through, front side, floors, seed
 LINES = [
     ("path", [(-52, 6), (-30, 9), (-8, 10), (12, 8), (30, 12), (50, 10)], 1, 2, 3),
@@ -40,6 +41,8 @@ VILLAGE = [
     ("house", [(-38, 5), (-32.4, 5.5)], 1, 1, 35),
     ("house", [(31.5, -23), (36.5, -23)], 1, 3, 23),
     ("house", [(-44, -9), (-52, -20), (-46, -34)], 1, 1, 52),
+    ("one", [(22, -22), (27, -22)], 1, 2, 61),
+    ("one", [(-20, 14.5), (-20, 19.5)], 1, 1, 64),
     ("field", [(-48, 15), (-33, 15)], 1, 1, 2),
     ("field", [(-48, 22), (-33, 22)], 1, 1, 4),
     ("field", [(-46, 30), (-33, 31)], 1, 1, 7),
@@ -65,6 +68,8 @@ CASTLE_TOWN = [
     ("house", [(-12.5, 18.8), (-26, 18.4), (-39, 20.2)], 1, 1, 21),
     ("house", [(33, 7), (43, 5.4)], 1, 1, 27),
     ("house", [(-46, 8), (-40.6, 7.4)], 1, 1, 35),
+    ("one", [(20.5, 23.8), (25.5, 23.6)], 1, 2, 61),
+    ("one", [(-16.4, 24.4), (-11.4, 24.4)], 1, 2, 63),
     ("field", [(-34, 28), (-18, 28)], 1, 1, 2),
     ("field", [(-32, 35), (-18, 35)], 1, 1, 4),
     ("fence", [(18, 27), (28, 27), (28, 37), (18, 37), (18, 27)], 1, 1, 6),
@@ -112,8 +117,13 @@ def town(lines, trees):
     rows = ["  v: 1", "  season: 0", "  night: false", "  rain: false", "  lines:"]
     for n, (kind, pts, side, floors, seed) in enumerate(lines):
         ring = pts[0] == pts[-1] or math.dist(pts[0], pts[-1]) < 0.01
-        line = corners(pts) if ring and (kind in ("fence", "castle") or pts is not POND) and kind != "house" else smooth(pts)
-        rows.append("  - " + json.dumps({"kind": kind, "seed": seed, "side": side, "floors": floors, "ring": ring, "id": f"t{n}",
+        lone = kind == "one"
+        if lone:
+            kind = "house"
+            a, b = pts
+            pts = [(a[0] + (b[0] - a[0]) * k / 6, a[1] + (b[1] - a[1]) * k / 6) for k in range(7)]
+        line = pts if lone else corners(pts) if ring and (kind in ("fence", "castle") or pts is not POND) and kind != "house" else smooth(pts)
+        rows.append("  - " + json.dumps({"kind": kind, "seed": seed, "side": side, "floors": floors, "ring": ring, "lone": lone, "id": f"t{n}",
                                          "gaps": [], "pts": [round(v * 100) for p in line for v in p]}))
     rows.append("  trees:")
     for i, (x, z, *kind) in enumerate(trees):

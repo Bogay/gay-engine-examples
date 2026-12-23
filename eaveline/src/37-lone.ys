@@ -1,0 +1,129 @@
+!ys-0
+
+# One house set down alone looks at what is round it and may become something
+# else: a farmhouse, a pagoda, a storehouse, a bath house or a temple's hall.
+# The farmhouse and the pagoda are in src/35-marks.ys.
+
+LONE =: set(["farm" "pagoda" "kura" "bath" "hall"])
+
+# How far the middle of a lot is from the nearest of the older houses of a kind.
+defn nearest-of(old kinds m): reduce(min 99 map(\(p-near(m.0 m.1 _.0 _.1 _.2 _.3)) filter(\(contains?(kinds _.4)) old)))
+
+# What a row of only one house p is. `old` are the older houses near it. A line in
+# hand is a row that has only begun, so what a neighbour or water makes of a house
+# waits until it was set down with a click ("lone").
+defn lone-kind(grid line p old):
+  m =: middle(p)
+  cond:
+    (line.floors == 3): "pagoda"
+    (line.lone && (nearest-of(old set(["pagoda"]) m) < 15)): "hall"
+    (line.lone && (line.floors == 1) && (p.front || p.rear) && (laid-dist(grid "river" m.0 m.1 9) < 8)): "bath"
+    (line.floors == 1): "farm"
+    (line.lone && not(p.front) && not(p.rear) && (nearest-of(old set(["house"]) m) < 8.5)): "kura"
+    else: "house"
+
+# How deep each stands from its middle line.
+defn lone-half(kind): get({"kura" 2.3 "bath" 3 "hall" 3.9} kind)
+
+defn as-lone(grid line p old):
+  kind =: lone-kind(grid line p old)
+  # The door of a bath house is on the path's side.
+  p =: if(((kind == "bath") && not(p.front)) turned-round(p) p)
+  =>: if((kind == "house") p merge(p hash-map("kind" kind "half" lone-half(kind))))
+
+defn turned-round(p):
+  =>: merge(p hash-map("at" vector((p.at.0 + (cos(p.yaw) * p.len)) p.at.1 (p.at.2 - (sin(p.yaw) * p.len))) "yaw" (p.yaw + 3.14159) "front" p.rear "rear" p.front))
+
+# The triangle under a roof, on both ends of a house: x its half length, z half
+# its depth, from y up to top.
+defn gable-ends(mat x z y top):
+  end =: vector(quad(mat [x y z] [x y (0 - z)] [x top 0] [x top 0] 0 (z * 2) 0 (top - y)))
+  =>: concat(end turned-by(end 3.14159))
+
+# ---- a storehouse: thick white walls against fire, dark tiles nailed on below
+# with white joints between them, and one heavy door
+
+defn kura-shape(p):
+  cx =: p.len / 2
+  x =: 2.05
+  z =: 1.75
+  top =: 4.15
+  peak =: top + (z * PITCH)
+  skin =: four-sides(x z fn([a o] vector(panel(NAMAKO (0 - (a + 0.05)) (a + 0.05) 0.2 1.5 (o + 0.05)) panel(WHITE (0 - a) a 1.5 top o))))
+  # The doors stand open, as thick as the wall and stepped at the edge.
+  leaf =: fn([s] concat(box(WHITE min((s * 0.62) (s * 1.24)) max((s * 0.62) (s * 1.24)) 0.3 2.3 (z + 0.04) (z + 0.24)) box(DARK min((s * 0.7) (s * 1.16)) max((s * 0.7) (s * 1.16)) 0.42 2.18 (z + 0.24) (z + 0.27))))
+  door =: concat(vector(panel(DARK -0.62 0.62 0.3 2.3 (z + 0.07)) panel(LATTICE -0.48 0.48 0.36 2.2 (z + 0.09))) leaf(-1) leaf(1) box(WHITE -0.85 0.85 2.3 2.48 z (z + 0.3)) box(STONE -0.8 0.8 -0.8 0.22 z (z + 0.75)))
+  # A window up in each end, with its own thick shutters.
+  window =: concat(vector(panel(DARK -0.3 0.3 3 3.65 (x + 0.03)) panel(LATTICE -0.24 0.24 3.05 3.6 (x + 0.05))) box(WHITE -0.66 -0.32 2.95 3.7 x (x + 0.12)) box(WHITE 0.32 0.66 2.95 3.7 x (x + 0.12)) box(WHITE -0.5 0.5 2.8 2.93 x (x + 0.18)))
+  # A lid of plaster under the tiles closes the roof against sparks.
+  band =: concat(box(WHITE (0 - (x + 0.12)) (x + 0.12) (top - 0.3) (top - 0.02) (0 - (z + 0.12)) (z + 0.12)))
+  =>: hash-map(
+    "body" moved(concat(box(STONE (0 - (x + 0.18)) (x + 0.18) -1.4 0.2 (0 - (z + 0.18)) (z + 0.18)) skin gable-ends(WHITE x z top peak) door turned-by(window 1.5708) turned-by(window -1.5708) band) cx 0 0)
+    "roof" small-roof((cx - x - 0.4) (cx + x + 0.4) (peak + 0.2) (z + 0.5))
+    "props" [])
+
+# ---- a bath house: a cloth over the door, a curved gable, and a loft in the
+# roof that lets the steam out
+
+BATH-TOP =: 3.2
+defn bath-shape(p):
+  cx =: p.len / 2
+  x =: 3
+  z =: 2.4
+  peak =: BATH-TOP + (z * PITCH)
+  walls =: four-sides(x z fn([a o] vector(panel(BOARDS (0 - a) a 0.1 1.3 o) panel(PLASTER (0 - a) a 1.3 BATH-TOP o) panel(LATTICE (0.4 - a) (a - 0.4) 1.75 2.5 (o + 0.04)))))
+  posts =: mapcat(\(box(WOOD (_ - 0.1) (_ + 0.1) 0 BATH-TOP (z - 0.05) (z + 0.09))) vector((0 - x) x))
+  # The porch: two posts, a beam, and the cloth between them.
+  porch =: concat(
+    mapcat(\(concat(box(WOOD (_ - 0.09) (_ + 0.09) -0.3 2.75 (z + 0.95) (z + 1.13)) box(STONE (_ - 0.16) (_ + 0.16) -0.6 0.08 (z + 0.88) (z + 1.2)))) [-1.35 1.35])
+    box(WOOD -1.6 1.6 2.6 2.78 (z + 0.93) (z + 1.15))
+    vector(panel(DARK -1.2 1.2 0.12 2.3 (z + 0.06)) panel(CLOTH-BLUE -1.2 1.2 1.25 2.35 (z + 0.12)))
+    box(STONE -1.3 1.3 -0.6 0.12 z (z + 0.9)))
+  loft =: concat(box(LATTICE -0.95 0.95 (peak - 0.3) (peak + 0.65) -0.5 0.5) gable-ends(BOARDS 0.95 0.5 (peak + 0.65) (peak + 0.95)))
+  =>: hash-map(
+    "body" concat(moved(concat(box(STONE (0 - (x + 0.1)) (x + 0.1) -1.4 0.12 (0 - (z + 0.1)) (z + 0.1)) walls posts gable-ends(PLASTER x z BATH-TOP peak) porch) cx 0 0))
+    "roof" concat(small-roof((cx - x - 0.45) (cx + x + 0.45) (peak + 0.17) (z + 0.6)) moved(concat(loft gable(CURVED 1.95 1.5 2.75 (z + 1.4) (z - 0.6))) cx 0 0) small-roof((cx - 1.25) (cx + 1.25) (peak + 1.15) 0.95))
+    "props" vector(vector("lamp" (cx - 1.7) 2.1 (z + 1.05) 0 1) vector("lamp" (cx + 1.7) 2.1 (z + 1.05) 0 1) vector("logs" (cx + x + 0.7) -0.1 -0.6 1.5708 1.1) vector("barrel" (cx - x - 0.5) -0.1 (z - 0.4) 0 1) vector("barrel" (cx - x - 0.55) -0.1 (z - 1.2) 1 0.85)))
+
+# ---- the hall of a temple, by its pagoda: round posts on a stone floor under a
+# roof as tall as the walls
+
+defn hall-shape(p):
+  cx =: p.len / 2
+  x =: 3.3
+  z =: 2.9
+  floor-y =: 0.75
+  top =: 3.7
+  bays-of =:
+    fn(a o):
+      gap =: (a * 2) / 3
+      bit =: fn([i] let([l ((i * gap) + (0.14 - a)) r (((i + 1) * gap) - (a + 0.14))] vector(panel(if((i == 1) LATTICE WHITE) l r (floor-y + 0.1) 2.75 (o + 0.02)) panel(WHITE l r 2.85 top (o + 0.02)))))
+      post =: fn([i] turned(LACQUER ((i * gap) - a) o 8 [[floor-y 0.16] [top 0.14]]))
+      =>: concat(mapcat(bit range(3)) mapcat(post range(3)) box(LACQUER (0 - a) a 2.72 2.88 (o - 0.07) (o + 0.09)) box(LACQUER (0 - a) a (top - 0.14) (top + 0.04) (o - 0.09) (o + 0.12)))
+  # A walk round it with a rail, open at the steps.
+  rail =: fn([a o] let([e (a + 0.85) f (o + 0.8)] concat(box(LACQUER (0 - e) -1.15 1.2 1.29 (f - 0.05) (f + 0.05)) box(LACQUER 1.15 e 1.2 1.29 (f - 0.05) (f + 0.05)) mapcat(\(box(LACQUER (_ - 0.05) (_ + 0.05) floor-y 1.32 (f - 0.05) (f + 0.05))) vector((0 - e) -1.15 1.15)))))
+  steps =: mapcat(\(box(STONE -1.1 1.1 -0.8 ((floor-y * (_ + 1)) / 4) (z + 0.9) (z + 0.9 + ((4 - _) * 0.32)))) range(4))
+  burner =: concat(box(STONE -0.4 0.4 -0.6 0.25 (z + 3) (z + 3.8)) turned(DARK 0 (z + 3.4) 8 [[0.25 0.2] [0.4 0.34] [0.7 0.4] [0.85 0.3] [0.86 0.02]]))
+  =>: hash-map(
+    "body" moved(concat(box(STONE (0 - (x + 0.95)) (x + 0.95) -1.4 floor-y (0 - (z + 0.9)) (z + 0.9)) four-sides(x z bays-of) four-sides(x z rail) steps burner) cx 0 0)
+    "roof" moved(top-roof((x + 1.35) (z + 1.3) (top + 0.02) 3 false) cx 0 0)
+    "props" vector(vector("toro" (cx - 2) -0.1 (z + 2.4) 0 1.1) vector("toro" (cx + 2) -0.1 (z + 2.4) 0 1.1)))
+
+# ---- the gate of a row with one floor: the house itself goes on over the path,
+# with a room on both sides of it
+
+defn long-gate-shape(p):
+  m =: clamp(p.mid 1.75 (p.len - 1.75))
+  l =: m - 1.35
+  r =: m + 1.35
+  top =: 3.5
+  peak =: top + (DEEP * PITCH)
+  room =: fn([a b] when(((b - a) > 0.1) concat(box(NAMAKO a b 0.1 1.3 (0 - DEEP) DEEP) box(WHITE a b 1.3 top (0 - DEEP) DEEP))))
+  posts =: mapcat(fn([x] mapcat(\(concat(box(WOOD (x - 0.16) (x + 0.16) -0.8 2.9 (_ - 0.16) (_ + 0.16)) box(STONE (x - 0.23) (x + 0.23) -1 0.18 (_ - 0.23) (_ + 0.23)))) vector((0 - DEEP) DEEP))) vector(l r))
+  over =: concat(box(WOOD l r 2.72 2.95 (DEEP - 0.12) (DEEP + 0.12)) box(WOOD l r 2.72 2.95 (0 - DEEP - 0.12) (0.12 - DEEP)) box(WHITE l r 2.95 top (0 - DEEP) DEEP))
+  leaf =: fn([x] box(BOARDS (x - 0.05) (x + 0.05) 0.12 2.65 -1.15 0.1))
+  ends =: moved(gable-ends(WHITE (p.len / 2) DEEP top peak) (p.len / 2) 0 0)
+  =>: hash-map(
+    "body" concat(box(STONE 0 (l - 0.1) -1.4 0.1 (0 - DEEP - 0.06) (DEEP + 0.06)) box(STONE (r + 0.1) p.len -1.4 0.1 (0 - DEEP - 0.06) (DEEP + 0.06)) room(0 (l - 0.05)) room((r + 0.05) p.len) posts over leaf((l + 0.24)) leaf((r - 0.24)) ends)
+    "roof" small-roof(-0.3 (p.len + 0.3) (peak + 0.17) (DEEP + EAVE))
+    "props" vector(vector("lamp" (l - 0.05) 2.3 (DEEP + 0.35) 0 1) vector("lamp" (r + 0.05) 2.3 (DEEP + 0.35) 0 1)))
