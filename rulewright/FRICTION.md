@@ -22,6 +22,8 @@ What making a small rule editor and a production line showed about GAY Engine, o
 
 - **Letting players build took no engine change.** The layout is a map in the state, belts find their
   way with a short breadth-first search, and undo keeps old layouts because they cost nothing to keep.
+- **The control room took no change to the plugin**: signals and rules with several conditions were
+  enough for commands that reach across the works.
 - **`gay fuzz` with the build keys** played 119 random runs in a minute and found nothing.
 
 ## The big works, a stress test
@@ -65,3 +67,6 @@ None of these has an issue yet.
 3. **Tuning in a test file has no way to write its table** (low). `write-file` is only there in
    `gay script`, which can't load a game, and a test stops after 20 seconds, so the search had to
    print its results as failed checks from four copies of the game.
+4. **A variable called `ge` in a test file quietly replaces `>=`** (medium). After `ge =:: [{do: gear}]`
+   every `i >= 3` in that file was true. `gay lint` has a warning for this (`shadow-core`), but it
+   doesn't read `tests/`, and `gay test` says nothing.

@@ -1,0 +1,89 @@
+!ys-0
+
+# The panel of a control room: a card for each command it can give.
+
+COMMAND-H =: 128
+defn command-y(i): 146 + (i * (COMMAND-H + 8))
+
+defn from-name(s from): if((from == "board") "Order board" name-of(s.data s.layout from))
+defn telling-name(s r): if((r.do == "rest") "Rest" rule-name(s r))
+defn index-in(xs x): first(filter(\(nth(xs _) == x) range(count(xs))))
+
+# A new command lets the first machine that takes any rest near an order's end.
+defn new-command(s): hash-map("when" vector("board" "time-left" "<" 5) "who" first(command-takers(s.data s.layout)) "do" "rest")
+
+defn control-panel(ui s id k):
+  rules =: get(s.program id)
+  takers =: command-takers(s.data s.layout)
+  ui =:
+    apply ui-draw ui:
+      concat:
+        panel-head: s id k
+        vector: label("While its condition holds, the machine does as told if it can." PANEL-X 110 15 SOFT)
+        mapcat: \(vector(frame([PANEL-X command-y(_) 420 COMMAND-H] LINE))) range(count(rules) k.slots)
+  ui =: reduce(\(command-card(_1 s id _2)) ui range(count(rules)))
+  n =: count(rules)
+  =>: if((n < k.slots) ui-button(ui "command/add" [(PANEL-X + 130) (command-y(n) + 47) 160 34] "Add a command" {"disabled" empty?(takers)}) ui)
+
+defn command-card(ui s id i):
+  rules =: get(s.program id)
+  r =: nth(rules i)
+  w =: r.when
+  x =: PANEL-X
+  y =: command-y(i)
+  key =: \(str("command/" id "/" i "/" _))
+  on =: command-on?(s.sh id i)
+  now =: reading(s.sh w.0 w.1)
+  froms =: read-from(s.data s.layout)
+  whats =: readings(s.data s.layout w.0)
+  takers =: command-takers(s.data s.layout)
+  cans =: tellings(s.data s.layout r.who)
+  can =: select-keys(r ["do" "to"])
+  ui =:
+    ui-draw ui:
+      box([x y 420 COMMAND-H] CARD)
+      box([x y 6 COMMAND-H] if(on ROOM OFF))
+      label((i + 1) (x + 18) (y + 7) 22 INK)
+      label(if(on str("Holds, it is " now " now") str("Off, it is " now " now")) (x + 44) (y + 12) 15 if(on ROOM SOFT))
+      label("tell" (x + 156) (y + 93) 15 SOFT)
+  ui =: ui-button(ui key("up") [(x + 332) (y + 8) 26 28] "" {"disabled" (i == 0)})
+  ui =: ui-button(ui key("down") [(x + 361) (y + 8) 26 28] "" {"disabled" (i >= (count(rules) - 1))})
+  ui =: ui-button(ui key("drop") [(x + 390) (y + 8) 26 28] "x")
+  ui =:
+    ui-draw ui:
+      up-mark: (x + 345) (y + 22) -1 (i == 0)
+      up-mark: (x + 374) (y + 22) 1 (i >= (count(rules) - 1))
+  ui =: ui-dropdown(ui key("from") [(x + 18) (y + 46) 150 30] mapv(\(from-name(s _)) froms) index-in(froms w.0))
+  ui =: ui-dropdown(ui key("what") [(x + 174) (y + 46) 236 30] mapv(\(get(s.data.sensors _)) whats) index-in(whats w.1))
+  ui =: ui-button(ui key("op") [(x + 18) (y + 88) 62 30] if((w.2 == "<") "below" "above"))
+  ui =: ui-number(ui key("n") [(x + 86) (y + 88) 62 30] w.3 {"min" -9 "max" 99 "speed" 8})
+  ui =: ui-dropdown(ui key("who") [(x + 186) (y + 88) 106 30] mapv(\(name-of(s.data s.layout _)) takers) index-in(takers r.who))
+  =>: ui-dropdown(ui key("do") [(x + 298) (y + 88) 112 30] mapv(\(telling-name(s _)) cans) index-in(cans can))
+
+# What the card's widgets changed. A command for another machine starts as a
+# rest, and another place to read from with the first thing it has.
+defn command-events(s ui id i):
+  key =: \(str("command/" id "/" i "/" _))
+  r =: nth(get(s.program id) i)
+  w =: r.when
+  picked =: \(when(ui-changed?(ui key(_1)) nth(_2 ui-value(ui key(_1) 0) nil)))
+  from =: picked("from" read-from(s.data s.layout))
+  what =: picked("what" readings(s.data s.layout w.0))
+  who =: picked("who" command-takers(s.data s.layout))
+  can =: picked("do" tellings(s.data s.layout r.who))
+  put =: \(change-rule(s id i _1 _2))
+  cond:
+    ui-clicked?(ui key("drop")): drop-rule(s id i)
+    ui-clicked?(ui key("up")): move-rule(s id i (i - 1))
+    ui-clicked?(ui key("down")): move-rule(s id i (i + 1))
+    from: put("from" assoc(r "when" vector(from first(readings(s.data s.layout from)) w.2 w.3)))
+    what: put("what" assoc(r "when" vector(w.0 what w.2 w.3)))
+    who: put("who" hash-map("when" w "who" who "do" "rest"))
+    can: put("do" merge(select-keys(r ["when" "who"]) can))
+    ui-clicked?(ui key("op")): put("op" assoc(r "when" vector(w.0 w.1 if((w.2 == "<") ">" "<") w.3)))
+    ui-changed?(ui key("n")): put("n" assoc(r "when" vector(w.0 w.1 w.2 int(ui-value(ui key("n") w.3)))))
+    else: s
+
+defn control-events(s ui id):
+  s2 =: reduce(\(if((_1.program == s.program) command-events(_1 ui id _2) _1)) s range(count(get(s.program id))))
+  =>: if((ui-clicked?(ui "command/add") && (s2.program == s.program)) add-rule(s2 id new-command(s2)) s2)

@@ -1,0 +1,90 @@
+# The control room: commands that reach across the works, resting, the panel
+# that edits them, and what becomes of them when a machine goes.
+
+s0 =: test-init(1)
+data =: s0.data
+start =: s0.program
+bare =: s0.layout
+L0 =: add-machine(data bare "control" [9 10])
+defn with-commands(cs): sound-program(data L0 assoc(start "control" cs))
+defn at-tick(l p n): nth(iterate(\(shift-step(data _)) new-shift(data l p)) n)
+defn when-of(p): get(first(get(p "control")) "when")
+
+# -- what a command does --
+rest-now =:: {when: [board, time-left, '>', 0], who: smelter, do: rest}
+rush-now =:: {when: [board, time-left, '>', 0], who: smelter, do: rush}
+idle =: at-tick(L0 with-commands([rest-now]) 900)
+plain =: at-tick(L0 with-commands([]) 900)
+without =: at-tick(bare start 900)
+rushed =: at-tick(L0 with-commands([{"when" ["smelter" "heat" "<" 5] "who" "smelter" "do" "burn"} rush-now]) 1500)
+# A rest stops what comes after it, not what comes before.
+rush-first =: at-tick(L0 with-commands([{"when" ["smelter" "heat" "<" 5] "who" "smelter" "do" "burn"} rush-now rest-now]) 1500)
+rest-first =: at-tick(L0 with-commands([rest-now rush-now]) 1500)
+# To the yard while the press has plates waiting, whatever the splitter's rules say.
+turned =: at-tick(L0 with-commands([{"when" ["press" "queue" ">" 1] "who" "splitter" "do" "send" "to" "yard"}]) 3000)
+unturned =: at-tick(L0 sound-program(data L0 assoc(start "splitter" [{"do" "send" "to" "press"}])) 3000)
+turned2 =: at-tick(L0 with-commands([{"when" ["press" "queue" "<" 99] "who" "splitter" "do" "send" "to" "yard"}]) 3000)
+
+# A signal follows what it reads one tick later at most.
+defn agrees?(sh): every?(\(command-on?(sh "control" _) == command-holds?(sh nth(sh.commands _))) range(count(sh.commands)))
+watched =: iterate(\(shift-step(data _)) new-shift(data L0 with-commands([{"when" ["smelter" "ore" ">" 2] "who" "press" "do" "rest"} {"when" ["press" "queue" ">" 0] "who" "smelter" "do" "rest"}])))
+steps =: vec(take(1200 watched))
+defn goes(i): count(distinct(map(\(command-on?(_ "control" i)) steps)))
+
+# -- a larger works that is worth one --
+large =: with-orders(data "large")
+defn at-of(l id): get(machine-at(l id) "at")
+defn belt(l a b): add-belt(l a b belt-way(data l a [] at-of(l b)))
+two =: add-machine(data add-machine(data bare "smelter" [7 9]) "ore-mine" [1 3])
+two =: belt(belt(belt(two "ore-mine-2" "smelter-2") "coal-pit" "smelter-2") "smelter-2" "press")
+steady =:: [{do: burn, when: [heat, '<', 5]}, {do: smelt}]
+own =: hash-map("smelter" steady "smelter-2" steady "press" [{"do" "pair" "when" ["need-plate" ">" -1]} {"do" "rough"}] "splitter" [{"do" "send" "to" "yard" "when" ["need-plate" ">" 0]} {"do" "send" "to" "press"}])
+clever =: assoc(own "control" [{"when" ["board" "need-plate" "<" 6] "who" "smelter-2" "do" "batch"} {"when" ["yard" "gear" "<" 3] "who" "splitter" "do" "rest"} {"when" ["smelter" "queue" ">" 8] "who" "smelter" "do" "batch"}])
+defn earns(l p): get(score(large run-shift(large l sound-program(large l p))) "coins")
+
+# -- with the mouse --
+defn click(s x y): test-run(s [{"mouse" {"x" x "y" y}} {"mouse" {"x" x "y" y "down" true "pressed" true}} {"mouse" {"x" x "y" y "released" true}}])
+defn key(s k): test-step(s {"pressed" [k]})
+built =: click(key(s0 "7") 361 468)
+opened =: click(built 1146 76)
+added =: click(opened 1056 210)
+above =: click(added 895 249)
+from-press =: click(click(added 930 208) 930 327)
+for-press =: click(click(added 1080 249) 1080 339)
+rough =: click(click(for-press 1200 249) 1200 309)
+second-one =: click(above 1056 346)
+swapped =: click(second-one 1220 168)
+dropped =: click(added 1249 168)
+
+# -- what goes with a machine --
+gone =: relay(rough remove-machine(rough.layout "press"))
+back =: undo(gone)
+unruly =: with-commands([{"when" ["moon" "ore" "<" 1] "who" "press" "do" "rest"} {"when" ["press" "ore" "<" 1] "who" "press" "do" "rest"} {"when" ["press" "gear" "<" 1] "who" "yard" "do" "rest"} {"when" ["press" "gear" "<" 1] "who" "press" "do" "rush"} {"when" "no"} 7 rush-now])
+stopped =: at-tick(L0 with-commands([rest-now]) 300)
+freed =: rebuild(data stopped remove-machine(L0 "control") start)
+freed =: nth(iterate(\(shift-step(data _)) freed) 600)
+
+=>: check(
+  expect("a machine told to rest makes nothing" [idle.coal get(idle.made "plate" 0) resting?(idle "smelter")] [0 0 true])
+  expect("a room without commands changes nothing" [plain.coal plain.made plain.sent] [without.coal without.made without.sent])
+  expect("one told to rush does" (get(rushed.began command-signal("control" 1) 0) > 0) true)
+  expect("a rest leaves the commands before it alone" (get(rush-first.made "plate" 0) > 0) true)
+  expect("and stops those after it" get(rest-first.made "plate" 0) 0)
+  expect("a splitter is told where to send" [(carried(turned2 "splitter" "yard") > 0) carried(turned2 "splitter" "press")] [true 0])
+  expect("only while the condition holds" [(carried(turned "splitter" "press") > 0) (carried(unturned "splitter" "press") > 0)] [true true])
+  expect("every signal is what its command reads" every?(agrees? steps) true)
+  expect("and both go on and off" mapv(goes [0 1]) [2 2])
+  expect("in a larger works it earns its keep" ((earns(add-machine(data two "control" [16 1]) clever) - earns(two own)) > 100) true)
+  expect("7 and a click place it" [built.sel (built.sh.rent - s0.sh.rent)] ["control" 10])
+  expect("it starts without commands" [get(built.program "control") opened.page] [[] "rules"])
+  expect("a button adds one" when-of(added.program) ["board" "time-left" "<" 5])
+  expect("below turns to above" when-of(above.program) ["board" "time-left" ">" 5])
+  expect("it can read a machine" when-of(from-press.program) ["press" "plate" "<" 5])
+  expect("or speak to another" select-keys(get-in(for-press.program ["control" 0]) ["who" "do"]) {"who" "press" "do" "rest"})
+  expect("and tell it a recipe" get-in(rough.program ["control" 0 "do"]) "rough")
+  expect("down swaps two" [when-of(swapped.program) count(get(swapped.program "control"))] [["board" "time-left" "<" 5] 2])
+  expect("x takes one away" get(dropped.program "control") [])
+  expect("a command goes with its machine" get(gone.program "control") [])
+  expect("and Undo brings it back" back.program rough.program)
+  expect("a save's commands are checked" get(unruly "control") [rush-now])
+  expect("without the room the machine works again" (get(freed.made "plate" 0) > 0) true))
