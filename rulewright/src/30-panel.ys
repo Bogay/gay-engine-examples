@@ -75,7 +75,7 @@ defn full-belt?(f line):
   room =: factory-impl-room(nth(f.lines line))
   =>: nil?(room) || (room > (f.t + 8))
 # Whether rule r of a splitter has no way out now.
-defn no-way?(f m r): every?(partial(full-belt? f) if(r.to [nth(m.outs r.to)] m.outs))
+defn no-way?(f m r): every?(partial(full-belt? f) cond(vector?(r.to) mapv(\(nth(m.outs _)) r.to) r.to [nth(m.outs r.to)] true m.outs))
 
 # What a rule is called, and what the plugin makes of it.
 defn rule-name(s r): if((r.do == "send") str("To " name-of(s.data s.layout r.to)) get-in(s.data.recipes [r.do "name"]))
@@ -93,7 +93,7 @@ defn rule-state(s id rules i):
     (running(m id rules) == i): vector(GO str("Working, " quot((100 * (r.ticks - max(0 (m.done - f.t)))) r.ticks) "%"))
     (w && not(factory-when?(f m r))): vector(OFF str("Off, " get(s.data.sensors w.0) " " if((now < 0) str("0, " (- now) " spare") now)))
     lack: vector(WAIT str("Waits for " plural(get(r.take lack) lack) ", has " get(m.in lack 0)))
-    (r.pass && no-way?(f m r)): vector(WAIT cond(r.to "That belt is full" empty?(m.outs) "Lay a belt from it" true "No belt out has room"))
+    (r.pass && no-way?(f m r)): vector(WAIT cond((r.to == []) "Every part is 0" number?(r.to) "That belt is full" empty?(m.outs) "Lay a belt from it" true "No belt out has room"))
     r.pass: vector(GO "Sends what comes next")
     (not(m.making) && (count(m.out) >= 4)): vector(WAIT "Its way out is full")
     else: vector(OFF "Could run, but another rule is busy")
@@ -115,6 +115,13 @@ defn machine-state(s id rules):
 
 defn card-y(i): 146 + (i * (CARD-H + 8))
 
+# A splitter's card has a number for each belt out, with where it leads below.
+defn part-step(split): min(78 quot(236 max(1 count(split))))
+defn part-names(s split x y): map-indexed(\(label(name-of(s.data s.layout _2.to) (x + (_1 * part-step(split))) y 12 SOFT)) split)
+defn part-number(ui key r split i x y):
+  to =: nth(split i).to
+  =>: ui-number(ui key(str("part/" to)) [(x + (i * part-step(split))) y (part-step(split) - 8) 27] part-of(r to) {"min" 0 "max" 9 "speed" 8})
+
 defn rule-card(ui s id i):
   rules =: get(s.program id)
   r =: nth(rules i)
@@ -125,6 +132,8 @@ defn rule-card(ui s id i):
   key =: \(str(id "/" i "/" _))
   w =: r.when
   sensors =: vec(concat(["always"] mapv(\(str("when " get(s.data.sensors _))) k.reads)))
+  split =: when((r.do == "share") belts-from(s.layout id))
+  row =: y + if(split 54 50)
   at =: if(w (first(filter(\(nth(k.reads _) == w.0) range(count(k.reads)))) + 1) 0)
   ui =:
     apply ui-draw ui:
@@ -133,8 +142,8 @@ defn rule-card(ui s id i):
           box([x y 420 CARD-H] CARD)
           box([x y 6 CARD-H] st.0)
           label((i + 1) (x + 18) (y + 8) 24 INK)
-          label(rule-name(s r) (x + 44) (y + 13) 17 INK)
-        recipe-picture: rule-of(s id r) (x + 150) (y + 24)
+          label(if(split "Split" rule-name(s r)) (x + 44) (y + 13) 17 INK)
+        identity: if(split part-names(s split (x + 92) (y + 37)) recipe-picture(rule-of(s id r) (x + 150) (y + 24)))
         vector:
           label(st.1 (x + 20) (y + 89) 14 if((st.0 == OFF) SOFT st.0))
           label-right(rule-record(s id r) (x + 408) (y + 89) 14 SOFT)
@@ -145,12 +154,13 @@ defn rule-card(ui s id i):
     ui-draw ui:
       up-mark: (x + 345) (y + 23) -1 (i == 0)
       up-mark: (x + 374) (y + 23) 1 (i >= (count(rules) - 1))
-  ui =: ui-dropdown(ui key("sensor") [(x + 20) (y + 50) 230 30] sensors at)
+  ui =: reduce(\(part-number(_1 key r split _2 (x + 92) (y + 8))) ui range(count(split)))
+  ui =: ui-dropdown(ui key("sensor") [(x + 20) row 230 30] sensors at)
   =>:
     if w:
       then:
-        ui =: ui-button(ui key("op") [(x + 256) (y + 50) 68 30] if((w.1 == "<") "below" "above"))
-        =>: ui-number(ui key("n") [(x + 330) (y + 50) 70 30] w.2 {"min" -9 "max" 60 "speed" 8})
+        ui =: ui-button(ui key("op") [(x + 256) row 68 30] if((w.1 == "<") "below" "above"))
+        =>: ui-number(ui key("n") [(x + 330) row 70 30] w.2 {"min" -9 "max" 60 "speed" 8})
       else: ui
 
 defn up-mark(x y way off):
@@ -165,7 +175,9 @@ defn card-events(s ui id i):
   r =: nth(get(s.program id) i)
   k =: kind-of(s.data s.layout id)
   w =: r.when
+  part =: when((r.do == "share") first(filter(\(ui-changed?(ui key(str("part/" _.to)))) belts-from(s.layout id))))
   cond:
+    part: change-part(s id i part.to int(ui-value(ui key(str("part/" part.to)) 1)))
     ui-clicked?(ui key("drop")): drop-rule(s id i)
     ui-clicked?(ui key("up")): move-rule(s id i (i - 1))
     ui-clicked?(ui key("down")): move-rule(s id i (i + 1))

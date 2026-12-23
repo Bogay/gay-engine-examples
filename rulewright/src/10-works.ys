@@ -5,7 +5,8 @@
 #
 # A program is {machine: [{"do" recipe, "when" [sensor op number]} ...]}, best
 # rule first; "when" may be missing. A splitter's rules are "send" with "to",
-# the machine at the other end of the belt, or "share", every belt in turn.
+# the machine at the other end of the belt, or "share", the belts
+# in turn, with "parts" {machine: n} for those that get more or less than 1.
 # A control room's rules are commands to other machines (src/15-control.ys).
 
 RATE =: 60
@@ -22,12 +23,28 @@ defn port-to(sh id to):
   line =: get(sh.lines str(id ">" to))
   =>: first(filter(\(nth(outs _) == line) range(count(outs))))
 
+# How often a splitter's rule gives the belt to machine "to" its turn.
+defn part-of(r to): get(r.parts to 1)
+
+# The ways out in turn for a rule with parts, spread out: 2 and 1 give 0 1 0.
+# Every part from 1 to 9 goes into 2520, so the places in a round are whole numbers.
+defn turns(sh id r):
+  =>:
+    when r.parts:
+      slots =:
+        mapcat _ belts-from(sh.layout id):
+          fn(b):
+            n =: part-of(r b.to)
+            port =: port-to(sh id b.to)
+            =>: mapv(\(vector((quot((((2 * _) + 1) * 2520) n) + port) port)) range(n))
+      =>: mapv(second sort-by(first slots))
+
 # A machine's rules for the plugin. The recipe's name stays on the rule, so
 # that the machine can say what it is doing.
 defn package-rule(data sh id r):
   base =:
     if in?(r.do ["send" "share"]):
-      then: hash-map("pass" get(kind-of(data sh.layout id) "sends") "to" when(r.to port-to(sh id r.to)) "free" true "do" r.do)
+      then: hash-map("pass" get(kind-of(data sh.layout id) "sends") "to" if(r.to port-to(sh id r.to) turns(sh id r)) "free" true "do" r.do)
       else: assoc(get-in(data.recipes [r.do "rule"]) "do" r.do)
   base =: assoc(base "key" rule-key(id r.do r.when))
   =>: if(r.when assoc(base "when" vector(r.when)) base)
