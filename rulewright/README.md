@@ -10,15 +10,15 @@ and belt costs coins each shift.
 
 | | |
 |---|---|
-| Place a machine | on the Build page click one, or press 1 to 5 or 7, then click where it stands |
-| Lay a belt | press 6, click the machine it leaves and the one it leads to; clicks between are corners |
+| Place a machine | on the Build page click one, or press its number, then click where it stands |
+| Lay a belt | click Belt on the Build page, then the machine it leaves and the one it leads to; clicks between are corners |
 | Move a machine | drag it, and its belts find a new way |
 | Take away | right click a machine or a belt, or pick it and press Delete; Escape puts a tool away |
 | Choose a machine | click it |
 | Change its rules | at the right: move a rule up or down, take it away, add one, give it a condition |
 | Run the shift | 1x, 4x, 16x at the top; Space starts and pauses |
 | Run it again | R, or any speed once the shift is over |
-| Other orders | the Small orders / Large orders button at the top |
+| Levels and other orders | the button at the top that names the one you are at |
 | Go back | Undo, the starting works or rules, or the works of the best shift |
 
 ## Building
@@ -33,7 +33,25 @@ and belt costs coins each shift.
   once, and taking one away pays nothing back until the next shift. Putting it back is free.
 - **Small orders** suit the works you start with. **Large orders** ask for more than one smelter
   makes, so building pays there. Each set keeps its own best shift.
-- **Mixed orders** also ask for screws. The button at the top goes round the three sets.
+- **Mixed orders** also ask for screws.
+
+## Levels
+
+A new game starts at the first of five levels. Each has a goal in one line above the map, adds one
+thing, and opens the next when a shift meets its goal. They can be played again at any time, and each
+keeps a works of its own.
+
+| | Level | What is new | Goal |
+|---|---|---|---|
+| 1 | Plates | belts, and a smelter's rules | all 4 orders |
+| 2 | Gears | sharing plates between the yard and a press | all 5 orders |
+| 3 | Large orders | conditions, and a second smelter | 450 coins |
+| 4 | Two dies | screws, and the time it takes to change dies | 250 coins |
+| 5 | Control room | machines that read nothing, and a room that tells them what to do | 250 coins |
+
+The three sets of orders without a goal are open from the start, with everything there is to build.
+Levels are `data/levels.yaml`, and `tests/levels.ys` plays each one both ways: done without thinking
+it fails, and with what it teaches it passes.
 
 ## The rules
 
@@ -131,7 +149,8 @@ gay shot rulewright --input out/big.jsonl --ticks 3000 --out out/big.png --profi
   (`src/05-layout.ys`). `rebuild` in `src/10-works.ys` compares two layouts and changes the running
   factory to match. `src/25-build.ys` has the mouse.
 - **What there is to build is `data/works.yaml`**: kinds of machine with their size, cost and what
-  they may do and read, the starting layout, recipes, and the orders.
+  they may do and read, the starting layout, recipes, and the orders. `data/levels.yaml` narrows it
+  for each level.
 - **The belts and machines are a plugin**, [`plugins/factory/`](plugins/factory/README.md), that any game
   can copy. A belt costs nothing while nothing gets on or off, and machines sleep until something can
   happen to them. Besides belts and rules it has numbers every machine can read

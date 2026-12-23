@@ -1,0 +1,67 @@
+# The levels: each can be done with what it offers and not without thinking,
+# meeting its goal opens the next, and each keeps a works of its own.
+
+s0 =: test-init(1)
+defn at-of(l id): get(machine-at(l id) "at")
+defn belt(d l a b): add-belt(l a b belt-way(d l a [] at-of(l b)))
+defn data-of(level): with-orders(s0.data level)
+defn passes?(d level l p): met?(goal-of(d level) score(d run-shift(d l sound-program(d l p))))
+defn parts(p y): vector(hash-map("do" "share" "parts" hash-map("press" p "yard" y)))
+
+plates =: data-of("plates")
+smelter =: add-machine(plates start-layout(plates) "smelter" [7 4])
+line =: belt(plates belt(plates belt(plates smelter "ore-mine" "smelter") "coal-pit" "smelter") "smelter" "yard")
+smelt-burn =:: {smelter: [{do: smelt}, {do: burn}]}
+
+gears =: data-of("gears")
+press =: add-machine(gears start-layout(gears) "press" [12 9])
+cutting =: belt(gears belt(gears press "splitter" "press") "press" "yard")
+
+rush =: data-of("rush")
+one =: start-layout(rush)
+more =: add-machine(rush add-machine(rush one "smelter" [7 9]) "ore-mine" [1 3])
+two =: belt(rush belt(rush belt(rush more "ore-mine-2" "smelter-2") "coal-pit" "smelter-2") "smelter-2" "splitter")
+
+dies =: data-of("dies")
+by-need =:: {press: [{do: gear, when: [need-gear, '>', 0]}, {do: screw, when: [need-screw, '>', 0]}]}
+
+control =: data-of("control")
+room =: add-machine(control start-layout(control) "control" [9 1])
+command =:: [{when: [board, need-screw, '>', 0], who: press, do: screw}]
+told =: hash-map("control" command "splitter" parts(3 1))
+
+# -- going through them --
+defn click(s x y): test-run(s [{"mouse" {"x" x "y" y}} {"mouse" {"x" x "y" y "down" true "pressed" true}} {"mouse" {"x" x "y" y "released" true}}])
+built =: change(s0 nil line sound-program(plates line smelt-burn))
+ended =: close-shift(assoc(built "sh" run-shift(plates line built.program)))
+failed =: close-shift(assoc(s0 "sh" run-shift(plates s0.layout s0.program)))
+second-one =: click(ended 1196 119)
+back =: enter(second-one "plates")
+listed =: click(s0 620 22)
+free =: enter(back "small")
+refused =: click(listed 1000 180)
+saved =: select-keys(ended SAVED)
+
+# A shift that nobody touched, drawn at its end on each page.
+defn drawn?(level page):
+  s =: enter(s0 level)
+  over =: close-shift(assoc(s "sh" run-shift(s.data s.layout s.program)))
+  =>: count(view(controls(merge(over {"page" page "hint" true}) test-input({})))) > 0
+
+=>: check(
+  expect("every level draws once it is over" every?(\(drawn?(_ "report") && drawn?(_ "rules") && drawn?(_ "build") && drawn?(_ "levels")) s0.data.levels) true)
+  expect("a new game starts at the first level, on the Build page" [s0.contract s0.page mapv(\(_.kind) s0.layout.machines)] ["plates" "build" ["ore-mine" "coal-pit" "yard"]])
+  expect("plates need a rule for coal too" [passes?(plates "plates" line {}) passes?(plates "plates" line smelt-burn)] [false true])
+  expect("gears need the right parts at the splitter" [passes?(gears "gears" cutting {}) passes?(gears "gears" cutting {"splitter" parts(4 1)})] [false true])
+  expect("large orders need a second smelter or better rules" [passes?(rush "rush" one {}) passes?(rush "rush" two {})] [false true])
+  expect("screws need conditions" [passes?(dies "dies" start-layout(dies) {}) passes?(dies "dies" start-layout(dies) by-need)] [false true])
+  expect("without eyes the control room has to tell" [passes?(control "control" room {}) passes?(control "control" room told)] [false true])
+  expect("conditions are no way around it" get-in(sound-program(control room by-need) ["press"]) [])
+  expect("only the first level is open at first" mapv(\(open?(s0 _)) s0.data.levels) [true false false false false])
+  expect("its goal opens the second" [ended.done open?(ended "gears") open?(ended "rush")] [{"plates" true} true false])
+  expect("a shift that missed it doesn't" failed.done {})
+  expect("Next level goes there, on a works of its own" [second-one.contract count(second-one.layout.machines) second-one.past] ["gears" 5 []])
+  expect("and the first is as it was left" [back.layout back.program] [line ended.program])
+  expect("a closed level can't be entered" [listed.page refused.contract] ["levels" "plates"])
+  expect("orders without a goal have everything" [free.contract count(free.layout.machines) free.data.build] ["small" 6 s0.data.all.build])
+  expect("levels are saved" [saved.done keys(saved.works)] [{"plates" true} nil]))

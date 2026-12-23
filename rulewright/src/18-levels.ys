@@ -1,0 +1,89 @@
+!ys-0
+
+# Levels, and going from one set of orders to another. A level is a set of
+# orders with a goal (data/levels.yaml); it can also narrow what there is to
+# build and what machines may do. Each level has a works of its own, and the
+# sets of orders without a goal share one. "done" has the levels whose goal
+# was met: each opens the next.
+
+# The works' data and the levels' in one: levels are contracts like the rest.
+defn join-levels(works levels):
+  whole =: \(if(_.orders-of assoc(_ "orders" get-in(works.contracts [_.orders-of "orders"])) _))
+  =>: merge(works {"levels" mapv(\(_.key) levels) "contracts" reduce(\(assoc(_1 _2.key whole(_2))) works.contracts levels)})
+
+# The data as it is with one set of orders.
+defn with-orders(data contract):
+  all =: data.all || data
+  c =: get(all.contracts contract)
+  kinds =: reduce-kv(\(assoc(_1 _2 merge(get(_1 _2) _3))) all.kinds (c.kinds || {}))
+  =>: merge(all select-keys(c ["orders" "goods" "build" "start"]) {"all" all "kinds" kinds})
+
+defn goal-of(data contract): get-in(data.contracts [contract "goal"])
+defn met?(goal r): if(goal.sent (r.sent >= goal.sent) (r.coins >= goal.coins))
+defn level-no(data contract): first(filter(\(nth(data.levels _) == contract) range(count(data.levels))))
+# "Level 2: Gears", or the name of a set of orders without a goal.
+defn title-of(data contract):
+  i =: level-no(data contract)
+  =>: str(if(i str("Level " (i + 1) COLON) "") get-in(data.contracts [contract "name"]))
+defn next-level(data contract): when-let([i level-no(data contract)] nth(data.levels (i + 1) nil))
+
+defn open?(s contract):
+  i =: level-no(s.data contract)
+  =>: nil?(i) || (i == 0) || boolean(get(s.done contract)) || boolean(get(s.done nth(s.data.levels (i - 1))))
+
+# The works a set of orders runs on goes by this name.
+defn place-of(data contract): if(goal-of(data contract) contract "free")
+
+# To another set of orders, whose works is as it was left.
+defn enter(s contract):
+  data =: with-orders(s.data contract)
+  from =: place-of(s.data s.contract)
+  to =: place-of(s.data contract)
+  if (from == to):
+    =>: again(merge(s {"contract" contract "data" data "speed" 0 "page" "rules"}))
+    else:
+      kept =: assoc(s.works from select-keys(s ["layout" "program"]))
+      was =: get(kept to)
+      layout =: sound-layout(data get(was "layout"))
+      program =: sound-program(data layout get(was "program"))
+      page =: if(was "rules" get-in(data.contracts [contract "page"] "rules"))
+      sel =: get(first(filter(\(get-in(data.kinds [_.kind "slots"])) layout.machines)) "id")
+      =>: again(merge(drop-tool(s) {"contract" contract "data" data "speed" 0 "works" kept "layout" layout "program" program "start" start-layout(data) "past" [] "last-edit" nil "sel" sel "page" page}))
+
+# ---- the page ----
+
+defn level-row(ui s y contract n):
+  c =: get(s.data.contracts contract)
+  open =: open?(s contract)
+  best =: get(s.best contract)
+  on =: s.contract == contract
+  end =:
+    cond:
+      get(s.done contract): vector("Done" GO)
+      not(open): vector("Closed" OFF)
+      best: vector(str("Best " best.coins) SOFT)
+      else: vector("" SOFT)
+  ui =: ui-button(ui str("level/" contract) [PANEL-X y 420 46] "" merge({"disabled" not(open)} if(on {"color" '#ffd166'} {})))
+  =>:
+    ui-draw ui:
+      label(n (PANEL-X + 14) (y + 9) 22 if(open INK OFF))
+      label(c.name (PANEL-X + 44) (y + 5) 17 if(open INK OFF))
+      label((c.lesson || str(count(c.orders) " orders, no goal")) (PANEL-X + 44) (y + 26) 13 if(open SOFT OFF))
+      label-right(end.0 (PANEL-X + 408) (y + 6) 14 end.1)
+
+defn levels-page(ui s):
+  levels =: s.data.levels
+  free =: s.data.free
+  y =: 118 + (count(levels) * 52)
+  ui =:
+    ui-draw ui:
+      label("Levels" PANEL-X 58 28 INK)
+      label("Each adds one thing, and has a works of its own." PANEL-X (y - 2) 14 SOFT)
+      label("Orders without a goal" PANEL-X (y + 38) 20 INK)
+      label("Everything can be built, and these share one works." PANEL-X (y + 222) 14 SOFT)
+  ui =: reduce(\(level-row(_1 s (106 + (_2 * 52)) nth(levels _2) (_2 + 1))) ui range(count(levels)))
+  =>: reduce(\(level-row(_1 s (y + 66 + (_2 * 52)) nth(free _2) "")) ui range(count(free)))
+
+defn level-events(s ui):
+  to =: first(filter(\(ui-clicked?(ui str("level/" _))) concat(s.data.levels s.data.free)))
+  =>: if(to enter(s to) s)
