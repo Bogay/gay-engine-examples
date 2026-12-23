@@ -47,7 +47,7 @@ keeps a works of its own.
 | 2 | Gears | sharing plates between the yard and a press | all 5 orders |
 | 3 | Large orders | conditions, and a second smelter | 450 coins |
 | 4 | Two dies | screws, and the time it takes to change dies | 250 coins |
-| 5 | Control room | machines that read nothing, and a room that tells them what to do | 250 coins |
+| 5 | Control room | machines that can't see the orders, and a room that can and tells them what to do | 250 coins |
 
 The three sets of orders without a goal are open from the start, with everything there is to build.
 Levels are `data/levels.yaml`, and `tests/levels.ys` plays each one both ways: done without thinking
