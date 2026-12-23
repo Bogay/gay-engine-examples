@@ -1,0 +1,247 @@
+!ys-0
+
+# From the lines the player drew to the pieces that stand on them. Nothing here
+# makes a mesh: a piece is a small map that says what stands where, and
+# src/40-stand.ys makes only the ones that changed.
+#
+# A line is {id kind pts seed side floors}: kind is house, fence, path, river
+# or field.
+# A row of houses is cut into lots, each a straight piece from joint to joint.
+# Joints are laid from the line's start on, so that drawing further leaves the
+# houses that stand alone: only the last one stretches, until it splits in two.
+
+LOTS =: vector(4.2 5.4 4.8 6.0 4.2 5.4 3.6)    # widths a house may have
+FENCE-LOT =: vector(2.4)
+DEEP =: 2.3            # half a house's depth
+GATE =: 1.75           # half the gap a gate takes
+SHORT =: 2.4           # no lot is narrower
+
+defn width-at(line i): if((line.kind == "fence") 2.4 pick-by(line.seed i LOTS))
+
+# Where the way from p on along pts first is w from p: [q i], or nil. pts from
+# `from` on are the ones ahead of p.
+defn step-on(pts from p w):
+  loop [i from]:
+    cond:
+      (i >= count(pts)): nil
+      (p-dist(p nth(pts i)) >= w):
+        # On the piece that p lies on only what is ahead of p counts.
+        a =: if((i == from) p nth(pts (i - 1)))
+        b =: nth(pts i)
+        # Halving finds the point on a b that is w away.
+        loop [lo 0 hi 1 n 0]:
+          mid =: (lo + hi) / 2
+          cond:
+            (n > 14): vector(p-lerp(a b hi) i)
+            (p-dist(p p-lerp(a b mid)) >= w): recur(lo mid (n + 1))
+            else: recur(mid hi (n + 1))
+      else: recur((i + 1))
+
+# The joints of a line, each {p id}: ids count from the start.
+defn joints(line):
+  pts =: line.pts
+  end =: last(pts)
+  least =: if((line.kind == "fence") 1.2 SHORT)
+  loop [out [hash-map("p" first(pts) "id" "0")] i 0 n 0]:
+    p =: last(out).p
+    next =: step-on(pts i p width-at(line n))
+    cond:
+      (n > 150): out
+      next: recur(conj(out hash-map("p" next.0 "id" str((n + 1)))) next.1 (n + 1))
+      (p-dist(p end) >= least): conj(out hash-map("p" end "id" str((n + 1))))
+      (count(out) > 1): conj(pop(out) assoc(last(out) "p" end))
+      else: out
+
+# The places a path crosses the joints' lines: [lot part] in order.
+defn cuts(grid js):
+  =>:
+    vec:
+      mapcat _ range((count(js) - 1)):
+        fn(i):
+          a =: nth(js i).p
+          b =: nth(js (i + 1)).p
+          m =: p-lerp(a b 0.5)
+          near =: laid-near(grid "path" m.0 m.1 (p-dist(a b) / 2))
+          =>: map(\(vector(i _)) sort(keep(\(crossing(a b _.1 _.2 _.3 _.4)) near)))
+
+# The point s metres along the joints' lines from the start of lot i, which may
+# lie on another lot: [lot point].
+defn along(js i s):
+  loop [i i s s]:
+    cond:
+      ((s < 0) && (i > 0)): recur((i - 1) (s + p-dist(nth(js (i - 1)).p nth(js i).p)))
+      else:
+        a =: nth(js i).p
+        b =: nth(js (i + 1)).p
+        len =: p-dist(a b)
+        cond:
+          ((s > len) && ((i + 2) < count(js))): recur((i + 1) (s - len))
+          else: vector(i p-lerp(a b clamp((s / len) 0 1)))
+
+# The joints with a gate's two put in at each crossing. The joints a gate covers
+# go, and so do those that would leave a sliver of a house beside it.
+defn with-gates(js cs least):
+  =>:
+    reduce _ js cs:
+      fn(js cut):
+        p =: cut.p
+        i =: first(filter(\((p-dist(nth(js _).p p) + p-dist(p nth(js (_ + 1)).p)) < (p-dist(nth(js _).p nth(js (_ + 1)).p) + 0.01)) range((count(js) - 1))))
+        cond:
+          nil?(i): js
+          nth(js i).gate: js
+          else:
+            s =: p-dist(nth(js i).p p)
+            lo =: along(js i (s - GATE))
+            hi =: along(js i (s + GATE))
+            id =: str(nth(js i).id "g")
+            before =: subvec(js 0 (lo.0 + 1))
+            after =: subvec(js (hi.0 + 1))
+            # Too near the joint beside it, the gate's wall fills the gap.
+            left =: if(((p-dist(last(before).p lo.1) < least) && not(last(before).gate)) merge(last(before) {"gate" true "mid" p}) hash-map("p" lo.1 "id" id "gate" true "mid" p))
+            before =: if((left.id == last(before).id) pop(before) before)
+            right =: when((p-dist(hi.1 first(after).p) >= least) hash-map("p" hi.1 "id" str(id "e")))
+            =>: vec(concat(before [left] when(right [right]) after))
+
+defn gated(grid js least):
+  cs =: mapv(\(hash-map("p" p-lerp(nth(js _.0).p nth(js (_.0 + 1)).p _.1))) cuts(grid js))
+  # Two pieces of one path meet at a point: one gate for both.
+  cs =: reduce(\(if((seq(_1) && some(fn([c] (p-dist(c.p _2.p) < 2.5)) _1)) _1 conj(_1 _2))) [] cs)
+  =>: with-gates(js cs least)
+
+# A joint's slant for the lot with direction t (and front n) on one side of it:
+# how far along the lot its end moves for each metre to the front. 0 is square.
+defn slant(t0 t1 t):
+  mx =: (0 - (t0.1 + t1.1))
+  mz =: t0.0 + t1.0
+  n =: vector((0 - t.1) t.0)
+  =>: ((mx * t.0) + (mz * t.1)) / ((mx * n.0) + (mz * n.1))
+
+defn way(a b):
+  d =: max(0.0001 p-dist(a b))
+  =>: vector(((b.0 - a.0) / d) ((b.1 - a.1) / d))
+
+# Two lots share a slanted joint when they bend little enough for their length.
+defn mitred?(t0 t1 len0 len1):
+  c =: (t0.0 * t1.0) + (t0.1 * t1.1)
+  k =: clojure::math/sqrt(max(0 ((1 - c) / max(0.0001 (1 + c)))))
+  =>: (c > -0.4) && ((k * DEEP * 2.2) < min(len0 len1))
+
+defn yaw-of(t): clojure::math/atan2((0 - t.1) t.0)
+
+# The lots of a row, as pieces. A row whose front is on the other side is laid
+# the other way round, so that a lot's front is always to the right of its way.
+#
+# Lots that were rubbed out stay empty, and so do those that would stand in the
+# houses of an older row (`old`), so a row drawn into another one joins it.
+defn row-pieces(grid line old):
+  js =: gated(grid joints(line) if((line.kind == "fence") 0.6 2.6))
+  n =: count(js) - 1
+  ring =: line.ring && (n > 2)
+  lots =:
+    mapv _ range(n):
+      fn(i):
+        a =: nth(js i)
+        b =: nth(js (i + 1))
+        d =: way(a.p b.p)
+        =>: hash-map("id" a.id "a" a.p "b" b.p "d" d "len" p-dist(a.p b.p) "gate" boolean(a.gate) "mid" a.mid)
+  gone =: set(line.gaps)
+  bare =: mapv(\(contains?(gone str(line.id "/" _.id)) || ((line.kind == "house") && taken?(old _))) lots)
+  lots =: mapv(\(assoc(_1 "bare" _2)) lots bare)
+  piece =:
+    fn(i):
+      lot =: nth(lots i)
+      at =: \(cond(((0 <= _) && (_ < n)) nth(lots _) ring nth(lots mod(_ n)) true nil))
+      back =: at((i - 1))
+      on =: at((i + 1))
+      joined =: \(when((_1 && _2 && not(_1.bare) && not(_2.bare) && not(_1.gate) && not(_2.gate) && mitred?(_1.d _2.d _1.len _2.len)) slant(_1.d _2.d lot.d)))
+      ka =: joined(back lot)
+      kb =: joined(lot on)
+      p =: lot-piece(grid line i lot ka kb)
+      # One house alone may be something else.
+      =>: if(((n == 1) && (p.kind == "house")) assoc(p "kind" nth(["house" "farm" "house" "pagoda"] line.floors)) p)
+  =>: mapv(piece remove(\(nth(bare _)) range(n)))
+
+# Does a lot run into one of the old houses, each [ax az bx bz]?
+defn taken?(old lot):
+  hit =:
+    fn(k):
+      p =: p-lerp(lot.a lot.b k)
+      =>: some(\(p-near(p.0 p.1 _.0 _.1 _.2 _.3) < 3) old)
+  =>: boolean((seq(old) && (hit(0.5) || hit(0.12) || hit(0.88))))
+
+defn wet?(grid x z): laid-dist(grid "river" x z 2.6) < 1.9
+
+defn lot-piece(grid line i lot ka kb):
+  flip =: line.side < 0
+  # Turned round, start and end change places, and so does the front.
+  a =: if(flip lot.b lot.a)
+  b =: if(flip lot.a lot.b)
+  t =: way(a b)
+  n =: vector((0 - t.1) t.0)
+  m =: p-lerp(a b 0.5)
+  k0 =: if(flip kb ka)
+  k1 =: if(flip ka kb)
+  wet =: wet?(grid m.0 m.1)
+  kind =:
+    cond:
+      lot.gate: if((line.kind == "fence") "torii" "gate")
+      (line.kind == "fence"): "fence"
+      wet: "gallery"
+      else: "house"
+  # A path within a few metres of a side makes it a street side.
+  street =: \(laid-dist(grid "path" (m.0 + (n.0 * _)) (m.1 + (n.1 * _)) 5) < 3.4)
+  house =: kind == "house"
+  y =: base-of(a b n kind)
+  seed =: rem(((line.seed * 31) + (hash-id(lot.id) * 17)) 997)
+  floors =: line.floors
+  # Now and then a house has a floor less than its row.
+  low =: house && (floors > 1) && (luck(seed 3) < 0.16) && nil?(line.even)
+  =>: hash-map(
+    "key" str(line.id "/" lot.id) "line" line.id "kind" kind "at" vector(a.0 y a.1) "yaw" yaw-of(t)
+    "len" lot.len "k0" (k0 || 0) "k1" (k1 || 0) "end0" nil?(k0) "end1" nil?(k1) "seed" seed
+    "mid" if(lot.mid p-dist(a lot.mid) 0) "floors" if(low (floors - 1) floors)
+    "front" (house && street(3.4)) "rear" (house && street(-3.4))
+    "tilt" if(((kind == "fence") || (kind == "gallery")) (land-y(b.0 b.1) - land-y(a.0 a.1)) 0))
+
+defn hash-id(id): reduce(\(rem(((_1 * 31) + int(_2)) 9973)) 7 id)
+
+# The floor a piece stands on: the highest ground under it, but a fence follows
+# the ground.
+defn base-of(a b n kind):
+  cond:
+    (kind == "fence"): land-y(a.0 a.1)
+    (kind == "gallery"): max(land-y(a.0 a.1) land-y(b.0 b.1))
+    else:
+      m =: p-lerp(a b 0.5)
+      r =: if((kind == "house") DEEP 0.5)
+      =>: max(land-y(a.0 a.1) land-y(b.0 b.1) land-y((m.0 + (n.0 * r)) (m.1 + (n.1 * r))) land-y((m.0 - (n.0 * r)) (m.1 - (n.1 * r))))
+
+# ---- bridges: where a path goes over a river
+
+# The runs of a path's points that are over water, each as [from to] points on
+# dry land.
+defn bridge-pieces(grid line):
+  pts =: line.pts
+  over =: mapv(\(laid-dist(grid "river" _.0 _.1 3) < 2.3) pts)
+  runs =:
+    loop [i 0 from nil out []]:
+      cond:
+        (i >= count(pts)): if(from conj(out vector(from (i - 1))) out)
+        (nth(over i) && nil?(from)): recur((i + 1) i out)
+        (not(nth(over i)) && from): recur((i + 1) nil conj(out vector(from (i - 1))))
+        else: recur((i + 1) from out)
+  =>:
+    keep-indexed _ runs:
+      fn(n run):
+        a =: nth(pts max(0 (run.0 - 1)))
+        b =: nth(pts min((count(pts) - 1) (run.1 + 1)))
+        len =: p-dist(a b)
+        # A path that ends in the water gets a landing (src/38-finds.ys).
+        =>: when(((2 < len < 44) && (run.0 > 0) && (run.1 < (count(pts) - 1))) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" max(0 (run.0 - 1)) "to" min((count(pts) - 1) (run.1 + 1)) "seed" line.seed "tilt" (land-y(b.0 b.1) - land-y(a.0 a.1))))
+
+defn line-pieces(grid line old=[]):
+  cond:
+    (line.kind == "path"): bridge-pieces(grid line)
+    way?(line.kind): vector()
+    (count(line.pts) < 2): vector()
+    else: row-pieces(grid line old)

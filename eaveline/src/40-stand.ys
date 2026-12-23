@@ -1,0 +1,132 @@
+!ys-0
+
+# What stands: the pieces the plan asks for, each with its meshes and the moment
+# it began to grow. A plan that changes only touches the pieces that differ, and
+# only so many meshes are made in one update, so a big change arrives as a wave.
+#
+#   s.stand  {key {"p" piece "born" t "shaken" t "props" [...]}}
+#   s.queue  {key piece} still to be made
+#   s.dying  [{"p" "name" "roof" "gone" t}] on their way out
+
+GROW =: 0.95           # seconds a piece takes to stand up
+FALL =: 0.3            # and to go
+NEW-RATE =: 1          # new pieces an update at most
+MAKE-RATE =: 3         # meshes made an update at most, one less while a row is pulled
+
+# What the meshes of a piece depend on. Where it stands isn't part of it.
+SHAPE-KEYS =: vector("kind" "len" "k0" "k1" "end0" "end1" "seed" "floors" "front" "rear" "tilt" "mid" "reach")
+defn shape-key(p): mapv(\(let([v get(p _)] if(number?(v) int(floor(((v * 500) + 0.5))) v))) SHAPE-KEYS)
+
+# The pieces of one line against what stands: new and changed ones are queued,
+# ones that are gone fall.
+defn replan(s id):
+  line =: get(s.lines id)
+  =>: stand-by(s id if(line vec(line-pieces(s.grid line if((line.kind == "house") houses-before(s line) []))) []))
+
+# Rows that a line in hand has touched are planned again one an update, the
+# oldest first.
+defn plan-due(s n):
+  now =: take(n sort-by(line-age s.due))
+  =>: if(seq(now) reduce(replan assoc(s "due" reduce(disj s.due now)) now) s)
+
+defn stand-by(s id want):
+  keys-now =: set(map(\(_.key) want))
+  gone =: filter(\(not(contains?(keys-now _))) get(s.of id []))
+  s =: reduce(drop-piece s gone)
+  s =: reduce(want-piece s want)
+  =>: merge(s hash-map("of" assoc(s.of id vec(keys-now)) "plan" if(empty?(want) dissoc(s.plan id) assoc(s.plan id want)) "stale" true))
+
+# The houses of older rows near a line, each [ax az bx bz].
+defn line-age(id): parse-long(subs(id 1))
+defn houses-before(s line):
+  xs =: map(first line.pts)
+  zs =: map(second line.pts)
+  x0 x1 z0 z1 =: vector((apply(min xs) - 9) (apply(max xs) + 9) (apply(min zs) - 9) (apply(max zs) + 9))
+  age =: line-age(line.id)
+  =>:
+    for [[id ps] s.plan p ps :when ((id != "+") && (line-age(id) < age) && (p.kind == "house") && (x0 < p.at.0 < x1) && (z0 < p.at.2 < z1))]:
+      =>: vector(p.at.0 p.at.2 (p.at.0 + (cos(p.yaw) * p.len)) (p.at.2 - (sin(p.yaw) * p.len)))
+
+defn want-piece(s p):
+  old =: get(s.stand p.key)
+  p =: assoc(p "shape" shape-key(p))
+  cond:
+    nil?(old): assoc-in(s ["queue" p.key] p)
+    (old.p.shape == p.shape):
+      s =: assoc(s "queue" dissoc(s.queue p.key))
+      =>: if((old.p == p) s assoc-in(s ["stand" p.key "p"] p))
+    else: assoc-in(s ["queue" p.key] p)
+
+defn drop-piece(s key):
+  old =: get(s.stand key)
+  s =: assoc(s "queue" dissoc(s.queue key))
+  =>: if(old merge(s hash-map("stand" dissoc(s.stand key) "dying" conj(s.dying hash-map("p" old.p "name" old.name "roof" old.roof "gone" s.t)))) s)
+
+# The meshes of a piece: [names' part, effects, props].
+defn make-piece(p name):
+  shape =: shape-of(p)
+  =>: vector(keep(\(when(seq(get(shape _)) quads-mesh(str(name "." _) get(shape _)))) ["body" "roof"]) vec(shape.props) boolean(seq(shape.roof)))
+
+# Makes what the queue holds, as much as one update should: [s effects].
+defn stand-step(s):
+  s =: plan-due(s 1)
+  changed =: take(if(s.pull (MAKE-RATE - 1) MAKE-RATE) filter(\(contains?(s.stand key(_))) s.queue))
+  new =: take(NEW-RATE remove(\(contains?(s.stand key(_))) s.queue))
+  one =:
+    fn([s fxs] [k p]):
+      old =: get(s.stand k)
+      again =: old && (old.p.kind == p.kind)
+      # A name of its own each time, so that one on its way out keeps its mesh.
+      name =: if(again old.name str("p" s.made))
+      made =: make-piece(p name)
+      # Houses of the line in hand stretch without a shake.
+      live =: (s.stroke && (s.stroke.id == p.line)) || (s.pull && (s.pull.id == p.line))
+      # And one that a pull adds or turns into a gate is there at once.
+      pulled =: s.pull && (s.pull.id == p.line)
+      now =: hash-map("p" p "name" name "props" made.1 "roof" made.2 "born" cond(again old.born pulled (s.t - GROW) true s.t) "shaken" if((again && not(live)) s.t (old && old.shaken)))
+      s =: if((old && not(again)) assoc(s "dying" conj(s.dying hash-map("p" old.p "name" old.name "roof" old.roof "gone" s.t))) s)
+      s =: merge(s hash-map("made" (s.made + 1) "stand" assoc(s.stand k now) "queue" dissoc(s.queue k) "stale" true))
+      =>: vector(s concat(fxs made.0 when(not(again) piece-sound(s p))))
+  s fxs =: reduce(one vector(s []) concat(changed new))
+  # Those that have fallen take their meshes with them.
+  done =: filter(\((s.t - _.gone) > FALL) s.dying)
+  s =: if(seq(done) assoc(s "dying" filterv(\((s.t - _.gone) <= FALL) s.dying)) s)
+  =>: vector(s concat(fxs mapcat(\(vector(hash-map("mesh-free" str(_.name ".body")) hash-map("mesh-free" str(_.name ".roof")))) done)))
+
+# The in scale's notes, up and down again, one a house.
+NOTES =: vector(0 1 5 7 8 12 13 17 13 12 8 7 5 1)
+defn piece-sound(s p):
+  low =: contains?(set(["fence" "string" "board" "carp"]) p.kind)
+  n =: nth(NOTES rem(s.made count(NOTES)))
+  pitch =: clojure::math/pow(2 (n / 12))
+  =>: cond(
+    low vector(hash-map("sound" "tok" "volume" 0.25 "pitch" (1.2 + (0.2 * luck(s.made 1)))))
+    (p.kind == "house") vector(hash-map("sound" "tok" "volume" 0.45 "pitch" (0.8 + (0.25 * luck(s.made 1)))) hash-map("sound" "pluck" "volume" 0.4 "pitch" pitch))
+    true vector(hash-map("sound" "gate" "volume" 0.6) hash-map("sound" "pluck" "volume" 0.45 "pitch" (pitch * 0.5))))
+
+# ---- how a piece looks as it grows
+
+# Up to 1 and a little past it, then back.
+defn spring(k):
+  k =: clamp(k 0 1) - 1
+  =>: 1 + (2.7 * k * k * k) + (1.7 * k * k)
+
+defn settled?(s e): (s.t > (e.born + GROW)) && (nil?(e.shaken) || (s.t > (e.shaken + 0.4)))
+
+# [the walls' height, the roof's lift and size, the size of what stands about].
+defn growth(s e):
+  a =: s.t - e.born
+  shake =: if(e.shaken (0.06 * max(0 (1 - ((s.t - e.shaken) / 0.4))) * sin((s.t - e.shaken) * 22)) 0)
+  k =: (a - 0.22) / 0.38
+  =>: vector(
+    max(0.01 (spring((a / 0.4)) + shake))
+    (2.2 * (1 - clamp(k 0 1)) * (1 - clamp(k 0 1)))
+    max(0.01 spring(k))
+    max(0 spring(((a - 0.55) / 0.35))))
+
+# Each prop at its place in the world: [kind x y z turn size].
+defn props-of(e):
+  p =: e.p
+  c =: cos(p.yaw)
+  n =: sin(p.yaw)
+  =>: map(\(vector(_.0 (p.at.0 + (_.1 * c) + (_.3 * n)) (p.at.1 + _.2) ((p.at.2 - (_.1 * n)) + (_.3 * c)) (p.yaw + _.4) _.5)) e.props)

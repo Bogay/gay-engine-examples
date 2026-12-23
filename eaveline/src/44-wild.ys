@@ -1,0 +1,112 @@
+!ys-0
+
+# What moves by the clock alone: water wheels, carp on their poles, fish in the
+# ponds, cranes, and on summer nights fireflies and fireworks. All of it is
+# worked out from the time, so none of it is kept.
+
+defn batch(mesh spots look): styled(hash-map("mesh" mesh "meshes" vec(mapcat(\(take(3 _)) spots)) "rots" mapv(\(nth(_ 3)) spots)) "town" look)
+
+# The turn of something that rolls by `a` about its own z and stands at `yaw`.
+defn rolled(yaw a):
+  sy =: sin(yaw / 2)
+  cy =: cos(yaw / 2)
+  sa =: sin(a / 2)
+  ca =: cos(a / 2)
+  =>: vector((sy * sa) (sy * ca) (cy * sa) (cy * ca))
+
+defn wheels-view(s look):
+  all =: filter(\(_.p.kind == "wheel") s.still.turning)
+  spots =: map(\(vector((_.p.at.0 + (cos(_.p.yaw) * 1.7)) (_.p.at.1 + 1.05) (_.p.at.2 - (sin(_.p.yaw) * 1.7)))) all)
+  =>: when(seq(all) vector(styled(hash-map("mesh" "wheel" "meshes" vec(mapcat(identity spots)) "rots" vec(mapcat(\(rolled(_.p.yaw (s.t * -0.8))) all))) "town" look)))
+
+defn carps-view(s look):
+  all =: filter(\(_.p.kind == "carp") s.still.turning)
+  fly =: fn([e y k] vector((e.p.at.0 + (cos(e.p.yaw) * 0.2)) (e.p.at.1 + y) (e.p.at.2 - (sin(e.p.yaw) * 0.2)) (0.4 + (0.22 * sin((s.t * 2.1) + k + e.p.at.0)) + (0.1 * sin((s.t * 5.3) + k)))))
+  =>: when(seq(all) vector(batch("carp-blue" map(\(fly(_ 6.6 0)) all) look) batch("carp-red" map(\(fly(_ 5.7 1.2)) all) look)))
+
+defn koi-view(s look):
+  spots =:
+    for [line vals(s.lines) :when (line.ring && (line.kind == "river")) :let [m ring-middle(line) r (p-dist(m first(line.pts)) * 0.75)] i range(7)]:
+      a =: (i * 0.9) + (s.t * (0.1 + (0.03 * rem(i 3))) * if((rem(i 2) == 0) 1 -1))
+      d =: r * (0.35 + (0.09 * i))
+      x =: m.0 + (cos(a) * d)
+      z =: m.1 + (sin(a) * d)
+      =>: vector(x (land-y(x z) - 0.55) z ((0 - a) + if((rem(i 2) == 0) -1.57 1.57) + (0.2 * sin((s.t * 4) + i))))
+  =>: when(seq(spots) vector(batch("koi" spots look)))
+
+# Smoke from the farmhouses, and from a house here and there while the lamps
+# are lit: five puffs each, `age` from 0 to 1.
+defn smoke-view(s look):
+  homes =: filter(\((_.p.kind == "farm") || ((_.p.kind == "house") && (s.dusk > 0.5) && (luck(_.p.seed 93) < 0.12))) s.still.smoky)
+  puffs =:
+    for [e homes i range(5)]:
+      m =: middle(e.p)
+      k =: mod(((s.t * 0.16) + (i / 5) + luck(e.p.seed 94)) 1)
+      top =: if((e.p.kind == "farm") 6.2 (wall-top(e.p.floors) + 1.8))
+      =>: vector((m.0 + (2.6 * k * k)) (e.p.at.1 + top + (3.6 * k)) (m.1 + (0.5 * sin((k * 5) + i))) k)
+  =>: when(seq(puffs) vector(hash-map("billboards" vec(mapcat(\(take(3 _)) puffs)) "billboard" "white" "w" 2.4 "h" 2.4 "color" [1 1 1 0.99] "unlit" true "shader" "puff" "params" {"night" look.night "age" mapv(\(nth(_ 3)) puffs)})))
+
+# Five cranes in a wedge, round the sky.
+defn cranes-view(s look):
+  a0 =: s.t * 0.09
+  bird =:
+    fn(i):
+      row =: abs((i - 2))
+      a =: a0 - (row * 0.055)
+      r =: 34 + ((i - 2) * 2.2)
+      =>: vector((r * cos(a)) (15 + (2 * sin((s.t * 0.13))) + (0.3 * i)) (r * sin(a)))
+  # They fly on along the circle, so they look a quarter turn on from it.
+  =>: when((not(s.night) && (s.wet < 0.5)) vector(styled(hash-map("mesh" "crane" "meshes" vec(mapcat(bird range(5))) "rots" mapv(\((0 - (a0 - (abs((_ - 2)) * 0.055))) - 1.5708) range(5)) "scales" vec(mapcat(\(vector(1 sin((s.t * 5) + (_ * 0.8)) 1)) range(5)))) "town" look)))
+
+# On summer nights they dance round the drum: a ring that steps on, stops and claps.
+defn dance-view(s look):
+  stages =: filter(\(_.p.kind == "stage") s.still.turning)
+  beat =: s.t * 0.8
+  step =: int(floor(beat))
+  on =: step + smoothstep01(((beat - step) * 1.6))
+  who =:
+    for [e stages i range(14)]:
+      c =: middle(e.p)
+      ring =: if((rem(i 7) < 4) 3.1 4.3)
+      a =: (i * 0.4488) + (on * 0.13)
+      x =: c.0 + (ring * cos(a))
+      z =: c.1 + (ring * sin(a))
+      sway =: 0.35 * sin((beat * 3.14159))
+      =>: vector(nth(FOLK rem(i 4)) x (land-y(x z) + (0.12 * abs(sin((beat * 3.14159))))) z ((0 - a) + sway + if((ring > 4) 3.14159 0)))
+  =>: map(\(batch(key(_) map(rest val(_)) look)) group-by(first who))
+
+defn smoothstep01(k): let([q clamp(k 0 1)] (q * q * (3 - (2 * q))))
+
+defn summer-night?(s): (s.season == 1) && (s.dusk > 0.5)
+
+defn fireflies-view(s look):
+  rivers =: filter(\((_.kind == "river") && (count(_.pts) > 6)) vals(s.lines))
+  spots =:
+    for [line take(4 rivers) i range(16)]:
+      p =: nth(line.pts int(floor((luck(line.seed i) * count(line.pts)))))
+      k =: i * 2.4
+      x =: p.0 + (3.5 * sin((s.t * 0.21) + k)) + (0.7 * sin((s.t * 0.9) + k))
+      z =: p.1 + (3.5 * cos((s.t * 0.17) + (k * 1.7))) + (0.7 * cos((s.t * 1.1) + k))
+      =>: vector(x (land-y(x z) + 0.9 + (0.6 * sin((s.t * 0.6) + k))) z)
+  =>: when(seq(spots) vector(hash-map("billboards" vec(mapcat(identity spots)) "billboard" "white" "w" 0.9 "h" 0.9 "blend" "add" "unlit" true "shader" "firefly" "params" {"night" look.night})))
+
+# Three rockets at a time, each a round picture that opens and falls.
+defn fireworks-view(s):
+  # Over the far side of the land, wherever that is seen from.
+  to =: cam3-flat-forward(s.cam)
+  =>:
+    for [i range(3)]:
+      k =: (s.t / 3.6) + (i * 0.37)
+      n =: int(floor(k))
+      at =: fn([j lo hi] between(((n * 7) + i) j lo hi))
+      =>: hash-map("billboard" "white" "pos" let([x at(1 -32 32) far at(3 48 62)] vector(((to.0 * far) - (to.2 * x)) at(2 12 20) ((to.2 * far) + (to.0 * x)))) "w" 26 "h" 26 "blend" "add" "unlit" true "shader" "burst" "params"
+        hash-map("age" (k - n) "seed" at(4 0 50) "tone" nth([[1 0.42 0.2] [1 0.8 0.45] [0.5 0.75 1] [0.95 0.55 0.65]] int(at(5 0 3.99)))))
+
+defn wild-view(s look):
+  =>: concat(smoke-view(s look) wheels-view(s look) carps-view(s look) koi-view(s look) cranes-view(s look)
+    when(summer-night?(s) concat(dance-view(s look) fireflies-view(s look) when(contains?(s.present "bridge") fireworks-view(s)))))
+
+# ---- the sound of the air: day, night or rain, one long loop each
+
+defn air-of(s): cond(s.rain "air-rain" s.night "air-night" true "air-day")
+defn air-fx(s): when((s.air != s.air-was) vector(hash-map("music" s.air "volume" 0.5 "fade" 2)))

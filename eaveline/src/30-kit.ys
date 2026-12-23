@@ -1,0 +1,90 @@
+!ys-0
+
+# The building kit. A shape is a list of quads, each [12 numbers of its corners,
+# 8 of its uvs], and shapes are joined with concat. The uvs carry what a side
+# is made of: v is 16 times the material plus metres up, u is metres along, and the
+# shader (src/55-look.ys) draws tiles, boards and lattice from them.
+
+WOOD =: 0
+TILE =: 1
+BOARDS =: 2
+PLASTER =: 3
+LATTICE =: 4
+PAPER =: 5
+CLOTH-BLUE =: 6
+CLOTH-RED =: 7
+CLOTH-OCHRE =: 8
+STONE =: 9
+RIDGE =: 10
+DARK =: 11
+LACQUER =: 12
+STRAW =: 13
+LANTERN =: 14
+SKIN =: 15
+THATCH =: 16
+RED-LANTERN =: 17
+LEAF =: 18
+BLOOM =: 19
+
+# Corners from the bottom left, the way round that a clock doesn't go, seen from
+# outside.
+defn quad(mat a b c d u0 u1 v0 v1):
+  m =: (mat * 16) + 0.5
+  =>: vector(vector(a.0 a.1 a.2 b.0 b.1 b.2 c.0 c.1 c.2 d.0 d.1 d.2) vector(u0 (m + v0) u1 (m + v0) u1 (m + v1) u0 (m + v1)))
+
+defn box(mat x0 x1 y0 y1 z0 z1):
+  w =: x1 - x0
+  h =: y1 - y0
+  d =: z1 - z0
+  =>: vector(
+    quad(mat [x0 y0 z1] [x1 y0 z1] [x1 y1 z1] [x0 y1 z1] 0 w 0 h)
+    quad(mat [x1 y0 z0] [x0 y0 z0] [x0 y1 z0] [x1 y1 z0] 0 w 0 h)
+    quad(mat [x0 y0 z0] [x0 y0 z1] [x0 y1 z1] [x0 y1 z0] 0 d 0 h)
+    quad(mat [x1 y0 z1] [x1 y0 z0] [x1 y1 z0] [x1 y1 z1] 0 d 0 h)
+    quad(mat [x0 y1 z1] [x1 y1 z1] [x1 y1 z0] [x0 y1 z0] 0 w 0 d))
+
+# A flat piece that faces the front.
+defn panel(mat x0 x1 y0 y1 z): quad(mat [x0 y0 z] [x1 y0 z] [x1 y1 z] [x0 y1 z] 0 (x1 - x0) 0 (y1 - y0))
+
+# Round about the y axis at x, z: rings of [height radius] from the bottom up.
+defn turned(mat x z sides rings):
+  step =: 6.28319 / sides
+  at =: fn([ring i] vector((x + (ring.1 * cos(i * step))) ring.0 (z - (ring.1 * sin(i * step)))))
+  =>:
+    vec:
+      for [j range((count(rings) - 1)) i range(sides)]:
+        lo =: nth(rings j)
+        hi =: nth(rings (j + 1))
+        round =: 0.628 * max(lo.1 hi.1) * (10 / sides)
+        =>: quad(mat at(lo i) at(lo (i + 1)) at(hi (i + 1)) at(hi i) (i * round) ((i + 1) * round) lo.0 (lo.0 + p-dist([lo.0 lo.1] [hi.0 hi.1])))
+
+# The same shape seen from behind: front and back change places.
+defn mirrored-quad(q):
+  p =: q.0
+  t =: q.1
+  at =: fn([i] vector(nth(p (i * 3)) nth(p ((i * 3) + 1)) (0 - nth(p ((i * 3) + 2)))))
+  uv =: fn([i] vector(nth(t (i * 2)) nth(t ((i * 2) + 1))))
+  =>: vector(vec(concat(at(1) at(0) at(3) at(2))) vec(concat(uv(1) uv(0) uv(3) uv(2))))
+
+defn mirrored(quads): map(mirrored-quad quads)
+
+defn moved(quads x y z):
+  =>: map(fn([q] vector(vec(map-indexed(\(_2 + nth(vector(x y z) rem(_1 3))) q.0)) q.1)) quads)
+
+# A shape turned by a about the y axis, as a mesh's `rot` turns it.
+defn turned-by(quads a):
+  c =: cos(a)
+  s =: sin(a)
+  at =: fn([p i] vector(((nth(p i) * c) + (nth(p (i + 2)) * s)) nth(p (i + 1)) ((nth(p (i + 2)) * c) - (nth(p i) * s))))
+  =>: map(fn([q] vector(vec(concat(at(q.0 0) at(q.0 3) at(q.0 6) at(q.0 9))) q.1)) quads)
+
+# Two triangles a quad, for more quads than any piece has.
+SIDES =: vec(for([i range(2400) k [0 1 2 0 2 3]] ((i * 4) + k)))
+
+defn quads-mesh(name quads):
+  quads =: vec(quads)
+  =>: hash-map(
+    "mesh-make" name
+    "positions" vec(mapcat(first quads))
+    "uvs" vec(mapcat(second quads))
+    "indices" subvec(SIDES 0 (6 * count(quads))))
