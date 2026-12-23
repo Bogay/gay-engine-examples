@@ -4,8 +4,10 @@
 
 s0 =: test-init(1)
 rooms =: s0.rooms
-any =: mapv(solve-any rooms)
-bare =: mapv(solve-without-lesson rooms)
+swapped =: filterv(\(not(_.rite)) rooms)
+rites =: filterv(\(_.rite) rooms)
+any =: mapv(solve-any swapped)
+bare =: mapv(solve-without-lesson swapped)
 
 # Floor on every side of a stele that is not wall: the solver and the game both
 # take it that you can always stand where you swapped a tile.
@@ -37,6 +39,31 @@ defn one-each?(room): count(set(map(\(_.kind) room.things))) == count(room.thing
 from =: nth(rooms 16)
 said =: \(boolean(uses-lesson?(_1 hash-map("slots" vector(_2)))))
 
+# ---- rooms with a rite ----
+
+# Ways to wait that need no reading. Each gives the cells one would stand on
+# while a line is spoken, and passes a room if any choice among them does, with
+# every swap there is allowed on the way.
+defn at-right(cells):
+  x =: reduce(max 0 map(first cells))
+  =>: filterv(\(_.0 == x) cells)
+defn on-row(y cells): filterv(\(_.1 == y) cells)
+defn or-else(a b): if(seq(a) a b)
+# In Rite row 4 is the refuge itself, and its first line can do no harm.
+defn staying(room cells i): vector(room.start)
+defn furthest(room cells i): at-right(cells)
+# Where the row cannot be walked to, wait at the furthest right or at the start.
+defn row-or-right(y): \(or-else(on-row(y _2) at-right(_2)))
+defn row-end(y): \(at-right(or-else(on-row(y _2) _2)))
+defn row-or-start(y): \(or-else(on-row(y _2) filterv(partial(contains? set([_1.start])) _2)))
+# The rows on which a habit passes a room.
+defn rows-of(room habit): filterv(\(rite-out?(room habit(_))) range(1 (room.h - 1)))
+defn rows-that-pass(habit): mapv(\(rows-of(_ habit)) rites)
+
+defn carved(room): assoc(room "steles" mapv(\(assoc(_ "fixed" vec(range(count(_.slots))))) room.steles))
+defn on-carved?(room): every?(\(contains?(set(get(nth(room.steles _.stele) "fixed")) _.slot)) room.rite)
+defn numbers(room): mapv(\(get(get(world(room _) "state") "lamp")) reductions(written first-slots(room) room.rite))
+
 =>: check(
   expect("every room can be left" every?(\(some?(_.moves)) any) true)
   expect("in this many swaps at the least" mapv(\(_.moves) any) [2 2 1 1 3 2 1 1 3 5 5 5 4 5 2 2 1 2 6 8 7])
@@ -47,5 +74,16 @@ said =: \(boolean(uses-lesson?(_1 hash-map("slots" vector(_2)))))
   expect("no room is too big to walk every way through" every?(\(_.places < 400) any) true)
   expect("where KA is, there is one thing of each kind" every?(one-each? drop(10 rooms)) true)
   expect("no floor is beside two steles" every?(apart? rooms) true)
-  expect("there is plain floor by every stele" tidy [true true true true true true true true true true true true true true true true true true true true true])
-  expect("a room brings at most one word it does not show at work" mapv(unexplained range(count(rooms))) [1 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0]))
+  expect("there is plain floor by every stele" tidy vec(repeat(25 true)))
+  expect("a room brings at most one word it does not show at work" mapv(unexplained range(count(rooms))) [1 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0])
+  expect("the last four rooms have a rite and no lesson" [mapv(\(_.name) drop(21 rooms)) mapv(\(_.name) rites) some(\(_.lesson) rites)] [["Rite" "Order" "Clash" "Burden"] ["Rite" "Order" "Clash" "Burden"] nil])
+  expect("a rite writes to carved slots only" every?(on-carved? rites) true)
+  expect("the lamp's level before the first line and after each" mapv(numbers rites) [[0 3 4] [0 3 4 3 2] [3 2 3 0 4] [2 3 3 3 4]])
+  expect("the way out can be walked to after the last line, not before" mapv(way-out-from rites) [2 4 4 4])
+  expect("cells caught, doomed and alive at each line" mapv(rite-report rites) [[[0 0 13] [47 0 2]] [[28 10 12] [12 18 3] [9 21 3] [33 0 3]] [[4 0 23] [4 23 2] [17 15 4] [30 0 1]] [[0 0 26] [47 84 2] [18 90 2] [90 0 2]]])
+  expect("whoever stays at the start is caught" mapv(\(rite-out?(_ staying)) rites) [false false false false])
+  expect("and whoever goes as far right as can be" mapv(\(rite-out?(_ furthest)) rites) [false false false false])
+  expect("and whoever goes to the right end of one row" rows-that-pass(row-end) [[] [] [] []])
+  expect("and whoever keeps to one row, and to the start until it is there" rows-that-pass(row-or-start) [[4] [] [] []])
+  expect("or to the furthest right until it is there" rows-that-pass(row-or-right) [[4] [] [] []])
+  expect("only Burden needs a swap" mapv(\(rite-out?(carved(_) anywhere)) rites) [true true true false]))

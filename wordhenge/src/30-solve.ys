@@ -48,3 +48,92 @@ defn solve(room ok?):
 
 defn solve-any(room): solve(room constantly(true))
 defn solve-without-lesson(room): solve(room \(not(uses-lesson?(room _))))
+
+# ---- rooms with a rite ----
+#
+# Here a place also has the lines spoken so far. Where the player waits while a
+# line is spoken decides everything, and a line can cut the part they walk in into
+# pieces. So every cell of the part is asked for: those still open fall into
+# parts in the new room, and each of these is a place to go on from. No such part
+# is a line that catches everyone. `pick` gives the cells of a part a player may
+# wait on, so that a habit ("stay on this row") can be tried as well as everything.
+
+defn parts(room state cells):
+  if empty?(cells):
+    then: vector()
+    else:
+      reg =: region(room state first(cells))
+      =>: cons(reg parts(room state remove(\(contains?(reg _)) cells)))
+
+# The places line i leads to for someone waiting on one of these cells.
+defn speak-from(room node i cells):
+  slots =: written(node.slots next-line(room i))
+  state =: get(world(room slots) "state")
+  left =: parts(room state filter(\(open?(room state _.0 _.1)) cells))
+  =>: mapv(\(hash-map("slots" slots "hand" node.hand "reg" _)) remove(\(stranded?(room (i + 1) _)) left))
+
+# Every place the swaps lead to from these, with the same lines spoken.
+defn swap-places(room seen front):
+  if empty?(front):
+    then: seen
+    else:
+      more =: into({} map(\(vector(key-of(_) _)) mapcat(\(moves(room _)) front)))
+      new =: into({} remove(\(contains?(seen _.0)) more))
+      =>: swap-places(room merge(seen new) vals(new))
+defn by-key(room nodes):
+  first-ones =: into({} map(\(vector(key-of(_) _)) nodes))
+  =>: swap-places(room first-ones vals(first-ones))
+
+# The places before each line and after the last, as maps from key to place.
+# Whoever can walk out does, so nothing is looked for behind such a place.
+defn rite-places(room pick):
+  start =: spot(room first-slots(room) room.hand room.start)
+  go =:
+    fn(all i):
+      in =: remove(\(out?(room _)) vals(peek(all)))
+      =>: conj(all by-key(room mapcat(\(speak-from(room _ i pick(room _.reg i))) in)))
+  =>: reduce(go vector(by-key(room vector(start))) range(count(room.rite)))
+
+defn anywhere(room reg i): reg
+defn rite-out?(room pick): boolean(some(\(some(partial(out? room) vals(_))) rite-places(room pick)))
+
+# The first line after which the way out can be walked to, 0 for before them all.
+defn way-out-from(room):
+  all =: rite-places(room anywhere)
+  =>: first(filter(\(some(partial(out? room) vals(nth(all _)))) range(count(all))))
+
+# From the last line back: the keys of the places one can still get out from.
+# A swap can always be taken back, so one good place makes good all it swaps to.
+defn spread-good(room places good):
+  more =: filter(\(not(contains?(good _)) && some(partial(contains? good) map(key-of moves(room get(places _))))) keys(places))
+  =>: if(seq(more) spread-good(room places into(good more)) good)
+defn good-before(room all i later):
+  places =: nth(all i)
+  leads =:
+    fn(k):
+      node =: get(places k)
+      =>: out?(room node) || (not(rite-over?(room i)) && some(partial(contains? later) map(key-of speak-from(room node i node.reg))))
+  =>: spread-good(room places set(filter(leads keys(places))))
+defn good-places(room all):
+  =>: reduce(\(cons(good-before(room all _2 first(_1)) _1)) list() reverse(range(count(all))))
+
+# What becomes of someone on each cell of a place when line i is spoken: "caught",
+# "doomed" (still there, but with no way left through the rest) or "alive".
+defn fates(room node i later):
+  leads =: speak-from(room node i node.reg)
+  good =: filter(\(contains?(later key-of(_))) leads)
+  safe =: set(mapcat(\(_.reg) good))
+  still =: set(mapcat(\(_.reg) leads))
+  =>: into({} map(\(vector(_ if(contains?(safe _) "alive" if(contains?(still _) "doomed" "caught")))) node.reg))
+
+# For each line how many cells are caught, doomed and alive: [[4 2 1] ...]. A cell
+# counts once for every way the tiles can lie while it can be walked to.
+defn rite-report(room):
+  all =: rite-places(room anywhere)
+  good =: good-places(room all)
+  row =:
+    fn(i):
+      in =: remove(partial(out? room) vals(nth(all i)))
+      got =: frequencies(mapcat(\(vals(fates(room _ i nth(good (i + 1))))) in))
+      =>: mapv(\(get(got _ 0)) vector("caught" "doomed" "alive"))
+  =>: mapv(row range(count(room.rite)))

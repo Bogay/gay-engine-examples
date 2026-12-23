@@ -1,14 +1,16 @@
 !ys-0
 
-# WORDHENGE: twenty-one rooms whose steles say what the room is like, in a language
+# WORDHENGE: twenty-five rooms whose steles say what the room is like, in a language
 # of eight words nobody explains. Take a tile off a stele, put it on another, and
 # the room follows the new sentence at once. A prototype that asks one
-# question: is it fun to learn a grammar by rewriting the rules of a room?
+# question: is it fun to learn a grammar by rewriting the rules of a room? In the
+# last rooms the steles are rewritten for you, one line at a time, and the
+# question is where to stand when that happens.
 #
 # The rooms are data/henge.yaml.
 #
 #   src/10-words.ys   the language: what a sentence means, what the steles do
-#   src/20-room.ys    a room, where you can walk, moving a tile
+#   src/20-room.ys    a room, where you can walk, moving a tile, the lines of a rite
 #   src/30-solve.ys   every way through a room, for the tests
 #   src/35-notes.ys   the notebook: your own guesses at the signs
 #   src/40-view.ys    the picture
@@ -26,18 +28,20 @@ defn enter(s n):
   room =: nth(s.rooms n)
   slots =: first-slots(room)
   =>: merge(s hash-map("n" n "room" room "slots" slots "hand" room.hand "pos" room.start
-      "seen" met(get(s "seen" []) slots room.hand)
+      "seen" met(get(s "seen" []) concat(slots vector(rite-words(room))) room.hand)
+      "line" 0 "caught" 0 "fell" nil
       "world" world(room slots) "swaps" 0 "t0" s.t "won" false "done" false))
 
-# R sets the room back as it was, but the clock and the count of swaps run on:
-# what a room cost is everything it took, tries that were given up included.
-defn again(s): merge(enter(s s.n) hash-map("t0" s.t0 "swaps" s.swaps))
+# R sets the room back as it was, its rite too, but the clock and the counts of
+# swaps and of being caught run on: what a room cost is everything it took, tries
+# that were given up included.
+defn again(s): merge(enter(s s.n) hash-map("t0" s.t0 "swaps" s.swaps "caught" s.caught))
 
 defn blank(rooms): vec(repeat(count(rooms) nil))
 
 # What a room cost, kept when you walk out of it. The last screen lists them.
 defn through(s):
-  cost =: hash-map("ticks" (s.t - s.t0) "swaps" s.swaps)
+  cost =: hash-map("ticks" (s.t - s.t0) "swaps" s.swaps "caught" s.caught)
   =>: merge(s hash-map("won" true "cost" assoc(s.cost s.n cost)))
 
 defn init(env):
@@ -64,6 +68,21 @@ defn handle(s i):
   n =: stele-by(s.room s.pos)
   r =: when((n && i) swap(s.room s.slots s.hand n i))
   =>: if(r merge(s hash-map("slots" r.0 "hand" r.1 "world" world(s.room r.0) "swaps" (s.swaps + 1))) s)
+
+# The next line of the rite is spoken. Whoever stands where the room then shuts,
+# or is still inside with no way out after the last line, is caught, and the rite
+# starts again. `fell` is the line that did it, for the message.
+defn speak(s):
+  slots =: written(s.slots next-line(s.room s.line))
+  new =: world(s.room slots)
+  i =: s.line + 1
+  safe =: open?(s.room new.state s.pos.0 s.pos.1) && not(stranded?(s.room i region(s.room new.state s.pos)))
+  =>:
+    if safe:
+      then: merge(s hash-map("slots" slots "world" new "line" i "fell" nil))
+      else: merge(again(s) hash-map("caught" (s.caught + 1) "fell" i))
+
+defn go-on?(in): in.pressed.enter || in.pressed.space
 
 defn onward(s): if(((s.n + 1) < count(s.rooms)) enter(s (s.n + 1)) assoc(s "done" true))
 
@@ -97,7 +116,8 @@ defn update(s in):
     in.pressed.r: again(s)
     in.pressed.n: enter(s mod((s.n + 1) count(s.rooms)))
     in.pressed.b: enter(s mod(((s.n - 1) + count(s.rooms)) count(s.rooms)))
-    s.won: if((in.pressed.enter || in.pressed.space) onward(s) s)
+    s.won: if(go-on?(in) onward(s) s)
+    (go-on?(in) && next-line(s.room s.line)): speak(s)
     else:
       s2 =: walk(handle(s asked(s in)) in)
       =>: if((s2.pos == s2.room.exit) through(s2) s2)

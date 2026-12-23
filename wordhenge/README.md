@@ -1,6 +1,6 @@
 # Wordhenge
 
-Twenty-one rooms whose steles say what the room is like, in a language of eight words that nobody explains,
+Twenty-five rooms whose steles say what the room is like, in a language of eight words that nobody explains,
 made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
 rewriting the rules of a room?
 
@@ -14,12 +14,19 @@ sentence starts to hold. A sentence that is not one does nothing, so every try s
 | Swap a slot with your hand | stand by a stele, then 1 to 9, or click the slot |
 | Start the room again | R |
 | Go on, once you are through | Enter |
+| Let the next line be spoken, in the last four rooms | Enter or Space |
 | Skip to the next room, or go back one | N, B |
 | Open or shut the notebook | Tab, or click `Tab: notes` |
 
 Walking out of a room shows the time it took and the swaps it cost, tries given up with R
 included. After the last room a list gives every room's cost and the sum; a room skipped with N
 shows a dash.
+
+In the last four rooms the steles are rewritten by themselves, one line each time you press Enter. The
+tile of the next line hangs over the slot it goes into, and an empty frame there means that the slot
+is emptied. Nothing is timed. If the floor you stand on shuts when the line is spoken, or
+the last line leaves you with no way out, you are caught and the rite starts again from its first line.
+The room's cost says how often that was.
 
 The row at the bottom shows every stele's slots. Dark tiles are carved in and stay. The bar over a
 stele is teal while it speaks, amber while it waits, red when its tiles are not a sentence, and
@@ -163,13 +170,35 @@ room before, a tile can stand in many places, and a wrong number shuts the way t
 - In Narrows the lamp and the water rest full. The lamp must be at two and no more, for from three on a
   carved stele asks for water at four, which floods the way. The door wants the water at three or more.
 
+### Rites
+
+The number rooms change at once when a tile moves, so trying can take the place of thinking. In a room
+with a rite the change comes after the choice: you read what a stele is about to say, work out what
+the room will be like, and stand where that leaves you a way on. A guess that fails costs the whole
+rite. The words and the rules are those of the rooms before. In these rooms far and low floor
+carries as many dots as the level it answers to, since you must know it beforehand.
+
+| Room | Its lines bring the lamp to | What it asks |
+|---|---|---|
+| 22, Rite | 3, 4 | reading the line before it is spoken: at four only the high bank stays dry |
+| 23, Order | 3, 4, 3, 2 | `TI`, `TI PA`, `PA TI PA` and `PA TI`, with water that follows the lamp |
+| 24, Clash | 2, 3, 0, 4 | the third line looks like four, but clashes with a carved `NU TI PA`, so all falls to 0 |
+| 25, Burden | 4, 4, 4, 5 | the water is to be two and then three; as the rite is given it is three and then four |
+
+In Burden there is one loose tile: the PA goes from the lamp's stele to the front of the number that
+the rite will write on the water's. Clash and Burden show every line still to come, because a place there
+can outlast the next line and still be lost at a later one.
+
+A room gets a rite with `rite` in `data/henge.yaml`, a list of `{stele, slot, word}` counted from 0, and
+`ahead: true` shows the later lines too.
+
 ## A room cannot be badly made
 
 `src/30-solve.ys` walks every way through a room: every swap of the hand with a slot that can be
 reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each time the rooms or
 the language change, that:
 
-- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 1, 3, 5,
+- every room without a rite can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 1, 3, 5,
   5, 5, 4, 5, 2, 2, 1, 2, 6, 8 and 7);
 - no room is open as you come in;
 - no room can be left without the sentence it teaches standing on a stele (`lesson` in
@@ -178,9 +207,19 @@ the language change, that:
   by its words (`lesson-words`);
 - a room shows at most one new word that is not at work on a speaking stele as you come in.
 
+For a room with a rite the solver also goes through the lines. Where you wait counts there, since a line can
+cut the part you walk in into pieces, so it asks for every cell. The tests prove that:
+
+- the way out can be walked to after the last line and not before;
+- how many cells are caught, still there but lost, and safe at each line;
+- waiting without reading does not pass: staying at the start, going as far right as can be, going to the
+  right end of one row, or keeping to one row. The one exception is the fourth row of Rite, which is the
+  high bank itself;
+- Burden cannot be passed without a swap, and the others have none.
+
 The rooms are small on purpose: 2 to 29 places each in the first nine, 24 to 372 in the next five,
 3 to 61 in the five after
-that, and 284 and 121 in the last two. That is how many the solver looks at before it is out, and it is never 400, so trying everything gets you through. The
+that, and 284 and 121 in Tide and Narrows. That is how many the solver looks at before it is out, and it is never 400, so trying everything gets you through. The
 tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
 
 ## How it is made
