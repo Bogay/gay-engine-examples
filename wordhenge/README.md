@@ -1,6 +1,6 @@
 # Wordhenge
 
-Ten rooms whose steles say what the room is like, in a language of six words that nobody explains,
+Fourteen rooms whose steles say what the room is like, in a language of seven words that nobody explains,
 made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
 rewriting the rules of a room?
 
@@ -19,7 +19,7 @@ sentence starts to hold. A sentence that is not one does nothing, so every try s
 
 The row at the bottom shows every stele's slots. Dark tiles are carved in and stay. The bar over a
 stele is teal while it speaks, amber while it waits, red when its tiles are not a sentence, and
-violet when it and another stele want one thing two ways.
+violet when it and another stele want one thing two ways, or when it asks for what cannot be.
 
 The notebook lists every sign met so far. Up and Down choose one, and typing writes your guess at
 what it means, ten characters at most, in Latin letters or Chinese (an input method works too). The
@@ -37,15 +37,20 @@ Reading this spoils the game: working it out is the puzzle.
 | PA | astir: a door open, water flowing, a lamp lit. One word for all three |
 | NU | not: before a thing, all the others; before PA, the whole run of PA after it |
 | SA | when |
+| KA | as: at least as astir as. NU KA is less astir than |
 
-A clause is `[NU] thing [PA...] [NU PA...]`, and a sentence is a clause, or `SA clause clause`.
+A clause is `[NU] thing [PA...] [NU PA...]` or `[NU] thing [NU] KA thing`, and a sentence is a clause,
+or `SA clause clause`.
 
 - `TOR NU PA` is "the door is not astir". `NU TOR PA` is "what is not a door is astir": the water
   flows and the lamp is lit. One place to the left, and it means something else.
 - After SA the first clause is read from the room and the second is made true while the first
   holds. `SA SOL PA TOR PA` opens the door while the lamp is lit, and does not light the lamp.
 - Two steles that want one thing two ways both go silent. So does a stele that undoes its own
-  reason to speak, such as `SA TOR NU PA TOR PA`.
+  reason to speak, such as `SA TOR NU PA TOR PA`: when a room never comes to rest, the steles that
+  do not say the same thing all the way round go silent.
+- A clash is judged where the room comes to rest. What a thing is left with for a moment on the way
+  there does not count.
 
 Each room is there for one of these: PA, NU after a thing, NU before a thing, SA, and SA reading a
 clause with NU. The room before the first SA puzzle, Waiting, teaches the amber bar instead of a
@@ -81,26 +86,51 @@ Rooms 7 to 9 are there for these: a second PA (Further), two steles together (To
 and no more for a thing that rests full (No further). The tenth, Weir, teaches nothing new: it is
 the first room with enough places (147) that trying everything is slow.
 
+### As
+
+From the eleventh room on, KA makes one thing depend on another. The sentence asks something only of
+the first thing; the level of the second is read from the room.
+
+| Words | The water |
+|---|---|
+| `MIR KA SOL` | at least as high as the lamp: rises with it, and stays where it is if it rests higher |
+| `MIR NU KA SOL` | lower than the lamp |
+| `NU MIR KA SOL` | is not spoken of: whatever is neither water nor a lamp is at least as high as the lamp |
+| `SA MIR KA SOL ...` | is read: while it is at least as high as the lamp |
+
+- `MIR KA SOL` and `SOL KA MIR` are two different sentences. The first moves the water, the second the
+  lamp. Both together tie the two at the higher.
+- A thing with two levels is as high as it can be at 1, so a door is open for a lamp at 1 or 2.
+- Nothing is lower than 0. While the lamp is dark, `MIR NU KA SOL` clashes with itself (violet), and it
+  speaks again when the lamp is lit.
+- `SOL KA MIR` and `MIR NU KA SOL` go together only while something else holds the lamp up. Otherwise
+  each pulls the other down until the water has nothing to be under.
+
+Room 11 (As) shows KA, 12 (Below) NU KA, in 13 (Turned round) the two things have to change places,
+and 14 (Sluice) is the loop of the last point.
+
 ## A room cannot be badly made
 
 `src/30-solve.ys` walks every way through a room: every swap of the hand with a slot that can be
 reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each time the rooms or
 the language change, that:
 
-- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 1, 3 and 5);
+- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 1, 3, 5,
+  5, 5, 4 and 5);
 - no room is open as you come in;
 - no room can be left without the sentence it teaches standing on a stele (`lesson` in
   `data/henge.yaml`), so a room does not let you past the rule it is about. The sentence is matched by meaning, since
   one can now be spelt two ways;
 - a room shows at most one new word that is not at work on a speaking stele as you come in.
 
-The rooms are small on purpose, 2 to 29 places each, 147 in the last, and never 400, so trying everything gets you through. The
+The rooms are small on purpose: 2 to 29 places each in the first nine, 24 to 372 in the last five.
+That is how many the solver looks at before it is out, and it is never 400, so trying everything gets you through. The
 tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
 
 ## How it is made
 
 - **A sentence is a vector of words**, and `src/10-words.ys` is the whole language: `parse` and
-  `settle`, about 130 lines, with no picture. `tests/words.ys` reads like a grammar.
+  `settle`, about 175 lines, with no picture. `tests/words.ys` reads like a grammar.
 - **A room is data**: rows of marks, the things, and the steles with their slots
   (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
 - **The notebook is the player's own words** (`src/35-notes.ys`): a map from sign to note, edited
@@ -116,5 +146,5 @@ gay test wordhenge
 
 ## Not here yet
 
-A word that compares two things, words for this and that, both and all, and a stele that speaks of another stele; people to
+Words for this and that, both and all, and a stele that speaks of another stele; people to
 talk to. [FRICTION.md](FRICTION.md) has what making it showed about the engine.
