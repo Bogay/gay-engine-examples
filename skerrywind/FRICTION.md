@@ -39,10 +39,17 @@ The two rendering gaps below are fixed in the engine, and the game now uses the 
 - **Sea haze** (#633): the camera's `fog` fades far water and stacks into the sky's
   colour, so the edge of the sea no longer shows as a hard line.
 
-The autopilot's run to the gallery shot (2,100 updates), headless: 0.7 ms per update,
-from 0.9 ms before. The pictures are the same apart from the haze. The tables below are
-the numbers from when the game was written. The lift bug (1, #548) is also closed; the
-game keeps its vertical speed of 0 on the ground, which works either way.
+- **The hero is a rigged model** (2026-12-23, engine 0.6): the group of shapes gave way to
+  `assets/hero.glb`, drawn with the `toon` plugin and animated with `anim-graph`. Both
+  worked as documented. One surprise: Blender's glTF exporter writes shape keys as sparse
+  accessors by default, and the engine refuses the whole file ("sparse accessors are not
+  supported"); `export_try_sparse_sk=False` avoids them.
+
+The autopilot's run to the gallery shot (2,100 updates), headless, took 0.7 ms per update
+with the hero as a group, from 0.9 ms before, and takes 0.8 ms with the model. With the
+group, the pictures are the same apart from the haze. The tables below are the numbers from
+when the game was written. The lift bug (1, #548) is also closed; the game keeps its
+vertical speed of 0 on the ground, which works either way.
 
 ## What worked well
 

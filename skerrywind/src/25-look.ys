@@ -1,0 +1,62 @@
+!ys-0
+
+# How the hero looks: assets/hero.glb (made by tools/skerrywind_hero.py),
+# drawn with the toon plugin. The graph in animations/hero.yaml picks and
+# crossfades its clips; the face (morph targets) is worked out here.
+
+# The toon look of each material of the model. The light on skin turns to a
+# warmer shade than on cloth and hair, and the face (edge) stays lit until the
+# sun is well behind it.
+HERO-LOOKS =::
+  Face: {look: face, edge: -0.6, shade: [0.82, 0.6, 0.52]}
+  Skin: {look: skin, shade: [0.82, 0.6, 0.52]}
+  Hair: {look: hair, shine: 0}
+  Cloth: cloth
+  Paint: plain
+
+HERO-TOON =::
+  parts:: HERO-LOOKS
+  outline: 0.0022
+  ink: [0.09, 0.03, 0.015]
+  shade: [0.66, 0.55, 0.6]
+  rim: [1, 1, 1, 0]
+  round: 0.6
+
+defn hero-graph(s): s.animations.hero
+
+# Step the hero's clips. jump: a jump started this update.
+defn hero-anim(s dt jump won):
+  h =: s.hero
+  v =: h.vel
+  g =: hero-graph(s)
+  a =: h.anim || ag-new(g)
+  a =: if(jump ag-fire(a "jump") a)
+  ps =: hash-map("speed" clojure::math/sqrt((v.0 * v.0) + (v.2 * v.2)) "ground" (h.air == 0) "rise" (v.1 > 0) "air" h.air "won" won)
+  =>: assoc(s "hero" merge(h hash-map("anim" first(ag-step(g a ps dt)) "params" ps "smile" max(0 (h.smile - dt)))))
+
+# A blink every few seconds, shut for a moment: 0 (open) to 1.
+defn blink(t):
+  b =: mod(t 3.4)
+  =>: clamp((1.6 - (abs((b - 0.1)) * 20)) 0 1)
+
+# Happy with a new kite or a lit beacon, startled by a long fall.
+defn hero-face(s):
+  h =: s.hero
+  smile =: if(get(h.params "won") 1 clamp((h.smile * 5) 0 1))
+  fright =: if((h.vel.1 < -9) clamp(((h.air - 0.5) * 6) 0 1) 0)
+  =>:
+    cond:
+      (smile > 0): hash-map("Happy" smile)
+      (fright > 0): hash-map("Surprise" fright)
+      else: hash-map("Blink" blink(s.t))
+
+# The model stands on the capsule's foot, turned by its yaw, a little
+# squashed on landing.
+defn hero-view(s):
+  h =: s.hero
+  squash =: 1 - (h.landed * 0.6)
+  wide =: 2 - squash
+  feet =: v3-add(h.pos [0 -0.6 0])
+  =>: toon-mesh("hero" merge(HERO-TOON hash-map("pos" feet "rot" h.yaw "scale" vector(wide squash wide)
+    "center" v3-add(feet [0 0.92 0]) "morph" hero-face(s)
+    "anim" if(h.anim ag-layers(hero-graph(s) h.anim h.params) vector(vector("Idle" s.t 1))))))
