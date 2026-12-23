@@ -1,0 +1,58 @@
+#!/usr/bin/env -S gay script
+!ys-0
+
+# Build Skerrywind's trailer and play or film it. Run it from the repository's
+# top folder; GE names the gay binary to use (default: gay on the PATH).
+#
+#     gay script tools/skerrywind_trailer.ys                 # play it in a window
+#     gay script tools/skerrywind_trailer.ys film            # out/skerrywind-trailer.mp4, 1080p
+#     gay script tools/skerrywind_trailer.ys film F.mp4 6    # another file, another scale (6: 4K)
+#
+# The trailer is a copy of the game with skerrywind-trailer/ laid over it, in
+# out/skerrywind-trailer. The autopilot then plays the game once without a
+# window, and the trailer's shots are taken of that run (data/run.json).
+
+DIR =: "out/skerrywind-trailer"
+GAME-PARTS =:: [src, assets, animations, input.yaml]
+
+# Updates: the whole run and the cheer after it; the film's 20 seconds.
+RUN-TICKS =: 3250
+FILM-TICKS =: 1200
+
+# A recording's first line.
+HEADER =: "{\"seed\": 1}\n"
+
+defn blank-lines(n): join("" repeat(n "{}\n"))
+
+defn main(& _):
+  argv =: ARGV
+  mode =: get(argv 0 "play")
+  out =: get(argv 1 "out/skerrywind-trailer.mp4")
+  scale =: get(argv 2 "3")
+  ge =: get(ENV "GE" "gay")
+  bake =: str(HEADER blank-lines(2) json/dump({"keys" {"b" true} "pressed" {"b" true}}) "\n" blank-lines(RUN-TICKS))
+  asks:
+    when not(contains?(set(["play" "film"]) mode)):
+      exit: 2 "usage -- skerrywind_trailer.ys [play | film [OUT.mp4] [SCALE]]"
+    ask: remove-tree(DIR)
+    ask: make-dir(DIR)
+    ask: run(concat(["cp" "-r"] map(\(str("skerrywind/" _)) GAME-PARTS) [DIR]))
+    ask: run(["cp" "-r" "skerrywind-trailer/." DIR])
+    ask: write-file("$DIR.tape.jsonl" bake)
+    say: "playing the run"
+    r =: ask(run([ge "shot" DIR "--input" "$DIR.tape.jsonl" "--out" "$DIR.tape.png" "--state" "$DIR.tape.json"] {"capture" true}))
+    when not(r.ok):
+      exit: 1 str(r.out r.err)
+    text =: ask(read-file("$DIR.tape.json"))
+    state =: json/load(text)
+    when (state.scene != "won"):
+      exit: 1 str("the autopilot did not finish the course in " RUN-TICKS " updates")
+    ask: write-file("$DIR/data/run.json" json/dump({"rows" state.rows}))
+    if mode == "play":
+      then:
+        ask: run([ge "run" DIR])
+      else:
+        ask: write-file("$DIR.film.jsonl" str(HEADER blank-lines(FILM-TICKS)))
+        f =: ask(run([ge "movie" DIR "--input" "$DIR.film.jsonl" "--out" out "--scale" scale]))
+        when not(f.ok):
+          exit: 1 "the film failed"
