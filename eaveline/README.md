@@ -24,7 +24,7 @@ font is Yuji Syuku (`assets/yuji-OFL.txt`).
 | Turn a row's front round | F over it |
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Season, light, rain, album | T, N, R, B. The light goes from a day that passes by itself (about seven minutes) to noon and to evening |
-| Follow a resident | V or the seal 人; again for the next one, W A S D to stop |
+| Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | Hide the sheet's seals | H |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |

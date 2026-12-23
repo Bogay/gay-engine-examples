@@ -433,10 +433,46 @@ defn follow-next(s):
   next =: first(sort-by(\(get({"walk" 0 "stay" 1 "in" 2} nth(s.folk _).state)) order))
   =>:
     if next:
-      then: merge(s hash-map("follow" next "want" merge(s.want hash-map("dist" min(s.want.dist 34) "pitch" max(s.want.pitch 0.9)))))
+      then: merge(s NO-PEEK hash-map("follow" next "peek-t" 0 "want" merge(s.want hash-map("dist" min(s.want.dist 34) "pitch" max(s.want.pitch 0.9)))))
       else: merge(s hash-map("note" "Nobody lives here yet. Draw houses beside a path." "note-t" s.t))
 
 defn followed(s): when(s.follow get(s.folk s.follow))
+
+# Whether something stands between a spot and an eye that circles it at `yaw`.
+defn hidden-from?(s spot yaw):
+  at =: v3-add(spot [0 1 0])
+  eye =: cam3-pos(cam3-orbit(at yaw s.want.pitch s.want.dist))
+  hit =: aim-at(s hash-map("origin" eye "dir" v3-norm(v3-sub(at eye))))
+  =>: boolean((hit && (hit.t < (s.want.dist - 1.5))))
+
+# The ways round to look from, the smallest turn first.
+ASIDE =:: [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6, 3.1]
+
+# The view goes round to where whoever is followed can be seen, one look an
+# update, once they have been hidden for a second and only to where they can
+# still be seen a few steps on. "peek" is which way to try next (nil: only
+# whether they are hidden), "lost" where they were when they went out of sight,
+# "peek-t" when to look again and "turn-to" the way it goes round to. A hand that
+# turns the view has it to itself for a while.
+defn peek-step(s who in):
+  k =: in.keys
+  yaw =: s.want.yaw
+  cond:
+    (k.q || k.e || k.mouse-right || k.mouse-middle || (count(in.touches) > 1)): merge(s NO-PEEK hash-map("peek-t" (s.t + 6)))
+    s.turn-to: if((s.turn-to == yaw) assoc(s "turn-to" nil) assoc(s "want" assoc(s.want "yaw" toward(yaw s.turn-to (in.dt * 1.1)))))
+    ((s.t < (s.peek-t || 0)) || (who.state == "in")): s
+    (nil?(s.peek) && not(hidden-from?(s who.at yaw))): merge(s hash-map("lost" nil "peek-t" (s.t + 0.5)))
+    nil?(s.lost): merge(s hash-map("lost" who.at "peek-t" (s.t + 1)))
+    nil?(s.peek): assoc(s "peek" 0)
+    (s.peek >= count(ASIDE)): merge(s NO-PEEK hash-map("peek-t" (s.t + 3)))
+    else:
+      to =: yaw + nth(ASIDE s.peek)
+      on =: v3-add(who.at v3-scale(v3-sub(who.at s.lost) 4))
+      bad =: hidden-from?(s who.at to) || hidden-from?(s on to)
+      =>: if(bad assoc(s "peek" (s.peek + 1)) merge(s NO-PEEK hash-map("turn-to" to "peek-t" (s.t + 2))))
+
+# Nobody is looked for.
+NO-PEEK =:: {turn-to: null, peek: null, lost: null}
 
 defn follow-step(s in):
   who =: followed(s)
@@ -444,8 +480,8 @@ defn follow-step(s in):
   moved =: some(\(get(k _)) ["w" "a" "s" "d" "up" "down" "left" "right"])
   cond:
     nil?(who): if(s.follow assoc(s "follow" nil) s)
-    moved: assoc(s "follow" nil)
-    else: assoc(s "want" merge(s.want hash-map("x" clamp(who.at.0 -48 48) "z" clamp(who.at.2 -48 48))))
+    moved: assoc(merge(s NO-PEEK) "follow" nil)
+    else: peek-step(assoc(s "want" merge(s.want hash-map("x" clamp(who.at.0 -48 48) "z" clamp(who.at.2 -48 48)))) who in)
 
 # A drop of ink over whoever is followed, as roofs often hide them.
 defn follow-mark(s):
