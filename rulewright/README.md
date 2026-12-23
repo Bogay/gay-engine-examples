@@ -27,7 +27,8 @@ and belt costs coins each shift.
 - A belt finds the shortest way by itself, around machines and other belts. It may cross another belt
   straight on, and it turns where you click when you want it elsewhere.
 - A machine can have several belts in and out. A new splitter splits evenly: it sends
-  goods down each belt out in turn, and past a belt that is full.
+  goods down each belt out in turn, and past a belt that is full. The numbers on its rule change the
+  split: 2 and 3 send two of every five one way. A 0 sends nothing that way.
 - The works may change while a shift runs. Machines keep what they hold, a new machine is paid for at
   once, and taking one away pays nothing back until the next shift. Putting it back is free.
 - **Small orders** suit the works you start with. **Large orders** ask for more than one smelter

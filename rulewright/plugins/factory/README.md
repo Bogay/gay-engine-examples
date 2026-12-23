@@ -48,7 +48,7 @@ A machine's kind is a list of rules. One rule does one of three things:
 | Rule | What it does |
 |---|---|
 | `{take: {ore: 2}, make: {plate: 1}, ticks: 60}` | takes the items it needs from the belts in, works for `ticks` (default 60) and puts what it made on the belts out in turn; without `take` it makes something from nothing, as a mine does |
-| `{pass: ore, to: 1}` | hands an item, a list of items or `any` straight on to belt out number `to` (from 0), or to each in turn without `to`; this is a splitter, a merger or a sorter |
+| `{pass: ore, to: 1}` | hands an item, a list of items or `any` straight on to belt out number `to` (from 0), or to each in turn without `to`. `to: [0, 0, 1]` takes turns by that list, two for belt 0 and one for belt 1, and past a full one; this is a splitter, a merger or a sorter |
 | `{eat: any}` | takes items out of the factory and counts them in `f.eaten` |
 
 - The first `make` rule that has its items runs. `when: [[wire, '<', 6]]` adds conditions on what
