@@ -149,9 +149,11 @@ gay test halcyard
 # halcyard.bridge and halcyard.tablet6 at 1:
 gay script tools/make_input.ys out/walk.jsonl "1" "1 v" "10"
 gay shot halcyard --out out/halcyard.png --input out/walk.jsonl --ticks 21000 --state out/halcyard.json
-# In the browser, from an engine checkout with scripts/build-web.sh done:
-gay bundle halcyard --web --out out/web
-node tools/web_check.mjs out/web --press v --ticks 3600 --settle 20
+# In the browser (Chrome and its chromedriver; an engine with the browser's wasm packages): a
+# minute of the walk there and on the desktop must end in the same state. --settle lets the page
+# load the ground's textures first.
+gay script tools/make_input.ys out/web-walk.jsonl "1" "1 v" "3600"
+gay test halcyard --web --input out/web-walk.jsonl --settle 6
 ```
 
 `tools/halcyard_art.py halcyard` makes the height map, its images, icon and sounds again. The font
