@@ -62,7 +62,7 @@ stop, then turn to lie flat. So a replay or `shot` draws the same frame every ti
 | Sever | Cuts the props on its line: their pieces part to either side of the cut. Across the mound, it cuts the mound and the slab slides off. |
 
 The watchtower at the back is 192 bricks, each welded to its neighbours (the structure
-package), in the physics world. The spells push real bodies with force fields
+plugin), in the physics world. The spells push real bodies with force fields
 (`phys-field`): Cinder Seed, Dawnlance and Sunfall blast where they land, Gale Coil is a
 tornado that turns, draws in and lifts, and Hush Star pulls toward the star and blasts
 when it folds. Welds the push overloads snap, and the tower comes down; its bricks and any

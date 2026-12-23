@@ -34,7 +34,7 @@ seconds and quits (use it with `run --profile`).
   hilltops; embers deep down. A chunk is packed into 512 numbers (4 bits a block, 16
   blocks a long), and the top and bottom of each column into one more vector, because
   small vectors cost about 4 KB each on ysc (see FRICTION.md).
-- **Streaming** (`src/30-world.ys`): the engine's chunk package (`requires: [chunk]`) says
+- **Streaming** (`src/30-world.ys`): the engine's chunk plugin (`requires: [chunk]`) says
   which chunks to make, nearest first, one a tick, within the draw distance + 1, and which to
   drop once they are 2 past it. Edits are kept per chunk as a flat list and applied when a
   chunk is made again.

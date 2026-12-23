@@ -1,7 +1,7 @@
 # Mossmere's website: friction log
 
 What building a small game website showed about gay-server, used as an outside developer
-would. Engine main c6fb48e, with the markdown, template and html packages, content and
+would. Engine main c6fb48e, with the markdown, template and html plugins, content and
 static folders, `gay-server export` (#604, #583, #585, #587, #607, #609). Same machine as
 the games: Linux x86_64 cloud container, 4 cores.
 

@@ -68,7 +68,7 @@ gaugeloft/native/build-engine.sh --web           # also the browser's module
 
 The plugin crates name the engine's `gay-plugin` and `gay-ys` by path, so the checkout has to be
 `.engine/` (the docs explain why). A stock `gay` stops at the start with *unknown
-capability or package "sysstat"*.
+capability or plugin "sysstat"*.
 
 ## The process source
 

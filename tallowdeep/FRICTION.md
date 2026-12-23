@@ -70,8 +70,8 @@ Severity as in Sprout's log.
    map's rows (22 vectors of 56 tiles) become 1,200 lines in the pane, and the pane is
    rebuilt every frame (the bot drops from about 40 to 24 FPS with it open). Worth knowing
    before keeping a big grid in the state; not filed.
-7. **0.2.0 warns about its own procgen package** (low)
-   ([#386](https://github.com/Bogay/ysengine/issues/386)): the built-in packages still say
+7. **0.2.0 warns about its own procgen plugin** (low)
+   ([#386](https://github.com/Bogay/ysengine/issues/386)): the built-in plugins still say
    `engine: "0.1"`, so every start prints a warning the game can't fix.
 8. **Web export needs an engine checkout** (high, known)
    ([#355](https://github.com/Bogay/ysengine/issues/355)), as for every example.

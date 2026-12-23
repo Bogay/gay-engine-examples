@@ -75,11 +75,11 @@ placeholder sprite, talks to you through Yarn and asks for help, one fix at a ti
 
 Severity as in Sprout's log.
 
-1. **A game function silently replaced one the yarn package uses** (high, bug-like)
+1. **A game function silently replaced one the yarn plugin uses** (high, bug-like)
    ([#383](https://github.com/Bogay/ysengine/issues/383#issuecomment-7355695790)). The game
-   had its own `emit` for collecting effects. The yarn package calls the prelude's `emit`
+   had its own `emit` for collecting effects. The yarn plugin calls the prelude's `emit`
    to queue `<<become>>` as an event, got the game's instead, and the event vanished into
-   the effect list with no error; TODO just never changed. Found by reading the package.
+   the effect list with no error; TODO just never changed. Found by reading the plugin.
    Renamed to `send-fx`.
 2. **The Yarn box skips a line on a click anywhere** (medium)
    ([#424](https://github.com/Bogay/ysengine/issues/424)). Starting a drag in the tray or
@@ -90,7 +90,7 @@ Severity as in Sprout's log.
 3. **The Yarn box lays its line out every frame** (medium)
    ([#425](https://github.com/Bogay/ysengine/issues/425)). 1.5 ms of the game's 2.2 ms per
    update is `rich-layout` called from `dlg-view` for a line that hasn't changed. The rich
-   text docs recommend keeping the layout; the package doesn't.
+   text docs recommend keeping the layout; the plugin doesn't.
 4. **No way to read where the music is** (medium for anything rhythmic)
    ([#426](https://github.com/Bogay/ysengine/issues/426)). The beat is counted from the
    update that sent `{"music" "waltz"}`. It can't be checked, and in the browser the music
@@ -111,7 +111,7 @@ Severity as in Sprout's log.
 8. **Scene fades cover the whole screen** (low, not filed). `scene-fade-to` draws over the
    tray and the box too, so the build's scenes fade in with a rect of their own inside the
    field.
-9. **Known ones again**: 0.2.0 warns about its own yarn package on every start
+9. **Known ones again**: 0.2.0 warns about its own yarn plugin on every start
    ([#386](https://github.com/Bogay/ysengine/issues/386)); closing the window under Xvfb
    panicked in `Surface::configure` and left `crash.log` in the game's folder
    ([#369](https://github.com/Bogay/ysengine/issues/369)); web export needs an engine

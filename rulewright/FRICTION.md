@@ -17,7 +17,7 @@ What making a small rule editor and a production line showed about GAY Engine, o
 - **`factory-set-rules` was enough** for changing a machine while it works, as Millrace's notes hoped.
 - **The ui widgets covered the editor**: dropdowns, number fields and buttons, with the pictures
   of recipes drawn between them by `ui-draw`.
-- **The random factories in the package's tests** also run the new rules, with a signal that
+- **The random factories in the plugin's tests** also run the new rules, with a signal that
   changes every 17 ticks, against machines that never sleep.
 
 ## Friction

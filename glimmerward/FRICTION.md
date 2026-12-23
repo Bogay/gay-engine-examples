@@ -193,7 +193,7 @@ plugin (#808) and its terrain helpers (#811), from the Small Magic gap plan.
 
 2026-12-11, engine with force fields (ysengine #818) and the weld fix (#819).
 
-- A watchtower of 192 welded bricks (the structure package) stands at the back of the
+- A watchtower of 192 welded bricks (the structure plugin) stands at the back of the
   yard. The spells push real bodies with `phys-field`: blasts (a pull the other way for
   0.12 s), Gale Coil's swirl (`in`, `lift`, `height`, `drag`) and Hush Star's pull, then a
   blast when it folds. About 40 lines of YS, all data and timing: the pushing is in Rust.

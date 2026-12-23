@@ -28,7 +28,7 @@ over to the islet in under six minutes, through the same controls a player has.
 - **Two grounds** (`src/20-ground.ys`). Every 64 m chunk with land in it has a coarse mesh,
   straight from the map, made at the start, so the whole island is always in sight. The chunks
   up to three away from the visitor also have a fine one, a height every 2 m on a smooth curve
-  through the map's, which is solid too. The chunk package says which to make and drop, one an
+  through the map's, which is solid too. The chunk plugin says which to make and drop, one an
   update. `mesh-heightfield`'s `border` makes neighbours shade alike and its `skirt` hides the
   cracks between fine and coarse.
 - **It is drawn like a comic** (`src/55-look.ys`, every shader is there): flat colours, shade

@@ -7,10 +7,10 @@ streaming an endless world, large saves, 3D procedural terrain and block picking
 Same machine as the other examples: Linux x86_64 cloud container, 4 cores, no GPU
 (lavapipe).
 
-## Update, 2026-12-22: meshes made at run time and the chunk package
+## Update, 2026-12-22: meshes made at run time and the chunk plugin
 
 The rest of this log is the first build, on 0.2.0. Since then the engine gained `mesh-make`
-(#427, 0.3) and a chunk-streaming package taken from this game's own streaming (`requires:
+(#427, 0.3) and a chunk-streaming plugin taken from this game's own streaming (`requires:
 [chunk]`, 0.6), and the game now uses both:
 
 - Each chunk's visible faces are one `mesh-make` effect (corners, normals and a colour a

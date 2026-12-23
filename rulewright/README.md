@@ -50,10 +50,10 @@ that burns very little coal and lets two orders go. `tests/rulewright.ys` has al
 
 - **The program is plain data**, a list of `{do: rush, when: [need-plate, '>', 2]}` for each machine.
   It is what a save keeps and all a player makes. `src/10-works.ys` turns it into rules for the
-  `factory` package.
+  `factory` plugin.
 - **The works is `data/works.yaml`**: machines, belts, recipes, what each machine may do and read,
   and the orders.
-- **The belts and machines are Millrace's package**, [`plugins/factory/`](plugins/factory/README.md),
+- **The belts and machines are Millrace's plugin**, [`plugins/factory/`](plugins/factory/README.md),
   with four additions: numbers every machine can read (`factory-signal`), `pass` rules with conditions
   and with `free`, `keep`, and `factory-withdraw`. Millrace still has the version without them.
 - **A shift is the same every time**: nothing in it is random, so two programs compare fairly.

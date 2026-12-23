@@ -66,7 +66,7 @@ cloud container, 4 cores, no GPU (lavapipe), no sound card.
 Severity as in Sprout's log: **high** blocks or badly slows a shippable game, **medium**
 costs real time or needs a workaround in every game of this kind, **low** is polish.
 
-1. **Every game that uses a built-in package warns on 0.2.0** (medium, bug) ([#394](https://github.com/Bogay/ysengine/issues/394)).
+1. **Every game that uses a built-in plugin warns on 0.2.0** (medium, bug) ([#394](https://github.com/Bogay/ysengine/issues/394)).
    `packages/yarn/plugin.yaml` (and hex and procgen) still say `engine: "0.1"`, so each
    `run`, `shot` and `test` starts with `warning: plugin yarn was made for GAY Engine 0.1;
    this is 0.2.0, which may have changed what it uses`. The game author can't fix it, and a

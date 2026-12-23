@@ -3,7 +3,7 @@
 A photo booth for a toon-shaded character, made with GAY Engine to find out how well it draws
 the anime ("gacha game") look. One VRoid avatar stands on a small stage. Turn her round, walk
 the sun from noon down to the horizon, change her face, and switch between the engine's own
-light and the toon package's looks. She is a VRM avatar: she idles, talks, dances, walks and
+light and the toon plugin's looks. She is a VRM avatar: she idles, talks, dances, walks and
 casts with moves borrowed from an animation library, her eyes and head follow the camera, and
 her hair and skirt swing as she moves.
 
@@ -19,7 +19,7 @@ her hair and skirt swing as she moves.
 
 ## How it is drawn
 
-The whole look comes from the engine's **toon package** (`requires: [toon]`), and the game is
+The whole look comes from the engine's **toon plugin** (`requires: [toon]`), and the game is
 about 160 lines of YS around it. `toon-mesh` (`src/10-model.ys`) draws the model `unlit` with
 a toon shader, with one look per material picked by the material's name:
 
@@ -46,7 +46,7 @@ The stage is toon-shaded too, so her shadow falls on it in the same hard step.
 
 ## The avatar
 
-The **vrm package** (`requires: [vrm]`, which brings toon along) reads the file's VRM
+The **vrm plugin** (`requires: [vrm]`, which brings toon along) reads the file's VRM
 extension, which a mesh pick with `"gltf" true` answers once (`src/15-avatar.ys`):
 
 - **Faces** are the avatar's expressions (`happy`, `relaxed`, `angry`, `sad`, `blink`), which
@@ -72,7 +72,7 @@ extension, which a mesh pick with `"gltf" true` answers once (`src/15-avatar.ys`
 and the engine reads it as one. `tools/celmere_model.py` makes the game's copy from it: it
 keeps only the base colour images (at most 512 pixels a side), moves the face's morph target
 names to the mesh, without their `Face.M_F00_000_00_` prefix, and keeps the VRM extension for
-the vrm package. 5.5 MB instead of 17 MB.
+the vrm plugin. 5.5 MB instead of 17 MB.
 
 `assets/moves.glb` holds six clips (A_TPose, Idle_Loop, Idle_Talking_Loop, Dance_Loop,
 Walk_Loop, Spell_Simple_Shoot) of Quaternius' Universal Animation Library, standard version, CC0
@@ -97,8 +97,8 @@ gay shot celmere --input /tmp/smile.jsonl --out shot.png
 
 It needs the engine's toon support (ysengine #922: #952 mesh shaders that read images, #953
 mesh parts by material, #959 `cull` and the vertex inputs, #961 the sun inputs, #963 the toon
-package, the last merged as `ee4df87`) and the VRM work (ysengine #1085 alpha modes and
-morph names, #1090 `pose` and #1095 `retarget` on mesh draws, #1098 the vrm package, the last
+plugin, the last merged as `ee4df87`) and the VRM work (ysengine #1085 alpha modes and
+morph names, #1090 `pose` and #1095 `retarget` on mesh draws, #1098 the vrm plugin, the last
 merged as `6f22cb4`). Build `gay-engine` from main at or after that.
 
 It draws at 1920 x 1080 (`zoom: auto` fits the window to the screen). The font is Outfit

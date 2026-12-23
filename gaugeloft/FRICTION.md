@@ -51,7 +51,7 @@ Severity as in Sprout's log.
    repository, but it only builds inside an engine checkout: `native/build-engine.sh` clones
    the engine at a rev and edits the workspace, `crates/ysc-host`'s features and its plugin
    list. Everything after that needs the custom build too: the browser module, `bundle --web`
-   and the gallery. A stock engine stops with *unknown capability or package "sysstat"*.
+   and the gallery. A stock engine stops with *unknown capability or plugin "sysstat"*.
 2. **A plugin that reads the outside world breaks replays** (high)
    ([#490](https://github.com/Bogay/ysengine/issues/490)). `sys-sample` isn't recorded, so a
    `run --record` doesn't replay what was shown, and `shot` and `test` read the live machine
