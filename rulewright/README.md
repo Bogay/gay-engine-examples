@@ -26,8 +26,8 @@ and belt costs coins each shift.
 - Mines stand on their fields. Everything else stands on any free floor.
 - A belt finds the shortest way by itself, around machines and other belts. It may cross another belt
   straight on, and it turns where you click when you want it elsewhere.
-- A machine can have several belts in and out. A splitter sends goods where its rules say, and a new
-  belt out of it brings its own rule.
+- A machine can have several belts in and out. A new splitter needs no rules: it sends
+  goods down each belt out in turn, and past a belt that is full.
 - The works may change while a shift runs. Machines keep what they hold, a new machine is paid for at
   once, and taking one away pays nothing back until the next shift. Putting it back is free.
 - **Small orders** suit the works you start with. **Large orders** ask for more than one smelter
@@ -72,13 +72,13 @@ sent says how early, and a missed one what it lacked.
 
 ## Finding a good program
 
-The starting rules lose money. On small orders three quite different programs earn between 255 and
-275 coins with the starting works: a steady one, one that rushes when an order is large and sends all
-seven, and one that burns very little coal and lets two orders go. On large orders a second smelter
-and ore mine cost 45 coins more a shift and bring in about 200 more than they cost.
-There a control room can add over 40
-more after its rent; in the starting works it hardly pays for itself. `tests/rulewright.ys`,
-`tests/build.ys` and `tests/control.ys` have them.
+The starting rules earn about 120 coins on small orders, so there is room to do better. On small
+orders three quite different programs earn between 255 and 275 coins with the starting works: a steady
+one, one that rushes when an order is large and sends all seven, and one that burns very little coal
+and lets two orders go. On large orders a second smelter and ore mine cost 45 coins more a shift and
+bring in about 200 more than they cost. There a control room can add over 40 more after its rent; in
+the starting works it hardly pays for itself. `tests/rulewright.ys`, `tests/build.ys` and
+`tests/control.ys` have them.
 
 ## The big works
 

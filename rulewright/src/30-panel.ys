@@ -71,9 +71,11 @@ defn running(m id rules):
     =>: if(some?(exact) exact first(same))
 
 defn missing(m take): first(filter(\(get(m.in _ 0) < get(take _)) keys(take)))
-defn full-belt?(f m to):
-  room =: factory-impl-room(nth(f.lines nth(m.outs to)))
+defn full-belt?(f line):
+  room =: factory-impl-room(nth(f.lines line))
   =>: nil?(room) || (room > (f.t + 8))
+# Whether rule r of a splitter has no way out now.
+defn no-way?(f m r): every?(partial(full-belt? f) if(r.to [nth(m.outs r.to)] m.outs))
 
 # What a rule is called, and what the plugin makes of it.
 defn rule-name(s r): if((r.do == "send") str("To " name-of(s.data s.layout r.to)) get-in(s.data.recipes [r.do "name"]))
@@ -91,7 +93,7 @@ defn rule-state(s id rules i):
     (running(m id rules) == i): vector(GO str("Working, " quot((100 * (r.ticks - max(0 (m.done - f.t)))) r.ticks) "%"))
     (w && not(factory-when?(f m r))): vector(OFF str("Off, " get(s.data.sensors w.0) " " if((now < 0) str("0, " (- now) " spare") now)))
     lack: vector(WAIT str("Waits for " plural(get(r.take lack) lack) ", has " get(m.in lack 0)))
-    (r.pass && full-belt?(f m r.to)): vector(WAIT "That belt is full")
+    (r.pass && no-way?(f m r)): vector(WAIT cond(r.to "That belt is full" empty?(m.outs) "Lay a belt from it" true "No belt out has room"))
     r.pass: vector(GO "Sends what comes next")
     (not(m.making) && (count(m.out) >= 4)): vector(WAIT "Its way out is full")
     else: vector(OFF "Could run, but another rule is busy")
@@ -220,15 +222,18 @@ defn rules-panel(ui s id k):
         identity: if(empty?(holds) [label("Holds nothing, it only sends goods on." x 110 15 SOFT)] cons(label("Holds" x 110 15 SOFT) holds))
         mapcat: \(vector(frame([x card-y(_) 420 CARD-H] LINE) label("Empty, pick a rule below" (x + 20) (card-y(_) + 48) 15 SOFT))) range(count(rules) k.slots)
         vector:
-          label(cond(empty?(can) "Lay a belt from it to give it a rule" full "Remove a rule to add another" true "Add a rule") x (SHELF-Y - 24) 15 SOFT)
+          label(if(full "Remove a rule to add another" "Add a rule") x (SHELF-Y - 24) 15 SOFT)
           first-line(s id)
   ui =: reduce(\(rule-card(_1 s id _2)) ui range(count(rules)))
-  =>: reduce(\(shelf-button(_1 s id nth(can _2) _2 full)) ui range(count(can)))
+  =>: reduce(\(shelf-button(_1 s id nth(can _2) _2 count(can) full)) ui range(count(can)))
 
-defn shelf-button(ui s id r i full):
-  y =: SHELF-Y + (i * 37)
-  ui =: ui-button(ui str("add/" i) [PANEL-X y 420 33] "" {"disabled" full})
-  =>: apply(ui-draw ui label(rule-name(s r) (PANEL-X + 14) (y + 7) 16 if(full OFF INK)) recipe-picture(rule-of(s id r) (PANEL-X + 150) (y + 17)))
+# They move closer together when there are more than five.
+defn shelf-button(ui s id r i n full):
+  step =: min(37 quot(182 n))
+  y =: SHELF-Y + (i * step)
+  mid =: y + quot(step 2)
+  ui =: ui-button(ui str("add/" i) [PANEL-X y 420 (step - 4)] "" {"disabled" full})
+  =>: apply(ui-draw ui label(rule-name(s r) (PANEL-X + 14) (mid - 10) 16 if(full OFF INK)) recipe-picture(rule-of(s id r) (PANEL-X + 150) mid))
 
 defn panel-events(s ui):
   if get(kind-of(s.data s.layout s.sel) "control"):
