@@ -110,9 +110,9 @@ defn view(s):
   =>: vector(hash-map("group" [merge(belts {"sprite" "item" "size" [0.4 0.4]})] "scale" 20))
 ```
 
-Millrace does this with a sheet of items and one command a block, so blocks out of view cost
-nothing (Millrace's `src/20-view.ys`). `factory-quads` gives the places themselves, for a game that needs
-them every tick.
+Rulewright's big works does this with a sheet of items and one command a block, so blocks out of view
+cost nothing (`src/55-big-view.ys`). `factory-quads` gives the places themselves, for a game that
+needs them every tick.
 
 ## How it stays cheap
 
@@ -126,7 +126,8 @@ them every tick.
 ## Cost
 
 On a 2.1 GHz cloud core a machine's turn takes about 25 µs, and a machine takes a turn about once in
-30 ticks in Millrace, which has 3,375 belts and 3,165 machines and spends about 2.9 ms a tick on them.
+30 ticks in Rulewright's big works, which has 3,600 belts and 3,165 machines and spends about 3.8 ms
+a tick on them with the profiler on.
 Working out where items are in YS (`factory-quads`) takes about 1 µs an item each time; with
 `factory-riders` only the belts that changed cost anything, and the engine takes about 0.3 µs an item
 a frame.

@@ -1,0 +1,154 @@
+!ys-0
+
+# The big works, a stress test: how large a factory the engine holds. Copies
+# of the block in data/big.yaml go up one piece at a time. Each block sends its
+# gears along its row, block to block, to a yard at the row's left end, so a
+# block can only stand once the one to its left does. It is a state of its own
+# in s.big, and is not saved; the player's works waits meanwhile.
+
+# The order blocks go up in: a square that grows by a column and a row.
+# big-plan(n) is the first n places, as [column row].
+defn big-ring(k): concat(mapv(\(vector(k _)) range(k)) mapv(\(vector(_ k)) range(0 (k + 1))))
+defn big-plan(n): vec(take(n mapcat(big-ring range(n))))
+
+# One block's pieces, in the order they are put down.
+defn big-pieces(block at):
+  depot =: when((at.0 == 0) [["machine" "yard" "yard" block.yard.0 block.yard.1]])
+  home =: if((at.0 == 0) "yard" "left")
+  way =: if((at.0 == 0) [[21 17] [-3.5 17]] [[21 17] [-5 17]])
+  ms =: mapv(\(vec(cons("machine" _))) block.machines)
+  bs =: mapv(\(vector("belt" _.0 _.1 vec(drop(2 _)))) block.belts)
+  =>: vec(concat(depot ms bs vector(vector("belt" "out" home way))))
+
+defn big-block-key(at): str(at.0 "," at.1)
+
+# A block with nothing on it yet: "ids" its machines by name, "lines" its
+# belts, and the flat lists of rectangles that draw them.
+defn big-new-block(data at):
+  hash-map("at" at "x" (at.0 * data.block.size.0) "y" (at.1 * data.block.size.1) "ids" {} "lines" [] "edge" [] "track" [] "frames" [] "boxes" [] "colors" [])
+
+# A machine's rectangle, in by d on every side.
+defn big-box-rect(x y size d): vector((x + d) (y + d) (size.0 - (d * 2)) (size.1 - (d * 2)))
+
+# A belt's straight parts as rectangles, w to each side of the middle.
+defn big-belt-rects(path w):
+  vec:
+    mapcat _ range(1 count(path)):
+      fn(i):
+        a =: nth(path (i - 1))
+        b =: nth(path i)
+        x =: min(a.0 b.0) - w
+        y =: min(a.1 b.1) - w
+        =>: vector(x y (abs(a.0 - b.0) + (w * 2)) (abs(a.1 - b.1) + (w * 2)))
+
+defn big-place-machine(s b p):
+  kind =: get(s.data.kinds p.2)
+  x =: b.x + p.3
+  y =: b.y + p.4
+  id =: count(s.f.machines)
+  b =: merge(b {"ids" assoc(b.ids p.1 id) "frames" into(b.frames big-box-rect(x y kind.size 0)) "boxes" into(b.boxes big-box-rect(x y kind.size 0.15)) "colors" conj(b.colors kind.color)})
+  =>: vector(assoc(s "f" factory-machine(s.f p.2 x y)) b)
+
+defn big-place-belt(s b p):
+  left =: get(s.blocks get(s.block-at big-block-key(vector((b.at.0 - 1) b.at.1))))
+  to =: if((p.2 == "left") left.ids.out get(b.ids p.2))
+  path =: mapv(\(vector((b.x + _.0) (b.y + _.1))) p.3)
+  b =: merge(b {"lines" conj(b.lines count(s.f.lines)) "edge" into(b.edge big-belt-rects(path 0.42)) "track" into(b.track big-belt-rects(path 0.32))})
+  f =: factory-line(s.f get(b.ids p.1) to path)
+  =>: vector(assoc(s "f" f "ride" big-ride-belt(s.ride peek(f.lines))) b)
+
+# Puts the next piece down; the last block in s.blocks is the one in work.
+defn big-build-piece(s):
+  if empty?(s.todo):
+    then:
+      at =: nth(s.plan count(s.blocks) nil)
+      =>: if(at big-start-block(s at) s)
+    else:
+      p =: first(s.todo)
+      n =: count(s.blocks) - 1
+      r =: if((p.0 == "machine") big-place-machine(s nth(s.blocks n) p) big-place-belt(s nth(s.blocks n) p))
+      =>: merge(r.0 {"todo" vec(rest(s.todo)) "blocks" assoc(s.blocks n r.1)})
+
+defn big-start-block(s at):
+  merge(s {"todo" big-pieces(s.data.block at) "block-at" assoc(s.block-at big-block-key(at) count(s.blocks)) "blocks" conj(s.blocks big-new-block(s.data at))})
+
+defn big-built?(s): empty?(s.todo) && (count(s.blocks) >= count(s.plan))
+
+# n pieces more, or as many as are left.
+defn big-build-pieces(s n): if((n < 1) s recur(big-build-piece(s) (n - 1)))
+
+# What goes up in one update: a piece every other update at first, more as
+# the factory grows; in a hurry, a block. (All at once would keep every
+# block in step, and all their machines at work in the same few updates.)
+defn big-build(s):
+  cond:
+    big-built?(s): s
+    s.hurry: big-build-pieces(s 30)
+    odd?(s.time): s
+    else: big-build-pieces(s (1 + quot(count(s.blocks) 8)))
+
+# Every block of the plan at once.
+defn big-build-all(s): if(big-built?(s) s recur(big-build-piece(s)))
+
+# A kind's rules: a "do" is a recipe's rule, and mines keep their own.
+defn big-kinds(data big):
+  rule =: \(if(_.do merge(get-in(data.recipes [_.do "rule"]) _) _))
+  =>: reduce-kv(\(assoc(_1 _2 assoc(_3 "rules" mapv(rule get(big.rules _2 _3.rules))))) {} data.kinds)
+
+defn big-new(works big blocks):
+  data =: hash-map("kinds" big-kinds(works big) "block" big)
+  camera =: hash-map("time" 0 "cam" {"x" 13 "y" 9 "zoom" 36} "follow" true "paused" false "hurry" false "counts" {"riding" 0 "wakes" 0 "seen" 0})
+  =>: merge(camera hash-map("data" data "f" factory-new(data.kinds) "plan" big-plan(blocks) "blocks" [] "block-at" {} "todo" [] "ride" {"riders" [] "regions" [] "paths" [] "speeds" []}))
+
+# The camera eases to show every block that has begun.
+defn big-follow(s):
+  xs =: mapv(\(_.x) s.blocks)
+  ys =: mapv(\(_.y) s.blocks)
+  size =: s.data.block.size
+  w =: apply(max 0 xs) + size.0 + 7
+  h =: apply(max 0 ys) + size.1 + 2
+  zoom =: min((W / w) ((H - 60) / h) 40)
+  ease =: \(_1 + ((_2 - _1) * 0.03))
+  c =: s.cam
+  =>: assoc(s "cam" {"x" ease(c.x ((w / 2) - 6)) "y" ease(c.y ((h / 2) - 1)) "zoom" ease(c.zoom zoom)})
+
+# Zoom that keeps the point under the mouse where it is.
+defn big-look(s in):
+  c =: s.cam
+  m =: in.mouse
+  z =: clamp((c.zoom * pow(1.15 (- m.wheel))) 2 60)
+  mx =: m.x - (W / 2)
+  my =: m.y - (H / 2)
+  drag =: if(m.down [m.dx m.dy] [0 0])
+  if (zero?(m.wheel) && zero?(drag.0) && zero?(drag.1)):
+    =>: s
+    else:
+      x =: (c.x + (mx / c.zoom)) - ((mx + drag.0) / z)
+      y =: (c.y + (my / c.zoom)) - ((my + drag.1) / z)
+      =>: merge(s {"follow" false "cam" {"x" x "y" y "zoom" z}})
+
+# The counters, a few times a second: counting every belt costs more than
+# running them.
+defn big-count-up(s):
+  if zero?(rem(s.time 20)):
+    assoc: s "counts" {"riding" factory-riding(s.f) "wakes" quot((s.f.wakes - s.counts.seen) 20) "seen" s.f.wakes}
+    else: s
+
+defn big-tick(s):
+  s =: assoc(s "time" (s.time + 1) "f" factory-step(s.f))
+  =>: big-count-up(big-build(big-carry(s)))
+
+# P reads the engine's record; when it is there, the player says where to keep it.
+defn big-record-effects(in):
+  concat:
+    if(in.pressed.p [fs-read("record" "engine://performance.json")] [])
+    if(fs-ok?(in "record") [fs-save-as("saved" "rulewright-performance.json" fs-data(in "record"))] [])
+
+defn big-update(b in):
+  key =: \(boolean(get(in.pressed _)))
+  b =: if(key("f") assoc(b "follow" true) b)
+  b =: if(key("space") assoc(b "paused" not(b.paused)) b)
+  b =: if(key("enter") assoc(b "hurry" true) b)
+  b =: big-look(b in)
+  b =: if(b.follow big-follow(b) b)
+  =>: if(b.paused b big-tick(b))
