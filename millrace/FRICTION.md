@@ -26,7 +26,7 @@ from a real computer.
 
 ### What worked well
 
-- **`f.changed`** in the package, the belts something got on or off in this tick, was all the game
+- **`f.changed`** in the plugin, the belts something got on or off in this tick, was all the game
   needed to keep the rest of the drawing as it was.
 - **One command for many belts.** The first try had one `riders` command a belt, and reading 3,375
   commands took 25 ms a frame. One command a block has the same items and hardly costs more
@@ -42,11 +42,11 @@ from a real computer.
 2. **Lines thinner than a pixel still cost as much as wide ones** (low). The game has to leave them
    out from far away itself (`FAR` in `src/20-view.ys`).
 
-## Step 1: the package, and a factory of 36 blocks
+## Step 1: the plugin, and a factory of 36 blocks
 
 | What | Measured |
 |---|---|
-| Size | 320 lines of YS in the package, 230 in the game, 130 of tests |
+| Size | 320 lines of YS in the plugin, 230 in the game, 130 of tests |
 | The factory finished (36 blocks) | 510 machines, 540 belts, 5,980 items on them |
 | An update without the drawing | 0.4 ms; 16 machines take a turn in it |
 | An update with every item in view | 5.8 ms, about 1 µs an item to work out where it is |

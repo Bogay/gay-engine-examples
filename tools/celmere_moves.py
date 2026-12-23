@@ -4,7 +4,7 @@
     python3 tools/celmere_moves.py AnimationLibrary_Godot_Standard.gltf celmere/assets/moves.glb
 
 The avatar has no clips of its own; the game plays these on her with the vrm
-package's vrm-retarget (by humanoid bone). This keeps the skeleton, the clips
+plugin's vrm-retarget (by humanoid bone). This keeps the skeleton, the clips
 named in CLIPS and nothing else: no mannequin mesh, so the file is small.
 
 Clips: Quaternius' Universal Animation Library (standard, free version), CC0:

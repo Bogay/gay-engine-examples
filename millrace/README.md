@@ -15,7 +15,7 @@ and the belts fill up to some 40,000 items. There is nothing to win.
 
 ## How it is made
 
-- **The belts and machines are a package**, [`plugins/factory/`](plugins/factory/README.md), that any
+- **The belts and machines are a plugin**, [`plugins/factory/`](plugins/factory/README.md), that any
   game can copy. A belt costs nothing while nothing gets on or off, and machines sleep
   until something can happen to them.
 - **What machines do is data.** `data/factory.yaml` has each kind's rules (`take`, `make`, `pass`,

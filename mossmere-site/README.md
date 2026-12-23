@@ -29,11 +29,11 @@ python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/g
 
 ## What it uses
 
-- **`md-page`** (the markdown package) turns each post into HTML, a title, a summary
+- **`md-page`** (the markdown plugin) turns each post into HTML, a title, a summary
   (the first paragraph) and an outline. Its front matter goes through `yaml/load`. With
   `{"md-links" ""}`, a link to `the-people.md` becomes `the-people`. That works both on
   GitHub and on the site.
-- **Templates** (the html package, built on template): `content/views/*.html` with a
+- **Templates** (the html plugin, built on template): `content/views/*.html` with a
   layout and blocks, parsed once at load. The feed is the same template language with an
   XML escaper, so the posts' titles and summaries are escaped in it too.
 - **`content:` and `static:`** in app.yaml. Posts, views and site.yaml are read when the

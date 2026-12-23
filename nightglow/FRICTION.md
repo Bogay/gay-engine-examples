@@ -82,7 +82,7 @@ parts, on 0.2.0 (`--rev 083fe44`). What was added, and what each part showed:
 
 | Mechanic | How it is built | What it showed |
 |---|---|---|
-| Stats and modifiers (`src/15-stats.ys`) | 14 stats (nothing grants regen yet); a modifier is `{stat flat pct}`; a stat is (base + flats) x (1 + pcts); modifiers come from the light, the passives (per level), the Lantern-keeper's ranks and timed buffs; worked out once an update into `s.stats` | plain maps were enough; 0.03 ms an update; no engine help needed. A candidate for an optional `stats` package |
+| Stats and modifiers (`src/15-stats.ys`) | 14 stats (nothing grants regen yet); a modifier is `{stat flat pct}`; a stat is (base + flats) x (1 + pcts); modifiers come from the light, the passives (per level), the Lantern-keeper's ranks and timed buffs; worked out once an update into `s.stats` | plain maps were enough; 0.03 ms an update; no engine help needed. A candidate for an optional `stats` plugin |
 | Weapons as data (`src/35-arsenal.ys`) | 5 weapons in YAML tables, a row of numbers per level, each of a kind (volley, orbit, ring, lance, chain) with one function per kind | YAML data in `=::` blocks read well; the per-kind code costs under 0.1 ms an update even with all five, next to 3+ ms for moving and drawing 1,500 gloom |
 | Level-up choices | offers from what can grow or fit a free slot (4 weapons, 4 passives), shuffled, 3 shown (4 with luck), heal and glimmers when nothing is left; rerolls and skip | `roll-shuffle` and `roll-chance?` were all it took; the card wanted icons and a second line per item, which `ui-menu` can't do (friction 7) |
 | Evolutions and chests | a weapon at its top level plus its passive becomes the evolved weapon from the next chest; wardens (an elite each minute) drop chests | pure data and scene pushes; 6 test checks. The autopilot, which flees crowds before it fetches chests, opened only 1 chest in a full night |
@@ -126,7 +126,7 @@ Friction from the rework, continuing the list above:
 
 ## SDF light (added 2026-12-05, engine c6fb48e)
 
-The night's veil, the pulse ring and the lance moved to the `sdf` package (Bogay/ysengine
+The night's veil, the pulse ring and the lance moved to the `sdf` plugin (Bogay/ysengine
 #591, #592) in about 60 lines (`src/45-light.ys`). What it was like:
 
 - **Good:** shapes are plain data built by functions, so the lance's hit test reads the

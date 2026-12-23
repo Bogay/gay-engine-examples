@@ -42,7 +42,7 @@ its holder's turn.
   actions taken; `apply-action` is the only thing that changes one, and an illegal action
   changes nothing. So the same code plays a match, replays one from its actions, checks an
   online opponent's turn, and undoes a walk (the screen keeps the match from before it).
-- **The hex package** does the geometry: `hex-from-offset` reads the maps (`data/maps.yaml`,
+- **The hex plugin** does the geometry: `hex-from-offset` reads the maps (`data/maps.yaml`,
   odd-r rows), `hex-layout`, `hex-to-pixel`, `hex-from-pixel` and `hex-corners` draw and pick,
   `hex-line` finds what blocks an arrow. Walking is the game's own Dijkstra over the hexes,
   because the walk has costs and stops next to an enemy (FRICTION.md).
@@ -55,7 +55,7 @@ its holder's turn.
 ## Online by turns
 
 `fernreach-post/` (beside this folder) is the other half: a gay-server app with the `auth`
-package (accounts with a name and a password, API tokens), SQLite for matches and turns, and
+plugin (accounts with a name and a password, API tokens), SQLite for matches and turns, and
 the server's files for the record of each finished match.
 
 ```bash
@@ -71,7 +71,7 @@ gay run fernreach                 # a second copy (or another machine): sign up,
   effect), and the other player's actions walk and strike on screen like the computer's.
 - The token from signing in is kept with `secret-set` (never in the state, saves or
   recordings) and goes out as the Authorization header. The game remembers only the name.
-- Your won/lost record is the save slot `record`; the cloud-save package can keep it on
+- Your won/lost record is the save slot `record`; the cloud-save plugin can keep it on
   examples/server/cloud-saves too (the engine repo's `gay-server run examples/server/cloud-saves`, port 8788;
   C in the matches list makes the account), so it follows you to another machine.
 - A finished match is written to the post's files as `records/match-N.yaml` and served at

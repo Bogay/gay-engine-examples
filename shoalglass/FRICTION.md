@@ -9,7 +9,7 @@ for real windows.
 The question the game answers: can a game treat the desktop as its board, with windows that the
 player drags, windows that the game moves and resizes, see-through and borderless windows, and
 the same game in a browser and in one window? **Yes.** It needs the window effects, the
-`windows` package and about 100 lines of the game's own. Building it found three browser bugs,
+`windows` plugin and about 100 lines of the game's own. Building it found three browser bugs,
 all fixed in ysengine #762 (1 to 3 below).
 
 ## Numbers
@@ -32,7 +32,7 @@ all fixed in ysengine #762 (1 to 3 below).
   the input (real windows) or from the game's own drag code (one window), so every rule of the
   game (water, crossings, drying, herons) is written once and tested without a window
   manager.
-- **The `windows` package** has the box helpers the game needs: `window-overlap` finds the
+- **The `windows` plugin** has the box helpers the game needs: `window-overlap` finds the
   crossings, `window-contains?` finds the water, `window-mouse` and `window-under-mouse` find
   the mouse, and `window-open` / `window-set` / `window-place` / `window-shut` make the
   effects.
@@ -65,7 +65,7 @@ all fixed in ysengine #762 (1 to 3 below).
 5. **Places come back a frame later.** A window the game moves or resizes shows its new box
    in the next update's input. So the game keeps the herons' places and the ponds' sizes in
    its own state, and takes only the ponds' places from the input, since the player moves
-   those. That is the documented model (docs/packages/windows.md), but it took a moment to
+   those. That is the documented model (docs/plugins/windows.md), but it took a moment to
    see which side owns what.
 6. **YS: `[110 110]` in a `=::` data block is one string.** YAML flow lists need commas there.
    The error, "expected a number, got nil", came from far away in `place-at`. Also, a game

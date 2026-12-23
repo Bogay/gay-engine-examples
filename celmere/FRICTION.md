@@ -3,7 +3,7 @@
 What building Celmere showed about drawing a toon-shaded ("gacha game") character with GAY
 Engine, used the way an outside developer would. The game came after the engine's toon work
 (ysengine #922: five PRs, #952 #953 #959 #961 #963, main `ee4df87`: image() in mesh shaders, mesh parts by material, mesh `cull` with
-normal, colour and uv in the vertex part, sun inputs, and the toon package) and needs all of
+normal, colour and uv in the vertex part, sun inputs, and the toon plugin) and needs all of
 it. Before that work the same look took a Python asset pass (part ids in vertex colours,
 bent face normals, a second outline mesh) and the sun passed in by hand; see the survey
 linked from #922. Same machine as the other examples: Linux x86_64 cloud container, 4 cores,
@@ -16,14 +16,14 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
 | Game size | 162 lines of YS (33 more in tests), one model; 119 lines of Python to make the model |
 | The model | VRoid sample avatar: 17 materials, 17 base colour images (512 px), 41 morph targets on the face; 5.5 MB as kept here (17 MB as a VRM) |
 | Draws a frame | 17 parts and 17 outline parts from 2 mesh commands, the same 17 again into the inner-line image (looks 3 and 4), the stage, the HUD |
-| Per update, desktop headless (release, 1,100 updates turning, faces, sun, all four looks) | 0.16 ms of YS with the inner lines (0.07-0.09 without), view included; p95 0.35 ms. Most of it is the toon package building each part's params (`toon-params`, `toon-impl-look`). State 5 KB |
+| Per update, desktop headless (release, 1,100 updates turning, faces, sun, all four looks) | 0.16 ms of YS with the inner lines (0.07-0.09 without), view included; p95 0.35 ms. Most of it is the toon plugin building each part's params (`toon-params`, `toon-impl-look`). State 5 KB |
 | GPU, headless `shot` (lavapipe, 1920 x 1080) | about 145 ms a frame on the software renderer with the inner lines (100 without), with sun shadows (4096); about 55 ms at 960 x 540 with 2048 shadows, the size it was first made at |
 | Browser, headless Chromium (`tools/web_check.mjs --wait 15000`, 600 updates) | ready 0.85 s on WebGL2, 0.7 s on WebGPU (the model fills in a few seconds later); 0.21 ms per update on WebGL2, 0.23 on WebGPU. The two draw the same frame (3 pixels differ); the desktop frame matches except along a few edges (129 pixels) |
 | Tests | 21 checks in `tests/celmere.ys`: turning, the sun's limits, looks, faces, blinking, moves, springs, the look, the parts each material gets |
 
 ## What worked well
 
-- **The look is a package, and a game is small.** With the toon package the game says
+- **The look is a plugin, and a game is small.** With the toon plugin the game says
   which material gets which look (a map of names) and calls `toon-mesh`. Lit/shade step,
   shade tint, rim, hair highlight, rounded face, ramp and outline all came out right on the
   first run, on the desktop and on both browser renderers.
@@ -47,7 +47,7 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
   would not.
 - **The outline missed inner edges** (found after the first version, ysengine #971). Where a
   sleeve ends over the arm, the outline's rim is at the arm's depth and hidden. Fixed in the
-  toon package with `toon-edges`, a post pass over depth, normals and part tags.
+  toon plugin with `toon-edges`, a post pass over depth, normals and part tags.
 - **The outline splits at hard edges.** Where the mesh has split normals (the hair's ends, the
   skirt's pleats), pushing out along the normal opens small gaps in the outline. A smoothed
   normal per vertex (the usual fix, baked by tools) would close them; the engine has no
@@ -62,15 +62,15 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
 ## The VRM update (December 2026)
 
 Celmere then became the first user of the engine's VRM work (ysengine: #1085 glTF alpha
-modes and VRM morph names, #1090 `pose` and #1095 `retarget` on mesh draws, #1098 the vrm package): moves
+modes and VRM morph names, #1090 `pose` and #1095 `retarget` on mesh draws, #1098 the vrm plugin): moves
 borrowed from an animation library, eyes and head on the camera, spring-bone hair and skirt,
 expressions by name and a fifth look from the file's MToon settings. About 110 lines of YS
 changed or added; 7 more checks in the tests.
 
 - **Worked well.** The model tool no longer moves morph names for the engine (it still
-  shortens them), and keeps the VRM extension; the package reads everything else from the
+  shortens them), and keeps the VRM extension; the plugin reads everything else from the
   file. Retargeting Quaternius' clips by humanoid bone needed no per-model tuning: the
-  package's bone map and the A-pose rest clip were right the first time. Expressions by name
+  plugin's bone map and the A-pose rest clip were right the first time. Expressions by name
   (`happy`, `blink`) replace the hand-kept `Fcl_` names, and blinks stop on faces that close
   the eyes as before.
 - **Spring bones cost YS time.** Stepping her 58 spring joints is about 3 ms an update of

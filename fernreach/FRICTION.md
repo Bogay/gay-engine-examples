@@ -5,10 +5,10 @@ way an outside developer would (the engine built from ysengine main at 5d95b21, 
 in the engine for the game). Same machine as the other examples: Linux x86_64 cloud container,
 4 cores, no GPU (lavapipe on the desktop, SwiftShader in Chromium), no sound card.
 
-The questions the game answers: does the hex package carry a tactics game, and can two players
+The questions the game answers: does the hex plugin carry a tactics game, and can two players
 play by turns through a server of their own, with accounts, saves and the server's files?
-**Yes to both.** The hex package does all the geometry; the walk needed a costed search of the
-game's own (1 below). gay-server with the `auth` package, SQLite and blobs made the post in about
+**Yes to both.** The hex plugin does all the geometry; the walk needed a costed search of the
+game's own (1 below). gay-server with the `auth` plugin, SQLite and blobs made the post in about
 140 lines, and the game's `http` effect, secrets and cloud-save did the rest. The friction is in
 the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
 
@@ -26,7 +26,7 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
 
 ## What worked well
 
-- **The hex package is the whole map.** `hex-from-offset` reads rows of letters, `hex-layout`,
+- **The hex plugin is the whole map.** `hex-from-offset` reads rows of letters, `hex-layout`,
   `hex-to-pixel`, `hex-from-pixel` and `hex-corners` draw the board and pick the hex under the
   mouse, `hex-line` finds the rock between an archer and its target, `hex-neighbor` moves the
   keyboard cursor. Nothing about hexes had to be worked out by hand.
@@ -36,7 +36,7 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
   actions, a replay is `reduce`, and checking an online opponent is replaying their actions and
   comparing `match-sum`. The tests drive all of it without a window, faked server answers
   included (`input.http` is plain data).
-- **gay-server made a real backend cheap.** The `auth` package gave sign up, sign in with a
+- **gay-server made a real backend cheap.** The `auth` plugin gave sign up, sign in with a
   password and API tokens (`auth-token-new`, `need-token`) with nothing to write; SQLite's
   primary key on (match, turn) makes two tries at the same turn impossible; `blob-put-text`
   and `blob-reply` keep and serve the finished matches' records. `gay-server test` and `lint`
@@ -55,7 +55,7 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
    control), and it doesn't say how each hex was reached, which the walk animation needs.
    `hex-path` has costs but only for one goal. The game has its own Dijkstra (`reach` in
    `src/10-rules.ys`, about 30 lines, returning `{hex [cost from]}`). A costed reach with a
-   stop rule belongs in the hex package.
+   stop rule belongs in the hex plugin.
 
 2. **Two silent YS mistakes** (ysengine #755). `update-in(g ["log"] conj(a))` reads like "conj
    a onto the log", but YS has no partial application: `conj(a)` is just `a`, a map, which
@@ -67,7 +67,7 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
    already caught `pop` and `update` shadowing core and an `&&` in call arguments here).
 
 3. **Two accounts for one player** (ysengine #756). The post has accounts (the `auth`
-   package) and cloud-save has its own (examples/server/cloud-saves, anonymous, a second token). The
+   plugin) and cloud-save has its own (examples/server/cloud-saves, anonymous, a second token). The
    post could keep the saves, it has the accounts, a database and files, but cloud-save only
    speaks to examples/server/cloud-saves. So the won/lost record follows the cloud-saves account, not
    the player's post account; two players taking turns on one machine share one record.

@@ -26,7 +26,7 @@ trees and grass.
 
 ### What worked well
 
-- **The chunk package with `mesh-heightfield`'s `border`, `step` and `skirt`**: fine and coarse
+- **The chunk plugin with `mesh-heightfield`'s `border`, `step` and `skirt`**: fine and coarse
   ground of different resolution join with no crack and no change of light at the seam.
 - **A mesh body from the same triangles as the drawn chunk** holds the visitor the whole way
   round; the walk was on the ground in every update but the first eight.

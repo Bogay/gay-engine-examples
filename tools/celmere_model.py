@@ -14,7 +14,7 @@ in the repository:
 - The face's morph target names move from the primitive's extras (where
   VRoid writes them) to the mesh's, where the engine reads them, without the
   "Face.M_F00_000_00_" prefix: Fcl_ALL_Joy, Fcl_EYE_Close, Fcl_MTH_A, ...
-- The VRM extension stays, for the vrm package: humanoid bones, expressions,
+- The VRM extension stays, for the vrm plugin: humanoid bones, expressions,
   spring bones, look-at, MToon settings and the meta (the licence: CC0 for
   this sample). Only its pointers to dropped images go.
 
@@ -98,7 +98,7 @@ def main(src, dst):
         if names:
             mesh.setdefault("extras", {})["targetNames"] = [n.split("_00_", 1)[-1] for n in names]
 
-    # The VRM extension stays (the vrm package reads its humanoid bones,
+    # The VRM extension stays (the vrm plugin reads its humanoid bones,
     # expressions, spring bones, look-at and MToon settings), less what
     # points at images that are gone.
     vrm = j["extensions"]["VRM"]
