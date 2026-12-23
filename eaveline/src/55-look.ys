@@ -1,0 +1,273 @@
+!ys-0
+
+# How it looks: a coloured woodblock print. Flat washes of colour with a grain, ink
+# for every edge and pattern, a sky that fades from blue to paper. Colours in
+# here are as the screen shows them, and made linear last (`print`).
+#
+# Every shader takes night (0 to 1), season (0 spring, 1 summer, 2 autumn,
+# 3 winter) and snow (0 to 1).
+
+defshader-fn print(c): pow(max(c vec3(0 0 0)) vec3(2.2 2.2 2.2))
+
+INK-LINE =: "#2a211c"
+
+# A pen line every `gap` metres of x, `w` wide, never thinner than about a pixel,
+# and gone where the lines would run together. aa is a pixel in metres.
+defshader-fn rule(x gap w aa):
+  d =: abs((fract(((x / gap) + 0.5)) - 0.5)) * gap
+  one =: aa * 0.7
+  =>: (1 - smoothstep(w (w + one) d)) * smoothstep((gap * 0.55) (gap * 0.2) aa)
+
+# A wash of watercolour: broad and fine unevenness around 1.
+defshader-fn wash(p): 0.9 + (noise3((p * 0.55)) * 0.12) + (noise3((p * 2.9)) * 0.08)
+
+# The light on a flat colour: sun or shade, evening over all of it.
+defshader-fn lit(base d sun night):
+  up =: smoothstep(0.02 0.14 d) * smoothstep(0.3 0.7 sun)
+  day =: base * mix(vec3(0.68 0.69 0.78) vec3(1.02 1.0 0.96) up)
+  =>: mix(day (day * vec3(0.34 0.42 0.68)) night)
+
+# ---- buildings and everything made of quads
+
+# Rolls of tile across (u), courses up the slope (v), each its own shade.
+defshader-fn tiles(u v aa):
+  roll =: u / 0.3
+  bow =: 0.05 * abs(sin((3.14159 * roll)))
+  row =: (v - bow) / 0.36
+  tone =: hash2(vec2(floor(roll) (floor(row) + 7)))
+  base =: vec3(0.37 0.41 0.47) * (0.84 + (0.3 * tone * smoothstep(0.4 0.1 aa)) + (0.12 * smoothstep(0.4 0.1 aa) * sin((3.14159 * fract(roll)))))
+  ink =: max((rule((v - bow) 0.36 0.02 aa) * 0.85) (rule(u 0.3 0.012 aa) * 0.6))
+  =>: mix(base vec3(0.17 0.18 0.22) ink)
+
+defshader town(uv color):
+  m =: floor((uv.y / 16))
+  v =: uv.y - (m * 16) - 0.5
+  u =: uv.x
+  aa =: length(fwidth(world-pos)) * 0.6
+  p =: world-pos
+  blot =: wash(p)
+  wood =: vec3(0.45 0.32 0.23) * (0.92 + (0.12 * noise2(vec2((u * 9) (v * 9)))))
+  boards =: mix((vec3(0.56 0.41 0.29) * (0.88 + (0.2 * hash(floor((u / 0.24)))))) vec3(0.25 0.17 0.13) (rule(u 0.24 0.01 aa) * 0.8))
+  plaster =: mix(vec3(0.91 0.85 0.71) vec3(0.82 0.71 0.54) (smoothstep(0.56 0.75 noise3((p * 1.3))) * 0.6))
+  bars =: max(rule(u 0.17 0.034 aa) (rule((v - 0.02) 0.62 0.03 aa) * 0.9))
+  far-bars =: 0.45 * smoothstep(0.05 0.11 aa)
+  glow =: vec3(1 0.78 0.42)
+  behind =: mix(vec3(0.33 0.25 0.2) glow night)
+  lattice =: mix(behind vec3(0.5 0.36 0.25) max(bars far-bars))
+  grid =: max(rule(u 0.3 0.014 aa) rule(v 0.36 0.014 aa))
+  paper =: mix(mix(vec3(0.95 0.92 0.83) vec3(1 0.84 0.52) night) vec3(0.45 0.33 0.25) (grid * 0.8))
+  blue =: vec3(0.22 0.36 0.53)
+  red =: vec3(0.76 0.31 0.2)
+  ochre =: vec3(0.82 0.62 0.3)
+  dye =: if((m < 6.5) blue if((m < 7.5) red ochre))
+  # The season is not asked here, but every look is given it.
+  slit =: rule((u + (season * 0)) 0.45 0.012 aa)
+  crest =: smoothstep(0.03 -0.0 (abs((length(vec2(((fract(((u / 0.9) + 0.25)) - 0.5) * 0.9) (v - 0.3))) - 0.1)) - 0.012)) * smoothstep(0.1 0.04 aa)
+  cloth =: mix(mix(dye vec3(0.95 0.92 0.84) (crest * 0.9)) (dye * 0.45) (slit * 0.8))
+  stone =: vec3(0.6 0.6 0.58) * (0.86 + (0.22 * noise3((p * 3.1))))
+  ridge =: mix(vec3(0.31 0.34 0.4) vec3(0.16 0.17 0.21) (rule(u 0.42 0.012 aa) * 0.7))
+  dark =: mix(vec3(0.19 0.15 0.14) (glow * 0.62) (night * step(0.6 abs(world-normal.z + world-normal.x)) * 0.6))
+  lacquer =: vec3(0.76 0.27 0.18) * (0.92 + (0.1 * noise2(vec2((u * 5) (v * 5)))))
+  straw =: vec3(0.72 0.57 0.36) * (0.9 + (0.14 * hash(floor((u / 0.12)))))
+  lantern =: mix(mix(vec3(0.95 0.88 0.68) vec3(1.0 0.82 0.45) night) vec3(0.62 0.42 0.24) (rule(v 0.09 0.008 aa) * 0.6))
+  base =:
+    cond:
+      (m < 0.5): wood
+      (m < 1.5): tiles(u v aa)
+      (m < 2.5): boards
+      (m < 3.5): plaster
+      (m < 4.5): lattice
+      (m < 5.5): paper
+      (m < 8.5): cloth
+      (m < 9.5): stone
+      (m < 10.5): ridge
+      (m < 11.5): dark
+      (m < 12.5): lacquer
+      (m < 13.5): straw
+      (m < 14.5): lantern
+      else: vec3(0.93 0.76 0.6)
+  # Snow lies on what faces up, in drifts with an edge.
+  drift =: smoothstep(0.42 0.5 (world-normal.y + ((noise3((p * 1.1)) - 0.5) * 0.35))) * smoothstep(0.02 0.1 ((snow * 1.3) - (noise3((p * 0.9)) * 0.6)))
+  white =: mix((base * blot * color.rgb) vec3(0.95 0.96 0.97) (drift * 0.94))
+  # Paper windows and lanterns are their own light at night.
+  own =: night * (if((m > 13.5) if((m < 14.5) 1 0) 0) + if((m > 3.5) if((m < 5.5) 0.85 0) 0))
+  shaded =: lit(white dot(world-normal sun-dir) sunlit night)
+  =>: vec4(print(mix(shaded (base * mix(1 1.05 night)) own)) 1)
+
+# ---- leaves
+
+defshader leaves(uv color):
+  kind =: param(float)     # 0 pine, 1 cherry, 2 willow
+  p =: world-pos
+  aa =: length(fwidth(p)) * 0.6
+  tuft =: noise3((p * vec3(5.5 7 5.5)))
+  strand =: noise3((p * vec3(9 1.1 9)))
+  rough =: if((kind > 1.5) strand tuft)
+  tone =: smoothstep(0.42 0.5 ((world-normal.y * 0.32) + (rough * 0.62)))
+  pine-low =: vec3(0.22 0.36 0.27)
+  pine-up =: vec3(0.36 0.51 0.35)
+  spring =: step(season 0.5)
+  autumn =: step(1.5 season) * step(season 2.5)
+  winter =: step(2.5 season)
+  low-1 =: mix(mix(mix(vec3(0.33 0.47 0.27) vec3(0.9 0.62 0.64) spring) vec3(0.68 0.27 0.17) autumn) vec3(0.55 0.5 0.46) winter)
+  up-1 =: mix(mix(mix(vec3(0.5 0.62 0.34) vec3(0.98 0.82 0.8) spring) vec3(0.88 0.47 0.24) autumn) vec3(0.72 0.68 0.62) winter)
+  low-2 =: mix(mix(vec3(0.42 0.54 0.28) vec3(0.72 0.56 0.24) autumn) vec3(0.55 0.52 0.42) winter)
+  up-2 =: mix(mix(vec3(0.62 0.72 0.38) vec3(0.87 0.73 0.36) autumn) vec3(0.72 0.69 0.58) winter)
+  low =: if((kind < 0.5) pine-low if((kind < 1.5) low-1 low-2))
+  up =: if((kind < 0.5) pine-up if((kind < 1.5) up-1 up-2))
+  dab =: smoothstep(0.7 0.74 noise3(((p * vec3(8 11 8)) + 20))) * smoothstep(0.16 0.05 aa)
+  base =: mix(mix(low up tone) (low * 0.55) (dab * 0.7)) * (0.94 + (0.12 * noise3((p * 0.8))))
+  drift =: smoothstep(0.35 0.42 (world-normal.y + ((rough - 0.5) * 0.7))) * smoothstep(0 0.6 snow)
+  d =: dot(world-normal sun-dir) + ((rough - 0.5) * 0.5)
+  =>: vec4(print(lit(mix(base vec3(0.95 0.96 0.97) (drift * 0.93)) d sunlit night)) 1)
+
+# ---- the ground: `marks` holds, seen from above, paths in r, rivers in g and
+# the ground around the houses in b
+
+defshader-fn marks-at(p): image("marks" ((p + 64) / 128))
+
+defshader-vertex ground(pos):
+  m =: image("marks" ((pos.xz + 64) / 128))
+  =>: pos - vec3(0 (smoothstep(0.25 0.75 m.g) * 0.85) 0)
+
+defshader ground(uv color):
+  p =: world-pos.xz
+  aa =: length(fwidth(p)) * 0.6
+  wob =: (noise2((p * 1.7)) - 0.5) + ((noise2((p * 5.3)) - 0.5) * 0.4)
+  m =: marks-at((p + ((vec2(noise2((p * 0.9)) noise2(((p * 0.9) + 40))) - 0.5) * 0.5)))
+  # Meadow: washes of green and ochre that run into each other.
+  wide =: noise2((p / 19))
+  mid =: noise2(((p / 6.5) + 31))
+  green =: mix(vec3(0.5 0.6 0.36) vec3(0.63 0.68 0.41) smoothstep(0.3 0.7 mid))
+  warm =: mix(green vec3(0.8 0.72 0.45) (smoothstep(0.55 0.8 wide) * 0.75))
+  spring =: step(season 0.5)
+  autumn =: step(1.5 season) * step(season 2.5)
+  turned =: mix(warm (vec3(0.84 0.7 0.42) * (0.85 + (0.25 * mid))) (autumn * 0.75))
+  # Dabs of the brush.
+  dab =: smoothstep(0.74 0.78 noise2((p * vec2(1.1 3.6)))) * smoothstep(0.4 0.1 aa)
+  meadow =: turned * (1 - (0.13 * dab))
+  path-in =: m.r + (wob * 0.1)
+  yard =: m.b + (wob * 0.3)
+  earth =: mix(vec3(0.84 0.74 0.56) vec3(0.76 0.63 0.45) smoothstep(0.35 0.8 noise2((p * 0.7))))
+  rut =: smoothstep(0.7 0.76 noise2((p * vec2(3.1 2.7)))) * 0.09 * smoothstep(0.3 0.08 aa)
+  on-path =: smoothstep(0.44 0.5 path-in)
+  on-yard =: smoothstep(0.4 0.75 yard) * 0.6
+  dry =: mix(mix(meadow (earth * 0.96) on-yard) (earth * (1 - rut)) on-path)
+  # A broken pen line along the path's edge.
+  edge-w =: fwidth(path-in) + 0.02
+  edge =: (1 - smoothstep(0 (edge-w * 1.3) abs((path-in - 0.46)))) * smoothstep(0.42 0.55 noise2((p * 0.8))) * smoothstep(0.35 0.1 aa)
+  drawn =: mix(dry vec3(0.4 0.3 0.21) (edge * 0.65))
+  snowy =: mix(drawn (vec3(0.93 0.94 0.95) * (0.94 + (0.08 * mid))) (smoothstep(0.1 0.5 ((snow * 1.2) - (on-path * 0.42) - (noise2((p * 0.8)) * 0.35))) * 0.95))
+  # The river: light by the banks, deep blue in the middle, thin lines that run.
+  river =: m.g + (wob * 0.05)
+  bank =: smoothstep(0.3 0.36 river)
+  deep =: smoothstep(0.5 0.95 river)
+  flow =: noise2(((p * 0.55) + vec2((time * 0.12) (time * 0.09)))) + (noise2(((p * 1.4) - vec2((time * 0.16) 0))) * 0.35)
+  ripple =: 1 - smoothstep(0.012 (0.02 + (aa * 0.35)) abs((fract((flow * 5)) - 0.5) * 0.22))
+  water =: mix(vec3(0.58 0.74 0.74) vec3(0.2 0.41 0.58) deep)
+  water =: mix(water vec3(0.88 0.93 0.9) (ripple * 0.5 * smoothstep(0.5 0.12 aa)))
+  shore =: smoothstep(0.62 0.5 river)
+  water =: mix(water vec3(0.87 0.9 0.84) (shore * 0.75))
+  wet =: smoothstep(0.46 0.48 river)
+  bed =: mix(mix(snowy vec3(0.55 0.45 0.33) (bank * 0.85)) water wet)
+  rim =: (1 - smoothstep(0 (fwidth(river) * 1.6) abs((river - 0.47)))) * 0.8
+  inked =: mix(bed vec3(0.2 0.2 0.24) rim)
+  shaded =: lit((inked * (0.95 + (0.08 * noise2((p * 0.23))))) mix(dot(world-normal sun-dir) 0.5 wet) sunlit night)
+  # The land ends in bare paper.
+  r =: length(p) + ((noise2((p / 7)) - 0.5) * 13)
+  =>: vec4(print(shaded) (1 - smoothstep(50 61 r)))
+
+# Tufts of grass over the meadow, none on paths, water or in yards.
+defshader-vertex tuft(pos):
+  root =: param(vec2 each)
+  m =: image("marks" ((root + 64) / 128))
+  keep =: 1 - smoothstep(0.08 0.3 (m.r + m.g + m.b))
+  up =: uv.y
+  lean =: up * up * ((sin(((time * 1.6) + (root.x * 0.7) + (root.y * 0.4))) * 0.05) + 0.03)
+  base =: vec3(root.x (pos.y - (up * 0.42)) root.y)
+  =>: mix(base pos keep) + vec3(lean 0 (lean * 0.4))
+
+defshader tuft(uv color):
+  p =: world-pos.xz
+  mid =: noise2(((p / 6.5) + 31))
+  autumn =: step(1.5 season) * step(season 2.5)
+  base =: mix(mix(vec3(0.42 0.53 0.3) vec3(0.52 0.62 0.36) uv.y) vec3(0.66 0.5 0.27) (autumn * 0.8))
+  =>: vec4(print(lit(mix(base vec3(0.85 0.87 0.86) (snow * 0.8 * uv.y)) 0.6 sunlit night)) 1)
+
+# What falls: petals, leaves or snow, a batch that follows the camera's target.
+defshader-vertex flake(pos):
+  root =: param(vec3 each)
+  mid =: param(vec3)
+  drop =: (time * mix(0.55 1.1 root.y)) + (root.z * 40)
+  at =: vec3((root.x + (sin((drop + (root.x * 9))) * 0.9) + (time * 0.5)) (0 - drop) (root.z + (cos(((drop * 0.8) + root.x)) * 0.7)))
+  near =: ((fract((((at - mid) / vec3(46 15 46)) + 0.5)) - 0.5) * vec3(46 15 46)) + mid
+  spin =: (time * 2) + (root.x * 7)
+  q =: pos - vec3(root.x root.y root.z)
+  turn =: vec3(((q.x * cos(spin)) - (q.z * sin(spin))) (q.x * sin((spin * 0.7))) ((q.x * sin(spin)) + (q.z * cos(spin))))
+  =>: near + vec3(0 6 0) + (turn * mix(1.5 1 step(season 2.5)))
+
+defshader flake(uv color):
+  autumn =: step(1.5 season) * step(season 2.5)
+  winter =: step(2.5 season)
+  tint =: mix(mix((vec3(0.98 0.78 0.78) + (snow * 0)) vec3(0.86 0.45 0.2) autumn) vec3(1 1 1) winter)
+  =>: vec4(print((tint * mix(1 0.6 night))) (1 - smoothstep(0.38 0.5 distance(uv vec2(0.5 0.5)))))
+
+# The glow round a lantern at night.
+defshader glow(uv color):
+  d =: distance(uv vec2(0.5 0.5)) * 2
+  a =: clamp((1 - d) 0 1)
+  =>: vec4((vec3(1 0.5 0.16) * a * a * 0.3 * night) 1)
+
+# ---- behind everything: paper, the sky's bands and the mountain
+
+defshader backdrop(uv color):
+  yaw =: param(float)
+  pitch =: param(float)
+  az =: ((uv.x - 0.5) * 0.95) - yaw
+  el =: ((0.5 - uv.y) * 0.56) - pitch
+  paper =: vec3(0.945 0.89 0.76)
+  # Bokashi: the block is wiped at the top, so the blue fades down the sheet.
+  band =: smoothstep(0.34 0.0 (uv.y + ((noise2((uv * vec2(3 9))) - 0.5) * 0.05)))
+  sky =: mix(paper vec3(0.2 0.37 0.55) (band * 0.9))
+  dawn =: smoothstep(0.2 0 abs((uv.y - 0.4))) * 0.4
+  day =: mix(sky vec3(0.94 0.7 0.45) dawn)
+  dark =: mix(vec3(0.2 0.27 0.42) vec3(0.07 0.11 0.24) smoothstep(0.6 0.05 uv.y))
+  star =: step(0.9975 hash2(floor((uv * vec2(420 236))))) * smoothstep(0.5 0.1 uv.y)
+  base =: mix(day (dark + (star * 0.6)) night)
+  # The mountain, north of the town, and the hills in the mist before it.
+  a =: abs((fract(((az / 6.28319) + 0.5)) - 0.5) * 6.28319)
+  side =: (0.17 * exp((0 - (a * 5.2)))) + (0.012 * noise((az * 60)))
+  top =: min(side 0.135) - 0.004
+  body =: smoothstep(0 0.0025 (top - el)) * smoothstep(-0.05 0.05 el)
+  cap =: smoothstep(0 0.003 (el - (0.088 + (0.022 * abs((fract((az * 21)) - 0.5))))))
+  fuji =: mix(mix(vec3(0.36 0.47 0.62) vec3(0.16 0.2 0.36) night) mix(vec3(0.97 0.95 0.9) vec3(0.5 0.56 0.7) night) cap)
+  base =: mix(base fuji (body * 0.92))
+  ridge =: 0.012 + (0.03 * noise(((az * 5) + 3))) + (0.008 * noise((az * 23)))
+  hill =: smoothstep(0 0.003 (ridge - el)) * smoothstep(-0.05 0.03 el)
+  base =: mix(base mix(vec3(0.56 0.65 0.62) vec3(0.13 0.18 0.3) night) (hill * 0.8))
+  =>: vec4(print(base) 1)
+
+# ---- the ink line and the paper, over the whole picture
+
+# Where the depth bends, at the rim of things and in their corners.
+defshader ink(uv color):
+  c =: sample(uv)
+  wob =: (vec2(noise2((xy / 7)) noise2(((xy / 7) + 70))) - 0.5) * 0.9
+  one =: fwidth(uv)
+  wide =: max(1 floor(((1 / (one.y * size.y)) + 0.1)))
+  at =: (floor(((uv / one) + (wob * wide))) + 0.5) * one
+  px =: vec2((one.x * wide) 0)
+  py =: vec2(0 (one.y * wide))
+  mid =: 1 / depth(at)
+  l =: 1 / depth((at - px))
+  r =: 1 / depth((at + px))
+  u =: 1 / depth((at - py))
+  d =: 1 / depth((at + py))
+  bend =: abs(((l + r) - (2 * mid))) + abs(((u + d) - (2 * mid)))
+  near =: 1 / max(max(max(l r) max(u d)) mid)
+  line =: smoothstep(0.0016 0.0045 ((bend / mid) * clamp((60 / near) 0.3 2.2))) * smoothstep(300 200 near) * smoothstep(58 50 length(min(abs(world-at(at).xz) vec2(90 90))))
+  ink =: mix(vec3(0.023 0.015 0.011) vec3(0.004 0.006 0.02) night)
+  drawn =: mix(c.rgb ink (line * mix(0.9 0.55 smoothstep(45 130 near))))
+  # The sheet's own grain, and a little more ink towards the rim.
+  grain =: 0.95 + (0.06 * noise2((xy * 0.9))) + (0.035 * noise2((xy * vec2(0.05 0.6))))
+  =>: vec4((drawn * grain) 1)

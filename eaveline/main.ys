@@ -1,0 +1,134 @@
+!ys-0
+
+# EAVELINE: draw a line, and a row of Edo townhouses grows along it. There is
+# nothing to win. Lines change each other: a path through a row opens a gate and
+# turns the houses beside it into shops, a river under a path gets a bridge.
+#
+#   src/10-land.ys    the ground, lines on it and what is near what
+#   src/15-chance.ys  chance that is always the same
+#   src/20-plan.ys    from the lines to the pieces that stand on them
+#   src/30-kit.ys     quads, boxes and what they are made of
+#   src/32-house.ys   a house        src/34-gates.ys  gates, bridges, fences
+#   src/36-things.ys  trees and small things
+#   src/40-stand.ys   makes the pieces that changed, and lets them grow
+#   src/42-life.ys    people and boats
+#   src/45-keep.ys    saving and sharing
+#   src/50-tools.ys   the player's hand and the camera
+#   src/55-look.ys    every shader
+#   src/60-view.ys    the picture    src/65-sheet.ys  the sheet round it
+
+W =: 1280
+H =: 720
+
+defn config()::
+  title: Eaveline
+  icon: icon
+  about: Draw a line and a street of Edo townhouses grows along it.
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#efe2c2'
+  fonts: [yuji]
+  engine: "0.6"
+  filter: linear
+  history: 0
+
+VIEW0 =:: {x: 0, z: 0, yaw: 0.55, pitch: 0.55, dist: 62}
+
+defn init(env):
+  look =: hash-map("night" 0 "season" 0 "snow" 0)
+  s =: hash-map(
+    "t" 0 "lines" {} "trees" [] "next" 1 "grid" {} "of" {} "bridges" {}
+    "stand" {} "queue" {} "dying" [] "made" 0 "walkers" [] "boats" []
+    "tool" "house" "stroke" nil "undo" [] "redo" [] "saved" true "edited" 0
+    "season" 0 "night" false "dusk" 0 "white" 0
+    "want" VIEW0 "at" VIEW0 "cam" cam-of(VIEW0) "stale" true "still" {"moving" [] "saplings" []}
+    "sample" env.data.towns.first "grass" grass-view(look))
+  s =: if(env.save unpack(s env.save) s)
+  =>: apply(fx keep-still(s) things-fx())
+
+defn choose(s what):
+  cond:
+    (what.0 == "tool"): assoc(s "tool" what.1)
+    (what.1 == "undo"): go-back(s "undo" "redo")
+    (what.1 == "redo"): go-back(s "redo" "undo")
+    (what.1 == "season"): assoc(s "season" rem((s.season + 1) 4) "saved" false)
+    (what.1 == "night"): assoc(s "night" not(s.night) "saved" false)
+    (what.1 == "sample"): unpack(remember(s) s.sample)
+    s.sure: merge(replan-all(regrid(merge(remember(s) {"lines" {} "trees" []}))) {"sure" nil "stale" true})
+    else: assoc(s "sure" s.t)
+
+defn keys-step(s in):
+  p =: in.pressed
+  ctrl =: in.keys.ctrl || in.keys.meta
+  tool =: first(filter(\(get(p nth(SEALS _).3)) range(count(SEALS))))
+  cond:
+    (ctrl && p.z && in.keys.shift): go-back(s "redo" "undo")
+    (ctrl && p.z): go-back(s "undo" "redo")
+    (ctrl && p.y): go-back(s "redo" "undo")
+    (ctrl && p.c): merge(s {"copy" true "note" "The town is copied as text. Paste it into another Eaveline with Ctrl+V." "note-t" s.t})
+    in.paste: paste-town(s in.paste)
+    ctrl: s
+    tool: assoc(s "tool" nth(SEALS tool).0)
+    p.h: assoc(s "photo" not(s.photo))
+    p.n: choose(s ["low" "night"])
+    p.t: choose(s ["low" "season"])
+    p.f3: assoc(s "stats" not(s.stats))
+    (p.f && s.point): change-row(s s.point turn-round)
+    else: s
+
+defn paste-town(s text):
+  town =: text-town(text)
+  =>: if(town unpack(remember(s) town) assoc(s "note" "There is no town in that text." "note-t" s.t))
+
+defn hand-step(s in):
+  m =: in.mouse
+  p =: s.point
+  held =: m.down && not(in.keys.mouse-right) && (count(in.touches) < 2)
+  brush? =: contains?(set(["house" "path" "river" "fence"]) s.tool)
+  cond:
+    (s.stroke && (count(in.touches) > 1)): end-stroke(s)
+    (s.stroke && not(held)): end-stroke(s)
+    s.stroke: if(p drag-stroke(s on-land(p) in.keys.shift) s)
+    (m.pressed && s.over): choose(s s.over)
+    (nil?(p) || s.over): s
+    (m.pressed && brush?): start-stroke(s s.tool on-land(p))
+    (m.pressed && (s.tool == "floors")): change-row(s p more-floors)
+    (m.pressed && (s.tool == "erase")): assoc(erase(remember(s) p) "rubbing" true)
+    (m.pressed && (s.tool == "tree")): assoc(plant(remember(s) p) "rubbing" true "last" p)
+    (held && s.rubbing && (s.tool == "erase")): erase(s p)
+    (held && s.rubbing && (s.tool == "tree") && (p-dist(p s.last) > 2.6)): assoc(plant(s p) "last" p)
+    else: s
+
+defn toward(v goal step): if((v < goal) min((v + step) goal) max((v - step) goal))
+
+defn update(s in):
+  dt =: in.dt
+  s =: merge(s hash-map("t" (s.t + dt) "leaf" nil "copy" nil "over" sheet-under(s in.mouse)))
+  s =: if((s.sure && ((s.t - s.sure) > 3)) assoc(s "sure" nil) s)
+  s =: if((s.note && ((s.t - s.note-t) > 5)) assoc(s "note" nil) s)
+  s =: cam-step(s in s.over)
+  s =: assoc(s "point" pointed(s in))
+  s =: keys-step(s in)
+  s =: hand-step(s in)
+  s =: if(in.mouse.down s assoc(s "rubbing" nil))
+  s =: assoc(s "hover" when((s.point && not(s.over) && ((s.tool == "erase") || (s.tool == "floors"))) under(s s.point)))
+  s =: assoc(s "dusk" toward(s.dusk if(s.night 1 0) (dt * 0.7)) "white" toward(s.white if((s.season == 3) 1 0) (dt * 0.5)))
+  s fxs =: stand-step(s)
+  s =: life-step(s dt)
+  # Saved a moment after the last change.
+  save =: not(s.saved) && nil?(s.stroke) && ((s.t - s.edited) > 1.5)
+  s =: if(save assoc(s "saved" true) s)
+  look =: look-params(s)
+  s =: if((s.looked == look) s assoc(s "grass" assoc(s.grass "params" merge(s.grass.params look))))
+  s =: keep-still(s)
+  =>: apply(fx s concat(fxs
+    when(s.leaf vector(hash-map("sound" s.leaf "volume" 0.3 "pitch" 1.5)))
+    when(s.copy vector(hash-map("copy" town-text(s))))
+    when(save vector(hash-map("save" pack(s))))))
+
+defn view(s):
+  =>: concat(
+    vector(s.still.marks)
+    vector(hash-map("group" conj(vec(world-view(s)) hash-map("post" "ink" "params" hash-map("night" s.dusk)))))
+    sheet-view(s))

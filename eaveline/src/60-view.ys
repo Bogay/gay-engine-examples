@@ -1,0 +1,204 @@
+!ys-0
+
+# The picture. What has settled is kept as ready-made draw commands in s.still,
+# made again only when something changes (s.stale), so a frame of a big town is
+# mostly a list that is handed over as it is.
+
+defn look-params(s): hash-map("night" s.dusk "season" s.season "snow" s.white)
+
+defn styled(cmd shader look): merge(cmd hash-map("unlit" true "shader" shader "params" look))
+
+# A piece's own commands. k is nil once it has settled.
+defn piece-view(look e k):
+  p =: e.p
+  # No two roofs from the same kiln: each house has a shade of its own.
+  shade =: 0.93 + (0.07 * luck((p.seed || 1) 77))
+  tint =: vector(shade (shade + (0.02 * luck(p.seed 78))) (shade + (0.045 * luck(p.seed 79))))
+  walls =: hash-map("mesh" str(e.name ".body") "pos" p.at "rot" p.yaw)
+  roof =: when(e.roof hash-map("mesh" str(e.name ".roof") "pos" p.at "rot" p.yaw "color" tint))
+  if nil?(k):
+    then: keep(\(when(_ styled(_ "town" look))) vector(walls roof))
+    else:
+      lifted =: when((roof && (k.2 > 0.02)) merge(roof hash-map("pos" v3-add(p.at vector(0 k.1 0)) "scale" vector(1 (k.0 * k.2) k.2))))
+      =>: keep(\(when(_ styled(_ "town" look))) vector(assoc(walls "scale" vector(1 k.0 1)) lifted))
+
+# One batch a kind of thing: [kind x y z turn size].
+defn prop-batches(look props):
+  =>:
+    mapv _ group-by(first props):
+      fn([kind all]):
+        styled: hash-map("mesh" kind "meshes" vec(mapcat(\(vector(_.1 _.2 _.3)) all)) "rots" mapv(\(nth(_ 4)) all) "scales" mapv(\(nth(_ 5)) all)) "town" look
+
+LEAF-KINDS =:: {pine: 0, cherry: 1, willow: 2}
+
+defn tree-scale(s tree): tree.size * max(0.01 spring(((s.t - tree.born) / 0.6)))
+
+defn tree-batches(s look trees):
+  =>:
+    mapcat _ group-by(\(_.kind) trees):
+      fn([kind all]):
+        cmd =: hash-map("meshes" vec(mapcat(\(vector(_.x (land-y(_.x _.z) - 0.05) _.z)) all)) "rots" mapv(\(_.turn) all) "scales" mapv(\(tree-scale(s _)) all))
+        =>: vector(
+          styled(assoc(cmd "mesh" str(kind "-trunk")) "town" look)
+          styled(assoc(cmd "mesh" str(kind "-leaves")) "leaves" assoc(look "kind" get(LEAF-KINDS kind))))
+
+# ---- the picture of the ground from above that its shader reads
+
+MARKS =: 1024
+MARK-K =: 8            # pixels a metre
+# A fifth of full, as the screen counts it, so that five strokes add up to one.
+FIFTH =: 0.485
+
+defn mark-lines(lines widths color):
+  flat =: mapv(\(vec(mapcat(fn([p] vector(((p.0 + HALF) * MARK-K) ((p.1 + HALF) * MARK-K))) _))) lines)
+  =>: when(seq(flat) mapv(\(hash-map("polylines" flat "width" (_ * MARK-K) "color" color "joint" "round" "cap" "round" "blend" "add")) widths))
+
+defn marks-view(s):
+  of =: \(mapv(fn([l] l.pts) filter(fn([l] ((l.kind == _) && (count(l.pts) > 1))) vals(s.lines))))
+  lots =:
+    keep _ vals(s.stand):
+      fn(e):
+        p =: e.p
+        c =: cos(p.yaw)
+        n =: sin(p.yaw)
+        =>: when((p.kind == "house") vector(vector(p.at.0 p.at.2) vector((p.at.0 + (c * p.len)) (p.at.2 - (n * p.len)))))
+  =>: hash-map("canvas" "marks" "size" [1024 1024] "background" "black" "draw"
+    vec(concat(
+      mark-lines(of("path") [4.6 4 3.4 2.8 2.2] vector(FIFTH 0 0))
+      mark-lines(of("river") [8.4 7.2 6 4.8 3.6] vector(0 FIFTH 0))
+      mark-lines(lots [8.2 7.4 6.6 6 5.6] vector(0 0 FIFTH)))))
+
+# ---- what is kept
+
+defn still-view(s):
+  look =: look-params(s)
+  all =: vals(s.stand)
+  still =: filter(\(settled?(s _)) all)
+  now =: \(((s.t - _.born) > 0.7))
+  =>: hash-map(
+    "town" vec(mapcat(\(piece-view(look _ nil)) still))
+    "props" prop-batches(look concat(mapcat(props-of still) wells(s)))
+    "moving" vec(remove(\(settled?(s _)) all))
+    "trees" vec(tree-batches(s look filter(now s.trees)))
+    "saplings" vec(remove(now s.trees))
+    "marks" marks-view(s)
+    "lamps" lamps-of(still))
+
+# A closed row has a yard, and a yard has a well.
+defn wells(s):
+  =>:
+    keep _ filter(\(_.ring) vals(s.lines)):
+      fn(line):
+        n =: count(line.pts)
+        x =: reduce(+ 0 map(first line.pts)) / n
+        z =: reduce(+ 0 map(second line.pts)) / n
+        =>: when(free?(s x z 1) vector("well" x land-y(x z) z luck(line.seed 2) 1))
+
+defn lamps-of(still):
+  =>: vec(mapcat(\(vector(_.1 (_.2 + if((_.0 == "lamp") -0.2 1.1)) _.3)) filter(\((_.0 == "lamp") || (_.0 == "toro")) mapcat(props-of still))))
+
+# Called at the end of an update: keeps what is ready up to date.
+defn keep-still(s):
+  busy =: seq(s.still.moving) || seq(s.still.saplings)
+  # Something has just settled when what moves has got less.
+  over =: busy && (some(\(settled?(s _)) s.still.moving) || some(\((s.t - _.born) > 0.7) s.still.saplings))
+  =>: if((s.stale || over || (s.looked != look-params(s))) merge(s hash-map("still" still-view(s) "stale" false "looked" look-params(s))) s)
+
+# ---- the grass and what falls through the air
+
+TUFT-N =: 1500
+defn tuft-spots():
+  =>:
+    vec:
+      mapcat _ range(TUFT-N):
+        fn(i):
+          a =: luck(i 1) * 6.28318
+          # In little groups, thinner towards the rim.
+          r =: 56 * clojure::math/pow(luck(quot(i 3) 2) 0.6)
+          b =: luck(quot(i 3) 4) * 6.28318
+          =>: vector(((r * cos(b)) + (0.7 * cos(a))) ((r * sin(b)) + (0.7 * sin(a))))
+
+TUFTS =: tuft-spots()
+
+defn grass-view(look):
+  pairs =: partition(2 TUFTS)
+  =>: styled(hash-map("mesh" "tuft" "meshes" vec(mapcat(\(vector(first(_) land-y(first(_) second(_)) second(_))) pairs)) "rots" mapv(\(luck(_ 7) * 6.28) range(TUFT-N)) "scales" mapv(\(between(_ 8 0.7 1.3)) range(TUFT-N))) "tuft" assoc(look "root" TUFTS))
+
+FLAKES =: 260
+FLAKE-SPOTS =: vec(for([i range(FLAKES) k [1 2 3]] luck((i + 5) (k * 1.7))))
+
+# How many fall: petals in spring, none in summer, leaves, then snow.
+defn flakes-view(s look):
+  n =: nth([90 0 60 260] s.season)
+  spots =: vec(take((n * 3) FLAKE-SPOTS))
+  =>: when((n > 0) hash-map("mesh" "flake" "meshes" spots "unlit" true "shader" "flake" "params" merge(look hash-map("root" spots "mid" vector(s.at.x land-y(s.at.x s.at.z) s.at.z)))))
+
+# ---- the whole view
+
+defn who-view(s look):
+  spots =: map(\(vector(spot-of(s _) _)) s.walkers)
+  bob =: fn([w] (0.05 * abs(sin((s.t * 7) + (w.look * 9)))))
+  folk =: group-by(\(int(floor((_.1.look * 4)))) spots)
+  boats =: map(\(spot-of(s _)) s.boats)
+  of =: fn([mesh all] styled(hash-map("mesh" mesh "meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) all)) "rots" mapv(\(nth(_ 3)) all)) "town" look))
+  =>: concat(
+    map(\(assoc(of("walker" map(fn([[p w]] vector(p.0 (p.1 + bob(w)) p.2 p.3)) val(_))) "color" nth(["#ffffff" "#ffe2c0" "#d8e6ff" "#ffd0d0"] key(_)))) folk)
+    when(seq(boats) vector(of("boat" map(\(vector(_.0 ((_.1 - 0.72) + (0.04 * sin((s.t * 1.7)))) _.2 (_.3 - 1.5708))) boats)))))
+
+# How low the sun stands: over the left shoulder of whoever first looked.
+defn sun-view(s): hash-map("light3d" vector(0.62 (0 - (0.95 - (0.25 * s.dusk))) -0.5) "ambient" "#888888" "shadows" {"distance" 170 "size" 2048 "cascades" 2 "soft" 1})
+
+BRUSHES =:: {house: 1.1, path: 1.7, river: 2.6, fence: 0.5, tree: 0.9, floors: 0.5, erase: 1}
+
+defn brush-view(s):
+  p =: s.point
+  if (p && not(s.over) && not(s.photo)):
+    then:
+      size =: get(BRUSHES s.tool)
+      rub =: s.tool == "erase"
+      =>: vector(hash-map("ribbon" ring-around(p size) "width" 0.13 "facing" [0 1 0] "color" if(rub "#b8402c" "#fbf3dc") "fog" false))
+    else: vector()
+
+defn ring-around(p r):
+  =>: vec(mapcat(\(let([a (_ * 0.2618) x (p.0 + (r * cos(a))) z (p.1 + (r * sin(a)))] vector(x (land-y(x z) + 0.12) z))) range(25)))
+
+# The outline of what a click would change.
+defn hover-view(s):
+  hit =: s.hover
+  piece =: hit && hit.piece
+  if piece:
+    then:
+      c =: cos(piece.yaw)
+      n =: sin(piece.yaw)
+      half =: if((piece.kind == "house") 2.9 0.9)
+      at =: fn([u v] let([x (piece.at.0 + (u * c) + (v * n)) z (((piece.at.2 + (v * c)) - (u * n)))] vector(x (land-y(x z) + 0.15) z)))
+      =>: vector(hash-map("ribbon" vec(concat(at(-0.4 half) at((piece.len + 0.4) half) at((piece.len + 0.4) (0 - half)) at(-0.4 (0 - half)) at(-0.4 half))) "width" 0.16 "facing" [0 1 0] "color" if((s.tool == "erase") "#c8442e" "#fbf3dc") "fog" false))
+    else: vector()
+
+defn world-view(s):
+  look =: look-params(s)
+  still =: s.still
+  growing =: map(\(vector(_ growth(s _))) still.moving)
+  dying =: map(\(vector(_ let([k (1 - clamp(((s.t - _.gone) / FALL) 0 1))] vector(max(0.01 (k * k)) 0 max(0.03 k) 0)))) s.dying)
+  live-props =: mapcat(fn([[e k]] when((k.3 > 0.02) map(\(assoc(_ 5 (nth(_ 5) * k.3))) props-of(e)))) growing)
+  =>: concat(
+    vector(
+      hash-map("rect" vector(0 0 W H) "shader" "backdrop" "params" hash-map("night" s.dusk "yaw" s.at.yaw "pitch" s.at.pitch))
+      s.cam
+      sun-view(s)
+      styled({"mesh" "land" "pos" [-64 0 -64]} "ground" look))
+    brush-view(s) hover-view(s)
+    still.town
+    mapcat(fn([[e k]] piece-view(look e k)) growing)
+    mapcat(fn([[e k]] piece-view(look assoc(e "roof" boolean(e.p)) k)) filter(fn([[e k]] e.p) dying))
+    still.props
+    prop-batches(look live-props)
+    still.trees
+    when(seq(still.saplings) tree-batches(s look still.saplings))
+    who-view(s look)
+    vector(s.grass)
+    when((s.dusk > 0.05) glows-view(s look))
+    keep(identity vector(flakes-view(s look))))
+
+defn glows-view(s look):
+  =>: when(seq(s.still.lamps) vector(hash-map("billboards" s.still.lamps "billboard" "white" "w" 4.5 "h" 4.5 "blend" "add" "unlit" true "shader" "glow" "params" {"night" look.night})))
