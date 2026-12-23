@@ -1,18 +1,24 @@
 !ys-0
 
 # The language of the steles, without a picture. A sentence is a vector of
-# words. Seven words: three things (TOR door, MIR water, SOL lamp), PA "astir"
-# (a door open, water flowing, a lamp lit), NU "not", SA "when", and KA "as".
+# words. Eight words: three things (TOR door, MIR water, SOL lamp), PA "astir"
+# (a door open, water flowing, a lamp lit), TI "three", NU "not", SA "when", and
+# KA "as".
 #
-#   clause    [NU] thing [PA...] [NU PA...] | [NU] thing [NU] KA thing
+#   number    a run of PA and TI, worth 1 or more
+#   clause    [NU] thing [number] [NU number] | [NU] thing [NU] KA thing
 #   sentence  clause | SA clause clause
 #
-# A thing has levels: 0 and 1, or 0, 1 and 2 for a great one (`top: 2`). PA said
-# n times is "at least n", and NU before a run of PA is "less than that many".
+# A number is 3 for every TI, plus 1 for every PA after the last TI, minus 1 for
+# every other PA: "TI PA" is 4 and "PA TI" is 2, as VI and IV are in Roman
+# numerals. With no TI every PA adds 1. "PA PA PA TI" is 0, and no number.
+#
+# A thing has levels: 0 and 1, or 0 to its `top` for a great one. A number n
+# after it is "at least n", and NU before the number is "less than n".
 # So "MIR PA" is water at 1 or more, "MIR PA PA" at 2, "MIR NU PA" at 0,
 # "MIR NU PA PA" at 1 or less, and "MIR PA NU PA PA" at 1 and no more. "MIR PA
 # NU PA" asks for 1 at least and less than 1: it clashes with itself. A thing with
-# fewer levels takes more PAs than it has as its top.
+# fewer levels takes a number above its top as its top, so "TOR TI" opens a door.
 #
 # "MIR KA SOL" is water at least as astir as the lamp, and "MIR NU KA SOL" water
 # less astir than it. Only the first thing is asked to move: the level of the
@@ -37,10 +43,19 @@ defn rest-of(t):
     t.rest: 1
     else: 0
 
-defn run-of(ws): count(take-while(\(_ == "PA") ws))
+defn digit?(w): (w == "PA") || (w == "TI")
+defn run-of(ws): vec(take-while(digit? ws))
+
+# What a run of PA and TI is worth. The PAs that follow the last TI add, and so
+# do all of them where there is no TI.
+defn worth(run):
+  tis =: count(filter(\(_ == "TI") run))
+  adding =: count(take-while(\(_ == "PA") reverse(run)))
+  taking =: count(run) - (tis + adding)
+  =>: ((3 * tis) + adding) - taking
 
 # The clause at the head of ws and the words left over, or nil: {"kind" "others"
-# "lo" "hi"} for one with PA, {"kind" "others" "as" kind "less" bool} with KA.
+# "lo" "hi"} for one with a number, {"kind" "others" "as" kind "less" bool} with KA.
 defn clause-at(ws):
   outer =: first(ws) == "NU"
   a =: if(outer rest(ws) ws)
@@ -54,14 +69,20 @@ defn as-clause(kind outer less ws):
   y =: get(KINDS first(ws))
   =>: when(y vector(hash-map("kind" kind "others" outer "as" y "less" less) vec(rest(ws))))
 
+# No number before the NU is fine, but one worth nothing is a mistake on either
+# side of it. The tiles are counted off by the length of a run, not its worth.
 defn marks-clause(kind outer b):
-  lo =: run-of(b)
-  c =: drop(lo b)
-  neg =: (first(c) == "NU") && (second(c) == "PA")
-  n =: if(neg run-of(rest(c)) 0)
-  hi =: if(neg (n - 1) MOST)
-  left =: if(neg drop((n + 1) c) c)
-  =>: when(((lo > 0) || neg) vector(hash-map("kind" kind "others" outer "lo" lo "hi" hi "torn" (lo > hi)) vec(left)))
+  least =: run-of(b)
+  c =: drop(count(least) b)
+  neg =: (first(c) == "NU") && digit?(second(c))
+  under =: if(neg run-of(rest(c)) [])
+  lo =: worth(least)
+  hi =: if(neg dec(worth(under)) MOST)
+  left =: if(neg drop((count(under) + 1) c) c)
+  ok =: (seq(least) || neg) && (empty?(least) || (lo > 0)) && (hi >= 0)
+  # Only a NU can ask for less than the least: a number past MOST is just high.
+  torn =: neg && (lo > hi)
+  =>: when(ok vector(hash-map("kind" kind "others" outer "lo" lo "hi" hi "torn" torn) vec(left)))
 
 # {"idle" true} for no words, {"do" clause} or {"on" clause "do" clause} for a
 # sentence, {"torn" true} for one that asks for more than it allows ("MIR PA NU

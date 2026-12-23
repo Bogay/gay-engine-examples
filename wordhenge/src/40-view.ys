@@ -24,6 +24,7 @@ GLYPHS =::
   PA: [[0.2, 0.2, 0.48, 0.5, 0.2, 0.8], [0.52, 0.2, 0.8, 0.5, 0.52, 0.8]]
   NU: [[0.15, 0.28, 0.85, 0.28], [0.5, 0.28, 0.5, 0.6], [0.3, 0.84, 0.7, 0.84]]
   SA: [[0.5, 0.9, 0.5, 0.52], [0.2, 0.14, 0.5, 0.52, 0.8, 0.14]]
+  TI: [[0.34, 0.9, 0.34, 0.36, 0.42, 0.2, 0.56, 0.13, 0.7, 0.2, 0.76, 0.36, 0.74, 0.5]]
   KA: [[0.24, 0.36, 0.76, 0.36], [0.24, 0.64, 0.76, 0.64]]
 
 # Steles are named by letter, because the number keys count a stele's slots: the
@@ -62,18 +63,24 @@ defn lamp-view(r t astir):
       else: vector(hash-map("circle" [cx cy (t * 0.26)] "color" '#3c414c') hash-map("circle" [cx cy (t * 0.26)] "color" '#6b7281' "fill" false "line" 2))
 
 # A thing shows its steps as pips: filled up to its level, and a ring round the
-# step it rests at (no ring: it rests at none).
-defn pip(r t i lv rest):
-  x =: r.0 + (t * (0.3 + (i * 0.4)))
+# step it rests at (no ring: it rests at none). More than two are drawn smaller,
+# so that all of them fit under their thing, on a dark strip with the empty ones
+# in grey: how many there are and how many are filled both have to be counted.
+defn pip(r t i lv rest top):
+  small =: top > 2
+  size =: if(small 0.07 0.09)
+  x =: r.0 + (t * if(small (0.12 + (i * (0.76 / (top - 1)))) (0.3 + (i * 0.4))))
   y =: r.1 + (t * 0.88)
   =>:
     concat:
-      vector: hash-map("circle" [x y (t * 0.09)] "color" if((lv > i) '#f2e6b8' '#1b1d24'))
-      when (rest == (i + 1)): vector(hash-map("circle" [x y (t * 0.13)] "color" '#e0a84a' "fill" false "line" 1.5))
+      vector: hash-map("circle" [x y (t * size)] "color" if((lv > i) '#f2e6b8' if(small '#5b6270' '#1b1d24')))
+      when (rest == (i + 1)): vector(hash-map("circle" [x y (t * (size + 0.04))] "color" '#e0a84a' "fill" false "line" 1.5))
 
 defn pips(s id r t):
   thing =: first(filter(\(_.id == id) s.room.things))
-  =>: mapcat(\(pip(r t _ get(s.world.state id) rest-of(thing))) range(top-of(thing)))
+  top =: top-of(thing)
+  strip =: when((top > 2) vector(box([r.0 (r.1 + (t * 0.76)) t (t * 0.24)] '#12141a')))
+  =>: concat(strip mapcat(\(pip(r t _ get(s.world.state id) rest-of(thing) top)) range(top)))
 
 defn stele-view(s r t n):
   on =: stele-by(s.room s.pos) == n
@@ -82,6 +89,14 @@ defn stele-view(s r t n):
     box([(r.0 + (t * 0.14)) (r.1 + (t * 0.06)) (t * 0.72) (t * 0.88)] STONE)
     box([(r.0 + (t * 0.14)) (r.1 + (t * 0.8)) (t * 0.72) (t * 0.14)] light)
     label(stele-name(n) (r.0 + (t * 0.38)) (r.1 + (t * 0.2)) 2 if(on INK '#262a33')))
+
+# Far and low floor by the level it answers to, from 2 up. Far floor that needs
+# more is dimmer when lit and bluer when dark, as things further off are. Low
+# floor that floods later is a higher bank, so it is paler.
+FAR-LIT =:: ['#34322c', '#2c2a28', '#242426', '#1e2024']
+FAR-DARK =:: ['#06070a', '#080a15', '#0a0d20', '#0c102b']
+LOW-DRY =:: ['#262a33', '#323844', '#3b4250', '#454d5d']
+defn by-need(shades m): nth(shades clamp((m.need - 2) 0 3))
 
 defn cell-view(s x y):
   room =: s.room
@@ -100,8 +115,8 @@ defn cell-view(s x y):
     (m.is == "water"): concat(vector(box(r FLOOR)) water-view(r t astir s.t) when((vector(x y) == find-mark(room.cells c)) pips(s m.id r t)))
     (m.is == "lamp"): concat(vector(box(r FLOOR)) lamp-view(r t astir) pips(s m.id r t))
     (m.is == "shade"): vector(box(r if(astir '#3a3830' '#06070a')))
-    (m.is == "far"): vector(box(r if((lv > 1) '#34322c' '#06070a')))
-    (m.is == "low"): if((lv > 1) water-view(r t true s.t) vector(box(r '#262a33') box([r.0 (r.1 + (t * 0.9)) t (t * 0.1)] '#20242c')))
+    (m.is == "far"): vector(box(r by-need(if((lv >= m.need) FAR-LIT FAR-DARK) m)))
+    (m.is == "low"): if((lv >= m.need) water-view(r t true s.t) vector(box(r by-need(LOW-DRY m)) box([r.0 (r.1 + (t * 0.9)) t (t * 0.1)] '#20242c')))
     else: cons(box(r FLOOR) stele-view(s r t m.n))
 
 defn you-view(s):
@@ -179,7 +194,7 @@ defn hand-view(s):
 # ---- the notebook ----
 
 BOOK-BUTTON =:: [170, 2, 170, 24]
-BOOK =:: [250, 70, 460, 480]
+BOOK =:: [250, 50, 460, 524]
 ROW-H =: 52
 BOOK-LABEL =: "Tab: notes"
 BOOK-HELP =: "Up, Down: choose   type: write   Tab: shut"
@@ -232,13 +247,13 @@ defn cost-words(c): str(clock(c.ticks) "  " swaps-word(c.swaps))
 
 # The last screen: what every room cost, seven to a column, and the sum of the
 # rooms walked through. A room that was skipped shows a dash.
-TALLY =:: [150, 60, 660, 330]
+TALLY =:: [20, 60, 920, 330]
 
 defn tally-row(s i):
   c =: nth(s.cost i)
-  x =: TALLY.0 + 40 + (quot(i 7) * 310)
+  x =: TALLY.0 + 20 + (quot(i 7) * 296)
   y =: TALLY.1 + 70 + (mod(i 7) * 28)
-  =>: vector(label(str(i + 1) x y 2 SOFT) label(if(c cost-words(c) "-") (x + 50) y 2 if(c INK SOFT)))
+  =>: vector(label(str(i + 1) x y 2 SOFT) label(if(c cost-words(c) "-") (x + 44) y 2 if(c INK SOFT)))
 
 defn tally-view(s):
   got =: vec(remove(nil? s.cost))
@@ -246,8 +261,8 @@ defn tally-view(s):
   head =: str(count(got) " of " count(s.cost) " rooms")
   =>: concat(
     vector(box(TALLY '#14161c') frame(TALLY '#565d6b' 2)
-      label(head (TALLY.0 + 40) (TALLY.1 + 24) 3 INK)
-      label(cost-words(sum) (TALLY.0 + 40) (TALLY.1 + 282) 3 '#5fd3bc'))
+      label(head (TALLY.0 + 20) (TALLY.1 + 24) 3 INK)
+      label(cost-words(sum) (TALLY.0 + 20) (TALLY.1 + 282) 3 '#5fd3bc'))
     mapcat(\(tally-row(s _)) range(count(s.cost))))
 
 defn hint(s):

@@ -1,6 +1,6 @@
 # Wordhenge
 
-Fourteen rooms whose steles say what the room is like, in a language of seven words that nobody explains,
+Nineteen rooms whose steles say what the room is like, in a language of eight words that nobody explains,
 made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
 rewriting the rules of a room?
 
@@ -39,12 +39,13 @@ Reading this spoils the game: working it out is the puzzle.
 |---|---|
 | TOR, MIR, SOL | a door, water, a lamp |
 | PA | astir: a door open, water flowing, a lamp lit. One word for all three |
-| NU | not: before a thing, all the others; before PA, the whole run of PA after it |
+| TI | three, with the PAs beside it: one after it adds one, one before it takes one away |
+| NU | not: before a thing, all the others; before a number, less than that number |
 | SA | when |
 | KA | as: at least as astir as. NU KA is less astir than |
 
-A clause is `[NU] thing [PA...] [NU PA...]` or `[NU] thing [NU] KA thing`, and a sentence is a clause,
-or `SA clause clause`.
+A clause is `[NU] thing [number] [NU number]` or `[NU] thing [NU] KA thing`, and a sentence is a clause,
+or `SA clause clause`. A number is a run of PA, and from the fifteenth room on of PA and TI.
 
 - `TOR NU PA` is "the door is not astir". `NU TOR PA` is "what is not a door is astir": the water
   flows and the lamp is lit. One place to the left, and it means something else.
@@ -113,6 +114,42 @@ the first thing; the level of the second is read from the room.
 Room 11 (As) shows KA, 12 (Below) NU KA, in 13 (Turned round) the two things have to change places,
 and 14 (Sluice) is the loop of the last point.
 
+### From
+
+From the fifteenth room on there is TI, which is worth three, and things have up to five steps. A
+number is 3 for every TI, plus 1 for every PA after the last TI, minus 1 for every other PA. With no
+TI every PA adds 1, as before.
+
+| Number | Worth |
+|---|---|
+| `TI` | 3 |
+| `TI PA` | 4 |
+| `TI PA PA` | 5 |
+| `PA TI` | 2 |
+| `PA PA TI` | 1 |
+| `PA TI PA` | 3 |
+| `TI TI` | 6 |
+| `PA PA PA TI` | 0: not a number, so the stele has no sentence (red) |
+
+The same two tiles are another number the other way round, as IV and VI are in Roman numerals. Some
+spoken languages count down like this too: Latin 18 and 19 are "two from twenty" and "one from
+twenty", and Yoruba 15 to 19 are twenty less five down to twenty less one.
+
+Everything else stays: `MIR TI` is water at 3 or more, `MIR NU TI` at 2 or less, and `TOR TI` opens a
+door, which has no step above 1. Floors answer to a level the room gives them. Far floor that needs more
+is bluer while dark and dimmer when lit, and low floor that floods later is paler, like a higher bank.
+
+| Room | What it shows |
+|---|---|
+| 15, Three | one TI is three steps out of five, on the water and then on the lamp |
+| 16, And one | PA after TI is one more: the last floor needs four |
+| 17, From | PA before TI is one less. One stele offers both orders, and four floods the way |
+| 18, Two from | a second PA before TI takes the lamp down from two to one |
+| 19, Lock | two tiles change places on a stele with no slot to spare, with NU before a number and NU KA |
+
+In Lock the lamp must stand at four and the water at three, for the door reads three and the way
+floods at four. `MIR NU KA SOL` puts the water one under the lamp.
+
 ## A room cannot be badly made
 
 `src/30-solve.ys` walks every way through a room: every swap of the hand with a slot that can be
@@ -120,21 +157,22 @@ reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each t
 the language change, that:
 
 - every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 1, 3, 5,
-  5, 5, 4 and 5);
+  5, 5, 4, 5, 2, 2, 1, 2 and 6);
 - no room is open as you come in;
 - no room can be left without the sentence it teaches standing on a stele (`lesson` in
   `data/henge.yaml`), so a room does not let you past the rule it is about. The sentence is matched by meaning, since
-  one can now be spelt two ways;
+  one can now be spelt two ways. From and Two from are about the spelling, so there it is matched
+  by its words (`lesson-words`);
 - a room shows at most one new word that is not at work on a speaking stele as you come in.
 
-The rooms are small on purpose: 2 to 29 places each in the first nine, 24 to 372 in the last five.
-That is how many the solver looks at before it is out, and it is never 400, so trying everything gets you through. The
+The rooms are small on purpose: 2 to 29 places each in the first nine, 24 to 372 in the next five,
+and 3 to 61 in the last five. That is how many the solver looks at before it is out, and it is never 400, so trying everything gets you through. The
 tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
 
 ## How it is made
 
 - **A sentence is a vector of words**, and `src/10-words.ys` is the whole language: `parse` and
-  `settle`, about 175 lines, with no picture. `tests/words.ys` reads like a grammar.
+  `settle`, about 200 lines, with no picture. `tests/words.ys` reads like a grammar.
 - **A room is data**: rows of marks, the things, and the steles with their slots
   (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
 - **The notebook is the player's own words** (`src/35-notes.ys`): a map from sign to note, edited
