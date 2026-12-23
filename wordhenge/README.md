@@ -1,6 +1,6 @@
 # Wordhenge
 
-Five rooms whose steles say what the room is like, in a language of six words that nobody explains,
+Six rooms whose steles say what the room is like, in a language of six words that nobody explains,
 made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
 rewriting the rules of a room?
 
@@ -47,7 +47,10 @@ A clause is `[NU] thing [NU] PA`, and a sentence is a clause, or `SA clause clau
   reason to speak, such as `SA TOR NU PA TOR PA`.
 
 Each room is there for one of these: PA, NU after a thing, NU before a thing, SA, and SA reading a
-clause with NU.
+clause with NU. The room before the first SA puzzle, Waiting, teaches the amber bar instead of a
+word: its SA stele is carved whole and waits, and the one move there is lights the lamp, so the
+bar turns teal and the door opens. Before there was such a room, the first player had to be told
+what amber means to get through the SA puzzle.
 
 ## A room cannot be badly made
 
@@ -55,13 +58,13 @@ clause with NU.
 reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each time the rooms or
 the language change, that:
 
-- every room can be left, and in how many swaps at the least (2, 2, 1, 3 and 2);
+- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3 and 2);
 - no room is open as you come in;
 - no room can be left without the sentence it teaches standing on a stele (`lesson` in
   `data/henge.yaml`), so a room does not let you past the rule it is about;
 - a room shows at most one new word that is not at work on a speaking stele as you come in.
 
-The rooms are small on purpose, 3 to 29 places each, so trying everything gets you through. The
+The rooms are small on purpose, 2 to 29 places each, so trying everything gets you through. The
 tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
 
 ## How it is made
