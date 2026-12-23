@@ -1,0 +1,134 @@
+!ys-0
+
+# The report: this shift beside the last and the best one, and a strip for
+# each machine that shows what it did second by second.
+
+WAITING =: '#e8c886'
+FULL =: '#8b6fb0'
+IDLE =: '#d6ccb6'
+
+defn page-buttons(ui s):
+  tint =: \(if((s.page == _) '#ffd166' '#e4dbc7'))
+  ui =: ui-button(ui "page/rules" [1100 60 80 32] "Rules" {"color" tint("rules")})
+  =>: ui-button(ui "page/report" [1186 60 80 32] "Report" {"color" tint("report")})
+
+defn percent(part whole): if((whole > 0) quot(((200 * part) + whole) (2 * whole)) 0)
+
+# "12 times, 43%" on a rule's card, or how many plates a splitter's rule sent.
+defn rule-record(s n r):
+  recipe =: get(s.data.recipes r.do)
+  times =: if(recipe.belt carried(s.sh recipe.belt) get(s.sh.began rule-key(n r.do r.when) 0))
+  cond:
+    (s.sh.f.t == 0): ''
+    recipe.belt: str(times " sent this way")
+    else: str("ran " times if((times == 1) " time, " " times, ") percent((times * recipe.rule.ticks) s.sh.f.t) "% of the shift")
+
+# ---- the table ----
+
+# Coal for ten plates, one digit after the point; nil without a plate.
+defn coal-rate(r):
+  when ((get(r "plates") || 0) > 0):
+    n =: quot((100 * r.coal) r.plates)
+    =>: str(quot(n 10) "." rem(n 10))
+
+ROWS =::
+- [coins, Coins]
+- [sent, Orders sent]
+- [coal, Coal burnt]
+- [plates, Plates made]
+- [gears, Gears made]
+- [rate, Coal for 10 plates]
+
+defn cell(r key): if((key == "rate") coal-rate(r) get(r key))
+
+# The shift before this one: once this one is over it is in the log itself.
+defn shift-before(s): nth(reverse(s.log) if(over?(s.data s.sh) 1 0) nil)
+
+defn table-view(s):
+  shifts =: vector(score(s.data s.sh) shift-before(s) s.best)
+  at =: \(PANEL-X + 220 + (_ * 100))
+  heads =: map(\(label-right(nth(["This shift" "Last" "Best"] _) at(_) 108 14 SOFT)) range(3))
+  row =:
+    fn(i):
+      key =: first(nth(ROWS i))
+      y =: 132 + (i * 25)
+      =>: concat([label(second(nth(ROWS i)) PANEL-X y 16 INK)] map(\(label-right(shown(cell(nth(shifts _) key)) at(_) y 16 if((_ == 0) INK SOFT))) range(3)))
+  =>: concat([box([PANEL-X 128 420 1] LINE)] heads mapcat(row range(count(ROWS))))
+
+defn shown(v): if(nil?(v) "-" str(v))
+
+# ---- the strips ----
+
+defn what-color(data what):
+  case what.0:
+    'run': get-in(data.recipes [what.1 "color"])
+    'wait': WAITING
+    'full': FULL
+    else: IDLE
+
+defn what-name(data what):
+  case what.0:
+    'run': get-in(data.recipes [what.1 "name"])
+    'wait': str("Waits for " what.1 if(in?(what.1 ["plate" "gear"]) "s" ""))
+    'full': "Way out full"
+    else: "All rules off"
+
+STRIP-H =: 24
+
+# What machine n did from left to right, the whole width being a whole shift,
+# with a line where each order was due, and under it how much of the time so
+# far each thing took, the largest first.
+defn strip(s n y):
+  sh =: s.sh
+  k =: nth(s.data.machines n)
+  whole =: get(last(s.data.orders) "due") * RATE
+  px =: \(PANEL-X + ((420.0 * _) / whole))
+  runs =: get(sh.runs str(n) [])
+  ends =: conj(mapv(first rest(runs)) sh.f.t)
+  rects =: vec(mapcat(\(vector(px(_1.0) y (px(_2) - px(_1.0)) STRIP-H)) runs ends))
+  due =: vec(mapcat(\(vector((px(_.due * RATE) - 1) (y - 3) 1.5 (STRIP-H + 6))) butlast(s.data.orders)))
+  time =: spent(sh n)
+  parts =: take(6 reverse(sort-by(second time)))
+  busy =: reduce(+ 0 map(second filter(\(_.0.0 == "run") time)))
+  =>:
+    concat:
+      vector:
+        label(k.name PANEL-X (y - 26) 17 INK)
+        label-right(str("busy " percent(busy sh.f.t) "% of the time") (PANEL-X + 420) (y - 24) 14 SOFT)
+        box([PANEL-X y 420 STRIP-H] CARD)
+        hash-map("rects" rects "colors" mapv(\(what-color(s.data _.1)) runs))
+        hash-map("rects" due "color" INK)
+      mapcat: \(legend(s (_1 * 140) (y + STRIP-H + 9) _2)) [0 1 2] parts
+      mapcat: \(legend(s (_1 * 140) (y + STRIP-H + 29) _2)) [0 1 2] drop(3 parts)
+
+defn legend(s dx y part):
+  vector:
+    box([(PANEL-X + dx) (y + 3) 11 11] what-color(s.data part.0))
+    label(str(percent(part.1 s.sh.f.t) "% " what-name(s.data part.0)) (PANEL-X + dx + 16) y 13 INK)
+
+# Where the splitter sent its plates, as one bar.
+defn split-view(s y):
+  ways =: mapv(\(get(s.data.recipes _)) get(machine-of(s.data "splitter") "can"))
+  n =: mapv(\(carried(s.sh _.belt)) ways)
+  all =: max(1 (n.0 + n.1))
+  w =: (420.0 * n.0) / all
+  =>:
+    vector:
+      label("Splitter" PANEL-X (y - 26) 17 INK)
+      box([PANEL-X y 420 STRIP-H] CARD)
+      box([PANEL-X y w STRIP-H] get(ways.0 "color"))
+      box([(PANEL-X + w) y ((420.0 * n.1) / all) STRIP-H] get(ways.1 "color"))
+      label(str(n.0 " plates to the press") PANEL-X (y + STRIP-H + 6) 13 INK)
+      label-right(str(n.1 " plates to the yard") (PANEL-X + 420) (y + STRIP-H + 6) 13 INK)
+
+defn report(ui s):
+  apply ui-draw ui:
+    concat:
+      vector: label("Report" PANEL-X 58 28 INK)
+      table-view: s
+      strip: s SMELTER 332
+      strip: s PRESS 456
+      split-view: s 580
+      vector:
+        label("A black line is when an order was due." PANEL-X 648 13 SOFT)
+        label("Click a machine to change its rules." PANEL-X 666 13 SOFT)
