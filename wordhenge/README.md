@@ -14,6 +14,7 @@ sentence starts to hold. A sentence that is not one does nothing, so every try s
 | Swap a slot with your hand | stand by a stele, then 1 to 9, or click the slot |
 | Start the room again | R |
 | Go on, once you are through | Enter |
+| Skip to the next room, or go back one | N, B |
 | Open or shut the notebook | Tab, or click `Tab: notes` |
 
 The row at the bottom shows every stele's slots. Dark tiles are carved in and stay. The bar over a
