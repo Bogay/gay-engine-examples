@@ -13,6 +13,7 @@ What making a building toy that makes its own houses showed about GAY Engine, on
 | A castle: a length of its wall, a turret, a keep of five floors | 0.2, 2 and 8 ms, each made once |
 | A storehouse, a bath house, a temple's hall | 2, 3 and 8 ms, each made once |
 | Drawing a castle on empty land, and a moat round it | median 0.4, 95% under 5, worst 17 ms |
+| Fourteen residents: an update of all, one finding a way, all paths and places after a change | 0.05, 0.7, and 7 + 5 ms over two updates |
 | Putting down a whole town | under 15 ms an update, as houses arrive one an update; 40 to 50 ms once when the seal is clicked again before the last town is done |
 | In the browser (headless Chromium), an update in the sample town | at rest about 2 ms, while drawing 95% under 14, worst 21 ms |
 | In the browser, handing a frame to the graphics card | about 5 ms, 350 draws |
