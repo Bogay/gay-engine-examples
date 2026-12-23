@@ -93,22 +93,32 @@ WAYS =: set(["path" "river" "field"])
 defn way?(kind): contains?(WAYS kind)
 
 defn laid-of(lines):
-  =>: reduce(\(lay-water(lay-line(_1 _2.kind _2.id _2.pts) _2)) {} filter(\(way?(_.kind)) lines))
+  dry =: castles(lines)
+  =>: reduce(\(lay-water(lay-line(_1 _2.kind _2.id _2.pts) _2 dry)) {} filter(\(way?(_.kind)) lines))
+
+# Closed castles: water round one is a moat, and stays out of it.
+defn castles(lines): mapv(\(_.pts) filter(\(_.ring && (_.kind == "castle")) lines))
 
 # A river that closes is a pond: pieces of water across it, 3 m apart.
-defn lay-water(grid line):
+defn lay-water(grid line dry):
   if (line.ring && (line.kind == "river")):
-    then: reduce(\(lay-piece(_1 "river" line.id _2.0 _2.1)) grid across(line.pts))
+    then: reduce(\(lay-piece(_1 "river" line.id _2.0 _2.1)) grid across(line.pts dry))
     else: grid
 
-# Short pieces from side to side inside a closed line.
-defn across(pts):
+# Where the height z of the land meets a closed line, from the left.
+defn meetings(pts z):
+  cut =: fn([p q] when(((p.1 <= z) != (q.1 <= z)) (p.0 + ((q.0 - p.0) * ((z - p.1) / (q.1 - p.1))))))
+  =>: sort(keep(\(apply(cut _)) partition(2 1 pts)))
+
+# Short pieces from side to side inside a closed line, but not inside those of
+# `dry`: a place is inside where an odd number of meetings lie to its left.
+defn across(pts dry):
   zs =: map(second pts)
   row =:
     fn(z):
-      cut =: fn([p q] when(((p.1 <= z) != (q.1 <= z)) (p.0 + ((q.0 - p.0) * ((z - p.1) / (q.1 - p.1))))))
-      ends =: sort(keep(\(apply(cut _)) partition(2 1 pts)))
-      =>: mapcat(fn([[a b]] map(\(vector(vector(_ z) vector(min(b (_ + 2.5)) z))) range(a b 2.5))) partition(2 ends))
+      shores =: mapv(\(meetings(_ z)) dry)
+      wet? =: fn([ab] let([x ((ab.0.0 + ab.1.0) / 2)] not(some(fn([xs] odd?(count(filter(\(_ < x) xs)))) shores))))
+      =>: filter(wet? mapcat(fn([[a b]] map(\(vector(vector(_ z) vector(min(b (_ + 2.5)) z))) range(a b 2.5))) partition(2 meetings(pts z))))
   =>: mapcat(row range((apply(min zs) + 1.5) apply(max zs) 2.5))
 
 # Every piece of `kind` with its middle within about r of x, z.

@@ -10,7 +10,9 @@ What making a building toy that makes its own houses showed about GAY Engine, on
 | The same over a town of 40 houses | median about 4, 95% under 10, worst 15 ms |
 | Pulling a row of that town out of its place | median about 5, 95% under 10 ms for a short row and about 15 ms for one of twenty houses |
 | Twelve rows, about 80 houses, drawn one after another | median 1.1, 95% under 9.1, worst 12 ms |
-| Putting down a whole town | under 15 ms an update, as houses arrive one an update |
+| A castle: a length of its wall, a turret, a keep of five floors | 0.2, 2 and 8 ms, each made once |
+| Drawing a castle on empty land, and a moat round it | median 0.4, 95% under 5, worst 17 ms |
+| Putting down a whole town | under 15 ms an update, as houses arrive one an update; 40 to 50 ms once when the seal is clicked again before the last town is done |
 | In the browser (headless Chromium), an update in the sample town | at rest about 2 ms, while drawing 95% under 14, worst 21 ms |
 | In the browser, handing a frame to the graphics card | about 5 ms, 350 draws |
 

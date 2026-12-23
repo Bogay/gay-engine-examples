@@ -1,0 +1,71 @@
+!ys-0
+
+# The plan of a castle's line. A wall is straight from corner to corner however the
+# hand shook: a corner is laid where the line leaves the straight way from
+# the last one, and stays there while the line goes on.
+
+BEND =: 1.7            # how far the line may leave the straight way
+WALL-LOT =: 6
+TURN =: 0.45           # a turn from here on, in radians, gets a turret
+APART =: 9             # and no two stand nearer than this
+
+# The indices of the points that are corners, the line's two ends among them.
+defn corner-points(pts):
+  n =: count(pts)
+  # The point between i and j that is farthest from the straight way: [far k].
+  off =:
+    fn(i j):
+      a =: nth(pts i)
+      b =: nth(pts j)
+      far =: fn([best k] let([p nth(pts k) d p-near(p.0 p.1 a.0 a.1 b.0 b.1)] if((d > best.0) vector(d k) best)))
+      =>: reduce(far vector(0 i) range((i + 1) j 2))
+  loop [i 0 j 2 out [0]]:
+    if (j >= n):
+      then: conj(out (n - 1))
+      else:
+        far k =: off(i j)
+        =>: if((far > BEND) recur(k (k + 2) conj(out k)) recur(i (j + 2) out))
+
+defn turn-between(t0 t1): clojure::math/acos(clamp(((t0.0 * t1.0) + (t0.1 * t1.1)) -1 1))
+
+# The joints of a castle's line, as `joints` has them (src/20-plan.ys), with
+# "corner" where a turret stands: the way it looks, between the two walls.
+defn wall-joints(line):
+  ends =: mapv(\(nth(line.pts _)) corner-points(line.pts))
+  sides =: filterv(\(p-dist(_.0 _.1) > 0.5) partition(2 1 ends))
+  n =: count(sides)
+  ways =: mapv(\(way(_.0 _.1)) sides)
+  bend =:
+    fn(i):
+      before =: cond((i > 0) nth(ways (i - 1)) line.ring nth(ways (n - 1)) true nil)
+      =>: when((before && (i < n) && (turn-between(before nth(ways i)) > TURN)) before)
+  lots =:
+    fn(i):
+      a b =: nth(sides i)
+      t =: nth(ways i)
+      long =: p-dist(a b)
+      m =: max(1 int(floor(((long / WALL-LOT) + 0.5))))
+      =>: map(\(hash-map("p" p-lerp(a b min(1 ((_ * WALL-LOT) / long))) "id" str(i "." _) "turn" when((_ == 0) bend(i)) "way" t)) range(m))
+  js =: vec(mapcat(lots range(n)))
+  # Turrets that would stand in each other: the later one gives way.
+  spaced =: fn([out j] conj(out if((j.turn && some(\(_.turn && (p-dist(_.p j.p) < APART)) out)) assoc(j "turn" nil) j)))
+  =>: if((n == 0) [] conj(reduce(spaced [] js) hash-map("p" last(sides).1 "id" "e")))
+
+# Which side of a closed line is outside, as a row's `side` has it.
+defn outside(pts):
+  twice =: reduce(+ 0 map(fn([[a b]] ((a.0 * b.1) - (b.0 * a.1))) partition(2 1 pts)))
+  =>: if((twice > 0) -1 1)
+
+# The turrets of a line's joints, each a piece in the corner of two walls.
+defn turret-pieces(line js):
+  # Right beside a gate its hall needs the room.
+  gates =: keep(\(_.mid) js)
+  =>:
+    keep _ js:
+      fn(j):
+        when (j.turn && not(some(\(p-dist(_ j.p) < 4) gates)) && not(j.gate) && not(contains?(set(line.gaps) str(line.id "/" j.id "t")))):
+          f =: vector((j.turn.0 + j.way.0) (j.turn.1 + j.way.1))
+          t =: if((clojure::math/hypot(f.0 f.1) < 0.1) j.way way([0 0] f))
+          a =: vector((j.p.0 - (t.0 * 2.4)) (j.p.1 - (t.1 * 2.4)))
+          =>: hash-map("key" str(line.id "/" j.id "t") "line" line.id "kind" "turret" "at" vector(a.0 land-y(j.p.0 j.p.1) a.1) "yaw" yaw-of(t) "len" 4.8 "half" 2.2
+            "k0" 0 "k1" 0 "end0" true "end1" true "seed" rem(((line.seed * 31) + (hash-id(j.id) * 17)) 997) "mid" 0 "floors" 2 "front" false "rear" false "tilt" 0)

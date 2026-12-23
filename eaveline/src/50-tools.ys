@@ -60,7 +60,7 @@ defn front-side(s a b):
 
 defn start-stroke(s kind p):
   s =: remember(s)
-  hit =: when(((kind == "house") || (kind == "fence")) ends-near(s p kind 2.4))
+  hit =: when(contains?(ROWS kind) ends-near(s p kind 2.4))
   old =: when(hit get(s.lines hit.1))
   if (hit && (hit.2 == 1)):
     # From the end of a row, the row goes on.
@@ -78,8 +78,8 @@ defn lines-near(s a kinds r):
   near? =: fn([line] some(\((abs((_.0 - a.0)) < r) && (abs((_.1 - a.1)) < r)) line.pts))
   =>: map(\(_.id) filter(\(contains?(kinds _.kind) && near?(_)) vals(s.lines)))
 
-ROWS =: set(["house" "fence"])
-ALL-BUT-RIVER =: set(["house" "fence" "path"])
+ROWS =: set(["house" "fence" "castle"])
+ALL-BUT-RIVER =: set(["house" "fence" "castle" "path"])
 
 # The brush trails the pointer on a short string, which smooths a shaky hand
 # without moving what is drawn.
@@ -106,17 +106,20 @@ defn grow-line(s line pts tip):
   way =: way?(line.kind)
   pond =: line.kind == "river"
   # Round to its own start, a row closes.
-  ring =: (not(way) && (count(pts) > 14) && (p-dist(first(pts) last(pts)) < 1.8)) || (pond && (count(pts) > 20) && (p-dist(first(pts) last(pts)) < 2.6))
+  ring =: (not(way) && (count(pts) > 14) && (p-dist(first(pts) last(pts)) < if((line.kind == "castle") 3.2 1.8))) || (pond && (count(pts) > 20) && (p-dist(first(pts) last(pts)) < 2.6))
   pts =: if(ring conj(pts first(pts)) pts)
   grid =: if(way lay-line(s.grid line.kind line.id subvec(pts (count(line.pts) - 1))) s.grid)
   s =: merge(s hash-map("grid" grid "lines" assoc(s.lines line.id merge(line hash-map("pts" pts "side" (side || 1) "ring" ring)))))
-  s =: if((pond && ring) assoc(s "grid" lay-water(s.grid get(s.lines line.id))) s)
-  s =: if(ring assoc(s "stroke" nil "stale" true) assoc-in(s ["stroke" "tip"] tip))
+  s =: if((pond && ring) assoc(s "grid" lay-water(s.grid get(s.lines line.id) castles(vals(s.lines)))) s)
+  # A castle that closes inside a pond makes it a moat.
+  s =: if((ring && (line.kind == "castle")) regrid(s) s)
+  # The stroke ends here, with the button still down.
+  s =: if(ring merge(s {"stroke" nil "stale" true "reborn" true "after" true}) assoc-in(s ["stroke" "tip"] tip))
   touched =:
     cond:
-      (pond && ring): keys(s.lines)
+      (ring && (pond || (line.kind == "castle"))): keys(s.lines)
       way: lines-near(s tip if(pond ALL-BUT-RIVER ROWS) 9)
-      (line.kind == "house"): sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s tip ROWS 9)))
+      contains?(BUILT line.kind): sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s tip ROWS 9)))
       else: vector()
   =>: replan(assoc(s "due" into((s.due || hash-set()) remove(\(_ == line.id) touched))) line.id)
 
@@ -202,11 +205,17 @@ defn erase(s p):
     nil?(hit): s
     hit.tree: merge(s hash-map("trees" filterv(\(_ != hit.tree) s.trees) "stale" true "leaf" "tok"))
     (hit.piece && (hit.piece.kind == "bridge")): cut-way(s hit.piece.line p)
+    # Once the keep is gone its stones stand bare, as Edo castle's did from
+    # 1657 on; rubbed out again, they go too.
+    (hit.piece && contains?(FORTS hit.piece.kind)):
+      id =: last(re-find(/keep\/(.*)$/ hit.piece.key))
+      =>: merge(s hash-map("lines" assoc-in(s.lines [id "keep"] if((hit.piece.kind == "keep") "bare" "none")) "leaf" "tok"))
     hit.piece:
       line =: get(s.lines hit.piece.line)
       gaps =: conj((line.gaps || []) hit.piece.key)
       left =: remove(\(contains?(set(gaps) _)) get(s.of line.id))
       s =: assoc(s "lines" if(empty?(left) dissoc(s.lines line.id) assoc(s.lines line.id assoc(line "gaps" gaps))))
+      s =: if((empty?(left) && (line.kind == "castle")) regrid(s) s)
       =>: assoc(reduce(replan s cons(line.id sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s p ROWS 12))))) "leaf" "tok")
     else: cut-way(s hit.way p)
 
