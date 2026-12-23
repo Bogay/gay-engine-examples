@@ -30,8 +30,12 @@ Falling in the sea takes you back to the last cairn you touched (the flag turns 
 - **Everything else is built-in shapes with textures**: stacks are cylinders wearing
   `rock`, floating rocks and planks are cubes (`rock`, `planks`), the lighthouse a cylinder
   in `stripes`.
-- **The hero** is drawn as one 3D `group` of built-in shapes (its `rot` is the hero's
-  yaw, its `scale` the squash on landing), and moved as a `character` capsule with
+- **The hero** is a rigged model, `assets/hero.glb` (14,038 triangles, 17 bones), drawn with
+  the `toon` plugin: `src/25-look.ys` gives each of its five materials a look. The
+  `anim-graph` plugin picks and crossfades its clips from `animations/hero.yaml` (Idle,
+  Walk and Run by speed, Jump, Fall, Land, Cheer), and morph targets make the face: it
+  blinks, smiles at a new kite and is startled by a long fall.
+- **The hero moves** as a `character` capsule with
   `phys-move` every update (`src/20-hero.ys`): gravity, a buffered jump with coyote
   time, a short hop when the button is let go, and acceleration on the ground and in
   the air are worked out in YS.
@@ -57,6 +61,12 @@ gay shot skerrywind --input out/sk.jsonl --out out/sk.png --state out/sk.json
 
 `out/sk.json` then has `"scene": "won"`, five `true`s in `"got"` and `"falls": 0`.
 
-`assets/` is made by `python3 tools/skerrywind_art.py skerrywind`.
+`assets/` is made by `python3 tools/skerrywind_art.py skerrywind`, but for the hero, which
+a Blender 4.0 script models, rigs and animates in a few seconds, after a three-view sheet
+from an image generator:
+
+```bash
+blender -b --factory-startup --python tools/skerrywind_hero.py -- skerrywind/assets/hero.glb
+```
 
 See [FRICTION.md](FRICTION.md) for what building it showed about the engine.
