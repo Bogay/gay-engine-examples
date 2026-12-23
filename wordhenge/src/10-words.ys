@@ -1,0 +1,101 @@
+!ys-0
+
+# The language of the steles, without a picture. A sentence is a vector of
+# words. Six words: three things (TOR door, MIR water, SOL lamp), PA "astir"
+# (a door open, water flowing, a lamp lit), NU "not" for the one word after
+# it, and SA "when".
+#
+#   clause    [NU] thing [NU] PA
+#   sentence  clause | SA clause clause
+#
+# "TOR NU PA" is the door not astir. "NU TOR PA" is whatever is not a door,
+# astir. After SA the first clause is read from the room and the second is
+# made true while the first holds.
+
+KINDS =:: {TOR: door, MIR: water, SOL: lamp}
+
+# The clause at the head of ws and the words left over, or nil.
+defn clause-at(ws):
+  outer =: first(ws) == "NU"
+  a =: if(outer rest(ws) ws)
+  kind =: get(KINDS first(a))
+  b =: rest(a)
+  neg =: first(b) == "NU"
+  c =: if(neg rest(b) b)
+  =>: when((kind && (first(c) == "PA")) vector(hash-map("kind" kind "others" outer "to" not(neg)) vec(rest(c))))
+
+# {"idle" true} for no words, {"do" clause} or {"on" clause "do" clause} for a
+# sentence, nil for words that are not one.
+defn parse(ws):
+  cond:
+    empty?(ws): hash-map("idle" true)
+    (first(ws) == "SA"):
+      c1 =: clause-at(rest(ws))
+      c2 =: when(c1 clause-at(c1.1))
+      =>: when((c2 && empty?(c2.1)) hash-map("on" c1.0 "do" c2.0))
+    else:
+      c =: clause-at(ws)
+      =>: when((c && empty?(c.1)) hash-map("do" c.0))
+
+defn targets(things c): filter(\((_.kind == c.kind) != c.others) things)
+defn holds?(things state c): every?(\(get(state _.id) == c.to) targets(things c))
+defn rest-state(things): reduce(\(assoc(_1 _2.id _2.rest)) {} things)
+
+# The steles that speak in this state: whole sentences, not switched off, and
+# after SA only while the first clause holds.
+defn speaking(things state parsed off):
+  filterv _ range(count(parsed)):
+    fn(i):
+      p =: nth(parsed i)
+      =>: p && p.do && not(contains?(off i)) && (not(p.on) || holds?(things state p.on))
+
+# [stele thing value] for everything the steles `is` make so.
+defn forces(things parsed is):
+  mapcat _ is:
+    fn(i):
+      c =: get(nth(parsed i) "do")
+      =>: mapv(\(vector(i _.id c.to)) targets(things c))
+
+# The steles that want one thing two ways.
+defn clashing(fs):
+  bad =: filter(\(count(distinct(mapv(last _))) > 1) vals(group-by(second fs)))
+  =>: set(mapv(first apply(concat bad)))
+
+# Lets the steles speak until nothing changes. {"state" "live"} when it comes
+# to rest, {"clash" steles} when two disagree, {"spin" true} when it never rests
+# (a stele that undoes its own reason to speak).
+defn run-from(things parsed off state n):
+  is =: speaking(things state parsed off)
+  fs =: forces(things parsed is)
+  clash =: clashing(fs)
+  new =: reduce(\(assoc(_1 _2.1 _2.2)) rest-state(things) fs)
+  cond:
+    seq(clash): hash-map("clash" clash)
+    (new == state): hash-map("state" state "live" set(is))
+    (n > 8): hash-map("spin" true)
+    else: run-from(things parsed off new (n + 1))
+
+# Steles that clash go silent, both of them; when the room never rests, every
+# SA stele goes silent.
+defn settle-off(things parsed off):
+  r =: run-from(things parsed off rest-state(things) 0)
+  cond:
+    r.clash: settle-off(things parsed into(off r.clash))
+    r.spin: settle-off(things parsed into(off filter(\(get(nth(parsed _) "on")) range(count(parsed)))))
+    else: assoc(r "off" off)
+
+defn status(parsed r i):
+  p =: nth(parsed i)
+  cond:
+    not(p): "broken"
+    p.idle: "idle"
+    contains?(r.off i): "clash"
+    contains?(r.live i): "on"
+    else: "waiting"
+
+# What the room is like under these sentences: {"state" {thing: astir?}
+# "status" [one of idle, on, waiting, broken, clash for each stele]}.
+defn settle(things sentences):
+  parsed =: mapv(parse sentences)
+  r =: settle-off(things parsed set(vector()))
+  =>: hash-map("state" r.state "status" mapv(\(status(parsed r _)) range(count(parsed))))

@@ -1,0 +1,76 @@
+# Wordhenge
+
+Five rooms whose steles say what the room is like, in a language of six words that nobody explains,
+made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
+rewriting the rules of a room?
+
+A stele's sentence holds for the whole room while its tiles stand. Take a tile off, and the room
+changes at once: water stops, a lamp goes out, a door shuts. Put it on another stele, and that
+sentence starts to hold. A sentence that is not one does nothing, so every try shows something.
+
+| | |
+|---|---|
+| Walk | the arrow keys |
+| Swap a slot with your hand | stand by a stele, then 1 to 9, or click the slot |
+| Start the room again | R |
+| Go on, once you are through | Enter |
+
+The row at the bottom shows every stele's slots. Dark tiles are carved in and stay. The bar over a
+stele is teal while it speaks, amber while it waits, red when its tiles are not a sentence, and
+violet when it and another stele want one thing two ways.
+
+## The language
+
+Reading this spoils the game: working it out is the puzzle.
+
+| Word | Meaning |
+|---|---|
+| TOR, MIR, SOL | a door, water, a lamp |
+| PA | astir: a door open, water flowing, a lamp lit. One word for all three |
+| NU | not, for the one word after it |
+| SA | when |
+
+A clause is `[NU] thing [NU] PA`, and a sentence is a clause, or `SA clause clause`.
+
+- `TOR NU PA` is "the door is not astir". `NU TOR PA` is "what is not a door is astir": the water
+  flows and the lamp is lit. One place to the left, and it means something else.
+- After SA the first clause is read from the room and the second is made true while the first
+  holds. `SA SOL PA TOR PA` opens the door while the lamp is lit, and does not light the lamp.
+- Two steles that want one thing two ways both go silent. So does a stele that undoes its own
+  reason to speak, such as `SA TOR NU PA TOR PA`.
+
+Each room is there for one of these: PA, NU after a thing, NU before a thing, SA, and SA reading a
+clause with NU.
+
+## A room cannot be badly made
+
+`src/30-solve.ys` walks every way through a room: every swap of the hand with a slot that can be
+reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each time the rooms or
+the language change, that:
+
+- every room can be left, and in how many swaps at the least (2, 2, 1, 3 and 2);
+- no room is open as you come in;
+- no room can be left without the sentence it teaches standing on a stele (`lesson` in
+  `data/henge.yaml`), so a room does not let you past the rule it is about;
+- a room shows at most one new word that is not at work on a speaking stele as you come in.
+
+The rooms are small on purpose, 3 to 29 places each, so trying everything gets you through. The
+tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
+
+## How it is made
+
+- **A sentence is a vector of words**, and `src/10-words.ys` is the whole language: `parse` and
+  `settle`, about 100 lines, with no picture. `tests/words.ys` reads like a grammar.
+- **A room is data**: rows of marks, the things, and the steles with their slots
+  (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
+- **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`. No font and no image.
+
+```bash
+gay run wordhenge
+gay test wordhenge
+```
+
+## Not here yet
+
+Words for this and that, both and all, and a stele that speaks of another stele; a notebook; people
+to talk to. [FRICTION.md](FRICTION.md) has what making it showed about the engine.

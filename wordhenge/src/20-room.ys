@@ -1,0 +1,60 @@
+!ys-0
+
+# A room: rows of marks, the things the words are about, and the steles with
+# their slots. `#` is wall, `@` the way in, `E` the way out; every thing and
+# stele names its own mark, and a lamp also the mark of the floor it lights.
+#
+# A door lets you through while astir, a water bed while its water is not,
+# shaded floor while its lamp is. Steles and lamp posts are always in the way.
+
+defn row-hits(cells m y): mapv(\(vector(_ y)) filter(\(get-in(cells vector(y _)) == m) range(count(nth(cells y)))))
+defn find-mark(cells m): first(mapcat(\(row-hits(cells m _)) range(count(cells))))
+
+defn prepare(room):
+  cells =: mapv(\(mapv(str _)) room.rows)
+  marks =: reduce(\(assoc(_1 _2.mark hash-map("is" _2.kind "id" _2.id))) {} room.things)
+  marks =: reduce(\(if(_2.shade assoc(_1 _2.shade hash-map("is" "shade" "id" _2.id)) _1)) marks room.things)
+  marks =: reduce(\(assoc(_1 get(nth(room.steles _2) "mark") hash-map("is" "stele" "n" _2))) marks range(count(room.steles)))
+  =>: merge(room hash-map("cells" cells "w" count(first(cells)) "h" count(cells) "marks" marks
+      "at" mapv(\(find-mark(cells _.mark)) room.steles) "start" find-mark(cells "@") "exit" find-mark(cells "E")))
+
+defn cell(room x y): get-in(room.cells vector(y x))
+
+defn open?(room state x y):
+  c =: cell(room x y)
+  m =: get(room.marks c)
+  cond:
+    not(c): false
+    (c == "#"): false
+    not(m): true
+    (m.is == "door"): get(state m.id)
+    (m.is == "water"): not(get(state m.id))
+    (m.is == "shade"): get(state m.id)
+    else: false
+
+defn steps(p): vector(vector((p.0 + 1) p.1) vector((p.0 - 1) p.1) vector(p.0 (p.1 + 1)) vector(p.0 (p.1 - 1)))
+
+defn spread(room state seen front):
+  if empty?(front):
+    =>: seen
+    else:
+      more =: distinct(filter(\(not(contains?(seen _)) && open?(room state _.0 _.1)) mapcat(steps front)))
+      =>: spread(room state into(seen more) more)
+
+# Every cell that can be walked to from p.
+defn region(room state p): spread(room state set(vector(p)) vector(p))
+
+# The stele next to p, as its number.
+defn stele-by(room p): first(keep(\(get-in(room.marks vector(cell(room _.0 _.1) "n"))) steps(p)))
+
+defn sentences(slots): mapv(\(vec(remove(nil? _))) slots)
+defn world(room slots): settle(room.things sentences(slots))
+defn first-slots(room): mapv(\(vec(_.slots)) room.steles)
+
+# Slot i of stele n and the hand change places: [slots hand], or nil when the
+# tile is carved in or there is nothing to move.
+defn swap(room slots hand n i):
+  row =: nth(slots n)
+  tile =: nth(row i nil)
+  ok =: (i < count(row)) && not(some(\(_ == i) get(nth(room.steles n) "fixed"))) && (tile || hand)
+  =>: when(ok vector(assoc(slots n assoc(row i hand)) tile))
