@@ -60,6 +60,80 @@ defn row-or-start(y): \(or-else(on-row(y _2) filterv(partial(contains? set([_1.s
 defn rows-of(room habit): filterv(\(rite-out?(room habit(_))) range(1 (room.h - 1)))
 defn rows-that-pass(habit): mapv(\(rows-of(_ habit)) rites)
 
+# ---- the habit of going forward ----
+#
+# The first player walked as far on as he could at every line, pressed Enter and
+# was through a room without reading it. These are the ways to do that. Each gives
+# the cells of a place one would wait on; a habit passes when any choice among them
+# does, with every swap there is allowed on the way. `node.old` is what could be
+# walked to before the last line was spoken, nil before the first.
+
+# The cells that can ever be stood on, and how far each is from the start by them.
+defn all-floor(room):
+  =>: set(filter(\(not(contains?(set(vector(nil "wall" "stele" "lamp")) floor-kind(room _)))) mapcat(\(map(partial(vector _) range(room.h))) range(room.w))))
+defn floor-kind(room p):
+  c =: cell(room p.0 p.1)
+  =>: if((c == "#") "wall" get-in(room.marks vector(c "is") "plain"))
+defn layers(cells all):
+  seen =: set(apply(concat all))
+  more =: set(filter(\(contains?(cells _) && not(contains?(seen _))) mapcat(steps peek(all))))
+  =>: if(empty?(more) all layers(cells conj(all more)))
+# Along the floor one can walk now, or, where the way back to the start is shut,
+# along all the floor there is.
+defn furthest-walk(room reg):
+  by =: if(contains?(reg room.start) reg all-floor(room))
+  =>: vec(first(filter(seq map(\(filter(partial(contains? reg) _)) reverse(layers(by vector(set(vector(room.start)))))))))
+
+defn new-floor(room node):
+  new =: remove(partial(contains? (node.old || set([]))) node.reg)
+  =>: if(node.old if(seq(new) vec(new) vec(node.reg)) furthest-walk(room node.reg))
+defn off(p q): ((p.0 - q.0) * (p.0 - q.0)) + ((p.1 - q.1) * (p.1 - q.1))
+defn by-the-exit(room node):
+  least =: reduce(min 1000000 map(\(off(_ room.exit)) node.reg))
+  =>: filterv(\(off(_ room.exit) == least) node.reg)
+defn furthest-on(room node): furthest-walk(room node.reg)
+
+# The places before each line, each with what could be walked to before the last,
+# for someone who waits on the cells of `pick`.
+defn swapped-to(room node): map(\(assoc(_ "old" node.old)) vals(by-key(room vector(node))))
+defn once(nodes): vals(into({} map(\(vector(vector(key-of(_) _.old) _)) nodes)))
+defn spoken-at(room pick i node): map(\(assoc(_ "old" node.reg)) speak-from(room node i pick(room node)))
+defn line-on(room pick nodes i):
+  =>: once(mapcat(partial(swapped-to room) mapcat(partial(spoken-at room pick i) remove(partial(out? room) nodes))))
+defn habit-places(room pick):
+  start =: once(swapped-to(room spot(room first-slots(room) room.hand room.start)))
+  =>: reductions(partial(line-on room pick) start range(count(room.rite)))
+defn habit-out?(room pick): boolean(some(\(some(partial(out? room) _)) habit-places(room pick)))
+
+# Ways that go by the dots alone: the low floor that floods last or else the far
+# floor that is lit first, and the other way about.
+defn floor-is(room is p): get-in(room.marks vector(cell(room p.0 p.1) "is")) == is
+defn need-at(room p): get-in(room.marks vector(cell(room p.0 p.1) "need"))
+defn best(room is better cells):
+  mine =: filterv(partial(floor-is room is) cells)
+  need =: when(seq(mine) apply(better map(partial(need-at room) mine)))
+  =>: filterv(\(need-at(room _) == need) mine)
+defn low-first(room node): or-else(best(room "low" max node.reg) or-else(best(room "far" min node.reg) vec(node.reg)))
+defn far-first(room node): or-else(best(room "far" min node.reg) or-else(best(room "low" max node.reg) vec(node.reg)))
+FORWARD =: vector(new-floor by-the-exit furthest-on)
+defn try-habits(habits): mapv(\(mapv(partial(habit-out? _) habits)) rites)
+
+# Where the cells lie that are good at each line, for someone who has done right so
+# far: [on floor that could be walked to before the last line, on floor that is new].
+defn good-ones(room):
+  all =: rite-places(room anywhere)
+  good =: good-places(room all)
+  places =: vec(habit-places(room all-of))
+  =>: mapv(partial(sides room good places) range(1 count(room.rite)))
+defn all-of(room node): vec(node.reg)
+defn sides(room good places i):
+  in =: filter(\(contains?(nth(good i) key-of(_))) nth(places i))
+  got =: frequencies(mapcat(partial(good-sides room i nth(good (i + 1))) in))
+  =>: mapv(\(get(got _ 0)) vector("old" "new"))
+defn good-sides(room i later node):
+  alive =: map(key filter(\(val(_) == "alive") fates(room node i later)))
+  =>: map(\(if(contains?(node.old _) "old" "new")) alive)
+
 defn carved(room): assoc(room "steles" mapv(\(assoc(_ "fixed" vec(range(count(_.slots))))) room.steles))
 defn on-carved?(room): every?(\(contains?(set(get(nth(room.steles _.stele) "fixed")) _.slot)) room.rite)
 defn numbers(room): mapv(\(get(get(world(room _) "state") "lamp")) reductions(written first-slots(room) room.rite))
@@ -78,12 +152,15 @@ defn numbers(room): mapv(\(get(get(world(room _) "state") "lamp")) reductions(wr
   expect("a room brings at most one word it does not show at work" mapv(unexplained range(count(rooms))) [1 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0])
   expect("the last four rooms have a rite and no lesson" [mapv(\(_.name) drop(21 rooms)) mapv(\(_.name) rites) some(\(_.lesson) rites)] [["Rite" "Order" "Clash" "Burden"] ["Rite" "Order" "Clash" "Burden"] nil])
   expect("a rite writes to carved slots only" every?(on-carved? rites) true)
-  expect("the lamp's level before the first line and after each" mapv(numbers rites) [[0 3 4] [0 3 4 3 2] [3 2 3 0 4] [2 3 3 3 4]])
-  expect("the way out can be walked to after the last line, not before" mapv(way-out-from rites) [2 4 4 4])
-  expect("cells caught, doomed and alive at each line" mapv(rite-report rites) [[[0 0 13] [47 0 2]] [[28 10 12] [12 18 3] [9 21 3] [33 0 3]] [[4 0 23] [4 23 2] [17 15 4] [30 0 1]] [[0 0 26] [47 84 2] [18 90 2] [90 0 2]]])
+  expect("the lamp's level before the first line and after each" mapv(numbers rites) [[0 3 4] [1 4 3 5 2] [3 2 3 0 4 3] [2 3 3 3 4]])
+  expect("the way out can be walked to after the last line, not before" mapv(way-out-from rites) [2 4 5 4])
+  expect("cells caught, doomed and alive at each line" mapv(rite-report rites) [[[0 0 13] [47 0 2]] [[38 12 2] [13 12 2] [24 10 6] [25 0 2]] [[15 0 15] [16 15 2] [26 14 2] [37 17 3] [57 0 3]] [[0 0 124] [62 81 2] [20 86 2] [86 0 2]]])
   expect("whoever stays at the start is caught" mapv(\(rite-out?(_ staying)) rites) [false false false false])
   expect("and whoever goes as far right as can be" mapv(\(rite-out?(_ furthest)) rites) [false false false false])
   expect("and whoever goes to the right end of one row" rows-that-pass(row-end) [[] [] [] []])
   expect("and whoever keeps to one row, and to the start until it is there" rows-that-pass(row-or-start) [[4] [] [] []])
   expect("or to the furthest right until it is there" rows-that-pass(row-or-right) [[4] [] [] []])
+  expect("whoever waits on new floor, by the exit or furthest on is caught, but for new floor in Rite" try-habits(FORWARD) [[true false false] [false false false] [false false false] [false false false]])
+  expect("the most dots on low floor, or the fewest on far floor, do not lead through Order or Clash" subvec(try-habits(vector(low-first far-first)) 1 3) [[false false] [false false]])
+  expect("good cells on old floor and on new, from the second line on" mapv(good-ones rites) [[[0 2]] [[2 0] [0 6] [2 0]] [[0 2] [2 0] [0 3] [3 0]] [[2 0] [0 2] [2 0]]])
   expect("only Burden needs a swap" mapv(\(rite-out?(carved(_) anywhere)) rites) [true true true false]))

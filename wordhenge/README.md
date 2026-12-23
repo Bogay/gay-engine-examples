@@ -181,9 +181,20 @@ carries as many dots as the level it answers to, since you must know it beforeha
 | Room | Its lines bring the lamp to | What it asks |
 |---|---|---|
 | 22, Rite | 3, 4 | reading the line before it is spoken: at four only the high bank stays dry |
-| 23, Order | 3, 4, 3, 2 | `TI`, `TI PA`, `PA TI PA` and `PA TI`, with water that follows the lamp |
-| 24, Clash | 2, 3, 0, 4 | the third line looks like four, but clashes with a carved `NU TI PA`, so all falls to 0 |
+| 23, Order | 4, 3, 5, 2 | `TI PA`, `PA TI PA`, `PA TI TI` and `PA TI`, with water that follows the lamp |
+| 24, Clash | 2, 3, 0, 4, 3 | the third line looks like four, but clashes with a carved `NU TI PA`, so all falls to 0 |
 | 25, Burden | 4, 4, 4, 5 | the water is to be two and then three; as the rite is given it is three and then four |
+
+The first player walked through an earlier Clash in 22 seconds by going as far forward as he could and
+pressing Enter: the rooms were corridors, and the sentences need not be read. Now they fork, and
+what a line has opened further on is mostly what the next one shuts.
+
+- In Order the lamp goes up and down by turns. The good place is the bank by the way in for two
+  lines, and then a floor in the middle of the room for two more.
+- In Clash the third line shuts the lit floor that leads on, and the dry bank behind you stays. Whoever
+  reads it as four leaves that bank for the lit floor or for the high bank beyond it, which is cut off.
+  At 0 two banks with the same dots come within reach, and the one nearer the exit has no way out.
+- In Burden the first line lights a way along the north wall that goes nowhere.
 
 In Burden there is one loose tile: the PA goes from the lamp's stele to the front of the number that
 the rite will write on the water's. Clash and Burden show every line still to come, because a place there
@@ -215,6 +226,13 @@ cut the part you walk in into pieces, so it asks for every cell. The tests prove
 - waiting without reading does not pass: staying at the start, going as far right as can be, going to the
   right end of one row, or keeping to one row. The one exception is the fourth row of Rite, which is the
   high bank itself;
+- going forward without reading does not pass Order, Clash or Burden: waiting on floor that the last
+  line opened, on the cell nearest the exit, or on the one furthest from the start on foot, whichever
+  of several such cells it is. New floor does pass Rite, which is there to teach how a rite goes;
+- going by the dots alone, to the low floor with the most or the far floor with the fewest, does not
+  pass Order or Clash;
+- at two lines of Order, Clash and Burden every good cell is on floor that could be walked to before
+  the last line was spoken;
 - Burden cannot be passed without a swap, and the others have none.
 
 The rooms are small on purpose: 2 to 29 places each in the first nine, 24 to 372 in the next five,
