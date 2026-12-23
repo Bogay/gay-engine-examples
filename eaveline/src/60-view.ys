@@ -53,7 +53,41 @@ defn mark-lines(lines widths color):
   flat =: mapv(\(vec(mapcat(fn([p] vector(((p.0 + HALF) * MARK-K) ((p.1 + HALF) * MARK-K))) _))) lines)
   =>: when(seq(flat) mapv(\(hash-map("polylines" flat "width" (_ * MARK-K) "color" color "joint" "round" "cap" "round" "blend" "add")) widths))
 
+defn mark-points(pts): vec(mapcat(\(vector(((_.0 + HALF) * MARK-K) ((_.1 + HALF) * MARK-K))) pts))
+
+# The second picture: rice fields in r, raked gardens in g, moss in b.
+defn plots-view(s):
+  fields =: mapv(\(_.pts) filter(\((_.kind == "field") && (count(_.pts) > 1)) vals(s.lines)))
+  =>: hash-map("canvas" "plots" "size" [1024 1024] "background" "black" "draw"
+    vec(concat(
+      mark-lines(fields [6.4] vector(1 0 0))
+      mapv(\(hash-map("poly" mark-points(_.pts) "color" vector(0 1 0) "blend" "add")) gardens(s))
+      mapv(\(hash-map("circle" vector(((_.1 + HALF) * MARK-K) ((_.3 + HALF) * MARK-K) (_.5 * 12)) "color" vector(0 0 1) "blend" "add")) rocks(s)))))
+
+defn gardens(s): filter(\(_.ring && (_.kind == "fence")) vals(s.lines))
+
+# Three stones stand in a raked garden.
+defn rocks(s):
+  =>:
+    mapcat _ gardens(s):
+      fn(line):
+        m =: ring-middle(line)
+        a0 =: luck(line.seed 4) * 6.28
+        =>:
+          for [i range(3) :let [a (a0 + (i * 2.2)) r (1.3 + (1.1 * luck(line.seed i))) x (m.0 + (r * cos(a))) z (m.1 + (r * sin(a)))] :when free?(s x z 0.6)]:
+            =>: vector("rock" x land-y(x z) z a (0.65 + (0.5 * luck(line.seed (i + 9)))))
+
+# A scarecrow and a heron in every field that is big enough.
+defn field-things(s):
+  =>:
+    mapcat _ filter(\((_.kind == "field") && (count(_.pts) > 9)) vals(s.lines)):
+      fn(line):
+        n =: count(line.pts)
+        at =: fn([kind i side] let([p nth(line.pts i) x (p.0 + side) z (p.1 + (side * 0.6))] vector(kind x land-y(x z) z (luck(line.seed i) * 6.28) 1)))
+        =>: vector(at("scare" quot(n 3) 0.8) at("heron" quot((n * 3) 4) -1))
+
 defn marks-view(s):
+  ponds =: mapv(\(_.pts) filter(\(_.ring && (_.kind == "river")) vals(s.lines)))
   of =: \(mapv(fn([l] l.pts) filter(fn([l] ((l.kind == _) && (count(l.pts) > 1))) vals(s.lines))))
   lots =:
     keep _ vals(s.stand):
@@ -66,6 +100,7 @@ defn marks-view(s):
     vec(concat(
       mark-lines(of("path") [4.6 4 3.4 2.8 2.2] vector(FIFTH 0 0))
       mark-lines(of("river") [8.4 7.2 6 4.8 3.6] vector(0 FIFTH 0))
+      mapv(\(hash-map("poly" mark-points(_) "color" vector(0 1 0) "blend" "add")) ponds)
       mark-lines(lots [8.2 7.4 6.6 6 5.6] vector(0 0 FIFTH)))))
 
 # ---- what is kept
@@ -77,25 +112,27 @@ defn still-view(s):
   now =: \(((s.t - _.born) > 0.7))
   =>: hash-map(
     "town" vec(mapcat(\(piece-view(look _ nil)) still))
-    "props" prop-batches(look concat(mapcat(props-of still) wells(s)))
+    "props" prop-batches(look concat(mapcat(props-of still) yard-things(s) field-things(s)))
     "moving" vec(remove(\(settled?(s _)) all))
     "trees" vec(tree-batches(s look filter(now s.trees)))
     "saplings" vec(remove(now s.trees))
     "marks" marks-view(s)
+    "plots" plots-view(s)
+    "turning" filterv(\(contains?(set(["wheel" "carp"]) _.p.kind)) still)
     "lamps" lamps-of(still))
 
 # A closed row has a yard, and a yard has a well.
+defn yard-things(s): concat(wells(s) rocks(s))
+
 defn wells(s):
   =>:
-    keep _ filter(\(_.ring) vals(s.lines)):
+    keep _ filter(\(_.ring && (_.kind == "house")) vals(s.lines)):
       fn(line):
-        n =: count(line.pts)
-        x =: reduce(+ 0 map(first line.pts)) / n
-        z =: reduce(+ 0 map(second line.pts)) / n
+        x z =: ring-middle(line)
         =>: when(free?(s x z 1) vector("well" x land-y(x z) z luck(line.seed 2) 1))
 
 defn lamps-of(still):
-  =>: vec(mapcat(\(vector(_.1 (_.2 + if((_.0 == "lamp") -0.2 1.1)) _.3)) filter(\((_.0 == "lamp") || (_.0 == "toro")) mapcat(props-of still))))
+  =>: vec(mapcat(\(vector(_.1 (_.2 + if((_.0 == "toro") 1.1 -0.2)) _.3)) filter(\(contains?(set(["lamp" "toro" "festoon"]) _.0)) mapcat(props-of still))))
 
 # Called at the end of an update: keeps what is ready up to date.
 defn keep-still(s):
@@ -106,7 +143,7 @@ defn keep-still(s):
 
 # ---- the grass and what falls through the air
 
-TUFT-N =: 1500
+TUFT-N =: 900
 defn tuft-spots():
   =>:
     vec:
@@ -114,7 +151,7 @@ defn tuft-spots():
         fn(i):
           a =: luck(i 1) * 6.28318
           # In little groups, thinner towards the rim.
-          r =: 56 * clojure::math/pow(luck(quot(i 3) 2) 0.6)
+          r =: 52 * clojure::math/pow(luck(quot(i 3) 2) 0.6)
           b =: luck(quot(i 3) 4) * 6.28318
           =>: vector(((r * cos(b)) + (0.7 * cos(a))) ((r * sin(b)) + (0.7 * sin(a))))
 
@@ -122,7 +159,7 @@ TUFTS =: tuft-spots()
 
 defn grass-view(look):
   pairs =: partition(2 TUFTS)
-  =>: styled(hash-map("mesh" "tuft" "meshes" vec(mapcat(\(vector(first(_) land-y(first(_) second(_)) second(_))) pairs)) "rots" mapv(\(luck(_ 7) * 6.28) range(TUFT-N)) "scales" mapv(\(between(_ 8 0.7 1.3)) range(TUFT-N))) "tuft" assoc(look "root" TUFTS))
+  =>: styled(hash-map("mesh" "tuft" "color" [1 1 1 0.99] "meshes" vec(mapcat(\(vector(first(_) land-y(first(_) second(_)) second(_))) pairs)) "rots" mapv(\(luck(_ 7) * 6.28) range(TUFT-N)) "scales" mapv(\(between(_ 8 0.7 1.3)) range(TUFT-N))) "tuft" assoc(look "root" TUFTS))
 
 FLAKES =: 260
 FLAKE-SPOTS =: vec(for([i range(FLAKES) k [1 2 3]] luck((i + 5) (k * 1.7))))
@@ -131,24 +168,25 @@ FLAKE-SPOTS =: vec(for([i range(FLAKES) k [1 2 3]] luck((i + 5) (k * 1.7))))
 defn flakes-view(s look):
   n =: nth([90 0 60 260] s.season)
   spots =: vec(take((n * 3) FLAKE-SPOTS))
-  =>: when((n > 0) hash-map("mesh" "flake" "meshes" spots "unlit" true "shader" "flake" "params" merge(look hash-map("root" spots "mid" vector(s.at.x land-y(s.at.x s.at.z) s.at.z)))))
+  =>: when((n > 0) hash-map("mesh" "flake" "color" [1 1 1 0.99] "meshes" spots "unlit" true "shader" "flake" "params" merge(look hash-map("root" spots "mid" vector(s.at.x land-y(s.at.x s.at.z) s.at.z)))))
 
 # ---- the whole view
 
 defn who-view(s look):
   spots =: map(\(vector(spot-of(s _) _)) s.walkers)
   bob =: fn([w] (0.05 * abs(sin((s.t * 7) + (w.look * 9)))))
-  folk =: group-by(\(int(floor((_.1.look * 4)))) spots)
+  folk =: group-by(\(nth(FOLK int(floor((_.1.look * 4))))) spots)
   boats =: map(\(spot-of(s _)) s.boats)
   of =: fn([mesh all] styled(hash-map("mesh" mesh "meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) all)) "rots" mapv(\(nth(_ 3)) all)) "town" look))
   =>: concat(
-    map(\(assoc(of("walker" map(fn([[p w]] vector(p.0 (p.1 + bob(w)) p.2 p.3)) val(_))) "color" nth(["#ffffff" "#ffe2c0" "#d8e6ff" "#ffd0d0"] key(_)))) folk)
-    when(seq(boats) vector(of("boat" map(\(vector(_.0 ((_.1 - 0.72) + (0.04 * sin((s.t * 1.7)))) _.2 (_.3 - 1.5708))) boats)))))
+    map(\(of(key(_) map(fn([[p w]] vector(p.0 (p.1 + bob(w)) p.2 p.3)) val(_)))) folk)
+    when((s.wet > 0.4) map(\(of(if(key(_) "umbrella" "umbrella-b") map(first val(_)))) group-by(\(_.1.look < 0.6) spots)))
+    when(seq(boats) vector(of("boat" map(\(vector(_.0 ((_.1 - 0.48) + (0.04 * sin((s.t * 1.7)))) _.2 (_.3 - 1.5708))) boats)))))
 
 # How low the sun stands: over the left shoulder of whoever first looked.
 defn sun-view(s): hash-map("light3d" vector(0.62 (0 - (0.95 - (0.25 * s.dusk))) -0.5) "ambient" "#888888" "shadows" {"distance" 170 "size" 2048 "cascades" 2 "soft" 1})
 
-BRUSHES =:: {house: 1.1, path: 1.7, river: 2.6, fence: 0.5, tree: 0.9, floors: 0.5, erase: 1}
+BRUSHES =:: {house: 1.1, path: 1.7, river: 2.6, field: 3.2, fence: 0.5, tree: 0.9, floors: 0.5, erase: 1}
 
 defn brush-view(s):
   p =: s.point
@@ -196,6 +234,7 @@ defn world-view(s):
     still.trees
     when(seq(still.saplings) tree-batches(s look still.saplings))
     who-view(s look)
+    wild-view(s look)
     vector(s.grass)
     when((s.dusk > 0.05) glows-view(s look))
     keep(identity vector(flakes-view(s look))))

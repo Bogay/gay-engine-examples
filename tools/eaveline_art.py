@@ -16,7 +16,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 RATE = 44100
-SIGNS = "家道川垣木階消戻進春夏秋冬夜昼町白軒の線"
+AIR = 16000
+SIGNS = "家道川田垣木階消戻進春夏秋冬夜昼雨晴町白見聞帖軒の線店門井橋廊鳥舟車池庭社札灯鐘茅塔鯉蛍花"
 
 
 def save(name, x):
@@ -52,11 +53,62 @@ def pluck(freq, secs):
     return out * np.exp(-t * 1.6) * np.minimum(1, (secs - t) * 20)
 
 
+def loop(x, over=1.0):
+    """The end faded into the start, so that it goes round without a click."""
+    n = int(over * AIR)
+    k = np.linspace(0, 1, n)
+    x[:n] = x[:n] * np.sqrt(k) + x[-n:] * np.sqrt(1 - k)
+    return x[:-n]
+
+
+def hiss(secs, low, high, seed):
+    """Noise between two pitches."""
+    n = int(AIR * secs)
+    f = np.fft.rfft(np.random.default_rng(seed).standard_normal(n))
+    hz = np.fft.rfftfreq(n, 1 / AIR)
+    f *= 1 / (1 + (low / np.maximum(hz, 1)) ** 4) / (1 + (hz / high) ** 4)
+    x = np.fft.irfft(f, n)
+    return x / np.abs(x).max()
+
+
+def airs():
+    """What the day, the night and the rain sound like, a loop each."""
+    secs = 13
+    t = np.arange(int(AIR * secs)) / AIR
+    dice = np.random.default_rng(3)
+    wind = hiss(secs, 120, 500, 1) * (0.6 + 0.4 * np.sin(2 * np.pi * t / 6))
+    day = wind * 0.5
+    for at in (1.4, 1.75, 4.9, 7.2, 7.5, 7.8, 10.6):
+        # A bush warbler, more or less: a held note and a quick turn.
+        k = t - at
+        base = 1500 + 500 * dice.random()
+        hold = np.where((k > 0) & (k < 0.22), np.sin(2 * np.pi * base * k) * np.sin(np.pi * np.clip(k / 0.22, 0, 1)), 0)
+        j = k - 0.26
+        turn = np.where((j > 0) & (j < 0.16), np.sin(2 * np.pi * (base * 1.5 * j + 2600 * j * j)) * np.sin(np.pi * np.clip(j / 0.16, 0, 1)), 0)
+        day += 0.09 * (hold + turn)
+    night = wind * 0.3
+    for f, rate, amp in ((3100, 2.3, 0.07), (3900, 1.7, 0.05), (4500, 3.1, 0.03)):
+        chirp = np.clip(np.sin(2 * np.pi * rate * t + f), 0, 1) ** 2 * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 31 * t)))
+        night += amp * np.sin(2 * np.pi * f * t) * chirp
+    rain = hiss(secs, 700, 5200, 5) * 0.55 + hiss(secs, 90, 400, 6) * 0.25
+    for at in dice.random(170) * (secs - 0.1):
+        k = t - at
+        rain += np.where((k > 0) & (k < 0.03), np.sin(2 * np.pi * (900 + 1500 * dice.random()) * k) * np.exp(-np.clip(k, 0, 1) * 160), 0) * 0.16 * dice.random()
+    for name, x in (("day", day), ("night", night), ("rain", rain)):
+        x = loop(x)
+        with wave.open(str(OUT / f"air-{name}.wav"), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(AIR)
+            f.writeframes((x / np.abs(x).max() * 0.5 * 32767).astype("<i2").tobytes())
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save("tok", knock([(820, 1, 38), (1710, 0.5, 60), (2630, 0.2, 90)], 0.25, 60))
     save("gate", knock([(190, 1, 14), (402, 0.6, 20), (810, 0.3, 34)], 0.6, 25, 0.2, 2))
     save("pluck", pluck(293.66, 1.8))
+    airs()
     Image.new("RGBA", (4, 4), "white").save(OUT / "white.png")
     if len(sys.argv) > 1:
         text = SIGNS + "".join(map(chr, range(32, 127)))

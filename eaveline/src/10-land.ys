@@ -33,7 +33,11 @@ defn land-hit(ray):
           ((n > 12) || (abs(miss) < 0.01)): vector(x z)
           else: recur((t - (miss / d.1)) (n + 1))
 
-defn on-land(p): vector(clamp(p.0 (4 - HALF) (HALF - 4)) clamp(p.1 (4 - HALF) (HALF - 4)))
+# The nearest place to p that is well inside the land's round edge.
+RIM =: 54
+defn on-land(p):
+  r =: clojure::math/hypot(p.0 p.1)
+  =>: if((r > RIM) vector((p.0 * (RIM / r)) (p.1 * (RIM / r))) p)
 
 # ---- lines on the ground: points are [x z]
 
@@ -79,8 +83,28 @@ defn lay-line(grid kind id pts):
       then: recur(lay-piece(g kind id nth(pts (i - 1)) nth(pts i)) (i + 1))
       else: g
 
+# Lines that lie on the ground, and don't stand on it.
+WAYS =: set(["path" "river" "field"])
+defn way?(kind): contains?(WAYS kind)
+
 defn laid-of(lines):
-  =>: reduce(\(lay-line(_1 _2.kind _2.id _2.pts)) {} filter(\((_.kind == "path") || (_.kind == "river")) lines))
+  =>: reduce(\(lay-water(lay-line(_1 _2.kind _2.id _2.pts) _2)) {} filter(\(way?(_.kind)) lines))
+
+# A river that closes is a pond: pieces of water across it, 3 m apart.
+defn lay-water(grid line):
+  if (line.ring && (line.kind == "river")):
+    then: reduce(\(lay-piece(_1 "river" line.id _2.0 _2.1)) grid across(line.pts))
+    else: grid
+
+# Short pieces from side to side inside a closed line.
+defn across(pts):
+  zs =: map(second pts)
+  row =:
+    fn(z):
+      cut =: fn([p q] when(((p.1 <= z) != (q.1 <= z)) (p.0 + ((q.0 - p.0) * ((z - p.1) / (q.1 - p.1))))))
+      ends =: sort(keep(\(apply(cut _)) partition(2 1 pts)))
+      =>: mapcat(fn([[a b]] map(\(vector(vector(_ z) vector(min(b (_ + 2.5)) z))) range(a b 2.5))) partition(2 ends))
+  =>: mapcat(row range((apply(min zs) + 1.5) apply(max zs) 2.5))
 
 # Every piece of `kind` with its middle within about r of x, z.
 defn laid-near(grid kind x z r):
@@ -97,5 +121,16 @@ defn laid-near(grid kind x z r):
         =>: recur(i (j + 1) if(here into(out filter(\(_.0 == kind) here)) out))
 
 # How far x, z is from the nearest `kind`, up to r (r when there is none).
+# The nearest point of `kind` to x, z: [how far, the point], or nil.
+defn laid-point(grid kind x z r):
+  spot =:
+    fn(l):
+      dx =: l.3 - l.1
+      dz =: l.4 - l.2
+      k =: clamp(((((x - l.1) * dx) + ((z - l.2) * dz)) / max(0.0001 ((dx * dx) + (dz * dz)))) 0 1)
+      q =: vector((l.1 + (k * dx)) (l.2 + (k * dz)))
+      =>: vector(p-dist([x z] q) q)
+  =>: first(sort-by(first map(spot laid-near(grid kind x z r))))
+
 defn laid-dist(grid kind x z r):
   =>: reduce(\(min(_1 p-near(x z _2.1 _2.2 _2.3 _2.4))) r laid-near(grid kind x z r))

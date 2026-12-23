@@ -4,7 +4,8 @@
 # makes a mesh: a piece is a small map that says what stands where, and
 # src/40-stand.ys makes only the ones that changed.
 #
-# A line is {id kind pts seed side floors}: kind is house, fence, path or river.
+# A line is {id kind pts seed side floors}: kind is house, fence, path, river
+# or field.
 # A row of houses is cut into lots, each a straight piece from joint to joint.
 # Joints are laid from the line's start on, so that drawing further leaves the
 # houses that stand alone: only the last one stretches, until it splits in two.
@@ -127,7 +128,10 @@ defn yaw-of(t): clojure::math/atan2((0 - t.1) t.0)
 
 # The lots of a row, as pieces. A row whose front is on the other side is laid
 # the other way round, so that a lot's front is always to the right of its way.
-defn row-pieces(grid line):
+#
+# Lots that were rubbed out stay empty, and so do those that would stand in the
+# houses of an older row (`old`), so a row drawn into another one joins it.
+defn row-pieces(grid line old):
   js =: gated(grid joints(line) if((line.kind == "fence") 0.6 2.6))
   n =: count(js) - 1
   ring =: line.ring && (n > 2)
@@ -138,17 +142,30 @@ defn row-pieces(grid line):
         b =: nth(js (i + 1))
         d =: way(a.p b.p)
         =>: hash-map("id" a.id "a" a.p "b" b.p "d" d "len" p-dist(a.p b.p) "gate" boolean(a.gate) "mid" a.mid)
+  gone =: set(line.gaps)
+  bare =: mapv(\(contains?(gone str(line.id "/" _.id)) || ((line.kind == "house") && taken?(old _))) lots)
+  lots =: mapv(\(assoc(_1 "bare" _2)) lots bare)
   piece =:
     fn(i):
       lot =: nth(lots i)
       at =: \(cond(((0 <= _) && (_ < n)) nth(lots _) ring nth(lots mod(_ n)) true nil))
       back =: at((i - 1))
       on =: at((i + 1))
-      joined =: \(when((_1 && _2 && not(_1.gate) && not(_2.gate) && mitred?(_1.d _2.d _1.len _2.len)) slant(_1.d _2.d lot.d)))
+      joined =: \(when((_1 && _2 && not(_1.bare) && not(_2.bare) && not(_1.gate) && not(_2.gate) && mitred?(_1.d _2.d _1.len _2.len)) slant(_1.d _2.d lot.d)))
       ka =: joined(back lot)
       kb =: joined(lot on)
-      =>: lot-piece(grid line i lot ka kb)
-  =>: mapv(piece range(n))
+      p =: lot-piece(grid line i lot ka kb)
+      # One house alone may be something else.
+      =>: if(((n == 1) && (p.kind == "house")) assoc(p "kind" nth(["house" "farm" "house" "pagoda"] line.floors)) p)
+  =>: mapv(piece remove(\(nth(bare _)) range(n)))
+
+# Does a lot run into one of the old houses, each [ax az bx bz]?
+defn taken?(old lot):
+  hit =:
+    fn(k):
+      p =: p-lerp(lot.a lot.b k)
+      =>: some(\(p-near(p.0 p.1 _.0 _.1 _.2 _.3) < 3) old)
+  =>: boolean((seq(old) && (hit(0.5) || hit(0.12) || hit(0.88))))
 
 defn wet?(grid x z): laid-dist(grid "river" x z 2.6) < 1.9
 
@@ -217,11 +234,12 @@ defn bridge-pieces(grid line):
         a =: nth(pts max(0 (run.0 - 1)))
         b =: nth(pts min((count(pts) - 1) (run.1 + 1)))
         len =: p-dist(a b)
-        =>: when((2 < len < 16) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" max(0 (run.0 - 1)) "to" min((count(pts) - 1) (run.1 + 1)) "seed" line.seed "tilt" (land-y(b.0 b.1) - land-y(a.0 a.1))))
+        # A path that ends in the water gets a landing (src/38-finds.ys).
+        =>: when(((2 < len < 16) && (run.0 > 0) && (run.1 < (count(pts) - 1))) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" max(0 (run.0 - 1)) "to" min((count(pts) - 1) (run.1 + 1)) "seed" line.seed "tilt" (land-y(b.0 b.1) - land-y(a.0 a.1))))
 
-defn line-pieces(grid line):
+defn line-pieces(grid line old=[]):
   cond:
     (line.kind == "path"): bridge-pieces(grid line)
-    (line.kind == "river"): vector()
+    way?(line.kind): vector()
     (count(line.pts) < 2): vector()
-    else: row-pieces(grid line)
+    else: row-pieces(grid line old)

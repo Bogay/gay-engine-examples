@@ -4,7 +4,6 @@
 
 STEP =: 0.8            # metres between a line's points
 LAZY =: 0.7            # how far the brush trails the pointer
-TOOLS =: vector("house" "path" "river" "fence" "tree" "floors" "erase")
 
 defn snapshot(s): select-keys(s ["lines" "trees" "next"])
 defn remember(s): merge(s hash-map("undo" vec(take-last(60 conj(s.undo snapshot(s)))) "redo" [] "saved" false "edited" s.t))
@@ -12,7 +11,8 @@ defn remember(s): merge(s hash-map("undo" vec(take-last(60 conj(s.undo snapshot(
 # Everything planned again from the lines, after an undo, a load or a rubbed-out path.
 defn regrid(s): assoc(s "grid" laid-of(vals(s.lines)))
 defn replan-all(s):
-  ids =: distinct(concat(keys(s.lines) keys(s.of)))
+  # The oldest first: a row looks at the rows before it.
+  ids =: sort-by(\(if((_ == "+") 0 line-age(_))) distinct(concat(keys(s.lines) keys(s.of))))
   =>: new-life(reduce(replan s ids))
 
 defn go-back(s from to):
@@ -82,14 +82,21 @@ defn drag-stroke(s p straight):
 
 defn grow-line(s line pts tip):
   side =: line.side || when((count(pts) > 2) front-side(s first(pts) last(pts)))
-  way? =: (line.kind == "path") || (line.kind == "river")
+  way =: way?(line.kind)
+  pond =: line.kind == "river"
   # Round to its own start, a row closes.
-  ring =: not(way?) && (count(pts) > 14) && (p-dist(first(pts) last(pts)) < 1.8)
+  ring =: (not(way) && (count(pts) > 14) && (p-dist(first(pts) last(pts)) < 1.8)) || (pond && (count(pts) > 20) && (p-dist(first(pts) last(pts)) < 2.6))
   pts =: if(ring conj(pts first(pts)) pts)
-  grid =: if(way? lay-line(s.grid line.kind line.id subvec(pts (count(line.pts) - 1))) s.grid)
+  grid =: if(way lay-line(s.grid line.kind line.id subvec(pts (count(line.pts) - 1))) s.grid)
   s =: merge(s hash-map("grid" grid "lines" assoc(s.lines line.id merge(line hash-map("pts" pts "side" (side || 1) "ring" ring)))))
+  s =: if((pond && ring) assoc(s "grid" lay-water(s.grid get(s.lines line.id))) s)
   s =: if(ring assoc(s "stroke" nil "stale" true) assoc-in(s ["stroke" "tip"] tip))
-  touched =: if(way? lines-near(s tip if((line.kind == "river") ALL-BUT-RIVER ROWS) 9) [])
+  touched =:
+    cond:
+      (pond && ring): keys(s.lines)
+      way: lines-near(s tip if(pond ALL-BUT-RIVER ROWS) 9)
+      (line.kind == "house"): sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s tip ROWS 9)))
+      else: vector()
   =>: reduce(replan s distinct(cons(line.id touched)))
 
 defn end-stroke(s):
@@ -97,10 +104,10 @@ defn end-stroke(s):
   line =: get(s.lines k.id)
   least =: if((k.kind == "house") 3 2)
   s =: assoc(s "stroke" nil "stale" true)
-  if (count(line.pts) < least):
+  if (nil?(line) || (count(line.pts) < least)):
     # A dab of the brush: nothing was drawn, and there is nothing to undo.
     then: replan(merge(s hash-map("lines" dissoc(s.lines k.id) "undo" pop(s.undo))) k.id)
-    else: new-life(s)
+    else: note-finds(s new-life(s))
 
 # ---- trees
 
@@ -120,25 +127,26 @@ defn inside?(e x z room):
   n =: sin(p.yaw)
   u =: (dx * c) - (dz * n)
   v =: (dx * n) + (dz * c)
-  half =: if((p.kind == "house") 2.5 0.8)
+  half =: if((p.kind == "house") 2.5 (p.half || 0.8))
   =>: ((0 - room) < u) && (u < (p.len + room)) && (abs(v) < (half + room))
 
 defn free?(s x z room): not(some(\(inside?(_ x z room)) vals(s.stand)))
 
 defn plant(s p):
-  ok =: free?(s p.0 p.1 0.9) && (laid-dist(s.grid "path" p.0 p.1 3) > 2) && (laid-dist(s.grid "river" p.0 p.1 4) > 3) && every?(\(p-dist(p vector(_.x _.z)) > 2.4) s.trees)
+  ok =: free?(s p.0 p.1 0.9) && (laid-dist(s.grid "path" p.0 p.1 3) > 2) && (laid-dist(s.grid "river" p.0 p.1 4) > 3) && (laid-dist(s.grid "field" p.0 p.1 4) > 3.4) && every?(\(p-dist(p vector(_.x _.z)) > 2.4) s.trees)
   n =: count(s.trees) + s.next
   tree =: hash-map("x" p.0 "z" p.1 "kind" tree-kind(s p) "turn" (luck(n 1) * 6.28) "size" between(n 2 0.8 1.25) "born" s.t)
-  =>: if((ok && (count(s.trees) < 400)) merge(s hash-map("trees" conj(s.trees tree) "stale" true "leaf" "tok")) s)
+  =>: if((ok && (count(s.trees) < 400)) merge(s hash-map("trees" conj(s.trees tree) "stale" true "after" true "leaf" "tok")) s)
 
 # ---- rubbing out
 
 # What lies under p: a piece's key, a tree, or a path or river.
 defn under(s p):
-  e =: first(filter(\(inside?(_ p.0 p.1 0.1)) vals(s.stand)))
+  # What grew by itself goes when its reason goes, not by hand.
+  e =: first(filter(\((_.p.line != "+") && inside?(_ p.0 p.1 0.1)) vals(s.stand)))
   tree =: first(filter(\(p-dist(p vector(_.x _.z)) < 0.9) s.trees))
   near =: fn([kind r] first(filter(\(p-near(p.0 p.1 _.1 _.2 _.3 _.4) < r) laid-near(s.grid kind p.0 p.1 2))))
-  way =: near("path" 1.6) || near("river" 2.6)
+  way =: near("path" 1.6) || near("river" 2.6) || near("field" 3.2)
   =>: cond(tree {"tree" tree} e {"piece" e.p} way {"way" way.5} true nil)
 
 # Points of a line that p's eraser leaves, as the runs between.
@@ -150,6 +158,7 @@ defn runs-left(pts p r):
       else: recur((i + 1) conj(run nth(pts i)) out)
 
 defn erase(s p):
+  s =: assoc(s "after" true)
   hit =: under(s p)
   cond:
     nil?(hit): s
@@ -160,13 +169,13 @@ defn erase(s p):
       gaps =: conj((line.gaps || []) hit.piece.key)
       left =: remove(\(contains?(set(gaps) _)) get(s.of line.id))
       s =: assoc(s "lines" if(empty?(left) dissoc(s.lines line.id) assoc(s.lines line.id assoc(line "gaps" gaps))))
-      =>: assoc(replan(s line.id) "leaf" "tok")
+      =>: assoc(reduce(replan s cons(line.id sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s p ROWS 12))))) "leaf" "tok")
     else: cut-way(s hit.way p)
 
 defn cut-way(s id p):
   line =: get(s.lines id)
   runs =: runs-left(line.pts p 1.7)
-  more =: map-indexed(\(merge(line hash-map("id" if((_1 == 0) id str("l" (s.next + _1))) "pts" _2))) runs)
+  more =: map-indexed(\(merge(line hash-map("id" if((_1 == 0) id str("l" (s.next + _1))) "pts" _2 "ring" false))) runs)
   lines =: reduce(\(assoc(_1 _2.id _2)) dissoc(s.lines id) more)
   s =: regrid(merge(s hash-map("lines" lines "next" (s.next + count(runs)) "leaf" "tok")))
   =>: reduce(replan s distinct(concat([id] map(\(_.id) more) lines-near(s p ALL-BUT-RIVER 10))))
@@ -179,7 +188,7 @@ defn change-row(s p f):
   if (line && (line.kind == "house")):
     then:
       s =: remember(s)
-      =>: replan(assoc(s "lines" assoc(s.lines line.id f(line))) line.id)
+      =>: assoc(replan(assoc(s "lines" assoc(s.lines line.id f(line))) line.id) "after" true)
     else: s
 
 defn more-floors(line): assoc(line "floors" (1 + rem(line.floors 3)))
