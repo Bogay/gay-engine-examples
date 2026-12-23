@@ -49,9 +49,39 @@ keeps a works of its own.
 | 4 | Two dies | screws, and the time it takes to change dies | 250 coins |
 | 5 | Control room | machines that can't see the orders, and a room that can and tells them what to do | 250 coins |
 
-The three sets of orders without a goal are open from the start, with everything there is to build.
+The sets of orders without a goal are open from the start, with everything there is to build.
 Levels are `data/levels.yaml`, and `tests/levels.ys` plays each one both ways: done without thinking
 it fails, and with what it teaches it passes.
+
+## The open land
+
+**Open land**, last on the Levels page, is one large map and a works that never stops. There is no
+shift and no goal: orders come one after the other and keep growing.
+
+- **Money.** What you build costs coins once, and pays them all back when you take it away. Each one
+  more of a kind costs 5% of the first more than the one before, so a works that gets more out of
+  its machines grows faster than one that only has more of them.
+- **Orders.** An order pays in full for a while and half after that. It is never lost. From the
+  eleventh on the last four come round again, each time 60% larger.
+- **Ore and coal** lie in 63 fields, larger the farther they are from the yard. A mine digs for ever,
+  but a field has room for only so many, and a far one needs a long belt.
+- **The yard** keeps 40 of each good for later orders and throws the rest away, which the report
+  counts. Plates that nobody ordered are ore wasted.
+- **Copying.** C, or "Copy an area" on the Build page, lets you drag a rectangle around machines. A
+  copy with their belts and rules follows the mouse, and each click puts one up. A mine that finds no
+  field there is left out. Delete takes the marked ones away instead.
+- **Looking.** A bar on each machine is green while it works, yellow while it waits and purple when
+  its way out is full. A belt turns red when its goods are of no use where it leads. The report adds
+  up what the machines of each kind did in the last minute or two.
+
+| | |
+|---|---|
+| Look around | drag free floor, or W A S D; the wheel zooms where the mouse is |
+| Back to the yard | H |
+| Run | 1x, 2x, 4x at the top, Space to pause |
+
+The land has room for 1,000 machines. The works, its rules, the coins and the order are saved; goods on
+the belts are not, so after a restart the belts are empty. The works stands still while you are at a level.
 
 ## The rules
 
@@ -163,6 +193,10 @@ gay shot rulewright --input out/big.jsonl --ticks 3000 --out out/big.png --profi
 - **The big works** (`data/big.yaml`, `src/50-big.ys`, `src/55-big-view.ys`) uses the same recipes. Only
   blocks in view are drawn. A block's belts and machines are lists of rectangles made once, and its goods
   are one `riders` command: each says when it set off and how far it may go, and the engine moves them.
+- **The open land** (`data/open.yaml`, `src/60-open.ys`, `src/62-stamp.ys`, `src/65-open-view.ys`) is a
+  set of orders like the others with a floor, fields and prices of its own. Its fields are worked out from
+  their square's place, the same ones each time. Each machine is looked at once a second instead of
+  every fifth tick, and only what the camera sees is drawn. `tests/open.ys` plays it.
 - **A command is a rule** (`src/15-control.ys`). Each has a signal of the `factory` plugin that is 1 while
   its condition holds. The command goes in front of the machine's own rules and looks at that signal,
   and a rest is one more condition on what comes after it. So a command takes effect one tick later, the

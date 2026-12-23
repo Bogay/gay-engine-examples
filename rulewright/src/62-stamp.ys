@@ -1,0 +1,111 @@
+!ys-0
+
+# Copying a part of the works on the open land: drag a rectangle around some
+# machines, and a stamp of them with their belts and rules follows the mouse. A
+# click puts it up, as often as there are coins for it. Building fifty machines
+# one at a time is no puzzle.
+#
+# The tool is "area" while the rectangle is dragged (s.area is its first
+# corner), then "stamp": s.stamp is {"machines" "belts" "rules" "size"}, all in
+# tiles from the rectangle's corner. "trial" is what would come of a click.
+
+defn take-area(s): merge(take-tool(s "area") {"area" nil "stamp" nil "trial" nil})
+
+defn between(a b): vector(min(a.0 b.0) min(a.1 b.1) (abs((a.0 - b.0)) + 1) (abs((a.1 - b.1)) + 1))
+defn shift-tiles(tiles dx dy): mapv(\(vector((_.0 + dx) (_.1 + dy))) tiles)
+
+defn cut-stamp(s r):
+  x =: 0 - r.0
+  y =: 0 - r.1
+  whole? =: \(inside?(r _.at) && (_.id != "yard"))
+  ms =: filterv(whole? s.layout.machines)
+  ids =: by-id({"machines" ms})
+  bs =: filterv(\(get(ids _.from) && get(ids _.to)) s.layout.belts)
+  =>:
+    when seq(ms):
+      =>: hash-map("machines" mapv(\(assoc(_ "at" first(shift-tiles([_.at] x y)))) ms) "belts" mapv(\(assoc(_ "tiles" shift-tiles(_.tiles x y))) bs) "rules" select-keys(s.program keys(ids)) "size" vector(r.2 r.3))
+
+# A rule with the machines it names called by their new names.
+defn renamed(names r):
+  to =: \(get(names _ _))
+  r =: if(r.to assoc(r "to" to(r.to)) r)
+  r =: if(r.who assoc(r "who" to(r.who)) r)
+  r =: if((r.who && r.when) assoc(r "when" assoc(r.when 0 to(r.when.0))) r)
+  =>: if(r.parts assoc(r "parts" into({} mapv(\(vector(to(_.0) _.1)) seq(r.parts)))) r)
+
+# The works with the stamp's corner on tile t: {"at" "ok" "layout" "program"
+# "stand" the machines that would come "miss" the mines without a field}. A mine
+# that finds no field is left out with its belts; all else has to fit.
+defn try-stamp(s t):
+  data =: s.data
+  st =: s.stamp
+  was =: assoc(s.layout "used" used-of(s))
+  add =:
+    fn(out m):
+      id =: free-id(out.works m.kind)
+      new =: hash-map("id" id "kind" m.kind "at" vector((m.at.0 + t.0) (m.at.1 + t.1)))
+      works =: keep-machine(data out.works new)
+      came =: count(works.machines) > count(out.works.machines)
+      =>:
+        cond:
+          came: merge(out {"works" works "names" assoc(out.names m.id id) "stand" conj(out.stand new)})
+          get-in(data.kinds [m.kind "field"]): assoc(out "miss" conj(out.miss new))
+          else: merge(out {"ok" false "miss" conj(out.miss new)})
+  out =: reduce(add hash-map("works" was "names" {} "stand" [] "miss" [] "ok" true) st.machines)
+  link =:
+    fn(out b):
+      from =: get(out.names b.from)
+      to =: get(out.names b.to)
+      works =: when((from && to) keep-belt(data out.works hash-map("from" from "to" to "tiles" shift-tiles(b.tiles t.0 t.1))))
+      =>:
+        cond:
+          not(works): out
+          (count(works.belts) == count(out.works.belts)): assoc(out "ok" false)
+          else: assoc(out "works" works)
+  out =: reduce(link out st.belts)
+  rules =: into({} mapv(\(vector(get(out.names _) mapv(partial(renamed out.names) get(st.rules _)))) filter(\(get(out.names _)) keys(st.rules))))
+  fits =: out.ok && seq(out.stand) && (count(out.works.machines) <= data.most)
+  =>: hash-map("at" t "ok" boolean(fits) "layout" dissoc(out.works "used" "by") "program" merge(s.program rules) "stand" out.stand "miss" out.miss)
+
+defn stamp-cost(s): rent(s.data s.trial.layout) - s.sh.rent
+
+defn put-stamp(s):
+  if s.trial.ok:
+    then: assoc(change(s nil s.trial.layout refit(s.data s.layout s.trial.layout s.trial.program)) "trial" nil)
+    else: note(s if((count(s.trial.layout.machines) > s.data.most) str("There is room for " s.data.most " machines.") "It doesn't fit there."))
+
+# Takes away what the rectangle held.
+defn clear-area(s):
+  ids =: keys(by-id({"machines" cut-stamp(s s.area).machines}))
+  =>: drop-tool(relay(s reduce(remove-machine s.layout ids)))
+
+defn area-tool(s t in):
+  cond:
+    (t && in.mouse.pressed): assoc(s "area" t)
+    not(s.area): s
+    in.mouse.down: if(t assoc(s "area-to" t) s)
+    else:
+      r =: between(s.area (s.area-to || s.area))
+      stamp =: cut-stamp(s r)
+      =>: if(stamp merge(s {"tool" "stamp" "stamp" stamp "area" r "area-to" nil}) note(merge(s {"area" nil "area-to" nil}) "Drag a rectangle around the machines to copy."))
+
+# The mouse holds the stamp by its middle.
+defn stamp-tool(s t in):
+  at =: when(t vector((t.0 - quot(s.stamp.size.0 2)) (t.1 - quot(s.stamp.size.1 2))))
+  s =: cond(not(at) assoc(s "trial" nil) (get(s.trial "at") == at) s true assoc(s "trial" try-stamp(s at)))
+  cond:
+    (in.pressed.delete || in.pressed.backspace): clear-area(s)
+    (at && in.mouse.pressed): put-stamp(s)
+    else: s
+
+defn stamp-hint(s):
+  if (s.tool == "area"):
+    then: vector("Drag a rectangle around the machines to copy." "Right click puts the tool away.")
+    else: vector(str(count(s.stamp.machines) " machines" if(s.trial str(", " stamp-cost(s) " coins here") "") ". Click where they should stand.") "Delete takes the ones you marked away.")
+
+# In tiles, with the rest of what is being built.
+defn stamp-view(s):
+  boxes =: \(when(seq(_1) hash-map("rects" vec(mapcat(\(area(s.data _)) _1)) "color" _2)))
+  mark =: when(s.area if((s.tool == "area") between(s.area (s.area-to || s.area)) s.area))
+  t =: s.trial
+  =>: filterv(some? vector(when(mark box(mark '#ffd16650')) when(t boxes(t.stand if(t.ok '#3f9a5f90' '#c23f2e60'))) when(t boxes(t.miss '#c23f2e90'))))

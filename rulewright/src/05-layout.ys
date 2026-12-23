@@ -7,10 +7,18 @@ COLON =: str(":" " ")
 # "tiles" [[x y] ...]} ...]}. A belt's tiles go from one of its first machine's
 # own to one of its second's. A change that isn't allowed returns nil.
 
-defn machine-at(layout id): first(filter(\(_.id == id) layout.machines))
+# "by" is by-id of the layout, in one that is asked about each of its machines.
+defn machine-at(layout id): if(layout.by get(layout.by id) first(filter(\(_.id == id) layout.machines)))
+defn indexed(layout): assoc(layout "by" by-id(layout))
 defn kind-of(data layout id): get(data.kinds get(machine-at(layout id) "kind"))
 defn belt-key(b): str(b.from ">" b.to)
 defn belt-named(layout key): first(filter(\(belt-key(_) == key) layout.belts))
+defn by-id(layout): reduce(\(assoc(_1 _2.id _2)) {} layout.machines)
+defn by-key(layout): reduce(\(assoc(_1 belt-key(_2) _2)) {} layout.belts)
+# The belts of one layout that the other has not, or has on another way.
+defn belts-only-in(layout other):
+  theirs =: by-key(other)
+  =>: filterv(\(get(theirs belt-key(_)) != _) layout.belts)
 defn belts-from(layout id): filterv(\(_.from == id) layout.belts)
 
 # "Smelter 2" for smelter-2.
@@ -19,7 +27,7 @@ defn name-of(data layout id):
   k =: get(data.kinds m.kind)
   =>: if((id == m.kind) k.name str(k.name " " subs(id (count(m.kind) + 1))))
 
-defn tile-key(t): t.0 + (t.1 * 64)
+defn tile-key(t): t.0 + (t.1 * 1024)
 defn area(data m): into(vec(m.at) get-in(data.kinds [m.kind "size"]))
 defn tiles-in(r): vec(for([y range(r.1 (r.1 + r.3)) x range(r.0 (r.0 + r.2))] vector(x y)))
 defn inside?(r t): (t.0 >= r.0) && (t.1 >= r.1) && (t.0 < (r.0 + r.2)) && (t.1 < (r.1 + r.3))
@@ -42,14 +50,23 @@ defn taken(data layout):
   belts =: reduce(\(belt-tiles(_1 _2.tiles)) {} layout.belts)
   =>: reduce(\(assoc(_1 tile-key(_2) "m")) belts mapcat(\(tiles-in(area(data _))) layout.machines))
 
-defn on-floor?(data t): (t.0 >= 0) && (t.1 >= 1) && (t.0 < data.floor.0) && (t.1 < data.floor.1)
+defn on-floor?(data t): (t.0 >= 0) && (t.1 >= 1) && (t.0 < data.floor.0) && (t.1 < data.floor.1) && (nil?(data.box) || in-box?(data.box t))
+defn in-box?(b t): (t.0 >= b.0) && (t.1 >= b.1) && (t.0 <= b.2) && (t.1 <= b.3)
 
-defn can-place?(data layout kind at):
+# A field is one rectangle, or a list of them on the open land.
+defn fields-of(data name):
+  field =: get(data.fields name)
+  =>: if(vector?(first(field)) field vector(field))
+
+# "used" is what is taken, worked out once for a whole layout.
+defn fits?(data used kind at):
   k =: get(data.kinds kind)
   ts =: tiles-in(area(data {"kind" kind "at" at}))
-  field =: when(k.field get(data.fields k.field))
-  used =: taken(data layout)
-  =>: every?(\(on-floor?(data _) && not(get(used tile-key(_))) && (nil?(field) || inside?(field _))) ts)
+  free =: every?(\(on-floor?(data _) && not(get(used tile-key(_)))) ts)
+  =>: free && (nil?(k.field) || some?(first(filter(\(on-field?(_ ts)) fields-of(data k.field)))))
+defn on-field?(field ts): every?(partial(inside? field) ts)
+
+defn can-place?(data layout kind at): fits?(data taken(data layout) kind at)
 
 # ---- a belt's way ----
 
@@ -76,6 +93,17 @@ defn way-back(q i):
 # The shortest way from any of the tiles "from" to any of "to", straight on
 # where it can, or nil. It goes over other belts only straight across.
 defn route(data used from to):
+  if ((data.floor.0 * data.floor.1) < 2000):
+    then: route-within(data used from to)
+    else: route-within(assoc(data "box" box-around(concat(from to) 10)) used from to) || route-within(assoc(data "box" box-around(concat(from to) 40)) used from to)
+
+# On the open land only the tiles near both ends are looked at: [left top right bottom].
+defn box-around(ts edge):
+  xs =: mapv(first ts)
+  ys =: mapv(second ts)
+  =>: vector((apply(min xs) - edge) (apply(min ys) - edge) (apply(max xs) + edge) (apply(max ys) + edge))
+
+defn route-within(data used from to):
   ends =: reduce(\(assoc(_1 tile-key(_2) true)) {} to)
   loop i 0, q mapv(\(vector(_.0 _.1 -1 -1)) from), seen {}:
     n =: nth(q i nil)
@@ -102,9 +130,9 @@ defn door-tiles(data layout id):
 
 # The way of a new belt on from "base" (the tiles it has so far, or []), to
 # tile t: into the machine there, or as far as t.
-defn belt-way(data layout from base t):
+defn belt-way(data layout from base t taken-now=nil):
   m =: machine-on(data layout t)
-  used =: belt-tiles(taken(data layout) base)
+  used =: belt-tiles((taken-now || taken(data layout)) base)
   start =: if(empty?(base) door-tiles(data layout from) vector(last(base)))
   used =: if(empty?(base) used assoc(used tile-key(last(base)) "x"))
   used =: if((count(base) > 1) assoc(used tile-key(first(base)) "m") used)
@@ -144,10 +172,12 @@ defn no-belt(data layout from to):
 defn add-belt(layout from to tiles): assoc(layout "belts" conj(layout.belts hash-map("from" from "to" to "tiles" tiles)))
 defn remove-belt(layout key): assoc(layout "belts" filterv(\(belt-key(_) != key) layout.belts))
 
-defn free-id(layout kind): first(remove(\(machine-at(layout _)) cons(kind map(\(str(kind "-" _)) iterate(inc 2)))))
+defn free-id(layout kind):
+  there =: layout.by || by-id(layout)
+  =>: first(remove(\(get(there _)) cons(kind map(\(str(kind "-" _)) iterate(inc 2)))))
 
-defn add-machine(data layout kind at):
-  when ((count(layout.machines) < data.most) && can-place?(data layout kind at)):
+defn add-machine(data layout kind at used=nil):
+  when ((count(layout.machines) < data.most) && fits?(data (used || taken(data layout)) kind at)):
     =>: assoc(layout "machines" conj(layout.machines hash-map("id" free-id(layout kind) "kind" kind "at" at)))
 
 defn touches?(b id): (b.from == id) || (b.to == id)
@@ -172,7 +202,17 @@ defn move-machine(data layout id at):
 defn bill(data layout):
   tiles =: reduce(\(_1 + max(1 (count(_2.tiles) - 2))) 0 layout.belts)
   belts =: hash-map("belt" quot((tiles * data.belt.rent) data.belt.tiles))
-  =>: reduce(\(assoc(_1 _2.kind (get(_1 _2.kind 0) + get-in(data.kinds [_2.kind "rent"])))) belts layout.machines)
+  =>: reduce-kv(\(assoc(_1 _2 cost-of(data _2 _3))) belts frequencies(mapv(\(_.kind) layout.machines)))
+
+# What n of a kind cost together. On the open land each one costs "dearer"
+# percent of the first more than the one before.
+defn cost-of(data kind n):
+  one =: get-in(data.kinds [kind "rent"])
+  =>: (one * n) + quot((one * (data.dearer || 0) * n * (n - 1)) 200)
+
+defn price-now(s kind):
+  n =: if(s.sh.counts get(s.sh.counts kind 0) count(filter(\(_.kind == kind) s.layout.machines)))
+  =>: cost-of(s.data kind (n + 1)) - cost-of(s.data kind n)
 
 defn rent(data layout): reduce(+ 0 vals(bill(data layout)))
 
@@ -189,11 +229,10 @@ defn start-layout(data):
 defn number-pair?(t): vector?(t) && (count(t) == 2) && every?(integer? t)
 
 # Could this belt have been built on this layout?
-defn sound-belt?(data layout b):
+defn sound-belt?(data layout used b):
   ts =: get(b "tiles")
   if (machine-at(layout b.from) && machine-at(layout b.to) && nil?(no-belt(data layout b.from b.to)) && vector?(ts) && (count(ts) > 1) && every?(number-pair? ts)):
     then:
-      used =: taken(data layout)
       ends =: reduce(\(assoc(_1 tile-key(_2) true)) {} door-tiles(data layout b.to))
       way-of =:
         fn(a b):
@@ -207,11 +246,19 @@ defn sound-belt?(data layout b):
 # A layout from a save, checked against the data of now: what can't stand is
 # left out, and one without its yard is the starting one.
 defn sound-layout(data layout):
-  good-machine? =: \(map?(_2) && string?(_2.id) && get(data.kinds _2.kind) && number-pair?(_2.at) && not(machine-at(_1 _2.id)) && clojure::string/starts-with?(_2.id _2.kind) && can-place?(data _1 _2.kind _2.at))
   ms =: when(map?(layout) layout.machines)
-  bare =: reduce(\(if(good-machine?(_1 _2) assoc(_1 "machines" conj(_1.machines _2)) _1)) {"machines" [] "belts" []} if(vector?(ms) take(data.most ms) []))
+  bare =: reduce(partial(keep-machine data) {"machines" [] "belts" [] "used" {} "by" {}} if(vector?(ms) take(data.most ms) []))
   if machine-at(bare "yard"):
     then:
       bs =: layout.belts
-      =>: reduce(\(if((map?(_2) && sound-belt?(data _1 _2)) add-belt(_1 _2.from _2.to _2.tiles) _1)) bare if(vector?(bs) bs []))
+      =>: dissoc(reduce(partial(keep-belt data) bare if(vector?(bs) take((data.most * 4) bs) [])) "used" "by")
     else: start-layout(data)
+
+# One more machine or belt of a save, if it can stand on what is there so far;
+# "used" goes along, so that a large works loads in one go.
+defn keep-machine(data out m):
+  good =: map?(m) && string?(m.id) && get(data.kinds m.kind) && number-pair?(m.at) && not(machine-at(out m.id)) && clojure::string/starts-with?(m.id m.kind) && fits?(data out.used m.kind m.at)
+  =>: if(good merge(out {"machines" conj(out.machines m) "by" assoc((out.by || by-id(out)) m.id m) "used" reduce(\(assoc(_1 tile-key(_2) "m")) out.used tiles-in(area(data m)))}) out)
+
+defn keep-belt(data out b):
+  =>: if((map?(b) && sound-belt?(data out out.used b)) assoc(add-belt(out b.from b.to b.tiles) "used" belt-tiles(out.used b.tiles)) out)

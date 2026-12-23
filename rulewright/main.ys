@@ -23,6 +23,9 @@
 #   src/40-view.ys     the works itself and the order board
 #   src/50-big.ys      the big works, a stress test with 40,000 items (B)
 #   src/55-big-view.ys its picture
+#   src/60-open.ys     the open land: its fields, endless orders, coins, camera
+#   src/62-stamp.ys    copying a part of the works there
+#   src/65-open-view.ys  drawing it, and its report
 
 W =: 1280
 H =: 720
@@ -47,17 +50,18 @@ defn load-game(env):
 
 defn init(env):
   saved =: load-game(env)
-  all =: join-levels(env.data.works env.data.levels)
+  all =: join-levels(join-open(env.data.works env.data.open) env.data.levels)
   contract =: if(get(all.contracts saved.contract) saved.contract first(all.levels))
   data =: with-orders(all contract)
   layout =: sound-layout(data saved.layout)
   program =: sound-program(data layout saved.program)
-  works =: hash-map("data" data "contract" contract "layout" layout "program" program "past" [] "last-edit" nil "sh" new-shift(data layout program))
+  works =: hash-map("data" data "contract" contract "layout" layout "program" program "past" [] "last-edit" nil "sh" if(data.open open-start(data layout program saved.purse) new-shift(data layout program)) "purse" saved.purse "cam" OPEN-CAM "pan" false)
   play =: hash-map("speed" 0 "sel" "smelter" "page" if(saved.layout "rules" get-in(all.contracts [contract "page"])) "best" (saved.best || {}) "log" (saved.log || {}) "works" (saved.works || {}) "done" (saved.done || {}) "ui" ui-new({"theme" THEME "binds" {"confirm" ["enter" "pad-a"]}}))
   =>: merge(works play {"hint" false "tool" nil "belt" nil "draft" nil "hover" nil "drag" nil "note" nil "ghost" nil "start" start-layout(data) "big-data" env.data.big "big" nil})
 
 # As many steps as the speed says, up to the end of the shift.
-defn run(s):
+defn run(s): if(s.data.open open-run(s) run-works(s))
+defn run-works(s):
   sh =: nth(iterate(partial(shift-step s.data) s.sh) s.speed)
   s2 =: assoc(s "sh" sh)
   =>: if((over?(s.data sh) && not(over?(s.data s.sh))) close-shift(s2) s2)
@@ -67,7 +71,7 @@ defn keys-down(s in):
     ui-typing?(s.ui): s
     in.paste: paste-works(s in.paste)
     in.pressed.space: assoc(s "speed" if((s.speed == 0) 1 0))
-    in.pressed.r: again(s)
+    (in.pressed.r && not(s.data.open)): again(s)
     else: tool-keys(s in)
 
 # Into the big works, or back from it.
@@ -79,7 +83,9 @@ defn update(s in):
     s.big: apply(fx assoc(s "big" big-update(s.big in)) big-record-effects(in))
     else: update-works(s in)
 
+defn look(s in): if(s.data.open open-look(s in) s)
+
 defn update-works(s in):
-  s2 =: run(on-the-map(controls(keys-down(dissoc(s "copy") in) in) in))
+  s2 =: run(on-the-map(look(controls(keys-down(dissoc(s "copy") in) in) in) in))
   copy =: if(s2.copy [{"copy" s2.copy}] [])
   =>: apply(fx s2 concat(copy ui-effects(s2.ui) save-when-changed(s s2)))

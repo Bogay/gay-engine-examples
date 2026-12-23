@@ -6,30 +6,35 @@
 # way to the tile under the mouse, and "ghost" the place a machine would take:
 # both are worked out only when the mouse gets to another tile.
 
-NO-TOOL =:: {tool: null, draft: null, hover: null, ghost: null, drag: null}
+NO-TOOL =:: {tool: null, draft: null, hover: null, ghost: null, drag: null, area: null, area-to: null, stamp: null, trial: null}
 
 defn drop-tool(s): merge(s NO-TOOL)
 defn note(s text): assoc(s "note" vector(text 240))
 defn fade-note(s): if(s.note assoc(s "note" when((s.note.1 > 1) assoc(s.note 1 (s.note.1 - 1)))) s)
 
-defn tile-under(data in):
-  t =: vector(int(floor((in.mouse.x / (TILE * 1.0)))) int(floor(((in.mouse.y - MAP-Y) / (TILE * 1.0)))))
-  =>: when(on-floor?(data t) t)
+defn tile-under(s in):
+  c =: cam-of(s)
+  t =: vector(int(floor(((in.mouse.x - c.0) / (c.2 * 1.0)))) int(floor(((in.mouse.y - c.1) / (c.2 * 1.0)))))
+  =>: when((on-floor?(s.data t) && on-map?(s in)) t)
 
 # Picks a machine up as a tool, or lets it go again.
 defn take-tool(s tool): merge(drop-tool(s) {"tool" if((s.tool == tool) nil tool) "belt" nil "page" "build"})
 
 # ---- machines ----
 
-defn corner-for(data kind in):
-  size =: get-in(data.kinds [kind "size"])
-  =>: vector(int(floor(((in.mouse.x / (TILE * 1.0)) - ((size.0 - 1) / 2.0)))) int(floor((((in.mouse.y - MAP-Y) / (TILE * 1.0)) - ((size.1 - 1) / 2.0)))))
+defn corner-for(s kind in):
+  size =: get-in(s.data.kinds [kind "size"])
+  c =: cam-of(s)
+  =>: vector(int(floor((((in.mouse.x - c.0) / (c.2 * 1.0)) - ((size.0 - 1) / 2.0)))) int(floor((((in.mouse.y - c.1) / (c.2 * 1.0)) - ((size.1 - 1) / 2.0)))))
+
+# What is taken on the player's layout. On the open land it is kept with the works.
+defn used-of(s): s.sh.used || taken(s.data s.layout)
 
 # The ghost of a machine of this kind, on a layout without the one that moves.
 defn follow(s layout kind in):
-  at =: corner-for(s.data kind in)
+  at =: corner-for(s kind in)
   g =: s.ghost
-  =>: if((g && (g.at == at) && (g.kind == kind)) s assoc(s "ghost" hash-map("kind" kind "at" at "ok" can-place?(s.data layout kind at))))
+  =>: if((g && (g.at == at) && (g.kind == kind)) s assoc(s "ghost" hash-map("kind" kind "at" at "ok" fits?(s.data if((layout == s.layout) used-of(s) taken(s.data layout)) kind at))))
 
 defn why-not(s kind):
   field =: get-in(s.data.kinds [kind "field"])
@@ -40,12 +45,12 @@ defn why-not(s kind):
       else: "That floor isn't free."
 
 defn place(s kind at):
-  layout =: add-machine(s.data s.layout kind at)
+  layout =: add-machine(s.data s.layout kind at used-of(s))
   =>: if(layout merge(drop-tool(relay(s layout)) {"sel" get(last(layout.machines) "id")}) note(s why-not(s kind)))
 
 defn drag(s in):
   m =: machine-at(s.layout s.drag)
-  s =: if((s.ghost || (machine-on(s.data s.layout (tile-under(s.data in) || m.at)) != m)) follow(s remove-machine(s.layout m.id) m.kind in) s)
+  s =: if((s.ghost || (machine-on(s.data s.layout (tile-under(s in) || m.at)) != m)) follow(s remove-machine(s.layout m.id) m.kind in) s)
   cond:
     in.mouse.down: s
     (nil?(s.ghost) || (s.ghost.at == m.at)): drop-tool(s)
@@ -59,7 +64,7 @@ defn drag(s in):
 defn draft-to(s t):
   if (get(s.hover "tile") == t):
     =>: s
-    else: assoc(s "hover" hash-map("tile" t "way" belt-way(s.data s.layout s.draft.from s.draft.base t)))
+    else: assoc(s "hover" hash-map("tile" t "way" belt-way(s.data s.layout s.draft.from s.draft.base t used-of(s))))
 
 defn lay(s t):
   m =: machine-on(s.data s.layout t)
@@ -109,13 +114,15 @@ defn take-under(s t):
   =>: cond(m take-away(s m.id) b take-belt-away(s belt-key(b)) true s)
 
 defn build-on-map(s in):
-  t =: when(not(ui-over?(s.ui)) tile-under(s.data in))
+  t =: when(not(ui-over?(s.ui)) tile-under(s in))
   right =: get(in.pressed "mouse-right")
   cond:
     ((right || in.pressed.escape) && s.draft): merge(s {"draft" nil "hover" nil})
     ((right || in.pressed.escape) && s.tool): drop-tool(s)
     s.drag: drag(s in)
     (right && t): take-under(s t)
+    (s.tool == "area"): area-tool(s t in)
+    (s.tool == "stamp"): stamp-tool(s t in)
     (in.pressed.delete || in.pressed.backspace): take-picked(s)
     not(t): merge(s {"hover" nil "ghost" nil})
     (s.tool == "belt"): belt-tool(s t in)
@@ -132,7 +139,7 @@ defn on-the-map(s in):
     =>: build-on-map(s in)
     else:
       s =: if((s.tool || s.drag) drop-tool(s) s)
-      t =: when((in.mouse.pressed && not(ui-over?(s.ui))) tile-under(s.data in))
+      t =: when((in.mouse.pressed && not(ui-over?(s.ui))) tile-under(s in))
       m =: when(t machine-on(s.data s.layout t))
       =>: if(m merge(s {"sel" m.id "page" "rules"}) s)
 
@@ -154,6 +161,7 @@ defn build-row(ui s i tool color name about price):
 
 defn hint(s):
   cond:
+    in?(s.tool ["area" "stamp"]): stamp-hint(s)
     s.draft: vector("Click a corner, or the machine it leads to." "Right click starts the belt again.")
     (s.tool == "belt"): vector("Click the machine the belt starts at." "Belts may cross. Right click puts the tool away.")
     s.tool: vector("Click where it should stand." "Right click puts the tool away.")
@@ -170,8 +178,8 @@ defn build-page(ui s):
         k =: get(s.data.kinds kind)
         =>:
           if (kind == "belt"):
-            build-row: ui s i "belt" '#6e675c' "Belt" "Carries goods from one machine to another" str(s.data.belt.rent " per " s.data.belt.tiles " tiles")
-            build-row: ui s i kind k.color k.name k.about str(k.rent " coins")
+            build-row: ui s i "belt" '#6e675c' "Belt" "Carries goods from one machine to another" if((s.data.belt.tiles == 1) str(s.data.belt.rent " a tile") str(s.data.belt.rent " per " s.data.belt.tiles " tiles"))
+            build-row: ui s i kind k.color k.name k.about str(price-now(s kind) " coins")
   y =: build-y(count(s.data.build)) + 2
   h =: hint(s)
   m =: machine-at(s.layout s.sel)
@@ -193,9 +201,12 @@ defn build-page(ui s):
   ui =: ui-button(ui "its-rules" [(x + 156) (y + 96) 100 32] "Its rules" {"disabled" (s.belt || not(m) || (m.id == "yard"))})
   ui =:
     ui-draw ui:
-      label(str("The works cost " rent(s.data s.layout) " coins a shift.") x (y + 156) 16 INK)
-      label("What you add during a shift is paid at once." x (y + 178) 13 SOFT)
-  ui =: ui-button(ui "start-works" [x (y + 204) 150 32] "Starting works" {"disabled" (s.layout == s.start)})
+      label(if(s.data.open str(free-coins(s.sh) " coins free, " s.sh.rent " in the works.") str("The works cost " rent(s.data s.layout) " coins a shift.")) x (y + 156) 16 INK)
+      label(if(s.data.open "Each one more of a kind costs more. Taken away, it pays all back." "What you add during a shift is paid at once.") x (y + 178) 13 SOFT)
+  ui =:
+    if s.data.open:
+      ui-button: ui "area" [x (y + 204) 170 32] "Copy an area (C)" if(in?(s.tool ["area" "stamp"]) {"color" '#ffd166'} {})
+      ui-button: ui "start-works" [x (y + 204) 150 32] "Starting works" {"disabled" (s.layout == s.start)}
   =>: ui-button(ui "big" [(x + 270) (y + 204) 150 32] "Big works (B)")
 
 defn build-events(s ui):
@@ -206,11 +217,12 @@ defn build-events(s ui):
     ui-clicked?(ui "take-away"): take-picked(s)
     ui-clicked?(ui "its-rules"): assoc(s "page" "rules")
     ui-clicked?(ui "big"): turn-big(s)
+    ui-clicked?(ui "area"): take-area(s)
     ui-clicked?(ui "start-works"): change(drop-tool(s) nil s.start sound-program(s.data s.start nil))
     else: s
 
-# 1 to 7 take a tool from any page.
+# 1 to 7 take a tool from any page, and on the open land C copies an area.
 defn tool-keys(s in):
   tools =: s.data.build
   i =: first(filter(\(get(in.pressed str(_ + 1))) range(count(tools))))
-  =>: if(i take-tool(s nth(tools i)) s)
+  =>: cond(i take-tool(s nth(tools i)) (s.data.open && in.pressed.c && not(in.keys.ctrl)) take-area(s) true s)
