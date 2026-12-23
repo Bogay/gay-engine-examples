@@ -1,0 +1,113 @@
+!ys-0
+
+# Why orders were missed, in words, for the report's hint. For each one the time since the order
+# before it is looked at: which of its goods was short, which machines make
+# that, and what those did most instead. That is a reason, a vector such as
+# ["wait" "gear" "press"], and orders missed for the same reason go together.
+
+# The ticks that order i had to itself.
+defn window(sh i): vector((get(nth(sh.marks (i - 1) nil) "at") || 0) get(nth(sh.marks i) "at"))
+
+# What machine id did between two ticks: {what ticks}.
+defn spent-in(sh id w):
+  runs =: get(sh.runs id [])
+  ends =: conj(mapv(first rest(runs)) sh.f.t)
+  part =: \(min(_2 w.1) - max(_1.0 w.0))
+  =>: reduce(\(assoc(_1 _2.0 (get(_1 _2.0 0) + _2.1))) {} filter(\(_.1 > 0) mapv(\(vector(_1.1 part(_1 _2))) runs ends)))
+
+defn makes-good?(sh item id): boolean(some(\(get(_.make item)) factory-kind-of(sh.f machine-in(sh id)).makes))
+
+# What these machines did between them, {what ticks}: ["run" nil] for making
+# the item, ["other" nil] for making something else, or what `doing` calls it.
+defn time-for(data sh ids item w):
+  name =:
+    fn(what):
+      makes =: get-in(data.recipes [what.1 "rule" "make"])
+      =>: cond((what.0 != "run") what (get(makes item) || (what.1 == "burn")) ["run" nil] true ["other" nil])
+  each =: mapcat(\(seq(spent-in(sh _ w))) ids)
+  =>: reduce(\(assoc(_1 name(_2.0) (get(_1 name(_2.0) 0) + _2.1))) {} each)
+
+defn longest(did): first(last(sort-by(second did)))
+
+# The reason that too few plates came: the smelters'.
+defn plate-reason(data sh w):
+  ids =: filterv(partial(makes-good? sh "plate") sh.makers)
+  held =: longest(time-for(data sh ids "plate" w))
+  =>: if(empty?(ids) ["none" "plate"] vector("plates" held.0 held.1))
+
+# How many goods went into the machines that use plates up, until mark i.
+defn used-up(sh i): get(nth(sh.marks i nil) "used" 0)
+
+defn reason(data sh i):
+  o =: nth(data.orders i)
+  lack =: get(sh.short str(i))
+  mark =: nth(sh.marks i)
+  w =: window(sh i)
+  item =: last(filter(\(get(lack _ 0) > 0) data.goods))
+  ids =: filterv(partial(makes-good? sh item) sh.makers)
+  did =: time-for(data sh ids item w)
+  held =: longest(did)
+  =>:
+    cond:
+      empty?(ids): vector("none" item)
+      ((item == "plate") && ((used-up(sh i) - used-up(sh (i - 1))) >= lack.plate)): vector("astray" "plate")
+      (item == "plate"): plate-reason(data sh w)
+      # Two plates make either, so the rule that comes first gets them all.
+      (get(did ["other" nil]) && not(get(did ["run" nil]))): vector("other" item)
+      (held != ["wait" "plate"]): vector(held.0 item)
+      ((mark.yard - get(o "plate" 0)) >= 2): vector("hoard" item)
+      else: plate-reason(data sh w)
+
+# The reasons so far as [reason orders coins], the one that cost most first.
+defn reasons(data sh):
+  missed =: filterv(\(nth(sh.sent _) == false) range(count(sh.sent)))
+  by =: group-by(partial(reason data sh) missed)
+  lost =: \(reduce(+ 0 mapv(\(nth(data.orders _).pay) _)))
+  =>: reverse(sort-by(\(nth(_ 2)) mapv(\(vector(_ get(by _) lost(get(by _)))) keys(by))))
+
+# ---- in words ----
+
+# What happened, and something to try.
+defn why-text(data r):
+  goods =: str(r.1 several(r.1))
+  make =: \(get-in(data.recipes [_ "name"]))
+  case r.0:
+    'none': vector("Nothing makes $goods." if((r.1 == "plate") "Give a smelter the rule \"$(make('smelt'))\"." "Give a press the rule \"$(make(r.1))\"."))
+    'astray': vector("The press got plates that the yard lacked." "Let the splitter send to the yard while plates are needed.")
+    'hoard': vector("No plates for $goods, but plenty in the yard." "Send the press a larger part at the splitter.")
+    'change': vector("The time for $goods went into changing dies." "Make each only when needed, or build a second press.")
+    'other': vector("The press made something else than $goods." "Give its rules conditions on what the order needs.")
+    'full': vector("The press had no room for what it made." "Make only what the order still needs.")
+    'off': vector("No rule for $goods held." "Loosen a condition of the press.")
+    'run': vector("The press never stopped, yet too few $goods." "Try a faster recipe, or build a second press.")
+    'plates': smelter-text(r.1 r.2)
+    else: vector("The press did nothing for $goods." "Look at its rules.")
+
+defn smelter-text(what item):
+  case what:
+    'run': vector("Too few plates from a busy smelter." "Rush when many are needed, or build another smelter.")
+    'wait': vector("The smelter waited for $item." cond((item == "ore") "Build another ore mine." (item == "coal") "Build another coal pit." true "Burn coal a little earlier."))
+    'full': vector("The smelter could not get rid of its plates." "Look at what blocks the belt after it.")
+    else: vector("The smelter had no rule that held." "Loosen one of its conditions.")
+
+# "Order 2", "Orders 2, 4" or, for more than fit beside the reason, "5 orders".
+defn orders-text(is):
+  numbers =: join(", " mapv(\(str(_ + 1)) is))
+  =>: cond((count(is) > 4) str(count(is) " orders") (count(is) == 1) str("Order " numbers) true str("Orders " numbers))
+
+# The reason that cost most and something to try, from y on. The player asks
+# for it with a button: finding out is the game. The next one shows once this
+# one is dealt with.
+defn why-view(s y):
+  r =: first(reasons(s.data s.sh))
+  text =: when(r why-text(s.data r.0))
+  =>:
+    cond:
+      r:
+        vector:
+          box([PANEL-X y 4 38] BAD)
+          label(text.0 (PANEL-X + 12) (y - 1) 15 INK)
+          label-right(orders-text(r.1) (PANEL-X + 420) (y + 1) 13 BAD)
+          label(text.1 (PANEL-X + 12) (y + 20) 14 SOFT)
+      over?(s.data s.sh): vector(label("Every order went out. Now for less coal and a cheaper works." PANEL-X (y + 8) 15 GO))
+      else: vector(label("No order missed so far." PANEL-X (y + 8) 15 SOFT))

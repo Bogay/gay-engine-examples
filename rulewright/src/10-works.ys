@@ -102,11 +102,13 @@ defn wanted-goods(data): filterv(partial(wanted? data) data.goods)
 # ---- a shift ----
 # "sent" has an entry for each order that is over: the second it was sent, or
 # false when it was missed; "short" then has what was missing, by its number.
+# "marks" has for each order that is over its tick, the plates that lay in the yard
+# and those that had gone to machines which use them up.
 # "paid" is what each kind of machine and the belts cost: the most that stood at
 # once, so taking one away and putting it back is free. "rent" is their sum.
 
 defn new-shift(data layout program):
-  empty =: hash-map("f" factory-new(kinds-of(data)) "ids" {} "lines" {} "layout" {"machines" [] "belts" []} "makers" [] "paid" {} "rent" 0 "sent" [] "coal" 0 "pay" 0 "made" {} "touched" false "runs" {} "began" {} "short" {} "commands" [])
+  empty =: hash-map("f" factory-new(kinds-of(data)) "ids" {} "lines" {} "layout" {"machines" [] "belts" []} "makers" [] "paid" {} "rent" 0 "sent" [] "coal" 0 "pay" 0 "made" {} "touched" false "runs" {} "began" {} "short" {} "marks" [] "commands" [])
   =>: announce(data rebuild(data empty layout program))
 
 defn order-of(data sh): nth(data.orders count(sh.sent) nil)
@@ -127,6 +129,11 @@ defn announce(data sh):
 
 defn lacking(data sh o): reduce(\(assoc(_1 _2 max(0 (get(o _2 0) - in-yard(sh _2))))) {} data.goods)
 
+defn mark(data sh):
+  users =: filterv(\(get-in(factory-kind-of(sh.f machine-in(sh _)) ["on" "plate"])) sh.makers)
+  used =: reduce(+ 0 mapv(\(carried(sh _.from _.to)) filter(\(some(partial(== _.to) users)) sh.layout.belts)))
+  =>: assoc(sh "marks" conj(sh.marks {"at" sh.f.t "yard" in-yard(sh "plate") "used" used}))
+
 defn finish-order(data sh):
   o =: order-of(data sh)
   yard =: machine-no(sh "yard")
@@ -134,8 +141,8 @@ defn finish-order(data sh):
     not(o): sh
     every?(\(in-yard(sh _) >= get(o _ 0)) data.goods):
       f =: reduce(\(factory-withdraw(_1 yard _2 get(o _2 0))) sh.f data.goods)
-      =>: merge(sh {"f" f "pay" (sh.pay + o.pay) "sent" conj(sh.sent quot(sh.f.t RATE))})
-    (sh.f.t >= (o.due * RATE)): merge(sh {"sent" conj(sh.sent false) "short" assoc(sh.short str(count(sh.sent)) lacking(data sh o))})
+      =>: merge(mark(data sh) {"f" f "pay" (sh.pay + o.pay) "sent" conj(sh.sent quot(sh.f.t RATE))})
+    (sh.f.t >= (o.due * RATE)): merge(mark(data sh) {"sent" conj(sh.sent false) "short" assoc(sh.short str(count(sh.sent)) lacking(data sh o))})
     else: sh
 
 defn shift-step(data sh):

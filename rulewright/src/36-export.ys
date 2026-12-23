@@ -1,0 +1,62 @@
+!ys-0
+
+# The report as plain text, to paste somewhere else: how the shift went, order
+# by order and machine by machine, and the works it ran on, rules and all.
+# It says nothing of why (src/34-why.ys): that is for the player to find.
+
+COLON =: str(":" " ")
+
+defn order-line(s i):
+  o =: nth(s.data.orders i)
+  sent =: nth(s.sh.sent i nil)
+  goods =: join(", " mapv(\(plural(get(o _) _)) filter(\(get(o _ 0) > 0) s.data.goods)))
+  how =:
+    cond:
+      sent: str("sent " (o.due - sent) " s early")
+      (sent == false): str("missed, " short-text(get(s.sh.short str(i))))
+      else: "not sent yet"
+  =>: str((i + 1) ". " goods ", due at " o.due " s, " o.pay " coins" COLON how)
+
+# "Cut gear when gears the order needs above 0", or a control room's command.
+defn rule-line(s id r):
+  w =: r.when
+  op =: \(if((_ == "<") " below " " above "))
+  sensor =: \(get(s.data.sensors _))
+  part =: \(str(part-of(r _.to) " to " name-of(s.data s.layout _.to)))
+  cond:
+    r.who: str("When " from-name(s w.0) COLON sensor(w.1) op(w.2) w.3 ", tell " name-of(s.data s.layout r.who) COLON telling-name(s r))
+    else: str(rule-name(s r) if((r.do == "share") str(" (" join(", " mapv(part belts-from(s.layout id))) ")") "") if(w str(" when " sensor(w.0) op(w.1) w.2) ""))
+
+defn machine-lines(s it):
+  rules =: get(s.program it.id)
+  parts =: reverse(sort-by(second spent(s.sh it.id)))
+  time =: join(", " mapv(\(str(percent(_.1 s.sh.f.t) "% " what-name(s.data _.0))) parts))
+  head =: str(name-of(s.data s.layout it.id) " at " it.at.0 "," it.at.1 if((rules && seq(parts)) str(COLON time) ""))
+  =>: into([head] map(\(str("  " (_1 + 1) ". " rule-line(s it.id _2))) range() (rules || [])))
+
+# From machine to machine, and the tiles where the belt turns.
+defn belt-line(s b):
+  name =: \(name-of(s.data s.layout _))
+  =>: str(name(b.from) " to " name(b.to) ", by " join(" " mapv(\(str(_.0 "," _.1)) corners(b.tiles))))
+
+defn report-text(s):
+  sh =: s.sh
+  r =: score(s.data sh)
+  n =: count(s.data.orders)
+  head =:
+    vector:
+      str("Rulewright" COLON r.coins " coins, " r.sent " of " n " orders sent")
+      str(get-in(s.data.contracts [s.contract "name"]) ", " if(over?(s.data sh) "the whole shift" "so far") ", " quot(sh.f.t RATE) " s")
+      str(sh.pay " earned, " (sh.coal * s.data.coal) " for coal, " sh.rent " for the works")
+      str("Made " plural(r.plates "plate") ", " plural(r.gears "gear") ", " plural(r.screws "screw"))
+  touched =: when(sh.touched vector("Changed after the shift began. Below is the works as it stands now."))
+  orders =: cons("\nOrders" map(\(order-line(s _)) range(n)))
+  machines =: cons("\nMachines" mapcat(\(machine-lines(s _)) s.layout.machines))
+  belts =: cons("\nBelts" map(\(belt-line(s _)) s.layout.belts))
+  =>: join("\n" concat(head touched orders machines belts))
+
+defn report-events(s ui):
+  cond:
+    ui-clicked?(ui "report/copy"): merge(s {"copy" report-text(s) "note" ["The report is copied. Paste it anywhere." 240 GO]})
+    ui-clicked?(ui "report/hint"): assoc(s "hint" not(s.hint))
+    else: s

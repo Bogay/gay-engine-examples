@@ -78,6 +78,10 @@ answer "what held me up?":
 - A strip for each of the three busiest machines, second by second: which rule ran, what the machine waited
   for, when its way out was full and when no condition held. A machine that is always busy is
   the one that holds the line up.
+- "Give me a hint" says which mistake cost the most coins, with the orders it cost, and something to
+  try. It stays away until you ask, since finding out is the game.
+- "Copy report" puts it all on the clipboard as text: the orders, each machine's time, and the works
+  with its rules and belts, so that someone else can see what you built.
 
 A rule's card also says how often it ran and how much of the shift that took, an order that was
 sent says how early, and a missed one what it lacked.
