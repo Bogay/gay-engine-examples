@@ -1,9 +1,46 @@
 # Millrace: friction log
 
-What Millrace shows about GAY Engine as a place for a big factory. The engine is main at 516e508,
-with nothing changed for this game. Same machine as the other examples: Linux x86_64 cloud
-container, 4 cores, no GPU (lavapipe on the desktop, SwiftShader in Chromium), so the GPU times only
-compare with each other.
+What Millrace shows about GAY Engine as a place for a big factory. Step 1 ran on the engine's main
+at 516e508; step 2 adds the `riders` draw command (ysengine #1204). Same machine as the other
+examples: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe on the desktop, SwiftShader in
+Chromium), so the GPU times only compare with each other.
+
+## Step 2: 225 blocks, and items the engine places
+
+Step 1 ended with each item's place worked out in YS every update. `riders` moves that to the
+renderer: the game says once when an item set off and where it has to stop, and says it again only
+for belts something got on or off. The factory is now 225 blocks: 3,165 machines, 3,375 belts and
+37,000 items after 3,000 updates, all of them in view.
+
+| What | Before | Now |
+|---|---|---|
+| An update, 36 blocks | 5.2 to 5.9 ms | 0.6 to 0.7 ms |
+| An update, 225 blocks | 26 to 28 ms | 4.6 ms, 2.9 of them the factory itself |
+| Reading a frame's drawing into vertices, 225 blocks | 16.6 ms | 12.6 ms, belts and machines without edges from far away |
+| An update in the browser, 225 blocks | not measured | 7.8 ms on WebGL2, 9.1 ms on WebGPU |
+| Memory, 225 blocks | state 21 MB | state 22 MB, YS heap 80 MB |
+
+An update and its drawing take about 17 ms on this 2.1 GHz cloud core, so 60 frames a second needs a
+core a little faster than that, and a real GPU. Neither has been tried yet: P saves the numbers
+from a real computer.
+
+### What worked well
+
+- **`f.changed`** in the package, the belts something got on or off in this tick, was all the game
+  needed to keep the rest of the drawing as it was.
+- **One command for many belts.** The first try had one `riders` command a belt, and reading 3,375
+  commands took 25 ms a frame. One command a block has the same items and hardly costs more
+  than they do.
+- **Building over many updates** also keeps the blocks out of step. Put down all at once, they
+  all worked in the same few updates, and one update in twenty took 23 ms.
+
+### Friction
+
+1. **The profiler's own memory sample looks like a slow update** (low). With `--profile`, every
+   60th update of this factory takes about 15 ms more, and the report calls it a spike. It is
+   the profiler measuring 22 MB of state, not the game.
+2. **Lines thinner than a pixel still cost as much as wide ones** (low). The game has to leave them
+   out from far away itself (`FAR` in `src/20-view.ys`).
 
 ## Step 1: the package, and a factory of 36 blocks
 
@@ -32,8 +69,8 @@ nearly all of them only slide along a straight line at one speed.
 ### Friction
 
 1. **Items that only slide still cost a number each every update** (high for this kind of game). A
-   batch takes one flat list, so all of it is made again though little changed. What would
-   help is for step 2 to measure.
+   batch takes one flat list, so all of it is made again though little changed. `riders`
+   is the answer (step 2).
 2. **`if (zero?(x)):` calls the answer** (low). The extra parentheses around a call, right around
    an infix condition, make it a call of a boolean ("can't call a boolean (false)").
    `gay lint` says nothing.

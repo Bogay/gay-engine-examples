@@ -73,12 +73,37 @@ Rules are plain values, so they can come from a file in `data/` or be made while
 | `factory-step(f)` | Runs one tick. |
 | `factory-items(f id)` | The items on belt `id` as `[[x y item] ...]`, front first. |
 | `factory-quads(out names f l size)` | Adds the items on belt `l` (one of `f.lines`) to two flat lists for a `sprites` batch: `x y size size` each to `out`, and the item's name to `names`. Returns `[out names]`. |
+| `factory-riders(l)` | The items on belt `l` for a `riders` draw command: `[riders names]`, two flat lists that hold until the belt is in `f.changed`. |
 | `factory-riding(f)` | How many items are on all the belts. |
 | `factory-save(f)` | What to save. |
 | `factory-load(kinds data)` | A saved factory, going on with `kinds`. |
 
-A factory `f` has `f.t` (its tick), `f.machines`, `f.lines`, `f.eaten` (items eaten, by name) and
-`f.wakes` (turns machines have taken so far).
+A factory `f` has `f.t` (its tick), `f.machines`, `f.lines`, `f.eaten` (items eaten, by name),
+`f.wakes` (turns machines have taken so far) and `f.changed` (the ids of the belts something got on
+or off in this tick; an id can be there twice). A belt has `path`, its corners as a flat list, and
+`speed`, in tiles a tick.
+
+## Drawing many items
+
+A `riders` draw command moves sprites along paths by itself, so the game makes a belt's items again
+only when something gets on or off. Keep them by belt id (`[]` for a new belt), and give the command
+one entry a belt:
+
+```yaml
+defn riders-of(f id): first(factory-riders(nth(f.lines id)))
+
+defn step(s):
+  f =: factory-step(s.f)
+  =>: merge(s {"f" f "riders" reduce(\(assoc(_1 _2 riders-of(f _2))) s.riders f.changed)})
+
+defn view(s):
+  belts =: hash-map("riders" s.riders "paths" mapv(\(_.path) s.f.lines) "speeds" mapv(\(_.speed) s.f.lines) "now" s.f.t)
+  =>: vector(hash-map("group" [merge(belts {"sprite" "item" "size" [0.4 0.4]})] "scale" 20))
+```
+
+Millrace does this with a sheet of items and one command a block, so blocks out of view cost
+nothing (`src/20-view.ys`). `factory-quads` gives the places themselves, for a game that needs
+them every tick.
 
 ## How it stays cheap
 
@@ -92,9 +117,10 @@ A factory `f` has `f.t` (its tick), `f.machines`, `f.lines`, `f.eaten` (items ea
 ## Cost
 
 On a 2.1 GHz cloud core a machine's turn takes about 25 µs, and a machine takes a turn about once in
-30 ticks in Millrace, which has 540 belts and 510 machines and spends about 0.4 ms a tick on them.
-Working out where items are for drawing takes about 1 µs an item, so draw only the belts in
-view.
+30 ticks in Millrace, which has 3,375 belts and 3,165 machines and spends about 2.9 ms a tick on them.
+Working out where items are in YS (`factory-quads`) takes about 1 µs an item each time; with
+`factory-riders` only the belts that changed cost anything, and the engine takes about 0.3 µs an item
+a frame.
 
 ## Limits
 

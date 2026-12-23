@@ -62,7 +62,7 @@ defn factory-kind(k):
 # that may wait to get out, default 4).
 defn factory-new(kinds):
   ks =: reduce-kv(\(assoc(_1 _2 factory-kind(_3))) {} kinds)
-  =>: hash-map("t" 0 "kinds" ks "machines" [] "lines" [] "wheel" {} "eaten" {} "wakes" 0)
+  =>: hash-map("t" 0 "kinds" ks "machines" [] "lines" [] "wheel" {} "eaten" {} "wakes" 0 "changed" [])
 
 # Wakes machine id at tick t (the next tick at the soonest), unless it wakes
 # before that anyway. "wheel" keeps who wakes at each tick; a machine woken
@@ -87,6 +87,8 @@ defn factory-machine(f kind x y):
   m =: hash-map("kind" kind "x" x "y" y "in" {} "out" [] "ins" [] "outs" [] "turn" 0 "first" 0 "done" nil "making" nil "next" nil)
   =>: factory-impl-wake(assoc(f "machines" conj(f.machines m)) id 0)
 
+defn factory-impl-far(a b): sqrt(((a.0 - b.0) * (a.0 - b.0)) + ((a.1 - b.1) * (a.1 - b.1)))
+
 # A path's straight parts as [start x y dx dy] with start and the step per
 # tick in ticks of travel, and its whole length in ticks.
 defn factory-impl-parts(path speed):
@@ -98,7 +100,7 @@ defn factory-impl-parts(path speed):
         b =: nth(path i)
         dx =: b.0 - a.0
         dy =: b.1 - a.1
-        n =: long(round(speed * sqrt((dx * dx) + (dy * dy))))
+        n =: long(round(speed * factory-impl-far(a b)))
         =>: recur((i + 1) (at + n) if(zero?(n) out conj(out vector(at a.0 a.1 (dx / (n * 1.0)) (dy / (n * 1.0))))))
 
 # Adds a line that carries items from machine a to machine b along path, a
@@ -111,9 +113,10 @@ defn factory-line(f a b path opts={}):
   id =: count(f.lines)
   gap =: get(opts "gap" FACTORY-GAP)
   parts =: factory-impl-parts(path get(opts "speed" FACTORY-TILE))
+  tiles =: reduce(\(_1 + factory-impl-far(nth(path (_2 - 1)) nth(path _2))) 0.0 range(1 count(path)))
   when (parts.1 < 1):
     die: "factory-line: the path from $a to $b has no length"
-  l =: hash-map("from" a "to" b "len" parts.1 "gap" gap "cap" (quot(parts.1 gap) + 1) "parts" parts.0 "items" [] "head" 0 "off" FACTORY-NEVER "full" false)
+  l =: hash-map("from" a "to" b "len" parts.1 "gap" gap "cap" (quot(parts.1 gap) + 1) "parts" parts.0 "path" vec(mapcat(\(vector(_.0 _.1)) path)) "speed" (tiles / parts.1) "items" [] "head" 0 "off" FACTORY-NEVER "full" false)
   ms =: update-in(update-in(f.machines [a "outs"] conj id) [b "ins"] conj id)
   =>: factory-impl-wake(assoc(f "lines" conj(f.lines l) "machines" ms) a 0)
 
@@ -153,7 +156,7 @@ defn factory-impl-room(l):
 defn factory-impl-put(f id item):
   l =: nth(f.lines id)
   l2 =: assoc(l "items" conj(conj(l.items f.t) item))
-  f2 =: assoc(f "lines" assoc(f.lines id l2))
+  f2 =: assoc(f "lines" assoc(f.lines id l2) "changed" conj(f.changed id))
   =>: if((l.head == count(l.items)) factory-impl-wake(f2 l.to factory-impl-arrives(l2)) f2)
 
 defn factory-impl-get(f id):
@@ -161,7 +164,7 @@ defn factory-impl-get(f id):
   head =: l.head + 2
   cut =: (head >= 32) && ((head * 2) >= count(l.items))
   l2 =: assoc(l "items" if(cut vec(subvec(l.items head)) l.items) "head" if(cut 0 head) "off" f.t "full" false)
-  f2 =: assoc(f "lines" assoc(f.lines id l2))
+  f2 =: assoc(f "lines" assoc(f.lines id l2) "changed" conj(f.changed id))
   =>: if(l.full factory-impl-wake(f2 l.from factory-impl-room(l2)) f2)
 
 # ---- a machine's turn ----
@@ -287,7 +290,7 @@ defn factory-impl-turn(f id):
 defn factory-step(f):
   t =: f.t + 1
   ids =: get(f.wheel t)
-  f =: assoc(f "t" t)
+  f =: assoc(f "t" t "changed" [])
   =>: if(ids reduce(factory-impl-turn assoc(f "wheel" dissoc(f.wheel t)) ids) f)
 
 # ---- looking at it ----
@@ -318,13 +321,29 @@ defn factory-items(f id):
   r =: factory-quads([] [] f nth(f.lines id) 1)
   =>: mapv(\(vector(nth(r.0 (_ * 4)) nth(r.0 ((_ * 4) + 1)) nth(r.1 _))) range(count(r.1)))
 
+# The items on line l for a `riders` draw command, front first: [riders
+# names], two flat lists. A rider is the tick it would have set off at had
+# nothing held it up since, and how far along the path it may go. Both hold
+# until something gets on or off the line (f.changed says when), so keep them.
+# The command's other lists take l.path and l.speed, and `now` is f.t.
+defn factory-riders(l):
+  n =: factory-line-count(l)
+  loop i 0, out [], names []:
+    if (i >= n):
+      =>: vector(out names)
+      else:
+        k =: l.head + (i * 2)
+        stop =: l.len - (i * l.gap)
+        start =: max(nth(l.items k) ((l.off + l.gap) - stop))
+        =>: recur((i + 1) conj(out start (stop * l.speed)) conj(names nth(l.items (k + 1))))
+
 # How many items ride on all the lines.
 defn factory-riding(f): reduce(\(_1 + factory-line-count(_2)) 0 f.lines)
 
 # ---- saves ----
 
 # What to save: the factory without what factory-load works out again.
-defn factory-save(f): dissoc(f "wheel" "kinds")
+defn factory-save(f): dissoc(f "wheel" "kinds" "changed")
 
 # A saved factory (read back from JSON too) with the kinds of now.
 defn factory-load(kinds data):

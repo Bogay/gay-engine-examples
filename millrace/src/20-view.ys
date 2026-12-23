@@ -5,6 +5,11 @@
 
 EDGE =: '#3a434d'
 TRACK =: '#20252b'
+FRAME =: '#0c0e11'
+# Pixels a tile below which belts and machines lose their edges, which
+# would be thinner than a pixel, and the colour of a belt without them.
+FAR =: 5
+FAR-TRACK =: '#282f36'
 ITEM =: 0.46
 
 defn in-view?(s b):
@@ -13,15 +18,37 @@ defn in-view?(s b):
   py =: (s.cam.y - (H / 2 / s.cam.zoom)) - 2
   =>: ((b.x + size.0) > px) && ((b.y + size.1) > py) && (b.x < (px + 12 + (W / s.cam.zoom))) && (b.y < (py + 4 + (H / s.cam.zoom)))
 
-defn block-belts(b):
-  vector: hash-map("rects" b.edge "color" EDGE) hash-map("rects" b.track "color" TRACK)
+defn block-belts(far b):
+  if far:
+    vector: hash-map("rects" b.track "color" FAR-TRACK)
+    vector: hash-map("rects" b.edge "color" EDGE) hash-map("rects" b.track "color" TRACK)
 
-defn block-items(f acc b):
-  reduce(\(factory-quads(_1.0 _1.1 f nth(f.lines _2) ITEM)) acc b.lines)
+defn block-machines(far b):
+  boxes =: hash-map("rects" b.boxes "colors" b.colors)
+  =>: if(far vector(boxes) vector(hash-map("rects" b.frames "color" FRAME) boxes))
 
-defn items-view(s blocks):
-  r =: reduce(partial(block-items s.f) [[] []] blocks)
-  =>: hash-map("sprites" r.0 "sprite" "items" "regions" r.1 "filter" "linear")
+# What `riders` commands need of every belt, by its id: the items on it and
+# their names, its path and its speed. The first two are made again only
+# for the belts something got on or off (carry).
+defn ride-belt(ride l):
+  r =: factory-riders(l)
+  =>: hash-map("riders" conj(ride.riders r.0) "regions" conj(ride.regions r.1) "paths" conj(ride.paths l.path) "speeds" conj(ride.speeds l.speed))
+
+defn carry(s):
+  loop ids seq(s.f.changed), riders s.ride.riders, regions s.ride.regions:
+    if ids:
+      then:
+        id =: first(ids)
+        r =: factory-riders(nth(s.f.lines id))
+        =>: recur(next(ids) assoc(riders id r.0) assoc(regions id r.1))
+      else: assoc(s "ride" merge(s.ride {"riders" riders "regions" regions}))
+
+defn block-items(s b):
+  when seq(b.lines):
+    a =: first(b.lines)
+    z =: last(b.lines) + 1
+    r =: s.ride
+    =>: hash-map("riders" subvec(r.riders a z) "paths" subvec(r.paths a z) "speeds" subvec(r.speeds a z) "regions" subvec(r.regions a z) "now" s.f.t "sprite" "items" "size" ITEM "filter" "linear")
 
 # A lamp on each machine that is making something, close up only.
 defn lamps(s blocks):
@@ -36,9 +63,9 @@ defn world-view(s):
   z =: s.cam.zoom
   cmds =:
     concat:
-      mapcat(block-belts blocks)
-      vector(items-view(s blocks))
-      mapv(\(hash-map("rects" _.boxes "colors" _.colors)) blocks)
+      mapcat(partial(block-belts (z < FAR)) blocks)
+      keep(partial(block-items s) blocks)
+      mapcat(partial(block-machines (z < FAR)) blocks)
       when((z >= 8) vector(lamps(s blocks)))
   =>: vector(hash-map("group" vec(cmds) "x" ((W / 2) - (s.cam.x * z)) "y" ((H / 2) - (s.cam.y * z)) "scale" z))
 
@@ -46,7 +73,7 @@ defn count-text(s):
   n =: s.counts
   =>: str(count(s.f.machines) " machines   " count(s.f.lines) " belts   " n.riding " items on them   " get(s.f.eaten "kit" 0) " kits packed   " n.wakes " machines awake a tick")
 
-HELP =: 'Drag and wheel to look around, F to follow, Space to pause, Enter to build the rest now'
+HELP =: 'Drag and wheel to look around, F to follow, Space to pause, Enter to build faster, P to save a performance record'
 
 defn view(s)::
 - group:: world-view(s)
