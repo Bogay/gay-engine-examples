@@ -6,6 +6,11 @@ and the fun is in finding out how. A path through a row opens a gate, a river un
 bridge, a path that ends among trees a shrine. The album keeps what you have come upon, and gives a
 hint only when asked.
 
+It was inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_Glade/) by Pounce Light:
+drawing walls that build themselves, and a path that opens a way through them. It is not connected with
+that game or its makers. All of its code, shapes, texts and sounds were made for this example; the
+font is Yuji Syuku (`assets/yuji-OFL.txt`).
+
 | | |
 |---|---|
 | Draw, plant, rub out | hold the left button and move; a click stands for one house |
