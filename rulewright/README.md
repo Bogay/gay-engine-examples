@@ -25,6 +25,23 @@ minutes. An order pays when it leaves in time, and every coal burnt costs five c
 - Rules may change while the shift runs. The machine keeps what it holds and finishes what it is making.
 - Each card says why its rule stands still, and a machine that stands still says so on the map.
 
+## The report
+
+The report opens when a shift ends, and any time with the button at the top right. It is there to
+answer "what held me up?":
+
+- This shift beside the last and the best: coins, orders, coal, plates, gears, and the coal ten
+  plates took.
+- A strip for the smelter and the press, second by second: which rule ran, what the machine waited
+  for, when its way out was full and when no condition held. A machine that is always busy is
+  the one that holds the line up.
+- How many plates the splitter sent each way.
+
+A rule's card also says how often it ran and how much of the shift that took, an order that was
+sent says how early, and a missed one what it lacked.
+
+## Finding a good program
+
 The starting rules lose money. Three quite different programs earn between 335 and 345 coins: a
 steady one that misses one order, one that rushes when an order is large and sends all seven, and one
 that burns very little coal and lets two orders go. `tests/rulewright.ys` has all three.

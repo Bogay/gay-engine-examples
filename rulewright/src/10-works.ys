@@ -34,10 +34,10 @@ defn teach(f data id slots):
 
 # ---- a shift ----
 # "sent" has an entry for each order that is over: the second it was sent, or
-# false when it was missed.
+# false when it was missed; "short" then has what was missing, by its number.
 
 defn new-shift(data program):
-  announce: data hash-map("f" works(data program) "sent" [] "coal" 0 "pay" 0 "touched" false)
+  announce: data hash-map("f" works(data program) "sent" [] "coal" 0 "pay" 0 "touched" false "runs" {} "began" {} "short" {})
 
 defn order-of(data sh): nth(data.orders count(sh.sent) nil)
 defn over?(data sh): count(sh.sent) >= count(data.orders)
@@ -56,6 +56,10 @@ defn announce(data sh):
         =>: assoc(sh "f" tell(f "time-left" (o.due - quot(sh.f.t RATE))))
       else: sh
 
+defn lacking(sh o)::
+  plate:: max(0 (o.plate - in-yard(sh "plate")))
+  gear:: max(0 (o.gear - in-yard(sh "gear")))
+
 defn finish-order(data sh):
   o =: order-of(data sh)
   cond:
@@ -63,22 +67,23 @@ defn finish-order(data sh):
     ((in-yard(sh "plate") >= o.plate) && (in-yard(sh "gear") >= o.gear)):
       f =: factory-withdraw(factory-withdraw(sh.f YARD "plate" o.plate) YARD "gear" o.gear)
       =>: merge(sh {"f" f "pay" (sh.pay + o.pay) "sent" conj(sh.sent quot(sh.f.t RATE))})
-    (sh.f.t >= (o.due * RATE)): assoc(sh "sent" conj(sh.sent false))
+    (sh.f.t >= (o.due * RATE)): merge(sh {"sent" conj(sh.sent false) "short" assoc(sh.short str(count(sh.sent)) lacking(sh o))})
     else: sh
 
-# Coal is paid for as the smelter starts to burn it.
-defn lit?(f):
-  m =: nth(f.machines SMELTER)
-  began =: when(m.making (m.done - m.making.ticks))
-  burn? =: get(m.making "do") == "burn"
-  =>: burn? && (began == f.t)
+# The rule machine n started on this very tick, or nil. Coal is paid for as
+# the smelter starts to burn it.
+defn started(f n):
+  m =: nth(f.machines n)
+  when (m.making && ((m.done - m.making.ticks) == f.t)):
+    =>: m.making
 
 defn shift-step(data sh):
   if over?(data sh):
     =>: sh
     else:
       f =: factory-step(sh.f)
-      sh =: merge(sh {"f" f "coal" (sh.coal + if(lit?(f) 1 0))})
+      lit =: get(started(f SMELTER) "do") == "burn"
+      sh =: watch(merge(sh {"f" f "coal" (sh.coal + if(lit 1 0))}))
       =>: announce(data finish-order(data sh))
 
 defn run-shift(data program):
@@ -87,8 +92,52 @@ defn run-shift(data program):
       =>: sh
       recur: shift-step(data sh)
 
+# ---- what the machines did ----
+# "began" counts how often each rule started. "runs" has, for the smelter and
+# the press, [tick what] each time it went from one thing to another, looked at
+# every fifth tick: ["run" recipe], ["wait" item], ["full" nil] with no room
+# for what it made, or ["off" nil] when no condition holds.
+
+PRESS =: 4
+LOOK =: 5
+
+defn rule-key(n do when): str(n "/" do when)
+
+defn doing(f n):
+  m =: nth(f.machines n)
+  k =: factory-kind-of(f m)
+  open =: first(filter(partial(factory-when? f m) k.makes))
+  =>:
+    cond:
+      m.making: vector("run" m.making.do)
+      (count(m.out) >= k.room): vector("full" nil)
+      open: vector("wait" first(filter(\(get(m.in _ 0) < get(open.take _)) keys(open.take))))
+      else: vector("off" nil)
+
+defn watch-one(sh n):
+  r =: started(sh.f n)
+  sh =: if(r update-in(sh ["began" rule-key(n r.do first(r.when))] \((_ || 0) + 1)) sh)
+  if zero?(rem(sh.f.t LOOK)):
+    then:
+      now =: doing(sh.f n)
+      runs =: get(sh.runs str(n) [])
+      =>: if((second(last(runs)) == now) sh assoc-in(sh ["runs" str(n)] conj(runs [sh.f.t now])))
+    else: sh
+
+defn watch(sh): watch-one(watch-one(sh SMELTER) PRESS)
+
+# How many ticks machine n spent on each thing: {what ticks}.
+defn spent(sh n):
+  runs =: get(sh.runs str(n) [])
+  ends =: conj(mapv(first rest(runs)) sh.f.t)
+  =>: reduce(\(assoc(_1 _2.0.1 (get(_1 _2.0.1 0) + (_2.1 - _2.0.0)))) {} mapv(vector runs ends))
+
+defn carried(sh belt): get(nth(sh.f.lines belt) "carried")
+
 defn score(data sh)::
   coins:: coins(data sh)
+  plates:: carried(sh 2)
+  gears:: carried(sh 5)
   sent:: count(filter(boolean sh.sent))
   coal:: sh.coal
   touched:: sh.touched

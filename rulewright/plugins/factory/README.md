@@ -87,8 +87,8 @@ Rules are plain values, so they can come from a file in `data/` or be made while
 
 A factory `f` has `f.t` (its tick), `f.machines`, `f.lines`, `f.eaten` (items eaten, by name),
 `f.wakes` (turns machines have taken so far) and `f.changed` (the ids of the belts something got on
-or off in this tick; an id can be there twice). A belt has `path`, its corners as a flat list, and
-`speed`, in tiles a tick.
+or off in this tick; an id can be there twice). A belt has `path`, its corners as a flat list,
+`speed`, in tiles a tick, and `carried`, how many items have got on it so far.
 
 ## Drawing many items
 
