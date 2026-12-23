@@ -56,10 +56,16 @@ defn teach(data sh id rules):
   rs =: if(empty?(commands.1) own mapv(\(assoc(_ "when" into(vec(_.when) commands.1))) own))
   =>: assoc(sh "f" factory-set-rules(sh.f machine-no(sh id) into(commands.0 rs)))
 
+# Only the machines whose rules, belts out or commands are not those they were
+# taught last: a large works has hundreds.
 defn teach-all(data sh program):
   sh =: assoc(sh "commands" all-commands(data sh.layout program))
-  ids =: remove(\(get(kind-of(data sh.layout _) "control")) keys(program))
-  =>: give-commands(reduce(\(teach(data _1 _2 get(program _2))) sh ids))
+  ids =: mapv(\(_.id) remove(\(get-in(data.kinds [_.kind "control"]) || nil?(get(program _.id))) sh.layout.machines))
+  =>: give-commands(reduce(\(teach-new(data _1 _2 get(program _2))) sh ids))
+
+defn teach-new(data sh id rules):
+  lesson =: vector(rules get(machine-in(sh id) "outs") filterv(\(_.who == id) sh.commands))
+  =>: if((get(sh.taught id) == lesson) sh assoc-in(teach(data sh id rules) ["taught" id] lesson))
 
 # ---- from one layout to the next ----
 # "ids" has the factory's number for each machine, "lines" for each belt. What
@@ -69,7 +75,7 @@ defn put-machine(sh m):
   f =: factory-machine(sh.f m.kind 0 0)
   =>: merge(sh {"f" f "ids" assoc(sh.ids m.id (count(f.machines) - 1))})
 
-defn take-machine(sh id): merge(sh hash-map("f" factory-remove-machine(sh.f machine-no(sh id)) "ids" dissoc(sh.ids id)))
+defn take-machine(sh id): merge(sh hash-map("f" factory-remove-machine(sh.f machine-no(sh id)) "ids" dissoc(sh.ids id) "taught" dissoc(sh.taught id)))
 
 defn put-belt(sh b):
   f =: factory-line(sh.f machine-no(sh b.from) machine-no(sh b.to) corners(b.tiles))
@@ -88,11 +94,14 @@ defn rebuild(data sh layout program):
   if (was == layout):
     =>: teach-all(data sh program)
     else:
-      sh =: reduce(take-belt sh remove(\(belt-named(layout belt-key(_)) == _) was.belts))
-      sh =: reduce(\(take-machine(_1 _2.id)) sh remove(\(machine-at(layout _.id)) was.machines))
-      sh =: reduce(put-machine sh remove(\(machine-at(was _.id)) layout.machines))
-      sh =: reduce(put-belt sh remove(\(belt-named(was belt-key(_)) == _) layout.belts))
-      paid =: merge-with(max sh.paid bill(data layout))
+      stood =: by-id(was)
+      stands =: by-id(layout)
+      sh =: reduce(take-belt sh belts-only-in(was layout))
+      sh =: reduce(\(take-machine(_1 _2.id)) sh remove(\(get(stands _.id)) was.machines))
+      sh =: reduce(put-machine sh remove(\(get(stood _.id)) layout.machines))
+      sh =: reduce(put-belt sh belts-only-in(layout was))
+      paid =: if(data.open bill(data layout) merge-with(max sh.paid bill(data layout)))
+      sh =: if(data.open merge(sh {"used" taken(data layout) "counts" frequencies(mapv(\(_.kind) layout.machines)) "shapes" machine-shapes(data layout) "state" select-keys((sh.state || {}) keys(stands))}) sh)
       =>: teach-all(data merge(sh {"layout" layout "makers" makers(data layout) "paid" paid "rent" reduce(+ 0 vals(paid))}) program)
 
 # What the orders of now ask for at all.
@@ -108,7 +117,7 @@ defn wanted-goods(data): filterv(partial(wanted? data) data.goods)
 # once, so taking one away and putting it back is free. "rent" is their sum.
 
 defn new-shift(data layout program):
-  empty =: hash-map("f" factory-new(kinds-of(data)) "ids" {} "lines" {} "layout" {"machines" [] "belts" []} "makers" [] "paid" {} "rent" 0 "sent" [] "coal" 0 "pay" 0 "made" {} "touched" false "runs" {} "began" {} "short" {} "marks" [] "commands" [])
+  empty =: hash-map("f" factory-new(kinds-of(data)) "ids" {} "lines" {} "layout" {"machines" [] "belts" []} "makers" [] "paid" {} "rent" 0 "sent" [] "coal" 0 "pay" 0 "made" {} "touched" false "runs" {} "began" {} "short" {} "marks" [] "commands" [] "taught" {})
   =>: announce(data rebuild(data empty layout program))
 
 defn order-of(data sh): nth(data.orders count(sh.sent) nil)

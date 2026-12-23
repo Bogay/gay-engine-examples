@@ -70,3 +70,29 @@ None of these has an issue yet.
 4. **A variable called `ge` in a test file quietly replaces `>=`** (medium). After `ge =:: [{do: gear}]`
    every `i >= 3` in that file was true. `gay lint` has a warning for this (`shadow-core`), but it
    doesn't read `tests/`, and `gay test` says nothing.
+
+## The open land
+
+Works of 9 machines a block (two mines, two pits, two smelters, a press, two splitters), all in view, on
+the same container. An update has 16.7 ms.
+
+| Machines | Belts | Desktop, 1x | Desktop, 4x | Browser, 1x | Browser, 4x |
+|---|---|---|---|---|---|
+| 55 | 60 | 1.0 ms | | 1.1 ms | |
+| 451 | 500 | | 5.7 ms | | |
+| 667 | 740 | 5.5 ms | 8.3 ms | 4.2 ms | 6.4 ms |
+| 991 | 1,100 | | 12.7 ms | 6.3 ms | 9.3 ms |
+| 1,306 | 1,450 | 9.2 ms | | | |
+
+At 991 machines one update in twenty takes more than 20 ms at 4x, so the land has room for 1,000. The
+desktop numbers were taken with the profiler on. Drawing on a real graphics card was not measured.
+
+What the engine could do about it, none of it needed yet:
+
+- **Choosing what the camera sees** is over half of an update at 667 machines: a YS filter over every belt
+  and machine, each frame. A list of shapes that stays with the renderer until it changes, and is cut
+  to the view there, would take that away.
+- **Saving** 200 KB of works stops the game for about 20 ms. The open land saves its coins only every half
+  minute for that reason. Writing a save in the background would do.
+- **Placing one machine** among 1,000 takes about 50 ms, since the layout is compared as a whole.
+  That is the game's own to improve.

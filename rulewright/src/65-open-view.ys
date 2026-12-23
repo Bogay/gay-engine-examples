@@ -1,0 +1,279 @@
+!ys-0
+
+# Drawing the open land: only what the camera sees, in a group the camera
+# moves, with names and marks on top where there is room for them.
+
+LAND =: '#e2d9c4'
+FIELD-TINTS =: hash-map("ore" '#d0ab8a' "coal" '#aaa08f')
+STATE-TINTS =: hash-map("run" '#7ee09a' "wait" '#ffcf6b' "full" '#c9a4f0' "change" '#ffcf6b' "off" '#d9d2c4')
+NAMES-FROM =: 18            # pixels a tile from which machines have names
+MARKS-FROM =: 8             # and lamps
+
+# What the camera sees, in tiles: [left top right bottom].
+defn seen-box(s):
+  c =: cam-of(s)
+  =>: vector(((0 - c.0) / (c.2 * 1.0)) ((MAP-TOP - c.1) / (c.2 * 1.0)) ((MAP-W - c.0) / (c.2 * 1.0)) ((MAP-LOW - c.1) / (c.2 * 1.0)))
+defn meets?(b r): (r.0 < b.2) && (r.1 < b.3) && ((r.0 + r.2) > b.0) && ((r.1 + r.3) > b.1)
+defn box-meets?(b r): (r.0 < b.2) && (r.1 < b.3) && (r.2 > b.0) && (r.3 > b.1)
+defn grow(r d): vector((r.0 - d) (r.1 - d) (r.2 + d + d) (r.3 + d + d))
+
+# A rectangle in tiles, on the screen.
+defn on-screen(s r):
+  c =: cam-of(s)
+  =>: vector((c.0 + (r.0 * c.2)) (c.1 + (r.1 * c.2)) (r.2 * c.2) (r.3 * c.2))
+
+# What the drawing needs of each machine, made when the layout changes.
+defn machine-shapes(data layout):
+  mapv _ layout.machines:
+    fn(m):
+      k =: get(data.kinds m.kind)
+      =>: hash-map("id" m.id "kind" m.kind "r" area(data m) "color" k.color "name" name-by(k m))
+defn name-by(k m): if((m.id == m.kind) k.name str(k.name " " subs(m.id (count(m.kind) + 1))))
+
+defn ground-view(s b):
+  fields =:
+    fn(name):
+      rs =: filterv(partial(meets? b) fields-of(s.data name))
+      =>: hash-map("rects" vec(mapcat(identity rs)) "color" get(FIELD-TINTS name))
+  =>: concat([box([0 1 s.data.floor.0 (s.data.floor.1 - 1)] LAND)] mapv(fields keys(s.data.fields)))
+
+# What a field holds, where there is room to say so.
+defn field-names(s b):
+  names =:
+    fn(name):
+      mapcat _ filterv(partial(meets? b) fields-of(s.data name)):
+        fn(f):
+          r =: on-screen(s f)
+          =>: vector(label(name (r.0 + 4) ((r.1 + r.3) - 18) 13 '#00000080'))
+  =>: mapcat(names keys(s.data.fields))
+
+defn open-grid(s b):
+  x0 =: max(0 int(b.0))
+  x1 =: min(s.data.floor.0 (int(b.2) + 1))
+  y0 =: max(1 int(b.1))
+  y1 =: min(s.data.floor.1 (int(b.3) + 1))
+  thin =: 1.0 / s.cam.zoom
+  down =: mapcat(\(vector(_ y0 thin (y1 - y0))) range(x0 (x1 + 1)))
+  across =: mapcat(\(vector(x0 _ (x1 - x0) thin)) range(y0 (y1 + 1)))
+  =>: hash-map("rects" vec(concat(down across)) "color" '#00000016')
+
+defn open-belts(s b):
+  ls =: s.sh.f.lines
+  ride =: s.sh.ride
+  see =: filterv(\(when(nth(ride.boxes _) (not(nth(ls _).gone) && box-meets?(b nth(ride.boxes _))))) range(count(ride.boxes)))
+  paths =: mapv(\(nth(ls _).path) see)
+  stuck =: filterv(\(get(s.sh.clogs _)) see)
+  far =: s.cam.zoom < MARKS-FROM
+  tracks =: hash-map("polylines" paths "width" 0.5 "color" if(far FAR-TRACK TRACK) "joint" "round")
+  items =: hash-map("riders" mapv(\(nth(ride.riders _)) see) "regions" mapv(\(nth(ride.regions _)) see) "paths" paths "speeds" mapv(\(nth(ls _).speed) see) "now" s.sh.f.t "sprite" "items" "size" ITEM "filter" "linear")
+  red =: hash-map("polylines" mapv(\(nth(ls _).path) stuck) "width" 0.6 "color" '#c23f2e70' "joint" "round")
+  picked =: when((s.belt && (s.page == "build")) belt-named(s.layout s.belt))
+  mark =: when(picked hash-map("polylines" [vec(mapcat(\(vector(_.0 _.1)) corners(picked.tiles)))] "width" 0.3 "color" '#ffd166b0' "joint" "round"))
+  edges =: when-not(far hash-map("polylines" paths "width" 0.62 "color" EDGE "joint" "round"))
+  =>: if(empty?(see) [] filterv(some? vector(edges tracks when((s.cam.zoom >= 4) items) when(seq(stuck) red) mark)))
+
+defn open-machines(s ms):
+  far =: s.cam.zoom < FAR
+  picked =: first(filter(\(_.id == s.sel) ms))
+  frames =: hash-map("rects" vec(mapcat(\(_.r) ms)) "color" INK)
+  boxes =: hash-map("rects" vec(mapcat(\(if(far _.r grow(_.r -0.08))) ms)) "colors" mapv(\(_.color) ms))
+  ring =: when(picked box(grow(picked.r 0.2) '#ffd166'))
+  =>: filterv(some? vector(ring when-not(far frames) boxes))
+
+# The color says what a machine was doing at the last look.
+defn open-lamps(s ms):
+  lit =: filterv(\(get(s.sh.state _.id)) ms)
+  =>: hash-map("rects" vec(mapcat(\(vector((_.r.0 + 0.25) ((_.r.1 + _.r.3) - 0.75) (_.r.2 - 0.5) 0.5)) lit)) "colors" mapv(\(get(STATE-TINTS get(s.sh.state _.id).0)) lit))
+
+defn state-words(data now):
+  case now.0:
+    'run': get-in(data.recipes [now.1 "name"])
+    'wait': str("no " now.1)
+    'full': "way out full"
+    'change': "changing dies"
+    else: "all rules off"
+
+defn open-names(s ms):
+  one =:
+    fn(m):
+      r =: on-screen(s m.r)
+      now =: get(s.sh.state m.id)
+      small =: max(10 min(17 int((s.cam.zoom * 0.5))))
+      =>: filterv(some? vector(label(m.name (r.0 + 5) (r.1 + 3) small '#ffffff') when((now && (s.cam.zoom >= 24)) label(state-words(s.data now) (r.0 + 5) (r.1 + 4 + small) (small - 2) '#ffffffd0'))))
+  =>: mapcat(one ms)
+
+defn yard-marks(s):
+  z =: s.cam.zoom
+  r =: on-screen(s area(s.data machine-at(s.layout "yard")))
+  row =:
+    fn(i):
+      item =: nth(s.data.goods i)
+      y =: r.1 + (z * ((i * 1.2) + 1.7))
+      =>: vector(icon(item (r.0 + z) y z) label(in-yard(s.sh item) (r.0 + (z * 1.9)) (y - (z * 0.4)) (z * 0.7) '#ffffff'))
+  =>: mapcat(row range(count(s.data.goods)))
+
+defn open-commands(s):
+  middle =:
+    fn(id):
+      r =: on-screen(s area(s.data machine-at(s.layout id)))
+      =>: vector((r.0 + (r.2 / 2.0)) (r.1 + (r.3 / 2.0)))
+  =>: mapv(\(hash-map("line" into(middle(_.from-room) middle(_.who)) "color" ROOM "width" if((get(s.sh.f.signals _.signal 0) > 0) 4 2))) filter(\(_.from-room == s.sel) s.sh.commands))
+
+# The belt being laid and the machine being placed, in tiles.
+defn open-draft(s):
+  base =: get(s.draft "base")
+  at =: get(s.hover "tile")
+  way =: get(s.hover "way") || when((base && (count(base) > 1)) base)
+  g =: s.ghost
+  line =: when(way hash-map("polylines" [vec(mapcat(\(vector(_.0 _.1)) corners(way)))] "width" 0.3 "color" '#ffd166' "joint" "round"))
+  no-way =: when((at && not(get(s.hover "way"))) box([at.0 at.1 1 1] '#c23f2e90'))
+  =>: into(stamp-view(s) filterv(some? vector(line no-way when(g box(area(s.data g) if(g.ok '#3f9a5f90' '#c23f2e90'))))))
+
+# ---- the order ----
+
+ORDER-Y =: 594
+
+defn open-order-view(s):
+  sh =: s.sh
+  o =: sh.order
+  left =: o.due - quot((sh.f.t - sh.came) RATE)
+  late =: left < 0
+  goods =: filterv(\(get(o _ 0) > 0) s.data.goods)
+  bar =:
+    fn(i):
+      item =: nth(goods i)
+      n =: get(o item)
+      done =: n - get(sh.left item)
+      x =: 200 + (i * 200)
+      =>:
+        vector:
+          icon(item (x + 14) (ORDER-Y + 26) 28)
+          label(str(done " of " n) (x + 36) (ORDER-Y + 12) 20 INK)
+          box([x (ORDER-Y + 46) 180 10] '#d3c8b0')
+          box([x (ORDER-Y + 46) (180.0 * (done / (n * 1.0))) 10] GO)
+          label(str(open-rate(sh item) " a minute") x (ORDER-Y + 62) 14 SOFT)
+  told =: open-told(s)
+  =>:
+    concat:
+      vector:
+        box([0 MAP-LOW 834 136] '#efe9db')
+        box([0 MAP-LOW 834 1] LINE)
+        label(str("Order " (sh.no + 1)) 16 ORDER-Y 24 INK)
+        label(str("pays " if(late quot(o.pay 2) o.pay) if(late ", late" "")) 16 (ORDER-Y + 32) 16 if(late BAD INK))
+        label(if(late "half its price from now on" str("in full for " left " s")) 16 (ORDER-Y + 54) 14 if((late || (left < 15)) BAD SOFT))
+      mapcat: bar range(count(goods))
+      vector:
+        label(str(free-coins(sh) " coins free") 16 (ORDER-Y + 88) 22 if((free-coins(sh) < 0) BAD INK))
+        label(told.1 252 (ORDER-Y + 92) 15 told.0)
+
+defn open-told(s):
+  stuck =: count(s.sh.clogs)
+  cond:
+    s.note: vector(get(s.note 2 BAD) s.note.0)
+    (stuck > 0): vector(BAD str(if((stuck == 1) "A belt stands" str(stuck " belts stand")) " still with goods that nobody at the end can use (red)."))
+    (s.sh.no == 0): vector(SOFT "Ore and coal lie to the left of the yard. The first order needs plates.")
+    else: vector(SOFT "Drag the land, wheel to zoom, WASD to move, H back to the yard.")
+
+defn open-world(s ms b):
+  c =: cam-of(s)
+  cmds =:
+    concat:
+      ground-view: s b
+      if ((s.page == "build") && (c.2 >= 12)): vector(open-grid(s b)) []
+      open-belts: s b
+      open-machines: s ms
+      if (c.2 >= MARKS-FROM): vector(open-lamps(s ms)) []
+      if (s.page == "build"): open-draft(s) []
+  =>: hash-map("group" vec(cmds) "x" c.0 "y" c.1 "scale" c.2)
+
+defn open-view(s):
+  b =: seen-box(s)
+  ms =: filterv(\(meets?(b _.r)) s.sh.shapes)
+  z =: s.cam.zoom
+  =>:
+    concat:
+      vector: box([0 MAP-TOP MAP-W (MAP-LOW - MAP-TOP)] '#c9bfa8') open-world(s ms b)
+      if (z >= MARKS-FROM): field-names(s b) []
+      if (z >= NAMES-FROM): open-names(s ms) []
+      if (z >= NAMES-FROM): yard-marks(s) []
+      open-commands: s
+      open-order-view: s
+      vector: box([834 44 446 676] '#efe9db')
+      ui-view: s.ui
+      vector: label-right(str(count(s.layout.machines) " of " s.data.most " machines") 825 11 16 CARD)
+
+# ---- the report ----
+# What the machines of each kind did in this minute and the one before.
+
+defn tally-of(sh kind): merge-with(+ get(sh.tally-last kind {}) get(sh.tally kind {}))
+
+defn kind-row(s i kind):
+  y =: 300 + (i * 58)
+  t =: tally-of(s.sh kind)
+  all =: reduce(+ 0 vals(t))
+  n =: count(filter(\(_.kind == kind) s.layout.machines))
+  parts =: vec(reverse(sort-by(second t)))
+  tints =: \(what-color(s.data _.0))
+  wide =: \((420.0 * _) / max(1 all))
+  starts =: reductions(+ 0 mapv(second parts))
+  rects =: vec(mapcat(\(vector((PANEL-X + wide(_2)) (y + 22) wide(_1.1) 10)) parts starts))
+  words =: join(", " mapv(\(str(percent(_.1 all) "% " clojure::string/lower-case(what-name(s.data _.0)))) take(3 parts)))
+  =>:
+    vector:
+      label(str(n " " get-in(s.data.kinds [kind "name"])) PANEL-X y 16 INK)
+      label-right(if((all > 0) str(percent(running-part(t) all) "% at work") "not looked at yet") (PANEL-X + 420) y 15 SOFT)
+      box([PANEL-X (y + 22) 420 10] CARD)
+      hash-map("rects" rects "colors" mapv(tints parts))
+      label(words PANEL-X (y + 35) 13 SOFT)
+
+defn running-part(t): reduce(+ 0 map(second filter(\(_.0.0 == "run") t)))
+
+defn open-report(ui s):
+  sh =: s.sh
+  kinds =: filterv(\(some?(first(filter(partial(kind-is? _) s.layout.machines))) && makes?(get(s.data.kinds _))) s.data.build)
+  ui =: ui-button(ui "report/copy" [PANEL-X 104 130 30] "Copy report")
+  goods =:
+    fn(i item):
+      y =: 174 + (i * 24)
+      lost =: get(sh.waste item 0)
+      =>: vector(label(plural-name(item) PANEL-X y 15 INK) label-right(open-rate(sh item) (PANEL-X + 200) y 15 INK) label-right(get(sh.delivered item 0) (PANEL-X + 290) y 15 INK) label-right(lost (PANEL-X + 420) y 15 if((lost > 0) BAD SOFT)))
+  =>:
+    apply ui-draw ui:
+      concat:
+        vector:
+          label("Report" PANEL-X 58 28 INK)
+          label("Gone to orders" PANEL-X 148 14 SOFT)
+          label-right("a minute" (PANEL-X + 200) 148 14 SOFT)
+          label-right("in all" (PANEL-X + 290) 148 14 SOFT)
+          label-right("thrown away" (PANEL-X + 420) 148 14 SOFT)
+          box([PANEL-X 168 420 1] LINE)
+          label(str("The yard keeps " s.data.keep " of each for later orders, and no more.") PANEL-X 246 13 SOFT)
+          label("What the machines did in the last minute or two" PANEL-X 270 14 SOFT)
+        mapcat: goods range() s.data.goods
+        mapcat: \(kind-row(s _1 _2)) range() kinds
+        vector:
+          label(str(sh.pay " coins earned, " sh.rent " of them in the works.") PANEL-X 640 15 INK)
+          label("Lamps on the map, green works, yellow waits, purple is full." PANEL-X 664 13 SOFT)
+
+defn kind-is?(kind m): m.kind == kind
+defn plural-name(item): clojure::string/capitalize(str(item "s"))
+
+# ---- as text ----
+
+defn open-report-text(s):
+  sh =: s.sh
+  kinds =: distinct(mapv(\(_.kind) s.layout.machines))
+  rate =: \(str(open-rate(sh _) " " _ "s"))
+  kind-line =:
+    fn(kind):
+      t =: tally-of(sh kind)
+      all =: reduce(+ 0 vals(t))
+      parts =: reverse(sort-by(second t))
+      =>: str(count(filter(partial(kind-is? kind) s.layout.machines)) " " get-in(s.data.kinds [kind "name"]) if((all > 0) str(COLON join(", " mapv(\(str(percent(_.1 all) "% " what-name(s.data _.0))) parts))) ""))
+  head =:
+    vector:
+      str("Rulewright" COLON "the open land, " sh.no " orders filled")
+      str(sh.pay " coins earned, " sh.rent " of them in the works, " count(s.layout.machines) " machines")
+      str("A minute" COLON join(", " mapv(rate s.data.goods)))
+      str("Thrown away" COLON join(", " mapv(\(plural(get(sh.waste _ 0) _)) s.data.goods)))
+  =>: join("\n" concat(head ["" "Machines"] mapv(kind-line kinds) ["" works-line(s)]))

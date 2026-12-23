@@ -1,0 +1,234 @@
+!ys-0
+
+# The open land: a large map and a works that never stops. It is the same works
+# as in the levels (a layout, a program, a factory), but its orders come one
+# after the other without end, its machines are bought, and a camera looks at
+# it. What stays between visits is the layout, the program and the purse.
+
+# ---- the land ----
+
+# A number from 0 to n - 1 that is always the same for one square and purpose.
+defn land-roll(c salt n): rem(quot(rem((((c.0 * 7919) + (c.1 * 104729) + (salt * 1299709)) * 48271) 2147483647) 64) n)
+
+# The field in one square of the land: [name rectangle], or nil near the yard.
+defn land-field(open c):
+  mid =: \(quot(nth(open.floor _) 2))
+  far =: max(abs(((c.0 * open.cell) + quot(open.cell 2)) - mid(0)) abs(((c.1 * open.cell) + quot(open.cell 2)) - mid(1)))
+  size =: \(5 + min(5 quot(far 22)) + land-roll(c _ 2))
+  w =: size(1)
+  h =: size(2)
+  at =: \((nth(c _1) * open.cell) + 2 + land-roll(c (3 + _1) (open.cell - _2 - 4)))
+  x =: at(0 w)
+  y =: at(1 h)
+  name =: if((rem((c.0 + (c.1 * 2)) 3) == 0) "coal" "ore")
+  fits =: ((x + w) < open.floor.0) && ((y + h) < open.floor.1)
+  =>: when(((far >= 20) && fits) vector(name vector(x y w h)))
+
+defn open-fields(open):
+  cells =: for([y range(quot(open.floor.1 open.cell)) x range(quot(open.floor.0 open.cell))] vector(x y))
+  =>: reduce(\(update-in(_1 [_2.0] conj _2.1)) open.near keep(partial(land-field open) cells))
+
+# The open land as a set of orders like the others.
+defn join-open(works open):
+  contract =: merge(open {"fields" open-fields(open)})
+  =>: assoc(works "contracts" assoc(works.contracts "open" contract))
+
+# ---- orders and coins ----
+
+# Order number n, from 0 on.
+defn open-order(data n):
+  orders =: data.orders
+  last-ones =: count(orders) - data.again
+  lap =: if((n < count(orders)) 0 quot((n - last-ones) data.again))
+  o =: nth(orders if((lap == 0) n (last-ones + rem((n - last-ones) data.again))))
+  grown =: \(int(round((get(o _ 0) * pow((1 + (data.more / 100.0)) lap)))))
+  goods =: into({} map(\(vector(_ grown(_))) data.goods))
+  =>: merge(goods {"due" o.due "pay" reduce(+ 0 map(\(get(goods _) * get(data.prices _)) data.goods))})
+
+defn new-purse(data): hash-map("earned" data.coins "no" 0 "left" nil "since" 0 "sent" {} "waste" {})
+
+defn whole?(n): integer?(n) && (n >= 0) && (n < 1000000000000)
+defn whole-counts(data m): into({} map(\(vector(_ if(whole?(get(m _)) get(m _) 0))) data.goods))
+
+# What a save may hold of it, or a new one.
+defn sound-purse(data p):
+  if (map?(p) && whole?(p.earned) && whole?(p.no) && (p.no < 60) && whole?(p.since)):
+    then:
+      o =: open-order(data p.no)
+      left =: into({} map(\(vector(_ min(get(o _) if(whole?(get(p.left _)) get(p.left _) get(o _))))) data.goods))
+      =>: hash-map("earned" p.earned "no" p.no "left" left "since" p.since "sent" whole-counts(data p.sent) "waste" whole-counts(data p.waste))
+    else: new-purse(data)
+
+defn open-purse(sh): hash-map("earned" sh.pay "no" sh.no "left" sh.left "since" (sh.f.t - sh.came) "sent" sh.delivered "waste" sh.waste)
+
+# The works standing as it was left, its belts empty.
+defn open-start(data layout program purse):
+  p =: sound-purse(data purse)
+  o =: open-order(data p.no)
+  left =: p.left || select-keys(o data.goods)
+  extra =: hash-map("pay" p.earned "no" p.no "order" o "left" left "came" (- p.since) "delivered" p.sent "waste" p.waste "snaps" [] "state" {} "clogs" {} "tally" {} "tally-last" {} "moved" [])
+  =>: open-ride(open-board(data merge(new-shift(data layout program) extra)))
+
+# Coins that are not in machines and belts.
+defn free-coins(sh): sh.pay - sh.rent
+
+# ---- a tick ----
+# Most of it happens every tenth tick, and each machine and belt is looked at
+# once a second: a large works has hundreds.
+
+BOARD-EVERY =: 10
+LOOK-EVERY =: 60
+SNAP-EVERY =: 300
+
+defn open-step(data sh):
+  sh =: assoc(sh "f" factory-step(sh.f))
+  sh =: assoc(sh "moved" into(sh.moved sh.f.changed))
+  sh =: open-watch(sh)
+  t =: sh.f.t
+  sh =: if(zero?(rem(t SNAP-EVERY)) assoc(sh "snaps" vec(take-last(12 conj(sh.snaps sh.delivered)))) sh)
+  =>: if(zero?(rem(t BOARD-EVERY)) open-board(data open-collect(data sh)) sh)
+
+# The yard hands what has come in to the order, keeps some for the next ones
+# and throws the rest away: a full yard would stop every belt for good.
+defn open-collect(data sh):
+  hand =:
+    fn(sh item):
+      n =: min(in-yard(sh item) get(sh.left item 0))
+      =>:
+        if (n > 0):
+          merge: sh hash-map("f" factory-withdraw(sh.f machine-no(sh "yard") item n) "left" assoc(sh.left item (get(sh.left item) - n)) "delivered" assoc(sh.delivered item (get(sh.delivered item 0) + n)))
+          else: sh
+  spare =:
+    fn(sh item):
+      n =: in-yard(sh item) - data.keep
+      =>: if((n > 0) merge(sh hash-map("f" factory-withdraw(sh.f machine-no(sh "yard") item n) "waste" assoc(sh.waste item (get(sh.waste item 0) + n)))) sh)
+  sh =: reduce(spare reduce(hand sh data.goods) data.goods)
+  =>: if(every?(zero? vals(sh.left)) open-paid(data sh) sh)
+
+defn open-late?(sh): (sh.f.t - sh.came) > (sh.order.due * RATE)
+
+defn open-paid(data sh):
+  no =: min(59 (sh.no + 1))
+  o =: open-order(data no)
+  pay =: if(open-late?(sh) quot(sh.order.pay 2) sh.order.pay)
+  =>: merge(sh {"pay" (sh.pay + pay) "no" no "order" o "left" select-keys(o data.goods) "came" sh.f.t "paid-last" pay})
+
+# The board that rules read: what the order still needs, less what lies there.
+defn open-board(data sh):
+  left =: max(0 (sh.order.due - quot((sh.f.t - sh.came) RATE)))
+  tell =: \(factory-signal(_1 str("need-" _2) (get(sh.left _2 0) - in-yard(sh _2))))
+  =>: give-commands(assoc(sh "f" factory-signal(reduce(tell sh.f data.goods) "time-left" left)))
+
+# What every machine does, and the belts whose first item is of no use to the
+# machine they lead to.
+defn open-watch(sh):
+  ms =: sh.layout.machines
+  first-one =: rem(sh.f.t LOOK-EVERY)
+  seen =:
+    fn(state i):
+      id =: nth(ms i).id
+      m =: machine-in(sh id)
+      k =: factory-kind-of(sh.f m)
+      =>: if(empty?(k.makes) state assoc(state id doing(sh.f m)))
+  ids =: range(first-one count(ms) LOOK-EVERY)
+  state =: reduce(seen sh.state ids)
+  count-one =:
+    fn(tally i):
+      m =: nth(ms i)
+      now =: get(state m.id)
+      =>: if(now update-in(tally [m.kind now] \((_ || 0) + 1)) tally)
+  # A new minute of counting.
+  sh =: if(zero?(rem(sh.f.t 3600)) merge(sh {"tally-last" sh.tally "tally" {}}) sh)
+  ls =: sh.f.lines
+  clog =:
+    fn(out i):
+      l =: nth(ls i)
+      =>: if((not(l.gone) && unwanted(sh l)) assoc(out i true) if(get(out i) dissoc(out i) out))
+  =>: assoc(sh "state" state "tally" reduce(count-one sh.tally ids) "clogs" reduce(clog sh.clogs range(first-one count(ls) LOOK-EVERY)))
+
+# Goods a minute that went to orders lately.
+defn open-rate(sh item):
+  was =: first(sh.snaps)
+  ticks =: ((count(sh.snaps) - 1) * SNAP-EVERY) + rem(sh.f.t SNAP-EVERY)
+  =>: if((was && (ticks > 0)) quot(((get(sh.delivered item 0) - get(was item 0)) * 3600) ticks) 0)
+
+# ---- what rides on the belts ----
+# Kept from frame to frame for each belt by its number: making it again for
+# every belt costs more than running them (as in the big works).
+
+defn line-box(l):
+  xs =: mapv(\(nth(l.path (_ * 2))) range(quot(count(l.path) 2)))
+  ys =: mapv(\(nth(l.path ((_ * 2) + 1))) range(quot(count(l.path) 2)))
+  =>: if(empty?(l.path) nil vector(apply(min xs) apply(min ys) apply(max xs) apply(max ys)))
+
+defn open-ride(sh):
+  ls =: sh.f.lines
+  ride =: sh.ride || {"riders" [] "regions" [] "boxes" []}
+  add =:
+    fn(ride i):
+      l =: nth(ls i)
+      r =: factory-riders(l)
+      =>: hash-map("riders" conj(ride.riders r.0) "regions" conj(ride.regions r.1) "boxes" conj(ride.boxes line-box(l)))
+  renew =:
+    fn(ride i):
+      r =: factory-riders(nth(ls i))
+      =>: merge(ride {"riders" assoc(ride.riders i r.0) "regions" assoc(ride.regions i r.1)})
+  known =: count(ride.riders)
+  ride =: reduce(renew ride filter(\(_ < known) distinct(sh.moved)))
+  ride =: reduce(add ride range(known count(ls)))
+  =>: merge(sh {"ride" ride "moved" []})
+
+# ---- a frame ----
+
+defn open-run(s):
+  if (s.speed == 0):
+    =>: assoc(s "sh" open-ride(s.sh))
+    else:
+      sh =: open-ride(nth(iterate(partial(open-step s.data) s.sh) s.speed))
+      s2 =: assoc(s "sh" sh)
+      # The purse is saved when an order is paid, and every half minute:
+      # writing down a large works takes a moment.
+      new =: (sh.no != s.sh.no) || (quot(sh.f.t 1800) != quot(s.sh.f.t 1800))
+      s3 =: if(new assoc(s2 "purse" open-purse(sh)) s2)
+      =>: if((sh.no != s.sh.no) assoc(s3 "note" vector(str("Order " (s.sh.no + 1) " is complete and paid " sh.paid-last " coins.") 240 GO)) s3)
+
+# ---- the camera ----
+
+MAP-W =: 834
+MAP-TOP =: 44
+MAP-LOW =: 584
+OPEN-X =: 417
+OPEN-Y =: 314
+OPEN-CAM =:: {x: 118.5, y: 100.5, zoom: 24}
+
+# Where tile 0 0 is on the screen and how large a tile is: [x y size].
+defn cam-of(s):
+  if s.data.open:
+    vector: (OPEN-X - (s.cam.x * s.cam.zoom)) (OPEN-Y - (s.cam.y * s.cam.zoom)) s.cam.zoom
+    vector: 0 MAP-Y TILE
+
+defn on-map?(s in): not(s.data.open) || ((in.mouse.x < MAP-W) && (in.mouse.y > MAP-TOP) && (in.mouse.y < MAP-LOW))
+
+defn keep-cam(s c): merge(s {"cam" merge(c {"x" clamp(c.x 0 s.data.floor.0) "y" clamp(c.y 0 s.data.floor.1)})})
+
+# The wheel zooms where the mouse is, dragging free floor moves the land, and
+# so do W A S D.
+defn open-look(s in):
+  m =: in.mouse
+  c =: s.cam
+  free =: on-map?(s in) && not(ui-over?(s.ui))
+  t =: when((m.pressed && free && not(s.tool)) tile-under(s in))
+  pan =: if(m.pressed (boolean(t) && nil?(machine-on(s.data s.layout t))) (boolean(s.pan) && boolean(m.down)))
+  z =: if((free && not(zero?(m.wheel))) clamp((c.zoom * pow(1.15 (- m.wheel))) 3.5 48) c.zoom)
+  mx =: m.x - OPEN-X
+  my =: m.y - OPEN-Y
+  key =: \(if((get(in.keys _) && not(ui-typing?(s.ui)) && not(get(in.keys "ctrl"))) 1 0))
+  dx =: ((key("d") - key("a")) * 10) - if((pan && not(m.pressed)) m.dx 0)
+  dy =: ((key("s") - key("w")) * 10) - if((pan && not(m.pressed)) m.dy 0)
+  x =: c.x + (mx / (c.zoom * 1.0)) + ((dx - mx) / (z * 1.0))
+  y =: c.y + (my / (c.zoom * 1.0)) + ((dy - my) / (z * 1.0))
+  s =: assoc(s "pan" pan)
+  cond:
+    (in.pressed.h && not(ui-typing?(s.ui))): assoc(s "cam" OPEN-CAM)
+    ((z == c.zoom) && zero?(dx) && zero?(dy)): s
+    else: keep-cam(s {"x" x "y" y "zoom" z})

@@ -1,0 +1,101 @@
+# The open land: a works that never stops, bought with what its orders pay.
+
+new =: test-init(1)
+s0 =: enter(new "open")
+data =: s0.data
+at-of =: \(get(machine-at(_1.layout _2) "at"))
+defn put(s kind at): place(s kind at)
+defn belt(s a b): lay-belt(s a b belt-way(s.data s.layout a [] at-of(s b)))
+defn cover(a b): (a.0 < (b.0 + b.2)) && (b.0 < (a.0 + a.2)) && (a.1 < (b.1 + b.3)) && (b.1 < (a.1 + a.3))
+defn wait(s ticks): open-run(assoc(s "speed" ticks))
+
+fields =: vec(concat(fields-of(data "ore") fields-of(data "coal")))
+apart? =: \(not(some(partial(cover nth(fields _)) take(_ fields))))
+
+mined =: put(put(put(s0 "ore-mine" [104 93]) "coal-pit" [104 103]) "smelter" [111 97])
+line =: belt(belt(belt(mined "ore-mine" "smelter") "coal-pit" "smelter") "smelter" "yard")
+spent =: \(450 - free-coins(_.sh))
+
+# Two orders later, with a rule changed on the way.
+early =: wait(line 3000)
+edited =: change-rule(early "smelter" 1 "n" {"do" "rush"})
+later =: nth(iterate(\(wait(_ 600)) line) 18)
+
+# -- coins --
+poor =: nth(iterate(\(put(_ "smelter" [(140 + (4 * count(_.layout.machines))) 100])) line) 6)
+gone =: undo(undo(undo(undo(undo(undo(line))))))
+
+# -- leaving and coming back --
+away =: enter(later "small")
+back =: enter(away "open")
+saved =: select-keys(later SAVED)
+loaded =: init({"data" {"works" dissoc(data.all "levels" "contracts") "levels" [] "open" data.all.contracts.open "big" s0.big-data} "saves" {"main" saved}})
+bad-purses =:: [null, 5, {}, {earned: x}, {earned: 5, no: -1, since: 0}, {earned: 7, no: 3, since: 0, left: 5, sent: [1]}, {earned: 1.5, no: 0, since: 0}, {earned: 7, no: 1000, since: 0}]
+defn sound?(saved):
+  p =: sound-purse(data saved)
+  =>: (p.earned >= 0) && (count(view(assoc(s0 "sh" open-start(data s0.layout s0.program p)))) > 0)
+
+# -- the yard --
+stocked =: assoc(line.sh "f" assoc-in(line.sh.f ["machines" machine-no(line.sh "yard") "in"] {"gear" 70 "plate" 25}))
+sorted =: open-collect(data stocked)
+
+# -- stamps --
+rich =: assoc(line "sh" merge(line.sh {"pay" 100000}))
+ruled =: edit(rich "x" assoc(rich.program "smelter" [{"do" "rush" "when" ["heat" ">" 4]} {"do" "burn"}]))
+marked =: merge(ruled {"tool" "stamp" "stamp" cut-stamp(ruled [103 92 13 14])})
+trial =: \(assoc(marked "trial" try-stamp(marked _)))
+stamped =: put-stamp(trial([140 92]))
+many =: reduce(\(put-stamp(assoc(_1 "trial" try-stamp(_1 [140 _2])))) marked [92 110 128])
+on-top =: put-stamp(trial([104 93]))
+renamed-rule =: renamed({"a" "a-2" "b" "b-2"} {"when" ["a" "plate" ">" 0] "who" "b" "do" "send" "to" "a"})
+
+# A text that runs one belt to and fro across the land, far more than it has room for.
+to-and-fro =: mapv(\(vector(if(even?(_) 0 239) 1)) range(198))
+endless =: hash-map("orders" "open" "machines" [["yard" "yard" 118 98]] "belts" vec(repeat(200 ["yard" "yard" to-and-fro])) "rules" {})
+swamped =: paste-works(s0 str(MARK " " json/dump(endless)))
+
+# -- mouse --
+defn mouse(x y more): hash-map("mouse" merge({"x" x "y" y} more))
+go =: test-step
+building =: go(s0 {"pressed" {"1" true}})
+defn screen(t):
+  c =: cam-of(s0)
+  =>: vector((c.0 + ((t.0 + 0.5) * c.2)) (c.1 + ((t.1 + 0.5) * c.2)))
+over =: go(building mouse(screen([105 93]).0 screen([105 93]).1 {}))
+clicked =: go(over mouse(screen([105 93]).0 screen([105 93]).1 {"pressed" true "down" true}))
+held =: go(s0 mouse(600 500 {"pressed" true "down" true}))
+pulled =: go(held mouse(560 480 {"down" true "dx" -40 "dy" -20}))
+zoomed =: go(s0 mouse(600 500 {"wheel" -2}))
+under =: \(((600 - cam-of(_).0) * 100) / cam-of(_).2)
+home =: go(pulled {"pressed" {"h" true}})
+
+pages =:: [build, rules, report, levels]
+far =: assoc-in(later ["cam" "zoom"] 4)
+
+=>: check(
+  expect("fields lie apart and on the land" [every?(apart? range(count(fields))) every?(\(every?(partial(on-floor? data) tiles-in(_))) fields) (count(fields) > 40)] [true true true])
+  expect("and are always the same ones" enter(test-init(9) "open").data.fields data.fields)
+  expect("machines are bought" [spent(mined) (spent(line) > 190) (line.sh.rent == rent(data line.layout))] [190 true true])
+  expect("each more of a kind costs more" [price-now(s0 "smelter") price-now(line "smelter")] [120 126])
+  expect("without coins nothing more is built" [(free-coins(poor.sh) >= 0) (count(poor.layout.machines) < 10) string?(first(poor.note))] [true true true])
+  expect("Undo pays everything back" [free-coins(gone.sh) count(gone.layout.machines)] [450 1])
+  expect("orders are filled and paid, one after the other" [later.sh.no later.sh.pay (get(later.sh.delivered "plate") >= 60)] [2 630 true])
+  expect("a change on the way stops nothing" [edited.sh.f.t (count(edited.sh.f.lines) == count(early.sh.f.lines)) edited.sh.delivered] [early.sh.f.t true early.sh.delivered])
+  expect("a late order pays half" open-paid(data merge(s0.sh {"came" -9001})).paid-last 30)
+  expect("orders grow for ever" every?(\(open-order(data (_ + 4)).pay > open-order(data _).pay) range(6 40)) true)
+  expect("the works is as it was left after a visit elsewhere" [back.layout back.sh.pay back.sh.no back.sh.left] [later.layout later.sh.pay later.sh.no later.sh.left])
+  expect("and after a restart" [loaded.contract loaded.layout loaded.program loaded.sh.pay loaded.sh.no] ["open" later.layout later.program later.purse.earned later.purse.no])
+  expect("a purse that somebody changed does no harm" every?(sound? bad-purses) true)
+  expect("the yard fills the order, keeps some and throws the rest away" [in-yard(sorted "plate") sorted.no in-yard(sorted "gear") sorted.waste] [5 1 40 {"gear" 30}])
+  expect("a stamp brings machines, belts and rules" [count(stamped.layout.machines) count(stamped.layout.belts) get(stamped.program "smelter-2")] [5 3 get(ruled.program "smelter")])
+  expect("mines without a field stay out, and it is paid for" [(stamped.sh.rent > ruled.sh.rent) (stamped.sh.rent == rent(data stamped.layout))] [true true])
+  expect("it doesn't go on top of others" [on-top.layout string?(first(on-top.note))] [ruled.layout true])
+  expect("its rules name the new machines" renamed-rule {"when" ["a-2" "plate" ">" 0] "who" "b-2" "do" "send" "to" "a-2"})
+  expect("a click puts a machine where the mouse is" at-of(clicked "ore-mine") [104 93])
+  expect("dragging the land moves it with the mouse" [round((pulled.cam.x - s0.cam.x) * 24) round((pulled.cam.y - s0.cam.y) * 24)] [40 20])
+  expect("the wheel zooms where the mouse is" [(zoomed.cam.zoom > 24) (abs((under(zoomed) - under(s0))) < 2)] [true true])
+  expect("H leads home" home.cam OPEN-CAM)
+  expect("every page draws, near and far" every?(\((count(view(go(assoc(later "page" _) {}))) > 0) && (count(view(go(assoc(far "page" _) {}))) > 0)) pages) true)
+  expect("a copied report brings the works back" paste-works(assoc(s0 "sh" later.sh) open-report-text(later)).layout later.layout)
+  expect("but not for more than there is" [paste-works(s0 open-report-text(assoc(many "sh" later.sh))).layout count(many.layout.machines)] [s0.layout 7])
+  expect("nor does a text with endless belts hold the game up" [count(swamped.layout.belts) count(belts-from-text(data endless.belts))] [0 2]))

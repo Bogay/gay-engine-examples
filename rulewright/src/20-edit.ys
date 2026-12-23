@@ -21,8 +21,10 @@ defn sound-parts(layout id r):
 
 # Rules for each machine that takes any: its own where they are sound, and
 # those of its kind for one that has none yet.
-defn sound-program(data layout program):
-  reduce _ {} filter(\(some?(get(kind-of(data layout _.id) "slots"))) layout.machines):
+defn sound-program(data layout program): sound-rules(data layout program layout.machines)
+defn sound-rules(data layout program machines): rules-on(data indexed(layout) program machines)
+defn rules-on(data layout program machines):
+  reduce _ {} filter(\(some?(get-in(data.kinds [_.kind "slots"]))) machines):
     fn(out m):
       k =: kind-of(data layout m.id)
       rules =: get(program m.id)
@@ -32,22 +34,38 @@ defn sound-program(data layout program):
 # "name" says what is being changed: changes with one name in a row (a number
 # being dragged) are one step of Undo.
 defn change(s name layout program):
-  if ((program == s.program) && (layout == s.layout)):
-    =>: s
+  cond:
+    ((program == s.program) && (layout == s.layout)): s
+    too-dear?(s layout): note(s str("That takes " (rent(s.data layout) - s.sh.rent) " coins, and " free-coins(s.sh) " are free."))
     else:
       past =: if((name && (name == s.last-edit)) s.past vec(take-last(50 conj(s.past select-keys(s ["layout" "program"])))))
       =>: put-works(merge(s {"past" past "last-edit" name}) layout program)
 
+# On the open land what is built has to be paid for.
+defn too-dear?(s layout):
+  cost =: when((s.data.open && (layout != s.layout)) rent(s.data layout))
+  =>: boolean(cost) && (cost > s.sh.pay) && (cost > s.sh.rent)
+
 # Before a shift starts it is a new one each time; later the works change under way.
 defn put-works(s layout program):
-  going =: s.sh.f.t > 0
+  going =: s.data.open || (s.sh.f.t > 0)
   sh =: if(going assoc(rebuild(s.data s.sh layout program) "touched" true) new-shift(s.data layout program))
   =>: merge(s {"layout" layout "program" program "sh" sh})
 
 defn edit(s name program): change(s name s.layout program)
 
 # A new layout. Rules for belts and machines that are gone go too.
-defn relay(s layout): change(s nil layout sound-program(s.data layout s.program))
+defn relay(s layout): change(s nil layout refit(s.data s.layout layout s.program))
+
+# The program after the layout changed. Only new machines, those whose belts
+# out changed and control rooms can have a rule that no longer fits.
+defn refit(data was layout program):
+  stood =: by-id(was)
+  ends =: reduce(\(assoc(_1 _2.from true)) {} concat(belts-only-in(was layout) belts-only-in(layout was)))
+  stands =: by-id(layout)
+  gone =: remove(\(get(stands _)) keys(program))
+  look =: filterv(\(get(ends _.id) || nil?(get(stood _.id)) || get-in(data.kinds [_.kind "control"])) layout.machines)
+  =>: merge(apply(dissoc program gone) sound-rules(data layout program look))
 
 # A new belt. A splitter that never splits evenly gets a rule for it, last,
 # when it has room for one.
@@ -63,7 +81,7 @@ defn undo(s):
     =>: s
     else:
       was =: peek(s.past)
-      =>: put-works(merge(s {"past" pop(s.past) "last-edit" nil}) was.layout was.program)
+      =>: if(too-dear?(s was.layout) note(s "There are too few coins to undo that.") put-works(merge(s {"past" pop(s.past) "last-edit" nil}) was.layout was.program))
 
 # ---- one machine's rules ----
 
@@ -91,7 +109,7 @@ defn shelf(data layout id):
 
 # ---- shifts ----
 
-defn again(s): assoc(s "sh" new-shift(s.data s.layout s.program))
+defn again(s): assoc(s "sh" if(s.data.open open-start(s.data s.layout s.program s.purse) new-shift(s.data s.layout s.program)))
 
 defn best-of(s): get(s.best s.contract)
 defn log-of(s): get(s.log s.contract [])
@@ -107,7 +125,7 @@ defn close-shift(s):
   s =: if((goal && met?(goal r)) assoc-in(s ["done" s.contract] true) s)
   =>: merge(s {"speed" 0 "page" "report" "log" assoc(s.log s.contract vec(take-last(5 conj(log-of(s) r))))})
 
-SAVED =: vector("layout" "program" "contract" "best" "log" "works" "done")
+SAVED =: vector("layout" "program" "contract" "best" "log" "works" "done" "purse")
 
 defn save-when-changed(was s):
   keep =: \(select-keys(_ SAVED))
