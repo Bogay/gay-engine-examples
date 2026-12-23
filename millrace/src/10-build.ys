@@ -24,11 +24,10 @@ defn block-key(at): str(at.0 "," at.1)
 # A block with nothing on it yet: "ids" its machines by name, "lines" its
 # belts, and the flat lists of rectangles that draw them.
 defn new-block(data at):
-  hash-map("at" at "x" (at.0 * data.block.size.0) "y" (at.1 * data.block.size.1) "ids" {} "lines" [] "edge" [] "track" [] "boxes" [] "colors" [])
+  hash-map("at" at "x" (at.0 * data.block.size.0) "y" (at.1 * data.block.size.1) "ids" {} "lines" [] "edge" [] "track" [] "frames" [] "boxes" [] "colors" [])
 
-defn box-rects(x y size color):
-  rects =: vector(x y size.0 size.1 (x + 0.15) (y + 0.15) (size.0 - 0.3) (size.1 - 0.3))
-  =>: hash-map("rects" rects "colors" vector('#0c0e11' color))
+# A machine's rectangle, in by d on every side.
+defn box-rect(x y size d): vector((x + d) (y + d) (size.0 - (d * 2)) (size.1 - (d * 2)))
 
 # A belt's straight parts as rectangles, w to each side of the middle.
 defn belt-rects(path w):
@@ -45,9 +44,8 @@ defn place-machine(s b p):
   kind =: get(s.data.kinds p.2)
   x =: b.x + p.3
   y =: b.y + p.4
-  r =: box-rects(x y kind.size kind.color)
   id =: count(s.f.machines)
-  b =: merge(b {"ids" assoc(b.ids p.1 id) "boxes" into(b.boxes r.rects) "colors" into(b.colors r.colors)})
+  b =: merge(b {"ids" assoc(b.ids p.1 id) "frames" into(b.frames box-rect(x y kind.size 0)) "boxes" into(b.boxes box-rect(x y kind.size 0.15)) "colors" conj(b.colors kind.color)})
   =>: vector(assoc(s "f" factory-machine(s.f p.2 x y)) b)
 
 defn place-belt(s b p):
@@ -55,7 +53,8 @@ defn place-belt(s b p):
   to =: if((p.2 == "left") left.ids.out get(b.ids p.2))
   path =: mapv(\(vector((b.x + _.0) (b.y + _.1))) p.3)
   b =: merge(b {"lines" conj(b.lines count(s.f.lines)) "edge" into(b.edge belt-rects(path 0.42)) "track" into(b.track belt-rects(path 0.32))})
-  =>: vector(assoc(s "f" factory-line(s.f get(b.ids p.1) to path)) b)
+  f =: factory-line(s.f get(b.ids p.1) to path)
+  =>: vector(assoc(s "f" f "ride" ride-belt(s.ride peek(f.lines))) b)
 
 # Puts the next piece down; the last block in s.blocks is the one in work.
 defn build-piece(s):
@@ -74,8 +73,21 @@ defn start-block(s at):
 
 defn built?(s): empty?(s.todo) && (count(s.blocks) >= count(s.plan))
 
+# n pieces more, or as many as are left.
+defn build-pieces(s n): if((n < 1) s recur(build-piece(s) (n - 1)))
+
+# What goes up in one update: a piece every other update at first, more as
+# the factory grows; in a hurry, a block. (All at once would keep every
+# block in step, and all their machines at work in the same few updates.)
+defn build(s):
+  cond:
+    built?(s): s
+    s.hurry: build-pieces(s 30)
+    odd?(s.time): s
+    else: build-pieces(s (1 + quot(count(s.blocks) 8)))
+
 # Every block of the plan at once.
 defn build-all(s): if(built?(s) s recur(build-piece(s)))
 
 defn new-factory(data blocks):
-  hash-map("data" data "f" factory-new(data.kinds) "plan" plan(blocks) "blocks" [] "block-at" {} "todo" [])
+  hash-map("data" data "f" factory-new(data.kinds) "plan" plan(blocks) "blocks" [] "block-at" {} "todo" [] "ride" {"riders" [] "regions" [] "paths" [] "speeds" []})

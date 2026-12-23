@@ -85,6 +85,34 @@ defn apart(f g n):
       else: recur((i + 1) factory-step(f) awake(g))
 n3000 =: run(net 3000)
 
+# -- riders: where they say an item is, against factory-items --
+# The place at a distance (in tiles) along a flat list of corners.
+defn along(path d):
+  loop i 0, d d:
+    ax =: nth(path i)
+    ay =: nth(path (i + 1))
+    dx =: nth(path (i + 2)) - ax
+    dy =: nth(path (i + 3)) - ay
+    len =: abs(dx) + abs(dy)
+    if ((d <= len) || ((i + 4) >= count(path))):
+      =>: vector((ax + ((dx * d) / len)) (ay + ((dy * d) / len)))
+      else:
+        =>: recur((i + 2) (d - len))
+defn ridden(f id r):
+  l =: nth(f.lines id)
+  =>: mapv(\(conj(along(l.path min(((f.t - nth(r.0 (_ * 2))) * l.speed) nth(r.0 ((_ * 2) + 1)))) nth(r.1 _))) range(count(r.1)))
+defn same-place?(a b): (a.2 == b.2) && ((abs(a.0 - b.0) + abs(a.1 - b.1)) < 0.001)
+defn same-items?(as bs): (count(as) == count(bs)) && every?(\(same-place?(nth(as _) nth(bs _))) range(count(as)))
+# Keeps each belt's riders until f.changed names it, and counts the belts
+# whose items are elsewhere, over n ticks. "seen" is the items compared.
+defn riders-tick(st n):
+  g =: factory-step(st.f)
+  rs =: reduce(\(assoc(_1 _2 factory-riders(nth(g.lines _2)))) st.riders g.changed)
+  bad =: count(remove(\(same-items?(factory-items(g _) ridden(g _ nth(rs _)))) range(count(g.lines))))
+  =>: hash-map("f" g "riders" rs "bad" (st.bad + bad) "seen" (st.seen + factory-riding(g)))
+corner-net =: reduce(\(factory-line(_1 _2.0 _2.1 _2.2 {"speed" 5})) all(factory-new(kinds) ["mine" "smelt" "slow" "mine"]) [[0 1 [[0 0] [3 0] [3 2]]] [3 1 [[0 4] [0 6] [4 6] [4 2]]] [1 2 [[4 2] [9 2] [9 5]]]])
+riders =: reduce(riders-tick hash-map("f" corner-net "riders" mapv(factory-riders corner-net.lines) "bad" 0 "seen" 0) range(1500))
+
 # -- rules changed while it runs, a save --
 swapped =: run(factory-set-rules(c1000 1 [{"take" {"ore" 1} "make" {"gear" 1} "ticks" 10}]) 500)
 kept =: json/load(json/dump(factory-save(n3000)))
@@ -97,6 +125,7 @@ back =: factory-load(kinds kept)
   expect("and was full on the way" belt.most 5)
   expect("sleeping changes nothing" apart(net net 3000) nil)
   expect("and circuits come out" (get(n3000.eaten "circuit" 0) > 5) true)
+  expect("riders are where the items are, kept until a belt changes" [riders.bad (riders.seen > 5000)] [0 true])
   expect("new rules make something else" (get(swapped.eaten "gear" 0) > 30) true)
   expect("a machine sleeps most ticks" (n3000.wakes < 3000) true)
   expect("a save plays on the same" plain(run(back 500)) plain(run(n3000 500)))

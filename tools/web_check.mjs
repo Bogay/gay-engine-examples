@@ -60,7 +60,8 @@ async function check(renderer) {
       }
     }
     const per = (performance.now() - t) / (ticks - settle);
-    await new Promise((r) => setTimeout(r, wait));   // meshes and sprites arrive as they are met
+    g.render();   // asks for the meshes and images it meets; they arrive during the wait
+    await new Promise((r) => setTimeout(r, wait));
     const r0 = performance.now();
     g.render();
     const renderMs = performance.now() - r0;

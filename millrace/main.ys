@@ -8,15 +8,15 @@
 #   Drag, wheel    look around, zoom
 #   F              follow the building again
 #   Space          pause
-#   Enter          build the rest at once
+#   Enter          build faster
+#   P              save a performance record (docs/performance.md in the engine)
 #
 # src/10-build.ys puts the blocks down, src/20-view.ys draws them.
 
 W =: 1280
 H =: 720
-BLOCKS =: 36
-# Updates between two pieces.
-PACE =: 2
+# 225 blocks are 3,165 machines and 3,375 belts.
+BLOCKS =: 225
 
 defn config()::
   title: Millrace
@@ -32,7 +32,7 @@ defn config()::
 
 defn init(env):
   s =: new-factory(env.data.factory BLOCKS)
-  =>: merge(s {"time" 0 "cam" {"x" 13 "y" 9 "zoom" 36} "follow" true "paused" false "counts" {"riding" 0 "wakes" 0 "seen" 0}})
+  =>: merge(s {"time" 0 "cam" {"x" 13 "y" 9 "zoom" 36} "follow" true "paused" false "hurry" false "counts" {"riding" 0 "wakes" 0 "seen" 0}})
 
 # The camera eases to show every block that has begun.
 defn follow(s):
@@ -68,15 +68,22 @@ defn count-up(s):
     assoc: s "counts" {"riding" factory-riding(s.f) "wakes" quot((s.f.wakes - s.counts.seen) 20) "seen" s.f.wakes}
     else: s
 
+defn tick(s):
+  s =: assoc(s "time" (s.time + 1) "f" factory-step(s.f))
+  =>: count-up(build(carry(s)))
+
+# P reads the engine's record; when it is there, the player says where to keep it.
+defn record-effects(in):
+  concat:
+    if(in.pressed.p [fs-read("record" "engine://performance.json")] [])
+    if(fs-ok?(in "record") [fs-save-as("saved" "millrace-performance.json" fs-data(in "record"))] [])
+
 defn update(s in):
   key =: \(boolean(get(in.pressed _)))
   s =: if(key("f") assoc(s "follow" true) s)
   s =: if(key("space") assoc(s "paused" not(s.paused)) s)
-  s =: if(key("enter") build-all(s) s)
+  s =: if(key("enter") assoc(s "hurry" true) s)
   s =: look(s in)
   s =: if(s.follow follow(s) s)
-  if s.paused:
-    then: s
-    else:
-      s =: assoc(s "time" (s.time + 1) "f" factory-step(s.f))
-      =>: count-up(if(zero?(rem(s.time PACE)) build-piece(s) s))
+  s =: if(s.paused s tick(s))
+  =>: apply(fx s record-effects(in))
