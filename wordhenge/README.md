@@ -21,8 +21,9 @@ stele is teal while it speaks, amber while it waits, red when its tiles are not 
 violet when it and another stele want one thing two ways.
 
 The notebook lists every sign met so far. Up and Down choose one, and typing writes your guess at
-what it means, ten letters at most. The game never says whether a guess is right. Under the slots
-it reads the stele you stand by in your own words, with `?` for a sign that has no note yet. Notes
+what it means, ten characters at most, in Latin letters or Chinese (an input method works too). The
+game never says whether a guess is right. Under the slots it reads the stele you stand by in your
+own words, with `?` for a sign that has no note yet and `.` for an empty slot. Notes
 are saved when the notebook shuts.
 
 ## The language
@@ -71,7 +72,9 @@ tests say whether a room teaches its rule, not whether a person sees it: that ta
   (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
 - **The notebook is the player's own words** (`src/35-notes.ys`): a map from sign to note, edited
   with the prelude's `type-into` and kept in a save slot.
-- **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`. No font and no image.
+- **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`, so there is no image. The
+  one font is for the notes: [Cubic 11](https://github.com/ACh-K/Cubic-11) (`assets/cubic.ttf`, SIL
+  Open Font License, see `assets/cubic-OFL.txt`), which has Chinese characters.
 
 ```bash
 gay run wordhenge
