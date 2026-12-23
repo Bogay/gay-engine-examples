@@ -93,9 +93,11 @@ machine and its network), `http=HOST`. Saves stay in each game's own folder eith
 ## Signing
 
 `make-shelf.sh --sign` signs the packages with the key of their ids' domain. The ids here are
-`example.org/<name>`, a stand-in: sign with a domain of yours (`gay pkg key new <domain>`, its
-`did.json` served at `https://<domain>/.well-known/did.json`) and change the ids in the games'
-`config()` and in `POLICY`. Unsigned games run too: their saves are kept by hash, so a new version
-starts afresh.
+`gay-engine-website.bogay.workers.dev/<name>`: the examples' website, whose
+[`did.json`](https://gay-engine-website.bogay.workers.dev/.well-known/did.json) holds the public key,
+so only its owner can sign them. To sign with a domain of yours, run `gay pkg key new <domain>`,
+serve the `did.json` it prints at `https://<domain>/.well-known/did.json`, and change the ids in the
+games' `config()` and in `POLICY`, and `DOMAIN` in `make-shelf.sh`. Unsigned games run too: their
+saves are kept by hash, so a new version starts afresh.
 
 Tests: `gay test gatehouse`.

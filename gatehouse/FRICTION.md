@@ -36,6 +36,7 @@ game runs from, and the preview gains `wants`, which the question before a run n
    `POLICY` names each game's words by hand. A preview of them (untrusted, like the rest) would
    let a launcher show "this game wants net" before running it.
 4. **Signing needs a real domain.** Verification fetches `https://<domain>/.well-known/did.json`,
-   so the examples' stand-in `example.org` ids verify only in tests (`GAY_DID_WEB`).
+   so the examples' first ids, on the stand-in `example.org`, verified only in tests (`GAY_DID_WEB`).
+   Fixed: their ids are now on the examples' website, which publishes its key there.
 5. **Keys under Xvfb need `xdotool windowfocus`** on the launcher's window, also after a child
    window opened over it.

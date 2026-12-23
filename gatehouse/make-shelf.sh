@@ -7,10 +7,11 @@
 #   python3 -m http.server 8787 -d out/shelf &
 #   gay run gatehouse                       # its default shelf is localhost:8787
 #
-# --sign signs them with the key of their id's domain (gay pkg key new
-# <domain>, or GAY_SIGNING_KEY); their ids are example.org/<name>, so change
-# those to your own domain first. Run from the repository's top; GE names the
-# gay to use (default: gay on the PATH).
+# --sign signs them with the key of their ids' domain, the examples' website
+# (from the OS keychain, or GAY_SIGNING_KEY). Only its owner has that key: to
+# sign with yours, change the ids to your own domain first, here in DOMAIN and
+# in the games' config() (README.md, "Signing"). Run from the repository's top;
+# GE names the gay to use (default: gay on the PATH).
 set -euo pipefail
 OUT=out/shelf
 SIGN=()
@@ -21,6 +22,7 @@ for a in "$@"; do
   esac
 done
 GE=${GE:-gay}
+DOMAIN=gay-engine-website.bogay.workers.dev
 mkdir -p "$OUT/games"
 
 # name|category|title|about (the shelf's text: a preview, shown before download)
@@ -39,8 +41,8 @@ for row in "${GAMES[@]}"; do
   hash=$(sed -E 's/.*hash (sha256-[^)]*)\).*/\1/' <<<"$said")
   size=$(wc -c <"$OUT/$file" | tr -d ' ')
   signer=""
-  [ ${#SIGN[@]} -gt 0 ] && signer=", \"signer\": \"did:web:example.org\""
-  entries+=("    {\"kind\": \"game\", \"name\": \"$name\", \"id\": \"example.org/$name\", \"category\": \"$category\", \"title\": \"$title\", \"about\": \"$about\", \"author\": \"GAY Engine examples\"$signer, \"version\": \"1.0.0\", \"url\": \"$file\", \"hash\": \"$hash\", \"size\": $size}")
+  [ ${#SIGN[@]} -gt 0 ] && signer=", \"signer\": \"did:web:$DOMAIN\""
+  entries+=("    {\"kind\": \"game\", \"name\": \"$name\", \"id\": \"$DOMAIN/$name\", \"category\": \"$category\", \"title\": \"$title\", \"about\": \"$about\", \"author\": \"GAY Engine examples\"$signer, \"version\": \"1.0.0\", \"url\": \"$file\", \"hash\": \"$hash\", \"size\": $size}")
   echo "$said"
 done
 
