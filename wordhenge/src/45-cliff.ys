@@ -1,0 +1,592 @@
+!ys-0
+
+# The look of a room that asks for `look: cliff`: the same grid, drawn as
+# terraces cut into a cliff at dusk. Nothing here decides anything; where you
+# can walk is still src/20-room.ys.
+#
+# The view is oblique. A row is lower than it is wide and each nearer row stands
+# further right, so the cell behind a tall stele looks out beside it and the
+# room falls away from the cliff on the left to open sky on the right. Rows are
+# drawn from the back to the front, each as ground, rock face, water, things.
+# Wall is not drawn: air is what is not floor.
+
+SCENE-H =: 390
+
+GLOW =: '#ffc857'
+CORE =: '#fff1c1'
+SHADOW =: '#1d1928'
+MASS =: '#251e30'
+STELE =: '#896661'
+STELE-DARK =: '#6a505b'
+STELE-LIT =: '#ab8175'
+POST =: '#7d6064'
+POST-DARK =: '#54424f'
+WATER =: '#7f8fb0'
+FALL =: '#cfd8e6'
+
+# Ground by what it is and does now: its top, its front edge, its dots.
+GROUND =::
+  plain: ['#7a686e', '#a48a8b', '#d8c8bc']
+  unlit: ['#2c2540', '#554a70', '#e8d3a4']
+  lit: ['#b98660', '#ffd795', '#331c2c']
+  rock: ['#57474f', '#75606a', '#d8c8bc']
+  dry: ['#4d4557', '#6f6374', '#e0d4cc']
+  flooded: ['#7f8fb0', '#dbe4f0', '#20203a']
+
+# Dark and dry ground by the level it waits for, from 2 up: a little paler for more.
+UNLIT =:: ['#241e36', '#2c2540', '#342b4b', '#3b3156']
+DRY =:: ['#453d51', '#4d4557', '#544b60', '#5a5166']
+
+# ---- shaders ----
+
+# A round light, brightest in the middle.
+defshader halo(uv color):
+  d =: distance(uv vec2(0.5 0.5)) * 2
+  a =: pow(clamp((1 - d) 0 1) 2)
+  =>: vec4(color.rgb (color.a * a))
+
+# Rock that sinks into the dark below it.
+defshader rockface(uv color):
+  k =: smoothstep(0.05 1 uv.y) * sink
+  =>: vec4(mix(color.rgb vec3(0.0123 0.0097 0.0212) k) color.a)
+
+# Ground a lamp lights: warm all over, and brighter near the lamp.
+defshader lamplit(uv color):
+  k =: smoothstep(420 20 distance(xy vec2(lx ly)))
+  =>: vec4((color.rgb * mix(vec3(0.72 0.7 0.78) vec3(1.35 1.3 1.05) k)) color.a)
+
+# A bank of mist with ragged, slowly moving ends.
+defshader mist(uv color):
+  n =: (noise2(vec2(((uv.x * 5) + (time * drift)) (uv.y * 2.2))) * 0.65) + (noise2(vec2(((uv.x * 13) + (time * drift * 1.6)) (uv.y * 5))) * 0.35)
+  edge =: smoothstep(0 0.5 uv.y) * smoothstep(1 0.55 uv.y)
+  =>: vec4(color.rgb (color.a * edge * smoothstep(0.28 0.75 n)))
+
+# Falling water: pale, with darker streaks running down it.
+defshader falling(uv color):
+  n =: noise2(vec2((xy.x * 0.42) ((xy.y * 0.035) - (time * 1.7))))
+  m =: noise2(vec2((xy.x * 0.9) ((xy.y * 0.02) - (time * 2.3))))
+  c =: mix(color.rgb (color.rgb * vec3(0.42 0.44 0.56)) (smoothstep(0.42 0.6 n) * 0.75))
+  c =: mix(c vec3(0.9 0.93 1) (smoothstep(0.66 0.8 m) * 0.7))
+  =>: vec4(c (color.a * smoothstep(1 0.8 uv.y)))
+
+# ---- where things are ----
+
+# A number from 0 to 1 that is always the same for the same two.
+defn jag(a b):
+  v =: clojure::math/sin((a * 12.9898) + (b * 78.233)) * 43758.5453
+  =>: v - floor(v)
+
+# Where row y starts, in cells down from the top. A row that is mostly air is
+# taller than one that is mostly floor, so that more rock shows between terraces.
+defn row-depth(room y):
+  n =: count(filter(\(ground?(room _ y)) range(room.w)))
+  =>: if((n == 0) 0.6 if((n < (room.w * 0.4)) 1.18 0.8))
+defn row-tops(room): vec(reductions(+ 0 map(\(row-depth(room _)) range(room.h))))
+
+SLANT =: 0.44
+defn cliff-grid(room):
+  tops =: row-tops(room)
+  deep =: peek(tops)
+  # The wall on the left is not drawn, so its column may lie off the picture.
+  w =: min(40 ((W - 8) / ((room.w - 1) + (SLANT * deep))))
+  wide =: ((room.w - 1) * w) + (deep * SLANT * w)
+  =>: hash-map("w" w "tops" tops "x" (((W - wide) / 2) - w) "y" ((SCENE-H - 62) - (w * nth(tops (room.h - 1)))))
+
+# How far down the slope y is; y may lie between two rows.
+defn down(g y):
+  i =: clamp(int(floor(y)) 0 (count(g.tops) - 2))
+  a =: nth(g.tops i)
+  =>: a + ((y - i) * (nth(g.tops (i + 1)) - a))
+defn gx(g x y): g.x + (g.w * (x + (SLANT * down(g y))))
+defn gy(g y): g.y + (g.w * down(g y))
+
+defn ground?(room x y):
+  c =: cell(room x y)
+  =>: c && (c != "#")
+
+# Floor with a level of its own keeps its mark, and so does the block that a lamp
+# or a spring stands on, which is no way through. All else is plain ground.
+defn ground-mark(room x y):
+  c =: cell(room x y)
+  m =: get(room.marks c)
+  =>:
+    cond:
+      not(ground?(room x y)): nil
+      (m && contains?(hash-set("far" "low" "shade" "lamp" "water") m.is)): c
+      else: "."
+
+# [from to mark] for each stretch of row y that `of` gives the same answer for.
+defn stretches(of n):
+  tie =: \(conj(pop(_1) assoc(peek(_1) 1 (_2 + 1))))
+  add =: \(if((seq(_1) && (get(peek(_1) 2) == of(_2))) tie(_1 _2) conj(_1 vector(_2 (_2 + 1) of(_2)))))
+  =>: filterv(\(nth(_ 2)) reduce(add [] range(n)))
+
+defn row-ground(room y): stretches(\(ground-mark(room _ y)) room.w)
+# The stretches of row y with air in front of them, where the rock shows.
+defn row-edge(room y): stretches(\(ground?(room _ y) && not(ground?(room _ (y + 1)))) room.w)
+
+defn ground-state(s mark):
+  m =: get(s.room.marks mark)
+  lv =: if(m get(s.world.state m.id) 0)
+  =>:
+    cond:
+      (m.is == "far"): if((lv >= m.need) "lit" "unlit")
+      (m.is == "shade"): if((lv > 0) "lit" "unlit")
+      (m.is == "low"): if((lv >= m.need) "flooded" "dry")
+      m: "rock"
+      else: "plain"
+
+defn shape(points color): hash-map("poly" points "color" color)
+defn strokes(lines width color): hash-map("polylines" lines "width" width "color" color "joint" "round" "cap" "round")
+defn halo-at(x y r color):
+  =>: hash-map("circle" [x y r] "color" color "shader" "halo" "blend" "add")
+
+# A piece of ground: columns x1 to x2, rows y1 to y2, parts of a cell allowed.
+defn slab(g x1 x2 y1 y2 color):
+  =>: shape(vector(gx(g x1 y1) gy(g y1) gx(g x2 y1) gy(g y1) gx(g x2 y2) gy(g y2) gx(g x1 y2) gy(g y2)) color)
+
+# ---- behind the room ----
+
+SKY =:: ['#4f4a6e', '#6b5a7a', '#927684', '#c6957f', '#e6bd90', '#efcb98']
+
+defn sky-view():
+  points =: mapcat(\(vector((W / 2) (_ * 72))) range(count(SKY)))
+  =>: vector(
+    hash-map("polyline" vec(points) "colors" SKY "width" W)
+    halo-at(900 300 330 '#ffb86a70')
+    hash-map("rect" [330 70 630 90] "color" '#c99a9a50' "shader" "mist" "params" {"drift" 0.01})
+    hash-map("rect" [430 170 530 80] "color" '#f3cfa060' "shader" "mist" "params" {"drift" 0.014})
+    shape([520 390 520 262 600 268 690 236 760 252 830 224 868 214 905 226 960 238 960 390] '#b99a95')
+    shape([560 390 600 318 700 300 780 284 850 296 910 276 960 268 960 390] '#927a8a')
+    hash-map("rect" [480 230 480 110] "color" '#d8b0a068' "shader" "mist" "params" {"drift" 0.02}))
+
+# The great cliff the terraces are cut from, in upright slabs of rock.
+CLIFF =:: [0, 0, 446, 0, 452, 34, 440, 52, 470, 78, 476, 120, 500, 128, 512, 96, 526, 88, 544, 130, 610, 350, 0, 350]
+CLIFF-SLABS =::
+- [[0, 0, 60, 0, 74, 60, 52, 130, 60, 350, 0, 350], '#382d40']
+- [[60, 0, 128, 0, 120, 70, 134, 350, 60, 350, 52, 130, 74, 60], '#43364a']
+- [[128, 0, 172, 0, 186, 90, 170, 350, 134, 350, 120, 70], '#3a2f43']
+- [[172, 0, 262, 0, 250, 40, 268, 110, 256, 350, 170, 350, 186, 90], '#4c3d50']
+- [[262, 0, 300, 0, 316, 70, 304, 350, 256, 350, 268, 110, 250, 40], '#403347']
+- [[300, 0, 372, 0, 366, 56, 388, 120, 380, 350, 304, 350, 316, 70], '#574558']
+- [[372, 0, 410, 0, 420, 60, 408, 90, 430, 350, 380, 350, 388, 120, 366, 56], '#4a3b50']
+- [[410, 0, 446, 0, 452, 34, 440, 52, 470, 78, 476, 120, 540, 350, 430, 350, 408, 90, 420, 60], '#6d5562']
+- [[512, 96, 526, 88, 544, 130, 610, 350, 530, 350], '#7a606c']
+
+# Its edges to the evening sun.
+CLIFF-LIT =::
+- [[436, 0, 446, 0, 452, 34, 440, 52, 434, 44], '#866870']
+- [[440, 52, 470, 78, 476, 120, 464, 104], '#866870']
+
+defn sinking(points color sink): hash-map("poly" points "color" color "shader" "rockface" "params" {"sink" sink})
+defn cliff-view(): cons(sinking(CLIFF '#4a3b50' 0.9) concat(mapv(\(sinking(_.0 _.1 0.9)) CLIFF-SLABS) mapv(\(shape(_.0 _.1)) CLIFF-LIT)))
+
+defn row-right(room y): last(filter(\(ground?(room _ y)) range(room.w)))
+defn row-left(room y): first(filter(\(ground?(room _ y)) range(room.w)))
+
+# The dark mass under the terraces: it follows their right ends down, and leaves
+# the last terrace hanging out over the drop.
+defn mass-view(g room):
+  rows =: filter(\(row-right(room _)) range(room.h))
+  low =: last(rows)
+  ends =: reductions(max map(\(row-right(room _)) butlast(rows)))
+  side =: mapcat(\(vector((gx(g (_1 + 1) (_2 + 1)) - 9) (gy(g (_2 + 1)) + 2))) ends rows)
+  far =: gx(g (row-right(room low) + 1) (low + 1))
+  under =: gy(g (low + 1))
+  top =: gy(g (first(rows) + 0.5))
+  near =: gx(g row-left(room first(rows)) (first(rows) + 0.5)) + 6
+  outline =: vec(concat(vector(near top (gx(g first(ends) (first(rows) + 0.5)) - 4) top) side
+      vector((far - 170) (under - 6) (far - 130) (under + 20) (far - 190) (SCENE-H + 2) -5 (SCENE-H + 2) -5 (top + 170))))
+  =>: vector(shape(outline MASS))
+
+# The rock nearest to us, on the left: it keeps clear of every row's left end.
+defn left-from(room y): apply(min keep(\(row-left(room _)) range(y room.h)))
+defn near-view(g room):
+  rows =: filter(\(row-left(room _)) range(quot(room.h 3) room.h))
+  spot =: \(vector((gx(g left-from(room _) _) - 14 - (jag(_ 1) * 18)) (gy(g _) + (jag(_ 2) * 8))))
+  side =: mapv(spot rows)
+  top =: side.0.1
+  outline =: concat(vector(-5 (top - 54) (side.0.0 * 0.4) (top - 34)) mapcat(identity side) vector((peek(side).0 + 60) SCENE-H -5 SCENE-H))
+  # Planes that catch a little light, one between every two points of the side.
+  inner =: \(vector((_.0 - 22 - (jag(_.1 1) * 34)) (_.1 + 16)))
+  plane =: \(shape(vec(concat(_1 _2 inner(_2) inner(_1))) if((jag(_1.1 4) > 0.5) '#2f2437' '#271e30')))
+  =>: cons(shape(vec(outline) '#19131f') map(plane side rest(side)))
+
+# ---- the rock ----
+
+FACES =:: ['#6d5962', '#5d4b57', '#786169', '#54434f', '#66525c']
+
+# One upright piece of a rock face: a chipped plane in another tone, and a lit
+# shoulder under the edge where the last sun catches it.
+defn face-piece(g y x1 x2 deep-a deep-b):
+  k =: jag(x1 y)
+  j =: jag(y x1)
+  top =: gy(g (y + 1))
+  a =: gx(g x1 (y + 1))
+  b =: gx(g x2 (y + 1))
+  wide =: b - a
+  lean =: (jag(x2 (y + 3)) - 0.5) * 12
+  a2 =: top + deep-a
+  b2 =: top + deep-b
+  chip =: a + (wide * (0.3 + (k * 0.4)))
+  piece =: \(sinking(_1 _2 1))
+  =>: vector(
+    piece(vector(a top b top (b + lean) b2 (a + 1) a2) nth(FACES int((k * 5))))
+    piece(vector(chip top b top (b + lean) b2 (chip + (lean * 2)) ((a2 + b2) / 2) (chip - 5) (top + (deep-b * 0.3))) nth(FACES int((j * 5))))
+    shape(vector((a + 1) top (chip + 3) top (chip - 3) (top + 4 + (j * 7)) (a + (wide * 0.14)) (top + 5 + (k * 9))) '#8f757a90'))
+
+# Where a face ends in the air it bulges out and hangs down to a point.
+defn face-end(g y e deep room):
+  top =: gy(g (y + 1))
+  b =: gx(g e.1 (y + 1)) - 1
+  k =: jag(e.1 y)
+  =>: when(not(ground?(room e.1 y)) vector(sinking(vector(b top (b + 5 + (k * 4)) (top + (deep * 0.12)) (b + 2 + (k * 5)) (top + (deep * 0.4)) (b - 6) (top + deep)) '#8a6e74' 1)))
+
+defn face-cuts(x1 x2):
+  cuts =: filter(\((jag(_ 7) > 0.28) && (_ > x1) && (_ < x2)) range(x1 x2))
+  =>: vec(concat(vector(x1) map(\(_ + ((jag(_ 3) - 0.5) * 0.7)) cuts) vector(x2)))
+
+# The last row juts out over the drop, so its rock thins towards the end.
+defn faces-view(s g y):
+  deep =: min((g.w * 2.4) ((SCENE-H + 40) - gy(g (y + 1))))
+  last? =: not(row-right(s.room (y + 1)))
+  =>:
+    mapcat _ row-edge(s.room y):
+      fn(e):
+        cuts =: face-cuts(e.0 e.1)
+        at =: \(if(last? min(deep (g.w * (0.55 + ((e.1 - _) * 0.3) + (jag(_ 2) * 0.25)))) deep))
+        under =: mapcat(\(vector(gx(g _ (y + 1)) (gy(g (y + 1)) + at(_)))) reverse(cuts))
+        back =: sinking(vec(concat(vector(gx(g e.0 (y + 1)) gy(g (y + 1)) gx(g e.1 (y + 1)) gy(g (y + 1))) under)) '#4a3b48' 1)
+        =>: concat(vector(back) mapcat(\(face-piece(g y _1 _2 at(_1) at(_2))) cuts rest(cuts)) face-end(g y e at(e.1) s.room))
+
+# ---- the ground ----
+
+# Steps show where a way leads down between two drops.
+defn stair?(room x y): ground?(room x y) && not(ground?(room (x - 1) y)) && not(ground?(room (x + 1) y)) && ground?(room x (y - 1))
+
+defn stair-view(g room x y color):
+  =>: when(stair?(room x y) mapv(\(slab(g x (x + 1) (y + _) (y + _ + 0.09) color)) [0.02 0.27 0.52 0.77]))
+
+defn cracks(g x1 x2 y color):
+  one =: \(hash-map("line" vector(gx(g (_ + jag(_ y)) (y + 0.2)) gy(g (y + 0.25)) gx(g (_ + (jag(_ y) * 0.6)) (y + 0.8)) gy(g (y + 0.7))) "color" color "width" 1))
+  =>: map(one filter(\(jag(y _) > 0.7) range(x1 x2)))
+
+# Paler patches where feet and weather have worn the stone.
+defn worn(g x1 x2 y color):
+  one =: \(slab(g (_ + (jag(_ y) * 0.5)) min(x2 (_ + 0.8 + (jag(y _) * 0.9))) (y + 0.2 + (jag(_ 8) * 0.4)) (y + 0.32 + (jag(_ 8) * 0.4)) str(color "2c")))
+  =>: map(one filter(\(jag(y (_ + 40)) > 0.45) range(x1 x2)))
+
+defn lamplit(s g id top):
+  at =: find-mark(s.room.cells get(thing-of(s.room id) "mark"))
+  =>: merge(top hash-map("shader" "lamplit" "params" hash-map("lx" gx(g (at.0 + 0.5) at.1) "ly" gy(g at.1))))
+
+# Glints on the water. The first cell of a stretch is left to its dots.
+defn ripples(g x1 x2 y):
+  one =:
+    fn(i):
+      at =: i + 0.12 + (0.4 * jag(i y))
+      row =: y + 0.3 + (0.5 * jag(y i))
+      =>: vector(gx(g at row) gy(g row) (g.w * 0.45) 1.5)
+  =>: hash-map("rects" vec(mapcat(one range((x1 + 1) x2))) "color" '#c3cfe2b0')
+
+defn dots(s g x1 y need color):
+  =>:
+    when s.room.rite:
+      vector:
+        hash-map("circles" vec(mapcat(\(vector((gx(g x1 (y + 0.76)) + 6 + (_ * 5.8)) gy(g (y + 0.76)) 2.3)) range(need))) "color" color)
+
+defn ground-view(s g y run):
+  x1 =: run.0
+  x2 =: run.1
+  m =: get(s.room.marks run.2)
+  is =: ground-state(s run.2)
+  tones =: get(GROUND is)
+  low =: (is == "dry") || (is == "flooded")
+  tone =: if((is == "unlit") by-need(UNLIT m) if((is == "dry") by-need(DRY m) tones.0))
+  top =: slab(g x1 x2 y (y + 1) tone)
+  # A channel is cut in: its back wall shows where the ground behind is higher.
+  wall =: when(low stretches(\((_ >= x1) && (get-in(s.room.marks vector(ground-mark(s.room _ (y - 1)) "is")) != "low")) x2))
+  # A thin seam parts two channels that flood at different levels.
+  seams =: when(low stretches(\((_ >= x1) && not(contains?(hash-set(nil run.2) ground-mark(s.room _ (y - 1))))) x2))
+  =>:
+    concat:
+      vector: if((is == "lit") lamplit(s g m.id top) top)
+      when (not(low) && (is != "rock")): worn(g x1 x2 y tones.1)
+      when not(low): cracks(g x1 x2 y '#1d192848')
+      when (is == "flooded"): vector(slab(g x1 x2 y (y + 0.45) '#5f6f9a70'))
+      map: \(slab(g _.0 _.1 y (y + 0.2) '#352c3d')) wall
+      map: \(slab(g _.0 _.1 y (y + 0.07) '#1d192860')) seams
+      when m: vector(slab(g x1 (x1 + if(low 0.1 0.05)) y (y + 1) if(low '#352c3d' '#1d192860')))
+      when (is != "rock"): mapcat(\(stair-view(g s.room _ y if((is == "flooded") '#dbe4f0a0' '#1d192870'))) range(x1 x2))
+      when (m && m.need): dots(s g x1 y m.need tones.2)
+
+# A front edge with chips out of it: its lower side wanders.
+defn lip(g x1 x2 y color):
+  top =: gy(g (y + 1)) - 1.5
+  under =: mapcat(\(vector(gx(g (x2 - (_ * 0.5)) (y + 1)) (top + 2.2 + (jag((x2 - (_ * 0.5)) (y + 5)) * 3)))) range((((x2 - x1) * 2) + 1)))
+  =>: shape(vec(concat(vector(gx(g x1 (y + 1)) top gx(g x2 (y + 1)) top) under)) color)
+
+defn edges-view(s g y run):
+  tones =: get(GROUND ground-state(s run.2))
+  open =: stretches(\((_ >= run.0) && ground?(s.room _ y) && not(ground?(s.room _ (y + 1)))) run.1)
+  =>: map(\(lip(g _.0 _.1 y tones.1)) open)
+
+defn boulder(x y size tone lit):
+  at =: \(vec(mapcat(\(vector((x + (_.0 * size)) (y - (_.1 * size)))) _)))
+  k =: jag(x 4) * 0.3
+  =>: vector(
+    shape(at(vector([-0.8 0] vector(-0.6 (0.4 + k)) vector(-0.15 0.75) vector((0.2 + k) (0.8 - k)) [0.7 0.3] [0.85 0])) tone)
+    shape(at(vector([-0.15 0.75] vector((0.2 + k) (0.8 - k)) [0.7 0.3] [0.85 0] vector((0.25 + k) 0.12))) lit))
+
+defn rubble(s g y):
+  foot =: filter(\(ground?(s.room _ y) && not(ground?(s.room _ (y - 1))) && (jag(_ (y * 3)) > 0.8)) range(s.room.w))
+  ends =: filter(\(ground?(s.room _ y) && not(ground?(s.room (_ + 1) y)) && ground?(s.room (_ - 1) y) && ((_ + 1) < s.room.w)) range(s.room.w))
+  =>:
+    concat:
+      mapcat: \(boulder(gx(g (_ + 0.2 + (jag(_ y) * 0.6)) y) (gy(g y) + 3) (5 + (jag(y _) * 7)) '#5a4853' '#77616a')) foot
+      mapcat: \(boulder((gx(g (_ + 1) (y + 0.75)) - 1) (gy(g (y + 0.75)) + 3) (8 + (jag(y _) * 5)) '#66525c' '#94777b')) ends
+
+# ---- water going over the edge ----
+
+defn fall(x y w deep):
+  =>: vector(
+    hash-map("poly" vector(x y (x + w) y (x + w + 2) (y + deep) (x - 2) (y + deep)) "color" FALL "shader" "falling")
+    halo-at((x + (w / 2)) (y + deep + -5) (w * 0.9) '#cfd8e650'))
+
+# How far down from the front of (x y) the next ground is.
+defn drop-to(g room x y):
+  n =: first(filter(\(ground?(room x (y + _))) range(1 room.h)))
+  =>: if(n (gy(g (y + n + 0.35)) - gy(g (y + 1))) (g.w * 2))
+
+defn falls-view(s g y run):
+  open =: when((ground-state(s run.2) == "flooded") filter(\(not(ground?(s.room _ (y + 1)))) range(run.0 run.1)))
+  =>: mapcat(\(fall((gx(g _ (y + 1)) + (g.w * 0.16)) gy(g (y + 1)) (g.w * 0.68) drop-to(g s.room _ y))) open)
+
+# ---- things ----
+
+LETTERS =::
+  A: [[0.15, 0.95, 0.5, 0.05, 0.85, 0.95], [0.3, 0.62, 0.7, 0.62]]
+  B: [[0.22, 0.05, 0.22, 0.95, 0.62, 0.95, 0.8, 0.74, 0.62, 0.48, 0.22, 0.48], [0.22, 0.05, 0.58, 0.05, 0.74, 0.26, 0.58, 0.48]]
+  C: [[0.82, 0.18, 0.6, 0.05, 0.38, 0.08, 0.18, 0.34, 0.18, 0.66, 0.38, 0.92, 0.6, 0.95, 0.82, 0.82]]
+  D: [[0.2, 0.05, 0.2, 0.95, 0.55, 0.95, 0.82, 0.68, 0.82, 0.32, 0.55, 0.05, 0.2, 0.05]]
+  E: [[0.8, 0.05, 0.22, 0.05, 0.22, 0.95, 0.8, 0.95], [0.22, 0.5, 0.66, 0.5]]
+  F: [[0.8, 0.05, 0.22, 0.05, 0.22, 0.95], [0.22, 0.5, 0.66, 0.5]]
+  G: [[0.82, 0.18, 0.6, 0.05, 0.38, 0.08, 0.18, 0.34, 0.18, 0.66, 0.38, 0.92, 0.6, 0.95, 0.82, 0.8, 0.82, 0.55, 0.56, 0.55]]
+  H: [[0.2, 0.05, 0.2, 0.95], [0.8, 0.05, 0.8, 0.95], [0.2, 0.5, 0.8, 0.5]]
+
+# Lines lit from within: a wide faint stroke, then the bright one.
+defn glowing(lines x y size bright):
+  =>: hash-map("group" vector(strokes(lines 0.34 '#ffb84038') strokes(lines 0.13 if(bright CORE GLOW))) "x" x "y" y "scale" size)
+
+# Points around a foot at (x y), counted in cells to the right and up.
+defn standing(g x y points): vec(mapcat(\(vector((x + (_.0 * g.w)) (y - (_.1 * g.w)))) points))
+
+defn stele-stone(g x y n):
+  k =: (jag(n 5) - 0.5) * 0.2
+  at =: \(shape(standing(g x y _1) _2))
+  =>: vector(
+    at([[-0.8 -0.02] [-0.3 0.14] [0.5 0.12] [0.6 -0.1]] '#1d192860')
+    at(vector([-0.45 0] [-0.42 0.8] vector(-0.33 (1.66 + k)) vector(-0.12 (2.06 + k)) vector(0.13 (2.2 + k)) vector(0.31 (1.8 - k)) [0.42 0.7] [0.46 0]) STELE)
+    at(vector([-0.45 0] [-0.42 0.8] vector(-0.33 (1.66 + k)) vector(-0.12 (2.06 + k)) vector(-0.2 (1.6 + k)) [-0.3 0.7] [-0.27 0]) STELE-DARK)
+    at(vector(vector(-0.12 (2.06 + k)) vector(0.13 (2.2 + k)) vector(0.31 (1.8 - k)) [0.42 0.7] [0.46 0] [0.36 0] vector(0.22 (1.72 - k)) vector(0.08 (2.02 + k))) STELE-LIT)
+    at([[-0.62 -0.06] [-0.56 0.16] [-0.42 0.24] [-0.28 -0.06]] '#59454f')
+    at([[0.32 -0.07] [0.4 0.16] [0.54 0.13] [0.64 -0.07]] '#7a5d5f'))
+
+defn cliff-stele(s g x y n):
+  on =: stele-by(s.room s.pos) == n
+  status =: nth(s.world.status n)
+  light =: get(LIGHTS status)
+  mx =: gx(g (x + 0.55) (y + 0.66))
+  my =: gy(g (y + 0.66))
+  =>:
+    concat:
+      stele-stone: g mx my n
+      vector:
+        halo-at(mx (my - (g.w * 1.24)) (g.w * if(on 0.95 0.65)) if(on '#ffb84090' '#ffb84050'))
+        glowing(get(LETTERS stele-name(n)) (mx - (g.w * 0.27)) (my - (g.w * 1.52)) (g.w * 0.56) on)
+        halo-at(mx (my - (g.w * 0.22)) (g.w * 0.85) str(light "70"))
+        shape(standing(g mx my [[-0.45 0.1] [-0.44 0.31] [0.44 0.31] [0.455 0.1]]) light)
+
+# A gauge of pips, the way up a post or along a stone; `rest` is ringed.
+defn gauge(at lv rest top):
+  one =:
+    fn(i):
+      p =: at(i)
+      =>:
+        concat:
+          vector: hash-map("circle" vector(p.0 p.1 2.3) "color" if((lv > i) CORE '#2a2233'))
+          when (rest == (i + 1)): vector(hash-map("circle" vector(p.0 p.1 3.6) "color" '#e0a84a' "fill" false "line" 1.2))
+  =>: mapcat(one range(top))
+
+defn thing-of(room id): first(filter(\(_.id == id) room.things))
+
+# A lantern on a tall post. The post counts its level upwards.
+defn cliff-lamp(s g x y id):
+  thing =: thing-of(s.room id)
+  lv =: get(s.world.state id)
+  top =: top-of(thing)
+  mx =: gx(g (x + 0.5) (y + 0.6))
+  my =: gy(g (y + 0.6))
+  at =: \(shape(standing(g mx my _1) _2))
+  step =: (g.w * 1.12) / max(top 1)
+  glass =: if((lv > 0) CORE '#5d4f5c')
+  =>:
+    concat:
+      when (lv > 0): vector(halo-at(mx (my - (g.w * 1.84)) (g.w * (1.0 + (lv * 0.55))) '#ffc857b0'))
+      vector:
+        at([[-0.42 -0.06] [-0.4 0.14] [0.4 0.14] [0.42 -0.06]] POST-DARK)
+        at([[-0.29 0.14] [-0.2 1.5] [0.2 1.5] [0.29 0.14]] POST)
+        at([[0.14 0.14] [0.11 1.5] [0.2 1.5] [0.29 0.14]] STELE-LIT)
+        at([[-0.36 1.46] [-0.32 1.58] [0.32 1.58] [0.36 1.46]] '#4a3946')
+        at([[-0.25 1.58] [-0.25 2.06] [0.25 2.06] [0.25 1.58]] '#4a3946')
+        at([[-0.18 1.62] [-0.18 2.0] [-0.03 2.0] [-0.03 1.62]] glass)
+        at([[0.03 1.62] [0.03 2.0] [0.18 2.0] [0.18 1.62]] glass)
+        at([[-0.48 2.02] [-0.3 2.16] [-0.1 2.3] [-0.04 2.46] [0.04 2.46] [0.1 2.3] [0.3 2.16] [0.48 2.02]] '#4a3946')
+      when (lv > 0): vector(halo-at(mx (my - (g.w * 1.82)) (g.w * 0.55) '#ffc857a0'))
+      gauge: \(vector(mx ((my - (g.w * 0.32)) - (_ * step)))) lv rest-of(thing) top
+
+# The spring: a stone mouth in the rock with its level over it, and a basin.
+defn cliff-spring(s g x y id):
+  thing =: thing-of(s.room id)
+  lv =: get(s.world.state id)
+  top =: top-of(thing)
+  mx =: gx(g (x + 0.5) (y + 0.7))
+  my =: gy(g (y + 0.7))
+  at =: \(shape(standing(g mx my _1) _2))
+  wide =: g.w * (0.1 + (lv * 0.08))
+  =>:
+    concat:
+      vector:
+        at([[-0.6 0] [-0.56 1.3] [-0.4 1.42] [0.4 1.42] [0.56 1.3] [0.6 0]] POST)
+        at([[-0.6 0] [-0.56 1.3] [-0.4 1.42] [-0.36 1.0] [-0.42 0]] POST-DARK)
+        at([[-0.34 0] [-0.34 0.66] [-0.2 0.86] [0.2 0.86] [0.34 0.66] [0.34 0]] SHADOW)
+      when (lv > 0): fall((mx - (wide / 2)) (my - (g.w * 0.7)) wide (g.w * 0.72))
+      vector:
+        at([[-0.66 -0.12] [-0.56 0.14] [0.56 0.14] [0.66 -0.12]] POST-DARK)
+        at([[-0.5 0] [-0.44 0.1] [0.44 0.1] [0.5 0]] if((lv > 0) FALL '#2b2433'))
+      gauge: \(vector((mx + ((_ - ((top - 1) / 2.0)) * 6.2)) (my - (g.w * 1.14)))) lv rest-of(thing) top
+
+defn cliff-door(s g x y id):
+  lv =: get(s.world.state id)
+  thing =: thing-of(s.room id)
+  mx =: gx(g (x + 0.5) (y + 0.6))
+  my =: gy(g (y + 0.6))
+  at =: \(shape(standing(g mx my _1) _2))
+  =>:
+    concat:
+      when (lv == 0): vector(at([[-0.4 0] [-0.4 1.4] [0.4 1.4] [0.4 0]] '#4a3946') at([[-0.03 0] [-0.03 1.4] [0.03 1.4] [0.03 0]] SHADOW))
+      vector:
+        at([[-0.56 0] [-0.52 1.5] [-0.34 1.5] [-0.34 0]] POST)
+        at([[0.34 0] [0.34 1.5] [0.52 1.5] [0.56 0]] POST)
+        at([[-0.64 1.4] [-0.58 1.64] [0.58 1.64] [0.64 1.4]] STELE-LIT)
+      gauge: \(vector((mx + ((_ - ((top-of(thing) - 1) / 2.0)) * 6.2)) (my - (g.w * 1.52)))) lv rest-of(thing) top-of(thing)
+
+# The way out: a gate with the light of somewhere else in it.
+defn cliff-exit(s g x y):
+  mx =: gx(g (x + 0.45) (y + 0.6))
+  my =: gy(g (y + 0.6))
+  at =: \(shape(standing(g mx my _1) _2))
+  breath =: 1.5 + (0.1 * clojure::math/sin((s.t * 0.04)))
+  =>: vector(
+    halo-at(mx (my - (g.w * 0.8)) (g.w * breath * 1.3) '#ffc857b0')
+    at([[-0.34 0] [-0.32 1.5] [0.32 1.5] [0.34 0]] GLOW)
+    at([[-0.2 0] [-0.18 1.36] [0.18 1.36] [0.2 0]] CORE)
+    at([[-0.56 -0.04] [-0.5 1.52] [-0.3 1.52] [-0.32 -0.04]] POST-DARK)
+    at([[0.32 -0.04] [0.3 1.52] [0.5 1.52] [0.56 -0.04]] POST-DARK)
+    at([[-0.66 1.48] [-0.58 1.74] [0.6 1.78] [0.68 1.48]] POST-DARK)
+    at([[-0.6 1.68] [-0.58 1.74] [0.6 1.78] [0.62 1.7]] STELE-LIT))
+
+defn thing-at?(room x y):
+  c =: cell(room x y)
+  =>: (c == "E") || contains?(hash-set("stele" "lamp" "water" "door") get-in(room.marks vector(c "is")))
+
+defn thing-view(s g y x):
+  c =: cell(s.room x y)
+  m =: get(s.room.marks c)
+  cond:
+    (c == "E"): cliff-exit(s g x y)
+    (m.is == "stele"): cliff-stele(s g x y m.n)
+    (m.is == "lamp"): cliff-lamp(s g x y m.id)
+    (m.is == "water"): cliff-spring(s g x y m.id)
+    (m.is == "door"): cliff-door(s g x y m.id)
+    else: nil
+
+# ---- you ----
+
+COAT =: '#241a2b'
+# A cloak, a pack on the back and two feet.
+BODY =:: [[-0.12, 0], [-0.13, 0.14], [-0.2, 0.16], [-0.17, 0.34], [-0.24, 0.38], [-0.23, 0.56], [-0.1, 0.62], [0.09, 0.62], [0.14, 0.45], [0.26, 0.42], [0.26, 0.37], [0.14, 0.34], [0.19, 0.15], [0.12, 0.14], [0.12, 0], [0.04, 0], [0.02, 0.14], [-0.03, 0.14], [-0.04, 0]]
+
+defn cliff-you(s g):
+  # Right behind a stele you stand further to the side, to be seen past it.
+  behind =: get-in(s.room.marks vector(cell(s.room s.pos.0 (s.pos.1 + 1)) "is")) == "stele"
+  x =: gx(g (s.pos.0 + if(behind 0.22 0.42)) (s.pos.1 + 0.62))
+  y =: gy(g (s.pos.1 + 0.62))
+  body =: standing(g x y BODY)
+  head =: vector(x (y - (g.w * 0.72)) (g.w * 0.115))
+  staff =: vector((x + (g.w * 0.27)) y (x + (g.w * 0.25)) (y - (g.w * 0.84)))
+  =>:
+    concat:
+      when s.held:
+        vector:
+          halo-at(x (y - (g.w * 0.3)) (g.w * 1.3) '#ff5a4ec0')
+          hash-map("circle" vector(x (y - (g.w * 0.34)) (g.w * 0.62)) "color" '#ff6a5e' "fill" false "line" 3)
+      vector:
+        halo-at(x (y - (g.w * 0.3)) (g.w * 0.7) '#ffc85760')
+        hash-map("polyline" body "closed" true "width" 3 "color" GLOW "joint" "round")
+        hash-map("circle" assoc(head 2 (head.2 + 1.5)) "color" GLOW)
+        hash-map("line" staff "width" 3.4 "color" GLOW)
+        hash-map("line" staff "width" 1.4 "color" COAT)
+        shape(body COAT)
+        hash-map("circle" head "color" COAT)
+      when s.hand: vector(glowing(get(GLYPHS s.hand) (x - (g.w * 0.25)) (y - (g.w * 1.45)) (g.w * 0.5) true))
+
+# ---- all of it ----
+
+# What stays the same until a level changes: the rock, the ground, the water.
+defn still-row(s g y):
+  runs =: row-ground(s.room y)
+  wet =: filter(\(ground-state(s nth(_ 2)) == "flooded") runs)
+  water =: mapcat(\(falls-view(s g y _)) runs)
+  tops =: concat(mapcat(\(ground-view(s g y _)) runs) mapcat(\(edges-view(s g y _)) runs))
+  =>: hash-map(
+    "ground" vec(concat(faces-view(s g y) tops rubble(s g y) water))
+    "ripples" mapv(\(ripples(g _.0 _.1 y)) wet)
+    "things" filterv(\(thing-at?(s.room _ y)) range(s.room.w)))
+
+# The panel is the dark rock we look over: two ragged ridges, then plain stone.
+defn ridge(base rough seed color):
+  =>: shape(vec(concat(mapcat(\(vector((_ * 32) (base - (jag(_ seed) * rough)))) range(31)) vector(W H 0 H))) color)
+
+defn still-room(s g):
+  high =: hash-map("rect" [-40 60 720 150] "color" '#8a748080' "shader" "mist" "params" {"drift" 0.02})
+  low =: hash-map("rect" [-20 326 1000 74] "color" '#a08c9880' "shader" "mist" "params" {"drift" -0.03})
+  =>: hash-map(
+    "back" vec(concat(sky-view() cliff-view() vector(high) mass-view(g s.room)))
+    "rows" mapv(\(still-row(s g _)) range(s.room.h))
+    "front" vec(concat(near-view(g s.room) vector(ridge(384 14 4 '#2b2234') low ridge(394 9 9 SHADOW)))))
+
+# Working the rock out takes most of a frame, and it changes only with a level, so
+# the last picture of it is kept here. It is made from the state alone: what is
+# kept can be lost at any time and comes out the same again.
+KEPT =: atom(nil)
+defn kept-room(s g):
+  key =: vector(s.room.name s.room.rows s.world.state)
+  old =: deref(KEPT)
+  =>:
+    if (old && (old.key == key)):
+      then: old
+      else: reset!(KEPT assoc(still-room(s g) "key" key))
+
+defn cliff-row(s g y row):
+  sway =: 1.6 * clojure::math/sin(((s.t * 0.03) + y))
+  =>: concat(
+    row.ground
+    when(seq(row.ripples) vector(hash-map("group" row.ripples "x" sway)))
+    mapcat(\(thing-view(s g y _)) row.things)
+    when((s.pos.1 == y) cliff-you(s g)))
+
+defn cliff-room(s):
+  g =: cliff-grid(s.room)
+  still =: kept-room(s g)
+  =>: concat(still.back mapcat(\(cliff-row(s g _1 _2)) range() still.rows) still.front)

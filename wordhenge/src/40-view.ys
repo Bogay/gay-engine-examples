@@ -151,6 +151,12 @@ defn room-view(s): mapcat(\(mapcat(\(cell-view(s _1 _2)) range(s.room.w) repeat(
 
 # ---- the steles' slots ----
 
+# The colours of all that is not the room itself, by the room's look.
+SKINS =::
+  plain: {soft: '#8b93a3', line: '#2b303b', carved: '#3b404b', loose: '#22262e', tile: '#6d5f43', near: '#c9b98a', rim: '#4a505c', cut: '#aab1bf', sign: '#e9e2d0', ghost: '#3f3a2c', next: '#5fd3bc'}
+  cliff: {soft: '#c4b1ac', line: '#1d1928', carved: '#30273a', loose: '#15111e', tile: '#7d5f5e', near: '#ffc857', rim: '#75606c', cut: '#d6a75c', sign: '#ffe0a0', ghost: '#5d4436', next: '#ffc857'}
+defn skin(s): get(SKINS if(cliff?(s) "cliff" "plain"))
+
 # Where each stele's slots begin, left to right, with room for its name: [x y].
 # A stele that would run off the right edge starts a second row.
 ROW-GAP =: 72
@@ -177,17 +183,18 @@ defn slot-under(s in):
   =>: when(n first(filter(\(point-in-rect?([in.mouse.x in.mouse.y] slot-rect(s.room n _))) range(count(nth(s.slots n))))))
 
 defn slot-view(s n i):
+  k =: skin(s)
   r =: slot-rect(s.room n i)
   word =: nth(nth(s.slots n) i)
   carved =: some(\(_ == i) get(nth(s.room.steles n) "fixed"))
   here =: stele-by(s.room s.pos) == n
   =>:
     concat:
-      vector: box(r if(carved '#3b404b' '#22262e'))
-      when (not(carved) && word): vector(box([(r.0 + 3) (r.1 + 3) (SLOT - 6) (SLOT - 6)] '#6d5f43'))
-      when not(carved): vector(frame(r if(here '#c9b98a' '#4a505c') 1.5))
-      when word: vector(glyph(word (r.0 + 6) (r.1 + 6) (SLOT - 12) if(carved '#aab1bf' INK)))
-      when (here && not(carved)): vector(label((i + 1) (r.0 + 14) (r.1 + SLOT + 6) 2 SOFT))
+      vector: box(r if(carved k.carved k.loose))
+      when (not(carved) && word): vector(box([(r.0 + 3) (r.1 + 3) (SLOT - 6) (SLOT - 6)] k.tile))
+      when not(carved): vector(frame(r if(here k.near k.rim) 1.5))
+      when word: vector(glyph(word (r.0 + 6) (r.1 + 6) (SLOT - 12) if(carved k.cut k.sign)))
+      when (here && not(carved)): vector(label((i + 1) (r.0 + 14) (r.1 + SLOT + 6) 2 k.soft))
 
 defn stele-row(s n):
   p =: nth(stele-places(s.room) n)
@@ -198,25 +205,26 @@ defn stele-row(s n):
   =>:
     concat:
       vector:
-        label(stele-name(n) (x + 4) (y + 8) 3 if(here INK SOFT))
+        label(stele-name(n) (x + 4) (y + 8) 3 if(here INK skin(s).soft))
         box([(x + 30) (y - 10) (w - GAP) 4] get(LIGHTS nth(s.world.status n)))
       mapcat: \(slot-view(s n _)) range(count(nth(s.slots n)))
 
 defn hand-view(s):
+  k =: skin(s)
   r =: hand-rect()
   =>:
     concat:
-      vector: label("hand" (r.0 - 76) 22 2 SOFT) frame(r '#4a505c' 1.5)
-      when s.hand: vector(box([(r.0 + 3) (r.1 + 3) (SLOT - 6) (SLOT - 6)] '#6d5f43') glyph(s.hand (r.0 + 6) (r.1 + 6) (SLOT - 12) INK))
+      vector: label("hand" (r.0 - 76) 22 2 k.soft) frame(r k.rim 1.5)
+      when s.hand: vector(box([(r.0 + 3) (r.1 + 3) (SLOT - 6) (SLOT - 6)] k.tile) glyph(s.hand (r.0 + 6) (r.1 + 6) (SLOT - 12) k.sign))
 
 # ---- a rite ----
 
 # The line to be spoken next hangs over the slot it goes into: a tile with an
 # arrow down, or for a line that empties its slot a bare frame with an arrow up.
 GHOST =: 36
-GHOST-LINE =: '#5fd3bc'
 
 defn ghost-view(s line):
+  k =: skin(s)
   r =: slot-rect(s.room line.stele line.slot)
   x =: r.0 + 2
   y =: r.1 - 64
@@ -225,27 +233,29 @@ defn ghost-view(s line):
   tail =: if(line.word (y + 41) (y + 48))
   =>:
     concat:
-      when line.word: vector(box([x y GHOST GHOST] '#3f3a2c') glyph(line.word (x + 5) (y + 5) (GHOST - 10) INK))
+      when cliff?(s): vector(halo-at(mid (y + 18) 44 '#ffc85780'))
+      when line.word: vector(box([x y GHOST GHOST] k.ghost) glyph(line.word (x + 5) (y + 5) (GHOST - 10) k.sign))
       vector:
-        frame([x y GHOST GHOST] GHOST-LINE 2)
-        hash-map("polylines" [[(mid - 9) tail mid tip (mid + 9) tail]] "width" 3 "color" GHOST-LINE)
+        frame([x y GHOST GHOST] k.next 2)
+        hash-map("polylines" [[(mid - 9) tail mid tip (mid + 9) tail]] "width" 3 "color" k.next)
 
 # The lines after the next one, in a room that shows them (`ahead`): the stele's
 # letter, the slot counted from 1 as the number keys do, and the tile.
 QUEUE-Y =: 534
 
-defn queue-item(line k):
-  x =: 120 + (k * 110)
+defn queue-item(k line i):
+  x =: 120 + (i * 110)
   =>:
     concat:
       vector:
-        label(str(stele-name(line.stele) (line.slot + 1)) x (QUEUE-Y + 5) 2 SOFT)
-        frame([(x + 38) QUEUE-Y 26 26] SOFT 1.5)
-      when line.word: vector(glyph(line.word (x + 42) (QUEUE-Y + 4) 18 INK))
+        label(str(stele-name(line.stele) (line.slot + 1)) x (QUEUE-Y + 5) 2 k.soft)
+        frame([(x + 38) QUEUE-Y 26 26] k.soft 1.5)
+      when line.word: vector(glyph(line.word (x + 42) (QUEUE-Y + 4) 18 k.sign))
 
 defn queue-view(s):
+  k =: skin(s)
   later =: drop((s.line + 1) s.room.rite)
-  =>: when(seq(later) cons(label("then" 24 (QUEUE-Y + 5) 2 SOFT) mapcat(queue-item later range())))
+  =>: when(seq(later) cons(label("then" 24 (QUEUE-Y + 5) 2 k.soft) mapcat(\(queue-item(k _1 _2)) later range())))
 
 defn rite-count(s):
   n =: count(s.room.rite)
@@ -357,17 +367,20 @@ defn hint(s):
     next-line(s.room s.line): if(loose?(s.room) RITE-SWAP-HELP RITE-HELP)
     else: "Arrows: walk  1-9, click: swap  R: again  N, B: rooms"
 
+# The room itself, in the look it asks for.
+defn cliff?(s): s.room.look == "cliff"
+defn place-view(s): if(cliff?(s) cliff-room(s) concat(room-view(s) you-view(s)))
+
 defn view(s):
   concat:
-    room-view: s
-    you-view: s
-    vector: box([0 (PANEL-Y - 40) W 1] '#2b303b')
+    place-view: s
+    vector: box([0 (PANEL-Y - 40) W 1] skin(s).line)
     mapcat: \(stele-row(s _)) range(count(s.slots))
     hand-view: s
     vector:
-      label(str((s.n + 1) " / " count(s.rooms)) 16 6 2 SOFT)
-      label(BOOK-LABEL (BOOK-BUTTON.0 + 6) 6 2 SOFT)
-      label(hint(s) 24 (H - 26) 2 if((s.won || s.done) INK if(s.held '#e0a84a' SOFT)))
+      label(str((s.n + 1) " / " count(s.rooms)) 16 6 2 skin(s).soft)
+      label(BOOK-LABEL (BOOK-BUTTON.0 + 6) 6 2 skin(s).soft)
+      label(hint(s) 24 (H - 26) 2 if((s.won || s.done) INK if(s.held '#e0a84a' skin(s).soft)))
     when s.room.rite: rite-view(s)
     reading-view: s
     when s.done: tally-view(s)

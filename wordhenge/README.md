@@ -248,6 +248,8 @@ tests say whether a room teaches its rule, not whether a person sees it: that ta
   (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
 - **The notebook is the player's own words** (`src/35-notes.ys`): a map from sign to note, edited
   with the prelude's `type-into` and kept in a save slot.
+- **A room can ask for another look**: `look: cliff` draws it as terraces on a cliff at dusk
+  (`src/45-cliff.ys`), with shapes and small shaders and no image. So far only room 24 does.
 - **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`, so there is no image. The
   one font is for the notes: [Cubic 11](https://github.com/ACh-K/Cubic-11) (`assets/cubic.ttf`, SIL
   Open Font License, see `assets/cubic-OFL.txt`), which has Chinese characters.
