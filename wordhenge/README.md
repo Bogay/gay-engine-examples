@@ -17,6 +17,10 @@ sentence starts to hold. A sentence that is not one does nothing, so every try s
 | Skip to the next room, or go back one | N, B |
 | Open or shut the notebook | Tab, or click `Tab: notes` |
 
+Walking out of a room shows the time it took and the swaps it cost, tries given up with R
+included. After the last room a list gives every room's cost and the sum; a room skipped with N
+shows a dash.
+
 The row at the bottom shows every stele's slots. Dark tiles are carved in and stay. The bar over a
 stele is teal while it speaks, amber while it waits, red when its tiles are not a sentence, and
 violet when it and another stele want one thing two ways, or when it asks for what cannot be.
