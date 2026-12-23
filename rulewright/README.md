@@ -26,7 +26,7 @@ and belt costs coins each shift.
 - Mines stand on their fields. Everything else stands on any free floor.
 - A belt finds the shortest way by itself, around machines and other belts. It may cross another belt
   straight on, and it turns where you click when you want it elsewhere.
-- A machine can have several belts in and out. A new splitter needs no rules: it sends
+- A machine can have several belts in and out. A new splitter splits evenly: it sends
   goods down each belt out in turn, and past a belt that is full.
 - The works may change while a shift runs. Machines keep what they hold, a new machine is paid for at
   once, and taking one away pays nothing back until the next shift. Putting it back is free.
