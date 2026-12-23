@@ -18,12 +18,15 @@ defn works-line(s):
 
 # ---- in ----
 
-# All tiles from bend to bend, or nil where a step is no straight line on the floor.
-defn tiles-along(data points):
+# All tiles from bend to bend, or nil where a step is no straight line on the floor,
+# or where there are more than "most" of them.
+defn tiles-along(data points most):
   fine? =: \(number-pair?(_) && on-floor?(data _))
-  if (vector?(points) && (count(points) > 1) && (count(points) < 200) && every?(fine? points)):
+  if (vector?(points) && (count(points) > 1) && (count(points) < 200) && every?(fine? points) && (way-length(points) <= most)):
     then: reduce(add-stretch [first(points)] rest(points))
     else: nil
+
+defn way-length(points): reduce(+ 0 map(\(abs((_2.0 - _1.0)) + abs((_2.1 - _1.1))) points rest(points)))
 
 defn add-stretch(tiles to):
   when tiles:
@@ -46,9 +49,19 @@ defn machine-from(data m):
     fine =: if(first-one ((m.1 != "yard") || (at == first-one.at)) in?(m.1 data.build))
     =>: when(fine hash-map("id" m.0 "kind" m.1 "at" at))
 
-defn belt-from(data b):
-  tiles =: when((vector?(b) && (count(b) == 3)) tiles-along(data b.2))
+defn belt-from(data b most):
+  tiles =: when((vector?(b) && (count(b) == 3)) tiles-along(data b.2 most))
   =>: when(tiles hash-map("from" b.0 "to" b.1 "tiles" tiles))
+
+# The belts of the text. At most two can cross on a tile, so all of them together
+# are no longer than twice the floor: a short text can't ask for more than that.
+defn belts-from-text(data belts):
+  room =: 2 * data.floor.0 * data.floor.1
+  add =:
+    fn(out b):
+      belt =: belt-from(data b out.room)
+      =>: if(belt hash-map("room" (out.room - count(belt.tiles)) "belts" conj(out.belts belt)) out)
+  =>: get(reduce(add hash-map("room" room "belts" []) belts) "belts")
 
 # Only the keys a rule has (a control room's names a machine, and its "when" has
 # four parts), and a number that its widget could show.
@@ -83,7 +96,7 @@ defn paste-works(s text):
     else: put-pasted(if((s.contract == w.orders) drop-tool(s) enter(s w.orders)) w)
 
 defn put-pasted(s w):
-  asked =:: {machines:: vec(keep(partial(machine-from s.data) w.machines)), belts:: vec(keep(partial(belt-from s.data) w.belts))}
+  asked =:: {machines:: vec(keep(partial(machine-from s.data) w.machines)), belts:: belts-from-text(s.data w.belts)}
   layout =: sound-layout(s.data asked)
   rules =: rules-from(w.rules)
   program =: sound-program(s.data layout rules)
