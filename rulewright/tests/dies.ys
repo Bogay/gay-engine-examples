@@ -1,0 +1,48 @@
+# Mixed orders: a press that makes gears and screws has to change dies in
+# between, so what it makes when counts, and a second press is another way out.
+
+s0 =: test-init(1)
+data =: s0.data
+mixed =: with-orders(data "mixed")
+one =: s0.layout
+defn belt(l a b): add-belt(l a b belt-way(data l a [] get(machine-at(l b) "at")))
+two =: belt(belt(add-machine(data one "press" [14 1]) "splitter" "press-2") "press-2" "yard")
+
+smelt =:: [{do: burn, when: [heat, '<', 5]}, {do: rush, when: [need-plate, '>', 2]}, {do: smelt}]
+to-order =:: [{do: send, to: yard, when: [need-plate, '>', 0]}, {do: send, to: press}]
+by-goods =:: [{do: send, to: yard, when: [need-plate, '>', 0]}, {do: send, to: press, when: [need-gear, '>', 0]}, {do: send, to: press-2}]
+to-need =:: [{do: gear, when: [need-gear, '>', 0]}, {do: screw, when: [need-screw, '>', 0]}]
+defn shift(l split press press2): run-shift(mixed l sound-program(mixed l {"smelter" smelt "splitter" split "press" press "press-2" press2}))
+earned =: \(score(mixed _).coins)
+
+gears-only =: shift(one to-order [{"do" "gear"}] [])
+careless =: shift(one to-order [{"do" "screw"} {"do" "gear"}] [])
+careful =: shift(one to-order to-need [])
+pair =: shift(two by-goods [{"do" "gear"}] [{"do" "screw"}])
+# A control room calls for the screws, over a press that only cuts gears.
+ruled =: add-machine(data one "control" [9 10])
+told =: run-shift(mixed ruled sound-program(mixed ruled {"smelter" smelt "splitter" to-order "press" [{"do" "gear"}] "control" [{"when" ["board" "need-screw" ">" 0] "who" "press" "do" "screw"}]}))
+two-makers =: makers(data two)
+changing =: \(get(spent(_1 _2) ["change" nil] 0))
+
+# -- on the screen --
+defn click(s x y): test-run(s [{"mouse" {"x" x "y" y}} {"mouse" {"x" x "y" y "down" true "pressed" true}} {"mouse" {"x" x "y" y "released" true}}])
+defn orders(s): click(s 620 22)
+taken =: orders(orders(s0))
+taught =: edit(taken nil assoc(taken.program "smelter" smelt "splitter" to-order "press" to-need))
+going =: iterate(\(assoc(_ "sh" shift-step(_.data _.sh))) taught)
+caught =: first(filter(\(changing?(machine-in(_.sh "press"))) take(5000 going)))
+
+=>: check(
+  expect("three sets of orders, round and round" [taken.contract orders(taken).contract] ["mixed" "small"])
+  expect("without screws most orders fail" (score(mixed gears-only).sent <= 3) true)
+  expect("screws first come what may is no better" (earned(careless) < 100) true)
+  expect("making what is needed does well" (earned(careful) > 400) true)
+  expect("and so does a press for each" (earned(pair) > 400) true)
+  expect("one press changes dies, two don't" [(changing(careful "press") > 0) changing(pair "press") changing(pair "press-2")] [true 0 0])
+  expect("a control room can call for the other die" [(changing(told "press") > 0) (score(mixed told).screws > 0)] [true true])
+  expect("a change takes six seconds" machine-in(caught.sh "press").making.ticks 360)
+  expect("the map says so" second(machine-state(caught "press" caught.program.press)) "Changing dies")
+  expect("and the card of the rule it is for" count(filter(\(second(rule-state(caught "press" caught.program.press _)) == "Its die is being put in") [0 1])) 1)
+  expect("only machines that make something are in the report" two-makers ["ore-mine" "coal-pit" "smelter" "press" "press-2"])
+  expect("small orders ask for no screws" [wanted-goods(data) wanted-goods(mixed)] [["plate" "gear"] ["plate" "gear" "screw"]]))

@@ -59,6 +59,9 @@ A machine's kind is a list of rules. One rule does one of three things:
 - `pass` rules for the same item are tried in order, and the first whose `when` holds takes it. One
   with `free: true` also needs room on its belt at once, so the next rule gets what it can't send.
 - An item one rule makes and another takes stays in the machine: a bench can make its own wire.
+- `setup: gear` in a rule names what the machine must be set up for. Going from one to another takes
+  the kind's `change` ticks (`change: 360`), when it makes nothing: `m.making.do` is `"change"` then,
+  and `m.setup` says what it is set up for. The first one is free.
 - `keep: [heat]` in a kind names items that stay in although no rule takes them now.
 - A kind may set `store`, how many of each item it takes in at least (default 2, and always enough
   for two runs), and `room`, how many made items may wait to get out before it stops (default 4).

@@ -33,6 +33,7 @@ and belt costs coins each shift.
   once, and taking one away pays nothing back until the next shift. Putting it back is free.
 - **Small orders** suit the works you start with. **Large orders** ask for more than one smelter
   makes, so building pays there. Each set keeps its own best shift.
+- **Mixed orders** also ask for screws. The button at the top goes round the three sets.
 
 ## The rules
 
@@ -43,6 +44,16 @@ and belt costs coins each shift.
   plates and gears the order still needs (below zero when more lie in the yard) and its seconds left.
 - Rules may change while the shift runs. The machine keeps what it holds and finishes what it is making.
 - Each card says why its rule stands still, and a machine that stands still says so on the map.
+
+## Changing dies
+
+A press makes gears or screws, and each needs its own die. Going from one to the other takes six
+seconds, when the press makes nothing.
+
+- A rule for each without a condition changes dies whenever the plates happen to suit, which wastes
+  most of the shift. "When gears the order needs above 0" makes a whole batch before the next change.
+- A second press costs 20 coins and its belts, and never changes. Both ways can do well.
+- The map, the rule's card and the report's strip show when a press is changing dies.
 
 ## The control room
 
@@ -78,8 +89,8 @@ orders three quite different programs earn between 255 and 275 coins with the st
 one, one that rushes when an order is large and sends all seven, and one that burns very little coal
 and lets two orders go. On large orders a second smelter and ore mine cost 45 coins more a shift and
 bring in about 200 more than they cost. There a control room can add over 40 more after its rent; in
-the starting works it hardly pays for itself. `tests/rulewright.ys`, `tests/build.ys` and
-`tests/control.ys` have them.
+the starting works it hardly pays for itself. `tests/rulewright.ys`, `tests/build.ys`,
+`tests/control.ys` and `tests/dies.ys` have them.
 
 ## The big works
 

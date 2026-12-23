@@ -295,12 +295,18 @@ defn factory-impl-ready?(f m r):
   every?(\(get(m.in _ 0) >= get(r.take _)) keys(r.take)) && factory-when?(f m r)
 
 # Starts the first rule that can run, when the machine is idle and what it
-# made before is not piling up.
+# made before is not piling up. A machine set up for another rule's "setup"
+# first spends its kind's "change" ticks on that, and takes nothing for it;
+# then it looks at its rules afresh.
 defn factory-impl-start(f m k):
   r =: when((not(m.making) && (count(m.out) < k.room)) first(filter(partial(factory-impl-ready? f m) k.makes)))
-  if r:
-    assoc: m "making" r "done" (f.t + get(r "ticks" 60)) "in" reduce-kv(\(assoc(_1 _2 (get(_1 _2) - _3))) m.in r.take)
-    else: m
+  cond:
+    not(r): m
+    (r.setup && m.setup && (r.setup != m.setup) && k.change):
+      assoc: m "making" hash-map("do" "change" "setup" r.setup "make" {} "ticks" k.change) "done" (f.t + k.change)
+    else:
+      m =: if(r.setup assoc(m "setup" r.setup) m)
+      =>: assoc(m "making" r "done" (f.t + get(r "ticks" 60)) "in" reduce-kv(\(assoc(_1 _2 (get(_1 _2) - _3))) m.in r.take))
 
 defn factory-impl-made(k m item n):
   if contains?(k.inner item):
@@ -309,7 +315,7 @@ defn factory-impl-made(k m item n):
 
 defn factory-impl-finish(f m k):
   if (m.making && (m.done <= f.t)):
-    assoc: reduce-kv(partial(factory-impl-made k) m m.making.make) "making" nil "done" nil
+    assoc: reduce-kv(partial(factory-impl-made k) m m.making.make) "making" nil "done" nil "setup" (m.making.setup || m.setup)
     else: m
 
 # The first of these pass rules that may run now, as [rule f m]: its "when"
