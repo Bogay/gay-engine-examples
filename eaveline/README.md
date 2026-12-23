@@ -9,7 +9,8 @@ hint only when asked.
 | | |
 |---|---|
 | Draw, plant, rub out | hold the left button and move; a click stands for one house |
-| Tools | keys 1 to 8 or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out |
+| Tools | keys 1 to 9 or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out, pull |
+| Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
