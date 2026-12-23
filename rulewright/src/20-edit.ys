@@ -1,0 +1,69 @@
+!ys-0
+
+# Changing the program. Every change goes through `edit`, which keeps the
+# program before it for Undo and teaches the running machines at once.
+
+defn in?(x xs): boolean(some(\(_ == x) xs))
+
+# What a save may hold is checked against the data of now: a recipe or a
+# sensor that is gone takes its rule with it.
+defn sound-rule?(m r):
+  w =: get(r "when")
+  fine =: nil?(w) || (vector?(w) && (count(w) == 3) && in?(w.0 m.reads) && in?(w.1 ["<" ">"]) && number?(w.2))
+  =>: map?(r) && in?(r.do m.can) && fine
+
+defn sound-program(data program):
+  reduce _ {} filter(\(some?(_.slots)) data.machines):
+    fn(out m):
+      rules =: get(program m.id)
+      good =: if(vector?(rules) rules get(data.program m.id))
+      =>: assoc(out m.id vec(take(m.slots filter(partial(sound-rule? m) good))))
+
+# "name" says what is being changed: changes with one name in a row (a number
+# being dragged) are one step of Undo.
+defn edit(s name program):
+  if (program == s.program):
+    =>: s
+    else:
+      past =: if((name && (name == s.last-edit)) s.past vec(take-last(50 conj(s.past s.program))))
+      =>: put-program(merge(s {"past" past "last-edit" name}) program)
+
+defn put-program(s program):
+  changed =: filter(\(get(program _) != get(s.program _)) keys(program))
+  f =: reduce(\(teach(_1 s.data _2 get(program _2))) s.sh.f changed)
+  sh =: merge(s.sh {"f" f "touched" (s.sh.touched || (s.sh.f.t > 0))})
+  =>: merge(s {"program" program "sh" sh})
+
+defn undo(s):
+  if empty?(s.past):
+    =>: s
+    else: put-program(merge(s {"past" pop(s.past) "last-edit" nil}) peek(s.past))
+
+# ---- one machine's rules ----
+
+defn change-rule(s id i name r): edit(s str(id "/" i "/" name) assoc-in(s.program [id i] r))
+
+defn move-rule(s id i j):
+  rs =: get(s.program id)
+  =>: edit(s nil assoc(s.program id assoc(rs i nth(rs j) j nth(rs i))))
+
+defn drop-rule(s id i):
+  rs =: get(s.program id)
+  =>: edit(s nil assoc(s.program id vec(concat(take(i rs) drop((i + 1) rs)))))
+
+defn add-rule(s id recipe): edit(s nil assoc(s.program id conj(get(s.program id) hash-map("do" recipe))))
+
+# ---- shifts ----
+
+defn again(s): assoc(s "sh" new-shift(s.data s.program))
+
+# A shift that ended goes in the log; the best one that ran without a change
+# keeps its program.
+defn close-shift(s):
+  r =: score(s.data s.sh)
+  best? =: not(r.touched) && (nil?(s.best) || (r.coins > s.best.coins))
+  =>: merge(s {"speed" 0 "log" vec(take-last(5 conj(s.log r))) "best" if(best? assoc(r "program" s.program) s.best)})
+
+defn save-when-changed(was s):
+  keep =: \(select-keys(_ ["program" "best" "log"]))
+  =>: if((keep(was) == keep(s)) [] [save-effect(keep(s))])

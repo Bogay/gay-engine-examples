@@ -1,0 +1,94 @@
+!ys-0
+
+# The works without a picture: the player's program made into the factory
+# package's rules, and a shift of orders. All of it is plain values.
+#
+# A program is {machine: [{"do" recipe, "when" [sensor op number]} ...]}, best
+# rule first; "when" may be missing. It is the only thing a player makes.
+
+YARD =: 5
+SMELTER =: 2
+RATE =: 60
+
+defn machine-of(data id): first(filter(\(_.id == id) data.machines))
+
+# A machine's rules for the package. The recipe's name stays on the rule, so
+# that the machine can say what it is doing.
+defn package-rules(data slots):
+  mapv _ slots:
+    fn(r):
+      base =: assoc(get-in(data.recipes [r.do "rule"]) "do" r.do)
+      =>: if(r.when assoc(base "when" vector(r.when)) base)
+
+defn kinds-of(data): reduce(\(assoc(_1 _2.id select-keys(_2 ["rules" "store" "keep"]))) {} data.machines)
+
+defn works(data program):
+  f =: reduce(\(factory-machine(_1 _2.id _2.at.0 _2.at.1)) factory-new(kinds-of(data)) data.machines)
+  f =: reduce(\(factory-line(_1 _2.0 _2.1 vec(drop(2 _2)))) f data.belts)
+  =>: reduce(\(teach(_1 data _2 get(program _2))) f keys(program))
+
+# Gives a machine its rules; what it holds and is making stays.
+defn teach(f data id slots):
+  n =: first(filter(\(get(nth(data.machines _) "id") == id) range(count(data.machines))))
+  =>: factory-set-rules(f n package-rules(data slots))
+
+# ---- a shift ----
+# "sent" has an entry for each order that is over: the second it was sent, or
+# false when it was missed.
+
+defn new-shift(data program):
+  announce: data hash-map("f" works(data program) "sent" [] "coal" 0 "pay" 0 "touched" false)
+
+defn order-of(data sh): nth(data.orders count(sh.sent) nil)
+defn over?(data sh): count(sh.sent) >= count(data.orders)
+defn coins(data sh): sh.pay - (sh.coal * data.coal)
+defn in-yard(sh item): get(get(nth(sh.f.machines YARD) "in") item 0)
+
+# The order board every machine can read. Below zero is what lies there spare.
+defn announce(data sh):
+  o =: order-of(data sh)
+  tell =: \(factory-signal(_1 _2 _3))
+  =>:
+    if o:
+      then:
+        f =: tell(sh.f "need-plate" (o.plate - in-yard(sh "plate")))
+        f =: tell(f "need-gear" (o.gear - in-yard(sh "gear")))
+        =>: assoc(sh "f" tell(f "time-left" (o.due - quot(sh.f.t RATE))))
+      else: sh
+
+defn finish-order(data sh):
+  o =: order-of(data sh)
+  cond:
+    not(o): sh
+    ((in-yard(sh "plate") >= o.plate) && (in-yard(sh "gear") >= o.gear)):
+      f =: factory-withdraw(factory-withdraw(sh.f YARD "plate" o.plate) YARD "gear" o.gear)
+      =>: merge(sh {"f" f "pay" (sh.pay + o.pay) "sent" conj(sh.sent quot(sh.f.t RATE))})
+    (sh.f.t >= (o.due * RATE)): assoc(sh "sent" conj(sh.sent false))
+    else: sh
+
+# Coal is paid for as the smelter starts to burn it.
+defn lit?(f):
+  m =: nth(f.machines SMELTER)
+  began =: when(m.making (m.done - m.making.ticks))
+  burn? =: get(m.making "do") == "burn"
+  =>: burn? && (began == f.t)
+
+defn shift-step(data sh):
+  if over?(data sh):
+    =>: sh
+    else:
+      f =: factory-step(sh.f)
+      sh =: merge(sh {"f" f "coal" (sh.coal + if(lit?(f) 1 0))})
+      =>: announce(data finish-order(data sh))
+
+defn run-shift(data program):
+  loop sh new-shift(data program):
+    if over?(data sh):
+      =>: sh
+      recur: shift-step(data sh)
+
+defn score(data sh)::
+  coins:: coins(data sh)
+  sent:: count(filter(boolean sh.sent))
+  coal:: sh.coal
+  touched:: sh.touched

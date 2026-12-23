@@ -1,0 +1,63 @@
+# A shift, the program and its editing. Shifts run whole, without a window.
+
+s0 =: test-init(1)
+data =: s0.data
+to-order =:: [{do: to-yard, when: [need-plate, '>', 0]}, {do: to-press}]
+
+# Three ways to run the works, each good at something else.
+steady =: hash-map("smelter" [{"do" "burn" "when" ["heat" "<" 5]} {"do" "smelt"}] "splitter" to-order "press" [{"do" "pair" "when" ["need-plate" ">" -1]} {"do" "rough"}])
+hurried =:: {smelter: [{do: burn, when: [heat, '<', 5]}, {do: rush, when: [need-plate, '>', 2]}, {do: smelt}], press: [{do: pair}]}
+thrifty =:: {smelter: [{do: burn, when: [heat, '<', 4]}, {do: batch}], press: [{do: pair}]}
+result =: \(score(data run-shift(data merge(data.program _))))
+first-try =: result(data.program)
+a =: result(steady)
+b =: result(assoc(hurried "splitter" to-order))
+c =: result(assoc(thrifty "splitter" to-order))
+
+# -- playing it --
+defn press-at(s x y):
+  test-run: s [{"mouse" {"x" x "y" y}} {"mouse" {"x" x "y" y "down" true "pressed" true}} {"mouse" {"x" x "y" y "released" true}}]
+defn key(s k): test-step(s {"pressed" [k]})
+splitter =: press-at(s0 530 220)
+swapped =: press-at(splitter 1220 169)
+undone =: press-at(swapped 880 22)
+added =: press-at(s0 1000 627)
+conditioned =: press-at(press-at(added 980 459) 980 555)
+flipped =: press-at(conditioned 1136 459)
+dropped =: press-at(s0 1249 169)
+full =: press-at(press-at(added 1000 627) 1000 553)
+
+# Changing a rule while the shift runs keeps what the machine holds.
+going =: test-run(key(s0 "space") repeat(400 {}))
+taught =: press-at(going 1249 169)
+paused =: key(going "space")
+
+# To the end at 16x.
+fast =: press-at(s0 385 22)
+ended =: test-run(fast repeat(460 {}))
+saves =: test-effects(s0 {})
+
+# -- saves --
+odd =: sound-program(data hash-map("smelter" [{"do" "fly"} {"do" "smelt" "when" ["luck" ">" 2]} {"do" "rush"}] "press" "no"))
+
+=>: check(
+  expect("the starting rules send one order" [first-try.sent (first-try.coins < 0)] [1 true])
+  expect("steady, hurried and thrifty all do well" mapv(\(_.coins >= 300) [a b c]) [true true true])
+  expect("only hurrying sends every order" [(a.sent < 7) b.sent (c.sent < 7)] [true 7 true])
+  expect("and it burns the most coal" [(b.coal > a.coal) (a.coal > c.coal)] [true true])
+  expect("a shift comes out the same twice" result(steady) a)
+  expect("a click chooses a machine" splitter.sel "splitter")
+  expect("down swaps two rules" mapv(\(_.do) swapped.program.splitter) ["to-yard" "to-press"])
+  expect("undo brings them back" undone.program s0.program)
+  expect("the shelf adds a rule" last(added.program.smelter) {"do" "rush"})
+  expect("a condition is picked from the list" get(last(conditioned.program.smelter) "when") ["ore" ">" 0])
+  expect("and turned round" get(last(flipped.program.smelter) "when") ["ore" "<" 0])
+  expect("x takes a rule away" count(dropped.program.smelter) 1)
+  expect("three rules are all there is room for" count(full.program.smelter) 3)
+  expect("Space starts and pauses" [going.speed paused.speed] [1 0])
+  expect("a change on the way is noted" [going.sh.touched taught.sh.touched] [false true])
+  expect("and the machine keeps its ore" (get-in(taught.sh.f ["machines" 2 "in" "ore"] 0) > 0) true)
+  expect("a shift ends by itself" [over?(data ended.sh) ended.speed count(ended.log)] [true 0 1])
+  expect("and is the best so far" [ended.best.coins ended.best.program] [first-try.coins s0.program])
+  expect("nothing changed, nothing saved" saves [])
+  expect("a save is checked against the data" odd hash-map("smelter" [{"do" "rush"}] "splitter" data.program.splitter "press" data.program.press)))
