@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 RATE = 44100
 AIR = 16000
-SIGNS = "曲家道川田垣木階消戻進春夏秋冬夜昼雨晴町白見聞帖軒の線店門井橋廊鳥舟車池庭社札灯鐘茅塔鯉蛍花"
+SIGNS = "曲祭宴茶月雪家道川田垣木階消戻進春夏秋冬夜昼雨晴町白見聞帖軒の線店門井橋廊鳥舟車池庭社札灯鐘茅塔鯉蛍花"
 
 
 def save(name, x):

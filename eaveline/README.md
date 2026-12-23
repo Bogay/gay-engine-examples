@@ -35,8 +35,11 @@ The seal 町 puts down a town that is ready, first one, then the other. The town
   river and field. A path that crosses a lot cuts a gate out of it, one that runs along a side
   makes it a street, and a river's piece under a lot makes that a gallery.
 - **What grows by itself** (`src/38-finds.ys`) is looked for when the hand lets go: landings,
-  shrines, notice boards, a water wheel, lanterns over a street, a fire bell. They are pieces like
+  shrines, notice boards, a water wheel, lanterns over a street, a fire bell, and by the season a
+  picnic, a dance, a table for the moon or a snowman. They are pieces like
   any other, on a line nobody drew.
+- **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
+  they are, lays them in even steps again and plans that line anew, a step when the last one stands.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `src/32-house.ys`), 150 to 300 each, their ends
   slanted so that roofs meet at a corner. There is no model and no texture: the uvs say what a side
   is made of and where on it a pixel is, in metres, and one shader draws tiles, boards, paper,

@@ -7,7 +7,8 @@ What making a building toy that makes its own houses showed about GAY Engine, on
 |---|---|
 | Making one house in YS, plan to mesh | about 2 ms |
 | An update while a row and a path are drawn on empty land | median 0.7, 95% under 6.3, worst 9.1 ms |
-| The same over a town of 40 houses | median 2.5, 95% under 9.5 ms, and one of about 20 to 37 ms when a line is let go |
+| The same over a town of 40 houses | median about 4, 95% under 11 ms, and one of about 20 to 37 ms when a line is let go |
+| Pulling a row of that town out of its place | median about 5, 95% under 11 ms |
 | Twelve rows, about 80 houses, drawn one after another | median 1.1, 95% under 9.1, worst 12 ms |
 | Putting down a whole town | 39 to 50 ms once, then houses arrive one an update |
 | In the browser (headless Chromium), an update in the sample town | 4.8 ms, worst 39 ms |
