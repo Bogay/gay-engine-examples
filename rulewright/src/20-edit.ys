@@ -1,43 +1,63 @@
 !ys-0
 
-# Changing the program. Every change goes through `edit`, which keeps the
-# program before it for Undo and teaches the running machines at once.
+# Changing the program and the layout. Every change goes through `change`,
+# which keeps what was there for Undo and rebuilds the running works at once.
 
 defn in?(x xs): boolean(some(\(_ == x) xs))
 
-# What a save may hold is checked against the data of now: a recipe or a
-# sensor that is gone takes its rule with it.
-defn sound-rule?(m r):
-  w =: get(r "when")
-  fine =: nil?(w) || (vector?(w) && (count(w) == 3) && in?(w.0 m.reads) && in?(w.1 ["<" ">"]) && number?(w.2))
-  =>: map?(r) && in?(r.do m.can) && fine
+# What a save may hold is checked against the data of now: a recipe, a sensor
+# or a belt that is gone takes its rule with it.
+defn sound-rule?(data layout id r):
+  k =: kind-of(data layout id)
+  w =: when(map?(r) get(r "when"))
+  fine =: nil?(w) || (vector?(w) && (count(w) == 3) && in?(w.0 k.reads) && in?(w.1 ["<" ">"]) && number?(w.2))
+  =>: map?(r) && fine && if(k.sends ((r.do == "send") && some?(belt-named(layout str(id ">" r.to)))) in?(r.do k.can))
 
-defn sound-program(data program):
-  reduce _ {} filter(\(some?(_.slots)) data.machines):
+# Rules for each machine that takes any: its own where they are sound, and
+# those of its kind for one that has none yet.
+defn sound-program(data layout program):
+  reduce _ {} filter(\(some?(get(kind-of(data layout _.id) "slots"))) layout.machines):
     fn(out m):
+      k =: kind-of(data layout m.id)
       rules =: get(program m.id)
-      good =: if(vector?(rules) rules get(data.program m.id))
-      =>: assoc(out m.id vec(take(m.slots filter(partial(sound-rule? m) good))))
+      first-ones =: if(k.sends mapv(\(hash-map("do" "send" "to" _.to)) belts-from(layout m.id)) k.first)
+      good =: if(vector?(rules) rules first-ones)
+      =>: assoc(out m.id vec(take(k.slots filter(partial(sound-rule? data layout m.id) good))))
 
 # "name" says what is being changed: changes with one name in a row (a number
 # being dragged) are one step of Undo.
-defn edit(s name program):
-  if (program == s.program):
+defn change(s name layout program):
+  if ((program == s.program) && (layout == s.layout)):
     =>: s
     else:
-      past =: if((name && (name == s.last-edit)) s.past vec(take-last(50 conj(s.past s.program))))
-      =>: put-program(merge(s {"past" past "last-edit" name}) program)
+      past =: if((name && (name == s.last-edit)) s.past vec(take-last(50 conj(s.past select-keys(s ["layout" "program"])))))
+      =>: put-works(merge(s {"past" past "last-edit" name}) layout program)
 
-defn put-program(s program):
-  changed =: filter(\(get(program _) != get(s.program _)) keys(program))
-  f =: reduce(\(teach(_1 s.data _2 get(program _2))) s.sh.f changed)
-  sh =: merge(s.sh {"f" f "touched" (s.sh.touched || (s.sh.f.t > 0))})
-  =>: merge(s {"program" program "sh" sh})
+# Before a shift starts it is a new one each time; later the works change under way.
+defn put-works(s layout program):
+  going =: s.sh.f.t > 0
+  sh =: if(going assoc(rebuild(s.data s.sh layout program) "touched" true) new-shift(s.data layout program))
+  =>: merge(s {"layout" layout "program" program "sh" sh})
+
+defn edit(s name program): change(s name s.layout program)
+
+# A new layout. Rules for belts and machines that are gone go too.
+defn relay(s layout): change(s nil layout sound-program(s.data layout s.program))
+
+# A new belt. A splitter gets a rule for it, last, when it has room for one.
+defn lay-belt(s from to tiles):
+  layout =: add-belt(s.layout from to tiles)
+  k =: kind-of(s.data layout from)
+  rules =: get(s.program from)
+  program =: if((k.sends && (count(rules) < k.slots)) assoc(s.program from conj(rules {"do" "send" "to" to})) s.program)
+  =>: change(s nil layout program)
 
 defn undo(s):
   if empty?(s.past):
     =>: s
-    else: put-program(merge(s {"past" pop(s.past) "last-edit" nil}) peek(s.past))
+    else:
+      was =: peek(s.past)
+      =>: put-works(merge(s {"past" pop(s.past) "last-edit" nil}) was.layout was.program)
 
 # ---- one machine's rules ----
 
@@ -51,19 +71,36 @@ defn drop-rule(s id i):
   rs =: get(s.program id)
   =>: edit(s nil assoc(s.program id vec(concat(take(i rs) drop((i + 1) rs)))))
 
-defn add-rule(s id recipe): edit(s nil assoc(s.program id conj(get(s.program id) hash-map("do" recipe))))
+defn add-rule(s id rule): edit(s nil assoc(s.program id conj(get(s.program id) rule)))
+
+# The rules a machine can be given: its recipes, or for a splitter its belts.
+defn shelf(data layout id):
+  k =: kind-of(data layout id)
+  =>: if(k.sends mapv(\(hash-map("do" "send" "to" _.to)) belts-from(layout id)) mapv(\(hash-map("do" _)) k.can))
 
 # ---- shifts ----
 
-defn again(s): assoc(s "sh" new-shift(s.data s.program))
+defn again(s): assoc(s "sh" new-shift(s.data s.layout s.program))
+
+defn with-orders(data contract): assoc(data "orders" get-in(data.contracts [contract "orders"]))
+defn best-of(s): get(s.best s.contract)
+defn log-of(s): get(s.log s.contract [])
+
+defn other-orders(s):
+  contract =: if((s.contract == "small") "large" "small")
+  =>: again(merge(s {"contract" contract "data" with-orders(s.data contract) "speed" 0}))
 
 # A shift that ended goes in the log; the best one that ran without a change
-# keeps its program.
+# keeps its works.
 defn close-shift(s):
   r =: score(s.data s.sh)
-  best? =: not(r.touched) && (nil?(s.best) || (r.coins > s.best.coins))
-  =>: merge(s {"speed" 0 "page" "report" "log" vec(take-last(5 conj(s.log r))) "best" if(best? assoc(r "program" s.program) s.best)})
+  best =: best-of(s)
+  best? =: not(r.touched) && (nil?(best) || (r.coins > best.coins))
+  s =: if(best? assoc-in(s ["best" s.contract] merge(r select-keys(s ["layout" "program"]))) s)
+  =>: merge(s {"speed" 0 "page" "report" "log" assoc(s.log s.contract vec(take-last(5 conj(log-of(s) r))))})
+
+SAVED =: vector("layout" "program" "contract" "best" "log")
 
 defn save-when-changed(was s):
-  keep =: \(select-keys(_ ["program" "best" "log"]))
+  keep =: \(select-keys(_ SAVED))
   =>: if((keep(was) == keep(s)) [] [save-effect(keep(s))])

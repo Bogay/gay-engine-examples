@@ -9,18 +9,19 @@ IDLE =: '#d6ccb6'
 
 defn page-buttons(ui s):
   tint =: \(if((s.page == _) '#ffd166' '#e4dbc7'))
-  ui =: ui-button(ui "page/rules" [1100 60 80 32] "Rules" {"color" tint("rules")})
-  =>: ui-button(ui "page/report" [1186 60 80 32] "Report" {"color" tint("report")})
+  ui =: ui-button(ui "page/build" [1026 60 76 32] "Build" {"color" tint("build")})
+  ui =: ui-button(ui "page/rules" [1108 60 76 32] "Rules" {"color" tint("rules")})
+  =>: ui-button(ui "page/report" [1190 60 76 32] "Report" {"color" tint("report")})
 
 defn percent(part whole): if((whole > 0) quot(((200 * part) + whole) (2 * whole)) 0)
 
-# "12 times, 43%" on a rule's card, or how many plates a splitter's rule sent.
-defn rule-record(s n r):
+# "12 times, 43%" on a rule's card, or how much a splitter's rule sent.
+defn rule-record(s id r):
   recipe =: get(s.data.recipes r.do)
-  times =: if(recipe.belt carried(s.sh recipe.belt) get(s.sh.began rule-key(n r.do r.when) 0))
+  times =: get(s.sh.began rule-key(id r.do r.when) 0)
   cond:
     (s.sh.f.t == 0): ''
-    recipe.belt: str(times " sent this way")
+    (r.do == "send"): str(carried(s.sh id r.to) " sent this way")
     else: str("ran " times if((times == 1) " time, " " times, ") percent((times * recipe.rule.ticks) s.sh.f.t) "% of the shift")
 
 # ---- the table ----
@@ -35,6 +36,7 @@ ROWS =::
 - [coins, Coins]
 - [sent, Orders sent]
 - [coal, Coal burnt]
+- [rent, Cost of the works]
 - [plates, Plates made]
 - [gears, Gears made]
 - [rate, Coal for 10 plates]
@@ -42,10 +44,10 @@ ROWS =::
 defn cell(r key): if((key == "rate") coal-rate(r) get(r key))
 
 # The shift before this one: once this one is over it is in the log itself.
-defn shift-before(s): nth(reverse(s.log) if(over?(s.data s.sh) 1 0) nil)
+defn shift-before(s): nth(reverse(log-of(s)) if(over?(s.data s.sh) 1 0) nil)
 
 defn table-view(s):
-  shifts =: vector(score(s.data s.sh) shift-before(s) s.best)
+  shifts =: vector(score(s.data s.sh) shift-before(s) best-of(s))
   at =: \(PANEL-X + 220 + (_ * 100))
   heads =: map(\(label-right(nth(["This shift" "Last" "Best"] _) at(_) 108 14 SOFT)) range(3))
   row =:
@@ -75,26 +77,23 @@ defn what-name(data what):
 
 STRIP-H =: 24
 
-# What machine n did from left to right, the whole width being a whole shift,
+# What a machine did from left to right, the whole width being a whole shift,
 # with a line where each order was due, and under it how much of the time so
 # far each thing took, the largest first.
-defn strip(s n y):
+defn strip(s id y):
   sh =: s.sh
-  k =: nth(s.data.machines n)
   whole =: get(last(s.data.orders) "due") * RATE
   px =: \(PANEL-X + ((420.0 * _) / whole))
-  runs =: get(sh.runs str(n) [])
+  runs =: get(sh.runs id [])
   ends =: conj(mapv(first rest(runs)) sh.f.t)
   rects =: vec(mapcat(\(vector(px(_1.0) y (px(_2) - px(_1.0)) STRIP-H)) runs ends))
   due =: vec(mapcat(\(vector((px(_.due * RATE) - 1) (y - 3) 1.5 (STRIP-H + 6))) butlast(s.data.orders)))
-  time =: spent(sh n)
-  parts =: take(6 reverse(sort-by(second time)))
-  busy =: reduce(+ 0 map(second filter(\(_.0.0 == "run") time)))
+  parts =: take(6 reverse(sort-by(second spent(sh id))))
   =>:
     concat:
       vector:
-        label(k.name PANEL-X (y - 26) 17 INK)
-        label-right(str("busy " percent(busy sh.f.t) "% of the time") (PANEL-X + 420) (y - 24) 14 SOFT)
+        label(name-of(s.data s.layout id) PANEL-X (y - 26) 17 INK)
+        label-right(str("busy " percent(busy-time(sh id) sh.f.t) "% of the time") (PANEL-X + 420) (y - 24) 14 SOFT)
         box([PANEL-X y 420 STRIP-H] CARD)
         hash-map("rects" rects "colors" mapv(\(what-color(s.data _.1)) runs))
         hash-map("rects" due "color" INK)
@@ -106,29 +105,16 @@ defn legend(s dx y part):
     box([(PANEL-X + dx) (y + 3) 11 11] what-color(s.data part.0))
     label(str(percent(part.1 s.sh.f.t) "% " what-name(s.data part.0)) (PANEL-X + dx + 16) y 13 INK)
 
-# Where the splitter sent its plates, as one bar.
-defn split-view(s y):
-  ways =: mapv(\(get(s.data.recipes _)) get(machine-of(s.data "splitter") "can"))
-  n =: mapv(\(carried(s.sh _.belt)) ways)
-  all =: max(1 (n.0 + n.1))
-  w =: (420.0 * n.0) / all
-  =>:
-    vector:
-      label("Splitter" PANEL-X (y - 26) 17 INK)
-      box([PANEL-X y 420 STRIP-H] CARD)
-      box([PANEL-X y w STRIP-H] get(ways.0 "color"))
-      box([(PANEL-X + w) y ((420.0 * n.1) / all) STRIP-H] get(ways.1 "color"))
-      label(str(n.0 " plates to the press") PANEL-X (y + STRIP-H + 6) 13 INK)
-      label-right(str(n.1 " plates to the yard") (PANEL-X + 420) (y + STRIP-H + 6) 13 INK)
+# The machines that were busy longest: one that never rests holds the line up.
+defn busiest(s): take(3 sort-by(\(- busy-time(s.sh _)) filter(\(get(kind-of(s.data s.layout _) "slots")) s.sh.makers)))
 
 defn report(ui s):
-  apply ui-draw ui:
-    concat:
-      vector: label("Report" PANEL-X 58 28 INK)
-      table-view: s
-      strip: s SMELTER 332
-      strip: s PRESS 456
-      split-view: s 580
-      vector:
-        label("A black line is when an order was due." PANEL-X 648 13 SOFT)
-        label("Click a machine to change its rules." PANEL-X 666 13 SOFT)
+  ids =: vec(busiest(s))
+  =>:
+    apply ui-draw ui:
+      concat:
+        vector: label("Report" PANEL-X 58 28 INK)
+        table-view: s
+        mapcat: \(strip(s nth(ids _) (354 + (_ * 114)))) range(count(ids))
+        vector:
+          label("The machines that work most. A black line is when an order was due." PANEL-X 700 12 SOFT)

@@ -1,48 +1,88 @@
 !ys-0
 
-# The works without a picture: the player's program made into the factory
-# plugin's rules, and a shift of orders. All of it is plain values.
+# The works without a picture: the player's layout and program made into a
+# factory, and a shift of orders. All of it is plain values.
 #
 # A program is {machine: [{"do" recipe, "when" [sensor op number]} ...]}, best
-# rule first; "when" may be missing. It is the only thing a player makes.
+# rule first; "when" may be missing. A splitter's rules are "send" with "to",
+# the machine at the other end of the belt.
 
-YARD =: 5
-SMELTER =: 2
 RATE =: 60
 
-defn machine-of(data id): first(filter(\(_.id == id) data.machines))
+defn kinds-of(data): reduce-kv(\(assoc(_1 _2 select-keys(_3 ["rules" "store" "keep"]))) {} data.kinds)
+
+defn machine-no(sh id): get(sh.ids id)
+defn machine-in(sh id): nth(sh.f.machines machine-no(sh id))
+defn line-to(sh from to): nth(sh.f.lines (get(sh.lines str(from ">" to)) || -1) nil)
+
+# The way out of a splitter that leads to machine "to", by its number.
+defn port-to(sh id to):
+  outs =: get(machine-in(sh id) "outs")
+  line =: get(sh.lines str(id ">" to))
+  =>: first(filter(\(nth(outs _) == line) range(count(outs))))
 
 # A machine's rules for the plugin. The recipe's name stays on the rule, so
 # that the machine can say what it is doing.
-defn package-rules(data slots):
-  mapv _ slots:
-    fn(r):
-      base =: assoc(get-in(data.recipes [r.do "rule"]) "do" r.do)
-      =>: if(r.when assoc(base "when" vector(r.when)) base)
-
-defn kinds-of(data): reduce(\(assoc(_1 _2.id select-keys(_2 ["rules" "store" "keep"]))) {} data.machines)
-
-defn works(data program):
-  f =: reduce(\(factory-machine(_1 _2.id _2.at.0 _2.at.1)) factory-new(kinds-of(data)) data.machines)
-  f =: reduce(\(factory-line(_1 _2.0 _2.1 vec(drop(2 _2)))) f data.belts)
-  =>: reduce(\(teach(_1 data _2 get(program _2))) f keys(program))
+defn package-rule(data sh id r):
+  base =:
+    if (r.do == "send"):
+      then: hash-map("pass" get(kind-of(data sh.layout id) "sends") "to" port-to(sh id r.to) "free" true "do" "send")
+      else: assoc(get-in(data.recipes [r.do "rule"]) "do" r.do)
+  =>: if(r.when assoc(base "when" vector(r.when)) base)
 
 # Gives a machine its rules; what it holds and is making stays.
-defn teach(f data id slots):
-  n =: first(filter(\(get(nth(data.machines _) "id") == id) range(count(data.machines))))
-  =>: factory-set-rules(f n package-rules(data slots))
+defn teach(data sh id rules):
+  rs =: mapv(\(package-rule(data sh id _)) rules)
+  =>: assoc(sh "f" factory-set-rules(sh.f machine-no(sh id) rs))
+
+defn teach-all(data sh program): reduce(\(teach(data _1 _2 get(program _2))) sh keys(program))
+
+# ---- from one layout to the next ----
+# "ids" has the factory's number for each machine, "lines" for each belt. What
+# stays in place goes on working; a belt that takes another way is a new one.
+
+defn put-machine(sh m):
+  f =: factory-machine(sh.f m.kind 0 0)
+  =>: merge(sh {"f" f "ids" assoc(sh.ids m.id (count(f.machines) - 1))})
+
+defn take-machine(sh id): merge(sh hash-map("f" factory-remove-machine(sh.f machine-no(sh id)) "ids" dissoc(sh.ids id)))
+
+defn put-belt(sh b):
+  f =: factory-line(sh.f machine-no(sh b.from) machine-no(sh b.to) corners(b.tiles))
+  =>: merge(sh {"f" f "lines" assoc(sh.lines belt-key(b) (count(f.lines) - 1))})
+
+defn take-belt(sh b):
+  key =: belt-key(b)
+  =>: merge(sh {"f" factory-remove-line(sh.f get(sh.lines key)) "lines" dissoc(sh.lines key)})
+
+defn makers(data layout): mapv(\(_.id) filter(\(some?(get-in(data.kinds [_.kind "can"])) || some?(get-in(data.kinds [_.kind "field"]))) layout.machines))
+
+defn rebuild(data sh layout program):
+  was =: sh.layout
+  if (was == layout):
+    =>: teach-all(data sh program)
+    else:
+      sh =: reduce(take-belt sh remove(\(belt-named(layout belt-key(_)) == _) was.belts))
+      sh =: reduce(\(take-machine(_1 _2.id)) sh remove(\(machine-at(layout _.id)) was.machines))
+      sh =: reduce(put-machine sh remove(\(machine-at(was _.id)) layout.machines))
+      sh =: reduce(put-belt sh remove(\(belt-named(was belt-key(_)) == _) layout.belts))
+      more =: max(0 (rent(data layout) - rent(data was)))
+      =>: teach-all(data merge(sh {"layout" layout "makers" makers(data layout) "rent" (sh.rent + more)}) program)
 
 # ---- a shift ----
 # "sent" has an entry for each order that is over: the second it was sent, or
 # false when it was missed; "short" then has what was missing, by its number.
+# "rent" is what the machines and belts cost: what stood at the start and
+# whatever was added since.
 
-defn new-shift(data program):
-  announce: data hash-map("f" works(data program) "sent" [] "coal" 0 "pay" 0 "touched" false "runs" {} "began" {} "short" {})
+defn new-shift(data layout program):
+  empty =: hash-map("f" factory-new(kinds-of(data)) "ids" {} "lines" {} "layout" {"machines" [] "belts" []} "makers" [] "rent" 0 "sent" [] "coal" 0 "pay" 0 "made" {} "touched" false "runs" {} "began" {} "short" {})
+  =>: announce(data rebuild(data empty layout program))
 
 defn order-of(data sh): nth(data.orders count(sh.sent) nil)
 defn over?(data sh): count(sh.sent) >= count(data.orders)
-defn coins(data sh): sh.pay - (sh.coal * data.coal)
-defn in-yard(sh item): get(get(nth(sh.f.machines YARD) "in") item 0)
+defn coins(data sh): sh.pay - (sh.coal * data.coal) - sh.rent
+defn in-yard(sh item): get(get(machine-in(sh "yard") "in") item 0)
 
 # The order board every machine can read. Below zero is what lies there spare.
 defn announce(data sh):
@@ -62,49 +102,45 @@ defn lacking(sh o)::
 
 defn finish-order(data sh):
   o =: order-of(data sh)
+  yard =: machine-no(sh "yard")
   cond:
     not(o): sh
     ((in-yard(sh "plate") >= o.plate) && (in-yard(sh "gear") >= o.gear)):
-      f =: factory-withdraw(factory-withdraw(sh.f YARD "plate" o.plate) YARD "gear" o.gear)
+      f =: factory-withdraw(factory-withdraw(sh.f yard "plate" o.plate) yard "gear" o.gear)
       =>: merge(sh {"f" f "pay" (sh.pay + o.pay) "sent" conj(sh.sent quot(sh.f.t RATE))})
     (sh.f.t >= (o.due * RATE)): merge(sh {"sent" conj(sh.sent false) "short" assoc(sh.short str(count(sh.sent)) lacking(sh o))})
     else: sh
-
-# The rule machine n started on this very tick, or nil. Coal is paid for as
-# the smelter starts to burn it.
-defn started(f n):
-  m =: nth(f.machines n)
-  when (m.making && ((m.done - m.making.ticks) == f.t)):
-    =>: m.making
 
 defn shift-step(data sh):
   if over?(data sh):
     =>: sh
     else:
-      f =: factory-step(sh.f)
-      lit =: get(started(f SMELTER) "do") == "burn"
-      sh =: watch(merge(sh {"f" f "coal" (sh.coal + if(lit 1 0))}))
+      sh =: reduce(watch-one assoc(sh "f" factory-step(sh.f)) sh.makers)
       =>: announce(data finish-order(data sh))
 
-defn run-shift(data program):
-  loop sh new-shift(data program):
+defn run-shift(data layout program):
+  loop sh new-shift(data layout program):
     if over?(data sh):
       =>: sh
       recur: shift-step(data sh)
 
 # ---- what the machines did ----
-# "began" counts how often each rule started. "runs" has, for the smelter and
-# the press, [tick what] each time it went from one thing to another, looked at
-# every fifth tick: ["run" recipe], ["wait" item], ["full" nil] with no room
-# for what it made, or ["off" nil] when no condition holds.
+# "began" counts how often each rule started. "runs" has, for each machine
+# that makes something, [tick what] each time it went from one thing to
+# another, looked at every fifth tick: ["run" recipe], ["wait" item], ["full"
+# nil] with no room for what it made, or ["off" nil] when no condition holds.
 
-PRESS =: 4
 LOOK =: 5
 
-defn rule-key(n do when): str(n "/" do when)
+defn rule-key(id do when): str(id "/" do when)
 
-defn doing(f n):
-  m =: nth(f.machines n)
+# The rule machine m started on this very tick, or nil. Coal is paid for as a
+# smelter starts to burn it.
+defn started(f m):
+  when (m.making && ((m.done - m.making.ticks) == f.t)):
+    =>: m.making
+
+defn doing(f m):
   k =: factory-kind-of(f m)
   open =: first(filter(partial(factory-when? f m) k.makes))
   =>:
@@ -114,30 +150,36 @@ defn doing(f n):
       open: vector("wait" first(filter(\(get(m.in _ 0) < get(open.take _)) keys(open.take))))
       else: vector("off" nil)
 
-defn watch-one(sh n):
-  r =: started(sh.f n)
-  sh =: if(r update-in(sh ["began" rule-key(n r.do first(r.when))] \((_ || 0) + 1)) sh)
+defn count-start(sh id r):
+  made =: reduce-kv(\(assoc(_1 _2 (get(_1 _2 0) + _3))) sh.made r.make)
+  began =: update-in(sh.began [rule-key(id r.do first(r.when))] \((_ || 0) + 1))
+  =>: merge(sh {"made" made "began" began "coal" (sh.coal + if((r.do == "burn") 1 0))})
+
+defn watch-one(sh id):
+  m =: machine-in(sh id)
+  r =: started(sh.f m)
+  sh =: if(r count-start(sh id r) sh)
   if zero?(rem(sh.f.t LOOK)):
     then:
-      now =: doing(sh.f n)
-      runs =: get(sh.runs str(n) [])
-      =>: if((second(last(runs)) == now) sh assoc-in(sh ["runs" str(n)] conj(runs [sh.f.t now])))
+      now =: doing(sh.f m)
+      runs =: get(sh.runs id [])
+      =>: if((second(last(runs)) == now) sh assoc-in(sh ["runs" id] conj(runs [sh.f.t now])))
     else: sh
 
-defn watch(sh): watch-one(watch-one(sh SMELTER) PRESS)
-
-# How many ticks machine n spent on each thing: {what ticks}.
-defn spent(sh n):
-  runs =: get(sh.runs str(n) [])
+# How many ticks a machine spent on each thing: {what ticks}.
+defn spent(sh id):
+  runs =: get(sh.runs id [])
   ends =: conj(mapv(first rest(runs)) sh.f.t)
   =>: reduce(\(assoc(_1 _2.0.1 (get(_1 _2.0.1 0) + (_2.1 - _2.0.0)))) {} mapv(vector runs ends))
 
-defn carried(sh belt): get(nth(sh.f.lines belt) "carried")
+defn busy-time(sh id): reduce(+ 0 map(second filter(\(_.0.0 == "run") spent(sh id))))
+defn carried(sh from to): get(line-to(sh from to) "carried" 0)
 
 defn score(data sh)::
   coins:: coins(data sh)
-  plates:: carried(sh 2)
-  gears:: carried(sh 5)
+  plates:: get(sh.made "plate" 0)
+  gears:: get(sh.made "gear" 0)
   sent:: count(filter(boolean sh.sent))
   coal:: sh.coal
+  rent:: sh.rent
   touched:: sh.touched

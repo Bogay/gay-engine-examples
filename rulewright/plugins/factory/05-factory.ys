@@ -6,6 +6,7 @@
 #   f =: factory-line(f 0 1 [[1 0.5] [6 0.5]])    a belt from machine 0 to 1
 #   f =: factory-step(f)                          one tick
 #   f =: factory-signal(f "need" 3)               a number any "when" can read
+#   f =: factory-remove-line(f 0)                 takes belt 0 away
 #   factory-items(f 0)                            [[x y item] ...] on belt 0
 #
 # A line is a belt from one machine to another. Distance along it is counted
@@ -154,6 +155,43 @@ defn factory-withdraw(f id item n):
 
 # The kind a machine follows: its own rules, or those of its kind.
 defn factory-kind-of(f m): m.own || get(f.kinds m.kind)
+
+# ---- taking away ----
+# Ids don't move: a belt or machine that was taken away leaves an entry with
+# "gone" in its place, which never wakes.
+
+defn factory-impl-without(ids id): vec(remove(\(_ == id) ids))
+
+# What waits in m to leave, once its way out number port is gone: what was
+# bound for it goes with it, and the ways after it move up one.
+defn factory-impl-unport(port out):
+  keep =: filterv(\(_.1 != port) out)
+  =>: mapv(\(if((_.1 && (_.1 > port)) vector(_.0 (_.1 - 1)) _)) keep)
+
+# Takes belt id away with what rides on it. A `pass` rule with "to" counts
+# the ways out that are left, so a machine that has some may need new rules.
+defn factory-remove-line(f id):
+  l =: nth(f.lines id)
+  if l.gone:
+    =>: f
+    else:
+      a =: nth(f.machines l.from)
+      port =: first(filter(\(nth(a.outs _) == id) range(count(a.outs))))
+      a =: merge(a {"outs" factory-impl-without(a.outs id) "out" factory-impl-unport(port a.out)})
+      ms =: update-in(assoc(f.machines l.from a) [l.to "ins"] factory-impl-without id)
+      l =: merge(l {"gone" true "items" [] "head" 0 "parts" [] "path" [] "full" false})
+      f =: merge(f {"machines" ms "lines" assoc(f.lines id l) "changed" conj(f.changed id)})
+      =>: factory-impl-wake(f l.from 0)
+
+# Takes machine id away with what it holds and every belt that touches it.
+defn factory-remove-machine(f id):
+  m =: nth(f.machines id)
+  if m.gone:
+    =>: f
+    else:
+      f =: reduce(factory-remove-line f concat(m.ins m.outs))
+      gone =: hash-map("gone" true "own" factory-kind({"rules" []}) "in" {} "out" [] "making" nil "done" nil "next" nil)
+      =>: assoc-in(f ["machines" id] merge(m gone {"ins" [] "outs" []}))
 
 # ---- lines ----
 # "items" is a flat list [tick it got on, item, ...] from the front, whose

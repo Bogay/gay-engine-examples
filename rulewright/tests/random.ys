@@ -1,7 +1,8 @@
 # The factory plugin on factories nobody drew: 60 random ones, with loops,
 # belts shorter than their gap and machines of every sort. In each, sleeping
 # machines are compared with the same machines woken every tick in reverse
-# order. Then two rules that take the same item, and own rules in a save.
+# order. Half of them are rebuilt as they run. Then taking away, two rules that
+# take the same item, and own rules in a save.
 
 kinds =::
   mine: {rules: [{make: {ore: 1}, ticks: 5}]}
@@ -44,18 +45,43 @@ defn awake(f):
 defn plain(f): vector(mapv(\(dissoc(_ "next")) f.machines) mapv(\(dissoc(_ "full")) f.lines) f.eaten)
 # The signal some machines read, a new value every 17 ticks.
 defn want(f i): factory-signal(f "want" rem(quot(i 17) 5))
-defn apart(f g n):
+defn all(ks kinds): reduce(\(factory-machine(_1 _2 0 0)) factory-new(kinds) ks)
+
+# Someone rebuilding: every 23 ticks a belt or a machine goes, or a belt comes.
+defn rebuild(f seed i):
+  s =: rnd(rnd((seed * 31) + i))
+  s2 =: rnd(s)
+  a =: pickr(s 12)
+  b =: pickr(s2 12)
+  live? =: \(not(get(nth(f.machines _) "gone")))
+  =>:
+    cond:
+      (rem(i 23) != 11): f
+      (pickr(rnd(s2) 6) == 0): factory-remove-machine(f a)
+      (pickr(rnd(s2) 2) == 0): factory-remove-line(f pickr(s count(f.lines)))
+      ((a != b) && live?(a) && live?(b)): factory-line(f a b [[0 0] [(1 + pickr(s2 3)) 0]])
+      else: f
+defn apart(change f g n):
   loop i 0, f f, g g:
     cond:
       (plain(f) != plain(g)): i
       (i >= n): nil
-      else: recur((i + 1) factory-step(want(f i)) awake(want(g i)))
+      else: recur((i + 1) factory-step(change(want(f i) i)) awake(change(want(g i) i)))
 defn try-net(i):
   n =: net(i * 7717)
-  =>: vector(i apart(n n 250))
+  change =: if(odd?(i) \(first([_1 _2])) \(rebuild(_1 i _2)))
+  =>: vector(i apart(change n n 250))
 bad =: filterv(\(some?(_.1)) mapv(\(try-net(_)) range(1 61)))
-defn all(ks kinds): reduce(\(factory-machine(_1 _2 0 0)) factory-new(kinds) ks)
 
+# -- taking away --
+line =: factory-line(factory-line(all(["mine" "smelt" "hub"] kinds) 0 1 [[0 0] [3 0]]) 1 2 [[0 0] [3 0]])
+line =: nth(iterate(factory-step line) 300)
+cut =: nth(iterate(factory-step factory-remove-line(line 0)) 400)
+mended =: nth(iterate(factory-step factory-line(cut 0 1 [[0 0] [3 0]])) 300)
+alone =: factory-remove-machine(line 1)
+quiet =: nth(iterate(factory-step alone) 300)
+fork =: factory-line(factory-line(all(["mine" "hub" "hub"] kinds) 0 1 [[0 0] [1 0]]) 0 2 [[0 0] [1 0]])
+waiting =: assoc-in(fork ["machines" 0 "out"] [["a" 0] ["b" 1] ["c" nil]])
 # -- the rule with the larger take isn't starved by the first --
 kk =: assoc(kinds "alt" {"rules" vector({"take" {"ore" 1 "zz" 1} "make" {"a" 1}} {"take" {"ore" 6} "make" {"b" 1} "ticks" 5})})
 g =: factory-line(factory-line(all(["mine" "alt" "hub"] kk) 0 1 [[0 0] [3 0]]) 1 2 [[0 0] [3 0]])
@@ -68,5 +94,9 @@ h =: nth(iterate(factory-step h) 200)
 hb =: factory-load(kinds json/load(json/dump(factory-save(h))))
 =>: check(
   expect("sleeping changes nothing in any of them" bad [])
+  expect("without its ore belt a smelter stops" [(cut.eaten.plate <= (line.eaten.plate + 4)) (mended.eaten.plate > (cut.eaten.plate + 5))] [true true])
+  expect("a machine goes with its belts" [mapv(\(_.gone) alone.lines) get(nth(alone.machines 0) "outs")] [[true true] []])
+  expect("and nothing arrives after it" quiet.eaten line.eaten)
+  expect("what was bound for a belt goes with it" get-in(factory-remove-line(waiting 0) ["machines" 0 "out"]) [["b" 0] ["c" nil]])
   expect("a rule that takes six gets them" (get(gg.eaten "b" 0) > 5) true)
   expect("own rules go on after a save" nth(iterate(factory-step hb) 300).eaten nth(iterate(factory-step h) 300).eaten))

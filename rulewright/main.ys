@@ -1,17 +1,19 @@
 !ys-0
 
-# RULEWRIGHT: one production line whose machines follow rules you put in
-# order. A small prototype that asks one question: is it fun to change what
-# the machines of a factory do, when each is only a box with up to three rules?
+# RULEWRIGHT: a small works whose machines follow rules you put in order, and
+# which you lay out yourself. A prototype that asks one question: is it fun to
+# plan a whole factory, when each machine is only a box with up to three rules?
 #
 # The machines, recipes and orders are data/works.yaml, the belts and machines
 # run on the `factory` plugin (plugins/factory).
 #
-#   src/10-works.ys    a program made into rules, and a shift of orders
-#   src/20-edit.ys     changing the program, undo, what is saved
-#   src/30-panel.ys    the rule panel, the buttons and the order board
+#   src/05-layout.ys   where machines and belts stand, and a belt's way
+#   src/10-works.ys    layout and program made into a factory, a shift of orders
+#   src/20-edit.ys     changing them, undo, what is saved
+#   src/25-build.ys    placing, moving and taking away with the mouse
+#   src/30-panel.ys    the rule panel and the buttons
 #   src/35-report.ys   the report, where a shift's time and coal went
-#   src/40-view.ys     the works itself
+#   src/40-view.ys     the works itself and the order board
 
 W =: 1280
 H =: 720
@@ -27,12 +29,20 @@ defn config()::
   requires: [factory]
   fonts: [outfit]
 
+# A save from before machines could be placed has no layout: it starts anew.
+defn load-game(env):
+  saved =: load-save(env {})
+  =>: if(map?(saved.layout) saved {})
+
 defn init(env):
-  data =: env.data.works
-  saved =: load-save(env {"program" nil "best" nil "log" []})
-  program =: sound-program(data saved.program)
-  =>: hash-map("data" data "program" program "past" [] "last-edit" nil "sh" new-shift(data program)
-      "speed" 0 "sel" "smelter" "page" "rules" "best" saved.best "log" saved.log "ui" ui-new({"theme" THEME "binds" {"confirm" ["enter" "pad-a"]}}))
+  saved =: load-game(env)
+  contract =: if(get-in(env.data.works ["contracts" saved.contract]) saved.contract "small")
+  data =: with-orders(env.data.works contract)
+  layout =: sound-layout(data saved.layout)
+  program =: sound-program(data layout saved.program)
+  works =: hash-map("data" data "contract" contract "layout" layout "program" program "past" [] "last-edit" nil "sh" new-shift(data layout program))
+  play =: hash-map("speed" 0 "sel" "smelter" "page" "rules" "best" (saved.best || {}) "log" (saved.log || {}) "ui" ui-new({"theme" THEME "binds" {"confirm" ["enter" "pad-a"]}}))
+  =>: merge(works play {"tool" nil "belt" nil "draft" nil "hover" nil "drag" nil "note" nil "ghost" nil "start" start-layout(data)})
 
 # As many steps as the speed says, up to the end of the shift.
 defn run(s):
@@ -45,8 +55,8 @@ defn keys-down(s in):
     ui-typing?(s.ui): s
     in.pressed.space: assoc(s "speed" if((s.speed == 0) 1 0))
     in.pressed.r: again(s)
-    else: s
+    else: tool-keys(s in)
 
 defn update(s in):
-  s2 =: run(clicked-machine(controls(keys-down(s in) in) in))
+  s2 =: run(on-the-map(controls(keys-down(s in) in) in))
   =>: apply(fx s2 concat(ui-effects(s2.ui) save-when-changed(s s2)))
