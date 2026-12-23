@@ -1,0 +1,224 @@
+!ys-0
+
+# Moving type and wipes: what a motion graphics plugin would hold. See
+# README.md, "What was missing".
+
+FONT =: "dela"
+CREAM =: "#fff8e0"
+RED =: "#d8412f"
+NAVY =: "#14283f"
+
+# How far a move that starts at `from` and takes `dur` has come at u, eased.
+defn part(u from dur kind): ease(kind ((u - from) / dur))
+
+# ---- words standing in the world
+
+# Each letter is a canvas (drawn once) on a card, a one-metre square standing
+# on its bottom edge and facing +z. The font's capitals are 0.726 em tall.
+LETTER-PX =: 400
+
+defn card-mesh-fx():
+  =>: hash-map("mesh-make" "card" "positions" [0 0 0 1 0 0 1 1 0 0 1 0] "uvs" [0 1 1 1 1 0 0 0] "indices" [0 1 2 0 2 3])
+
+defn letter-w(ch): text-width(ch hash-map("font" FONT "size" LETTER-PX)) / LETTER-PX
+
+defn letter-canvas(ch):
+  w =: int(clojure::math/ceil((letter-w(ch) * LETTER-PX)))
+  =>: hash-map("canvas" str("letter-" ch) "size" vector(w (LETTER-PX * 0.76))
+    "draw" vector(hash-map("text" ch "font" FONT "size" LETTER-PX "x" 0 "y" (LETTER-PX * -0.415) "color" "#ffffff")))
+
+# One letter: the face, and red copies behind it for thickness.
+defn letter-view(word ch pos k):
+  size =: word.size
+  yaw =: get(word "yaw" 0)
+  back =: vector((0 - det-sin(yaw)) 0 (0 - det-cos(yaw)))
+  sx =: size * letter-w(ch)
+  sy =: size * 0.76
+  # It springs up from its foot, a little thin while it is fast.
+  scale =: vector((sx * (1.25 - (0.25 * k))) (sy * k) 1)
+  cards =: 9
+  thick =: size * 0.11
+  =>: mapv(fn([i]
+    hash-map("mesh" "card" "texture" str("letter-" ch) "filter" "linear" "unlit" true "rot" yaw "scale" scale
+      "pos" v3-add(pos v3-scale(back ((thick * i) / cards)))
+      "color" if((i == 0) CREAM RED)))
+    vec(reverse(range((cards + 1)))))
+
+# Letter i of a word, once its turn has come.
+defn word-letter(word right widths u i ch):
+  k =: part(u (word.from + (word.gap * i)) 0.32 "out-back")
+  along =: v3-scale(right reduce(+ 0 take(i widths)))
+  at =: v3-add(word.at if(word.down vector(0 (0 - (i * word.down)) 0) along))
+  =>: if((k > 0.01) letter-view(word ch at k) vector())
+
+# {text, at, size, yaw, from, gap, track, down}: letters popping up one after
+# another, `gap` seconds apart, in a row, or down a column with `down`.
+defn word-view(word u):
+  chars =: mapv(str word.text)
+  yaw =: get(word "yaw" 0)
+  right =: vector(det-cos(yaw) 0 (0 - det-sin(yaw)))
+  widths =: mapv(\((letter-w(_) * word.size) + get(word "track" 0)) chars)
+  =>: apply(concat map-indexed(partial(word-letter word right widths u) chars))
+
+# A word with `behind` in place of `at`: that far behind what the shot's camera
+# looks at first, in its middle (or `shift` to the right) and facing it. One
+# with `ride` moves with the hero on the axes the shot follows.
+defn word-placed(word v base):
+  cond:
+    word.ride: assoc(word "at" v3-add(word.at base))
+    word.behind:
+      dir =: v3-norm(v3-sub(v.aim v.eye))
+      yaw =: clojure::math/atan2((0 - dir.0) (0 - dir.2))
+      right =: vector(det-cos(yaw) 0 (0 - det-sin(yaw)))
+      wide =: word.size * reduce(+ 0 map(letter-w mapv(str word.text)))
+      mid =: v3-add(v.aim v3-scale(dir word.behind))
+      =>: merge(word hash-map("yaw" yaw "at" v3-add(v3-add(mid v3-scale(right (get(word "shift" 0) - (wide / 2)))) vector(0 (word.size * -0.36) 0))))
+    else: word
+
+# ---- lines of type on the screen
+
+# Word i of a line.
+defn line-word(line widths left gap u gone i w):
+  k =: part(u (i * line.gap) 0.45 "out-cubic")
+  x =: left + reduce(+ (gap * i) take(i widths))
+  =>: hash-map("text" w "font" FONT "size" line.size "x" x "y" (line.y + (14 * (1 - k)))
+    "color" vector(1 0.97 0.88 (k * gone)) "shadow" vector(0 1.5 vector(0.05 0.1 0.2 (0.55 * k * gone))))
+
+# Words rising into place one by one and fading out together.
+defn line-view(line t):
+  u =: t - line.from
+  size =: line.size
+  opts =: hash-map("font" FONT "size" size)
+  words =: clojure::string/split(line.text /\s+/)
+  gap =: size * 0.42
+  widths =: mapv(\(text-width(_ opts)) words)
+  total =: reduce(+ (gap * (count(words) - 1)) widths)
+  left =: 320 - (total / 2)
+  gone =: 1 - part(t (line.until - 0.25) 0.25 "in-quad")
+  =>: vec(map-indexed(partial(line-word line widths left gap u gone) words))
+
+# ---- the title
+
+TITLE =: "SKERRYWIND"
+TITLE-SIZE =: 60
+TITLE-AT =:: [40, 38]
+
+# Each letter is a canvas with its outline and shadow, drawn TITLE-SHARP times
+# as big, so growing it scales a picture. As text it would be a new font size
+# every frame, which fills the engine's glyph atlas (FRICTION.md).
+TITLE-SHARP =: 4
+TITLE-PAD =: 6
+
+defn title-canvas(ch):
+  k =: TITLE-SHARP
+  w =: text-width(ch hash-map("font" FONT "size" TITLE-SIZE)) + (2 * TITLE-PAD)
+  =>: hash-map("canvas" str("title-" ch) "size" vector(int((w * k)) int((TITLE-SIZE * 1.6 * k)))
+    "draw" vector(hash-map("text" ch "font" FONT "size" (TITLE-SIZE * k) "x" (TITLE-PAD * k) "y" 0
+      "color" CREAM "outline" vector((3 * k) NAVY) "shadow" vector(0 (4 * k) RED))))
+
+defn title-letter(u xs i ch):
+  k =: part(u (0.1 + (i * 0.05)) 0.5 "out-back")
+  fall =: 1 - part(u (0.1 + (i * 0.05)) 0.35 "out-cubic")
+  bob =: 1.6 * det-sin(((u * 2.2) - (i * 0.55)))
+  w =: text-width(ch hash-map("font" FONT "size" TITLE-SIZE)) + (2 * TITLE-PAD)
+  =>: hash-map("group" vector(hash-map("sprite" str("title-" ch) "x" (0 - TITLE-PAD) "y" 0 "w" w "h" (TITLE-SIZE * 1.6) "filter" "linear"))
+    "x" (TITLE-AT.0 + get(xs i)) "y" ((TITLE-AT.1 + bob) - (90 * fall)) "origin" vector((TITLE-SIZE * 0.4) TITLE-SIZE)
+    "rot" (fall * if((mod(i 2) == 0) 0.5 -0.5)) "scale" max(0.01 k))
+
+# Every canvas of the film, sent with every frame: each is drawn once, at the
+# start, and none has to fit in beside another shot's letters later.
+defn letter-canvases(shots):
+  chars =: distinct(mapcat(\(mapv(str (get-in(_ ["word" "text"]) || ""))) shots))
+  =>: concat(map(letter-canvas chars) map(title-canvas distinct(mapv(str TITLE))))
+
+defn title-xs():
+  opts =: hash-map("font" FONT "size" TITLE-SIZE)
+  =>: mapv(\(text-width(subs(TITLE 0 _) opts)) range(count(TITLE)))
+
+# The kite's way: up from the left, under the title, and on to the beacon.
+defn kite-way(k):
+  x =: -30 + (548 * k)
+  y =: (176 - (18 * k)) + (20 * det-sin((k * 6.6)))
+  =>: vector(x y)
+
+defn title-kite(u):
+  k =: part(u 0.55 1.5 "in-out-sine")
+  n =: 48
+  pts =: mapv(\(kite-way((k * (_ / n)))) range((n + 1)))
+  at =: kite-way(k)
+  when (k > 0):
+    =>: vector(
+      hash-map("polyline" pts "width" 3.5 "joint" "round" "cap" "round" "color" NAVY)
+      hash-map("polyline" pts "width" 1.8 "joint" "round" "cap" "round" "color" CREAM)
+      hash-map("sprite" "kite" "x" (at.0 - 12) "y" ((at.1 - 22) + (2 * det-sin((u * 5)))) "w" 24 "h" 36 "rot" (0.35 + (0.12 * det-sin((u * 4))))))
+
+defn small-line(text y size u from):
+  k =: part(u from 0.5 "out-cubic")
+  =>: hash-map("text" text "font" FONT "size" size "x" (44 + (18 * (1 - k))) "y" y "color" vector(1 0.97 0.88 k) "shadow" vector(0 1.5 vector(0.05 0.08 0.2 (0.6 * k))))
+
+defn title-view-2d(u):
+  xs =: title-xs()
+  =>: concat(title-kite(u)
+    map-indexed(fn([i ch] title-letter(u xs i str(ch))) TITLE)
+    vector(small-line("Bring the kites home." 206 17 u 1.0) small-line("Made with GAY Engine" 322 11 u 1.5)))
+
+# ---- wipes
+
+# A kite's outline round (cx cy), r tall from the middle to the top.
+defn kite-points(cx cy r):
+  =>: vector(vector(cx (cy - r)) vector((cx + (r * 0.72)) (cy - (r * 0.1))) vector(cx (cy + (r * 1.25))) vector((cx - (r * 0.72)) (cy - (r * 0.1))))
+
+# The screen painted `color` but for a kite-shaped hole: two halves, left and
+# right of it.
+defn kite-hole(cx cy r color):
+  p =: kite-points(cx cy r)
+  lo =: -2000
+  hi =: 3000
+  =>: vector(
+    hash-map("poly" vector(vector(cx lo) p.0 p.3 p.2 vector(cx hi) vector(lo hi) vector(lo lo)) "color" color)
+    hash-map("poly" vector(vector(cx lo) p.0 p.1 p.2 vector(cx hi) vector(hi hi) vector(hi lo)) "color" color))
+
+# A kite grows over the picture until `at`, then opens onto the next shot.
+defn kite-wipe(t at):
+  u =: t - at
+  cond:
+    (u < -0.3): vector()
+    (u < 0):
+      k =: ease-in-cubic(((u + 0.3) / 0.3))
+      k2 =: ease-in-cubic(max(0 ((u + 0.22) / 0.22)))
+      =>: vector(
+        hash-map("poly" kite-points(320 170 (820 * k)) "color" CREAM)
+        hash-map("poly" kite-points(320 170 (820 * k2)) "color" RED))
+    (u < 0.36):
+      k =: ease-in-quad((u / 0.36))
+      =>: concat(kite-hole(320 170 (4 + (820 * k)) CREAM) kite-hole(320 170 (30 + (900 * k)) RED))
+    else: vector()
+
+# The lighthouse's stripes slide in slantwise, cover the cut at `at`, and
+# slide on out.
+defn stripes-wipe(t at):
+  u =: t - at
+  n =: 7
+  h =: 56
+  if ((u > -0.32) && (u < 0.36)):
+    then: mapv(partial(stripe-view u h) range(n))
+    else: vector()
+
+defn stripe-view(u h i):
+  late =: i * 0.012
+  come =: ease("out-cubic" (((u + 0.32) - late) / 0.18))
+  go =: ease("in-cubic" (((u + 0.05) - late) / 0.2))
+  y =: (i * h) - 16
+  side =: if((mod(i 2) == 0) 1 -1)
+  x =: side * ((-900 * (1 - come)) + (900 * go))
+  =>: hash-map("poly" vector(vector((x - 60) y) vector((x + 740) (y - 24)) vector((x + 740) ((y + h) - 23)) vector((x - 60) (y + h + 1))) "color" if((mod(i 2) == 0) RED CREAM))
+
+# White out into `at` and back.
+defn white-wipe(t at):
+  u =: t - at
+  a =: if((u < 0) ease("in-cubic" ((u + 0.35) / 0.35)) (1 - ease("out-quad" (u / 0.7))))
+  =>: if((a > 0.003) vector(hash-map("rect" [0 0 640 360] "color" vector(1 0.96 0.86 a))) vector())
+
+defn bars-view(k):
+  h =: 44 * k
+  =>: if((k > 0.001) vector(hash-map("rect" vector(0 0 640 h) "color" "#0b1420") hash-map("rect" vector(0 (360 - h) 640 h) "color" "#0b1420")) vector())
