@@ -61,6 +61,15 @@ defn main-roof(h):
   top =: t + 0.17 + (DEEP * PITCH)
   =>: concat(slope(h z y 0 top DEEP) mirrored(slope(behind(h) z y 0 top DEEP)) ridge(h top))
 
+# A barred window under a little roof of its own, on an end wall at x.
+defn hooded(x sgn y high z0 z1):
+  out =: \(x + (sgn * _))
+  bars =: box(LATTICE min(x out(0.12)) max(x out(0.12)) y (y + high) z0 z1)
+  y =: y + high
+  p =: fn([o up z] vector(out(o) (y + up) z))
+  lid =: fn([mat lift] if((sgn > 0) quad(mat p(0.5 lift (z1 + 0.15)) p(0.5 lift (z0 - 0.15)) p(0 (lift + 0.28) (z0 - 0.15)) p(0 (lift + 0.28) (z1 + 0.15)) 0 ((z1 - z0) + 0.3) 0 0.55) quad(mat p(0.5 lift (z0 - 0.15)) p(0.5 lift (z1 + 0.15)) p(0 (lift + 0.28) (z1 + 0.15)) p(0 (lift + 0.28) (z0 - 0.15)) 0 ((z1 - z0) + 0.3) 0 0.55)))
+  =>: concat(bars vector(lid(TILE 0.08)) box(WOOD min(x out(0.5)) max(x out(0.5)) (y - 0.02) (y + 0.07) (z0 - 0.15) (z1 + 0.15)))
+
 # The end wall, seen from outside: `sgn` -1 for the start, 1 for the far end.
 defn end-wall(h sgn open):
   t =: wall-top(h.floors)
@@ -73,7 +82,7 @@ defn end-wall(h sgn open):
   beam =: fn([y] let([e (x(0) + (sgn * 0.06))] box(WOOD min(e x(0)) max(e x(0)) (y - 0.09) (y + 0.09) (0 - DEEP) DEEP)))
   post =: fn([z y] let([e (x(0) + (sgn * 0.06))] box(WOOD min(e x(0)) max(e x(0)) 0.1 y (z - 0.1) (z + 0.1))))
   =>: if(open concat(walls beam(1.15) beam(2.75) beam((t - 0.02)) post(0 (t + 1.25)) post((0.1 - DEEP) t) post((DEEP - 0.1) t)
-      when((luck(h.seed 21) > 0.35) box(LATTICE min(x(0) (x(0) + (sgn * 0.14))) max(x(0) (x(0) + (sgn * 0.14))) (t - 1.35) (t - 0.6) -1.7 -0.5))) walls)
+      when((luck(h.seed 21) > 0.25) hooded(x(0) sgn (t - 1.35) 0.8 -1.7 -0.5)) when((luck(h.seed 22) > 0.5) hooded(x(0) sgn 1.3 0.75 0.7 1.6))) walls)
 
 defn footing(h):
   h =: merge(h {"o0" if(h.end0 0.08 0) "o1" if(h.end1 0.08 0)})
@@ -196,6 +205,35 @@ defn wares-of(what x ground z h n):
     (what == "sign"): vector(vector("sign" x ground (z + 0.45) (luck(h.seed 11) - 0.5) 1))
     else: vector(vector("barrel" (x - 0.3) ground (z + 0.15) 0 1) vector("barrel" (x + 0.35) ground (z + 0.05) 1 0.85))
 
+# What stands behind a home, by the kitchen door.
+defn yard-things-of(h bs way):
+  if (count(bs) < 5):
+    then: vector()
+    else:
+      a one n _ _ =: bs
+      z =: DEEP + way
+      spot =: fn([i k] (a + (one * n * between(h.seed i (k * 0.5) ((k * 0.5) + 0.42)))))
+      what =: \(pick-by(h.seed _ ["shrub" "none" "logs" "pots" "shrub" "none" "washing" "bloom"]))
+      put =:
+        fn(kind x i):
+          ground =: -0.1
+          =>: cond(
+            (kind == "none") vector()
+            (kind == "washing") if((n < 3) vector() vector(vector("washing" x ground (z + 0.9) 0 1)))
+            true vector(vector(kind x ground z between(h.seed (i + 4) -0.2 0.2) between(h.seed (i + 5) 0.8 1.15))))
+      =>: concat(put(what(70) spot(71 0) 70) put(what(80) spot(81 1) 80))
+
+# Flat stones under the eave, where the rain runs down.
+defn drip-stones(h z):
+  a =: x0-at(h z)
+  n =: int(floor(((x1-at(h z) - a) / 0.62)))
+  =>:
+    mapcat _ range(n):
+      fn(i):
+        when (luck(h.seed (200 + i)) > 0.22):
+          r =: between(h.seed (230 + i) 0.17 0.3)
+          =>: turned(STONE (a + ((i + between(h.seed (260 + i) 0.35 0.65)) * 0.62)) (z + between(h.seed (290 + i) -0.08 0.1)) 5 vector(vector(-0.5 r) vector(0.03 r) vector(0.06 0)))
+
 # The veranda of a home: a low floor along the front, and a stone to step on.
 defn veranda(h):
   z =: DEEP + 0.75
@@ -212,9 +250,9 @@ defn long-side(h street front):
   upper =: mapcat(\(upper-front(h (wall-top(_) + 0.0) wall-top((_ + 1)) (_ + if(front 0 10)))) range(1 h.floors))
   roofed =: high && (street || front)
   =>: hash-map(
-    "body" concat(ground-front(h bs) upper when(street cloths(h bs if(roofed ((DEEP + PENT-Z) - 0.12) (DEEP + 0.45)) if(roofed 2.4 2.45))) when((front && not(street)) veranda(h)))
+    "body" concat(ground-front(h bs) upper when(street cloths(h bs if(roofed ((DEEP + PENT-Z) - 0.12) (DEEP + 0.45)) if(roofed 2.4 2.45))) when((front && not(street)) veranda(h)) when((street || front) drip-stones(h (DEEP + if(roofed (PENT-Z + 0.22) 0.95)))))
     "roof" when(roofed pent(h))
-    "props" when(street wares(h bs)))
+    "props" if(street wares(h bs) yard-things-of(h bs if(front 1.75 0.75))))
 
 defn house-shape(p):
   # `seed` for the sides differs, so that a house isn't the same front and back.
