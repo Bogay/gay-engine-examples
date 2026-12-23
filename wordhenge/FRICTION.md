@@ -9,6 +9,7 @@ What making a small language and five rooms showed about GAY Engine, on its main
 | All three test files, with the solver over five rooms twice | about 2 s |
 | The same with nineteen rooms | about 7 s |
 | The same with twenty-one rooms | about 11 s |
+| The same with twenty-five rooms, four of them with a rite | about 13 s |
 
 ## What worked well
 
