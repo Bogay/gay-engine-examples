@@ -1,0 +1,59 @@
+# Eaveline
+
+A building toy in Edo Japan, made with GAY Engine and drawn like a coloured woodblock print. Draw a
+line and a row of townhouses grows along it. There is nothing to win: lines change each other,
+and the fun is in finding out how. A path through a row opens a gate, a river under it a
+bridge, a path that ends among trees a shrine. The album keeps what you have come upon, and gives a
+hint only when asked.
+
+| | |
+|---|---|
+| Draw, plant, rub out | hold the left button and move; a click stands for one house |
+| Tools | keys 1 to 8 or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out |
+| Go on with a row | start at its end; back at its own start it closes into a ring |
+| Straight line | hold Shift |
+| Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
+| Turn a row's front round | F over it |
+| Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
+| Season, night, rain, album | T, N, R, B |
+| Hide the sheet's seals | H |
+| Copy the town as text, paste one | Ctrl+C, Ctrl+V |
+| Numbers | F3 |
+
+The seal 町 puts down a town that is ready, first one, then the other. The town is saved by itself.
+
+## How it is made
+
+- **Only the lines are kept.** A town is a list of lines (points 0.8 m apart, a kind, a seed) and a
+  list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
+  maps, the pieces, and only pieces that differ from what stands are made again
+  (`src/40-stand.ys`). Undo is the old list.
+- **The start of a row never changes.** Lots are laid from its first point on with widths from its
+  seed, so drawing on stretches the last house until it splits in two and leaves the others alone.
+- **Lines look for each other on a grid** of 4 m squares (`src/10-land.ys`) with every piece of path,
+  river and field. A path that crosses a lot cuts a gate out of it, one that runs along a side
+  makes it a street, and a river's piece under a lot makes that a gallery.
+- **What grows by itself** (`src/38-finds.ys`) is looked for when the hand lets go: landings,
+  shrines, notice boards, a water wheel, lanterns over a street, a fire bell. They are pieces like
+  any other, on a line nobody drew.
+- **Houses are quads made in YS** (`src/30-kit.ys`, `src/32-house.ys`), 150 to 300 each, their ends
+  slanted so that roofs meet at a corner. There is no model and no texture: the uvs say what a side
+  is made of and where on it a pixel is, in metres, and one shader draws tiles, boards, paper,
+  lattice and cloth from that.
+- **The print** (`src/55-look.ys`, every shader is there): two tones a colour with a watery grain, and
+  an ink line from a `post` that finds where `depth` bends. The sky fades as a wiped block does,
+  and rain is ruled across the sheet in thin lines.
+- **The ground reads two pictures** drawn from above each time a line changes (`canvas`): paths,
+  rivers and yards in one, fields and gardens in the other. The river's bed is lowered by the
+  vertex shader. Rice fields come in whole paddies, because a pixel asks whether the
+  middle of its paddy was painted.
+- **What has settled is one ready list** of draw commands (`src/60-view.ys`), so a frame of a big
+  town costs little more than one of an empty meadow.
+
+## Files
+
+`tools/eaveline_town.py` writes the two towns in `data/towns.yaml`, `tools/eaveline_art.py` the
+sounds, the icon and the cut-down font. The font is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
+by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
+
+`FRICTION.md` has the numbers and what the engine lacked.

@@ -1,0 +1,54 @@
+# Eaveline: friction log
+
+What making a building toy that makes its own houses showed about GAY Engine, on its main at
+9fabacb. Linux x86_64 cloud container, 4 cores, no GPU, so there are no frame times of a real screen.
+
+| What | Number |
+|---|---|
+| Making one house in YS, plan to mesh | about 2 ms |
+| An update while a row and a path are drawn on empty land | median 0.7, 95% under 6.3, worst 9.1 ms |
+| The same over a town of 40 houses | median 1.0, 95% under 10.4 ms, and one of up to 37 ms when a line is let go |
+| Twelve rows, about 80 houses, drawn one after another | median 1.1, 95% under 9.1, worst 12 ms |
+| Putting down a whole town | 39 to 50 ms once, then houses arrive one an update |
+| In the browser (headless Chromium), an update in the sample town | 4.8 ms, worst 39 ms |
+
+So YS is fast enough to build houses while the hand moves, as long as an update makes only a few
+(`MAKE-RATE` in `src/40-stand.ys`) and only pieces that changed. No native plugin was needed.
+
+## What worked well
+
+- **`mesh-make` from plain lists**, replaced under the same name while it is on the screen, is all a
+  procedural house needs.
+- **Shaders in YS** carried the whole look: 16 materials, water, paddies, fireworks and a print's sky,
+  without one texture.
+- **`canvas` pictures read by the ground's shader, vertex and fragment**, made paths, rivers and
+  fields a drawing job: a few wide polylines that add up to soft edges.
+- **`post` with `depth` and `world-at`** gave the ink line in about 20 lines.
+- **`gay shot --input`** with made recordings was the way to look at everything, and
+  `gay test` runs the hand's own functions, so the rules of what grows are tested without a picture.
+- **`gay fuzz`** ran 300 games of random drawing, some over a full town, and found nothing.
+
+## Gaps
+
+- **A see-through mesh is the only way out of the depth a `post` reads.** Grass and falling petals got
+  an ink line each until their colour was given an alpha of 0.99. A key that says "not in the
+  depth" would say what is meant.
+- **A shader that moves vertices casts the shadow of the mesh as it was.** Growing houses had to be
+  scaled with `pos` and `scale` instead.
+- **Shaders that share a params map must all read every param**, or each draw warns "unknown
+  params". The look (night, season, snow) goes to six shaders, so some read a value times 0.
+- **Extra parentheses call the result.** `(let([...] vector(...)))` and `(when(...))` inside a call try to
+  call what they return, and so does `(((a + b) - c))`. The error comes only when the line
+  runs ("can't call a float"): one hid in the outline under the pointer until a click
+  found it. `gay lint` could warn about a call whose head is a parenthesised sum.
+- **A comment between the lines of a call that spans several is a syntax error**, reported at the next
+  line as "did not find expected key".
+- **`: ` in a string on a code line breaks the file.** The hint in the message helps.
+- **`gay shot --profile` lists functions by their own time only.** Where an update goes is easier to see by
+  total time, so the rows for `replan` or `still-view` had to be searched for.
+- **`gay fuzz` doesn't try keys that the game reads through data**, here 1 to 8 from a table of tools; they
+  have to be named with `--keys`.
+- **`tools/make_input.ys` writes no mouse `dx` and `dy`**, so a drag that turns a camera does nothing in a
+  recording made with it (this repository's own tool).
+- **The engine's web files don't run as a Claude artifact as they are**: it refuses `.ys` and `.yaml`,
+  so they were renamed and `fetch` wrapped, as for Rulewright.
