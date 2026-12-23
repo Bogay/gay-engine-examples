@@ -1,0 +1,59 @@
+# A works copied as text and pasted back: the same one comes up, Undo brings
+# back what was there, and text that somebody changed does no harm.
+
+new =: test-init(1)
+s0 =: enter(new "small")
+defn at-of(l id): get(machine-at(l id) "at")
+defn belt(d l a b): add-belt(l a b belt-way(d l a [] at-of(l b)))
+data =: s0.data
+more =: add-machine(data add-machine(data add-machine(data s0.layout "smelter" [7 9]) "ore-mine" [1 3]) "control" [14 1])
+grown =: belt(data belt(data belt(data more "ore-mine-2" "smelter-2") "coal-pit" "smelter-2") "smelter-2" "splitter")
+rules =:: {splitter: [{do: share, parts: {press: 3, yard: 2}}, {do: send, to: yard, when: [need-plate, '>', -2]}], control: [{when: [board, need-plate, '>', 0], who: splitter, do: send, to: yard}, {when: [smelter-2, heat, '<', 1], who: press, do: rest}]}
+theirs =: change(s0 nil grown sound-program(data grown rules))
+text =: report-text(theirs)
+defn paste(s t): test-step(s {"paste" t})
+said =: \(first(_.note))
+same? =: \((_1.layout == _2.layout) && (_1.program == _2.program))
+
+got =: paste(s0 text)
+crlf =: paste(s0 str("> hi\r\n" clojure::string/replace(text "\n" "\r\n") "\r\nbye"))
+undone =: undo(got)
+closed =: paste(s0 report-text(enter(merge(new {"done" {"plates" true}}) "gears")))
+from-level =: paste(new text)
+
+# -- changed by hand --
+w =: works-in(text)
+defn changed(w): str(MARK " " json/dump(w))
+defn kinds-after(w): mapv(\(_.id) paste(s0 changed(w)).layout.machines)
+odd-lines =:: ["", hello, "Works to paste", "Works to paste {", "Works to paste 5", "Works to paste []", "Works to paste {}"]
+odd-parts =:
+  vector:
+    assoc(w "machines" [5 nil [] ["yard"] ["smelter" "smelter" "a" nil] ["smelter" "smelter" 1.5 2] ["press" "press" 99999999 -4] ["yard" "yard" 18 4]])
+    assoc(w "belts" [5 nil ["a"] ["smelter" "yard" nil] ["smelter" "yard" [[0 0] [99999999 0]]] ["smelter" "yard" [[9 5] [12 8]]] [nil nil [[1 1] [2 1]]] ["ore-mine" "yard" [[3 2] [3 3] "x"]]])
+    assoc(w "rules" {"smelter" [5 nil {} {"do" "fly"} {"do" "smelt" "when" 5} {"do" "smelt" "when" []} {"do" "smelt" "when" ["heat" "<" 1000000]} {"do" "smelt" "when" ["heat" "<" "x"]}] "press" "no" "nobody" [{"do" "gear"}] "control" [{"do" "rest" "who" "nobody" "when" ["x" "y" "<" 1]}] "splitter" [{"do" "share" "parts" 7} {"do" "share" "parts" {"press" "x"}}]})
+    assoc(w "rules" [1 2])
+    assoc(w "orders" "no-such")
+    assoc(w "orders" 7)
+    assoc(w "machines" "x")
+# Whatever comes up can be drawn, run to its end and copied again.
+defn holds-up?(t):
+  s =: paste(s0 t)
+  s =: assoc(s "sh" run-shift(s.data s.layout s.program))
+  =>: (count(view(s)) > 0) && string?(report-text(s))
+raw =: \(clojure::string/replace(text _1 _2))
+long-name =: assoc(w "machines" conj(w.machines ["smelter lots of words" "smelter" 7 1]))
+
+=>: check(
+  expect("a pasted works is the one that was copied" [same?(got theirs) said(got) got.speed got.sh.f.t] [true "Pasted. Undo brings your own works back." 0 0])
+  expect("also out of the middle of a message" same?(crlf theirs) true)
+  expect("it does as well as theirs" score(data run-shift(data got.layout got.program)) score(data run-shift(data theirs.layout theirs.program)))
+  expect("Undo brings one's own back" same?(undone s0) true)
+  expect("from a level it goes to its own orders" [from-level.contract same?(from-level theirs)] ["small" true])
+  expect("and the level keeps its works" enter(from-level "plates").layout new.layout)
+  expect("a closed level stays closed" [closed.contract said(closed)] ["small" str("That works is for " title-of(data "gears") ", which is still closed.")])
+  expect("text without a works changes nothing" every?(\(same?(paste(s0 _) s0) && string?(said(paste(s0 _)))) odd-lines) true)
+  expect("nor does one that is far too long" same?(paste(s0 str(text join("" repeat(20000 " ")))) s0) true)
+  expect("what makes no sense is left out" every?(\(holds-up?(changed(_))) odd-parts) true)
+  expect("nor do numbers no works has" every?(holds-up? [raw("18" "1e999") raw("18" "-0.0") raw("18" "9223372036854775808") raw("[" "[[[[[[") raw("smelter" "\\u0000")]) true)
+  expect("and it says so" said(paste(s0 changed(assoc(w "machines" [["yard" "yard" 18 4]])))) "Pasted, but part of it can't stand here and was left out.")
+  expect("a name the game would not give is not taken" (kinds-after(long-name) == kinds-after(w)) true))

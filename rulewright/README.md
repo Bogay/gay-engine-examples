@@ -100,6 +100,9 @@ answer "what held me up?":
   try. It stays away until you ask, since finding out is the game.
 - "Copy report" puts it all on the clipboard as text: the orders, each machine's time, and the works
   with its rules and belts, so that someone else can see what you built.
+- **Ctrl+V** (Cmd+V on a Mac) with such a text on the clipboard puts that works up in place of yours,
+  at the orders it was made for. Undo brings yours back. A works for a level that is still closed is
+  turned away, and what can't stand is left out.
 
 A rule's card also says how often it ran and how much of the shift that took, an order that was
 sent says how early, and a missed one what it lacked.
