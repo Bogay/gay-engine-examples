@@ -3,7 +3,8 @@
 A building toy in Edo Japan, made with GAY Engine and drawn like a coloured woodblock print. Draw a
 line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
-bridge, a path that ends among trees a shrine, and a castle wall that closes raises a keep. The album keeps what you have come upon, and gives a
+bridge, a path that ends among trees a shrine. A castle wall that closes raises a keep, and a house
+alone turns into what its neighbours make of it. The album keeps what you have come upon, and gives a
 hint only when asked.
 
 It was inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_Glade/) by Pounce Light:
@@ -40,6 +41,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **Lines look for each other on a grid** of 4 m squares (`src/10-land.ys`) with every piece of path,
   river and field. A path that crosses a lot cuts a gate out of it, one that runs along a side
   makes it a street, and a river's piece under a lot makes that a gallery.
+- **One house set down alone** looks round before it is built (`src/37-lone.ys`). Its floors, the
+  older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
+  a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
 - **What grows by itself** (`src/38-finds.ys`) is looked for when the hand lets go: landings,
   shrines, notice boards, a water wheel, lanterns over a street, a fire bell, and by the season a
   picnic, a dance, a table for the moon or a snowman. They are pieces like
