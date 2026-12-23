@@ -11,7 +11,7 @@
 
 RATE =: 60
 
-defn kinds-of(data): reduce-kv(\(assoc(_1 _2 select-keys(_3 ["rules" "store" "keep"]))) {} data.kinds)
+defn kinds-of(data): reduce-kv(\(assoc(_1 _2 select-keys(_3 ["rules" "store" "keep" "change"]))) {} data.kinds)
 
 defn machine-no(sh id): get(sh.ids id)
 defn machine-in(sh id): nth(sh.f.machines machine-no(sh id))
@@ -79,7 +79,9 @@ defn take-belt(sh b):
   key =: belt-key(b)
   =>: merge(sh {"f" factory-remove-line(sh.f get(sh.lines key)) "lines" dissoc(sh.lines key)})
 
-defn makers(data layout): mapv(\(_.id) filter(\(some?(get-in(data.kinds [_.kind "can"])) || some?(get-in(data.kinds [_.kind "field"]))) layout.machines))
+# The machines that make something: all but splitters, yards and control rooms.
+defn makes?(k): not(k.sends) && (some?(k.can) || some?(k.field))
+defn makers(data layout): mapv(\(_.id) filter(\(makes?(get(data.kinds _.kind))) layout.machines))
 
 defn rebuild(data sh layout program):
   was =: sh.layout
@@ -92,6 +94,10 @@ defn rebuild(data sh layout program):
       sh =: reduce(put-belt sh remove(\(belt-named(was belt-key(_)) == _) layout.belts))
       paid =: merge-with(max sh.paid bill(data layout))
       =>: teach-all(data merge(sh {"layout" layout "makers" makers(data layout) "paid" paid "rent" reduce(+ 0 vals(paid))}) program)
+
+# What the orders of now ask for at all.
+defn wanted?(data item): boolean(some(\(get(_ item 0) > 0) data.orders))
+defn wanted-goods(data): filterv(partial(wanted? data) data.goods)
 
 # ---- a shift ----
 # "sent" has an entry for each order that is over: the second it was sent, or
@@ -115,24 +121,21 @@ defn announce(data sh):
   =>:
     if o:
       then:
-        f =: tell(sh.f "need-plate" (o.plate - in-yard(sh "plate")))
-        f =: tell(f "need-gear" (o.gear - in-yard(sh "gear")))
+        f =: reduce(\(tell(_1 str("need-" _2) (get(o _2 0) - in-yard(sh _2)))) sh.f data.goods)
         =>: give-commands(assoc(sh "f" tell(f "time-left" (o.due - quot(sh.f.t RATE)))))
       else: sh
 
-defn lacking(sh o)::
-  plate:: max(0 (o.plate - in-yard(sh "plate")))
-  gear:: max(0 (o.gear - in-yard(sh "gear")))
+defn lacking(data sh o): reduce(\(assoc(_1 _2 max(0 (get(o _2 0) - in-yard(sh _2))))) {} data.goods)
 
 defn finish-order(data sh):
   o =: order-of(data sh)
   yard =: machine-no(sh "yard")
   cond:
     not(o): sh
-    ((in-yard(sh "plate") >= o.plate) && (in-yard(sh "gear") >= o.gear)):
-      f =: factory-withdraw(factory-withdraw(sh.f yard "plate" o.plate) yard "gear" o.gear)
+    every?(\(in-yard(sh _) >= get(o _ 0)) data.goods):
+      f =: reduce(\(factory-withdraw(_1 yard _2 get(o _2 0))) sh.f data.goods)
       =>: merge(sh {"f" f "pay" (sh.pay + o.pay) "sent" conj(sh.sent quot(sh.f.t RATE))})
-    (sh.f.t >= (o.due * RATE)): merge(sh {"sent" conj(sh.sent false) "short" assoc(sh.short str(count(sh.sent)) lacking(sh o))})
+    (sh.f.t >= (o.due * RATE)): merge(sh {"sent" conj(sh.sent false) "short" assoc(sh.short str(count(sh.sent)) lacking(data sh o))})
     else: sh
 
 defn shift-step(data sh):
@@ -151,8 +154,8 @@ defn run-shift(data layout program):
 # ---- what the machines did ----
 # "began" counts how often each rule started. "runs" has, for each machine
 # that makes something, [tick what] each time it went from one thing to
-# another, looked at every fifth tick: ["run" recipe], ["wait" item], ["full"
-# nil] with no room for what it made, or ["off" nil] when no condition holds.
+# another, looked at every fifth tick: ["run" recipe], ["wait" item], ["change"
+# nil] while it changes dies, ["full" nil] with no room for what it made, or ["off" nil] when no condition holds.
 
 LOOK =: 5
 
@@ -164,11 +167,14 @@ defn started(f m):
   when (m.making && ((m.done - m.making.ticks) == f.t)):
     =>: m.making
 
+defn changing?(m): boolean(m.making && (m.making.do == "change"))
+
 defn doing(f m):
   k =: factory-kind-of(f m)
   open =: first(filter(partial(factory-when? f m) k.makes))
   =>:
     cond:
+      changing?(m): vector("change" nil)
       m.making: vector("run" m.making.do)
       (count(m.out) >= k.room): vector("full" nil)
       open: vector("wait" first(filter(\(get(m.in _ 0) < get(open.take _)) keys(open.take))))
@@ -203,6 +209,7 @@ defn score(data sh)::
   coins:: coins(data sh)
   plates:: get(sh.made "plate" 0)
   gears:: get(sh.made "gear" 0)
+  screws:: get(sh.made "screw" 0)
   sent:: count(filter(boolean sh.sent))
   coal:: sh.coal
   rent:: sh.rent
