@@ -8,6 +8,7 @@ What making a small language and five rooms showed about GAY Engine, on its main
 | An update | about 1.3 ms |
 | All three test files, with the solver over five rooms twice | about 2 s |
 | The same with nineteen rooms | about 7 s |
+| The same with twenty-one rooms | about 11 s |
 
 ## What worked well
 

@@ -1,6 +1,6 @@
 # Wordhenge
 
-Nineteen rooms whose steles say what the room is like, in a language of eight words that nobody explains,
+Twenty-one rooms whose steles say what the room is like, in a language of eight words that nobody explains,
 made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
 rewriting the rules of a room?
 
@@ -137,7 +137,9 @@ twenty", and Yoruba 15 to 19 are twenty less five down to twenty less one.
 
 Everything else stays: `MIR TI` is water at 3 or more, `MIR NU TI` at 2 or less, and `TOR TI` opens a
 door, which has no step above 1. Floors answer to a level the room gives them. Far floor that needs more
-is bluer while dark and dimmer when lit, and low floor that floods later is paler, like a higher bank.
+is bluer while dark, and low floor that floods later is paler, like a higher bank.
+Any lit floor is warm and lighter than plain floor. Flooded floor is pale and still, while water in its
+own bed is a deeper blue and moves.
 
 | Room | What it shows |
 |---|---|
@@ -146,9 +148,20 @@ is bluer while dark and dimmer when lit, and low floor that floods later is pale
 | 17, From | PA before TI is one less. One stele offers both orders, and four floods the way |
 | 18, Two from | a second PA before TI takes the lamp down from two to one |
 | 19, Lock | two tiles change places on a stele with no slot to spare, with NU before a number and NU KA |
+| 20, Tide | nothing new: the lamp at two to fetch the PAs, then the number rebuilt as five, `TI PA PA` |
+| 21, Narrows | nothing new: NU and TI in one band, `PA TI NU TI`, and `NU TI PA` made by turning two tiles round |
 
 In Lock the lamp must stand at four and the water at three, for the door reads three and the way
 floods at four. `MIR NU KA SOL` puts the water one under the lamp.
+
+Rooms 15 to 19 take few swaps and have few places for a tile, so a player can pass them by trying
+and still not be sure of the rule. Tide and Narrows are there to ask for it. Their numbers were in no
+room before, a tile can stand in many places, and a wrong number shuts the way to a stele.
+
+- In Tide the water follows the lamp. The PAs lie behind floor that is lit from two and floor that floods
+  at three, and the way out is lit at five. A PA in every free slot makes four.
+- In Narrows the lamp and the water rest full. The lamp must be at two and no more, for from three on a
+  carved stele asks for water at four, which floods the way. The door wants the water at three or more.
 
 ## A room cannot be badly made
 
@@ -157,7 +170,7 @@ reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each t
 the language change, that:
 
 - every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 1, 3, 5,
-  5, 5, 4, 5, 2, 2, 1, 2 and 6);
+  5, 5, 4, 5, 2, 2, 1, 2, 6, 8 and 7);
 - no room is open as you come in;
 - no room can be left without the sentence it teaches standing on a stele (`lesson` in
   `data/henge.yaml`), so a room does not let you past the rule it is about. The sentence is matched by meaning, since
@@ -166,7 +179,8 @@ the language change, that:
 - a room shows at most one new word that is not at work on a speaking stele as you come in.
 
 The rooms are small on purpose: 2 to 29 places each in the first nine, 24 to 372 in the next five,
-and 3 to 61 in the last five. That is how many the solver looks at before it is out, and it is never 400, so trying everything gets you through. The
+3 to 61 in the five after
+that, and 284 and 121 in the last two. That is how many the solver looks at before it is out, and it is never 400, so trying everything gets you through. The
 tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
 
 ## How it is made
