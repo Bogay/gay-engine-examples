@@ -49,8 +49,8 @@ A clause is `[NU] thing [NU] PA`, and a sentence is a clause, or `SA clause clau
 Each room is there for one of these: PA, NU after a thing, NU before a thing, SA, and SA reading a
 clause with NU. The room before the first SA puzzle, Waiting, teaches the amber bar instead of a
 word: its SA stele is carved whole and waits, and the one move there is lights the lamp, so the
-bar turns teal and the door opens. Bogay got through the SA room only after being told what amber
-means, so a room now shows it.
+bar turns teal and the door opens. Before there was such a room, the first player had to be told
+what amber means to get through the SA puzzle.
 
 ## A room cannot be badly made
 
