@@ -30,7 +30,22 @@ The room's cost says how often that was.
 
 The row at the bottom shows every stele's slots. Dark tiles are carved in and stay. The bar over a
 stele is teal while it speaks, amber while it waits, red when its tiles are not a sentence, and
-violet when it and another stele want one thing two ways, or when it asks for what cannot be.
+violet when it and another stele want one thing two ways, or when it asks for what cannot be. The
+standing stone has the same colour at its foot. The slots you can change now are framed in gold, with
+the number key under each.
+
+A room is terraces on a cliff at dusk, seen at a slant: Up goes up and a little to the left. Where nothing
+is drawn there is no floor.
+
+| In the picture | What it is |
+|---|---|
+| grey stone | floor |
+| warm stone, dark violet stone | floor that needs a lamp, while it is lit and while it is not |
+| a blue-grey channel, a pale one full of water | low floor while it is dry, and while it is flooded |
+| a channel with deep blue running water | the bed of a spring: you can cross it while it is dry |
+| a lantern tower, a spring in the rock | a lamp, a water |
+| a stone gate with a red leaf, or with a gold sill and nothing in it | a door, shut and open |
+| a tall gate full of light | the way out |
 
 The notebook lists every sign met so far. Up and Down choose one, and typing writes your guess at
 what it means, ten characters at most, in Latin letters or Chinese (an input method works too). The
@@ -74,7 +89,8 @@ what amber means to get through the SA puzzle.
 
 From the seventh room on some things are great: they have a second step. A great lamp at 1 lights
 the floor near it and at 2 the floor further off; a great water at 1 fills its bed and at 2 floods
-the low floor too. Pips under every thing show its level, and a ring the level it rests at.
+the low floor too. A dark plate on every thing shows its level in pips,
+with a ring round the level it rests at.
 
 There is no new word for this. PA said twice is "at least two", and NU takes the whole run of PA
 after it:
@@ -144,9 +160,9 @@ twenty", and Yoruba 15 to 19 are twenty less five down to twenty less one.
 
 Everything else stays: `MIR TI` is water at 3 or more, `MIR NU TI` at 2 or less, and `TOR TI` opens a
 door, which has no step above 1. Floors answer to a level the room gives them. Far floor that needs more
-is bluer while dark, and low floor that floods later is paler, like a higher bank.
-Any lit floor is warm and lighter than plain floor. Flooded floor is pale and still, while water in its
-own bed is a deeper blue and moves.
+is paler while dark, and low floor that floods later is paler too, like a higher bank.
+Any lit floor is warm. Flooded floor is pale and still, while water in its own bed is a deeper blue and
+moves.
 
 | Room | What it shows |
 |---|---|
@@ -248,12 +264,13 @@ tests say whether a room teaches its rule, not whether a person sees it: that ta
   (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
 - **The notebook is the player's own words** (`src/35-notes.ys`): a map from sign to note, edited
   with the prelude's `type-into` and kept in a save slot.
-- **A room can ask for another look**: `look: cliff` draws it as terraces on a cliff at dusk
-  (`src/45-cliff.ys`), with shapes and small shaders and no image. So far only room 24 does.
-- **The picture there eases, the rules do not wait** (`src/42-moves.ys`): a key acts at once, and
+- **The picture is shapes and small shaders** and no image (`src/45-cliff.ys`). It is made from the
+  room's grid: the rock, the ledges and the size of a cell follow from the rows, so a new room needs
+  no drawing. The panel, the notebook and the last screen are `src/40-view.ys`.
+- **The picture eases, the rules do not wait** (`src/42-moves.ys`): a key acts at once, and
   the state only notes under `pic` what changed and when, for `view` to blend. `tests/moves.ys`
   checks that keys pressed on every tick give the same game as keys with a pause between.
-- **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`, so there is no image. The
+- **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`. The
   one font is for the notes: [Cubic 11](https://github.com/ACh-K/Cubic-11) (`assets/cubic.ttf`, SIL
   Open Font License, see `assets/cubic-OFL.txt`), which has Chinese characters.
 
