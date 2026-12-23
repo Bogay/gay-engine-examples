@@ -9,8 +9,8 @@ defn draw(s kind pts):
   s =: start-stroke(s kind first(pts))
   way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
   s =: reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way)
-  s =: if(s.stroke end-stroke(s) new-life(s))
-  =>: note-finds(s refind(s))
+  s =: if(s.stroke end-stroke(s) s)
+  =>: note-finds(s settled(s))
 defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
 defn pieces(s id): get(s.plan id [])
 defn kinds(s id): mapv(\(_.kind) pieces(s id))
@@ -41,12 +41,12 @@ met =: draw(draw(s0 "path" [[-15 0] [15 0]]) "path" [[0 1] [0 14]])
 mill =: draw(draw(s0 "river" [[-20 0] [20 0]]) "house" [[-10 -5.8] [10 -5.8]])
 
 tee =: draw(draw(draw(s0 "house" [[-20 -10] [20 -10]]) "house" [[0 -9] [0 10]]) "path" [[-15 0] [15 0]])
-undone =: go-back(stood(cut) "undo" "redo")
-redone =: go-back(undone "redo" "undo")
+undone =: settled(go-back(stood(cut) "undo" "redo"))
+redone =: settled(go-back(undone "redo" "undo"))
 
-town =: stood(unpack(s0 s0.samples.0))
-village =: stood(unpack(s0 s0.samples.1))
-again =: stood(unpack(s0 text-town(town-text(village))))
+town =: stood(settled(unpack(s0 s0.samples.0)))
+village =: stood(settled(unpack(s0 s0.samples.1)))
+again =: stood(settled(unpack(s0 text-town(town-text(village)))))
 shape-of-town =: fn([s] frequencies(map(\(_.kind) mapcat(val s.plan))))
 
 # What grows by itself in a season, by day or night.
@@ -58,7 +58,7 @@ by-pond =: draw(draw(s0 "river" circle(8)) "house" [[-3 16.6] [2 16.6]])
 # Takes hold at a and pulls to b, as the hand does.
 defn pull(s a b whole):
   step =: fn([s i] first(stand-step(drag-pull(s p-lerp(a b min(1 (i / 20))) whole))))
-  s =: end-pull(reduce(step grab(s a) range(60)))
+  s =: settled(end-pull(reduce(step grab(s a) range(60))))
   =>: refind(s)
 bent =: pull(stood(row) [0 0] [0 8] false)
 shifted =: pull(stood(row) [0 0] [0 8] true)
@@ -76,6 +76,16 @@ middling =: stood(draw(s0 "house" [[-15 4] [15 -4]]))
 bell =: stood(refind(long))
 near-to =: fn([s p] apply(min map(\(p-dist(p _)) get(s.lines "l1").pts)))
 
+# In the game the work after a change is spread over many updates.
+by-and-by =: test-idle(unpack(s0 s0.samples.1) 300)
+let-go =: test-idle(end-stroke(drag-stroke(drag-stroke(start-stroke(stood(row) "path" [0 -9]) [0 0] true) [0 9] true)) 60)
+
+# Drawn at once after a town is put down, before the work it left is done.
+hasty =: test-idle(draw(unpack(s0 s0.samples.0) "house" [[-20 6] [20 6]]) 300)
+patient =: test-idle(draw(settled(unpack(s0 s0.samples.0)) "house" [[-20 6] [20 6]]) 300)
+back-at-once =: end-stroke(drag-stroke(drag-stroke(start-stroke(go-back(cut "undo" "redo") "path" [0 -9]) [0 0] true) [0 9] true))
+come-upon =: test-idle(merge(back-at-once {"found" hash-set()}) 60).found
+
 # Every piece's mesh that the picture asks for has been made, for a street whose
 # lanterns fall as its path goes.
 gone =: stood(street)
@@ -88,7 +98,7 @@ defn missing(s):
 # Text that somebody else wrote, and towns larger than most.
 defn written(lines): str("Eaveline town " json/dump(hash-map("v" 1 "lines" lines "trees" [])))
 defn drawn-by(kind pts): hash-map("id" "l1" "kind" kind "seed" 3 "side" 1 "floors" 2 "ring" false "gaps" [] "pts" pts)
-two-points =: paste-town(s0 written(vector(drawn-by("house" [-2000 0 2000 0]))))
+two-points =: settled(paste-town(s0 written(vector(drawn-by("house" [-2000 0 2000 0])))))
 scrub =: drawn-by("path" vec(mapcat(\(vector((rem((_ * 37) 80) * 10) (rem((_ * 53) 80) * 10))) range(1500))))
 scrubbed =: paste-town(s0 written(vec(repeat(40 scrub))))
 hamlet =: reduce(\(draw(_1 "house" vector([(-40 + (rem(_2 15) * 6)) (-40 + (quot(_2 15) * 9))] [(-39.8 + (rem(_2 15) * 6)) (-40 + (quot(_2 15) * 9))]))) s0 range(130))
@@ -125,7 +135,12 @@ defn worst-gap(s id):
   expect("a row by the river has a wheel" made(mill "wheel") 1)
   expect("the album has what was come upon" contains?(cut.found "gate") true)
   expect("and not twice" get(draw(cut "path" [[8 -9] [8 9]]) "note") cut.note)
-  expect("a loaded town fills no page of it" count(village.found) 0)
+  expect("a loaded town fills no page of it" [count(village.found) count(by-and-by.found)] [0 0])
+  expect("bit by bit it comes to the same town" shape-of-town(by-and-by) shape-of-town(village))
+  expect("and to the same people" count(by-and-by.walkers) count(village.walkers))
+  expect("letting go of a path opens the gate and fills a page" [contains?(set(kinds(let-go "l1")) "gate") contains?(let-go.found "gate")] [true true])
+  expect("a line drawn right after a town is put down fits it" (hasty.plan == patient.plan) true)
+  expect("and one right after an undo still fills a page" contains?(come-upon "gate") true)
   expect("undo takes the path away" [count(undone.lines) set(kinds(undone "l1"))] vector(1 set(["house"])))
   expect("redo brings it back" (redone.lines == cut.lines) true)
   expect("everything planned stands in the end" [count(town.queue) count(town.stand)] vector(0 count(mapcat(val town.plan))))
