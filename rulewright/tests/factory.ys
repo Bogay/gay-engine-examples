@@ -1,0 +1,132 @@
+# The factory package. Two checks carry the weight: a belt against one that
+# moves every item every tick, and a factory whose machines sleep against
+# the same one with every machine woken every tick.
+
+kinds =::
+  mine:
+    rules:
+    - {make: {ore: 1}, ticks: 5}
+  smelt:
+    rules:
+    - {take: {ore: 2}, make: {plate: 1}, ticks: 13}
+  slow:
+    rules:
+    - {take: {plate: 1}, make: {gear: 1}, ticks: 90}
+  # Makes its own wire and keeps a few; circuits when it has enough.
+  board:
+    rules:
+    - {take: {plate: 1}, make: {wire: 2}, ticks: 7, when: [[wire, '<', 6]]}
+    - {take: {wire: 3, gear: 1}, make: {circuit: 1}, ticks: 20}
+  junction:
+    rules:
+    - {pass: any}
+  sort:
+    rules:
+    - {pass: ore, to: 1}
+    - {pass: any, to: 0}
+  hub:
+    rules:
+    - {eat: any}
+
+defn run(f n): nth(iterate(factory-step f) n)
+defn all(f ks): reduce(\(factory-machine(_1 _2 0 0)) f ks)
+defn link(f ls): reduce(\(factory-line(_1 _2.0 _2.1 [[0 0] [_2.2 0]] get(_2 3 {}))) f ls)
+
+# -- one line --
+chain =: link(all(factory-new(kinds) ["mine" "smelt" "hub"]) [[0 1 5] [1 2 2]])
+c1000 =: run(chain 1000)
+
+# -- a belt against moving every item --
+defn slide(xs):
+  loop i 0, out []:
+    if (i >= count(xs)):
+      =>: out
+      else:
+        x =: nth(xs i) + 1
+        =>: recur((i + 1) conj(out if((i == 0) min(x 37) min(x (nth(out (i - 1)) - 8)))))
+defn belt-tick(st n):
+  f =: assoc(st.f "t" (st.f.t + 1))
+  xs =: slide(st.xs)
+  want-off =: rem((n * 7919) 23) < 5
+  want-on =: rem((n * 104729) 11) < 6
+  off =: want-off && seq(xs) && (first(xs) == 37)
+  l =: nth(f.lines 0)
+  at =: factory-impl-arrives(l)
+  same1 =: boolean(seq(xs) && (first(xs) == 37)) == boolean(at && (at <= f.t))
+  f =: if(off factory-impl-get(f 0) f)
+  xs =: if(off vec(rest(xs)) xs)
+  room =: factory-impl-room(nth(f.lines 0))
+  fits =: empty?(xs) || (last(xs) >= 8)
+  same2 =: boolean(fits) == boolean(room && (room <= f.t))
+  on =: want-on && fits
+  f =: if(on factory-impl-put(f 0 "ore") f)
+  xs =: if(on conj(xs 0) xs)
+  l =: nth(f.lines 0)
+  same3 =: mapv(\(factory-impl-at(l f.t _)) range(factory-line-count(l))) == xs
+  =>: hash-map("f" f "xs" xs "bad" (st.bad + if((same1 && same2 && same3) 0 1)) "most" max(st.most count(xs)))
+defn belt-run(n):
+  f =: factory-line(all(factory-new(kinds) ["junction" "junction"]) 0 1 [[0 0] [37 0]] {"speed" 1 "gap" 8})
+  =>: reduce(belt-tick hash-map("f" f "xs" [] "bad" 0 "most" 0) range(n))
+belt =: belt-run(4000)
+
+# -- sleeping against always awake --
+net-all =: all(factory-new(kinds) ["mine" "mine" "smelt" "junction" "slow" "board" "hub" "sort" "smelt" "mine"])
+net =: link(net-all [[0 2 3] [1 2 7 {"gap" 5}] [2 3 2] [3 4 4] [3 5 6] [4 5 1] [5 7 9] [9 7 2 {"speed" 9}] [7 6 3] [7 8 4] [8 3 5]])
+defn awake(f):
+  ids =: vec(range(count(f.machines)))
+  t =: f.t + 1
+  =>: factory-step(assoc(f "machines" mapv(\(assoc(_ "next" t)) f.machines) "wheel" {t vec(reverse(ids))}))
+defn plain(f): vector(mapv(\(dissoc(_ "next")) f.machines) f.lines f.eaten)
+defn apart(f g n):
+  loop i 0, f f, g g:
+    cond:
+      (plain(f) != plain(g)): i
+      (i >= n): nil
+      else: recur((i + 1) factory-step(f) awake(g))
+n3000 =: run(net 3000)
+
+# -- riders: where they say an item is, against factory-items --
+# The place at a distance (in tiles) along a flat list of corners.
+defn along(path d):
+  loop i 0, d d:
+    ax =: nth(path i)
+    ay =: nth(path (i + 1))
+    dx =: nth(path (i + 2)) - ax
+    dy =: nth(path (i + 3)) - ay
+    len =: abs(dx) + abs(dy)
+    if ((d <= len) || ((i + 4) >= count(path))):
+      =>: vector((ax + ((dx * d) / len)) (ay + ((dy * d) / len)))
+      else:
+        =>: recur((i + 2) (d - len))
+defn ridden(f id r):
+  l =: nth(f.lines id)
+  =>: mapv(\(conj(along(l.path min(((f.t - nth(r.0 (_ * 2))) * l.speed) nth(r.0 ((_ * 2) + 1)))) nth(r.1 _))) range(count(r.1)))
+defn same-place?(a b): (a.2 == b.2) && ((abs(a.0 - b.0) + abs(a.1 - b.1)) < 0.001)
+defn same-items?(as bs): (count(as) == count(bs)) && every?(\(same-place?(nth(as _) nth(bs _))) range(count(as)))
+# Keeps each belt's riders until f.changed names it, and counts the belts
+# whose items are elsewhere, over n ticks. "seen" is the items compared.
+defn riders-tick(st n):
+  g =: factory-step(st.f)
+  rs =: reduce(\(assoc(_1 _2 factory-riders(nth(g.lines _2)))) st.riders g.changed)
+  bad =: count(remove(\(same-items?(factory-items(g _) ridden(g _ nth(rs _)))) range(count(g.lines))))
+  =>: hash-map("f" g "riders" rs "bad" (st.bad + bad) "seen" (st.seen + factory-riding(g)))
+corner-net =: reduce(\(factory-line(_1 _2.0 _2.1 _2.2 {"speed" 5})) all(factory-new(kinds) ["mine" "smelt" "slow" "mine"]) [[0 1 [[0 0] [3 0] [3 2]]] [3 1 [[0 4] [0 6] [4 6] [4 2]]] [1 2 [[4 2] [9 2] [9 5]]]])
+riders =: reduce(riders-tick hash-map("f" corner-net "riders" mapv(factory-riders corner-net.lines) "bad" 0 "seen" 0) range(1500))
+
+# -- rules changed while it runs, a save --
+swapped =: run(factory-set-rules(c1000 1 [{"take" {"ore" 1} "make" {"gear" 1} "ticks" 10}]) 500)
+kept =: json/load(json/dump(factory-save(n3000)))
+back =: factory-load(kinds kept)
+
+=>: check(
+  expect("ticks" c1000.t 1000)
+  expect("a smelter's plates reach the hub" c1000.eaten {"plate" 54})
+  expect("a belt is where moving every item puts it" belt.bad 0)
+  expect("and was full on the way" belt.most 5)
+  expect("sleeping changes nothing" apart(net net 3000) nil)
+  expect("and circuits come out" (get(n3000.eaten "circuit" 0) > 5) true)
+  expect("riders are where the items are, kept until a belt changes" [riders.bad (riders.seen > 5000)] [0 true])
+  expect("new rules make something else" (get(swapped.eaten "gear" 0) > 30) true)
+  expect("a machine sleeps most ticks" (n3000.wakes < 3000) true)
+  expect("a save plays on the same" plain(run(back 500)) plain(run(n3000 500)))
+  expect("items along a corner" factory-items(run(factory-line(all(factory-new(kinds) ["mine" "hub"]) 0 1 [[0 0] [1 0] [1 2]]) 30) 0) [[1.0 0.5 "ore"] [1.0 0.0 "ore"] [0.5 0.0 "ore"] [0.0 0.0 "ore"]]))

@@ -1,0 +1,409 @@
+# ---- factory: belts and machines that sleep until something happens ----
+# See README.md. A factory is one map of plain values, so it saves, replays
+# and rolls back with the rest of the game's state:
+#   f =: factory-new(kinds)                       kinds: machine rules, from data
+#   f =: factory-machine(f "miner" 0 0)           ids count up from 0
+#   f =: factory-line(f 0 1 [[1 0.5] [6 0.5]])    a belt from machine 0 to 1
+#   f =: factory-step(f)                          one tick
+#   f =: factory-signal(f "need" 3)               a number any "when" can read
+#   factory-items(f 0)                            [[x y item] ...] on belt 0
+#
+# A line is a belt from one machine to another. Distance along it is counted
+# in ticks of travel: it is "len" ticks long and two items are never closer
+# than "gap" ticks. It keeps the tick each item got on and the tick the last
+# one got off ("off"), and nothing about it changes in between: the item with
+# i others in front of it is at
+#   min((t - on) (len - (i * gap) - max(0 (gap - (t - off)))))
+# that is, it rides freely until it meets the queue, and the queue moves up
+# by one gap after each item taken. So a belt costs nothing a tick, however
+# many items it carries; only getting on and off costs.
+
+FACTORY-TILE =: 16
+FACTORY-GAP =: 8
+# How long ago "never" is: longer than any belt.
+FACTORY-NEVER =: -1000000000
+
+# ---- machine rules ----
+
+# What a kind's rules mean for an item that arrives: a map from the item (or
+# "any") to [what to do, its argument]. The first rule that names it counts,
+# but rules that take the same item share its store (the largest one holds),
+# and rules that pass it on are all kept, to be tried in order.
+defn factory-impl-on(on verb arg items):
+  reduce(\(if(contains?(_1 _2) _1 assoc(_1 _2 vector(verb arg)))) on if(string?(items) vector(items) items))
+
+defn factory-impl-on-take(store on item n):
+  have =: get(on item)
+  most =: max(store (2 * n))
+  cond:
+    not(have): assoc(on item vector("take" most))
+    (have.0 == "take"): assoc(on item vector("take" max(have.1 most)))
+    else: on
+
+defn factory-impl-on-pass(r on item):
+  have =: get(on item)
+  cond:
+    not(have): assoc(on item vector("pass" vector(r)))
+    (have.0 == "pass"): assoc(on item vector("pass" conj(have.1 r)))
+    else: on
+
+defn factory-impl-rule-on(store on r):
+  cond:
+    r.take: reduce-kv(partial(factory-impl-on-take store) on r.take)
+    r.pass: reduce(partial(factory-impl-on-pass r) on if(string?(r.pass) vector(r.pass) r.pass))
+    r.eat: factory-impl-on(on "eat" nil r.eat)
+    else: on
+
+# A kind as the step wants it: "makes" the rules that make something, "on"
+# what to do with each item that arrives, "inner" the items it makes for
+# itself (some rule takes them, or "keep" names them), which stay in: a map, not a set, so that a
+# machine's own rules come back from JSON as they were.
+defn factory-kind(k):
+  makes =: filterv(\(some?(_.make)) k.rules)
+  on =: reduce(partial(factory-impl-rule-on get(k "store" 2)) {} k.rules)
+  inner =: reduce(\(assoc(_1 _2 true)) {} concat(k.keep mapcat(\(keys(get(_ "take" {}))) k.rules)))
+  =>: assoc(k "makes" makes "on" on "inner" inner "room" get(k "room" 4))
+
+# ---- building ----
+
+# An empty factory at tick 0. kinds maps a name to {"rules" [...]}, with
+# "store" (of each item it takes, at least, default 2) and "room" (made items
+# that may wait to get out, default 4).
+defn factory-new(kinds):
+  ks =: reduce-kv(\(assoc(_1 _2 factory-kind(_3))) {} kinds)
+  =>: hash-map("t" 0 "kinds" ks "machines" [] "lines" [] "wheel" {} "eaten" {} "signals" {} "wakes" 0 "changed" [])
+
+# Wakes machine id at tick t (the next tick at the soonest), unless it wakes
+# before that anyway. "wheel" keeps who wakes at each tick; a machine woken
+# earlier than planned finds its later place in the wheel out of date and
+# skips it.
+defn factory-impl-wake(f id t):
+  at =: max(t (f.t + 1))
+  m =: nth(f.machines id)
+  if (m.next && (m.next <= at)):
+    =>: f
+    else:
+      wheel =: f.wheel
+      =>: assoc(f "machines" assoc(f.machines id assoc(m "next" at)) "wheel" assoc(wheel at conj(get(wheel at []) id)))
+
+# Adds a machine of a kind whose top left corner is at x, y (in tiles; the
+# package only keeps it for the drawing). Its id is the number of machines
+# before it. It wakes on the next tick.
+defn factory-machine(f kind x y):
+  id =: count(f.machines)
+  when-not get(f.kinds kind):
+    die: "factory-machine: no kind called $kind"
+  m =: hash-map("kind" kind "x" x "y" y "in" {} "out" [] "ins" [] "outs" [] "turn" 0 "first" 0 "done" nil "making" nil "next" nil)
+  =>: factory-impl-wake(assoc(f "machines" conj(f.machines m)) id 0)
+
+defn factory-impl-far(a b): sqrt(((a.0 - b.0) * (a.0 - b.0)) + ((a.1 - b.1) * (a.1 - b.1)))
+
+# A path's straight parts as [start x y dx dy] with start and the step per
+# tick in ticks of travel, and its whole length in ticks.
+defn factory-impl-parts(path speed):
+  loop i 1, at 0, out []:
+    if (i >= count(path)):
+      =>: vector(out at)
+      else:
+        a =: nth(path (i - 1))
+        b =: nth(path i)
+        dx =: b.0 - a.0
+        dy =: b.1 - a.1
+        n =: long(round(speed * factory-impl-far(a b)))
+        =>: recur((i + 1) (at + n) if(zero?(n) out conj(out vector(at a.0 a.1 (dx / (n * 1.0)) (dy / (n * 1.0))))))
+
+# Adds a line that carries items from machine a to machine b along path, a
+# list of [x y] corners in tiles. opts: "speed" is the ticks an item takes a
+# tile (default 16), "gap" the least ticks between two items (default 8).
+# Lines leave a machine and reach it in the order they were added.
+defn factory-line(f a b path opts={}):
+  when (a == b):
+    die: "factory-line: a line can't lead back to its own machine ($a)"
+  id =: count(f.lines)
+  gap =: get(opts "gap" FACTORY-GAP)
+  parts =: factory-impl-parts(path get(opts "speed" FACTORY-TILE))
+  tiles =: reduce(\(_1 + factory-impl-far(nth(path (_2 - 1)) nth(path _2))) 0.0 range(1 count(path)))
+  when (parts.1 < 1):
+    die: "factory-line: the path from $a to $b has no length"
+  l =: hash-map("from" a "to" b "len" parts.1 "gap" gap "cap" (quot(parts.1 gap) + 1) "parts" parts.0 "path" vec(mapcat(\(vector(_.0 _.1)) path)) "speed" (tiles / parts.1) "items" [] "head" 0 "off" FACTORY-NEVER "full" false)
+  ms =: update-in(update-in(f.machines [a "outs"] conj id) [b "ins"] conj id)
+  =>: factory-impl-wake(assoc(f "lines" conj(f.lines l) "machines" ms) a 0)
+
+# Gives one machine rules of its own from now on, in place of its kind's:
+# this is all a player's program has to produce. What it holds stays.
+defn factory-set-rules(f id rules):
+  kind =: factory-kind(assoc(factory-kind-of(f nth(f.machines id)) "rules" rules))
+  =>: factory-impl-wake(assoc-in(f ["machines" id "own"] kind) id 0)
+
+# Does some rule of kind k read this signal?
+defn factory-impl-reads?(name k): boolean(some(\(some(\(_.0 == name) _.when)) k.rules))
+
+# Sets a number every machine's "when" can read by name, as it reads what it
+# holds. The machines whose rules read it look again on the next tick.
+defn factory-signal(f name value):
+  if (get(f.signals name) == value):
+    =>: f
+    else:
+      ids =: filter(\(factory-impl-reads?(name factory-kind-of(f nth(f.machines _)))) range(count(f.machines)))
+      =>: reduce(\(factory-impl-wake(_1 _2 0)) assoc-in(f ["signals" name] value) ids)
+
+# Takes n of an item out of what machine id holds, as for a sale.
+defn factory-withdraw(f id item n):
+  have =: get(get(nth(f.machines id) "in") item 0)
+  =>: factory-impl-wake(assoc-in(f ["machines" id "in" item] max(0 (have - n))) id 0)
+
+# The kind a machine follows: its own rules, or those of its kind.
+defn factory-kind-of(f m): m.own || get(f.kinds m.kind)
+
+# ---- lines ----
+# "items" is a flat list [tick it got on, item, ...] from the front, whose
+# first item still on the line is at index "head" (what is before it has got
+# off; the list is cut now and then).
+
+# How many items a line carries.
+defn factory-line-count(l): quot((count(l.items) - l.head) 2)
+
+# The tick the front item reaches the end, or nil on an empty line.
+defn factory-impl-arrives(l):
+  when (l.head < count(l.items)):
+    max((nth(l.items l.head) + l.len) (l.off + l.gap))
+
+# The tick there is room for one more at the start, or nil when that waits
+# for an item to get off. An empty line shorter than a gap is not free at
+# once either: the item that got off is still less than a gap ahead.
+defn factory-impl-room(l):
+  end =: count(l.items)
+  n =: quot((end - l.head) 2)
+  cond:
+    (n == 0): l.off + (l.gap - l.len)
+    (n >= l.cap): nil
+    else: max((nth(l.items (end - 2)) + l.gap) (l.off + (((n + 1) * l.gap) - l.len)))
+
+defn factory-impl-put(f id item):
+  l =: nth(f.lines id)
+  l2 =: assoc(l "items" conj(conj(l.items f.t) item))
+  f2 =: assoc(f "lines" assoc(f.lines id l2) "changed" conj(f.changed id))
+  =>: if((l.head == count(l.items)) factory-impl-wake(f2 l.to factory-impl-arrives(l2)) f2)
+
+defn factory-impl-get(f id):
+  l =: nth(f.lines id)
+  head =: l.head + 2
+  cut =: (head >= 32) && ((head * 2) >= count(l.items))
+  l2 =: assoc(l "items" if(cut vec(subvec(l.items head)) l.items) "head" if(cut 0 head) "off" f.t "full" false)
+  f2 =: assoc(f "lines" assoc(f.lines id l2) "changed" conj(f.changed id))
+  =>: if(l.full factory-impl-wake(f2 l.from factory-impl-room(l2)) f2)
+
+# ---- a machine's turn ----
+# While a machine takes its turn it is out of the factory's list, passed
+# along as m; "wake" in it is the soonest tick it knows it has to look again.
+
+defn factory-impl-sooner(m t):
+  if (t && (not(m.wake) || (t < m.wake))): assoc(m "wake" t) m
+
+# The first of m's lines out with room now, from "turn" on, or [nil m] with
+# the lines out it waits for noted.
+defn factory-impl-exit(f m port):
+  n =: count(m.outs)
+  loop i 0, f f, m m:
+    if (i >= if(port 1 n)):
+      =>: vector(nil f m)
+      else:
+        id =: nth(m.outs (port || rem((m.turn + i) n)) nil)
+        l =: when(id nth(f.lines id))
+        room =: when(l factory-impl-room(l))
+        cond:
+          not(l): vector(nil f m)
+          not(room): recur((i + 1) assoc(f "lines" assoc(f.lines id assoc(l "full" true))) m)
+          (room <= f.t): vector(id f m)
+          else: recur((i + 1) f factory-impl-sooner(m room))
+
+# Puts on the lines out what waits in m, as far as there is room: [f m].
+defn factory-impl-send(f m):
+  loop i 0, keep [], f f, m m:
+    if (i >= count(m.out)):
+      =>: vector(f assoc(m "out" keep))
+      else:
+        o =: nth(m.out i)
+        r =: factory-impl-exit(f m o.1)
+        id =: r.0
+        if id:
+            recur: (i + 1) keep factory-impl-put(r.1 id o.0) assoc(r.2 "turn" (m.turn + 1))
+            recur: (i + 1) conj(keep o) r.1 r.2
+
+# How many of an item machine m holds, with those it made that wait to leave.
+defn factory-holds(m item): get(m.in item 0) + count(filter(\(_.0 == item) m.out))
+
+# What a rule's "when" reads: a signal of that name, or what the machine holds.
+defn factory-reads(f m name):
+  signal =: get(f.signals name)
+  =>: if(some?(signal) signal factory-holds(m name))
+
+# Has the making of a rule's items: what it takes is in, and its "when"
+# ([item or signal, op, number] each) holds.
+defn factory-impl-holds?(f m w):
+  n =: factory-reads(f m w.0)
+  case w.1:
+    '<': n < w.2
+    '<=': n <= w.2
+    '>': n > w.2
+    '>=': n >= w.2
+    else: die("factory, a rule's when needs <, <=, > or >=, not $(w.1)")
+
+defn factory-when?(f m r): every?(partial(factory-impl-holds? f m) r.when)
+
+defn factory-impl-ready?(f m r):
+  every?(\(get(m.in _ 0) >= get(r.take _)) keys(r.take)) && factory-when?(f m r)
+
+# Starts the first rule that can run, when the machine is idle and what it
+# made before is not piling up.
+defn factory-impl-start(f m k):
+  r =: when((not(m.making) && (count(m.out) < k.room)) first(filter(partial(factory-impl-ready? f m) k.makes)))
+  if r:
+    assoc: m "making" r "done" (f.t + get(r "ticks" 60)) "in" reduce-kv(\(assoc(_1 _2 (get(_1 _2) - _3))) m.in r.take)
+    else: m
+
+defn factory-impl-made(k m item n):
+  if contains?(k.inner item):
+    assoc: m "in" assoc(m.in item (get(m.in item 0) + n))
+    assoc: m "out" into(m.out repeat(n vector(item nil)))
+
+defn factory-impl-finish(f m k):
+  if (m.making && (m.done <= f.t)):
+    assoc: reduce-kv(partial(factory-impl-made k) m m.making.make) "making" nil "done" nil
+    else: m
+
+# The first of these pass rules that may run now, as [rule f m]: its "when"
+# holds and, for one with "free", its belt out has room at once. [nil f m]
+# when there is none, with the belts it waits for noted.
+defn factory-impl-pass(f m rules):
+  loop rs seq(rules), f f, m m:
+    if not(rs):
+      =>: vector(nil f m)
+      else:
+        r =: first(rs)
+        e =: when((r.free && factory-when?(f m r)) factory-impl-exit(f m r.to))
+        cond:
+          not(factory-when?(f m r)): recur(next(rs) f m)
+          not(e): vector(r f m)
+          e.0: vector(r f m)
+          else: recur(next(rs) e.1 e.2)
+
+# What m does with an item that has arrived: the machine with it, or nil
+# when it has no use or no room for it now. r is the rule that passes it on.
+defn factory-impl-accept(m k item r):
+  on =: get(k.on item) || get(k.on "any")
+  have =: get(m.in item 0)
+  case (on && on.0):
+    'take': when((have < on.1) assoc(m "in" assoc(m.in item (have + 1))))
+    'pass': when(r assoc(m "out" vector(vector(item r.to))))
+    'eat': assoc(m "ate" conj(m.ate item))
+    else: nil
+
+# Takes at most one item from each line in, from "first" on: [f m].
+defn factory-impl-take(f m k):
+  n =: count(m.ins)
+  first =: m.first
+  loop i 0, f f, m m:
+    if (i >= n):
+      =>: vector(f m)
+      else:
+        id =: nth(m.ins rem((first + i) n))
+        l =: nth(f.lines id)
+        at =: factory-impl-arrives(l)
+        item =: when((at && (at <= f.t)) nth(l.items (l.head + 1)))
+        on =: when(item (get(k.on item) || get(k.on "any")))
+        p =: if((on && (on.0 == "pass") && empty?(m.out)) factory-impl-pass(f m on.1) vector(nil f m))
+        f =: p.1
+        m =: p.2
+        m2 =: when(item factory-impl-accept(m k item p.0))
+        cond:
+          not(at): recur((i + 1) f m)
+          (at > f.t): recur((i + 1) f factory-impl-sooner(m at))
+          not(m2): recur((i + 1) f assoc(m "refused" true))
+          else:
+            f2 =: factory-impl-get(f id)
+            =>: recur((i + 1) f2 factory-impl-sooner(assoc(m2 "first" (first + i + 1)) factory-impl-arrives(nth(f2.lines id))))
+
+defn factory-impl-turn(f id):
+  m0 =: nth(f.machines id)
+  if (m0.next != f.t):
+    =>: f
+    else:
+      k =: factory-kind-of(f m0)
+      a =: factory-impl-send(f factory-impl-finish(f assoc(m0 "next" nil "wake" nil "refused" false "ate" []) k))
+      b =: factory-impl-take(a.0 factory-impl-start(f a.1 k) k)
+      m3 =: factory-impl-start(f b.1 k)
+      c =: factory-impl-send(b.0 m3)
+      m4 =: c.1
+      sent =: count(m4.out) < count(m3.out)
+      # What it just used or sent may have made room for what it turned away.
+      again =: (m4.refused && (sent || (m3.making && not(b.1.making)))) || (sent && not(m4.making) && seq(k.makes))
+      m5 =: factory-impl-sooner(factory-impl-sooner(m4 m4.done) when(again (f.t + 1)))
+      f2 =: assoc(c.0 "machines" assoc(c.0.machines id dissoc(m5 "wake" "refused" "ate")) "wakes" (f.wakes + 1) "eaten" reduce(\(assoc(_1 _2 (get(_1 _2 0) + 1))) f.eaten m5.ate))
+      =>: if(m5.wake factory-impl-wake(f2 id m5.wake) f2)
+
+# One tick: the machines that have something to do now take their turns. The
+# order they do it in doesn't change what comes out.
+defn factory-step(f):
+  t =: f.t + 1
+  ids =: get(f.wheel t)
+  f =: assoc(f "t" t "changed" [])
+  =>: if(ids reduce(factory-impl-turn assoc(f "wheel" dissoc(f.wheel t)) ids) f)
+
+# ---- looking at it ----
+
+# How far along its line, in ticks of travel, the item with i others in
+# front of it is.
+defn factory-impl-at(l t i):
+  min((t - nth(l.items (l.head + (i * 2)))) (l.len - (i * l.gap) - max(0 (l.gap - (t - l.off)))))
+
+# Puts every item on line l into the flat list out as "x y size size", its
+# centre first, and what it is into names: [out names]. A `sprites` batch
+# takes the two as they are, names as its "regions".
+defn factory-quads(out names f l size):
+  t =: f.t
+  n =: factory-line-count(l)
+  loop i 0, j (count(l.parts) - 1), out out, names names:
+    if (i >= n):
+      =>: vector(out names)
+      else:
+        p =: nth(l.parts j)
+        at =: factory-impl-at(l t i) - p.0
+        if ((at < 0) && (j > 0)):
+          recur: i (j - 1) out names
+          recur: (i + 1) j conj(out (p.1 + (at * p.3)) (p.2 + (at * p.4)) size size) conj(names nth(l.items (l.head + (i * 2) + 1)))
+
+# The items on line id as [[x y item] ...], front first.
+defn factory-items(f id):
+  r =: factory-quads([] [] f nth(f.lines id) 1)
+  =>: mapv(\(vector(nth(r.0 (_ * 4)) nth(r.0 ((_ * 4) + 1)) nth(r.1 _))) range(count(r.1)))
+
+# The items on line l for a `riders` draw command, front first: [riders
+# names], two flat lists. A rider is the tick it would have set off at had
+# nothing held it up since, and how far along the path it may go. Both hold
+# until something gets on or off the line (f.changed says when), so keep them.
+# The command's other lists take l.path and l.speed, and `now` is f.t.
+defn factory-riders(l):
+  n =: factory-line-count(l)
+  loop i 0, out [], names []:
+    if (i >= n):
+      =>: vector(out names)
+      else:
+        k =: l.head + (i * 2)
+        stop =: l.len - (i * l.gap)
+        start =: max(nth(l.items k) ((l.off + l.gap) - stop))
+        =>: recur((i + 1) conj(out start (stop * l.speed)) conj(names nth(l.items (k + 1))))
+
+# How many items ride on all the lines.
+defn factory-riding(f): reduce(\(_1 + factory-line-count(_2)) 0 f.lines)
+
+# ---- saves ----
+
+# What to save: the factory without what factory-load works out again.
+defn factory-save(f): dissoc(f "wheel" "kinds" "changed")
+
+# A saved factory (read back from JSON too) with the kinds of now.
+defn factory-load(kinds data):
+  f =: merge(factory-new(kinds) data)
+  wheel =: reduce(\(assoc(_1 (nth(f.machines _2) "next") conj(get(_1 (nth(f.machines _2) "next") []) _2))) {} filter(\(get(nth(f.machines _) "next")) range(count(f.machines))))
+  =>: assoc(f "wheel" wheel)

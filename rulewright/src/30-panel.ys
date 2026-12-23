@@ -1,0 +1,236 @@
+!ys-0
+
+# The panel at the right with the chosen machine's rules, the buttons at the
+# top and the order board at the bottom.
+
+INK =: '#2a2723'
+SOFT =: '#857c6c'
+CARD =: '#f8f4ea'
+LINE =: '#cfc5b0'
+GO =: '#3f9a5f'
+WAIT =: '#d98a1f'
+OFF =: '#a89f8e'
+BAD =: '#c23f2e'
+
+THEME =::
+  font: outfit
+  size: 15
+  text: '#2a2723'
+  dim: '#a89f8e'
+  bg: '#e4dbc7'
+  hover: '#d8cdb4'
+  press: '#c7baa0'
+  accent: '#c8553d'
+  focus: '#4d6a94'
+  field: '#fffdf6'
+
+PANEL-X =: 846
+CARD-H =: 116
+
+defn label(s x y size color): hash-map("text" str(s) "x" x "y" y "size" size "color" color "font" "outfit")
+defn label-right(s x y size color): assoc(label(s x y size color) "align" "right")
+defn icon(name x y size): hash-map("sprite" "items" "region" name "x" x "y" y "w" size "h" size "filter" "linear")
+defn box(r color): hash-map("rect" r "color" color)
+defn frame(r color): hash-map("rect" r "color" color "fill" false "line" 1.5)
+defn arrow(x y color): hash-map("poly" [[x (y - 5)] [(x + 9) y] [x (y + 5)]] "color" color)
+
+# ---- a recipe as a picture ----
+# Amounts and items, an arrow, what comes out, how long it takes. Returns the
+# commands from x on.
+defn goods(items x y):
+  loop is seq(items), x x, out []:
+    if not(is):
+      =>: vector(out x)
+      else:
+        n =: second(first(is))
+        =>: recur(next(is) (x + 42) conj(out label(n x (y - 9) 15 INK) icon(first(first(is)) (x + 23) y 22)))
+
+defn seconds(ticks):
+  n =: quot(((ticks * 10) + 30) 60)
+  =>: str(quot(n 10) "." rem(n 10) " s")
+
+defn recipe-picture(rule x y):
+  if rule.pass:
+    then: vector(icon(rule.pass (x + 12) y 22) arrow((x + 30) y SOFT) label(nth(["press" "yard"] rule.to) (x + 46) (y - 9) 15 INK))
+    else:
+      a =: goods(rule.take x y)
+      b =: goods(rule.make (a.1 + 18) y)
+      =>: concat(a.0 [arrow((a.1 + 2) y SOFT)] b.0 [label(seconds(rule.ticks) (b.1 + 6) (y - 8) 13 SOFT)])
+
+# ---- what a rule is doing ----
+
+defn machine-no(data id): first(filter(\(get(nth(data.machines _) "id") == id) range(count(data.machines))))
+defn plural(n item): if((n == 1) str("1 " item) str(n " " item if(in?(item ["plate" "gear"]) "s" "")))
+
+# The place in the list of the rule that is running, or nil. After a change
+# it is the first rule with that recipe.
+defn running(m rules):
+  when m.making:
+    same =: filterv(\(get(nth(rules _) "do") == m.making.do) range(count(rules)))
+    exact =: first(filter(\(get(nth(rules _) "when") == first(m.making.when)) same))
+    =>: if(some?(exact) exact first(same))
+
+defn missing(m take): first(filter(\(get(m.in _ 0) < get(take _)) keys(take)))
+defn full-belt?(f m to):
+  room =: factory-impl-room(nth(f.lines nth(m.outs to)))
+  =>: nil?(room) || (room > (f.t + 8))
+
+# [colour text] for rule i of machine n: running, off, waiting or ready.
+defn rule-state(s n rules i):
+  f =: s.sh.f
+  m =: nth(f.machines n)
+  r =: nth(package-rules(s.data rules) i)
+  w =: first(r.when)
+  now =: when(w factory-reads(f m w.0))
+  lack =: when(r.take missing(m r.take))
+  cond:
+    (running(m rules) == i): vector(GO str("Working, " quot((100 * (r.ticks - max(0 (m.done - f.t)))) r.ticks) "%"))
+    (w && not(factory-when?(f m r))): vector(OFF str("Off, " get(s.data.sensors w.0) " " if((now < 0) str("0, " (- now) " spare") now)))
+    lack: vector(WAIT str("Waits for " plural(get(r.take lack) lack) ", has " get(m.in lack 0)))
+    (r.pass && full-belt?(f m r.to)): vector(WAIT "That belt is full")
+    r.pass: vector(GO "Sends the next plate")
+    (not(m.making) && (count(m.out) >= 4)): vector(WAIT "Its way out is full")
+    else: vector(OFF "Could run, but another rule is busy")
+
+# The machine as a whole, for the picture: [colour text], nil when it works.
+defn machine-state(s n rules):
+  states =: mapv(\(rule-state(s n rules _)) range(count(rules)))
+  =>:
+    cond:
+      empty?(states): vector(BAD "no rules")
+      some(\(_.0 == GO) states): nil
+      else: first(filter(\(_.0 == WAIT) states)) || vector(OFF "all rules off")
+
+# ---- one rule's card ----
+
+defn card-y(i): 146 + (i * (CARD-H + 8))
+
+defn rule-card(ui s id i):
+  rules =: get(s.program id)
+  r =: nth(rules i)
+  k =: machine-of(s.data id)
+  n =: machine-no(s.data id)
+  recipe =: get(s.data.recipes r.do)
+  x =: PANEL-X
+  y =: card-y(i)
+  st =: rule-state(s n rules i)
+  key =: \(str(id "/" i "/" _))
+  w =: r.when
+  sensors =: vec(concat(["always"] mapv(\(str("when " get(s.data.sensors _))) k.reads)))
+  at =: if(w (first(filter(\(nth(k.reads _) == w.0) range(count(k.reads)))) + 1) 0)
+  ui =:
+    apply ui-draw ui:
+      concat:
+        vector:
+          box([x y 420 CARD-H] CARD)
+          box([x y 6 CARD-H] st.0)
+          label((i + 1) (x + 18) (y + 8) 24 INK)
+          label(recipe.name (x + 44) (y + 13) 17 INK)
+        recipe-picture: recipe.rule (x + 150) (y + 24)
+        vector: label(st.1 (x + 20) (y + 89) 14 if((st.0 == OFF) SOFT st.0))
+  ui =: ui-button(ui key("up") [(x + 332) (y + 9) 26 28] "" {"disabled" (i == 0)})
+  ui =: ui-button(ui key("down") [(x + 361) (y + 9) 26 28] "" {"disabled" (i >= (count(rules) - 1))})
+  ui =: ui-button(ui key("drop") [(x + 390) (y + 9) 26 28] "x")
+  ui =:
+    ui-draw ui:
+      up-mark: (x + 345) (y + 23) -1 (i == 0)
+      up-mark: (x + 374) (y + 23) 1 (i >= (count(rules) - 1))
+  ui =: ui-dropdown(ui key("sensor") [(x + 20) (y + 50) 230 30] sensors at)
+  =>:
+    if w:
+      then:
+        ui =: ui-button(ui key("op") [(x + 256) (y + 50) 68 30] if((w.1 == "<") "below" "above"))
+        =>: ui-number(ui key("n") [(x + 330) (y + 50) 70 30] w.2 {"min" -9 "max" 60 "speed" 8})
+      else: ui
+
+defn up-mark(x y way off):
+  hash-map("poly" [[(x - 6) (y - (4 * way))] [(x + 6) (y - (4 * way))] [x (y + (5 * way))]] "color" if(off '#bdb29b' INK))
+
+# What the card's widgets changed. A new condition starts at a number that
+# makes sense for its sensor.
+defn first-number(sensor): if((sensor == "time-left") 10 0)
+
+defn card-events(s ui id i):
+  key =: \(str(id "/" i "/" _))
+  r =: nth(get(s.program id) i)
+  k =: machine-of(s.data id)
+  w =: r.when
+  cond:
+    ui-clicked?(ui key("drop")): drop-rule(s id i)
+    ui-clicked?(ui key("up")): move-rule(s id i (i - 1))
+    ui-clicked?(ui key("down")): move-rule(s id i (i + 1))
+    ui-changed?(ui key("sensor")):
+      at =: ui-value(ui key("sensor") 0)
+      sensor =: when((at > 0) nth(k.reads (at - 1)))
+      =>: change-rule(s id i "sensor" if(sensor assoc(r "when" vector(sensor ">" first-number(sensor))) dissoc(r "when")))
+    ui-clicked?(ui key("op")): change-rule(s id i "op" assoc(r "when" vector(w.0 if((w.1 == "<") ">" "<") w.2)))
+    ui-changed?(ui key("n")): change-rule(s id i "n" assoc(r "when" vector(w.0 w.1 int(ui-value(ui key("n") w.2)))))
+    else: s
+
+# ---- the panel ----
+
+SHELF-Y =: 536
+
+defn holds-row(s n k):
+  m =: nth(s.sh.f.machines n)
+  items =: filter(\(some?(get(s.data.sensors _)) && not(clojure::string/includes?(_ "-"))) k.reads)
+  =>: mapcat(\(vector(icon(nth(vec(items) _) (PANEL-X + 78 + (_ * 66)) 120 24) label(factory-holds(m nth(vec(items) _)) (PANEL-X + 95 + (_ * 66)) 110 16 INK))) range(count(items)))
+
+defn panel(ui s):
+  id =: s.sel
+  k =: machine-of(s.data id)
+  rules =: get(s.program id)
+  x =: PANEL-X
+  full =: count(rules) >= k.slots
+  holds =: holds-row(s machine-no(s.data id) k)
+  ui =:
+    apply ui-draw ui:
+      concat:
+        vector:
+          box([x 60 8 34] k.color)
+          label(k.name (x + 18) 58 28 INK)
+          label-right("The first rule that can run, runs." (x + 420) 70 15 SOFT)
+        identity: if(empty?(holds) [label("Holds nothing, it only sends plates on." x 110 15 SOFT)] cons(label("Holds" x 110 15 SOFT) holds))
+        mapcat: \(vector(frame([x card-y(_) 420 CARD-H] LINE) label("Empty, pick a rule below" (x + 20) (card-y(_) + 48) 15 SOFT))) range(count(rules) k.slots)
+        vector: label(if(full "Remove a rule to make room for another" "Add a rule") x (SHELF-Y - 24) 15 SOFT)
+  ui =: reduce(\(rule-card(_1 s id _2)) ui range(count(rules)))
+  =>: reduce(\(shelf-button(_1 s nth(k.can _2) _2 full)) ui range(count(k.can)))
+
+defn shelf-button(ui s name i full):
+  recipe =: get(s.data.recipes name)
+  y =: SHELF-Y + (i * 37)
+  ui =: ui-button(ui str("add/" name) [PANEL-X y 420 33] "" {"disabled" full})
+  =>: apply(ui-draw ui label(recipe.name (PANEL-X + 14) (y + 7) 16 if(full OFF INK)) recipe-picture(recipe.rule (PANEL-X + 150) (y + 17)))
+
+defn panel-events(s ui):
+  id =: s.sel
+  rules =: get(s.program id)
+  s2 =: reduce(\(if((_1.program == s.program) card-events(_1 ui id _2) _1)) s range(count(rules)))
+  added =: first(filter(\(ui-clicked?(ui str("add/" _))) get(machine-of(s.data id) "can")))
+  =>: if(added add-rule(s2 id added) s2)
+
+# ---- the top ----
+
+defn top(ui s):
+  names =: vector("Pause" "1x" "4x" "16x")
+  ui =: ui-draw(ui box([0 0 W 44] INK) label("Rulewright" 16 9 22 CARD))
+  ui =: reduce(\(ui-button(_1 str("speed/" _2) [(170 + (_2 * 62)) 7 58 30] nth(names _2) {"color" if((nth(SPEEDS _2) == s.speed) '#ffd166' '#cfc5b0')})) ui range(4))
+  ui =: ui-button(ui "again" [432 7 120 30] "Restart shift")
+  ui =: ui-button(ui "undo" [846 7 80 30] "Undo" {"disabled" empty?(s.past)})
+  ui =: ui-button(ui "first" [932 7 130 30] "Starting rules" {"disabled" (s.program == s.data.program)})
+  =>: ui-button(ui "best" [1068 7 198 30] "Rules of the best shift" {"disabled" (nil?(s.best) || (s.best.program == s.program))})
+
+defn top-events(s ui):
+  speed =: first(filter(\(ui-clicked?(ui str("speed/" _))) range(4)))
+  cond:
+    speed: assoc(if((over?(s.data s.sh) && (speed > 0)) again(s) s) "speed" nth(SPEEDS speed))
+    ui-clicked?(ui "again"): again(s)
+    ui-clicked?(ui "undo"): undo(s)
+    ui-clicked?(ui "first"): edit(s nil sound-program(s.data nil))
+    ui-clicked?(ui "best"): edit(s nil sound-program(s.data s.best.program))
+    else: s
+
+defn controls(s in):
+  ui =: ui-end(panel(top(ui-begin(s.ui in) s) s))
+  s2 =: panel-events(top-events(s ui) ui)
+  =>: assoc(s2 "ui" ui)

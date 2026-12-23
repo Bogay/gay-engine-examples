@@ -1,0 +1,133 @@
+!ys-0
+
+# The works: belts, items, machines, the order board and the log of shifts.
+
+TILE =: 38
+MAP-Y =: 50
+BOARD-Y =: 526
+
+defn px(r): vector((r.0 * TILE) (MAP-Y + (r.1 * TILE)) (r.2 * TILE) (r.3 * TILE))
+
+defn clicked-machine(s in):
+  m =: when((in.mouse.pressed && not(ui-over?(s.ui))) first(filter(\(_.slots && point-in-rect?([in.mouse.x in.mouse.y] px(_.at))) s.data.machines)))
+  =>: if(m assoc(s "sel" m.id) s)
+
+defn belts-view(s):
+  ls =: s.sh.f.lines
+  paths =: mapv(\(_.path) ls)
+  rs =: mapv(factory-riders ls)
+  cmds =::
+  - {polylines:: paths, width: 0.62, color: '#b9ad95', joint: round}
+  - {polylines:: paths, width: 0.5, color: '#6e675c', joint: round}
+  - riders:: mapv(first rs)
+    regions:: mapv(second rs)
+    paths:: paths
+    speeds:: mapv(\(_.speed) ls)
+    now:: s.sh.f.t
+    sprite: items
+    size: 0.56
+    filter: linear
+  =>: hash-map("group" cmds "x" 0 "y" MAP-Y "scale" TILE)
+
+# A box, its name, a lamp for each rule with the running one lit, how far the
+# work is, and why it stands still when it does.
+defn machine-view(s n):
+  k =: nth(s.data.machines n)
+  m =: nth(s.sh.f.machines n)
+  r =: px(k.at)
+  x =: r.0
+  y =: r.1
+  rules =: get(s.program k.id)
+  on =: when(rules running(m rules))
+  stuck =: when((rules && (s.sh.f.t > 0) && not(over?(s.data s.sh))) machine-state(s n rules))
+  =>:
+    concat:
+      when (k.slots && (s.sel == k.id)):
+        vector: box([(x - 6) (y - 6) (r.2 + 12) (r.3 + 12)] '#ffd166')
+      vector:
+        box([(x - 2) (y - 2) (r.2 + 4) (r.3 + 4)] INK)
+        box(r k.color)
+        label(k.name (x + 8) (y + 5) 17 '#ffffff')
+      when k.slots:
+        mapcat: \(lamp((x + 12 + (_ * 20)) ((y + r.3) - 14) (_ == on) (_ < count(rules)))) range(k.slots)
+      when m.making:
+        vector:
+          box([x ((y + r.3) - 5) (r.2 * (1 - (max(0 (m.done - s.sh.f.t)) / (m.making.ticks * 1.0)))) 5] '#ffffffc0')
+      when on:
+        vector: label(get-in(s.data.recipes [m.making.do "name"]) (x + 8) (y + 27) 13 '#ffffffd0')
+      when stuck:
+        vector:
+          box([x (y + r.3 + 8) max(r.2 (14 + (7 * count(stuck.1)))) 21] CARD)
+          box([x (y + r.3 + 8) 4 21] stuck.0)
+          label(stuck.1 (x + 10) (y + r.3 + 10) 13 INK)
+      when (k.id == "yard"): yard-stock(factory-kind-of(s.sh.f m) m x y)
+
+defn lamp(x y lit there):
+  cond:
+    lit: vector(hash-map("circle" [x y 7] "color" '#fff3c4'))
+    there: vector(hash-map("circle" [x y 5] "color" '#00000060'))
+    else: vector(hash-map("circle" [x y 5] "color" '#00000060' "fill" false "line" 1))
+
+defn yard-stock(kind m x y):
+  row =: \(vector(icon(_1 (x + 26) (y + _2) 26) label(get(m.in _1 0) (x + 48) ((y + _2) - 11) 20 '#ffffff') label(str("of " second(get(kind.on _1))) (x + 76) ((y + _2) - 7) 14 '#ffffffa0')))
+  =>: concat(row("plate" 52) row("gear" 84))
+
+# ---- the order board ----
+
+defn order-view(s i):
+  sh =: s.sh
+  o =: nth(s.data.orders i)
+  sent =: nth(sh.sent i nil)
+  now? =: (i == count(sh.sent))
+  x =: 12 + (i * 117)
+  y =: BOARD-Y + 26
+  left =: o.due - quot(sh.f.t RATE)
+  word =:
+    cond:
+      sent: vector(GO str("sent at " sent " s"))
+      (sent == false): vector(BAD "missed")
+      now?: vector(if((left < 6) BAD INK) str(left " s left"))
+      else: vector(SOFT str("due at " o.due " s"))
+  item =: \(when((get(o _1) > 0) vector(icon(_1 (x + 20 + _2) (y + 28) 26) label(get(o _1) (x + 37 + _2) (y + 16) 20 INK))))
+  =>:
+    concat:
+      vector(box([x y 111 100] if(now? CARD '#ded5c1')) box([x y 111 5] if((now? || sent) word.0 if((sent == false) BAD LINE))))
+      item("plate" 0)
+      item("gear" if((o.plate > 0) 54 0))
+      vector(label(str(o.pay " coins") (x + 9) (y + 50) 15 INK) label(word.1 (x + 9) (y + 73) 14 word.0))
+
+defn message(s):
+  sh =: s.sh
+  n =: count(s.data.orders)
+  cond:
+    over?(s.data sh):
+      r =: score(s.data sh)
+      =>: str("Shift over with " r.coins " coins, " r.sent " of " n " orders. Change some rules and press a speed to run it again.")
+    (sh.f.t == 0): 'Click a machine, put its rules in order, then press a speed. Every machine can read the order board.'
+    else: ''
+
+defn log-text(r n): str(r.coins " coins, " r.sent "/" n if(r.touched ", changed on the way" ""))
+
+defn board-view(s):
+  n =: count(s.data.orders)
+  sh =: s.sh
+  =>:
+    concat:
+      vector:
+        label("Orders" 12 BOARD-Y 16 SOFT)
+        label-right(str(coins(s.data sh) " coins   (" sh.pay " earned, " sh.coal " coal burnt at " s.data.coal " each)") 825 BOARD-Y 16 INK)
+      mapcat: \(order-view(s _)) range(n)
+      vector:
+        label(if(s.best str("Best shift without a change on the way, " s.best.coins " coins, " s.best.coal " coal") "Best shift without a change on the way, none yet") 12 668 16 INK)
+        label(str("Last shifts   " if(empty?(s.log) "none yet" join("   |   " mapv(\(log-text(_ n)) take(4 reverse(s.log)))))) 12 692 14 SOFT)
+
+defn clock(s): label-right(str(quot(s.sh.f.t RATE) " s") 825 10 20 CARD)
+
+defn view(s):
+  concat:
+    vector(box([834 44 446 676] '#efe9db') belts-view(s))
+    mapcat(\(machine-view(s _)) range(count(s.data.machines)))
+    vector(label(message(s) 12 (MAP-Y + 4) 16 INK))
+    board-view(s)
+    ui-view(s.ui)
+    vector(clock(s))

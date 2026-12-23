@@ -1,0 +1,72 @@
+# The factory package on factories nobody drew: 60 random ones, with loops,
+# belts shorter than their gap and machines of every sort. In each, sleeping
+# machines are compared with the same machines woken every tick in reverse
+# order. Then two rules that take the same item, and own rules in a save.
+
+kinds =::
+  mine: {rules: [{make: {ore: 1}, ticks: 5}]}
+  fast: {rules: [{make: {ore: 1, plate: 2}, ticks: 0}]}
+  smelt: {rules: [{take: {ore: 2}, make: {plate: 1}, ticks: 13}]}
+  two: {store: 3, rules: [{take: {plate: 1}, make: {wire: 2}, ticks: 7, when: [[wire, '<', 6]]}, {take: {wire: 3, ore: 1}, make: {gear: 1}, ticks: 20}]}
+  junction: {rules: [{pass: any}]}
+  sort: {rules: [{pass: ore, to: 1}, {pass: any, to: 0}]}
+  eatsome: {room: 1, rules: [{eat: [plate, gear]}, {take: {ore: 1}, make: {gear: 3}, ticks: 3}, {pass: any}]}
+  spill: {rules: [{pass: ore, to: 0, free: true, when: [[want, '>', 1]]}, {pass: any, to: 1, free: true}, {pass: [plate, ore], when: [[want, '<', 3]]}]}
+  moody: {keep: [heat], rules: [{take: {ore: 1}, make: {heat: 3}, ticks: 4, when: [[heat, '<', 4]]}, {take: {ore: 2}, make: {plate: 1}, ticks: 6, when: [[want, '>', 2], [plate, '<', 2]]}]}
+  hub: {rules: [{eat: any}]}
+names =: vector("mine" "fast" "mine" "smelt" "two" "junction" "junction" "sort" "eatsome" "hub" "spill" "moody" "spill" "moody")
+
+# -- random factories --
+defn rnd(s): rem(((s * 1103515245) + 12345) 2147483648)
+defn pickr(s n): rem(quot(s 1024) n)
+defn mk(seed):
+  loop i 0, s seed, f factory-new(kinds):
+    if (i >= 12):
+      vector: f s
+      recur: (i + 1) rnd(s) factory-machine(f nth(names pickr(s 14)) 0 0)
+defn net(seed):
+  r =: mk(seed)
+  loop i 0, s r.1, f r.0:
+    if (i >= 18):
+      =>: f
+      else:
+        s2 =: rnd(s)
+        s3 =: rnd(s2)
+        s4 =: rnd(s3)
+        a =: pickr(s 12)
+        b =: pickr(s2 12)
+        f2 =: if((a == b) f factory-line(f a b [[0 0] [(1 + pickr(s3 4)) 0]] {"speed" nth([1 4 9 16] pickr(s4 4)) "gap" nth([3 5 8] pickr(rnd(s4) 3))}))
+        =>: recur((i + 1) rnd(rnd(s4)) f2)
+defn awake(f):
+  ids =: vec(range(count(f.machines)))
+  t =: f.t + 1
+  =>: factory-step(assoc(f "machines" mapv(\(assoc(_ "next" t)) f.machines) "wheel" {t vec(reverse(ids))}))
+defn plain(f): vector(mapv(\(dissoc(_ "next")) f.machines) mapv(\(dissoc(_ "full")) f.lines) f.eaten)
+# The signal some machines read, a new value every 17 ticks.
+defn want(f i): factory-signal(f "want" rem(quot(i 17) 5))
+defn apart(f g n):
+  loop i 0, f f, g g:
+    cond:
+      (plain(f) != plain(g)): i
+      (i >= n): nil
+      else: recur((i + 1) factory-step(want(f i)) awake(want(g i)))
+defn try-net(i):
+  n =: net(i * 7717)
+  =>: vector(i apart(n n 250))
+bad =: filterv(\(some?(_.1)) mapv(\(try-net(_)) range(1 61)))
+defn all(ks kinds): reduce(\(factory-machine(_1 _2 0 0)) factory-new(kinds) ks)
+
+# -- the rule with the larger take isn't starved by the first --
+kk =: assoc(kinds "alt" {"rules" vector({"take" {"ore" 1 "zz" 1} "make" {"a" 1}} {"take" {"ore" 6} "make" {"b" 1} "ticks" 5})})
+g =: factory-line(factory-line(all(["mine" "alt" "hub"] kk) 0 1 [[0 0] [3 0]]) 1 2 [[0 0] [3 0]])
+gg =: nth(iterate(factory-step g) 800)
+
+# -- a machine's own rules, from a save --
+h =: factory-line(factory-line(all(["mine" "smelt" "hub"] kinds) 0 1 [[0 0] [3 0]]) 1 2 [[0 0] [3 0]])
+h =: factory-set-rules(h 1 vector({"take" {"ore" 1} "make" {"w" 2} "ticks" 3} {"take" {"w" 3} "make" {"g" 1} "ticks" 4}))
+h =: nth(iterate(factory-step h) 200)
+hb =: factory-load(kinds json/load(json/dump(factory-save(h))))
+=>: check(
+  expect("sleeping changes nothing in any of them" bad [])
+  expect("a rule that takes six gets them" (get(gg.eaten "b" 0) > 5) true)
+  expect("own rules go on after a save" nth(iterate(factory-step hb) 300).eaten nth(iterate(factory-step h) 300).eaten))
