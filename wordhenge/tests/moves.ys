@@ -1,0 +1,65 @@
+!ys-0
+
+# The picture eases from one state to the next (src/42-moves.ys). None of that may
+# reach the rules: with keys on every tick, in the middle of every transition, the
+# game is where it is for somebody who waits for each one to end.
+
+s0 =: test-init(1)
+defn key(k): hash-map("pressed" vector(k))
+defn keys-in(s ks): test-run(s mapv(key ks))
+WAIT =: vec(repeat(130 {}))
+defn slowly(s ks): test-run(s vec(mapcat(\(cons(key(_) WAIT)) ks)))
+# The rules alone, without `remember`.
+defn bare-step(s k): think(s {"pressed" hash-map(k true) "repeated" {} "mouse" {}})
+defn bare(s ks): reduce(bare-step s ks)
+defn go(n k): repeat(n k)
+
+# All of the game but the clock and what a room cost in time.
+defn game(s): dissoc(s "pic" "t" "t0" "cost")
+defn costs(s): mapv(\(when(_ dissoc(_ "ticks"))) s.cost)
+
+room24 =: keys-in(s0 go(23 "n"))
+START =: concat(["enter"] go(4 "right") ["down"] go(5 "right") ["enter"])
+OVER =: concat(START ["enter" "down" "down"] go(5 "left") ["enter" "enter"] go(2 "left") go(3 "down") go(24 "right"))
+CAUGHT =: concat(START go(3 "right") ["enter"])
+AGAIN =: concat(CAUGHT ["enter" "right" "enter" "right" "enter" "r" "enter"])
+MASHED =: go(9 "enter")
+ways =: vector(OVER CAUGHT AGAIN MASHED concat(OVER ["enter"]) concat(CAUGHT ["n" "b" "enter"]))
+
+fast =: mapv(\(keys-in(room24 _)) ways)
+slow =: mapv(\(slowly(room24 _)) ways)
+alone =: mapv(\(bare(room24 _)) ways)
+
+# In the picture: a line has just been spoken, and then its answer is over.
+spoken =: keys-in(room24 concat(["enter"]))
+settled =: test-run(spoken WAIT)
+defn water(s): level(s "water")
+half =: test-run(spoken vec(repeat(46 {})))
+twice =: keys-in(half ["enter"])
+stepping =: keys-in(settled ["right"])
+defn all-drawn?(s ks): every?(\(some?(first(_))) mapv(view reductions(\(test-step(_1 key(_2))) s ks)))
+
+# Every room as you come in, with the first stele emptied, and on the way there.
+defn emptied(s): remember(s merge(s hash-map("world" world(s.room assoc(s.slots 0 [])))))
+defn drawn(n):
+  s =: enter(s0 n)
+  =>: mapv(\(some?(seq(view(_)))) vector(s emptied(remember(s s)) test-run(emptied(remember(s s)) vec(repeat(20 {})))))
+# The door of room 1 opens as the tile goes in.
+opened =: test-run(s0 mapv(key concat(["right" "2"] go(10 "right") ["2"])))
+defn door(s): level(s "door")
+
+=>: check(
+  expect("every room can be drawn, at rest and on the move" mapv(drawn range(25)) vec(repeat(25 [true true true])))
+  expect("a door counts as open at once, and is seen to open" [opened.world.state.door (door(opened) < 0.1) (0 < door(test-run(opened vec(repeat(20 {})))) < 1) door(test-run(opened WAIT))] [1 true true 1])
+  expect("room 24 can be walked through without waiting" [get(nth(fast 0) "won") get(nth(fast 0) "caught")] [true 0])
+  expect("keys on every tick give the same game as keys with a wait between" mapv(game fast) mapv(game slow))
+  expect("and the same as the rules without the picture" mapv(game fast) mapv(game alone))
+  expect("what a room cost is the same but for its time" mapv(costs fast) mapv(costs slow))
+  expect("the count of being caught is right at once" mapv(\(_.caught) fast) mapv(\(_.caught) alone))
+  expect("the level that counts changes at once, the one shown does not" [spoken.world.state.water water(spoken)] [2 3])
+  expect("on the way it lies between" (2 < water(half) < 3) true)
+  expect("a line spoken meanwhile starts from what is shown" [twice.world.state.water (abs((water(twice) - water(half))) < 0.1)] [3 true])
+  expect("at rest the picture shows what counts" [water(settled) shown-foot(settled) veil(settled)] [2 foot(settled.room settled.pos) 0])
+  expect("a step slides, and ends in the cell" [stepping.pos (shown-foot(stepping).0 < 2) shown-foot(test-run(stepping WAIT))] [[2 2] true foot(stepping.room [2 2])])
+  expect("a room can be drawn on every tick of a hurry" mapv(\(all-drawn?(room24 _)) ways) mapv(\(boolean(_)) ways))
+  expect("what the picture keeps does not pile up" (count(get(nth(fast 3) "pic").drops) < 10) true))
