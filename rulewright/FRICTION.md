@@ -5,8 +5,8 @@ What making a small rule editor and a production line showed about GAY Engine, o
 
 | What | Number |
 |---|---|
-| An update at 1x, with the panel | 0.7 ms |
-| An update at 16x, with the panel | 0.9 ms |
+| An update at 1x, with the panel, 8 machines | 1.0 ms |
+| An update at 16x, with the panel, 8 machines | 1.3 ms |
 | A whole shift of 118 seconds, without a picture | about 70 ms |
 
 ## What worked well
@@ -19,6 +19,10 @@ What making a small rule editor and a production line showed about GAY Engine, o
   of recipes drawn between them by `ui-draw`.
 - **The random factories in the plugin's tests** also run the new rules, with a signal that
   changes every 17 ticks, against machines that never sleep.
+
+- **Letting players build took no engine change.** The layout is a map in the state, belts find their
+  way with a short breadth-first search, and undo keeps old layouts because they cost nothing to keep.
+- **`gay fuzz` with the build keys** played 119 random runs in a minute and found nothing.
 
 ## Friction
 

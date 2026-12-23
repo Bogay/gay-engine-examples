@@ -1,7 +1,7 @@
 !ys-0
 
-# The panel at the right with the chosen machine's rules, the buttons at the
-# top and the order board at the bottom.
+# The panel at the right with the chosen machine's rules, and the buttons at
+# the top.
 
 INK =: '#2a2723'
 SOFT =: '#857c6c'
@@ -51,7 +51,7 @@ defn seconds(ticks):
 
 defn recipe-picture(rule x y):
   if rule.pass:
-    then: vector(icon(rule.pass (x + 12) y 22) arrow((x + 30) y SOFT) label(nth(["press" "yard"] rule.to) (x + 46) (y - 9) 15 INK))
+    then: conj(vec(map-indexed(\(icon(_2 (x + 12 + (_1 * 24)) y 20) ) rule.pass)) arrow((x + 104) y SOFT))
     else:
       a =: goods(rule.take x y)
       b =: goods(rule.make (a.1 + 18) y)
@@ -59,7 +59,6 @@ defn recipe-picture(rule x y):
 
 # ---- what a rule is doing ----
 
-defn machine-no(data id): first(filter(\(get(nth(data.machines _) "id") == id) range(count(data.machines))))
 defn plural(n item): if((n == 1) str("1 " item) str(n " " item if(in?(item ["plate" "gear"]) "s" "")))
 
 # The place in the list of the rule that is running, or nil. After a change
@@ -75,11 +74,15 @@ defn full-belt?(f m to):
   room =: factory-impl-room(nth(f.lines nth(m.outs to)))
   =>: nil?(room) || (room > (f.t + 8))
 
-# [colour text] for rule i of machine n: running, off, waiting or ready.
-defn rule-state(s n rules i):
+# What a rule is called, and what the plugin makes of it.
+defn rule-name(s r): if((r.do == "send") str("To " name-of(s.data s.layout r.to)) get-in(s.data.recipes [r.do "name"]))
+defn rule-of(s id r): package-rule(s.data s.sh id r)
+
+# [colour text] for rule i of a machine: running, off, waiting or ready.
+defn rule-state(s id rules i):
   f =: s.sh.f
-  m =: nth(f.machines n)
-  r =: nth(package-rules(s.data rules) i)
+  m =: machine-in(s.sh id)
+  r =: rule-of(s id nth(rules i))
   w =: first(r.when)
   now =: when(w factory-reads(f m w.0))
   lack =: when(r.take missing(m r.take))
@@ -88,13 +91,13 @@ defn rule-state(s n rules i):
     (w && not(factory-when?(f m r))): vector(OFF str("Off, " get(s.data.sensors w.0) " " if((now < 0) str("0, " (- now) " spare") now)))
     lack: vector(WAIT str("Waits for " plural(get(r.take lack) lack) ", has " get(m.in lack 0)))
     (r.pass && full-belt?(f m r.to)): vector(WAIT "That belt is full")
-    r.pass: vector(GO "Sends the next plate")
+    r.pass: vector(GO "Sends what comes next")
     (not(m.making) && (count(m.out) >= 4)): vector(WAIT "Its way out is full")
     else: vector(OFF "Could run, but another rule is busy")
 
 # The machine as a whole, for the picture: [colour text], nil when it works.
-defn machine-state(s n rules):
-  states =: mapv(\(rule-state(s n rules _)) range(count(rules)))
+defn machine-state(s id rules):
+  states =: mapv(\(rule-state(s id rules _)) range(count(rules)))
   =>:
     cond:
       empty?(states): vector(BAD "no rules")
@@ -108,12 +111,10 @@ defn card-y(i): 146 + (i * (CARD-H + 8))
 defn rule-card(ui s id i):
   rules =: get(s.program id)
   r =: nth(rules i)
-  k =: machine-of(s.data id)
-  n =: machine-no(s.data id)
-  recipe =: get(s.data.recipes r.do)
+  k =: kind-of(s.data s.layout id)
   x =: PANEL-X
   y =: card-y(i)
-  st =: rule-state(s n rules i)
+  st =: rule-state(s id rules i)
   key =: \(str(id "/" i "/" _))
   w =: r.when
   sensors =: vec(concat(["always"] mapv(\(str("when " get(s.data.sensors _))) k.reads)))
@@ -125,11 +126,11 @@ defn rule-card(ui s id i):
           box([x y 420 CARD-H] CARD)
           box([x y 6 CARD-H] st.0)
           label((i + 1) (x + 18) (y + 8) 24 INK)
-          label(recipe.name (x + 44) (y + 13) 17 INK)
-        recipe-picture: recipe.rule (x + 150) (y + 24)
+          label(rule-name(s r) (x + 44) (y + 13) 17 INK)
+        recipe-picture: rule-of(s id r) (x + 150) (y + 24)
         vector:
           label(st.1 (x + 20) (y + 89) 14 if((st.0 == OFF) SOFT st.0))
-          label-right(rule-record(s n r) (x + 408) (y + 89) 14 SOFT)
+          label-right(rule-record(s id r) (x + 408) (y + 89) 14 SOFT)
   ui =: ui-button(ui key("up") [(x + 332) (y + 9) 26 28] "" {"disabled" (i == 0)})
   ui =: ui-button(ui key("down") [(x + 361) (y + 9) 26 28] "" {"disabled" (i >= (count(rules) - 1))})
   ui =: ui-button(ui key("drop") [(x + 390) (y + 9) 26 28] "x")
@@ -155,7 +156,7 @@ defn first-number(sensor): if((sensor == "time-left") 10 0)
 defn card-events(s ui id i):
   key =: \(str(id "/" i "/" _))
   r =: nth(get(s.program id) i)
-  k =: machine-of(s.data id)
+  k =: kind-of(s.data s.layout id)
   w =: r.when
   cond:
     ui-clicked?(ui key("drop")): drop-rule(s id i)
@@ -173,44 +174,55 @@ defn card-events(s ui id i):
 
 SHELF-Y =: 536
 
-defn holds-row(s n k):
-  m =: nth(s.sh.f.machines n)
+defn holds-row(s id k):
+  m =: machine-in(s.sh id)
   items =: filter(\(some?(get(s.data.sensors _)) && not(clojure::string/includes?(_ "-"))) k.reads)
   =>: mapcat(\(vector(icon(nth(vec(items) _) (PANEL-X + 78 + (_ * 66)) 120 24) label(factory-holds(m nth(vec(items) _)) (PANEL-X + 95 + (_ * 66)) 110 16 INK))) range(count(items)))
 
 defn panel(ui s):
   id =: s.sel
-  k =: machine-of(s.data id)
+  k =: when(id kind-of(s.data s.layout id))
+  cond:
+    not(k): ui-draw(ui label("Click a machine to see its rules." PANEL-X 110 15 SOFT))
+    not(k.slots): plain-panel(ui s id k)
+    else: rules-panel(ui s id k)
+
+defn panel-head(s id k):
+  vector: box([PANEL-X 60 8 34] k.color) label(name-of(s.data s.layout id) (PANEL-X + 18) 58 28 INK)
+
+defn plain-panel(ui s id k):
+  apply: ui-draw ui conj(panel-head(s id k) label("It does one thing and takes no rules." PANEL-X 110 15 SOFT))
+
+defn rules-panel(ui s id k):
   rules =: get(s.program id)
   x =: PANEL-X
   full =: count(rules) >= k.slots
-  holds =: holds-row(s machine-no(s.data id) k)
+  holds =: holds-row(s id k)
+  can =: shelf(s.data s.layout id)
   ui =:
     apply ui-draw ui:
       concat:
-        vector:
-          box([x 60 8 34] k.color)
-          label(k.name (x + 18) 58 28 INK)
-        identity: if(empty?(holds) [label("Holds nothing, it only sends plates on." x 110 15 SOFT)] cons(label("Holds" x 110 15 SOFT) holds))
+        panel-head: s id k
+        identity: if(empty?(holds) [label("Holds nothing, it only sends goods on." x 110 15 SOFT)] cons(label("Holds" x 110 15 SOFT) holds))
         mapcat: \(vector(frame([x card-y(_) 420 CARD-H] LINE) label("Empty, pick a rule below" (x + 20) (card-y(_) + 48) 15 SOFT))) range(count(rules) k.slots)
         vector:
-          label(if(full "Remove a rule to add another" "Add a rule") x (SHELF-Y - 24) 15 SOFT)
+          label(cond(empty?(can) "Lay a belt from it to give it a rule" full "Remove a rule to add another" true "Add a rule") x (SHELF-Y - 24) 15 SOFT)
           label-right("The first rule that can run, runs." (x + 420) (SHELF-Y - 24) 15 SOFT)
   ui =: reduce(\(rule-card(_1 s id _2)) ui range(count(rules)))
-  =>: reduce(\(shelf-button(_1 s nth(k.can _2) _2 full)) ui range(count(k.can)))
+  =>: reduce(\(shelf-button(_1 s id nth(can _2) _2 full)) ui range(count(can)))
 
-defn shelf-button(ui s name i full):
-  recipe =: get(s.data.recipes name)
+defn shelf-button(ui s id r i full):
   y =: SHELF-Y + (i * 37)
-  ui =: ui-button(ui str("add/" name) [PANEL-X y 420 33] "" {"disabled" full})
-  =>: apply(ui-draw ui label(recipe.name (PANEL-X + 14) (y + 7) 16 if(full OFF INK)) recipe-picture(recipe.rule (PANEL-X + 150) (y + 17)))
+  ui =: ui-button(ui str("add/" i) [PANEL-X y 420 33] "" {"disabled" full})
+  =>: apply(ui-draw ui label(rule-name(s r) (PANEL-X + 14) (y + 7) 16 if(full OFF INK)) recipe-picture(rule-of(s id r) (PANEL-X + 150) (y + 17)))
 
 defn panel-events(s ui):
   id =: s.sel
   rules =: get(s.program id)
+  can =: if(rules shelf(s.data s.layout id) [])
   s2 =: reduce(\(if((_1.program == s.program) card-events(_1 ui id _2) _1)) s range(count(rules)))
-  added =: first(filter(\(ui-clicked?(ui str("add/" _))) get(machine-of(s.data id) "can")))
-  =>: if(added add-rule(s2 id added) s2)
+  added =: first(filter(\(ui-clicked?(ui str("add/" _))) range(count(can))))
+  =>: if(added add-rule(s2 id nth(can added)) s2)
 
 # ---- the top ----
 
@@ -219,24 +231,32 @@ defn top(ui s):
   ui =: ui-draw(ui box([0 0 W 44] INK) label("Rulewright" 16 9 22 CARD))
   ui =: reduce(\(ui-button(_1 str("speed/" _2) [(170 + (_2 * 62)) 7 58 30] nth(names _2) {"color" if((nth(SPEEDS _2) == s.speed) '#ffd166' '#cfc5b0')})) ui range(4))
   ui =: ui-button(ui "again" [432 7 120 30] "Restart shift")
+  ui =: ui-button(ui "orders" [562 7 120 30] get-in(s.data.contracts [s.contract "name"]))
   ui =: ui-button(ui "undo" [846 7 80 30] "Undo" {"disabled" empty?(s.past)})
-  ui =: ui-button(ui "first" [932 7 130 30] "Starting rules" {"disabled" (s.program == s.data.program)})
-  =>: ui-button(ui "best" [1068 7 198 30] "Rules of the best shift" {"disabled" (nil?(s.best) || (s.best.program == s.program))})
+  ui =: ui-button(ui "first" [932 7 130 30] "Starting rules" {"disabled" (s.program == sound-program(s.data s.layout nil))})
+  best =: best-of(s)
+  =>: ui-button(ui "best" [1068 7 198 30] "Works of the best shift" {"disabled" (nil?(best) || ((best.program == s.program) && (best.layout == s.layout)))})
 
 defn top-events(s ui):
   speed =: first(filter(\(ui-clicked?(ui str("speed/" _))) range(4)))
   cond:
     speed: assoc(if((over?(s.data s.sh) && (speed > 0)) again(s) s) "speed" nth(SPEEDS speed))
     ui-clicked?(ui "again"): again(s)
-    ui-clicked?(ui "undo"): undo(s)
-    ui-clicked?(ui "first"): edit(s nil sound-program(s.data nil))
-    ui-clicked?(ui "best"): edit(s nil sound-program(s.data s.best.program))
+    ui-clicked?(ui "orders"): other-orders(s)
+    ui-clicked?(ui "undo"): undo(drop-tool(s))
+    ui-clicked?(ui "first"): edit(s nil sound-program(s.data s.layout nil))
+    ui-clicked?(ui "best"): back-to-best(drop-tool(s))
     else: s
+
+defn back-to-best(s):
+  best =: best-of(s)
+  layout =: sound-layout(s.data best.layout)
+  =>: change(s nil layout sound-program(s.data layout best.program))
 
 defn controls(s in):
   ui =: page-buttons(top(ui-begin(s.ui in) s) s)
-  ui =: ui-end(if((s.page == "report") report(ui s) panel(ui s)))
+  ui =: ui-end(case(s.page "report" report(ui s) "build" build-page(ui s) panel(ui s)))
   s2 =: top-events(s ui)
-  s2 =: if((s.page == "report") s2 panel-events(s2 ui))
-  page =: cond(ui-clicked?(ui "page/rules") "rules" ui-clicked?(ui "page/report") "report" true s2.page)
-  =>: merge(s2 {"ui" ui "page" page})
+  s2 =: case(s.page "report" s2 "build" build-events(s2 ui) panel-events(s2 ui))
+  page =: first(filter(\(ui-clicked?(ui str("page/" _))) ["build" "rules" "report"]))
+  =>: merge(s2 {"ui" ui "page" (page || s2.page)})

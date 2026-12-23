@@ -1,0 +1,212 @@
+!ys-0
+
+# Where machines and belts stand. A layout is plain data and never changes in
+# place: {"machines" [{"id" "kind" "at" [x y]} ...] "belts" [{"from" "to"
+# "tiles" [[x y] ...]} ...]}. A belt's tiles go from one of its first machine's
+# own to one of its second's. A change that isn't allowed returns nil.
+
+defn machine-at(layout id): first(filter(\(_.id == id) layout.machines))
+defn kind-of(data layout id): get(data.kinds get(machine-at(layout id) "kind"))
+defn belt-key(b): str(b.from ">" b.to)
+defn belt-named(layout key): first(filter(\(belt-key(_) == key) layout.belts))
+defn belts-from(layout id): filterv(\(_.from == id) layout.belts)
+
+# "Smelter 2" for smelter-2.
+defn name-of(data layout id):
+  m =: machine-at(layout id)
+  k =: get(data.kinds m.kind)
+  =>: if((id == m.kind) k.name str(k.name " " subs(id (count(m.kind) + 1))))
+
+defn tile-key(t): t.0 + (t.1 * 64)
+defn area(data m): into(vec(m.at) get-in(data.kinds [m.kind "size"]))
+defn tiles-in(r): vec(for([y range(r.1 (r.1 + r.3)) x range(r.0 (r.0 + r.2))] vector(x y)))
+defn inside?(r t): (t.0 >= r.0) && (t.1 >= r.1) && (t.0 < (r.0 + r.2)) && (t.1 < (r.1 + r.3))
+defn machine-on(data layout t): first(filter(\(inside?(area(data _) t)) layout.machines))
+defn belt-on(layout t): last(filter(\(some(\(_ == t) _.tiles)) layout.belts))
+
+# ---- what is taken ----
+# The floor as {tile what}: "m" a machine, "h" and "v" a belt going straight
+# across or down, which another belt may cross, and "x" a belt nobody may cross.
+
+defn belt-tiles(taken tiles):
+  reduce _ taken range(1 (count(tiles) - 1)):
+    fn(out i):
+      a =: nth(tiles (i - 1))
+      b =: nth(tiles (i + 1))
+      key =: tile-key(nth(tiles i))
+      =>: assoc(out key cond(get(out key) "x" (a.1 == b.1) "h" (a.0 == b.0) "v" true "x"))
+
+defn taken(data layout):
+  belts =: reduce(\(belt-tiles(_1 _2.tiles)) {} layout.belts)
+  =>: reduce(\(assoc(_1 tile-key(_2) "m")) belts mapcat(\(tiles-in(area(data _))) layout.machines))
+
+defn on-floor?(data t): (t.0 >= 0) && (t.1 >= 1) && (t.0 < data.floor.0) && (t.1 < data.floor.1)
+
+defn can-place?(data layout kind at):
+  k =: get(data.kinds kind)
+  ts =: tiles-in(area(data {"kind" kind "at" at}))
+  field =: when(k.field get(data.fields k.field))
+  used =: taken(data layout)
+  =>: every?(\(on-floor?(data _) && not(get(used tile-key(_))) && (nil?(field) || inside?(field _))) ts)
+
+# ---- a belt's way ----
+
+DIRS =: vector([1 0] [0 1] [-1 0] [0 -1])
+
+# May a belt go on in direction d onto tile t? "ends" are the tiles it is for.
+defn step-to?(data used ends t d):
+  what =: get(used tile-key(t))
+  cond:
+    get(ends tile-key(t)): true
+    not(on-floor?(data t)): false
+    (what == "h"): odd?(d)
+    (what == "v"): even?(d)
+    else: nil?(what)
+
+defn way-back(q i):
+  loop i i, out []:
+    if (i < 0):
+      =>: vec(reverse(out))
+      else:
+        n =: nth(q i)
+        =>: recur(n.3 conj(out vector(n.0 n.1)))
+
+# The shortest way from any of the tiles "from" to any of "to", straight on
+# where it can, or nil. It goes over other belts only straight across.
+defn route(data used from to):
+  ends =: reduce(\(assoc(_1 tile-key(_2) true)) {} to)
+  loop i 0, q mapv(\(vector(_.0 _.1 -1 -1)) from), seen {}:
+    n =: nth(q i nil)
+    cond:
+      nil?(n): nil
+      ((n.2 >= 0) && get(ends tile-key(n))): way-back(q i)
+      else:
+        over =: (n.2 >= 0) && get(used tile-key(n))
+        ds =: cond((n.2 < 0) [0 1 2 3] over vector(n.2) true vector(n.2 rem((n.2 + 1) 4) rem((n.2 + 3) 4)))
+        next =:
+          reduce _ vector(q seen) ds:
+            fn(out d):
+              v =: nth(DIRS d)
+              t =: vector((n.0 + v.0) (n.1 + v.1))
+              mark =: (tile-key(t) * 5) + if(get(used tile-key(t)) (d + 1) 0)
+              =>: if((get(out.1 mark) || not(step-to?(data used ends t d))) out vector(conj(out.0 vector(t.0 t.1 d i)) assoc(out.1 mark true)))
+        =>: recur((i + 1) next.0 next.1)
+
+# A machine's tiles, the middle ones first, so that belts start and end there.
+defn door-tiles(data layout id):
+  r =: area(data machine-at(layout id))
+  far =: \(abs((_.0 + 0.5) - (r.0 + (r.2 / 2.0))) + abs((_.1 + 0.5) - (r.1 + (r.3 / 2.0))))
+  =>: vec(sort-by(far tiles-in(r)))
+
+# The way of a new belt on from "base" (the tiles it has so far, or []), to
+# tile t: into the machine there, or as far as t.
+defn belt-way(data layout from base t):
+  m =: machine-on(data layout t)
+  used =: belt-tiles(taken(data layout) base)
+  start =: if(empty?(base) door-tiles(data layout from) vector(last(base)))
+  used =: if(empty?(base) used assoc(used tile-key(last(base)) "x"))
+  used =: if((count(base) > 1) assoc(used tile-key(first(base)) "m") used)
+  goal =: cond(not(m) vector(t) (m.id == from) nil true door-tiles(data layout m.id))
+  if (goal && (m || nil?(get(used tile-key(t)))) && (m || on-floor?(data t))):
+    then:
+      way =: route(data used start goal)
+      =>: when(way if(empty?(base) way into(vec(base) rest(way))))
+    else: nil
+
+# The belt's corners in tiles, through the middle of each tile.
+defn corners(tiles):
+  turn? =:
+    fn(i):
+      a =: nth(tiles (i - 1))
+      b =: nth(tiles i)
+      c =: nth(tiles (i + 1))
+      =>: ((b.0 - a.0) != (c.0 - b.0)) || ((b.1 - a.1) != (c.1 - b.1))
+  n =: count(tiles) - 1
+  =>: mapv(\(vector((nth(tiles _).0 + 0.5) (nth(tiles _).1 + 0.5))) concat([0] filter(turn? range(1 n)) [n]))
+
+# ---- changes ----
+
+# Why there can't be a belt from one machine to the other, or nil.
+defn no-belt(data layout from to):
+  a =: kind-of(data layout from)
+  b =: kind-of(data layout to)
+  name =: \(name-of(data layout _))
+  cond:
+    (from == to): "A belt has to lead to another machine."
+    a.sends-none: str("Nothing leaves the " a.name ".")
+    (b.takes == false): str(name(to) " takes nothing in.")
+    belt-named(layout str(from ">" to)): str("There is a belt from " name(from) " to " name(to) " already.")
+    (a.sends && (count(belts-from(layout from)) >= 4)): "A splitter has room for four belts out."
+    else: nil
+
+defn add-belt(layout from to tiles): assoc(layout "belts" conj(layout.belts hash-map("from" from "to" to "tiles" tiles)))
+defn remove-belt(layout key): assoc(layout "belts" filterv(\(belt-key(_) != key) layout.belts))
+
+defn free-id(layout kind): first(remove(\(machine-at(layout _)) cons(kind map(\(str(kind "-" _)) iterate(inc 2)))))
+
+defn add-machine(data layout kind at):
+  when ((count(layout.machines) < data.most) && can-place?(data layout kind at)):
+    =>: assoc(layout "machines" conj(layout.machines hash-map("id" free-id(layout kind) "kind" kind "at" at)))
+
+defn touches?(b id): (b.from == id) || (b.to == id)
+
+defn remove-machine(layout id):
+  =>: assoc(layout "machines" filterv(\(_.id != id) layout.machines) "belts" filterv(\(not(touches?(_ id))) layout.belts))
+
+# Moves a machine, and its belts find new ways. nil when one can't.
+defn move-machine(data layout id at):
+  m =: machine-at(layout id)
+  bare =: remove-machine(layout id)
+  when can-place?(data bare m.kind at):
+    moved =: assoc(layout "machines" mapv(\(if((_.id == id) assoc(_ "at" at) _)) layout.machines) "belts" bare.belts)
+    =>:
+      reduce _ moved filter(\(touches?(_ id)) layout.belts):
+        fn(out b):
+          used =: when(out taken(data out))
+          way =: when(out route(data used door-tiles(data out b.from) door-tiles(data out b.to)))
+          =>: when(way add-belt(out b.from b.to way))
+
+# Coins a shift for all that stands.
+defn rent(data layout):
+  tiles =: reduce(\(_1 + max(1 (count(_2.tiles) - 2))) 0 layout.belts)
+  =>: reduce(\(_1 + get-in(data.kinds [_2.kind "rent"])) quot((tiles * data.belt.rent) data.belt.tiles) layout.machines)
+
+# ---- where a layout comes from ----
+
+defn start-layout(data):
+  bare =: hash-map("machines" data.start.machines "belts" [])
+  =>:
+    reduce _ bare data.start.belts:
+      fn(out b):
+        base =: reduce(\(belt-way(data out b.from _1 _2)) [] get(b "via" []))
+        =>: add-belt(out b.from b.to belt-way(data out b.from base get(machine-at(out b.to) "at")))
+
+defn number-pair?(t): vector?(t) && (count(t) == 2) && every?(integer? t)
+
+# Could this belt have been built on this layout?
+defn sound-belt?(data layout b):
+  ts =: get(b "tiles")
+  if (machine-at(layout b.from) && machine-at(layout b.to) && nil?(no-belt(data layout b.from b.to)) && vector?(ts) && (count(ts) > 1) && every?(number-pair? ts)):
+    then:
+      used =: taken(data layout)
+      ends =: reduce(\(assoc(_1 tile-key(_2) true)) {} door-tiles(data layout b.to))
+      way-of =:
+        fn(a b):
+          v =: vector((b.0 - a.0) (b.1 - a.1))
+          =>: first(filter(\(nth(DIRS _) == v) range(4)))
+      ds =: mapv(way-of ts rest(ts))
+      step? =: \(some?(nth(ds _)) && step-to?(data used ends nth(ts (_ + 1)) nth(ds _)) && ((_ == 0) || nil?(get(used tile-key(nth(ts _)))) || (nth(ds _) == nth(ds (_ - 1)))))
+      =>: inside?(area(data machine-at(layout b.from)) first(ts)) && get(ends tile-key(last(ts))) && every?(step? range(count(ds)))
+    else: false
+
+# A layout from a save, checked against the data of now: what can't stand is
+# left out, and one without its yard is the starting one.
+defn sound-layout(data layout):
+  good-machine? =: \(map?(_2) && string?(_2.id) && get(data.kinds _2.kind) && number-pair?(_2.at) && not(machine-at(_1 _2.id)) && clojure::string/starts-with?(_2.id _2.kind) && can-place?(data _1 _2.kind _2.at))
+  ms =: when(map?(layout) layout.machines)
+  bare =: reduce(\(if(good-machine?(_1 _2) assoc(_1 "machines" conj(_1.machines _2)) _1)) {"machines" [] "belts" []} if(vector?(ms) take(data.most ms) []))
+  if machine-at(bare "yard"):
+    then:
+      bs =: layout.belts
+      =>: reduce(\(if((map?(_2) && sound-belt?(data _1 _2)) add-belt(_1 _2.from _2.to _2.tiles) _1)) bare if(vector?(bs) bs []))
+    else: start-layout(data)

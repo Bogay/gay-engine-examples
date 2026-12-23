@@ -8,14 +8,53 @@ BOARD-Y =: 526
 
 defn px(r): vector((r.0 * TILE) (MAP-Y + (r.1 * TILE)) (r.2 * TILE) (r.3 * TILE))
 
-defn clicked-machine(s in):
-  m =: when((in.mouse.pressed && not(ui-over?(s.ui))) first(filter(\(_.slots && point-in-rect?([in.mouse.x in.mouse.y] px(_.at))) s.data.machines)))
-  =>: if(m merge(s {"sel" m.id "page" "rules"}) s)
+# ---- the floor and what is being built ----
+
+defn fields-view(s):
+  tints =: hash-map("ore" '#d8c0aa' "coal" '#c4bbab')
+  =>: mapcat(\(vector(box(px(get(s.data.fields _)) get(tints _)) label(str(_ " field") (px(get(s.data.fields _)).0 + 6) ((px(get(s.data.fields _)).1 + (5 * TILE)) - 18) 12 '#00000070'))) keys(s.data.fields))
+
+defn grid-view(s):
+  w =: s.data.floor.0 * TILE
+  h =: s.data.floor.1 * TILE
+  down =: mapv(\(vector((_ * TILE) (MAP-Y + TILE) 1 (h - TILE))) range(1 (s.data.floor.0 + 1)))
+  across =: mapv(\(vector(0 (MAP-Y + (_ * TILE)) w 1)) range(1 (s.data.floor.1 + 1)))
+  =>: vector(hash-map("rects" vec(mapcat(identity concat(down across))) "color" '#0000001c'))
+
+defn way-view(tiles color):
+  points =: vec(mapcat(\(vector(_.0 _.1)) corners(tiles)))
+  =>: hash-map("group" [{"polylines" [points] "width" 0.3 "color" color "joint" "round"}] "x" 0 "y" MAP-Y "scale" TILE)
+
+defn draft-view(s):
+  base =: get(s.draft "base")
+  way =: get(s.hover "way")
+  at =: get(s.hover "tile")
+  line =: way || when((base && (count(base) > 1)) base)
+  no-way =: when((at && not(way)) frame(px([at.0 at.1 1 1]) BAD))
+  =>: keep(identity vector(when(line way-view(line '#ffd166')) no-way))
+
+defn ghost-view(s):
+  g =: s.ghost
+  when g:
+    r =: px(area(s.data g))
+    =>: vector(box(r if(g.ok '#3f9a5f90' '#c23f2e90')) frame(r if(g.ok GO BAD)) label(get-in(s.data.kinds [g.kind "name"]) (r.0 + 8) (r.1 + 5) 15 '#ffffff'))
+
+# ---- belts ----
+
+# What is stuck at the end of a belt because the machine there has no use for
+# it at all: [item place], or nil.
+defn unwanted(sh l):
+  item =: when((l.head < count(l.items)) nth(l.items (l.head + 1)))
+  when item:
+    on =: get(factory-kind-of(sh.f nth(sh.f.machines l.to)) "on")
+    n =: count(l.path)
+    =>: when(not((get(on item) || get(on "any")) || (sh.f.t < factory-impl-arrives(l))) vector(item nth(l.path (n - 4)) nth(l.path (n - 3)) nth(l.path (n - 2)) nth(l.path (n - 1))))
 
 defn belts-view(s):
-  ls =: s.sh.f.lines
+  ls =: filterv(\(not(_.gone)) s.sh.f.lines)
   paths =: mapv(\(_.path) ls)
   rs =: mapv(factory-riders ls)
+  picked =: when((s.belt && (s.page == "build")) belt-named(s.layout s.belt))
   cmds =::
   - {polylines:: paths, width: 0.62, color: '#b9ad95', joint: round}
   - {polylines:: paths, width: 0.5, color: '#6e675c', joint: round}
@@ -27,27 +66,42 @@ defn belts-view(s):
     sprite: items
     size: 0.56
     filter: linear
-  =>: hash-map("group" cmds "x" 0 "y" MAP-Y "scale" TILE)
+  =>: concat([hash-map("group" cmds "x" 0 "y" MAP-Y "scale" TILE)] if(picked [way-view(picked.tiles '#ffd16690')] []))
+
+# A way to see which way the picked machine's belts go: an arrow in each.
+defn arrows-view(s):
+  one =:
+    fn(b):
+      i =: quot(count(b.tiles) 2)
+      p =: nth(b.tiles (i - 1))
+      q =: nth(b.tiles i)
+      x =: (p.0 + q.0 + 1) * (TILE / 2.0)
+      y =: MAP-Y + ((p.1 + q.1 + 1) * (TILE / 2.0))
+      dx =: (q.0 - p.0) * 7
+      dy =: (q.1 - p.1) * 7
+      =>: hash-map("poly" [[(x + dx) (y + dy)] [((x - dx) - dy) ((y - dy) + dx)] [((x - dx) + dy) ((y - dy) - dx)]] "color" '#ffe9b0')
+  =>: mapv(one s.layout.belts)
 
 # A box, its name, a lamp for each rule with the running one lit, how far the
 # work is, and why it stands still when it does.
-defn machine-view(s n):
-  k =: nth(s.data.machines n)
-  m =: nth(s.sh.f.machines n)
-  r =: px(k.at)
+defn machine-view(s it):
+  id =: it.id
+  k =: get(s.data.kinds it.kind)
+  m =: machine-in(s.sh id)
+  r =: px(area(s.data it))
   x =: r.0
   y =: r.1
-  rules =: get(s.program k.id)
+  rules =: get(s.program id)
   on =: when(rules running(m rules))
-  stuck =: when((rules && (s.sh.f.t > 0) && not(over?(s.data s.sh))) machine-state(s n rules))
+  stuck =: when((rules && (s.sh.f.t > 0) && not(over?(s.data s.sh))) machine-state(s id rules))
   =>:
     concat:
-      when (k.slots && (s.sel == k.id)):
+      when (s.sel == id):
         vector: box([(x - 6) (y - 6) (r.2 + 12) (r.3 + 12)] '#ffd166')
       vector:
         box([(x - 2) (y - 2) (r.2 + 4) (r.3 + 4)] INK)
         box(r k.color)
-        label(k.name (x + 8) (y + 5) 17 '#ffffff')
+        label(name-of(s.data s.layout id) (x + 7) (y + 5) if((r.2 < 100) 14 17) '#ffffff')
       when k.slots:
         mapcat: \(lamp((x + 12 + (_ * 20)) ((y + r.3) - 14) (_ == on) (_ < count(rules)))) range(k.slots)
       when m.making:
@@ -60,7 +114,7 @@ defn machine-view(s n):
           box([x (y + r.3 + 8) max(r.2 (14 + (7 * count(stuck.1)))) 21] CARD)
           box([x (y + r.3 + 8) 4 21] stuck.0)
           label(stuck.1 (x + 10) (y + r.3 + 10) 13 INK)
-      when (k.id == "yard"): yard-stock(factory-kind-of(s.sh.f m) m x y)
+      when (it.kind == "yard"): yard-stock(factory-kind-of(s.sh.f m) m x y)
 
 defn lamp(x y lit there):
   cond:
@@ -101,38 +155,56 @@ defn order-view(s i):
       item("gear" if((o.plate > 0) 54 0))
       vector(label(str(o.pay " coins") (x + 9) (y + 50) 15 INK) label(word.1 (x + 9) (y + 74) if((count(word.1) > 15) 11 14) word.0))
 
+defn stuck-goods(s):
+  l =: first(filter(\(unwanted(s.sh _)) filter(\(not(_.gone)) s.sh.f.lines)))
+  when l:
+    id =: first(filter(\(get(s.sh.ids _) == l.to) keys(s.sh.ids)))
+    =>: vector(l name-of(s.data s.layout id))
+
 defn message(s):
   sh =: s.sh
   n =: count(s.data.orders)
+  stuck =: stuck-goods(s)
   cond:
+    s.note: vector(BAD s.note.0)
+    stuck: vector(BAD str(stuck.1 " has no use for " first(unwanted(sh stuck.0)) ", so that belt stands still."))
     over?(s.data sh):
       r =: score(s.data sh)
-      =>: str("Shift over with " r.coins " coins, " r.sent " of " n " orders. The report at the right says where the time went.")
-    (sh.f.t == 0): 'Click a machine, put its rules in order, then press a speed. Every machine can read the order board.'
-    else: ''
+      =>: vector(INK str("Shift over with " r.coins " coins, " r.sent " of " n " orders. The report at the right says where the time went."))
+    (sh.f.t == 0): vector(INK "Build more at the right, put each machine's rules in order, then press a speed.")
+    else: vector(INK '')
 
 defn log-text(r n): str(r.coins " coins, " r.sent "/" n if(r.touched ", changed on the way" ""))
 
 defn board-view(s):
   n =: count(s.data.orders)
+  best =: best-of(s)
   sh =: s.sh
   =>:
     concat:
       vector:
         label("Orders" 12 BOARD-Y 16 SOFT)
-        label-right(str(coins(s.data sh) " coins   (" sh.pay " earned, " sh.coal " coal burnt at " s.data.coal " each)") 825 BOARD-Y 16 INK)
+        label-right(str(coins(s.data sh) " coins   (" sh.pay " earned, " (sh.coal * s.data.coal) " for coal, " sh.rent " for the works)") 825 BOARD-Y 16 INK)
       mapcat: \(order-view(s _)) range(n)
       vector:
-        label(if(s.best str("Best shift without a change on the way, " s.best.coins " coins, " s.best.coal " coal") "Best shift without a change on the way, none yet") 12 668 16 INK)
-        label(str("Last shifts   " if(empty?(s.log) "none yet" join("   |   " mapv(\(log-text(_ n)) take(4 reverse(s.log)))))) 12 692 14 SOFT)
+        label(if(best str("Best shift without a change on the way, " best.coins " coins, " best.sent " of " n " orders") "Best shift without a change on the way, none yet") 12 668 16 INK)
+        label(str("Last shifts   " if(empty?(log-of(s)) "none yet" join("   |   " mapv(\(log-text(_ n)) take(4 reverse(log-of(s))))))) 12 692 14 SOFT)
 
 defn clock(s): label-right(str(quot(s.sh.f.t RATE) " s") 825 10 20 CARD)
 
 defn view(s):
-  concat:
-    vector(box([834 44 446 676] '#efe9db') belts-view(s))
-    mapcat(\(machine-view(s _)) range(count(s.data.machines)))
-    vector(label(message(s) 12 (MAP-Y + 4) 16 INK))
-    board-view(s)
-    ui-view(s.ui)
-    vector(clock(s))
+  building =: s.page == "build"
+  told =: message(s)
+  =>:
+    concat:
+      vector: box([834 44 446 676] '#efe9db')
+      fields-view: s
+      if building: grid-view(s) []
+      belts-view: s
+      if building: arrows-view(s) []
+      mapcat: \(machine-view(s _)) s.layout.machines
+      if building: concat(draft-view(s) ghost-view(s)) []
+      vector: label(told.1 12 (MAP-Y + 4) 16 told.0)
+      board-view: s
+      ui-view: s.ui
+      vector: clock(s)

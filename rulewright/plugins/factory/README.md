@@ -73,6 +73,8 @@ Rules are plain values, so they can come from a file in `data/` or be made while
 | `factory-new(kinds)` | An empty factory at tick 0. `kinds` maps a name to `{"rules" [...]}`. |
 | `factory-machine(f kind x y)` | Adds a machine and returns the factory. Machines are numbered from 0 as they are added. `x` and `y` are kept for the drawing. |
 | `factory-line(f a b path opts={})` | Adds a belt from machine `a` to machine `b` along `path`, a list of `[x y]` corners in tiles. `"speed"` is the ticks an item takes a tile (16), `"gap"` the least ticks between two items (8). |
+| `factory-remove-line(f id)` | Takes belt `id` away with what rides on it. |
+| `factory-remove-machine(f id)` | Takes machine `id` away with what it holds and every belt that touches it. |
 | `factory-set-rules(f id rules)` | Gives machine `id` rules of its own from now on. What it holds and what it is making stay. |
 | `factory-signal(f name value)` | Sets a number that any machine's `when` can read, from the next tick on. Only the machines that read it wake up. |
 | `factory-withdraw(f id item n)` | Takes `n` of an item out of what machine `id` holds, as for a sale. |
@@ -133,11 +135,15 @@ a frame.
 
 - Items get on at a belt's start and off at its end, nowhere between: a belt that joins another
   joins it at a machine with a `pass` rule.
-- Machines and belts can't be taken away again.
+- A machine or belt that was taken away leaves an entry with `gone` in `f.machines` or `f.lines`, so
+  ids never move; skip those when you draw. A factory that is rebuilt all the time grows by them.
+- `to: 1` in a `pass` rule counts the belts out a machine has now, in the order they were added. After
+  one is taken away, give a machine with such rules new ones.
 - Each machine takes at most one item from each belt in a tick.
 
 ## Tests
 
 `tests/factory.ys` in the game compares a belt with one that moves every item every tick, and a
 factory of sleeping machines with the same one where every machine wakes every tick, in reverse
-order. `tests/random.ys` does the second for 60 random factories.
+order. `tests/random.ys` does the second for 60 random factories, half of which lose and gain belts
+and machines while they run.

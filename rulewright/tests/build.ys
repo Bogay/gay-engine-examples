@@ -1,0 +1,100 @@
+# Laying out the works: belts that find their way, placing, moving and taking
+# away with the mouse, and a shift that goes on under it.
+
+s0 =: test-init(1)
+data =: s0.data
+L0 =: s0.layout
+
+# -- the rules of the floor --
+defn at-of(l id): get(machine-at(l id) "at")
+defn way(l a b): belt-way(data l a [] at-of(l b))
+defn belt(l a b): add-belt(l a b way(l a b))
+grown =: add-machine(data add-machine(data L0 "smelter" [7 9]) "ore-mine" [1 3])
+grown =: belt(belt(belt(grown "ore-mine-2" "smelter-2") "coal-pit" "smelter-2") "smelter-2" "press")
+moved =: move-machine(data L0 "press" [8 9])
+# Two belts that cross: one down through the smelter's belt to the splitter.
+wall =: add-machine(data add-machine(data L0 "splitter" [10 1]) "press" [9 8])
+over =: way(wall "splitter-2" "press-2")
+along =: belt(wall "splitter-2" "press-2")
+bent =: belt-way(data L0 "press" [] [10 10])
+two-legs =: belt-way(data L0 "press" bent at-of(L0 "coal-pit"))
+broken =: update-in(L0 ["belts" 0 "tiles"] \(vec(concat(take(2 _) drop(3 _)))))
+odd-save =: assoc(L0 "machines" into(L0.machines [{"id" "press-2" "kind" "press" "at" [7 4]} {"id" "x" "kind" "oven" "at" [1 1]} 7]))
+
+# -- with the mouse --
+defn tile-x(t): (t.0 + 0.5) * TILE
+defn tile-y(t): MAP-Y + ((t.1 + 0.5) * TILE)
+defn mouse(t more): hash-map("mouse" merge({"x" tile-x(t) "y" tile-y(t)} more))
+defn click(s t): test-run(s [mouse(t {}) mouse(t {"down" true "pressed" true}) mouse(t {"released" true})])
+defn drag-to(s a b): test-run(s [mouse(a {}) mouse(a {"down" true "pressed" true}) mouse(b {"down" true}) mouse(b {"released" true})])
+defn right-click(s t): test-step(s merge(mouse(t {}) {"pressed" ["mouse-right"]}))
+defn key(s k): test-step(s {"pressed" [k]})
+defn kinds(s): mapv(\(_.id) s.layout.machines)
+
+building =: assoc(s0 "page" "build")
+placed =: click(key(s0 "3") [8 10])
+refused =: click(key(s0 "3") [8 5])
+off-field =: click(key(s0 "1") [10 2])
+laid =: click(click(key(placed "6") [2 9]) [8 10])
+by-hand =: click(click(click(click(key(placed "6") [8 10]) [11 11]) [13 11]) [13 10])
+splits =: click(click(key(click(key(s0 "5") [18 2]) "6") [13 4]) [18 2])
+dragged =: drag-to(building [13 9] [9 9])
+unmoved =: drag-to(building [13 9] [8 5])
+gone =: right-click(building [13 9])
+yard =: right-click(building [19 5])
+cut =: right-click(building [11 5])
+picked =: key(click(building [11 5]) "delete")
+undone =: undo(gone)
+
+# -- while a shift runs --
+going =: test-run(assoc(s0 "speed" 4) repeat(150 {}))
+before =: machine-in(going.sh "smelter")
+under-way =: click(key(going "3") [8 10])
+after =: machine-in(under-way.sh "smelter")
+torn =: right-click(assoc(going "page" "build") [13 9])
+on =: test-run(torn repeat(100 {}))
+
+# -- the two sets of orders --
+large =: with-orders(data "large")
+to-order =:: [{do: send, to: yard, when: [need-plate, '>', 0]}, {do: send, to: press}]
+steady =:: [{do: burn, when: [heat, '<', 5]}, {do: smelt}]
+defn earns(d l):
+  =>: score(d run-shift(d l sound-program(d l hash-map("smelter" steady "smelter-2" steady "splitter" to-order))))
+lone =: earns(large L0)
+pair =: earns(large grown)
+other =: other-orders(s0)
+
+defn joins?(l b): inside?(area(data machine-at(l b.from)) first(b.tiles)) && inside?(area(data machine-at(l b.to)) last(b.tiles))
+defn whole?(l): sound-layout(data l) == l
+
+=>: check(
+  expect("the starting belts join their machines" every?(\(joins?(L0 _)) L0.belts) true)
+  expect("a layout comes through a save as it was" [whole?(L0) whole?(grown) whole?(along)] [true true true])
+  expect("a machine needs free floor, and a mine its field" mapv(\(can-place?(data L0 _.0 _.1)) [["press" [8 5]] ["press" [16 10]] ["ore-mine" [10 1]] ["ore-mine" [1 3]] ["press" [19 1]] ["press" [16 0]]]) [false true false true false false])
+  expect("a belt may cross another straight on" [count(over) in?([10 5] over)] [7 true])
+  expect("but not one that turns there" belt-way(data L0 "coal-pit" [] [7 7]) nil)
+  expect("corners picked by hand stay in" [last(bent) in?([10 10] two-legs) first(two-legs)] [[10 10] true first(bent)])
+  expect("a moved machine takes its belts along" [count(moved.belts) every?(\(joins?(moved _)) moved.belts)] [6 true])
+  expect("a broken belt in a save is left out" count(sound-layout(data broken).belts) 5)
+  expect("and machines that can't stand" sound-layout(data odd-save) L0)
+  expect("without a yard it is the starting works" sound-layout(data {"machines" [] "belts" []}) L0)
+  expect("key and click place a machine" [last(kinds(placed)) placed.tool placed.sel] ["smelter-2" nil "smelter-2"])
+  expect("which knows its first rules" get(placed.program "smelter-2") get-in(data.kinds ["smelter" "first"]))
+  expect("not on top of another" [count(kinds(refused)) refused.note.0] [6 "That floor isn't free."])
+  expect("nor a mine off its field" count(kinds(off-field)) 6)
+  expect("two clicks lay a belt" [belt-key(last(laid.layout.belts)) laid.tool] ["coal-pit>smelter-2" "belt"])
+  expect("clicks between are its corners" in?([13 11] get(last(by-hand.layout.belts) "tiles")) true)
+  expect("a splitter gets a rule for a new belt" last(splits.program.splitter) {"do" "send" "to" "press-2"})
+  expect("dragging moves a machine" [at-of(dragged.layout "press") dragged.drag] [[8 9] nil])
+  expect("and not onto another" unmoved.layout L0)
+  expect("a right click takes a machine and its belts" [count(kinds(gone)) count(gone.layout.belts)] [5 4])
+  expect("and the splitter's rule for it" gone.program.splitter [{"do" "send" "to" "yard"}])
+  expect("undo brings all of it back" [undone.layout undone.program] [L0 s0.program])
+  expect("the yard stays" yard.layout L0)
+  expect("a belt goes by right click or Delete" [count(cut.layout.belts) picked.layout] [5 cut.layout])
+  expect("building under way keeps what machines hold" [after.in after.making (before.in != {})] [before.in before.making true])
+  expect("is paid at once, and noted" [(under-way.sh.rent - going.sh.rent) under-way.sh.touched] [30 true])
+  expect("taking away pays nothing back" torn.sh.rent going.sh.rent)
+  expect("and the rest goes on" (get(on.sh.made "plate") > get(torn.sh.made "plate")) true)
+  expect("large orders pay for a second smelter" ((pair.coins - lone.coins) > 200) true)
+  expect("each set of orders has a shift of its own" [other.contract other.sh.f.t (other.data.orders != data.orders)] ["large" 0 true]))
