@@ -6,7 +6,7 @@
 #
 #   s.stand  {key {"p" piece "born" t "shaken" t "props" [...]}}
 #   s.queue  {key piece} still to be made
-#   s.dying  [{"p" "name" "gone" t}] on their way out
+#   s.dying  [{"p" "name" "roof" "gone" t}] on their way out
 
 GROW =: 0.95           # seconds a piece takes to stand up
 FALL =: 0.3            # and to go
@@ -22,6 +22,12 @@ defn shape-key(p): mapv(\(let([v get(p _)] if(number?(v) int(floor(((v * 500) + 
 defn replan(s id):
   line =: get(s.lines id)
   =>: stand-by(s id if(line vec(line-pieces(s.grid line if((line.kind == "house") houses-before(s line) []))) []))
+
+# Rows that a line in hand has touched are planned again one an update, the
+# oldest first.
+defn plan-due(s n):
+  now =: take(n sort-by(line-age s.due))
+  =>: if(seq(now) reduce(replan assoc(s "due" reduce(disj s.due now)) now) s)
 
 defn stand-by(s id want):
   keys-now =: set(map(\(_.key) want))
@@ -54,7 +60,7 @@ defn want-piece(s p):
 defn drop-piece(s key):
   old =: get(s.stand key)
   s =: assoc(s "queue" dissoc(s.queue key))
-  =>: if(old merge(s hash-map("stand" dissoc(s.stand key) "dying" conj(s.dying hash-map("p" old.p "name" old.name "gone" s.t)))) s)
+  =>: if(old merge(s hash-map("stand" dissoc(s.stand key) "dying" conj(s.dying hash-map("p" old.p "name" old.name "roof" old.roof "gone" s.t)))) s)
 
 # The meshes of a piece: [names' part, effects, props].
 defn make-piece(p name):
@@ -63,6 +69,7 @@ defn make-piece(p name):
 
 # Makes what the queue holds, as much as one update should: [s effects].
 defn stand-step(s):
+  s =: plan-due(s 1)
   changed =: take(MAKE-RATE filter(\(contains?(s.stand key(_))) s.queue))
   new =: take(NEW-RATE remove(\(contains?(s.stand key(_))) s.queue))
   one =:
@@ -75,7 +82,7 @@ defn stand-step(s):
       # The house at the end of the line in hand stretches without a shake.
       live =: s.stroke && (s.stroke.id == p.line)
       now =: hash-map("p" p "name" name "props" made.1 "roof" made.2 "born" if(again old.born s.t) "shaken" if((again && not(live)) s.t (old && old.shaken)))
-      s =: if((old && not(again)) assoc(s "dying" conj(s.dying hash-map("p" old.p "name" old.name "gone" s.t))) s)
+      s =: if((old && not(again)) assoc(s "dying" conj(s.dying hash-map("p" old.p "name" old.name "roof" old.roof "gone" s.t))) s)
       s =: merge(s hash-map("made" (s.made + 1) "stand" assoc(s.stand k now) "queue" dissoc(s.queue k) "stale" true))
       =>: vector(s concat(fxs made.0 when(not(again) piece-sound(s p))))
   s fxs =: reduce(one vector(s []) concat(changed new))
