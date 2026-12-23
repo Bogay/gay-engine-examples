@@ -182,10 +182,18 @@ defn slot-under(s in):
   n =: stele-by(s.room s.pos)
   =>: when(n first(filter(\(point-in-rect?([in.mouse.x in.mouse.y] slot-rect(s.room n _))) range(count(nth(s.slots n))))))
 
+# The last line written into this slot, while its tile is still falling or
+# cooling, in a room whose look shows that (src/42-moves.ys).
+defn drop-at(s n i): when(cliff?(s) last(filter(\((_.line.stele == n) && (_.line.slot == i) && ((s.t - _.at) < 40)) get(pic-of(s) "drops"))))
+
 defn slot-view(s n i):
   k =: skin(s)
   r =: slot-rect(s.room n i)
-  word =: nth(nth(s.slots n) i)
+  drop =: drop-at(s n i)
+  # Until the tile lands the slot shows what was in it.
+  word =: if((drop && (s.t < (drop.at + DROP)) && drop.line.word) drop.old nth(nth(s.slots n) i))
+  # The tile that landed keeps its glow a moment.
+  hot =: if((drop && drop.line.word && (s.t >= (drop.at + DROP))) (1 - along(s (drop.at + DROP) 25)) 0)
   carved =: some(\(_ == i) get(nth(s.room.steles n) "fixed"))
   here =: stele-by(s.room s.pos) == n
   =>:
@@ -193,7 +201,8 @@ defn slot-view(s n i):
       vector: box(r if(carved k.carved k.loose))
       when (not(carved) && word): vector(box([(r.0 + 3) (r.1 + 3) (SLOT - 6) (SLOT - 6)] k.tile))
       when not(carved): vector(frame(r if(here k.near k.rim) 1.5))
-      when word: vector(glyph(word (r.0 + 6) (r.1 + 6) (SLOT - 12) if(carved k.cut k.sign)))
+      when (hot > 0): vector(halo-at((r.0 + 20) (r.1 + 20) 40 color-alpha('#ffc857' (hot * 0.6))) box([(r.0 + 2) (r.1 + 2) GHOST GHOST] color-alpha(k.ghost hot)))
+      when word: vector(glyph(word (r.0 + 6) (r.1 + 6) (SLOT - 12) if(carved if((hot > 0) color-mix(k.cut k.sign hot) k.cut) k.sign)))
       when (here && not(carved)): vector(label((i + 1) (r.0 + 14) (r.1 + SLOT + 6) 2 k.soft))
 
 defn stele-row(s n):
@@ -206,15 +215,20 @@ defn stele-row(s n):
     concat:
       vector:
         label(stele-name(n) (x + 4) (y + 8) 3 if(here INK skin(s).soft))
-        box([(x + 30) (y - 10) (w - GAP) 4] get(LIGHTS nth(s.world.status n)))
+        box([(x + 30) (y - 10) (w - GAP) 4] if(cliff?(s) band(s n) get(LIGHTS nth(s.world.status n))))
       mapcat: \(slot-view(s n _)) range(count(nth(s.slots n)))
+
+# Words that stand on the sky go out as the light of the gate fills it.
+defn sky-ink(s color):
+  k =: if(cliff?(s) leaving(s) 0)
+  =>: if((k > 0) color-alpha(color (1 - k)) color)
 
 defn hand-view(s):
   k =: skin(s)
   r =: hand-rect()
   =>:
     concat:
-      vector: label("hand" (r.0 - 76) 22 2 k.soft) frame(r k.rim 1.5)
+      vector: label("hand" (r.0 - 76) 22 2 sky-ink(s k.soft)) frame(r sky-ink(s k.rim) 1.5)
       when s.hand: vector(box([(r.0 + 3) (r.1 + 3) (SLOT - 6) (SLOT - 6)] k.tile) glyph(s.hand (r.0 + 6) (r.1 + 6) (SLOT - 12) k.sign))
 
 # ---- a rite ----
@@ -223,39 +237,83 @@ defn hand-view(s):
 # arrow down, or for a line that empties its slot a bare frame with an arrow up.
 GHOST =: 36
 
+# How far the next line has come out since the last one was spoken.
+defn ghost-part(s):
+  d =: when(cliff?(s) last(get(pic-of(s) "drops")))
+  =>: if(d along(s (d.at + 8) 16) 1)
+
 defn ghost-view(s line):
   k =: skin(s)
   r =: slot-rect(s.room line.stele line.slot)
+  there =: ghost-part(s)
   x =: r.0 + 2
-  y =: r.1 - 64
+  y =: (r.1 - 64) - (10 * (1 - there))
   mid =: r.0 + 20
   tip =: if(line.word (y + 48) (y + 41))
   tail =: if(line.word (y + 41) (y + 48))
+  in =: \(if((there < 1) color-alpha(_ there) _))
+  # It hangs there lit by itself, and the light breathes a little.
+  warm =: 0.5 * there * (1 + (0.14 * clojure::math/sin((s.t * 0.05))))
   =>:
     concat:
-      when cliff?(s): vector(halo-at(mid (y + 18) 44 '#ffc85780'))
-      when line.word: vector(box([x y GHOST GHOST] k.ghost) glyph(line.word (x + 5) (y + 5) (GHOST - 10) k.sign))
+      when cliff?(s): vector(halo-at(mid (y + 18) 44 color-alpha('#ffc857' warm)))
+      when line.word: vector(box([x y GHOST GHOST] in(k.ghost)) glyph(line.word (x + 5) (y + 5) (GHOST - 10) in(k.sign)))
       vector:
-        frame([x y GHOST GHOST] k.next 2)
-        hash-map("polylines" [[(mid - 9) tail mid tip (mid + 9) tail]] "width" 3 "color" k.next)
+        frame([x y GHOST GHOST] in(k.next) 2)
+        hash-map("polylines" [[(mid - 9) tail mid tip (mid + 9) tail]] "width" 3 "color" in(k.next))
+
+# A line that was just spoken: its tile falls into the slot, or for a line that
+# empties one, the tile that was there rises out and is gone.
+defn drop-view(s drop):
+  k =: skin(s)
+  r =: slot-rect(s.room drop.line.stele drop.line.slot)
+  word =: drop.line.word
+  far =: along(s drop.at DROP)
+  y =: (r.1 + 2) - (64 * if(word (1 - far) far))
+  x =: r.0 + 2
+  a =: if(word 1 (1 - far))
+  # A tile that rises takes up its glow as it leaves, and the empty frame that
+  # hung over it goes out.
+  glow =: a * if(word 1 along(s drop.at 7))
+  frame-out =: if(word 0 (1 - along(s drop.at 8)))
+  glyph-at =: when((word || drop.old) glyph((word || drop.old) (x + 4) (y + 4) (SLOT - 12) color-alpha(k.sign a)))
+  =>: when(((s.t - drop.at) < DROP) concat(
+    vector(
+      halo-at((r.0 + 20) (y + 18) 44 color-alpha('#ffc857' (0.5 * glow)))
+      box([x y GHOST GHOST] color-alpha(k.ghost glow))
+      frame([x y GHOST GHOST] color-alpha(k.next (glow * if(word (1 - (far * far)) 1))) 2))
+    when((frame-out > 0) vector(
+      halo-at((r.0 + 20) (r.1 - 46) 44 color-alpha('#ffc857' (0.5 * frame-out)))
+      frame([x (r.1 - 64) GHOST GHOST] color-alpha(k.next frame-out) 2)))
+    when(glyph-at vector(glyph-at))))
 
 # The lines after the next one, in a room that shows them (`ahead`): the stele's
 # letter, the slot counted from 1 as the number keys do, and the tile.
 QUEUE-Y =: 534
 
-defn queue-item(k line i):
+defn queue-item(k line i there=1):
   x =: 120 + (i * 110)
+  soft-ink =: if((there < 1) color-alpha(k.soft there) k.soft)
   =>:
     concat:
       vector:
-        label(str(stele-name(line.stele) (line.slot + 1)) x (QUEUE-Y + 5) 2 k.soft)
-        frame([(x + 38) QUEUE-Y 26 26] k.soft 1.5)
-      when line.word: vector(glyph(line.word (x + 42) (QUEUE-Y + 4) 18 k.sign))
+        label(str(stele-name(line.stele) (line.slot + 1)) x (QUEUE-Y + 5) 2 soft-ink)
+        frame([(x + 38) QUEUE-Y 26 26] soft-ink 1.5)
+      when line.word: vector(glyph(line.word (x + 42) (QUEUE-Y + 4) 18 if((there < 1) color-alpha(k.sign there) k.sign)))
 
 defn queue-view(s):
   k =: skin(s)
   later =: drop((s.line + 1) s.room.rite)
-  =>: when(seq(later) cons(label("then" 24 (QUEUE-Y + 5) 2 k.soft) mapcat(\(queue-item(k _1 _2)) later range())))
+  # After a line the rest move up one place, and the first goes out here as it
+  # comes out over its slot.
+  d =: when(cliff?(s) last(get(pic-of(s) "drops")))
+  back =: if(d (1 - along(s d.at 18)) 0)
+  next =: next-line(s.room s.line)
+  =>:
+    concat:
+      when (seq(later) || (next && (back > 0))): vector(label("then" 24 (QUEUE-Y + 5) 2 if(seq(later) k.soft color-alpha(k.soft back))))
+      when (next && (back > 0)): queue-item(k next 0 clamp(((back * 3) - 2) 0 1))
+      mapcat: \(queue-item(k _1 (_2 + back))) later range()
 
 defn rite-count(s):
   n =: count(s.room.rite)
@@ -263,11 +321,14 @@ defn rite-count(s):
   =>: str(said when((s.caught > 0) str("   caught " s.caught)))
 
 defn rite-view(s):
+  # Being caught is counted once it is seen.
+  early =: cliff?(s) && s.held && (caught-part(s) <= 0)
   line =: next-line(s.room s.line)
   =>:
     concat:
-      vector: label(rite-count(s) 370 6 2 INK)
+      vector: label(rite-count(if(early assoc(s "caught" (s.caught - 1)) s)) 370 6 2 sky-ink(s INK))
       when line: ghost-view(s line)
+      when cliff?(s): mapcat(\(drop-view(s _)) get(pic-of(s) "drops"))
       when s.room.ahead: queue-view(s)
 
 # ---- the notebook ----
@@ -371,17 +432,41 @@ defn hint(s):
 defn cliff?(s): s.room.look == "cliff"
 defn place-view(s): if(cliff?(s) cliff-room(s) concat(room-view(s) you-view(s)))
 
-defn view(s):
+# On the cliff the line below waits until the picture shows what it says, that you
+# are caught or through, and the one before it goes out meanwhile.
+defn hint-view(s):
+  color =: if((s.won || s.done) INK if(s.held '#e0a84a' skin(s).soft))
+  k =:
+    cond:
+      not(cliff?(s)): 1
+      s.held: caught-part(s)
+      s.won: soft(((leaving(s) - 0.7) * 3.4))
+      else: 1
+  at =: get(pic-of(s) if(s.held "fell" "won"))
+  old =: if((at && (k < 1)) (1 - along(s at 14)) 0)
+  before =: when((old > 0) merge(s hash-map("held" nil "won" false "line" if(s.held (s.line - 1) s.line))))
+  =>:
+    concat:
+      when before: vector(label(hint(before) 24 (H - 26) 2 color-alpha(skin(s).soft old)))
+      when (k > 0): vector(label(hint(s) 24 (H - 26) 2 if((k < 1) color-alpha(color k) color)))
+
+defn paint(s):
   concat:
     place-view: s
     vector: box([0 (PANEL-Y - 40) W 1] skin(s).line)
     mapcat: \(stele-row(s _)) range(count(s.slots))
     hand-view: s
     vector:
-      label(str((s.n + 1) " / " count(s.rooms)) 16 6 2 skin(s).soft)
-      label(BOOK-LABEL (BOOK-BUTTON.0 + 6) 6 2 skin(s).soft)
-      label(hint(s) 24 (H - 26) 2 if((s.won || s.done) INK if(s.held '#e0a84a' skin(s).soft)))
+      label(str((s.n + 1) " / " count(s.rooms)) 16 6 2 sky-ink(s skin(s).soft))
+      label(BOOK-LABEL (BOOK-BUTTON.0 + 6) 6 2 sky-ink(s skin(s).soft))
+    hint-view: s
     when s.room.rite: rite-view(s)
     reading-view: s
     when s.done: tally-view(s)
     when s.book: book-view(s)
+
+# Between two rooms, where one of them asks for a look: the old one goes under a
+# veil and the new one comes out from behind it.
+defn view(s):
+  k =: veil(s)
+  =>: concat(paint(if(before?(s) room-before(s) s)) when((k > 0) vector(box([0 0 W H] color-alpha(s.pic.came.color k)))))

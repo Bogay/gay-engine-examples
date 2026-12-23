@@ -250,6 +250,9 @@ tests say whether a room teaches its rule, not whether a person sees it: that ta
   with the prelude's `type-into` and kept in a save slot.
 - **A room can ask for another look**: `look: cliff` draws it as terraces on a cliff at dusk
   (`src/45-cliff.ys`), with shapes and small shaders and no image. So far only room 24 does.
+- **The picture there eases, the rules do not wait** (`src/42-moves.ys`): a key acts at once, and
+  the state only notes under `pic` what changed and when, for `view` to blend. `tests/moves.ys`
+  checks that keys pressed on every tick give the same game as keys with a pause between.
 - **The glyphs are strokes** in `src/40-view.ys`, drawn with `polylines`, so there is no image. The
   one font is for the notes: [Cubic 11](https://github.com/ACh-K/Cubic-11) (`assets/cubic.ttf`, SIL
   Open Font License, see `assets/cubic-OFL.txt`), which has Chinese characters.

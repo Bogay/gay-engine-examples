@@ -1,0 +1,150 @@
+!ys-0
+
+# How the picture gets from one state of the room to the next. The rules never
+# wait: `think` (main.ys) has the new levels, tiles and place at once, and keys
+# act on those. `remember` only looks at the state before and after a tick and
+# writes down in `s.pic` what changed, from what, and when; the view works out
+# from that and the clock how far along the picture is. What is shown now is
+# where the next change starts from, so keys may come as fast as they like.
+#
+#   n       the room this is about: for any other the picture stands still
+#   levels  {thing: {from to at ticks}}, a level that runs from one number to another
+#   bands   for each stele {from to at}, its colour then and its status now
+#   drops   the last lines spoken: {line old at}
+#   step    {from at chain by}, where the feet were and the stele you stood by
+#   came    {at from color was}, the room before, to fade out of
+#   fell, won   when you were caught, and when you went through
+#
+# Taking `pic` out of a state leaves the game as it was without it.
+
+# All in ticks, sixty to the second.
+DROP =: 15          # a tile falls into its slot
+ANSWER =: 20        # from a line to the room's answer
+WATER-RUN =: 52     # water moves one level, and
+LAMP-RUN =: 40      # a lamp; each further level adds a sixth
+STEP =: 6
+BAND-RUN =: 24
+DIP-OUT =: 8
+DIP-IN =: 24
+WARM-RUN =: 54
+DUSK =: '#2f2947'
+DARK =: '#0d0a14'
+WARM =: '#e9ad6c'
+
+# From 0 to 1, slow at both ends.
+defn soft(t):
+  k =: clamp(t 0 1)
+  =>: k * k * (3 - (2 * k))
+# How far along something is that began at `at` and takes `ticks`.
+defn along(s at ticks): soft(((s.t - at) / (ticks * 1.0)))
+# There and back: 0, up to 1 in the middle, 0.
+defn swell(s at ticks): if((at < s.t < (at + ticks)) clojure::math/sin((clojure::math/PI * ((s.t - at) / (ticks * 1.0)))) 0)
+
+defn pic-of(s): when((s.pic && (s.pic.n == s.n)) s.pic)
+
+# ---- what is shown now ----
+
+# A thing's level as the picture has it, on its way to the one that counts.
+defn level(s id):
+  real =: get(s.world.state id)
+  tw =: get-in(pic-of(s) ["levels" id])
+  =>: if((tw && (tw.to == real) && (s.t < (tw.at + tw.ticks))) lerp(tw.from real along(s tw.at tw.ticks)) real)
+
+defn band(s n):
+  status =: nth(s.world.status n)
+  b =: get-in(pic-of(s) ["bands" n])
+  =>: if((b && (b.to == status) && (s.t < (b.at + BAND-RUN))) color-mix(b.from get(LIGHTS status) along(s b.at BAND-RUN)) get(LIGHTS status))
+
+# Where the feet are, in cells. Right behind a stele you stand further to the
+# side, to be seen past it.
+defn foot(room pos):
+  behind =: get-in(room.marks vector(cell(room pos.0 (pos.1 + 1)) "is")) == "stele"
+  =>: vector((pos.0 + if(behind 0.22 0.42)) pos.1)
+
+# How far along the last step is. A step taken on the run does not start slowly
+# again, or held keys would leave the picture ever further behind.
+defn step-part(s):
+  st =: get(pic-of(s) "step")
+  t =: if(st clamp(((s.t - st.at) / (STEP * 1.0)) 0 1) 1)
+  =>: if((st && st.chain) (1 - ((1 - t) * (1 - t))) soft(t))
+defn shown-foot(s):
+  st =: get(pic-of(s) "step")
+  to =: foot(s.room s.pos)
+  k =: step-part(s)
+  =>: if((st && (k < 1)) vector(lerp(st.from.0 to.0 k) lerp(st.from.1 to.1 k)) to)
+
+# How far stele n has lit up because you stand by it, 0 to 1.
+defn by-you(s n):
+  st =: get(pic-of(s) "step")
+  now =: if((stele-by(s.room s.pos) == n) 1 0)
+  =>: if(st lerp(if((st.by == n) 1 0) now along(s st.at 14)) now)
+
+# The veil between two rooms: its strength now, and whether it is still the room
+# before that is seen through it.
+defn before?(s): boolean((s.pic && s.pic.came && (s.t < (s.pic.came.at + DIP-OUT))))
+defn veil(s):
+  c =: when(s.pic s.pic.came)
+  cond:
+    not(c): 0
+    before?(s): lerp(c.from 1 along(s c.at DIP-OUT))
+    else: 1 - along(s (c.at + DIP-OUT) DIP-IN)
+
+# The room before, as it stood. Its plan is in `rooms`, so it need not be kept twice.
+defn room-before(s): merge(s s.pic.came.was hash-map("t" s.t "room" nth(s.rooms s.pic.came.was.n)))
+
+# ---- what changed ----
+
+defn arrived(old new color):
+  on-way =: before?(old)
+  was =: if(on-way old.pic.came.was assoc(dissoc(old "rooms" "room" "cost" "notes") "pic" dissoc(old.pic "came")))
+  =>: hash-map("n" new.n "came" when(color hash-map("at" new.t "from" veil(old) "color" color "was" was)))
+
+# The room set back to its start: a line or more unsaid, or the player put back.
+defn far?(a b): (abs((a.0 - b.0)) + abs((a.1 - b.1))) > 1
+defn set-back?(old new): (new.line < old.line) || (old.held && not(new.held)) || (old.won && not(new.won)) || far?(old.pos new.pos)
+
+defn level-run(new old delay id):
+  from =: level(assoc(old "t" new.t) id)
+  to =: get(new.world.state id)
+  thing =: first(filter(\(_.id == id) new.room.things))
+  run =: if((thing.kind == "water") WATER-RUN LAMP-RUN)
+  steps =: max(1 abs((to - from)))
+  =>: hash-map("from" from "to" to "at" (new.t + delay) "ticks" int((run * (1 + ((steps - 1) / 6.0)))))
+
+defn level-runs(p old new delay):
+  ids =: filter(\(get(old.world.state _) != get(new.world.state _)) keys(new.world.state))
+  =>: reduce(\(assoc(_1 _2 level-run(new old delay _2))) (p.levels || {}) ids)
+
+defn band-run(p old new delay n):
+  to =: nth(new.world.status n)
+  =>: if((nth(old.world.status n) == to) get-in(p ["bands" n]) hash-map("from" band(assoc(old "t" new.t) n) "to" to "at" (new.t + delay)))
+
+defn drops-with(p old new):
+  line =: next-line(old.room old.line)
+  one =: hash-map("line" line "old" nth(nth(old.slots line.stele) line.slot) "at" new.t)
+  =>: conj(filterv(\((new.t - _.at) < 60) p.drops) one)
+
+defn stepped(p old new):
+  =>: hash-map("from" shown-foot(assoc(old "t" new.t)) "at" new.t "by" stele-by(old.room old.pos) "chain" boolean((p.step && ((new.t - p.step.at) <= (STEP + 1)))))
+
+defn followed(p old new):
+  spoke =: new.line > old.line
+  delay =: if(spoke ANSWER 0)
+  p =: if((old.world == new.world) p merge(p hash-map(
+      "levels" level-runs(p old new delay)
+      "bands" mapv(\(band-run(p old new delay _)) range(count(new.world.status))))))
+  p =: if(spoke assoc(p "drops" drops-with(p old new)) p)
+  p =: if((old.pos == new.pos) p assoc(p "step" stepped(p old new)))
+  p =: if((new.held && not(old.held)) assoc(p "fell" new.t) p)
+  =>: if((new.won && not(old.won)) assoc(p "won" new.t) p)
+
+# Only a room with a look of its own fades, in and out.
+defn remember(old new):
+  p =: old.pic
+  fades =: cliff?(old) || cliff?(new)
+  cond:
+    not(p): assoc(new "pic" hash-map("n" new.n))
+    (old.n != new.n): assoc(new "pic" arrived(old new when(fades if((old.won && cliff?(old)) WARM DUSK))))
+    set-back?(old new): assoc(new "pic" arrived(old new when(fades DARK)))
+    (p.n != new.n): assoc(new "pic" hash-map("n" new.n))
+    else: assoc(new "pic" followed(p old new))
