@@ -82,6 +82,19 @@ defn arrows-view(s):
       =>: hash-map("poly" [[(x + dx) (y + dy)] [((x - dx) - dy) ((y - dy) + dx)] [((x - dx) + dy) ((y - dy) - dx)]] "color" '#ffe9b0')
   =>: mapv(one s.layout.belts)
 
+# A line from each control room to the machine it is telling something, and,
+# while the room is picked, thin ones to all it can.
+defn commands-view(s):
+  middle =:
+    fn(id):
+      r =: px(area(s.data machine-at(s.layout id)))
+      =>: vector((r.0 + (r.2 / 2.0)) (r.1 + (r.3 / 2.0)))
+  line =: \(hash-map("line" into(middle(_1.from-room) middle(_1.who)) "color" if(_2 ROOM '#75588f60') "width" if(_2 4 2)))
+  =>:
+    concat:
+      map(\(line(_ false)) filter(\(_.from-room == s.sel) s.sh.commands))
+      map(\(line(_ true)) filter(\(get(s.sh.f.signals _.signal 0) > 0) s.sh.commands))
+
 # A box, its name, a lamp for each rule with the running one lit, how far the
 # work is, and why it stands still when it does.
 defn machine-view(s it):
@@ -92,7 +105,8 @@ defn machine-view(s it):
   x =: r.0
   y =: r.1
   rules =: get(s.program id)
-  on =: when(rules running(m rules))
+  on =: when((rules && not(k.control)) running(m id rules))
+  lit? =: \(if(k.control command-on?(s.sh id _) (_ == on)))
   stuck =: when((rules && (s.sh.f.t > 0) && not(over?(s.data s.sh))) machine-state(s id rules))
   =>:
     concat:
@@ -103,12 +117,14 @@ defn machine-view(s it):
         box(r k.color)
         label(name-of(s.data s.layout id) (x + 7) (y + 5) if((r.2 < 100) 14 17) '#ffffff')
       when k.slots:
-        mapcat: \(lamp((x + 12 + (_ * 20)) ((y + r.3) - 14) (_ == on) (_ < count(rules)))) range(k.slots)
+        mapcat: \(lamp((x + 12 + (_ * if(k.control 17 20))) ((y + r.3) - 14) lit?(_) (_ < count(rules)))) range(k.slots)
       when m.making:
         vector:
           box([x ((y + r.3) - 5) (r.2 * (1 - (max(0 (m.done - s.sh.f.t)) / (m.making.ticks * 1.0)))) 5] '#ffffffc0')
-      when on:
+      when (rules && m.making):
         vector: label(get-in(s.data.recipes [m.making.do "name"]) (x + 8) (y + 27) 13 '#ffffffd0')
+      when commanded?(s.sh id):
+        vector: hash-map("poly" [[((x + r.2) - 18) y] [(x + r.2) y] [(x + r.2) (y + 18)]] "color" ROOM)
       when stuck:
         vector:
           box([x (y + r.3 + 8) max(r.2 (14 + (7 * count(stuck.1)))) 21] CARD)
@@ -203,6 +219,7 @@ defn works-view(s):
       fields-view: s
       if building: grid-view(s) []
       belts-view: s
+      commands-view: s
       if building: arrows-view(s) []
       mapcat: \(machine-view(s _)) s.layout.machines
       if building: concat(draft-view(s) ghost-view(s)) []

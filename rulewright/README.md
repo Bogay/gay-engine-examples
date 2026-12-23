@@ -10,7 +10,7 @@ and belt costs coins each shift.
 
 | | |
 |---|---|
-| Place a machine | on the Build page click one, or press 1 to 5, then click where it stands |
+| Place a machine | on the Build page click one, or press 1 to 5 or 7, then click where it stands |
 | Lay a belt | press 6, click the machine it leaves and the one it leads to; clicks between are corners |
 | Move a machine | drag it, and its belts find a new way |
 | Take away | right click a machine or a belt, or pick it and press Delete; Escape puts a tool away |
@@ -43,6 +43,19 @@ and belt costs coins each shift.
 - Rules may change while the shift runs. The machine keeps what it holds and finishes what it is making.
 - Each card says why its rule stands still, and a machine that stands still says so on the map.
 
+## The control room
+
+A machine's own rules see only what it holds and the order board. The control room (10 coins a shift)
+sees the whole works. It holds up to four commands, such as "when the goods on the way into the press
+are above 4, tell the splitter to send to the yard".
+
+- While a command's condition holds, that machine **tries what it was told before its own rules**. When
+  it can't, its own rules go on as ever.
+- **Rest** stops a machine from starting anything new, its own rules and the commands further down.
+- It reads what a machine holds, the goods on the belts into it, and the order board. It moves and
+  makes nothing, and a works runs without one.
+- A line on the map and a purple corner show which machines are being told something.
+
 ## The report
 
 The report opens when a shift ends, and any time with the button at the top right. It is there to
@@ -63,7 +76,9 @@ The starting rules lose money. On small orders three quite different programs ea
 275 coins with the starting works: a steady one, one that rushes when an order is large and sends all
 seven, and one that burns very little coal and lets two orders go. On large orders a second smelter
 and ore mine cost 45 coins more a shift and bring in about 200 more than they cost.
-`tests/rulewright.ys` and `tests/build.ys` have them.
+There a control room can add over 40
+more after its rent; in the starting works it hardly pays for itself. `tests/rulewright.ys`,
+`tests/build.ys` and `tests/control.ys` have them.
 
 ## The big works
 
@@ -110,6 +125,10 @@ gay shot rulewright --input out/big.jsonl --ticks 3000 --out out/big.png --profi
 - **The big works** (`data/big.yaml`, `src/50-big.ys`, `src/55-big-view.ys`) uses the same recipes. Only
   blocks in view are drawn. A block's belts and machines are lists of rectangles made once, and its goods
   are one `riders` command: each says when it set off and how far it may go, and the engine moves them.
+- **A command is a rule** (`src/15-control.ys`). Each has a signal of the `factory` plugin that is 1 while
+  its condition holds. The command goes in front of the machine's own rules and looks at that signal,
+  and a rest is one more condition on what comes after it. So a command takes effect one tick later, the
+  order machines work in makes no difference, and the plugin needed no change.
 - **The rule panel** (`src/30-panel.ys`) is the engine's ui widgets with pictures drawn between them.
 
 `tools/rulewright_art.py` draws the item sheet. The font is Outfit (SIL Open Font License,

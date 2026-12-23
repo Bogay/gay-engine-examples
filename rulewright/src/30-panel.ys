@@ -11,6 +11,7 @@ GO =: '#3f9a5f'
 WAIT =: '#d98a1f'
 OFF =: '#a89f8e'
 BAD =: '#c23f2e'
+ROOM =: '#75588f'
 
 THEME =::
   font: outfit
@@ -63,10 +64,10 @@ defn plural(n item): if((n == 1) str("1 " item) str(n " " item if(in?(item ["pla
 
 # The place in the list of the rule that is running, or nil. After a change
 # it is the first rule with that recipe.
-defn running(m rules):
-  when m.making:
+defn running(m id rules):
+  when (m.making && not(m.making.room)):
     same =: filterv(\(get(nth(rules _) "do") == m.making.do) range(count(rules)))
-    exact =: first(filter(\(get(nth(rules _) "when") == first(m.making.when)) same))
+    exact =: first(filter(\(rule-key(id m.making.do get(nth(rules _) "when")) == m.making.key) same))
     =>: if(some?(exact) exact first(same))
 
 defn missing(m take): first(filter(\(get(m.in _ 0) < get(take _)) keys(take)))
@@ -87,7 +88,7 @@ defn rule-state(s id rules i):
   now =: when(w factory-reads(f m w.0))
   lack =: when(r.take missing(m r.take))
   cond:
-    (running(m rules) == i): vector(GO str("Working, " quot((100 * (r.ticks - max(0 (m.done - f.t)))) r.ticks) "%"))
+    (running(m id rules) == i): vector(GO str("Working, " quot((100 * (r.ticks - max(0 (m.done - f.t)))) r.ticks) "%"))
     (w && not(factory-when?(f m r))): vector(OFF str("Off, " get(s.data.sensors w.0) " " if((now < 0) str("0, " (- now) " spare") now)))
     lack: vector(WAIT str("Waits for " plural(get(r.take lack) lack) ", has " get(m.in lack 0)))
     (r.pass && full-belt?(f m r.to)): vector(WAIT "That belt is full")
@@ -97,9 +98,13 @@ defn rule-state(s id rules i):
 
 # The machine as a whole, for the picture: [colour text], nil when it works.
 defn machine-state(s id rules):
-  states =: mapv(\(rule-state(s id rules _)) range(count(rules)))
+  control =: get(kind-of(s.data s.layout id) "control")
+  states =: if(control [] mapv(\(rule-state(s id rules _)) range(count(rules))))
   =>:
     cond:
+      (control && empty?(rules)): vector(BAD "no commands")
+      (control || machine-in(s.sh id).making): nil
+      resting?(s.sh id): vector(ROOM "told to rest")
       empty?(states): vector(BAD "no rules")
       some(\(_.0 == GO) states): nil
       else: first(filter(\(_.0 == WAIT) states)) || vector(OFF "all rules off")
@@ -185,6 +190,7 @@ defn panel(ui s):
   cond:
     not(k): ui-draw(ui label("Click a machine to see its rules." PANEL-X 110 15 SOFT))
     not(k.slots): plain-panel(ui s id k)
+    k.control: control-panel(ui s id k)
     else: rules-panel(ui s id k)
 
 defn panel-head(s id k):
@@ -192,6 +198,14 @@ defn panel-head(s id k):
 
 defn plain-panel(ui s id k):
   apply: ui-draw ui conj(panel-head(s id k) label("It does one thing and takes no rules." PANEL-X 110 15 SOFT))
+
+# What decides which rule runs, now.
+defn first-line(s id):
+  say =: \(label-right(_1 (PANEL-X + 420) (SHELF-Y - 24) 15 _2))
+  cond:
+    resting?(s.sh id): say("Control tells it to rest" ROOM)
+    commanded?(s.sh id): say("A command from Control comes first" ROOM)
+    else: say("The first rule that can run, runs." SOFT)
 
 defn rules-panel(ui s id k):
   rules =: get(s.program id)
@@ -207,7 +221,7 @@ defn rules-panel(ui s id k):
         mapcat: \(vector(frame([x card-y(_) 420 CARD-H] LINE) label("Empty, pick a rule below" (x + 20) (card-y(_) + 48) 15 SOFT))) range(count(rules) k.slots)
         vector:
           label(cond(empty?(can) "Lay a belt from it to give it a rule" full "Remove a rule to add another" true "Add a rule") x (SHELF-Y - 24) 15 SOFT)
-          label-right("The first rule that can run, runs." (x + 420) (SHELF-Y - 24) 15 SOFT)
+          first-line(s id)
   ui =: reduce(\(rule-card(_1 s id _2)) ui range(count(rules)))
   =>: reduce(\(shelf-button(_1 s id nth(can _2) _2 full)) ui range(count(can)))
 
@@ -217,6 +231,11 @@ defn shelf-button(ui s id r i full):
   =>: apply(ui-draw ui label(rule-name(s r) (PANEL-X + 14) (y + 7) 16 if(full OFF INK)) recipe-picture(rule-of(s id r) (PANEL-X + 150) (y + 17)))
 
 defn panel-events(s ui):
+  if get(kind-of(s.data s.layout s.sel) "control"):
+    =>: control-events(s ui s.sel)
+    else: rules-events(s ui)
+
+defn rules-events(s ui):
   id =: s.sel
   rules =: get(s.program id)
   can =: if(rules shelf(s.data s.layout id) [])

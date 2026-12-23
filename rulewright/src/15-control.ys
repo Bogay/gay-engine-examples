@@ -1,0 +1,78 @@
+!ys-0
+
+# The control room. It moves and makes nothing: each of its rules reads one
+# number anywhere in the works and, while that holds, tells one machine what to
+# try first, or to rest. A rule is {"when" [from what op number] "who" machine
+# "do" recipe, "send" (with "to") or "rest"}, where "from" is a machine or
+# "board" for the order board.
+#
+# Each rule has a signal of the factory plugin, 1 while it holds. A command is
+# one more rule in front of the machine's own, which looks at that signal; a
+# rest is one more condition on all that come after it. So a command takes
+# effect a tick later, whichever machine has its turn first.
+
+BOARD =: vector("need-plate" "need-gear" "time-left")
+
+defn command-signal(id i): str("command/" id "/" i)
+
+# What can be read from a machine, or from the board.
+defn readings(data layout from):
+  k =: kind-of(data layout from)
+  cond:
+    (from == "board"): identity(BOARD)
+    nil?(k): vector()
+    k.takes-commands: conj(vec(k.stock) "queue")
+    else: vec(k.stock)
+
+defn takes-commands?(data layout id): boolean(get(kind-of(data layout id) "takes-commands"))
+defn command-takers(data layout): filterv(\(takes-commands?(data layout _)) mapv(\(_.id) layout.machines))
+defn read-from(data layout): vec(cons("board" filter(\(seq(readings(data layout _))) mapv(\(_.id) layout.machines))))
+
+# What a machine can be told: its shelf, and to rest.
+defn tellings(data layout id): conj(shelf(data layout id) {"do" "rest"})
+
+defn sound-command?(data layout r):
+  w =: when(map?(r) get(r "when"))
+  =>: vector?(w) && (count(w) == 4) && in?(w.1 readings(data layout w.0)) && in?(w.2 ["<" ">"]) && number?(w.3) && takes-commands?(data layout r.who) && in?(select-keys(r ["do" "to"]) tellings(data layout r.who))
+
+# Every command in the works, in the order the control rooms were built.
+defn all-commands(data layout program):
+  vec:
+    mapcat _ filter(\(get(kind-of(data layout _.id) "control")) layout.machines):
+      fn(m): map-indexed(\(assoc(_2 "signal" command-signal(m.id _1) "from-room" m.id)) get(program m.id))
+
+# How many goods are on the belts into machine m.
+defn queue(f m): reduce(+ 0 mapv(\(factory-line-count(nth(f.lines _))) m.ins))
+
+defn reading(sh from what):
+  m =: when((from != "board") machine-in(sh from))
+  =>:
+    cond:
+      nil?(m): get(sh.f.signals what 0)
+      (what == "queue"): queue(sh.f m)
+      else: factory-holds(m what)
+
+defn command-holds?(sh r):
+  w =: r.when
+  n =: reading(sh w.0 w.1)
+  =>: if((w.2 == "<") (n < w.3) (n > w.3))
+
+defn command-on?(sh id i): get(sh.f.signals command-signal(id i) 0) > 0
+
+# Looks at every command once a tick.
+defn give-commands(sh): assoc(sh "f" reduce(\(factory-signal(_1 _2.signal if(command-holds?(sh _2) 1 0))) sh.f sh.commands))
+
+# The commands in front of a machine's own rules: [rules, what must hold for its own].
+defn commands-for(data sh id):
+  reduce _ vector([] []) filter(\(_.who == id) sh.commands):
+    fn(out r):
+      if (r.do == "rest"):
+        then: vector(out.0 conj(out.1 vector(r.signal "<" 1)))
+        else:
+          rule =: package-rule(data sh id dissoc(r "when"))
+          =>: vector(conj(out.0 merge(rule {"when" vec(cons(vector(r.signal ">" 0) out.1)) "key" r.signal "room" r.from-room})) out.1)
+
+defn resting?(sh id): boolean(some(\((_.who == id) && (_.do == "rest") && (get(sh.f.signals _.signal 0) > 0)) sh.commands))
+
+# Is a command to this machine in force?
+defn commanded?(sh id): boolean(some(\((_.who == id) && (get(sh.f.signals _.signal 0) > 0)) sh.commands))

@@ -5,7 +5,8 @@
 #
 # A program is {machine: [{"do" recipe, "when" [sensor op number]} ...]}, best
 # rule first; "when" may be missing. A splitter's rules are "send" with "to",
-# the machine at the other end of the belt.
+# the machine at the other end of the belt. A control room's rules are commands
+# to other machines (src/15-control.ys).
 
 RATE =: 60
 
@@ -28,14 +29,20 @@ defn package-rule(data sh id r):
     if (r.do == "send"):
       then: hash-map("pass" get(kind-of(data sh.layout id) "sends") "to" port-to(sh id r.to) "free" true "do" "send")
       else: assoc(get-in(data.recipes [r.do "rule"]) "do" r.do)
+  base =: assoc(base "key" rule-key(id r.do r.when))
   =>: if(r.when assoc(base "when" vector(r.when)) base)
 
-# Gives a machine its rules; what it holds and is making stays.
+# Gives a machine its rules, commands to it first; what it holds and is making stays.
 defn teach(data sh id rules):
-  rs =: mapv(\(package-rule(data sh id _)) rules)
-  =>: assoc(sh "f" factory-set-rules(sh.f machine-no(sh id) rs))
+  commands =: commands-for(data sh id)
+  own =: mapv(\(package-rule(data sh id _)) rules)
+  rs =: if(empty?(commands.1) own mapv(\(assoc(_ "when" into(vec(_.when) commands.1))) own))
+  =>: assoc(sh "f" factory-set-rules(sh.f machine-no(sh id) into(commands.0 rs)))
 
-defn teach-all(data sh program): reduce(\(teach(data _1 _2 get(program _2))) sh keys(program))
+defn teach-all(data sh program):
+  sh =: assoc(sh "commands" all-commands(data sh.layout program))
+  ids =: remove(\(get(kind-of(data sh.layout _) "control")) keys(program))
+  =>: give-commands(reduce(\(teach(data _1 _2 get(program _2))) sh ids))
 
 # ---- from one layout to the next ----
 # "ids" has the factory's number for each machine, "lines" for each belt. What
@@ -76,7 +83,7 @@ defn rebuild(data sh layout program):
 # once, so taking one away and putting it back is free. "rent" is their sum.
 
 defn new-shift(data layout program):
-  empty =: hash-map("f" factory-new(kinds-of(data)) "ids" {} "lines" {} "layout" {"machines" [] "belts" []} "makers" [] "paid" {} "rent" 0 "sent" [] "coal" 0 "pay" 0 "made" {} "touched" false "runs" {} "began" {} "short" {})
+  empty =: hash-map("f" factory-new(kinds-of(data)) "ids" {} "lines" {} "layout" {"machines" [] "belts" []} "makers" [] "paid" {} "rent" 0 "sent" [] "coal" 0 "pay" 0 "made" {} "touched" false "runs" {} "began" {} "short" {} "commands" [])
   =>: announce(data rebuild(data empty layout program))
 
 defn order-of(data sh): nth(data.orders count(sh.sent) nil)
@@ -93,7 +100,7 @@ defn announce(data sh):
       then:
         f =: tell(sh.f "need-plate" (o.plate - in-yard(sh "plate")))
         f =: tell(f "need-gear" (o.gear - in-yard(sh "gear")))
-        =>: assoc(sh "f" tell(f "time-left" (o.due - quot(sh.f.t RATE))))
+        =>: give-commands(assoc(sh "f" tell(f "time-left" (o.due - quot(sh.f.t RATE)))))
       else: sh
 
 defn lacking(sh o)::
@@ -152,7 +159,7 @@ defn doing(f m):
 
 defn count-start(sh id r):
   made =: reduce-kv(\(assoc(_1 _2 (get(_1 _2 0) + _3))) sh.made r.make)
-  began =: update-in(sh.began [rule-key(id r.do first(r.when))] \((_ || 0) + 1))
+  began =: update-in(sh.began [(r.key || rule-key(id r.do nil))] \((_ || 0) + 1))
   =>: merge(sh {"made" made "began" began "coal" (sh.coal + if((r.do == "burn") 1 0))})
 
 defn watch-one(sh id):
