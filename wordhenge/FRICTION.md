@@ -7,6 +7,8 @@ What making a small language and five rooms showed about GAY Engine, on its main
 |---|---|
 | An update | about 1.3 ms |
 | All three test files, with the solver over five rooms twice | about 2 s |
+| The same with nineteen rooms | about 7 s |
+| The same with twenty-one rooms | about 11 s |
 
 ## What worked well
 
@@ -34,3 +36,8 @@ None of these has an issue yet.
    in a string, which is not what happened.
 3. **A doubled bracket is a call** (low). `((A - 10))` gave "can't call a int (420)" at the top of
    the block, six lines above the bracket. Naming the column of the call would have found it at once.
+4. **One syntax error hides the rest of a lint** (low). `{}` works as an argument (`reduce(f {} xs)`)
+   but not as the value of a `cond:` branch, where it is "Flow mappings not allowed in code mode"
+   (`hash-map()` does it). The message and its line are right, but `gay lint` then listed every
+   function of that file as an unknown name wherever it is called: 20 errors for one mistake. It
+   could leave out the names a file that does not parse would have given.

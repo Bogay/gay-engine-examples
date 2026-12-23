@@ -1,7 +1,7 @@
 !ys-0
 
-# WORDHENGE: six rooms whose steles say what the room is like, in a language
-# of six words nobody explains. Take a tile off a stele, put it on another, and
+# WORDHENGE: twenty-one rooms whose steles say what the room is like, in a language
+# of eight words nobody explains. Take a tile off a stele, put it on another, and
 # the room follows the new sentence at once. A prototype that asks one
 # question: is it fun to learn a grammar by rewriting the rules of a room?
 #
@@ -27,11 +27,23 @@ defn enter(s n):
   slots =: first-slots(room)
   =>: merge(s hash-map("n" n "room" room "slots" slots "hand" room.hand "pos" room.start
       "seen" met(get(s "seen" []) slots room.hand)
-      "world" world(room slots) "swaps" 0 "won" false "done" false))
+      "world" world(room slots) "swaps" 0 "t0" s.t "won" false "done" false))
+
+# R sets the room back as it was, but the clock and the count of swaps run on:
+# what a room cost is everything it took, tries that were given up included.
+defn again(s): merge(enter(s s.n) hash-map("t0" s.t0 "swaps" s.swaps))
+
+defn blank(rooms): vec(repeat(count(rooms) nil))
+
+# What a room cost, kept when you walk out of it. The last screen lists them.
+defn through(s):
+  cost =: hash-map("ticks" (s.t - s.t0) "swaps" s.swaps)
+  =>: merge(s hash-map("won" true "cost" assoc(s.cost s.n cost)))
 
 defn init(env):
   notes =: get(load-save(env {"notes" {}}) "notes")
-  =>: enter(hash-map("rooms" mapv(prepare env.data.henge.rooms) "t" 0 "notes" notes) 0)
+  rooms =: mapv(prepare env.data.henge.rooms)
+  =>: enter(hash-map("rooms" rooms "t" 0 "notes" notes "cost" blank(rooms)) 0)
 
 DIRS =:: {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]}
 
@@ -74,14 +86,18 @@ defn with-ime(s): fx(s {"ime" book-caret(s)})
 
 defn wants-book?(s in): in.pressed.tab || (in.mouse.pressed && point-in-rect?([in.mouse.x in.mouse.y] BOOK-BUTTON))
 
+# N and B go to the next room and the one before without solving: this is a
+# prototype, and its rooms are there to be looked at.
 defn update(s in):
   s =: assoc(s "t" (s.t + 1))
   cond:
     s.book: book(s in)
     wants-book?(s in): with-ime(book-open(s))
-    s.done: if(in.pressed.r enter(s 0) s)
-    in.pressed.r: enter(s s.n)
+    s.done: if(in.pressed.r enter(assoc(s "cost" blank(s.rooms)) 0) s)
+    in.pressed.r: again(s)
+    in.pressed.n: enter(s mod((s.n + 1) count(s.rooms)))
+    in.pressed.b: enter(s mod(((s.n - 1) + count(s.rooms)) count(s.rooms)))
     s.won: if((in.pressed.enter || in.pressed.space) onward(s) s)
     else:
       s2 =: walk(handle(s asked(s in)) in)
-      =>: if((s2.pos == s2.room.exit) assoc(s2 "won" true) s2)
+      =>: if((s2.pos == s2.room.exit) through(s2) s2)
