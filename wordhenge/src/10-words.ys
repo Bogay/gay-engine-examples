@@ -11,7 +11,7 @@
 # n times is "at least n", and NU before a run of PA is "less than that many".
 # So "MIR PA" is water at 1 or more, "MIR PA PA" at 2, "MIR NU PA" at 0,
 # "MIR NU PA PA" at 1 or less, and "MIR PA NU PA PA" at 1 and no more. "MIR PA
-# NU PA" asks for 1 at least and less than 1, and is no sentence. A thing with
+# NU PA" asks for 1 at least and less than 1: it clashes with itself. A thing with
 # fewer levels takes more PAs than it has as its top.
 #
 # "NU TOR PA" is whatever is not a door, astir. After SA the first clause is
@@ -44,20 +44,24 @@ defn clause-at(ws):
   n =: if(neg run-of(rest(c)) 0)
   hi =: if(neg (n - 1) MOST)
   left =: if(neg drop((n + 1) c) c)
-  =>: when((kind && ((lo > 0) || neg) && (lo <= hi)) vector(hash-map("kind" kind "others" outer "lo" lo "hi" hi) vec(left)))
+  =>: when((kind && ((lo > 0) || neg)) vector(hash-map("kind" kind "others" outer "lo" lo "hi" hi "torn" (lo > hi)) vec(left)))
 
 # {"idle" true} for no words, {"do" clause} or {"on" clause "do" clause} for a
-# sentence, nil for words that are not one.
+# sentence, {"torn" true} for one that asks for more than it allows ("MIR PA NU
+# PA"), nil for words that are not one.
+defn whole(torn m): if(torn hash-map("torn" true) m)
+defn plain(c): dissoc(c "torn")
+
 defn parse(ws):
   cond:
     empty?(ws): hash-map("idle" true)
     (first(ws) == "SA"):
       c1 =: clause-at(rest(ws))
       c2 =: when(c1 clause-at(c1.1))
-      =>: when((c2 && empty?(c2.1)) hash-map("on" c1.0 "do" c2.0))
+      =>: when((c2 && empty?(c2.1)) whole((c1.0.torn || c2.0.torn) hash-map("on" plain(c1.0) "do" plain(c2.0))))
     else:
       c =: clause-at(ws)
-      =>: when((c && empty?(c.1)) hash-map("do" c.0))
+      =>: when((c && empty?(c.1)) whole(c.0.torn hash-map("do" plain(c.0))))
 
 defn targets(things c): filter(\((_.kind == c.kind) != c.others) things)
 defn least(t c): min(c.lo top-of(t))
@@ -120,6 +124,7 @@ defn status(parsed r i):
   cond:
     not(p): "broken"
     p.idle: "idle"
+    p.torn: "clash"
     contains?(r.off i): "clash"
     contains?(r.live i): "on"
     else: "waiting"

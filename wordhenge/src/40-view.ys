@@ -3,7 +3,7 @@
 # The room, and under it every stele's slots with the hand at the right.
 
 W =: 960
-H =: 580
+H =: 640
 ROOM-H =: 370
 SLOT =: 40
 GAP =: 4
@@ -60,8 +60,8 @@ defn lamp-view(r t astir):
       then: vector(hash-map("circle" [cx cy (t * 0.46)] "color" '#ffd76a40') hash-map("circle" [cx cy (t * 0.26)] "color" '#ffe9a8'))
       else: vector(hash-map("circle" [cx cy (t * 0.26)] "color" '#3c414c') hash-map("circle" [cx cy (t * 0.26)] "color" '#6b7281' "fill" false "line" 2))
 
-# A great thing shows its steps as pips: filled up to its level, and a ring
-# round the step it rests at.
+# A thing shows its steps as pips: filled up to its level, and a ring round the
+# step it rests at (no ring: it rests at none).
 defn pip(r t i lv rest):
   x =: r.0 + (t * (0.3 + (i * 0.4)))
   y =: r.1 + (t * 0.88)
@@ -72,7 +72,7 @@ defn pip(r t i lv rest):
 
 defn pips(s id r t):
   thing =: first(filter(\(_.id == id) s.room.things))
-  =>: when((top-of(thing) > 1) mapcat(\(pip(r t _ get(s.world.state id) rest-of(thing))) range(top-of(thing))))
+  =>: mapcat(\(pip(r t _ get(s.world.state id) rest-of(thing))) range(top-of(thing)))
 
 defn stele-view(s r t n):
   on =: stele-by(s.room s.pos) == n
@@ -95,7 +95,7 @@ defn cell-view(s x y):
     (c == "#"): vector(box(r WALL))
     (c == "E"): vector(box(r '#3f4757') hash-map("circle" [(r.0 + (t * 0.5)) (r.1 + (t * 0.5)) (t * 0.16)] "color" '#8fe3cf'))
     not(m): vector(box(r FLOOR))
-    (m.is == "door"): cons(box(r FLOOR) door-view(r t astir))
+    (m.is == "door"): concat(vector(box(r FLOOR)) door-view(r t astir) pips(s m.id r t))
     (m.is == "water"): concat(vector(box(r FLOOR)) water-view(r t astir s.t) when((vector(x y) == find-mark(room.cells c)) pips(s m.id r t)))
     (m.is == "lamp"): concat(vector(box(r FLOOR)) lamp-view(r t astir) pips(s m.id r t))
     (m.is == "shade"): vector(box(r if(astir '#3a3830' '#06070a')))
@@ -117,12 +117,24 @@ defn room-view(s): mapcat(\(mapcat(\(cell-view(s _1 _2)) range(s.room.w) repeat(
 
 # ---- the steles' slots ----
 
-# Where each stele's slots begin, left to right, with room for its mark.
-defn stele-xs(room):
-  widths =: mapv(\(30 + (count(_.slots) * (SLOT + GAP)) + 12) room.steles)
-  =>: vec(reductions(+ 16 butlast(widths)))
+# Where each stele's slots begin, left to right, with room for its name: [x y].
+# A stele that would run off the right edge starts a second row.
+ROW-GAP =: 72
 
-defn slot-rect(room n i): vector((nth(stele-xs(room) n) + 30 + (i * (SLOT + GAP))) PANEL-Y SLOT SLOT)
+defn stele-width(st): 30 + (count(st.slots) * (SLOT + GAP)) + 12
+
+defn place-next(acc st):
+  w =: stele-width(st)
+  wrap =: (acc.x + w) > (W - 8)
+  x =: if(wrap 16 acc.x)
+  y =: if(wrap (acc.y + ROW-GAP) acc.y)
+  =>: hash-map("x" (x + w) "y" y "at" conj(acc.at vector(x y)))
+
+defn stele-places(room): get(reduce(place-next hash-map("x" 16 "y" PANEL-Y "at" []) room.steles) "at")
+
+defn slot-rect(room n i):
+  p =: nth(stele-places(room) n)
+  =>: vector((p.0 + 30 + (i * (SLOT + GAP))) p.1 SLOT SLOT)
 defn hand-rect(): vector(((W - SLOT) - 16) 8 SLOT SLOT)
 
 # The slot of the stele you stand by that the mouse is on.
@@ -144,14 +156,16 @@ defn slot-view(s n i):
       when (here && not(carved)): vector(label((i + 1) (r.0 + 14) (r.1 + SLOT + 6) 2 SOFT))
 
 defn stele-row(s n):
-  x =: nth(stele-xs(s.room) n)
+  p =: nth(stele-places(s.room) n)
+  x =: p.0
+  y =: p.1
   here =: stele-by(s.room s.pos) == n
   w =: count(nth(s.slots n)) * (SLOT + GAP)
   =>:
     concat:
       vector:
-        label(stele-name(n) (x + 4) (PANEL-Y + 8) 3 if(here INK SOFT))
-        box([(x + 30) (PANEL-Y - 10) (w - GAP) 4] get(LIGHTS nth(s.world.status n)))
+        label(stele-name(n) (x + 4) (y + 8) 3 if(here INK SOFT))
+        box([(x + 30) (y - 10) (w - GAP) 4] get(LIGHTS nth(s.world.status n)))
       mapcat: \(slot-view(s n _)) range(count(nth(s.slots n)))
 
 defn hand-view(s):
@@ -204,7 +218,7 @@ defn book-view(s):
 defn reading-view(s):
   t =: reading(s)
   size =: when(t if((note-width(t 24) > (W - 48)) 12 24))
-  =>: when(t vector(note-text(t 24 (PANEL-Y + 74) size '#c9b98a')))
+  =>: when(t vector(note-text(t 24 (H - 62) size '#c9b98a')))
 
 defn hint(s):
   cond:

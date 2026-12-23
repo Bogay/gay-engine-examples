@@ -1,6 +1,6 @@
 # Wordhenge
 
-Nine rooms whose steles say what the room is like, in a language of six words that nobody explains,
+Ten rooms whose steles say what the room is like, in a language of six words that nobody explains,
 made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
 rewriting the rules of a room?
 
@@ -57,7 +57,7 @@ what amber means to get through the SA puzzle.
 
 From the seventh room on some things are great: they have a second step. A great lamp at 1 lights
 the floor near it and at 2 the floor further off; a great water at 1 fills its bed and at 2 floods
-the low floor too. Pips under a great thing show its level, and a ring the level it rests at.
+the low floor too. Pips under every thing show its level, and a ring the level it rests at.
 
 There is no new word for this. PA said twice is "at least two", and NU takes the whole run of PA
 after it:
@@ -69,7 +69,7 @@ after it:
 | `MIR NU PA` | 0 |
 | `MIR NU PA PA` | 1 or less |
 | `MIR PA NU PA PA` | 1 and no more |
-| `MIR PA NU PA` | no sentence: 1 or more, and less than 1 |
+| `MIR PA NU PA` | 1 or more, and less than 1: the stele clashes with itself (violet) |
 
 A sentence does not set a level. It says where the level may be, and the thing stays as near its
 rest as that lets it. A water that rests full does not move for `MIR PA`, because it is so already.
@@ -77,8 +77,9 @@ Two steles can say together what neither says alone: `MIR PA` on one and `MIR NU
 other leave the water at 1. They clash only when no level is left. In the first six rooms, where
 every thing has two levels, this is what the steles did before.
 
-Rooms 7 to 9 are there for these: a second PA (Further), one and no more for a thing that rests
-full (No further), and two steles together (Together).
+Rooms 7 to 9 are there for these: a second PA (Further), two steles together (Together), and one
+and no more for a thing that rests full (No further). The tenth, Weir, teaches nothing new: it is
+the first room with enough places (147) that trying everything is slow.
 
 ## A room cannot be badly made
 
@@ -86,14 +87,14 @@ full (No further), and two steles together (Together).
 reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each time the rooms or
 the language change, that:
 
-- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 3 and 1);
+- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 1, 3 and 5);
 - no room is open as you come in;
 - no room can be left without the sentence it teaches standing on a stele (`lesson` in
   `data/henge.yaml`), so a room does not let you past the rule it is about. The sentence is matched by meaning, since
   one can now be spelt two ways;
 - a room shows at most one new word that is not at work on a speaking stele as you come in.
 
-The rooms are small on purpose, 2 to 29 places each and never 400, so trying everything gets you through. The
+The rooms are small on purpose, 2 to 29 places each, 147 in the last, and never 400, so trying everything gets you through. The
 tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
 
 ## How it is made
