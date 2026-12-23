@@ -164,14 +164,40 @@ defn ring-middle(line):
   n =: count(line.pts)
   =>: vector((reduce(+ 0 map(first line.pts)) / n) (reduce(+ 0 map(second line.pts)) / n))
 
-defn find-pieces(s):
-  homes =: house-grid(houses-of(s))
-  =>: vec(concat(mapcat(\(end-finds(s homes _)) ways(s "path")) board-finds(s homes) wheel-finds(s) string-finds(s homes) stage-finds(s homes) picnic-finds(s homes) tea-finds(s homes) lone-bells(row-finds(s homes))))
+# Every search for things that grow by themselves, over the town s and the grid of
+# its houses.
+SEARCHES =:
+  vector:
+    fn([s homes] mapcat(\(end-finds(s homes _)) ways(s "path")))
+    fn([s homes] board-finds(s homes))
+    fn([s homes] wheel-finds(s))
+    fn([s homes] string-finds(s homes))
+    fn([s homes] concat(stage-finds(s homes) picnic-finds(s homes) tea-finds(s homes)))
+    fn([s homes] lone-bells(row-finds(s homes)))
+
+defn plant-finds(s finds):
+  want =: mapv(\(if(_.lift assoc-in(_ ["at" 1] (_.at.1 + _.lift)) _)) finds)
+  =>: assoc(stand-by(s "+" want) "present" present-now(s want))
 
 # Plants again what grows by itself.
 defn refind(s):
-  want =: map(\(if(_.lift assoc-in(_ ["at" 1] (_.at.1 + _.lift)) _)) find-pieces(s))
-  =>: assoc(stand-by(s "+" want) "present" present-now(s want))
+  homes =: house-grid(houses-of(s))
+  =>: plant-finds(s mapcat(\(_(s homes)) SEARCHES))
+
+# The same with one search an update, so that no single one is long. It starts
+# again when the town has changed since.
+defn search-step(s):
+  town =: vector(s.lines s.trees s.season s.night)
+  k =: s.search
+  cond:
+    (nil?(k) || (k.town != town)): assoc(s "search" hash-map("town" town "homes" house-grid(houses-of(s)) "n" 0 "out" []))
+    (k.n < count(SEARCHES)):
+      look-for =: nth(SEARCHES k.n)
+      =>: assoc(s "search" merge(k hash-map("n" (k.n + 1) "out" into(k.out look-for(s k.homes)))))
+    else:
+      now =: plant-finds(merge(s {"search" nil "after" nil "quiet" nil}) k.out)
+      # Nothing in a town that is loaded or brought back goes into the album.
+      =>: if(s.quiet now note-finds(s now))
 
 # ---- the album: what there is to come upon
 

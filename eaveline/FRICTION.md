@@ -7,11 +7,12 @@ What making a building toy that makes its own houses showed about GAY Engine, on
 |---|---|
 | Making one house in YS, plan to mesh | about 2 ms |
 | An update while a row and a path are drawn on empty land | median 0.7, 95% under 6.3, worst 9.1 ms |
-| The same over a town of 40 houses | median about 4, 95% under 11 ms, and one of about 20 to 37 ms when a line is let go |
+| The same over a town of 40 houses | median about 4, 95% under 10, worst 15 ms |
 | Pulling a row of that town out of its place | median about 5, 95% under 10 ms for a short row and about 15 ms for one of twenty houses |
 | Twelve rows, about 80 houses, drawn one after another | median 1.1, 95% under 9.1, worst 12 ms |
-| Putting down a whole town | 39 to 50 ms once, then houses arrive one an update |
-| In the browser (headless Chromium), an update in the sample town | 4.8 ms, worst 39 ms |
+| Putting down a whole town | under 15 ms an update, as houses arrive one an update |
+| In the browser (headless Chromium), an update in the sample town | at rest about 2 ms, while drawing 95% under 14, worst 21 ms |
+| In the browser, handing a frame to the graphics card | about 5 ms, 350 draws |
 
 So YS is fast enough to build houses while the hand moves, as long as an update makes only a few
 (`MAKE-RATE` in `src/40-stand.ys`) and only pieces that changed. No native plugin was needed.
@@ -28,6 +29,27 @@ So YS is fast enough to build houses while the hand moves, as long as an update 
 - **`gay shot --input`** with made recordings was the way to look at everything, and
   `gay test` runs the hand's own functions, so the rules of what grows are tested without a picture.
 - **`gay fuzz`** ran 300 games of random drawing, some over a full town, and found nothing.
+
+## What made the browser stutter
+
+A player with a real graphics card found the browser version a little rough, most when nothing was drawn.
+
+- **The page paces its frames by `setTimeout`, not by the screen** (the loop at the end of `web/engine.js`).
+  A frame came 12.7 to 20.7 ms after the last one. When that falls close to a refresh, up to 30% of the
+  frames share a refresh with another, and as many refreshes show nothing new. A copy of the page that
+  waits for `requestAnimationFrame` and then for the tick had one frame for every refresh, at rest, while
+  turning the view and while drawing. The engine could do the same.
+- **`if` and `cond` in a shader work out all of their values** (they become `select`), so one shader for
+  16 materials paid for 16 on every pixel. A `cond` that ends the function of a `reduce` is a real branch:
+  `reduce(fn(acc once) cond(...)) start range(1)`. That took a fifth off a frame drawn in software and
+  left the picture as it was. The docs say how both work (docs/drawing.md, "Limitations"), but not that the
+  loop is the way to a branch; a form of its own for that would be clearer.
+- **The page draws every pixel of a dense screen**, four times the work at a pixel ratio of 2. `?res=game` is the
+  only other choice; a key for the largest picture a game wants drawn would help.
+- **Two shadow cascades draw everything that casts once more each.** One was enough here.
+- **In the game itself**: everything that follows from letting go of a line was done in one update. Now each
+  update does one step of it (`search-step` in `src/38-finds.ys`), which also made undo and
+  loading a town light.
 
 ## Gaps
 
