@@ -2,17 +2,35 @@
 
 # The language of the steles, without a picture. A sentence is a vector of
 # words. Six words: three things (TOR door, MIR water, SOL lamp), PA "astir"
-# (a door open, water flowing, a lamp lit), NU "not" for the one word after
-# it, and SA "when".
+# (a door open, water flowing, a lamp lit), NU "not", and SA "when".
 #
-#   clause    [NU] thing [NU] PA
+#   clause    [NU] thing [PA...] [NU PA...]
 #   sentence  clause | SA clause clause
 #
-# "TOR NU PA" is the door not astir. "NU TOR PA" is whatever is not a door,
-# astir. After SA the first clause is read from the room and the second is
-# made true while the first holds.
+# A thing has levels: 0 and 1, or 0, 1 and 2 for a great one (`top: 2`). PA said
+# n times is "at least n", and NU before a run of PA is "less than that many".
+# So "MIR PA" is water at 1 or more, "MIR PA PA" at 2, "MIR NU PA" at 0,
+# "MIR NU PA PA" at 1 or less, and "MIR PA NU PA PA" at 1 and no more. "MIR PA
+# NU PA" asks for 1 at least and less than 1, and is no sentence. A thing with
+# fewer levels takes more PAs than it has as its top.
+#
+# "NU TOR PA" is whatever is not a door, astir. After SA the first clause is
+# read from the room and the second is made so while the first holds.
+#
+# A sentence does not set a level. It says where the level may be, and the
+# thing stays as near its rest as that lets it.
 
 KINDS =:: {TOR: door, MIR: water, SOL: lamp}
+MOST =: 9
+
+defn top-of(t): get(t "top" 1)
+defn rest-of(t):
+  cond:
+    number?(t.rest): t.rest
+    t.rest: 1
+    else: 0
+
+defn run-of(ws): count(take-while(\(_ == "PA") ws))
 
 # The clause at the head of ws and the words left over, or nil.
 defn clause-at(ws):
@@ -20,9 +38,13 @@ defn clause-at(ws):
   a =: if(outer rest(ws) ws)
   kind =: get(KINDS first(a))
   b =: rest(a)
-  neg =: first(b) == "NU"
-  c =: if(neg rest(b) b)
-  =>: when((kind && (first(c) == "PA")) vector(hash-map("kind" kind "others" outer "to" not(neg)) vec(rest(c))))
+  lo =: run-of(b)
+  c =: drop(lo b)
+  neg =: (first(c) == "NU") && (second(c) == "PA")
+  n =: if(neg run-of(rest(c)) 0)
+  hi =: if(neg (n - 1) MOST)
+  left =: if(neg drop((n + 1) c) c)
+  =>: when((kind && ((lo > 0) || neg) && (lo <= hi)) vector(hash-map("kind" kind "others" outer "lo" lo "hi" hi) vec(left)))
 
 # {"idle" true} for no words, {"do" clause} or {"on" clause "do" clause} for a
 # sentence, nil for words that are not one.
@@ -38,8 +60,10 @@ defn parse(ws):
       =>: when((c && empty?(c.1)) hash-map("do" c.0))
 
 defn targets(things c): filter(\((_.kind == c.kind) != c.others) things)
-defn holds?(things state c): every?(\(get(state _.id) == c.to) targets(things c))
-defn rest-state(things): reduce(\(assoc(_1 _2.id _2.rest)) {} things)
+defn least(t c): min(c.lo top-of(t))
+defn within?(t c v): (least(t c) <= v) && (v <= c.hi)
+defn holds?(things state c): every?(\(within?(_ c get(state _.id))) targets(things c))
+defn rest-state(things): reduce(\(assoc(_1 _2.id rest-of(_2))) {} things)
 
 # The steles that speak in this state: whole sentences, not switched off, and
 # after SA only while the first clause holds.
@@ -49,36 +73,43 @@ defn speaking(things state parsed off):
       p =: nth(parsed i)
       =>: p && p.do && not(contains?(off i)) && (not(p.on) || holds?(things state p.on))
 
-# [stele thing value] for everything the steles `is` make so.
+# [stele thing least most] for everything the steles `is` ask for.
 defn forces(things parsed is):
   mapcat _ is:
     fn(i):
       c =: get(nth(parsed i) "do")
-      =>: mapv(\(vector(i _.id c.to)) targets(things c))
+      =>: mapv(\(vector(i _.id least(_ c) c.hi)) targets(things c))
 
-# The steles that want one thing two ways.
-defn clashing(fs):
-  bad =: filter(\(count(distinct(mapv(last _))) > 1) vals(group-by(second fs)))
-  =>: set(mapv(first apply(concat bad)))
+# The steles that leave a thing no level: one asks for more than another allows.
+defn clash-with(g a): mapcat(\(when((a.2 > _.3) vector(a.0 _.0))) g)
+defn clash-in(g): mapcat(\(clash-with(g _)) g)
+defn clashing(fs): set(mapcat(clash-in vals(group-by(second fs))))
+
+# The level a thing takes: as near its rest as the steles let it.
+defn level-of(fs t):
+  mine =: filter(\(_.1 == t.id) fs)
+  lo =: reduce(max 0 map(\(_.2) mine))
+  hi =: reduce(min top-of(t) map(\(_.3) mine))
+  =>: max(lo min(hi rest-of(t)))
 
 # Lets the steles speak until nothing changes. {"state" "live"} when it comes
-# to rest, {"clash" steles} when two disagree, {"spin" true} when it never rests
-# (a stele that undoes its own reason to speak).
-defn run-from(things parsed off state n):
+# to rest, {"clash" steles} when two disagree, {"spin" true} when it comes back
+# to a state it left (a stele that undoes its own reason to speak).
+defn run-from(things parsed off state seen):
   is =: speaking(things state parsed off)
   fs =: forces(things parsed is)
   clash =: clashing(fs)
-  new =: reduce(\(assoc(_1 _2.1 _2.2)) rest-state(things) fs)
+  new =: reduce(\(assoc(_1 _2.id level-of(fs _2))) {} things)
   cond:
     seq(clash): hash-map("clash" clash)
     (new == state): hash-map("state" state "live" set(is))
-    (n > 8): hash-map("spin" true)
-    else: run-from(things parsed off new (n + 1))
+    contains?(seen new): hash-map("spin" true)
+    else: run-from(things parsed off new conj(seen new))
 
 # Steles that clash go silent, both of them; when the room never rests, every
 # SA stele goes silent.
 defn settle-off(things parsed off):
-  r =: run-from(things parsed off rest-state(things) 0)
+  r =: run-from(things parsed off rest-state(things) set(vector(rest-state(things))))
   cond:
     r.clash: settle-off(things parsed into(off r.clash))
     r.spin: settle-off(things parsed into(off filter(\(get(nth(parsed _) "on")) range(count(parsed)))))
@@ -93,7 +124,7 @@ defn status(parsed r i):
     contains?(r.live i): "on"
     else: "waiting"
 
-# What the room is like under these sentences: {"state" {thing: astir?}
+# What the room is like under these sentences: {"state" {thing: level}
 # "status" [one of idle, on, waiting, broken, clash for each stele]}.
 defn settle(things sentences):
   parsed =: mapv(parse sentences)

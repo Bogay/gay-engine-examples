@@ -1,6 +1,6 @@
 # Wordhenge
 
-Six rooms whose steles say what the room is like, in a language of six words that nobody explains,
+Nine rooms whose steles say what the room is like, in a language of six words that nobody explains,
 made with GAY Engine as a small prototype. It asks one question: is it fun to learn a grammar by
 rewriting the rules of a room?
 
@@ -34,10 +34,10 @@ Reading this spoils the game: working it out is the puzzle.
 |---|---|
 | TOR, MIR, SOL | a door, water, a lamp |
 | PA | astir: a door open, water flowing, a lamp lit. One word for all three |
-| NU | not, for the one word after it |
+| NU | not: before a thing, all the others; before PA, the whole run of PA after it |
 | SA | when |
 
-A clause is `[NU] thing [NU] PA`, and a sentence is a clause, or `SA clause clause`.
+A clause is `[NU] thing [PA...] [NU PA...]`, and a sentence is a clause, or `SA clause clause`.
 
 - `TOR NU PA` is "the door is not astir". `NU TOR PA` is "what is not a door is astir": the water
   flows and the lamp is lit. One place to the left, and it means something else.
@@ -52,25 +52,53 @@ word: its SA stele is carved whole and waits, and the one move there is lights t
 bar turns teal and the door opens. Before there was such a room, the first player had to be told
 what amber means to get through the SA puzzle.
 
+### Degrees
+
+From the seventh room on some things are great: they have a second step. A great lamp at 1 lights
+the floor near it and at 2 the floor further off; a great water at 1 fills its bed and at 2 floods
+the low floor too. Pips under a great thing show its level, and a ring the level it rests at.
+
+There is no new word for this. PA said twice is "at least two", and NU takes the whole run of PA
+after it:
+
+| Words | Level |
+|---|---|
+| `MIR PA` | 1 or more |
+| `MIR PA PA` | 2 |
+| `MIR NU PA` | 0 |
+| `MIR NU PA PA` | 1 or less |
+| `MIR PA NU PA PA` | 1 and no more |
+| `MIR PA NU PA` | no sentence: 1 or more, and less than 1 |
+
+A sentence does not set a level. It says where the level may be, and the thing stays as near its
+rest as that lets it. A water that rests full does not move for `MIR PA`, because it is so already.
+Two steles can say together what neither says alone: `MIR PA` on one and `MIR NU PA PA` on the
+other leave the water at 1. They clash only when no level is left. In the first six rooms, where
+every thing has two levels, this is what the steles did before.
+
+Rooms 7 to 9 are there for these: a second PA (Further), one and no more for a thing that rests
+full (No further), and two steles together (Together).
+
 ## A room cannot be badly made
 
 `src/30-solve.ys` walks every way through a room: every swap of the hand with a slot that can be
 reached, and where that lets you walk. `tests/rooms.ys` uses it to prove, each time the rooms or
 the language change, that:
 
-- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3 and 2);
+- every room can be left, and in how many swaps at the least (2, 2, 1, 1, 3, 2, 1, 3 and 1);
 - no room is open as you come in;
 - no room can be left without the sentence it teaches standing on a stele (`lesson` in
-  `data/henge.yaml`), so a room does not let you past the rule it is about;
+  `data/henge.yaml`), so a room does not let you past the rule it is about. The sentence is matched by meaning, since
+  one can now be spelt two ways;
 - a room shows at most one new word that is not at work on a speaking stele as you come in.
 
-The rooms are small on purpose, 2 to 29 places each, so trying everything gets you through. The
+The rooms are small on purpose, 2 to 29 places each and never 400, so trying everything gets you through. The
 tests say whether a room teaches its rule, not whether a person sees it: that takes someone playing.
 
 ## How it is made
 
 - **A sentence is a vector of words**, and `src/10-words.ys` is the whole language: `parse` and
-  `settle`, about 100 lines, with no picture. `tests/words.ys` reads like a grammar.
+  `settle`, about 130 lines, with no picture. `tests/words.ys` reads like a grammar.
 - **A room is data**: rows of marks, the things, and the steles with their slots
   (`data/henge.yaml`). A new room is a new entry, and the solver tests it without more code.
 - **The notebook is the player's own words** (`src/35-notes.ys`): a map from sign to note, edited
@@ -86,5 +114,5 @@ gay test wordhenge
 
 ## Not here yet
 
-Words for this and that, both and all, and a stele that speaks of another stele; people to
+A word that compares two things, words for this and that, both and all, and a stele that speaks of another stele; people to
 talk to. [FRICTION.md](FRICTION.md) has what making it showed about the engine.
