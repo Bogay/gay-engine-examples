@@ -30,6 +30,16 @@ defshader-fn grass(p mid autumn aa):
   turned =: mix(warm (vec3(0.84 0.7 0.42) * (0.85 + (0.25 * mid))) (autumn * 0.75))
   =>: turned * (1 - (0.13 * smoothstep(0.74 0.78 noise2((p * vec2(1.1 3.6)))) * smoothstep(0.4 0.1 aa)))
 
+# The desert: sand that the wind has laid in ripples, gravel between them and a few dry herbs.
+defshader-fn sand(p mid aa):
+  pale =: mix(vec3(0.9 0.76 0.55) vec3(0.82 0.66 0.45) smoothstep(0.3 0.75 mid))
+  stony =: mix(pale vec3(0.74 0.6 0.45) (smoothstep(0.52 0.72 noise2(((p / 15) + 9))) * 0.8))
+  blown =: sin(((p.y * 7.5) + (p.x * 2.2) + (noise2((p * 0.42)) * 9)))
+  ripple =: smoothstep(0.35 0.95 blown) * smoothstep(0.62 0.4 noise2(((p / 9) + 4))) * smoothstep(0.3 0.08 aa)
+  chip =: smoothstep(0.76 0.8 noise2((p * 5.2))) * smoothstep(0.2 0.06 aa)
+  herb =: smoothstep(0.74 0.8 noise2((p * vec2(1.3 1.9)))) * 0.45
+  =>: mix(mix(stony (stony * vec3(0.87 0.83 0.8)) (ripple * 0.8)) mix(vec3(0.6 0.5 0.4) vec3(0.55 0.55 0.34) step(chip 0.5)) max((chip * 0.7) herb))
+
 # Trodden earth in yards and on paths, with ruts and a broken pen line along a path's edge.
 defshader-fn trodden(bare p aa path-in on-path yard edge-w):
   earth =: mix(vec3(0.84 0.74 0.56) vec3(0.76 0.63 0.45) smoothstep(0.35 0.8 noise2((p * 0.7))))
@@ -175,7 +185,7 @@ defshader spray(uv color):
 # fwidth are read outside, for a part that may be left out can't.
 # A hill: its side away from the light is darker, and dabs of the brush go round it
 # at every height, so that it reads from above. Level ground stays as it is.
-defshader-fn hilly(bare p n high aa wob):
+defshader-fn hilly(bare p n high aa wob ink):
   slope =: length(n.xz) / max(n.y 0.2)
   steep =: smoothstep(0.1 0.42 slope)
   away =: dot(n.xz sun-dir.xz) / max(0.001 (length(n.xz) * length(sun-dir.xz)))
@@ -183,7 +193,7 @@ defshader-fn hilly(bare p n high aa wob):
   off =: (0.5 - abs((fract(up) - 0.5))) * (0.8 / max(slope 0.05))
   dabs =: smoothstep(0.42 0.56 noise2(vec2(((p.x * 0.55) + (floor((up + 0.5)) * 7.3)) (p.y * 0.55))))
   line =: (1 - smoothstep(0.05 (0.09 + aa) off)) * dabs * steep * smoothstep(0.3 0.12 aa)
-  earth =: mix((bare * (1 + (away * steep * 0.2))) (bare * vec3(0.42 0.5 0.42)) (line * 0.6))
+  earth =: mix((bare * (1 + (away * steep * 0.2))) (bare * ink) (line * 0.6))
   # Where water has cut through, bare rock with cracks.
   rock =: mix(vec3(0.5 0.49 0.46) vec3(0.63 0.6 0.54) smoothstep(0.4 0.6 noise2(vec2(((p.x + p.y) * 0.9) (high * 2.2))))) * (1 + (away * 0.15))
   crack =: smoothstep(0.05 0.02 abs((noise2(vec2(((p.x - p.y) * 1.6) (high * 1.1))) - 0.5)))
@@ -233,6 +243,7 @@ defshader ground(uv color):
   dry-crop =: param(float)     # 1 where the fields are of grain, 2 where they are salt pans
   paved =: param(float)        # 1 where paths, yards and banks are of stone
   tilled-as =: param(float)    # `soil` in src/48-crops.ys
+  sandy =: param(float)        # 1 where the open ground is desert
   p =: world-pos.xz
   aa =: length(fwidth(p)) * 0.6
   wob =: (noise2((p * 1.7)) - 0.5) + ((noise2((p * 5.3)) - 0.5) * 0.4)
@@ -253,6 +264,7 @@ defshader ground(uv color):
       fn(none once):
         cond:
           ((abs(uv.x) > 0.12) && (plot.r > 0.5) && (tilled-as > 0.5)): tilled(p uv.x wob aa season (tilled-as - 1))
+          ((sandy > 0.5) && ((abs(uv.x) > 0.12) || (field < 0.5)) && (plot.g < 0.5)): sand(p mid aa)
           ((abs(uv.x) > 0.12) && (max(plot.r field) > 0.5)): grass(p mid autumn aa)
           ((field > 0.5) && (dry-crop > 1.5)): salt(q hub wob aa season)
           ((field > 0.5) && (dry-crop > 0.5)): grain(q hub wob aa season)
@@ -281,7 +293,7 @@ defshader ground(uv color):
     reduce _ snowy range(1):
       fn(bare once): if((river > 0.28) mix(mix(bare mix(vec3(0.55 0.45 0.33) vec3(0.87 0.84 0.77) paved) (smoothstep(0.3 0.36 river) * 0.85)) (water(p river aa) * mix(vec3(1 1 1) vec3(0.86 1.03 0.93) paved)) wet) bare)
   rim =: (1 - smoothstep(0 river-w abs((river - 0.47)))) * 0.8
-  sloped =: mix(hilly(bed p world-normal world-pos.y aa wob) bed max(wet (on-path * 0.7)))
+  sloped =: mix(hilly(bed p world-normal world-pos.y aa wob mix(vec3(0.42 0.5 0.42) vec3(0.72 0.6 0.5) sandy)) bed max(wet (on-path * 0.7)))
   inked =: mix(sloped vec3(0.2 0.2 0.24) rim)
   shaded =: town/lit((inked * (0.95 + (0.08 * noise2((p * 0.23))))) mix(dot(world-normal sun-dir) 0.5 wet) sunlit night)
   # The land ends in bare paper.
@@ -300,10 +312,11 @@ defshader-vertex tuft(pos):
   =>: mix(base pos keep) + vec3(lean 0 (lean * 0.4))
 
 defshader tuft(uv color):
+  sandy =: param(float)
   p =: world-pos.xz
   mid =: noise2(((p / 6.5) + 31))
   autumn =: step(1.5 season) * step(season 2.5)
-  base =: mix(mix(vec3(0.42 0.53 0.3) vec3(0.52 0.62 0.36) uv.y) vec3(0.66 0.5 0.27) (autumn * 0.8))
+  base =: mix(mix(vec3(0.42 0.53 0.3) vec3(0.52 0.62 0.36) uv.y) vec3(0.66 0.5 0.27) max((autumn * 0.8) (sandy * 0.75)))
   =>: vec4(town/print(town/lit(mix(base vec3(0.85 0.87 0.86) (snow * 0.8 * uv.y)) 0.6 sunlit night)) 1)
 
 # What falls: petals, leaves or snow, a batch that follows the camera's target.

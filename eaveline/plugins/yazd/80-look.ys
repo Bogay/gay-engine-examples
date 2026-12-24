@@ -1,0 +1,186 @@
+!ys-0
+
+# Yazd's own shaders. `yazd/town` draws all that is built, `yazd/leaves` the trees and
+# `yazd/backdrop` the sky (src/60-view.ys); each takes night (0 to 1), the first two season
+# (0 spring, 1 summer, 2 autumn, 3 winter) and snow (0 to 1) too.
+
+# Mud with chopped straw, spread by hand: broad sweeps, straw that glints, and darker where rain ran.
+defshader-fn yazd/mud(p aa):
+  sweep =: noise3((p * vec3(0.7 0.9 0.7)))
+  hand =: noise3((p * vec3(2.6 4.4 2.6)))
+  straw =: smoothstep(0.72 0.8 noise3((p * vec3(13 21 13)))) * smoothstep(0.09 0.03 aa)
+  base =: mix(vec3(0.87 0.72 0.51) vec3(0.75 0.58 0.39) smoothstep(0.3 0.78 sweep)) * (0.93 + (0.13 * hand))
+  run =: smoothstep(0.66 0.82 noise3((p * vec3(1.9 0.22 1.9)))) * 0.14
+  =>: mix((base * (1 - run)) vec3(0.96 0.85 0.62) (straw * 0.5))
+
+defshader-fn yazd/bricks(u v aa low high joint long tall):
+  row =: floor((v / tall))
+  x =: (u / long) + (0.5 * (row - (2 * floor((row / 2)))))
+  tone =: hash2(vec2(floor(x) (row + 9)))
+  near =: smoothstep((tall * 0.6) (tall * 0.2) aa)
+  gap =: max(town/rule(v tall 0.012 aa) town/rule((x * long) long 0.012 aa))
+  =>: mix(mix(mix(low high 0.5) mix(low high tone) near) joint (gap * 0.6 * near)) * (0.95 + (0.1 * noise2((vec2(u v) * 0.9))))
+
+# Fired bricks in lozenges, and in the heart of each a glazed one.
+defshader-fn yazd/laid(u v aa):
+  base =: yazd/bricks(u v aa vec3(0.78 0.58 0.39) vec3(0.9 0.71 0.5) vec3(0.96 0.86 0.68) 0.24 0.08)
+  far =: abs((fract((u / 0.72)) - 0.5)) + abs((fract((v / 0.64)) - 0.5))
+  near =: smoothstep(0.12 0.04 aa)
+  line =: smoothstep(0.06 0.03 abs((far - 0.36)))
+  heart =: smoothstep(0.1 0.08 far)
+  =>: mix(mix(base (base * vec3(0.8 0.75 0.7)) (line * near)) vec3(0.2 0.6 0.62) (heart * near))
+
+defshader-fn yazd/glazed(u v aa):
+  tone =: hash2(vec2(floor((u / 0.2)) floor((v / 0.1))))
+  gap =: max(town/rule(v 0.1 0.01 aa) town/rule(u 0.2 0.01 aa)) * smoothstep(0.08 0.03 aa)
+  =>: mix(mix(vec3(0.13 0.5 0.56) vec3(0.32 0.72 0.7) mix(0.5 tone smoothstep(0.12 0.04 aa))) vec3(0.85 0.8 0.66) (gap * 0.6))
+
+# Cut tiles: white stars of eight points on deep blue, turquoise between them.
+defshader-fn yazd/stars(u v aa):
+  q =: vec2(u v) / 0.62
+  a =: abs((fract(q) - 0.5))
+  b =: abs((fract((q + 0.5)) - 0.5))
+  star =: min(max(a.x a.y) ((a.x + a.y) * 0.7071))
+  other =: min(max(b.x b.y) ((b.x + b.y) * 0.7071))
+  near =: smoothstep(0.22 0.07 aa)
+  blue =: vec3(0.13 0.27 0.52)
+  inked =: mix(mix(blue vec3(0.18 0.58 0.62) smoothstep(0.2 0.19 other)) vec3(0.95 0.92 0.82) max(smoothstep(0.02 0.01 abs((star - 0.29))) (smoothstep(0.13 0.12 star) * 0.9)))
+  =>: mix(vec3(0.27 0.46 0.58) inked near) * (0.95 + (0.08 * noise2((vec2(u v) * 3))))
+
+# Small panes of red, blue, green and gold in a frame of wood; a lamp behind them at night.
+defshader-fn yazd/panes(u v aa night):
+  q =: vec2((u / 0.2) (v / 0.24))
+  cell =: floor(q)
+  pick =: hash2(cell)
+  a =: abs((fract(q) - 0.5))
+  wood =: smoothstep(0.38 0.44 max(a.x a.y)) * smoothstep(0.12 0.04 aa)
+  tint =: mix(mix(vec3(0.72 0.16 0.14) vec3(0.15 0.32 0.62) step(0.3 pick)) mix(vec3(0.88 0.64 0.2) vec3(0.17 0.5 0.36) step(0.78 pick)) step(0.56 pick))
+  far-off =: mix(vec3(0.42 0.36 0.34) vec3(0.88 0.6 0.36) night)
+  lit =: mix((tint * 0.72) ((tint * 1.25) + vec3(0.16 0.1 0.03)) night)
+  =>: mix(far-off mix(lit vec3(0.36 0.24 0.15) wood) smoothstep(0.16 0.06 aa))
+
+# A door of planks, rows of nails on it.
+defshader-fn yazd/door(u v aa):
+  spot =: vec2((fract((u / 0.18)) - 0.5) (fract((v / 0.3)) - 0.5)) * vec2(0.18 0.3)
+  nail =: smoothstep(0.035 0.025 length(spot)) * smoothstep(0.06 0.02 aa)
+  =>: mix(mix(vec3(0.5 0.35 0.23) vec3(0.3 0.2 0.13) (town/rule(u 0.36 0.02 aa) * 0.8)) vec3(0.22 0.18 0.16) nail) * (0.9 + (0.2 * noise2(vec2((u * 12) (v * 1.8)))))
+
+defshader-fn yazd/basin(p aa):
+  flow =: noise2(((p.xz * 1.2) + vec2((time * 0.09) (time * 0.06))))
+  ripple =: 1 - smoothstep(0.012 (0.02 + (aa * 0.3)) abs((fract((flow * 4)) - 0.5) * 0.25))
+  =>: mix(mix(vec3(0.22 0.52 0.56) vec3(0.42 0.7 0.68) smoothstep(0.35 0.65 flow)) vec3(0.9 0.95 0.9) (ripple * 0.5 * smoothstep(0.4 0.1 aa)))
+
+defshader-fn yazd/rug(u v aa):
+  q =: vec2((fract((u / 0.7)) - 0.5) (fract((v / 0.7)) - 0.5))
+  far =: abs(q.x) + abs(q.y)
+  near =: smoothstep(0.2 0.06 aa)
+  =>: mix(vec3(0.62 0.2 0.16) mix(mix(vec3(0.66 0.17 0.14) vec3(0.9 0.78 0.56) smoothstep(0.04 0.02 abs((far - 0.34)))) vec3(0.14 0.2 0.38) smoothstep(0.18 0.16 far)) near)
+
+# Bricks laid with holes between them.
+defshader-fn yazd/holes(u v aa):
+  q =: vec2((u / 0.2) (v / 0.2))
+  row =: floor(q.y)
+  a =: abs((vec2(fract((q.x + (0.5 * (row - (2 * floor((row / 2))))))) fract(q.y)) - 0.5))
+  =>: mix(vec3(0.78 0.62 0.42) vec3(0.27 0.18 0.13) (smoothstep(0.32 0.28 max(a.x a.y)) * mix(0.45 1 smoothstep(0.12 0.04 aa))))
+
+defshader yazd/town(uv color):
+  plain =: param(float)     # 1 for a style of flat fields
+  m =: floor((uv.y / 16))
+  v =: uv.y - (m * 16) - 0.5
+  u =: uv.x
+  aa =: length(fwidth(world-pos)) * 0.6
+  p =: world-pos
+  n =: world-normal
+  # The numbers are those of 10-materials.ys. As in town/material, only one is worked out.
+  base =:
+    reduce _ vec3(0 0 0) range(1):
+      fn(none once):
+        cond:
+          (m < 20.5): town/material(m u v aa p n night season)
+          (m < 21.5): yazd/mud(p aa)
+          (m < 22.5): yazd/bricks(u v aa vec3(0.7 0.53 0.35) vec3(0.84 0.67 0.46) vec3(0.88 0.75 0.55) 0.36 0.13)
+          (m < 23.5): vec3(0.99 0.84 0.62) * (0.94 + (0.09 * noise3((p * vec3(3 1.6 3)))))
+          (m < 24.5): yazd/glazed(u v aa)
+          (m < 25.5): yazd/stars(u v aa)
+          (m < 26.5): yazd/laid(u v aa)
+          (m < 27.5): yazd/door(u v aa)
+          (m < 28.5): yazd/panes(u v aa night)
+          (m < 29.5): vec3(0.26 0.18 0.14) * (0.9 + (0.2 * noise3((p * 3))))
+          (m < 30.5): yazd/basin(p aa)
+          (m < 31.5): yazd/bricks(u v aa vec3(0.75 0.6 0.43) vec3(0.87 0.73 0.54) vec3(0.58 0.45 0.32) 0.42 0.42)
+          (m < 32.5): mix(vec3(0.2 0.16 0.15) vec3(0.36 0.28 0.23) smoothstep(0.35 0.75 noise2(vec2((u * 0.6) (v * 9)))))
+          (m < 33.5): yazd/rug(u v aa)
+          (m < 34.5): yazd/holes(u v aa)
+          else: vec3(0.68 0.47 0.28) * (0.9 + (0.2 * noise3((p * 5))))
+  # A style that prints in flat fields wants walls without joints.
+  field =:
+    reduce _ base range(1):
+      fn(as-is once):
+        cond:
+          (abs((m - 21)) < 0.5): vec3(0.86 0.7 0.49)
+          (abs((m - 22)) < 0.5): vec3(0.79 0.62 0.42)
+          (abs((m - 24)) < 0.5): vec3(0.22 0.61 0.62)
+          (abs((m - 26)) < 0.5): vec3(0.85 0.65 0.45)
+          (abs((m - 31)) < 0.5): vec3(0.82 0.67 0.48)
+          else: as-is
+  =>: town/built(mix(base field plain) color.rgb m p n night snow sunlit if((abs((m - 28)) < 0.5) 0.9 0))
+
+defshader yazd/leaves(uv color):
+  kind =: param(float)     # `look` in 30-trees.ys: 0 cypress, 1 pomegranate, 2 mulberry, 3 pistachio, 4 almond
+  p =: world-pos
+  rough =: noise3((p * if((kind < 0.5) vec3(7 1.6 7) vec3(6 7 6))))
+  spring =: step(season 0.5)
+  summer =: step(0.5 season) * step(season 1.5)
+  autumn =: step(1.5 season) * step(season 2.5)
+  winter =: step(2.5 season)
+  low-1 =: mix(mix(vec3(0.27 0.4 0.2) vec3(0.72 0.46 0.16) autumn) vec3(0.5 0.42 0.33) winter)
+  up-1 =: mix(mix(vec3(0.46 0.6 0.28) vec3(0.93 0.71 0.26) autumn) vec3(0.68 0.59 0.47) winter)
+  fruit =: smoothstep(0.68 0.72 noise3(((p * 4.4) + 11))) * (summer + autumn) * step(0.5 kind) * step(kind 1.5)
+  low-2 =: mix(mix(vec3(0.24 0.4 0.17) vec3(0.76 0.55 0.18) autumn) vec3(0.47 0.39 0.31) winter)
+  up-2 =: mix(mix(vec3(0.43 0.6 0.25) vec3(0.95 0.79 0.33) autumn) vec3(0.64 0.55 0.44) winter)
+  low-3 =: mix(mix(vec3(0.38 0.47 0.29) vec3(0.68 0.34 0.17) autumn) vec3(0.5 0.42 0.34) winter)
+  up-3 =: mix(mix(vec3(0.6 0.67 0.42) vec3(0.86 0.52 0.27) autumn) vec3(0.67 0.58 0.48) winter)
+  low-4 =: mix(mix(mix(vec3(0.33 0.45 0.25) vec3(0.86 0.6 0.62) spring) vec3(0.7 0.5 0.22) autumn) vec3(0.46 0.38 0.32) winter)
+  up-4 =: mix(mix(mix(vec3(0.52 0.63 0.36) vec3(0.98 0.86 0.85) spring) vec3(0.87 0.69 0.35) autumn) vec3(0.62 0.53 0.45) winter)
+  low =: if((kind < 0.5) vec3(0.14 0.27 0.18) if((kind < 1.5) low-1 if((kind < 2.5) low-2 if((kind < 3.5) low-3 low-4))))
+  up =: if((kind < 0.5) vec3(0.27 0.41 0.25) if((kind < 1.5) up-1 if((kind < 2.5) up-2 if((kind < 3.5) up-3 up-4))))
+  red =: vec3(0.83 0.2 0.13)
+  =>: town/leaves(mix(low red fruit) mix(up red fruit) rough p world-normal (length(fwidth(p)) * 0.6) night snow sunlit)
+
+# Mountains by the way they are looked at, a: how high they stand there.
+defshader-fn yazd/range(a seed tall rough): tall * (0.35 + (0.65 * noise(((a * rough) + seed))) + (0.2 * noise(((a * rough * 4.3) + seed))))
+
+defshader yazd/backdrop(uv color):
+  yaw =: param(float)
+  pitch =: param(float)
+  moon =: param(float)
+  az =: (((uv.x - 0.5) * 0.95) - yaw) + 0.7
+  el =: ((0.5 - uv.y) * 0.56) - pitch
+  # A clear sky, deep above and pale with dust below.
+  band =: smoothstep(0.42 0.0 (uv.y + ((noise2((uv * vec2(3 9))) - 0.5) * 0.05)))
+  sky =: mix(vec3(0.98 0.89 0.71) vec3(0.24 0.53 0.68) (band * 0.88))
+  day =: mix(sky vec3(0.98 0.79 0.55) (smoothstep(0.2 0 abs((uv.y - 0.42))) * 0.45))
+  dark =: mix(vec3(0.25 0.25 0.4) vec3(0.05 0.08 0.21) smoothstep(0.6 0.05 uv.y))
+  # Nowhere are there more stars; a pale band of them goes across.
+  cell =: floor((uv * vec2(520 292)))
+  milky =: smoothstep(0.24 0 abs(((uv.y - 0.12) - (0.35 * (uv.x - 0.4))))) * noise2((uv * vec2(9 16)))
+  star =: step((0.9955 - (milky * 0.012)) hash2(cell)) * smoothstep(0.52 0.2 uv.y) * (0.4 + (0.6 * hash2((cell + 7))))
+  night-sky =: dark + (vec3(0.75 0.76 0.85) * star) + (vec3(0.13 0.13 0.19) * milky)
+  base =: mix(day night-sky night)
+  m-az =: (fract((((az - 0.36) / 6.28319) + 0.5)) - 0.5) * 6.28319
+  m-d =: length(vec2(m-az (el - 0.12)))
+  halo =: exp((0 - (m-d * 14))) * 0.45
+  face =: vec3(0.98 0.93 0.76) * (0.9 + (0.12 * noise2((vec2(az el) * 90))))
+  base =: mix((base + (vec3(0.5 0.42 0.26) * halo * moon)) face (smoothstep(0.0345 0.0335 m-d) * moon))
+  a =: (fract(((az / 6.28319) + 0.5)) - 0.5) * 6.28319
+  # Shir Kuh with snow on it to one side, bare hills before it all round, and dunes at their foot.
+  peak =: yazd/range(a 3 0.1 5.2) * smoothstep(1.7 0.4 abs((a + 0.35)))
+  far-hill =: mix(vec3(0.63 0.62 0.68) vec3(0.95 0.95 0.94) (smoothstep(0.052 0.062 (el + (0.012 * noise((a * 60))))) * 0.9))
+  base =: mix(base mix(far-hill vec3(0.16 0.18 0.3) night) (smoothstep(0 0.003 (peak - el)) * 0.85))
+  hill =: yazd/range(a 11 0.045 7)
+  rock =: mix(vec3(0.74 0.6 0.5) vec3(0.6 0.46 0.41) step(0.55 noise2(vec2((a * 45) (el * 130)))))
+  base =: mix(base mix(rock vec3(0.14 0.14 0.25) night) (smoothstep(0 0.003 (hill - el)) * 0.9))
+  dune =: 0.012 + (0.012 * noise(((a * 4) + 30))) + (0.004 * noise((a * 19)))
+  sand =: mix(vec3(0.93 0.78 0.54) vec3(0.83 0.64 0.42) step(0.5 noise2(vec2(((a * 7) + (el * 60)) (el * 90)))))
+  base =: mix(base mix(sand vec3(0.2 0.18 0.28) night) smoothstep(0 0.003 (dune - el)))
+  =>: vec4(town/print(base) 1)

@@ -77,6 +77,8 @@ MORE = {
         **{f"venice-{name}": (f"venice/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "second", "night", "close", "street", "ring", "water", "slope", "fence", "lone", "sheet")},
         "venice-castle": ("venice/", [("draw", "3", [(250, 440), (1040, 440)]), ("draw", "0", RING), ("draw", "2", [(640, 620), (640, 400)]), ("wait", 400)]),
         "venice-winter": ("venice/first", [("key", "t"), ("key", "t"), ("key", "t"), ("wait", 600)]),
+        **{f"yazd-{name}": (f"yazd/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "second", "night", "close", "street", "ring", "water", "slope", "fence", "lone", "sheet")},
+        "yazd-castle": ("yazd/", [("draw", "0", RING), ("draw", "2", [(640, 620), (640, 420)]), ("wait", 400)]),
         **{style: ("first", [("key", "g")] * n + [("wait", 300)]) for n, style in enumerate(("poster", "litho", "gouache", "watercolour", "comic"), 1)},
         "taiwan-litho": ("taiwan/first", [("key", "g"), ("wait", 300)]),
         "taiwan-tiles": ("taiwan/first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),

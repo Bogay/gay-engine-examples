@@ -1,0 +1,150 @@
+!ys-0
+
+# What grows by itself in Yazd, and the album of it. How that is looked for and kept:
+# src/38-finds.ys, and src/39-spots.ys for what other cultures have too.
+
+defn yazd/trees-clear?(s c r): every?(\(p-dist(c [_.x _.z]) > r) s.trees)
+defn yazd/off-wells?(s c r): every?(fn([line] every?(\(p-dist(c _) > r) line.pts)) yazd/channels(s))
+defn yazd/channels(s): filter(\((_.kind == "qanat") && (count(_.pts) > 8)) vals(s.lines))
+
+# Where a path ends in a grove or on a hilltop, water waits for whoever has come so far.
+defn yazd/end-finds(s homes line):
+  =>:
+    keep _ path-ends(line):
+      fn([end p dir pts]):
+        trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
+        c =: vector((p.0 + (dir.0 * 2.8)) (p.1 + (dir.1 * 2.8)))
+        up =: when(get(s.grid "hills") hill-climb(s.grid pts))
+        ok =: ((trees > 2) || (up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1)))) && clear?(homes c 1.9) && (laid-dist(s.grid "path" c.0 c.1 3) > 2) && yazd/off-wells?(s c 2.4)
+        =>: when(ok placed(str("fountain/" line.id end) "fountain" c vector((0 - dir.0) (0 - dir.1)) 3.1 hash-map("front-at" p)))
+
+# Where two lanes meet, a basin lies in one of the corners.
+defn yazd/meeting-finds(s homes):
+  meet =:
+    for [line ways(s "path") p line.pts hit laid-near(s.grid "path" p.0 p.1 1.7) :when ((hit.5 != line.id) && (p-near(p.0 p.1 hit.1 hit.2 hit.3 hit.4) < 1.7))]:
+      =>: vector(sort([line.id hit.5]) p)
+  firsts =: vals(reduce(\(if(contains?(_1 _2.0) _1 assoc(_1 _2.0 _2))) {} meet))
+  =>:
+    keep _ take(8 firsts):
+      fn([ids c]):
+        spots =: map(\(let([a (_ * 0.7854)] vector((c.0 + (4.6 * cos(a))) (c.1 + (4.6 * sin(a)))))) range(8))
+        ok =: first(filter(\(dry?(s _ 3.6 5) && clear?(homes _ 2.3) && yazd/off-wells?(s _ 3)) spots))
+        =>: when(ok placed(str("meeting/" join("-" ids)) "meeting" ok way(ok c) 3))
+
+# A channel comes out into a basin at its lower end, else at the end where the hand let go.
+defn yazd/spring-finds(s homes):
+  =>:
+    keep _ filter(\(not(_.ring)) yazd/channels(s)):
+      fn(line):
+        ends =: reverse(path-ends(line))
+        low =: \(land-y(s.grid _.1.0 _.1.1))
+        best =: if((low(second(ends)) < (low(first(ends)) - 0.5)) second(ends) first(ends))
+        _ p dir _ =: best
+        c =: vector((p.0 + (dir.0 * 2.6)) (p.1 + (dir.1 * 2.6)))
+        =>: when((clear?(homes c 2.6) && dry?(s c 3.4 4) && yazd/trees-clear?(s c 2.6)) placed(str("spring/" line.id) "spring" c dir 4.6 {"half" 2.2}))
+
+# Beside a channel that passes homes there is a cistern, and the more of them are near the more
+# wind towers it has.
+defn yazd/cistern-finds(s homes):
+  near-homes =: fn([c r] filter(\(p-dist(c behind-front(_ 2)) < r) homes))
+  spots =:
+    for [line yazd/channels(s) i range(3 (count(line.pts) - 3) 4) k [5.4 -5.4]]:
+      p =: nth(line.pts i)
+      d =: way(nth(line.pts (i - 1)) nth(line.pts (i + 1)))
+      =>: vector(line.id vector((p.0 - (d.1 * k)) (p.1 + (d.0 * k))))
+  good =:
+    for [[id c] spots :let [n count(near-homes(c 24))] :when ((n > 1) && clear?(homes c 4.4) && dry?(s c 3 4) && (laid-dist(s.grid "path" c.0 c.1 16) < 16) && yazd/off-wells?(s c 4.6) && yazd/trees-clear?(s c 4.4))]:
+      =>: vector((n - (laid-dist(s.grid "path" c.0 c.1 16) * 0.6)) id c n)
+  # One to a channel, and none beside another.
+  best =: reduce(fn([out hit] if(some(\((_.1 == hit.1) || (p-dist(_.2 hit.2) < 14)) out) out conj(out hit))) [] sort-by(\(0 - _.0) good))
+  =>:
+    mapv _ take(3 best):
+      fn([_ id c n]):
+        # Its steps face the nearest lane.
+        road =: laid-point(s.grid "path" c.0 c.1 16)
+        =>: placed(str("cistern/" id) "cistern" c way(c road.1) 7 hash-map("half" 4.4 "floors" cond((n < 4) 1 (n < 7) 2 (n < 11) 4 true 6)))
+
+# Lanes with houses on both sides are roofed here and there, before shops for a longer way.
+defn yazd/cover-finds(s homes):
+  spots =: line-finds(s homes "path" {"floors" 1 "kind" "sabat"})
+  shops =: filter(yazd/shop? homes)
+  =>:
+    map _ spots:
+      fn(p):
+        c =: p.mid-at
+        n =: count(filter(\(p-dist(c middle(_)) < 6.5) shops))
+        =>: if((n > 1) assoc(p "kind" "bazaar") p)
+
+# In a yard a basin between two beds, as large as there is room for.
+defn yazd/court-finds(s homes):
+  =>:
+    keep _ filter(\((_.kind == "house") && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        half =: first(filter(\(clear?(homes m clojure::math/hypot(2.6 _)) && dry?(s m (_ + 1.6) 4)) [5 4 3 2.2]))
+        =>: when((half && yazd/trees-clear?(s m 3)) placed(str("court/" line.id) "court" m [0 1] 5.2 hash-map("half" half "style" when((s.season == 0) "feast"))))
+
+# In a closed garden wall the garden itself, and in a closed caravanserai where camels rest.
+defn yazd/inside-finds(s homes kind of sizes):
+  =>:
+    keep _ filter(\((_.kind == of) && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        # The square of it must keep clear of the line on every side.
+        inside =: \(let([r _] (ringed?(line.pts m) && every?(fn([p] (max(abs((p.0 - m.0)) abs((p.1 - m.1))) > r)) line.pts))))
+        half =: first(filter(\(inside((_ + if((kind == "halt") (yazd/ROOMS + 1.2) 0.6))) && clear?(homes m (_ * 1.35)) && (laid-dist(s.grid "path" m.0 m.1 (_ + 2)) > (_ + 1.4)) && yazd/trees-clear?(s m (_ * 1.1))) sizes))
+        up =: \(land-y(s.grid (m.0 + _.0) (m.1 + _.1)) - land-y(s.grid m.0 m.1))
+        highs =: when(half map(up for([i [-1 -0.5 0 0.5 1] j [-1 -0.5 0 0.5 1]] vector((i * half) (j * half)))))
+        # A garden is level, so not on steep land; camels lie on the land as it is.
+        more =: cond(nil?(half) nil (kind == "halt") hash-map("way" mapv(up yazd/camel-spots(half)) "lift" 0) ((apply(max highs) - apply(min highs)) < 2) {"lift" apply(max highs)} true nil)
+        =>: when(more placed(str(kind "/" line.id) kind m [0 1] (half * 2) assoc(more "half" half)))
+
+# Every search for things that grow by themselves, over the town s.
+yazd/SEARCHES =:
+  vector:
+    fn([s _] let([homes vec(houses-of(s))] concat(vec(mapcat(\(yazd/end-finds(s homes _)) ways(s "path"))) yazd/meeting-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(square-finds(s homes yazd/MEYDAN "mosque") yazd/spring-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(yazd/court-finds(s homes) yazd/inside-finds(s homes "garden" "fence" [11 9.5 8 6.6 5.4]) yazd/inside-finds(s homes "halt" "castle" [7 5.6 4.2]))))
+    fn([s _] yazd/cistern-finds(s vec(houses-of(s))))
+    fn([s _] yazd/cover-finds(s vec(houses-of(s))))
+
+yazd/ALBUM =::
+- [badgir, W, Wind tower, 'Many a roof has one, higher houses more.']
+- [shop, S, Shops, 'Houses beside a path open to it.']
+- [gate, L, Lane under a house, 'Draw a path through a row of houses.']
+- [sabat, C, Covered lane, 'Put a row on both sides of a path.']
+- [bazaar, B, Bazaar, 'Shops on both sides of a path.']
+- [court, Y, Yard with a basin, 'Close a row of houses into a ring.']
+- [nowruz, N, New year, 'Spring in a yard.']
+- [shaft, Q, Wells of a qanat, 'Draw with the well seal.']
+- [steps, S, Steps to the water, 'Take a path over a qanat.']
+- [spring, O, Spring, 'Every qanat comes out somewhere.']
+- [cistern, C, Cistern, 'Let a qanat pass by homes and a path.']
+- [cistern-six, X, Cistern of six towers, 'A cistern that many homes drink from.']
+- [arch, D, Garden door, 'Draw a path through a garden wall.']
+- [garden, G, Garden of four parts, 'Close a garden wall into a wide ring.']
+- [fountain, F, Fountain, 'Let a path end among three trees.']
+- [meeting, B, Basin, 'Let two paths meet.']
+- [field, G, Fields, 'Paint a field.']
+- [camp, T, Camp of herdsmen, 'One house alone, one floor.']
+- [ice, I, Ice house, 'One house alone, one floor, by a qanat.']
+- [mosque, M, Mosque, 'One house alone, three floors.']
+- [square, S, Square, 'Leave room before the gate of a mosque.']
+- [bath, H, Bath, 'Set one house down beside a mosque.']
+- [tower, W, Watchtower, 'Set one house down on a hill.']
+- [caravan, K, Caravan, 'A long road through the town.']
+- [rampart, R, Wall of a caravanserai, 'Draw with the camel seal.']
+- [turret, T, Round tower, 'Turn a corner with that wall.']
+- [castle-gate, P, Gate of the caravanserai, 'Draw a path through that wall.']
+- [halt, K, Resting camels, 'Close that wall into a wide ring.']
+
+# What the album has besides the kinds of pieces.
+defn yazd/present(s ps kinds):
+  =>:
+    concat:
+      when(some(\((_.kind == "house") && yazd/tower-of(_)) ps) ["badgir"])
+      when(some(\((_.kind == "house") && yazd/shop?(_)) ps) ["shop"])
+      when(some(\(_.style == "feast") ps) ["nowruz"])
+      when(some(\((_.kind == "cistern") && (_.floors == 6)) ps) ["cistern-six"])
+      when(some(\(_.kind == "field") vals(s.lines)) ["field"])
+      when(some(\(count(_.pts) > 60) ways(s "path")) ["caravan"])

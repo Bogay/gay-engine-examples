@@ -130,6 +130,14 @@ What was new to the rules:
 - **An old mistake of the tests.** A town in `tests/europe.ys` was called like a function of the rules, `gated`, so no gate was made in the
   towns after it, and no check said so.
 
+A fifth, Yazd, is about 1,390 lines in `plugins/yazd/` and about 60 changed in the rules, the fewest so far. The niche with a pointed head
+that it needs everywhere is in `src/34-faces.ys` now, where Venice takes its windows' heads from. What was new to the rules:
+
+- **A place without rivers.** Nothing in the rules asked for one; only a test did, that wanted a mesh for a boat.
+- **Ground that is not a meadow**, in the shader of the ground and of the tufts of grass.
+- **A row that a house alone can look at, but that is no house** (`"noted"`), and one that stands on the ground at its `"middle"`.
+- **An old mistake came to light.** With one more culture the random towns fell to other cultures, and one of Venice's had a water gate 2.7 cm in the ground.
+
 A style of drawing is cheap, about 40 lines and no pictures of its own, but it costs looking: a new material has to read
 well in all of them by day and by night, and no test sees that.
 
