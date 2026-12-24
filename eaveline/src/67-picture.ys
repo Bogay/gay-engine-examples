@@ -18,6 +18,7 @@ MOST-PICTURE =: 40000000     # bytes of a file that is looked into
 TOWN-CHUNK =: "eaVe"         # small letters: it may be left out, it is ours, it may be copied
 MOST-TOWN =: 200000          # bytes of a town's text that are read
 MOST-CHUNKS =: 20000
+PART =: 300000               # bytes, a multiple of 3
 PNG-HEAD =:: [137, 80, 78, 71, 13, 10, 26, 10]
 PNG-END =:: [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
 
@@ -49,19 +50,25 @@ defn with-town(b64 size text):
     then: str(subs(b64 0 (4 * quot(cut 3))) fs-bytes-base64(vec(concat(some-bytes(b64 whole (cut - whole)) chunk(TOWN-CHUNK bytes-of(text)) PNG-END))))
     else: nil
 
-# The text in a picture, or nil. The file may be anyone's: nothing past its end is looked at.
+# The text in a picture, or nil. The file may be anyone's: nothing past its end is looked at. A letter far
+# into a long string takes long to find, and a photo may have thousands of chunks, so the walk over them
+# reads from a part of the file at a time.
 defn town-in(b64):
-  size =: 3 * quot(count(b64) 4)
-  when (string?(b64) && (some-bytes(b64 0 8) == PNG-HEAD)):
-    loop off 8, k 0:
-      head =: some-bytes(b64 off 8)
-      long =: when((count(head) == 8) of-four(take(4 head)))
+  long =: if(string?(b64) count(b64) 0)
+  size =: 3 * quot(long 4)
+  part-at =: fn([from] subs(b64 (4 * quot(from 3)) min(long (4 * quot((from + PART) 3)))))
+  when (some-bytes(b64 0 8) == PNG-HEAD):
+    loop off 8, k 0, from 0, part part-at(0):
+      head =: some-bytes(part (off - from) 8)
+      data-n =: when((count(head) == 8) of-four(take(4 head)))
+      next =: off + (data-n || 0) + 12
       cond:
-        (nil?(long) || (k > MOST-CHUNKS) || ((off + 8 + long) > size)): nil
+        (nil?(data-n) || (k > MOST-CHUNKS) || (next > size)): nil
         (drop(4 head) == bytes-of(TOWN-CHUNK)):
-          data =: when((long <= MOST-TOWN) some-bytes(b64 (off + 8) long))
-          =>: when((data && every?(\(31 < _ < 127) data)) apply(str map(char data)))
-        else: recur((off + long + 12) (k + 1))
+          data =: when((data-n <= MOST-TOWN) some-bytes(b64 (off + 8) data-n))
+          =>: when((data && every?(\(31 < _ < 127) data) && (some-bytes(b64 (off + 8 + data-n) 4) == four(crc(concat(drop(4 head) data))))) apply(str map(char data)))
+        ((next + 8) <= (from + PART)): recur(next (k + 1) from part)
+        else: let([there (3 * quot(next 3))] recur(next (k + 1) there part-at(there)))
 
 # ---- taking one
 
