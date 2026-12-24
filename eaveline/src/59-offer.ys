@@ -1,0 +1,122 @@
+!ys-0
+
+# Incense at a small shrine. A click on its burner on the walk has the walker go up to it, bow three times
+# with the sticks between both hands, and put them in, where they burn down and smoke. Who comes to pray
+# there by themselves leaves some too. A culture that has such a shrine says so with "offer":
+#   "piece" its kind   "burner" [u y v] where the sticks stand   "before" [u v] where one stands
+#   "sign" "name" of the seal over it   "words" on the sheet meanwhile
+# and has the meshes "incense", whose foot is at 0, and "praying", the hands round it.
+#
+#   s.stroll.offer  {"key" of the piece "t" since when "from" the walk as it was}
+#   s.burning       [{"key" of the piece "n" "t"}]: what stands in the burners
+
+UP-TO =: 1.1           # seconds until they stand before it
+BOWS =: 3
+BOW-T =: 1.15
+PUT-IN =: 1.1          # and until the sticks stand in it
+STAY-ON =: 1           # and then a moment more
+BURN-T =: 100          # seconds that a bundle burns
+MOST-BURNING =: 24
+LONG-STICK =: 0.36
+SMOKE =: 1.5           # metres that it goes up
+
+defn offer-of(s): ours(s "offer")
+defn shrine-by(s key): first(filter(\(_.key == key) get(s.plan "+" [])))
+defn on-piece(p u y v):
+  c =: cos(p.yaw)
+  n =: sin(p.yaw)
+  =>: vector((p.at.0 + (u * c) + (v * n)) (p.at.1 + y) ((p.at.2 - (u * n)) + (v * c)))
+
+defn offer-spots(s):
+  offer =: when((s.stroll && nil?(s.stroll.offer)) offer-of(s))
+  =>: when(offer for([p get(s.plan "+" []) :when (p.kind == offer.piece)] let([b offer.burner] vector("offer" p on-piece(p b.0 b.1 b.2)))))
+
+defn begin-offer(s key): assoc(s "mark" nil "stroll" merge(s.stroll hash-map("goal" nil "drag" nil "offer" hash-map("key" key "t" s.t "from" s.stroll))))
+
+# One more bundle in the burner of the piece `key`.
+defn put-in(s key):
+  all =: s.burning || []
+  n =: if(seq(all) (last(all).n + 1) 1)
+  =>: assoc(s "burning" vec(take-last(MOST-BURNING conj(all hash-map("key" key "n" n "t" s.t)))))
+
+defn offer-step(s in):
+  w =: s.stroll
+  offer =: offer-of(s)
+  p =: when(offer shrine-by(s w.offer.key))
+  t =: s.t - w.offer.t
+  placed =: UP-TO + (BOWS * BOW-T) + PUT-IN
+  k =: in.keys
+  moves =: (on-of(k ["w" "up" "s" "down" "a" "d"]) > 0) && (t > 0.3)
+  done =: \(assoc(_ "stroll" dissoc(_.stroll "offer")))
+  cond:
+    nil?(p): done(s)
+    # Who walks off leaves the sticks there all the same.
+    moves: done(if(w.offer.put s put-in(assoc(s "chime" true) p.key)))
+    (t > (placed + STAY-ON)): done(s)
+    else:
+      from =: w.offer.from
+      stand =: on-piece(p offer.before.0 0 offer.before.1)
+      near =: smooth-k((t / UP-TO))
+      bow =: (t - UP-TO) / BOW-T
+      bent =: if((0 < bow < BOWS) let([a sin((3.14159 * (bow - floor(bow))))] (a * a)) 0)
+      down =: smooth-k(((t - (UP-TO + (BOWS * BOW-T))) / (PUT-IN * 0.7)))
+      x =: from.x + ((stand.0 - from.x) * near)
+      z =: from.z + ((stand.2 - from.z) * near)
+      high =: floor-at(s x z) + EYES
+      yaw =: from.yaw + ((near-turn(from.yaw p.yaw) - from.yaw) * near)
+      now =: merge(w hash-map(
+        "x" x "z" z "yaw" yaw "pitch" ((from.pitch * (1 - near)) + (0.1 * near) + (0.34 * bent) + (0.3 * down * (1 - (0.6 * smooth-k((t - placed))))))
+        "y" ((w.y + ((high - w.y) * (1 - clojure::math/exp((-11 * min(0.1 in.dt)))))) - (0.02 * bent))))
+      s =: merge(s hash-map("stroll" now "at" hash-map("x" x "z" z "yaw" yaw "pitch" now.pitch "dist" 19) "cam" eyes-cam(now) "point" nil "aim" nil "fingers" nil "drag" nil))
+      =>: if((not(w.offer.put) && (t > placed)) assoc-in(put-in(assoc(s "chime" true) p.key) ["stroll" "offer" "put"] true) s)
+
+# Whether somebody has stood there for two seconds just now.
+defn came-now?(s who dt): let([since (s.t - ((who.until - who.stay) + 2))] ((0 <= since) && (since < dt)))
+
+# What burns down goes, and somebody who has just come to the shrine by themselves puts some in.
+defn incense-step(s dt):
+  offer =: offer-of(s)
+  s =: if(seq(s.burning) let([left filterv(\((s.t - _.t) < BURN-T) s.burning)] if((count(left) == count(s.burning)) s assoc(s "burning" left))) s)
+  came =:
+    when offer:
+      first:
+        filter _ s.folk:
+          fn(who): (who.state == "stay") && who.goal && (who.goal.kind == offer.piece) && came-now?(s who dt)
+  shrine =: when(came first(sort-by(\(p-dist(vector(_.at.0 _.at.2) vector(came.at.0 came.at.2))) filter(\(_.kind == offer.piece) get(s.plan "+" [])))))
+  =>: if(shrine put-in(s shrine.key) s)
+
+# ---- the picture
+
+# Where the sticks are while they are carried: before the eyes, then on the way down to the burner.
+defn carried(s):
+  w =: s.stroll
+  offer =: offer-of(s)
+  p =: when((w && w.offer && offer && not(w.offer.put)) shrine-by(s w.offer.key))
+  when p:
+    t =: s.t - w.offer.t
+    up =: smooth-k(((t - 0.35) / 0.7))
+    put =: smooth-k(((t - (UP-TO + (BOWS * BOW-T) + 0.15)) / (PUT-IN - 0.15)))
+    look =: look-way(w.yaw w.pitch)
+    over =: look-way(w.yaw (w.pitch - 1.5708))
+    held =: v3-add(vector(w.x w.y w.z) v3-add(v3-scale(look 0.62) v3-scale(over (-0.75 + (0.47 * up)))))
+    foot =: on-piece(p offer.burner.0 offer.burner.1 offer.burner.2)
+    =>: hash-map("at" v3-add(v3-scale(held (1 - put)) v3-scale(foot put)) "yaw" (w.yaw + 3.14159) "lean" (w.pitch * (1 - put)))
+
+defn incense-view(s look):
+  offer =: offer-of(s)
+  when offer:
+    hand =: carried(s)
+    b =: offer.burner
+    bundles =:
+      for [one s.burning :let [p shrine-by(s one.key)] :when p]:
+        a =: one.n * 2.4
+        r =: 0.05 + (0.13 * luck(one.n 3))
+        =>: hash-map("at" on-piece(p (b.0 + (r * cos(a))) b.1 (b.2 + (r * sin(a)))) "rot" leaning(a (0.03 * luck(one.n 5))) "tall" (1 - (0.8 * ((s.t - one.t) / BURN-T))) "n" one.n)
+    carrying =: when(hand vector(hash-map("at" hand.at "rot" leaning(hand.yaw hand.lean) "tall" 1 "n" 0)))
+    all =: vec(concat(bundles carrying))
+    tips =: mapv(\(v3-add(_.at vector(0 (LONG-STICK * _.tall) 0))) all)
+    =>: when(seq(all) keep(identity vector(
+      styled(hash-map("mesh" mesh-of(look "incense") "meshes" vec(mapcat(\(_.at) all)) "rots" vec(mapcat(\(_.rot) all)) "scales" vec(mapcat(\(vector(1 _.tall 1)) all))) "town" look)
+      when(hand styled(hash-map("mesh" mesh-of(look "praying") "meshes" hand.at "rots" leaning(hand.yaw hand.lean)) "town" look))
+      hash-map("billboards" vec(mapcat(\(v3-add(_ vector(0 (SMOKE / 2) 0))) tips)) "billboard" "white" "w" 0.7 "h" SMOKE "color" [1 1 1 0.99] "unlit" true "shader" "wisp" "params" hash-map("night" look.night "seed" mapv(\(_.n * 1.7) all)))
+      when((look.night > 0.05) hash-map("billboards" vec(mapcat(identity tips)) "billboard" "white" "w" 0.3 "h" 0.3 "blend" "add" "unlit" true "shader" "ember" "params" {"night" look.night})))))

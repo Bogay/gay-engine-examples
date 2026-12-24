@@ -57,6 +57,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Residents eat windfalls | the castle town's first sample, `"1 t"` twice for autumn, then some 1500 ticks | red apples lie under the apple trees; in the state one of `folk` has `ate` |
 | Fish | a river of 20 points or more (key 3), or a closed one | slim silver fish side by side in Edo and Taiwan; in a pond dark carp, in Edo one red, in Yazd all |
+| Incense at the earth god's shrine, in Taiwan only | on the walk, stand before the shrine and click the burner; `tests/offer.ys` does it | the seal 香 shows near it, the eyes bow three times over held sticks, which then stand in the burner and smoke, with a spark at night |
 | By boat | a river with a path beside it, `"1 c"` on that path, Space, some 420 ticks, Space | the view sits at the bow and goes along the river; Space again puts it on the bank |
 | Walk in first person, C, back with C or Esc | any town, `"260" "1 c" "80" "60 w"` | the view from the street, no seals but the one that leads back; `stroll` holds where and which way |
 | Shrine tablet | second town, `"260" "35 w" "20 a" "30" "1 @636,190" "2 mouse-left" "90"` | a board with circles fills the view |
