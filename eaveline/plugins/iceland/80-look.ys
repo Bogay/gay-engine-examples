@@ -1,0 +1,148 @@
+!ys-0
+
+# A turf farm's own shaders. `iceland/town` draws all that is built, `iceland/leaves` the trees and
+# `iceland/backdrop` the sky (src/60-view.ys); each takes night (0 to 1), the first two season (always 3
+# here) and snow (0 to 1) too.
+
+# Slabs of turf set on edge at a slant, each row the other way, with a long strip over every row.
+defshader-fn iceland/herringbone(u v p aa):
+  row =: floor((v / 0.3))
+  lean =: 1 - (2 * abs((row - (2 * floor((row / 2))))))
+  k =: u + (lean * (v - (row * 0.3)) * 0.75)
+  tone =: hash2(vec2(floor((k / 0.2)) row))
+  old =: noise3((p * 1.4))
+  base =: mix(mix(vec3(0.43 0.33 0.23) vec3(0.56 0.46 0.31) tone) vec3(0.47 0.49 0.29) smoothstep(0.42 0.7 old))
+  joint =: max(town/rule(k 0.2 0.016 aa) (town/rule(v 0.3 0.03 aa) * 0.8))
+  =>: mix((base * (0.88 + (0.2 * noise2(vec2((u * 19) (v * 19)))))) vec3(0.24 0.18 0.13) (joint * 0.72))
+
+# Grass that hangs down the roof, yellow after the summer.
+defshader-fn iceland/grass(u v p):
+  blade =: noise2(vec2((u * 17) (v * 2.6)))
+  =>: mix(mix(vec3(0.47 0.46 0.24) vec3(0.72 0.64 0.36) smoothstep(0.25 0.75 blade)) vec3(0.42 0.5 0.27) (smoothstep(0.45 0.7 noise3((p * 0.8))) * 0.7))
+
+defshader-fn iceland/planks(u v base dark aa):
+  board =: hash(floor((u / 0.19)))
+  =>: mix((base * (0.92 + (0.1 * board) + (0.05 * noise2(vec2((u * 24) (v * 1.6)))))) dark (town/rule(u 0.19 0.014 aa) * 0.6))
+
+# A window of 0.95 by 1: a frame, a cross in it, and behind it the light of one small lamp.
+defshader-fn iceland/window(p u v aa night):
+  x =: u / 0.95
+  edge =: max((abs((x - 0.5)) * 2) (abs((v - 0.5)) * 2))
+  frame =: step(0.8 edge)
+  cross =: max(step(abs((x - 0.5)) 0.035) max(step(abs((v - 0.36)) 0.03) step(abs((v - 0.66)) 0.03)))
+  lit =: step(0.42 hash2(floor(((p.xz * 0.45) + 40))))
+  glow =: 1 - smoothstep(0.1 0.75 length(vec2((x - 0.45) ((v - 0.3) * 1.1))))
+  glass =: mix(mix(vec3(0.27 0.35 0.4) vec3(0.5 0.6 0.63) smoothstep(0.35 0.65 noise2(((p.xz * 3) + v)))) mix(vec3(0.07 0.09 0.15) mix(vec3(0.62 0.32 0.12) vec3(1 0.76 0.36) glow) lit) night)
+  white =: mix(vec3(0.95 0.93 0.87) vec3(0.42 0.42 0.5) night)
+  =>: mix(mix(glass white cross) mix(vec3(0.52 0.16 0.13) vec3(0.23 0.09 0.13) night) frame)
+
+defshader-fn iceland/water(p night):
+  flow =: noise2(((p.xz * 1.1) + vec2((time * 0.05) (time * 0.03))))
+  =>: mix(vec3(0.42 0.66 0.68) vec3(0.72 0.85 0.82) smoothstep(0.35 0.65 flow))
+
+# Split and dried until it is like wood, silver outside and yellow within.
+defshader-fn iceland/fish(u v p):
+  =>: mix(vec3(0.78 0.71 0.53) vec3(0.56 0.55 0.5) smoothstep(0.4 0.62 noise3((p * 9)))) * (0.88 + (0.2 * noise2(vec2((u * 60) (v * 5)))))
+
+defshader-fn iceland/stones(u v p aa):
+  row =: floor((v / 0.24))
+  w =: 0.42 + (0.2 * hash(row))
+  k =: (u + (hash((row + 9)) * 0.4)) / w
+  tone =: hash2(vec2(floor(k) row))
+  base =: mix(vec3(0.27 0.28 0.31) vec3(0.44 0.44 0.45) tone) * (0.84 + (0.3 * noise3((p * 6))))
+  =>: mix(base vec3(0.13 0.12 0.13) (max(town/rule(v 0.24 0.03 aa) town/rule((k * w) w 0.03 aa)) * 0.8))
+
+defshader iceland/town(uv color):
+  plain =: param(float)     # 1 for a style of flat fields
+  m =: floor((uv.y / 16))
+  v =: uv.y - (m * 16) - 0.5
+  u =: uv.x
+  aa =: length(fwidth(world-pos)) * 0.6
+  p =: world-pos
+  n =: world-normal
+  # The numbers are those of 10-materials.ys. As in town/material, only one is worked out.
+  base =:
+    reduce _ vec3(0 0 0) range(1):
+      fn(none once):
+        cond:
+          (m < 20.5): town/material(m u v aa p n night season)
+          (m < 21.5): iceland/herringbone(u v p aa)
+          (m < 22.5): iceland/grass(u v p)
+          (m < 23.5): iceland/planks(u v vec3(0.93 0.91 0.85) vec3(0.62 0.6 0.56) aa)
+          (m < 24.5): iceland/planks(u v vec3(0.56 0.18 0.14) vec3(0.3 0.09 0.08) aa)
+          (m < 25.5): iceland/planks(u v vec3(0.6 0.57 0.53) vec3(0.27 0.24 0.22) aa)
+          (m < 26.5): iceland/window(p u v aa night)
+          (m < 27.5): iceland/water(p night)
+          (m < 28.5): iceland/fish(u v p)
+          (m < 29.5): mix(vec3(0.76 0.7 0.6) vec3(0.92 0.88 0.79) smoothstep(0.35 0.65 noise3((p * 11))))
+          (m < 30.5): iceland/stones(u v p aa)
+          (m < 31.5): vec3(0.13 0.11 0.13) * (0.9 + (0.2 * noise3((p * 3))))
+          (m < 32.5): vec3(0.23 0.22 0.27) * (0.85 + (0.3 * noise3((p * vec3(9 14 9)))))
+          (m < 33.5): iceland/planks(u v vec3(0.84 0.6 0.24) vec3(0.45 0.3 0.12) aa)
+          (m < 34.5): vec3(0.2 0.42 0.27) * (0.9 + (0.2 * noise3((p * 7))))
+          (m < 35.5): mix(vec3(0.66 0.62 0.57) vec3(0.88 0.89 0.9) smoothstep(0.35 0.6 noise3((p * 0.9))))
+          else: mix(vec3(0.2 0.2 0.23) vec3(0.43 0.42 0.43) noise3((p * vec3(1.7 3.4 1.7)))) * (0.85 + (0.3 * noise3((p * 9))))
+  # A style that prints in flat fields wants walls and roofs without joints.
+  field =:
+    reduce _ base range(1):
+      fn(as-is once):
+        cond:
+          (abs((m - 21)) < 0.5): vec3(0.5 0.42 0.28)
+          (abs((m - 22)) < 0.5): vec3(0.62 0.57 0.32)
+          (abs((m - 23)) < 0.5): vec3(0.93 0.91 0.85)
+          (abs((m - 30)) < 0.5): vec3(0.36 0.36 0.38)
+          else: as-is
+  # On a steep roof it lies in patches between the grass, and it doesn't stay on what moves.
+  lies =: if((abs((m - 22)) < 0.5) 0.52 if((m < 25.5) 1 if((m < 28.5) 0.15 if((m < 30.5) 1 if((m < 34.5) 0.1 1)))))
+  =>: town/built(mix(base field plain) color.rgb m p n night (snow * lies) sunlit if((abs((m - 26)) < 0.5) 0.9 0))
+
+defshader iceland/leaves(uv color):
+  kind =: param(float)     # `look` in 30-trees.ys: 0 birch and willow, 1 rowan
+  p =: world-pos
+  rough =: noise3((p * vec3(9 5 9)))
+  # Twigs, and the berries that the birds have left on the rowan: the number of the material. In spring none are left.
+  berry =: step(16 uv.y) * step(0.5 season)
+  low =: mix(mix(vec3(0.33 0.24 0.25) vec3(0.32 0.24 0.21) kind) vec3(0.66 0.13 0.1) berry)
+  up =: mix(mix(vec3(0.5 0.4 0.39) vec3(0.47 0.37 0.32) kind) vec3(0.88 0.24 0.15) berry)
+  =>: town/leaves(low up rough p world-normal (length(fwidth(p)) * 0.6) night (snow * 0.5) sunlit)
+
+# How high a range of mountains stands at the bearing a, cut flat on top where a glacier went over it.
+defshader-fn iceland/range(a seed tall): min((tall * 0.92) (tall * (0.25 + (0.95 * noise(((a * 4.2) + seed))) + (0.2 * noise(((a * 15) + seed))) + (0.05 * noise(((a * 60) + seed))))))
+
+# Curtains of green light that sway, red at their upper edge.
+defshader-fn iceland/aurora(az el):
+  sway =: noise(((az * 2.3) + (time * 0.05))) + (0.4 * noise(((az * 6) - (time * 0.08))))
+  foot =: 0.1 + (0.13 * sway)
+  up =: el - foot
+  rays =: 0.5 + (0.6 * noise(((az * 55) + (time * 0.35) + (sway * 9))))
+  veil =: smoothstep(0 0.012 up) * exp((0 - (up * 15))) * rays * smoothstep(0.3 0.65 noise(((az * 1.6) + 4 + (time * 0.02))))
+  =>: (vec3(0.3 0.95 0.55) * veil) + (vec3(0.6 0.2 0.45) * veil * smoothstep(0.05 0.16 up))
+
+defshader iceland/backdrop(uv color):
+  yaw =: param(float)
+  pitch =: param(float)
+  moon =: param(float)
+  wide =: param(float)     # how much more of it is seen than from above: 1 there
+  az =: (((uv.x - 0.5) * 0.95 * wide) - yaw) + 0.7
+  el =: ((0.5 - uv.y) * 0.56 * wide) - pitch
+  a =: (fract(((az / 6.28319) + 0.5)) - 0.5) * 6.28319
+  # The sun hardly comes up: rose and yellow over the hills, and a pale blue over that.
+  low =: smoothstep(0.26 0 el)
+  sky =: mix(vec3(0.5 0.68 0.84) mix(vec3(0.97 0.82 0.72) vec3(0.99 0.87 0.62) smoothstep(1.4 0.1 abs((a - 0.5)))) low)
+  streak =: noise2((vec2((az * 3) (el * 34)) + 5)) * smoothstep(0.02 0.1 el)
+  day =: mix(sky vec3(0.98 0.93 0.9) (smoothstep(0.55 0.72 streak) * 0.6))
+  dark =: mix(vec3(0.15 0.22 0.36) vec3(0.04 0.07 0.17) smoothstep(0 0.3 el))
+  star =: town/star((vec2(az el) * vec2(110 107)) 0.04) * smoothstep(0.02 0.12 el)
+  base =: mix(day (dark + (star * 0.6) + (iceland/aurora(az el) * night)) night)
+  # A far table of ice, and before it mountains: white, blue where the low sun doesn't reach, with cliffs that stand
+  # too steep for snow.
+  far =: iceland/range(a 3 0.12)
+  ice =: mix(mix(vec3(0.9 0.93 0.97) vec3(0.68 0.77 0.87) step(0.5 noise(((a * 21) + (el * 40))))) vec3(0.19 0.26 0.41) night)
+  base =: mix(base ice (smoothstep(0 0.0025 (far - el)) * 0.95))
+  near =: iceland/range(a 21 0.085)
+  up =: clamp((el / max(near 0.01)) 0 1)
+  side =: smoothstep(0.42 0.52 (noise(((a * 16) + (up * 1.3))) + ((noise2(vec2((a * 60) (up * 5))) - 0.5) * 0.35)))
+  cliff =: smoothstep(0.6 0.68 noise2(vec2((a * 95) (up * 2.2)))) * smoothstep(0.35 0.6 up)
+  lit =: mix(mix(vec3(0.95 0.93 0.91) vec3(0.52 0.63 0.78) side) vec3(0.32 0.34 0.43) (cliff * 0.85))
+  rock =: mix(mix(lit vec3(0.82 0.87 0.92) smoothstep(0.35 0 up)) mix(mix(vec3(0.25 0.32 0.47) vec3(0.13 0.18 0.31) side) vec3(0.07 0.1 0.19) cliff) night)
+  =>: vec4(town/print(mix(base rock smoothstep(0 0.0025 (near - el)))) 1)

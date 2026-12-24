@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Eaveline's fonts for the castle town, Venice and Yazd, eaveline/assets/burg.ttf, riva.ttf and yazd.ttf.
+"""Eaveline's fonts for the castle town, Venice, Yazd and the turf farm,
+eaveline/assets/burg.ttf, riva.ttf, yazd.ttf and farm.ttf.
 
     python3 tools/eaveline_fonts.py burg Almendra-Bold.ttf
     python3 tools/eaveline_fonts.py riva Cardo-Bold.ttf
     python3 tools/eaveline_fonts.py yazd ArefRuqaa-Bold.ttf
+    python3 tools/eaveline_fonts.py farm Cardo-Bold.ttf
     python3 tools/eaveline_fonts.py kai LXGWWenKaiTC-Bold.ttf
 
 The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra), Cardo's (OFL, ofl/cardo), which
@@ -23,7 +25,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 # How much smaller the small letters of each are than those of the other fonts.
-SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98}
+SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98, "farm": 0.98}
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 
 
@@ -159,6 +161,16 @@ YAZD = {
 }
 
 
+# What an Icelandic farm has instead: three gables under one wave of grass, a bare birch, two fish on a rack and a
+# church with its bell over the gable.
+FARM = {
+    "⌂": [f for x in (17, 50, 83) for f in (fill((x - 15, 4), (x - 15, 46), (x, 72), (x + 15, 46), (x + 15, 4)), gap(x - 6, 14, x + 6, 34))] + [line([(1, 44), (17, 74), (33, 50), (50, 74), (67, 50), (83, 74), (99, 44)], 8)],
+    "♣": [line([(50, 3), (48, 40), (52, 96)], 9, 4), line([(49, 34), (26, 62), (22, 84)], 6, 3), line([(49, 42), (74, 66), (82, 88)], 6, 3), line([(50, 58), (36, 78), (36, 94)], 5, 3), line([(51, 62), (64, 82), (64, 96)], 5, 3), line([(30, 56), (12, 68)], 4, 3), line([(68, 60), (88, 68)], 4, 3)],
+    "♜": [box(4, 86, 96, 95)] + [f for x in (28, 72) for f in (fill((x - 4, 86), (x + 4, 86), (x + 14, 56), (x + 13, 30), (x, 12), (x - 13, 30), (x - 14, 56)), fill((x - 9, 2), (x, 16), (x + 9, 2)), hole(*ring(x, 32, 3.4)))],
+    "⛪": [fill((50, 72), (10, 34), (18, 34), (18, 4), (82, 4), (82, 34), (90, 34)), box(47, 72, 53, 99), box(40, 87, 60, 92), hole((42, 4), (42, 26), (58, 26), (58, 4)), gap(26, 14, 34, 28), gap(66, 14, 74, 28), hole(*ring(50, 44, 7))],
+}
+
+
 def cut(source, letters, out):
     subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
 
@@ -179,12 +191,12 @@ def main():
     name, source = sys.argv[1:]
     if name == "kai":
         return chinese(source)
-    signs = SIGNS | {"riva": VENICE, "yazd": YAZD}.get(name, {})
+    signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM}.get(name, {})
     # What the font calls itself: family, id, full name, PostScript name.
     title = f"Eaveline {name.capitalize()}"
     called = {1: title, 3: f"{title} Bold", 4: f"{title} Bold", 6: f"{title.replace(' ', '')}-Bold"}
     out = OUT / f"{name}.ttf"
-    letters = "".join(map(chr, range(32, 127)))
+    letters = "".join(map(chr, range(32, 127))) + ("ÁÐÉÍÓÚÝÞÆÖáðéíóúýþæö" if name == "farm" else "")
     cut(source, letters, out)
     font = TTFont(out)
     em = font["head"].unitsPerEm

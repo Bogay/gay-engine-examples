@@ -14,8 +14,8 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 ```
 
 - **A game without a save starts with the page of places.** Begin with `"2" "1 escape"` for bare land in Edo, or with
-  `"2" "1 @640,200" "1 mouse-left"` for Taiwan, whose seals along the bottom stand one place further left from the third on,
-  `@948,200` for the castle town, `@332,470` for Venice, `@640,470` for Yazd or `@948,470` for the Dong village, whose seals stand as Edo's do.
+  `"2" "1 @486,200" "1 mouse-left"` for Taiwan, whose seals along the bottom stand one place further left from the third on,
+  `@794,200` for the castle town, `@1102,200` for Venice, `@332,470` for Yazd, `@640,470` for the Dong village, whose seals stand as Edo's do, or `@948,470` for the turf farm, whose seals stand as Taiwan's.
 - **A shot starts on empty land.** The seal 町 at 334,654 puts down a town: one click for the small one (a street,
   a shrine), a second for the larger one (a river, a shrine with a tablet), a third for the castle.
   Leave 20 ticks between clicks.
@@ -47,12 +47,13 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | A waterfall | `"1 3"`, a river from 150,420 to 1100,330, `"1 -" "1 @560,330" "130 mouse-left" "60"` | the river lies higher by the hill, with a fall at each end; a boat stays on one stretch |
 | A lock, in the castle town only | a river from 150,420 to 1100,330 with a hill as above, then a row beside the river just below the fall, and wait | stone walls and four gates in place of the waterfall; a boat waits, rises or sinks, and goes on |
 | A field on a hill | that hill, `"1 4" "1 @520,330" "2 mouse-left" "30 mouse-left @780,330" "90"` | rice terraces; tea, a vineyard, olive or almond trees in the other places |
-| A new town, the seal 白: the page of places | row, `"1 @390,654" "2 mouse-left" "5"`, then `"1 @640,200" "2 mouse-left" "30"` | six pictures, then bare land with Taiwan's seals |
+| A new town, the seal 白: the page of places | row, `"1 @390,654" "2 mouse-left" "5"`, then `"1 @486,200" "2 mouse-left" "30"` | seven pictures, then bare land with Taiwan's seals |
 | A qanat, in Yazd only | a line with the third tool from 300,340 to 1000,340, then a path across it | a row of wells, steps down to the water beside the path, a basin at the lower end |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
 | Drawing style, G or the seals on the right | the first town, `"1 g"` | the seal 影 is red, thick strokes and hot light |
-| Racks, in the Dong village only | the ring of a castle with the tool 0, `"1 @948,470"` first | racks hung with rice, inside them granaries over a pond |
+| Racks, in the Dong village only | the ring of a castle with the tool 0, `"1 @640,470"` first | racks hung with rice, inside them granaries over a pond |
+| Fish racks, on the turf farm only | the same with `"1 @948,470"` first | racks hung with split fish, inside them a boat drawn ashore |
 | Album, B; a hint by a click on a blank | `"1 b" "5"` | 40 places |
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Residents eat windfalls | the castle town's first sample, `"1 t"` twice for autumn, then some 1500 ticks | red apples lie under the apple trees; in the state one of `folk` has `ate` |
@@ -87,7 +88,7 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 `tests/choose.ys` is about the page that begins a new town.
 
 `tests/taiwan.ys` does for `plugins/taiwan/` what `tests/eaveline.ys` does for Edo. It begins with `into-culture(test-init(1) "taiwan")`.
-`tests/europe.ys` does it for `plugins/europe/` `tests/venice.ys` for `plugins/venice/`, `tests/yazd.ys` for `plugins/yazd/` and `tests/dong.ys` for `plugins/dong/`, and all four check that every page of the album can be come upon.
+`tests/europe.ys` does it for `plugins/europe/`, `tests/venice.ys` for `plugins/venice/`, `tests/yazd.ys` for `plugins/yazd/`, `tests/dong.ys` for `plugins/dong/` and `tests/iceland.ys` for `plugins/iceland/`, and all check that every page of the album can be come upon.
 A name at the top of a test file replaces the game's function of that name without a word: don't call a town `gated`, `across` or `crossing`.
 
 `tests/cultures.ys` has a stand-in for another culture, and checks that a town, its pieces, its save, undo and the album go by
@@ -111,8 +112,8 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   needs is one in `edo/LINES` (`src/41-kinds.ys` explains them). A rule never names a new building.
 - A piece needn't stand with its middle on its line: ask `span-of(p key other)`, not `half-of`, for what lies behind
   and before it. Houses of a line with `depth` differ in depth (`"deep"` in the piece, `depth-of` in `src/20-plan.ys`).
-  Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, the castle town, Venice, Yazd and the Dong village the first two, and so has the stand-in "south" in `tests/cultures.ys`.
-- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`, the castle town's in `plugins/europe/` with `europe/`, Venice's in `plugins/venice/` with `venice/`, Yazd's in `plugins/yazd/` with `yazd/`, the Dong village's in `plugins/dong/` with `dong/`. A plugin loads before `src/`: its functions may
+  Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, the castle town, Venice, Yazd, the Dong village and the turf farm the first two, and so has the stand-in "south" in `tests/cultures.ys`.
+- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`, the castle town's in `plugins/europe/` with `europe/`, Venice's in `plugins/venice/` with `venice/`, Yazd's in `plugins/yazd/` with `yazd/`, the Dong village's in `plugins/dong/` with `dong/`, the turf farm's in `plugins/iceland/` with `iceland/`. A plugin loads before `src/`: its functions may
   call the rules and the building kit, its values at the top of a file may not. `python3 tools/eaveline_names.py`
   finds a culture's name in `src/`. What the rules ask of a culture is listed in `src/05-culture.ys`; a new key goes
   there, in `90-culture.ys` and in `ASKED` in `tests/eaveline.ys`.

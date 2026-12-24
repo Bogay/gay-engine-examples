@@ -1,0 +1,109 @@
+!ys-0
+
+# A farmhouse, one piece of it to a gable, in its own space: x along the row from 0 to len, z to the
+# yard (z 0) and back to z = -deep. It is no street of houses but one dwelling: small houses side by
+# side, each under a roof of its own, thick turf between them, and a passage that joins them inside.
+# Widths and heights are Laufás's (eaveline/references/iceland.md), which was a rich farm. With one
+# floor it is the poor kind: bare boards, lower and steeper.
+
+iceland/BETWEEN =: 1.5    # how thick the turf is between two gables
+
+# [x0 x1] of the straight house in the lot of p, whose ends may be slanted.
+defn iceland/width-of(p):
+  d =: p.deep || 7
+  a =: max(0 (0 - (d * p.k0))) + (iceland/BETWEEN / 2)
+  b =: (p.len - max(0 (d * p.k1))) - (iceland/BETWEEN / 2)
+  m =: (a + b) / 2
+  half =: clamp(((b - a) / 2) 1.25 1.95)
+  =>: vector((m - half) (m + half))
+
+defn iceland/eaves-of(p): nth([2 2 2.7 3.5] p.floors)
+defn iceland/peak-of(p): let([[x0 x1] iceland/width-of(p)] (iceland/eaves-of(p) + ((x1 - x0) * 0.5 * if((p.floors < 2) 1.28 1.09))))
+
+# The turf between this gable and the ends of its lot, set back a little from the boards.
+defn iceland/fill(p x0 x1 d y):
+  zf =: -0.4
+  zb =: 0 - (d - 0.1)
+  part =:
+    fn(k):
+      far =: \(if((k == 0) left-at(p _) right-at(p _)))
+      near =: if((k == 0) x0 x1)
+      out =: if((k == 0) p.end0 p.end1)
+      front =: if((k == 0) wall-face(vector(far(zf) zf) vector(near zf)) wall-face(vector(near zf) vector(far(zf) zf)))
+      back =: if((k == 0) wall-face(vector(near zb) vector(far(zb) zb)) wall-face(vector(far(zb) zb) vector(near zb)))
+      side =: when(out if((k == 0) wall-face(vector(far(zb) zb) vector(far(zf) zf)) wall-face(vector(far(zf) zf) vector(far(zb) zb))))
+      =>: concat(iceland/turf-wall(front y) iceland/turf-wall(back y) when(side iceland/turf-wall(side y))
+        vector(faced(iceland/GRASS [0 1 0] vector(far(zf) (y + 0.02) (zf + 0.1)) vector(near (y + 0.12) (zf + 0.1)) vector(near (y + 0.12) (zb - 0.1)) vector(far(zb) (y + 0.02) (zb - 0.1)) 0 1 0 d)
+          faced(iceland/GRASS [0 0 1] vector(far(zf) (y - 0.16) (zf + 0.1)) vector(near (y - 0.12) (zf + 0.1)) vector(near (y + 0.12) (zf + 0.1)) vector(far(zf) (y + 0.02) (zf + 0.1)) 0 1 0 0.2)))
+  =>: concat(part(0) part(1))
+
+# Whether there is a door in this gable: where a path passes, else in some.
+defn iceland/door?(p): p.front || (luck(p.seed 5) < 0.3)
+
+defn iceland/house-shape(p):
+  d =: p.deep || 7
+  x0 x1 =: iceland/width-of(p)
+  w =: x1 - x0
+  y =: iceland/eaves-of(p)
+  peak =: iceland/peak-of(p)
+  poor =: p.floors < 2
+  m =: w / 2
+  f =: wall-face([x0 0] [x1 0])
+  boards =: cond(poor iceland/GREY true iceland/WHITE)
+  side =: w * 0.27
+  low =: if(poor 0.75 0.95)
+  # Beside a door the windows are narrower.
+  windows =:
+    cond:
+      (poor && iceland/door?(p)): iceland/window(f (w * 0.2) low 0.5 0.6)
+      poor: iceland/window(f m low 0.7 0.7)
+      iceland/door?(p): concat(iceland/window(f (w * 0.17) low 0.74 0.95) iceland/window(f (w * 0.83) low 0.74 0.95))
+      else: concat(iceland/window(f side low 0.95 1) iceland/window(f (w - side) low 0.95 1))
+  upper =: cond(poor iceland/window(f m (y + 0.35) 0.45 0.45) (p.floors > 2) concat(iceland/window(f m (y + 0.15) 0.8 0.9) iceland/window(f (w * 0.27) 2.35 0.8 0.9) iceland/window(f (w * 0.73) 2.35 0.8 0.9)) true iceland/window(f m (y + 0.2) 0.72 0.8))
+  door =: when(iceland/door?(p) iceland/door(f m cond(poor iceland/GREY (luck(p.seed 6) < 0.35) iceland/OCHRE true iceland/RED)))
+  # A box of boards on the ridge lets the smoke out where the kitchen is.
+  mid =: (x0 + x1) / 2
+  vent =: when((luck(p.seed 11) < 0.4) box(iceland/GREY (mid - 0.24) (mid + 0.24) (peak - 0.2) (peak + 0.75) (0 - (d * 0.62)) (0.48 - (d * 0.62))))
+  pole =: when((not(poor) && (luck(p.seed 14) < 0.25)) turned(iceland/RED mid 0.02 5 vector(vector((peak - 0.1) 0.05) vector((peak + 0.9) 0.03) vector((peak + 0.92) 0))))
+  =>: hash-map(
+    "body" concat(iceland/fill(p x0 x1 d min(y 2.7)) windows upper door)
+    "roof" concat(iceland/turf-house(hash-map("x0" x0 "x1" x1 "deep" d "eaves" y "peak" peak "front" boards "trim" when(poor iceland/GREY))) vent pole)
+    "props" iceland/house-props(p x0 x1 d))
+
+# What stands before it: [kind x y z turn size]
+defn iceland/house-props(p x0 x1 d):
+  what =: pick-by(p.seed 71 ["none" "sled" "barrel" "none" "shovel" "driftwood" "none" "dog" "buckets"])
+  thing =: if(p.front vector(pick-by(p.seed 72 ["buckets" "barrel" "none" "shovel"]) (x0 + 0.1) -0.02 0.45 0 0.9) vector(what (x0 + ((x1 - x0) * between(p.seed 73 0.2 0.8))) -0.02 1.3 between(p.seed 74 -0.5 0.5) 1))
+  behind =: vector(pick-by(p.seed 75 ["none" "hay" "none" "driftwood" "none"]) ((x0 + x1) / 2) -0.05 (0 - (d + 1.2)) 0.3 1)
+  =>: remove(\(_.0 == "none") concat(vector(thing) when(not(p.rear) vector(behind)) when(iceland/door?(p) vector(vector("lamp" (((x0 + x1) / 2) + 0.75) 1.95 0.2 0 0.8)))))
+
+# ---- the way through: a lane between two walls of turf, with a roof of its own over the middle of it,
+# as the passage has that joins the houses
+
+defn iceland/gate-shape(p):
+  d =: 5.6
+  m =: clamp(p.mid 1.7 (p.len - 1.7))
+  l =: m - 1.35
+  r =: m + 1.35
+  y =: 2.75
+  peak =: 4.1
+  # One thick wall on each side of the way.
+  wall =:
+    fn([a b]):
+      when ((b - a) > 0.15):
+        faces =: vector(wall-face([a -0.4] [b -0.4]) wall-face([b -0.4] vector(b (0.4 - d))) wall-face(vector(b (0.4 - d)) vector(a (0.4 - d))) wall-face(vector(a (0.4 - d)) [a -0.4]))
+        =>: concat(mapcat(\(iceland/turf-wall(_ y)) faces) vector(quad(iceland/GRASS vector(a (y + 0.02) -0.3) vector(b (y + 0.02) -0.3) vector(b (y + 0.02) (0.3 - d)) vector(a (y + 0.02) (0.3 - d)) 0 (b - a) 0 d)))
+  post =: fn([x z] box(WOOD (x - 0.1) (x + 0.1) -0.8 y (z - 0.1) (z + 0.1)))
+  slope =:
+    fn(k):
+      x =: m + (k * 1.75)
+      =>: vector(
+        faced(iceland/GRASS vector(k 1 0) vector(x (y - 0.05) 0) vector(x (y - 0.05) (0 - d)) vector(m (peak + 0.2) (0 - d)) vector(m (peak + 0.2) 0) 0 d 0 2.2)
+        faced(BOARDS vector(0 -1 0) vector(x (y - 0.2) 0) vector(x (y - 0.2) (0 - d)) vector(m (peak - 0.05) (0 - d)) vector(m (peak - 0.05) 0) 0 d 0 2.2)
+        faced(iceland/RED vector(0 0 1) vector(x (y - 0.3) 0.06) vector(x (y - 0.02) 0.06) vector(m (peak + 0.24) 0.06) vector(m (peak - 0.06) 0.06) 0 0.25 0 2.2)
+        faced(iceland/RED vector(0 0 -1) vector(x (y - 0.3) (-0.06 - d)) vector(x (y - 0.02) (-0.06 - d)) vector(m (peak + 0.24) (-0.06 - d)) vector(m (peak - 0.06) (-0.06 - d)) 0 0.25 0 2.2))
+  gable =: fn([z dir] iceland/tip(iceland/WHITE dir (m - 1.5) (m + 1.5) y peak z))
+  =>: hash-map(
+    "body" concat(wall([0 l]) wall([r p.len]) mapcat(\(post(_.0 _.1)) vector(vector((l + 0.1) -0.15) vector((r - 0.1) -0.15) vector((l + 0.1) (0.15 - d)) vector((r - 0.1) (0.15 - d)))) box(WOOD (l - 0.1) (r + 0.1) (y - 0.1) (y + 0.08) -0.25 -0.05) box(WOOD (l - 0.1) (r + 0.1) (y - 0.1) (y + 0.08) (0.05 - d) (0.25 - d)))
+    "roof" concat(slope(1) slope(-1) gable(-0.04 1) gable((0.04 - d) -1))
+    "props" vector(vector("lamp" (m + 1.1) 2.55 0.1 0 0.9)))
