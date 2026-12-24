@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Archline's painted things in one picture, archline/assets/pictures.png: shop boards, cloth signs,
+"""The painted things of Eaveline's Taiwan in one picture, eaveline/assets/pictures.png: shop boards, cloth signs,
 glazed tiles and posters. And the tiles of the small game, glaze.png.
 
-    python3 tools/archline_pictures.py SHEETS_DIR LXGWWenKaiTC-Bold.ttf
+    python3 tools/eaveline_pictures.py SHEETS_DIR LXGWWenKaiTC-Bold.ttf
 
 SHEETS_DIR holds boards.jpg, cloths.jpg, tiles.jpg and posters.jpg, eight things each on white, painted by an image
 model without any writing. The words are set here with the font, so that every character is a real one.
 They name goods, not shops, and run from right to left as they did then. Needs Pillow and numpy.
-Where each thing lies is known to `picture` in archline/src/30-kit.ys as well.
+Where each thing lies is known to `picture` in eaveline/plugins/taiwan/10-materials.ys as well.
 """
 import json
 import sys
@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = Path(__file__).resolve().parent.parent / "archline" / "assets" / "pictures.png"
+OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets" / "pictures.png"
 GOLD, INK, RED, PAPER = "#f0c65a", "#1d1512", "#8e2419", "#f3e6c6"
 # A trade: what its board says, its cloth, and which board of the sheet it has.
 TRADES = [("清香茶行", "清香茶葉", 2), ("綾羅布莊", "各色布料", 1), ("百草藥舖", "草藥丸散", 3), ("應時糕餅", "甜鹹糕餅", 0),
@@ -57,7 +57,7 @@ def letter(im, sign, x, y, size, fill, edge, source):
     ImageDraw.Draw(im).text((x, y), sign, font=ImageFont.truetype(source, int(size)), fill=fill, anchor="mm", stroke_width=max(1, int(size / 22)), stroke_fill=edge)
 
 
-# Patterns for the tiles that are turned (archline/src/46-tiles.ys): which tile of the sheet, its middle and half
+# Patterns for the tiles that are turned (eaveline/plugins/taiwan/50-tiles-game.ys): which tile of the sheet, its middle and half
 # its width as parts of the sheet's width, and which eighth of it is mirrored to and fro.
 QUARTERS = [((0.146, 0.402, 0.115), 5), ((0.853, 0.399, 0.1145), 4), ((0.151, 0.159, 0.1025), 2), ((0.85, 0.15, 0.1025), 4)]
 EIGHTHS = [(1, 0, 0, 1), (0, 1, 1, 0), (0, -1, 1, 0), (-1, 0, 0, 1), (-1, 0, 0, -1), (0, -1, -1, 0), (0, 1, -1, 0), (1, 0, 0, -1)]

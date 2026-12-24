@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Do Eaveline and Archline still look as they did? Plays the same recordings with two versions and compares.
+"""Does Eaveline still look as it did? Plays the same recordings with two versions and compares.
 
-    python3 tools/town_shots.py [eaveline] [archline] [--was origin/main] [--gay path/to/gay] [--only ring,night]
+    python3 tools/town_shots.py [--was origin/main] [--gay path/to/gay] [--only ring,night]
 
 Run it from this repository's top folder, with Pillow and PyYAML installed. A version is the folder as it is now, the other
 the one in the commit --was names. The same recording gives the same pixels each time, so every
 difference comes from the change. For each picture that differs, out/town-shots/ gets the old one, the new one and
 where they differ, side by side. The exit code is 1 when any does. All pictures as they are now go on one sheet
-for each game, out/town-shots/<game>.png, to see that the plays still show what they are for.
+out/town-shots/eaveline.png, to see that the plays still show what they are for.
 """
 import argparse
 import io
@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 from PIL import Image, ImageChops, ImageDraw
 
-MARKS = {"eaveline": "Eaveline town ", "archline": "Archline town "}
+MARKS = {"eaveline": "Eaveline town "}
 OUT = Path("out/town-shots")
 
 # A play begins with a town: a sample's name, or None for bare land. In Eaveline "taiwan/first"
@@ -68,16 +68,9 @@ MORE = {
         "winter": ("first", [("key", "t"), ("key", "t"), ("key", "t"), ("wait", 600)]),
         "tablet": ("second", [("key", "h"), ("wait", 260), ("hold", "w", 35), ("hold", "a", 20), ("wait", 30), ("click", 636, 190), ("wait", 90)]),
         **{f"taiwan-{name}": (f"taiwan/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "night", "close", "street", "ring", "water", "fence", "follow", "sheet")},
+        **{style: ("first", [("key", "g")] * n + [("wait", 300)]) for n, style in enumerate(("poster", "litho", "gouache", "watercolour", "comic"), 1)},
+        "taiwan-litho": ("taiwan/first", [("key", "g"), ("wait", 300)]),
         "taiwan-tiles": ("taiwan/first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),
-    },
-    "archline": {
-        "tiles": ("first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),
-        "litho": ("first", [("key", "g")] * 1 + [("wait", 300)]),
-        "gouache": ("first", [("key", "g")] * 2 + [("wait", 300)]),
-        "watercolour": ("first", [("key", "g")] * 3 + [("wait", 300)]),
-        "comic": ("first", [("key", "g")] * 4 + [("wait", 300)]),
-        "ink": ("first", [("key", "g")] * 5 + [("wait", 300)]),
-        "unpainted": ("first", [("key", "p"), ("wait", 300)]),
     },
 }
 
