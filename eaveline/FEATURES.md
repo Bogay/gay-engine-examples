@@ -61,6 +61,8 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 - `hand(s x y down pressed)` and `tapped(s "b")` are the real mouse and keys, by way of `update`.
 - `town` and `village` are the first two towns, standing.
 
+`tests/hand.ys` checks saving and undo while the hand holds something.
+
 `tests/land.ys` makes a few towns at random, with hills, and checks rules on all of them. After a change to what
 stands on the ground, run many more: `GAY=path/to/gay python3 tools/eaveline_hunt.py --towns 100 --minutes 5` (about 5 s a town).
 It prints a town that breaks a rule as a few steps; mend the game, then put those steps in `KEPT`. With `--speed` it times
