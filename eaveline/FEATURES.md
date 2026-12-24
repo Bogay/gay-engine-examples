@@ -88,7 +88,7 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 `tests/choose.ys` is about the page that begins a new town.
 
 `tests/taiwan.ys` does for `plugins/taiwan/` what `tests/eaveline.ys` does for Edo. It begins with `into-culture(test-init(1) "taiwan")`.
-`tests/europe.ys` does it for `plugins/europe/` `tests/venice.ys` for `plugins/venice/`, `tests/yazd.ys` for `plugins/yazd/` `tests/dong.ys` for `plugins/dong/` and `tests/iceland.ys` for `plugins/iceland/`, and all check that every page of the album can be come upon.
+`tests/europe.ys` does it for `plugins/europe/`, `tests/venice.ys` for `plugins/venice/`, `tests/yazd.ys` for `plugins/yazd/`, `tests/dong.ys` for `plugins/dong/` and `tests/iceland.ys` for `plugins/iceland/`, and all check that every page of the album can be come upon.
 A name at the top of a test file replaces the game's function of that name without a word: don't call a town `gated`, `across` or `crossing`.
 
 `tests/cultures.ys` has a stand-in for another culture, and checks that a town, its pieces, its save, undo and the album go by
