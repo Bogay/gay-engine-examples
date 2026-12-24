@@ -52,6 +52,12 @@ COLOURS = {
 }
 ROUND = re.compile(r'3D|first-person|voxel|diorama|toon|island|walk|mesh|building|portal', re.I)
 APP = re.compile(r'not a game|\bapp\b|^Post /', re.I)
+PROPS = [  # what stands on a booth's counter, by the game's genre
+    ('paints', re.compile(r'^Post /|^Mesh /|whiteboard|toon|showcase|diorama', re.I)),
+    ('cogs', re.compile(r'factory|strategy|tower defense|tactics', re.I)),
+    ('books', re.compile(r'puzzle|notes|deck|presenter|data|terminal|\\bapp\\b|library|adventure', re.I)),
+    ('plants', re.compile(r'farming|island|building|walk|voxel|sandbox', re.I)),
+]
 
 def main_colour(path):
     """The strongest hue of a picture, softened to sit on a cream sign."""
@@ -97,6 +103,8 @@ out = ['!ys-0', '', '# The booths, one a game: written by tools/booths.py, not b
 for _, name, title, genre, kind, ink, icon in games:
     why = CLOSED.get(name)
     row = "- {id: %s, name: '%s', genre: '%s', kind: %s" % (name, title.replace("'", "''"), genre.replace("'", "''"), kind)
+    prop = next((p for p, r in PROPS if r.search(genre)), 'cup')
+    row += ', prop: %s' % prop
     row += ", ink: '%s'%s" % (ink, ', icon: true' if icon else '')
     row += ", why: '%s'}" % why if why else ', dir: ../%s}' % name
     out.append(row)
