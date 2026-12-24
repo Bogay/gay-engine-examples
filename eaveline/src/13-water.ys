@@ -1,0 +1,143 @@
+!ys-0
+
+# How high the water lies. A hill heaped on a river lifts it, but water lies level,
+# so a river is cut into stretches of one height, and where one ends higher than the
+# next begins there is a waterfall:
+#
+#   beds          the pieces of rivers that lie level whatever happens, from the lines alone
+#   water-levels  how high each of them lies with the hills as they are
+#   s.grid.falls  the waterfalls, each [x z dx dz top foot line i]: the way its water goes,
+#                 how high the hills are over and under it, and where on which line
+#
+# `levelled` (src/12-hills.ys) brings the land near the water to its height, and
+# `fallen` makes the step at a waterfall, for the hills alone are too smooth for one.
+
+BED =: 12              # points of a river in one bed
+LEAST-FALL =: 0.9      # metres: with less between them, two stretches are one
+BRIDGE-ROOM =: 6       # metres from a waterfall that a path over the river stays
+
+# What wants level ground, as points about 3 m apart.
+defn sparse(pts): conj(vec(keep-indexed(\(when((rem(_1 3) == 0) _2)) pts)) last(pts))
+defn dry-level?(line): of-line(line "level") && (line.kind != "river")
+defn dry-pts(lines): vec(mapcat(\(sparse(_.pts)) filter(dry-level? vals(lines))))
+
+# A pond is one bed, and so is what is left at the end of a river.
+defn beds-of(line):
+  n =: count(line.pts)
+  many =: if(line.ring 1 max(1 quot((n + quot(BED 2)) BED)))
+  =>:
+    for [k range(many)]:
+      from =: k * BED
+      to =: if((k == (many - 1)) (n - 1) (from + BED))
+      wide =: when(line.ring map(\(p-lerp(_.0 _.1 0.5)) across(line.pts [])))
+      =>: hash-map("line" line.id "from" from "to" to "last" (k == (many - 1)) "spots" into(sparse(subvec(line.pts from (to + 1))) wide))
+
+defn close?(a b r):
+  far =: fn([bed] apply(max map(\(p-dist(first(bed.spots) _)) bed.spots)))
+  =>:
+    when (p-dist(first(a.spots) first(b.spots)) < (far(a) + far(b) + r)):
+      some(fn([p] some(\(p-dist(p _) < r) b.spots)) a.spots)
+
+# The beds, which of them follow each other as [upper lower] by number, and which
+# lie as high as each other: where two rivers meet, and where a path goes over.
+defn beds(lines dry):
+  rivers =: filter(\((_.kind == "river") && (count(_.pts) > 1)) vals(lines))
+  all =: vec(mapcat(beds-of rivers))
+  paths =: filter(\(_.kind == "path") vals(lines))
+  next =: filterv(\(not(nth(all _).last)) range(count(all)))
+  held? =:
+    fn(k):
+      bed =: nth(all k)
+      p =: nth(get(lines bed.line).pts bed.to)
+      =>: some(fn([path] some(\(p-dist(p _) < BRIDGE-ROOM) path.pts)) paths)
+  meet =: for([a range(count(all)) b range((a + 1) count(all)) :when ((b != (a + 1)) || nth(all a).last) :when close?(nth(all a) nth(all b) 7)] vector(a b))
+  =>: hash-map(
+    "all" mapv(\(assoc(_ "cap" apply(min map(fn([p] max(0 (dry-cap(dry p) - (LEVEL * STEEPEST)))) _.spots)))) all)
+    "next" next
+    "tied" vec(concat(map(\(vector(_ (_ + 1))) filter(held? next)) meet)))
+
+# How high a bed of water is lifted: half by what is heaped on it, half by the
+# higher bank, so that a hill beside a river lifts it too.
+BANK =: 5
+defn hill-by(raw bed):
+  a =: first(bed.spots)
+  d =: way(a nth(bed.spots 1))
+  mean =: fn([v] (apply(+ map(\(hill-at(raw (_.0 - (d.1 * v)) (_.1 + (d.0 * v)))) bed.spots)) / count(bed.spots)))
+  l =: mean(BANK)
+  r =: mean((0 - BANK))
+  =>: (mean(0) + if((abs(l) > abs(r)) l r)) / 2
+
+# How high the hills lie under each bed of water. Beds that are tied have one height;
+# then the two neighbours that differ least become one stretch, as high as the longer
+# of the two, until all that is left between any two is a waterfall.
+defn water-levels(raw beds):
+  own =: mapv(fn([bed] clamp(hill-by(raw bed) (0 - bed.cap) bed.cap)) beds.all)
+  if every?(\(abs(_) < 0.01) own):
+    then: mapv(\(identity(0)) own)
+    else:
+      join =: fn([of a b] mapv(\(if((_ == b) a _)) of))
+      tied =: reduce(fn([of [a b]] join(of nth(of a) nth(of b))) vec(range(count(own))) beds.tied)
+      mean =: fn([ns] (apply(+ map(\(nth(own _)) ns)) / count(ns)))
+      size =: frequencies(tied)
+      high =: into({} map(fn([[k ns]] vector(k mean(ns))) group-by(\(nth(tied _)) range(count(own)))))
+      loop [of tied high high size size]:
+        apart =:
+          for [k beds.next :let [a nth(of k) b nth(of (k + 1))] :when (a != b)]:
+            vector(abs((get(high a) - get(high b))) k a b)
+        gap _ a b =: first(sort(apart))
+        if (gap && (gap < LEAST-FALL)):
+          then:
+            # The longer one keeps its height, so that a river far from the hand stays put.
+            keep a? =: vector(nil (get(size a) >= get(size b)))
+            to from =: if(a? vector(a b) vector(b a))
+            =>: recur(join(of to from) high assoc(size to (get(size a) + get(size b))))
+          else:
+            least =: reduce(fn([m k] let([g nth(of k)] assoc(m g min(get(m g 99) nth(beds.all k).cap)))) {} range(count(own)))
+            =>: mapv(\(to-cm(clamp(get(high _) (0 - get(least _)) get(least _)))) of)
+
+defn falls-of(lines beds levels):
+  =>:
+    vec:
+      for [k beds.next :let [a nth(levels k) b nth(levels (k + 1))] :when (abs((a - b)) > 0.3)]:
+        bed =: nth(beds.all k)
+        pts =: get(lines bed.line).pts
+        i =: bed.to
+        p =: nth(pts i)
+        d =: way(nth(pts max(0 (i - 4))) nth(pts min((count(pts) - 1) (i + 4))))
+        =>: if((a > b) vector(p.0 p.1 d.0 d.1 a b bed.line i) vector(p.0 p.1 (0 - d.0) (0 - d.1) b a bed.line i))
+
+# ---- the step of the ground at a waterfall
+
+FALL-LONG =: 0.8       # half the length of the step along the river
+FALL-NEAR =: 8         # metres along the river that a waterfall reaches
+FALL-WIDE =: 5         # and to each side of it
+
+defn eased(a b v): let([k clamp(((v - a) / (b - a)) 0 1)] (k * k * (3 - (2 * k))))
+
+# What `h`, the height of the hills at x, z, becomes by the nearest waterfall.
+defn fallen(falls x z h):
+  loop [fs seq(falls) f nil best (FALL-NEAR + 1.5)]:
+    if fs:
+      then:
+        g =: first(fs)
+        d =: clojure::math/hypot((x - nth(g 0)) (z - nth(g 1)))
+        =>: if((d < best) recur(next(fs) g d) recur(next(fs) f best))
+      else:
+        if f:
+          then:
+            rx =: x - nth(f 0)
+            rz =: z - nth(f 1)
+            u =: (rx * nth(f 2)) + (rz * nth(f 3))
+            v =: abs(((rz * nth(f 2)) - (rx * nth(f 3))))
+            k =: (1 - eased(3 FALL-WIDE v)) * (1 - eased(4 FALL-NEAR abs(u)))
+            want =: nth(f 4) + ((nth(f 5) - nth(f 4)) * clamp(((u + FALL-LONG) / (2 * FALL-LONG)) 0 1))
+            =>: h + ((want - h) * k)
+          else: h
+
+# Is a waterfall within r of p?
+defn by-fall?(grid p r): some(\(p-dist(p _) < r) get(grid "falls"))
+
+# The level stretches of a river's points between its waterfalls, each [from to].
+defn stretches(falls line):
+  cuts =: sort(map(\(nth(_ 7)) filter(\(nth(_ 6) == line.id) falls)))
+  =>: mapv(fn([[a b]] vector((a + 3) (b - 3))) partition(2 1 concat([-3] cuts vector((count(line.pts) + 2)))))

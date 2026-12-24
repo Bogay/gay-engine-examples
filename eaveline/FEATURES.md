@@ -41,9 +41,10 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Castle, 0: a closed ring grows a keep if wide enough | `"1 0"`, then a ring by mouse, or the third town | turrets on corners |
 | Hill, -: hold to heap, Shift digs | `"1 -" "1 @640,300" "90 mouse-left" "20"` | the land rises, with dabs of the brush round it |
 | A row, a path over a hill | that hill, then the row through 300,420, or a path up it as above | a wall of stones under the houses, stairs on the path; at the top a shrine with a torii below, if there is room |
+| A waterfall | `"1 3"`, a river from 150,420 to 1100,330, `"1 -" "1 @560,330" "130 mouse-left" "60"` | the river lies higher by the hill, with a fall at each end; a boat stays on one stretch |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
-| Album, B; a hint by a click on a blank | `"1 b" "5"` | 39 places |
+| Album, B; a hint by a click on a blank | `"1 b" "5"` | 40 places |
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Shrine tablet | second town, `"260" "35 w" "20 a" "30" "1 @636,190" "2 mouse-left" "90"` | a board with circles fills the view |
 | Turn a row's front round, F over it | row, `"1 @600,370" "1 f" "90"` | the plain backs face the view |

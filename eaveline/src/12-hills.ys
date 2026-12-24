@@ -4,8 +4,11 @@
 # player heaps hills on it. A hill is kept as heights on points HILL apart:
 #
 #   s.hills        what the player made: a vector of heights, or nil for none
-#   s.grid.hills   what is left of it where water, fields and castles want level
-#                  ground, which is what everything stands on
+#   s.grid.hills   what becomes of it where fields and castles want level ground and
+#                  water its own height, which is what everything stands on
+#
+# Water that is lifted falls in steps: src/13-water.ys says how high it lies and
+# where the steps are, s.grid.falls.
 #
 # `land-y` is the one place that says how high the ground is. Whatever stands,
 # walks or is drawn on it asks there.
@@ -40,7 +43,8 @@ defn hill-at(h x z):
 # The ground's height at x, z. Rivers are carved by the ground's shader alone.
 defn land-y(grid x z):
   h =: get(grid "hills")
-  =>: if(h (rolling(x z) + hill-at(h x z)) rolling(x z))
+  falls =: get(grid "falls")
+  =>: cond(nil?(h) rolling(x z) falls (rolling(x z) + fallen(falls x z hill-at(h x z))) true (rolling(x z) + hill-at(h x z)))
 
 # How much the land falls between the highest and the lowest of some points.
 defn fall-of(grid pts):
@@ -60,39 +64,77 @@ defn hill-near(p r):
   hi =: \(min((HILL-W - 1) (2 + int(floor((((_ + r) + HALF) / HILL))))))
   =>: for([j range(lo(p.1) (hi(p.1) + 1)) i range(lo(p.0) (hi(p.0) + 1)) :when (p-dist(p [hill-x(i) hill-x(j)]) < r)] ((j * HILL-W) + i))
 
-# What wants level ground, as points about 3 m apart.
-defn level-pts(lines):
-  =>: vec(mapcat(fn([l] concat(keep-indexed(\(when((rem(_1 3) == 0) _2)) l.pts) [last(l.pts)])) filter(\(of-line(_ "level")) vals(lines))))
-
-# How high or deep the land may be at a hill's point.
-defn hill-cap(flat n):
-  p =: hill-spot(n)
+# How high or deep the land may be at p, by the fields and castles and the land's edge.
+defn dry-cap(dry p):
   edge =: 61 - clojure::math/hypot(p.0 p.1)
-  near =: reduce(\(min(_1 p-dist(p _2))) 30 flat)
+  near =: reduce(\(min(_1 p-dist(p _2))) 30 dry)
   =>: max(0 (min((near - LEVEL) edge) * STEEPEST))
+
+# The same at a hill's point, how far from the water's height it may be there, and
+# which bed of water that is: [dry wet bed].
+defn hill-cap(caps n):
+  p =: hill-spot(n)
+  far bed =: reduce(fn([best q] let([d p-dist(p q)] if((d < nth(best 0)) vector(d nth(q 2)) best))) [30 nil] caps.wet)
+  =>: vector(dry-cap(caps.dry p) max(0 ((far - LEVEL) * STEEPEST)) bed)
 
 # The caps of these points added to those that are known: working one out looks at
 # all the level ground, so each is worked out once until that changes.
-defn with-caps(caps ns): assoc(caps "by" reduce(\(if(get(_1 _2) _1 assoc(_1 _2 hill-cap(caps.flat _2)))) caps.by ns))
-defn caps-of(s): let([flat level-pts(s.lines)] if((get(s.caps "flat") == flat) s.caps hash-map("flat" flat "by" {})))
+defn with-caps(caps ns): assoc(caps "by" reduce(\(if(get(_1 _2) _1 assoc(_1 _2 hill-cap(caps _2)))) caps.by ns))
+defn caps-of(s):
+  from =: mapv(\(vector(_.id _.pts _.ring)) filter(\(of-line(_ "level") || (_.kind == "path")) vals(s.lines)))
+  if (get(s.caps "from") == from):
+    then: s.caps
+    else:
+      # Read as a save has them, to the centimetre: whether two beds join hangs on a
+      # hair, and an opened town has to lie as the one that was kept.
+      lines =: into({} map(fn([[id pts]] vector(id assoc(get(s.lines id) "pts" mapv(\(mapv(to-cm _)) pts)))) from))
+      dry =: dry-pts(lines)
+      beds =: beds(lines dry)
+      if ((get(s.caps "dry") == dry) && (get(s.caps "beds") == beds)):
+        then: assoc(s.caps "from" from)
+        else: hash-map("from" from "dry" dry "beds" beds "by" {} "wet" vec(mapcat(fn([k] map(\(vector(_.0 _.1 k)) nth(beds.all k).spots)) range(count(beds.all)))))
 
-# What stands and is drawn: the hills with the level ground taken out.
-defn levelled(raw caps):
-  out =: mapv(\(let([v nth(raw _)] if(zero?(v) 0 let([cap get(caps.by _)] clamp(v (0 - cap) cap))))) HILL-NS)
+# The points that lifted water may move, whatever was heaped on them.
+defn by-water(beds levels): set(mapcat(\(when(not(zero?(nth(levels _))) mapcat(fn([p] hill-near(p WATER-REACH)) nth(beds.all _).spots))) range(count(levels))))
+WATER-REACH =: 22
+
+# What stands and is drawn: the hills with the level ground taken out and the banks
+# brought to the water.
+defn levelled(raw caps levels):
+  one =:
+    fn(n):
+      v =: nth(raw n)
+      cap =: get(caps.by n)
+      if cap:
+        then:
+          dry wet bed =: cap
+          y =: if(bed nth(levels bed) 0)
+          =>: clamp(if(bed clamp(v (y - wet) (y + wet)) v) (0 - dry) dry)
+        else: 0
+  # `0.0 == 0` is false, and what stands is planned again where a height differs.
+  out =: mapv(\(let([y one(_)] if(zero?(y) 0 y))) HILL-NS)
   =>: when(some(\(not(zero?(_))) out) out)
 
 # Puts the hills under the town as they are now, and marks what has to be drawn
 # and planned again where they changed.
 defn reshape(s):
   was =: get(s.grid "hills")
-  s =: if(s.hills assoc(s "caps" with-caps(caps-of(s) remove(\(zero?(nth(s.hills _))) HILL-NS))) s)
-  now =: when(s.hills levelled(s.hills s.caps))
-  if (was == now):
+  fell =: get(s.grid "falls")
+  caps =: when(s.hills caps-of(s))
+  levels =: when(s.hills water-levels(s.hills caps.beds))
+  s =: if(s.hills assoc(s "caps" with-caps(caps concat(remove(\(zero?(nth(s.hills _))) HILL-NS) by-water(caps.beds levels)))) s)
+  now =: when(s.hills levelled(s.hills s.caps levels))
+  falls =: when(now seq(falls-of(s.lines caps.beds levels)))
+  falls =: when(falls vec(falls))
+  if ((was == now) && (fell == falls)):
     then: s
     else:
       a =: was || NO-HILLS
       b =: now || NO-HILLS
-      =>: new-ground(assoc(s "grid" assoc(s.grid "hills" now)) filterv(\(nth(a _) != nth(b _)) HILL-NS))
+      moved =: filter(\(nth(a _) != nth(b _)) HILL-NS)
+      # A waterfall that came, went or changed moves the ground round it too.
+      steps =: mapcat(\(hill-near([_.0 _.1] FALL-NEAR)) remove(set(filter(set(fell) falls)) concat(fell falls)))
+      =>: new-ground(assoc(s "grid" merge(s.grid hash-map("hills" now "falls" falls))) vec(distinct(concat(moved steps))))
 
 # The ground has another height at these points of the hills, and so for 6 m round
 # them. A house reaches some way from its line's points too ("hill" of `far-of`).
@@ -118,7 +160,7 @@ defn heaped(raw caps p step):
   one =:
     fn(out n):
       k =: p-dist(p hill-spot(n)) / HEAP
-      cap =: min(get(caps.by n) if(up HIGHEST (0 - LOWEST)))
+      cap =: min(nth(get(caps.by n) 0) if(up HIGHEST (0 - LOWEST)))
       by =: \(nth(h _ 0))
       most =: HILL * STEEPEST
       i =: rem(n HILL-W)
@@ -146,7 +188,8 @@ defn gentle(h):
   =>: pass(pass(h HILL-NS -1) reverse(HILL-NS) 1)
 
 # Heights are kept to the centimetre, so that a saved town is the same again.
-defn round-hills(h): let([out mapv(\(floor(((_ * 100) + 0.5)) / 100.0) h)] when(some(\(not(zero?(_))) out) out))
+defn to-cm(v): floor(((v * 100) + 0.5)) / 100.0
+defn round-hills(h): let([out mapv(to-cm h)] when(some(\(not(zero?(_))) out) out))
 
 HEAP-RATE =: 0.45      # metres a push
 HEAP-EVERY =: 0.11     # seconds between two
@@ -165,6 +208,9 @@ defn heap-step(s p down):
     then: assoc(s "heap" assoc(k "n" (k.n + 1)))
     else:
       s =: assoc(s "caps" with-caps(s.caps hill-near(p HEAP)))
+      # The land's rim gives way too, but there is nothing to say about that.
+      flat =: (dry-cap(s.caps.dry p) < 0.2) && (p-dist(p [0 0]) < 52)
+      s =: if(flat merge(s hash-map("note" str("The land stays level by fields" if(some(\(_.wall) vals(ours(s "lines"))) " and castle walls") ".") "note-t" s.t)) s)
       =>: reshape(merge(s hash-map("hills" heaped(s.hills s.caps p if(down (0 - HEAP-RATE) HEAP-RATE)) "heap" merge(k hash-map("next" (s.t + HEAP-EVERY) "n" 0)))))
 defn end-heap(s): merge(s hash-map("heap" nil "undo" if((last(s.undo).hills == s.hills) pop(s.undo) s.undo) "reborn" true "after" true))
 
@@ -229,7 +275,20 @@ defn land-heights(grid x0 z0 w cell):
           q =: mapv(\((nth(h (m + _)) * b0) + (nth(h (m + HILL-W + _)) * b1) + (nth(h (m + (2 * HILL-W) + _)) * b2)) knots)
           =>: mapv(fn([c] let([i nth(c 3)] (base(c) + (nth(q i) * nth(c 4)) + (nth(q (i + 1)) * nth(c 5)) + (nth(q (i + 2)) * nth(c 6))))) cols)
         else: mapv(base cols)
-  =>: mapv(row range(w))
+  far =: w * cell
+  falls =: seq(filter(\(((x0 - FALL-NEAR) < nth(_ 0) < (x0 + far + FALL-NEAR)) && ((z0 - FALL-NEAR) < nth(_ 1) < (z0 + far + FALL-NEAR))) get(grid "falls")))
+  =>: if(falls stepped-rows(falls mapv(row range(w)) x0 z0 cell) mapv(row range(w)))
+
+# The same rows with the steps of the waterfalls in them.
+defn stepped-rows(falls rows x0 z0 cell):
+  near? =: fn([x z] some(\((abs((x - nth(_ 0))) < FALL-NEAR) && (abs((z - nth(_ 1))) < FALL-NEAR)) falls))
+  step =:
+    fn(j i y):
+      x =: x0 + (i * cell)
+      z =: z0 + (j * cell)
+      base =: rolling(x z)
+      =>: if(near?(x z) (base + fallen(falls x z (y - base))) y)
+  =>: vec(map-indexed(fn([j row] vec(map-indexed(\(step(j _1 _2)) row))) rows))
 
 defn plot-mesh(grid k frame):
   x0 z0 =: plot-at(k)

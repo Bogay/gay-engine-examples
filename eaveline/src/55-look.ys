@@ -80,6 +80,48 @@ defshader-fn water(p river aa):
   deep =: mix(vec3(0.58 0.74 0.74) vec3(0.2 0.41 0.58) smoothstep(0.5 0.95 river))
   =>: mix(mix(deep vec3(0.88 0.93 0.9) (ripple * 0.5 * smoothstep(0.5 0.12 aa))) vec3(0.87 0.9 0.84) (smoothstep(0.62 0.5 river) * 0.75))
 
+# Falling water as the old prints have it: strands of white and blue, side by side,
+# that hardly mix, and gaps that run down with the water.
+defshader fall(uv color):
+  x =: uv.x * 11
+  sway =: (noise2(vec2((uv.x * 7) ((uv.y * 1.3) - (time * 0.35)))) - 0.5) * 0.7
+  strand =: (noise2(vec2(((x + sway) * 1.9) ((uv.y * 0.5) - (time * 0.5)))) * 0.75) + (0.25 * uv.y * noise2(vec2((x * 4) (time * 0.7)))) + 0.1
+  aa =: fwidth(x) * 0.5
+  blue =: smoothstep((0.46 - aa) (0.5 + aa) strand)
+  deep =: smoothstep((0.57 - aa) (0.61 + aa) strand)
+  white =: vec3(0.93 0.95 0.92)
+  body =: mix(mix(white vec3(0.5 0.68 0.76) blue) vec3(0.17 0.37 0.56) deep)
+  gap =: smoothstep(0.7 0.76 noise2(vec2((x * 2.3) ((uv.y * 2.2) - (time * 1.9)))))
+  lip =: mix(vec3(0.36 0.56 0.67) mix(body white (gap * 0.55)) smoothstep(0.02 0.3 uv.y))
+  foamy =: mix(lip white smoothstep(0.88 1.02 (uv.y + ((noise2(vec2((x * 1.4) (time * 1.5))) - 0.5) * 0.2))))
+  side =: smoothstep(0.018 0.008 min(uv.x (1 - uv.x)))
+  shade =: 0.9 + (0.1 * smoothstep(0.3 0.7 sunlit))
+  =>: vec4(town/print((mix(foamy vec3(0.2 0.2 0.24) side) * shade * mix(vec3(1 1 1) vec3(0.34 0.42 0.68) night))) 1)
+
+# Foam on the pool under it: lumps with a line round them that drift off and thin out.
+defshader foam(uv color):
+  p =: (uv - vec2(0.12 0.5)) * vec2(1 1)
+  far =: length((p * vec2(1 1.15))) * 1.55
+  lumps =: (noise2(((uv * vec2(7 9)) - vec2((time * 0.9) 0))) * 0.65) + (noise2(((uv * vec2(17 19)) - vec2((time * 1.3) (time * 0.2)))) * 0.35)
+  much =: lumps + (0.62 - (far * 1.05))
+  aa =: fwidth(much)
+  edge =: smoothstep(0.5 (0.5 + aa) much)
+  line =: edge * (1 - smoothstep((0.53 + aa) (0.55 + (aa * 2)) much))
+  inside =: smoothstep(1 0.85 (max(abs((uv.x - 0.5)) abs((uv.y - 0.5))) * 2))
+  =>: vec4(town/print((mix(vec3(0.93 0.95 0.92) vec3(0.3 0.45 0.56) (line * 0.8)) * mix(vec3(1 1 1) vec3(0.34 0.42 0.68) night))) (edge * inside))
+
+# Spray: small round drops of it, more like dots of the brush than like smoke.
+defshader spray(uv color):
+  age =: param(float each)
+  p =: (uv - 0.5) * 2
+  cell =: floor((p * 4.5))
+  luck =: hash2((cell + (floor((age * 3)) * 7)))
+  from =: fract((p * 4.5)) - (0.3 + (vec2(luck hash2((cell + 9))) * 0.4))
+  dot-at =: smoothstep(0.2 0.13 (length(from) + (luck * 0.08))) * step(0.45 luck)
+  veil =: smoothstep(0.85 0.1 length(p)) * 0.22
+  a =: (dot-at * smoothstep(0.95 0.5 length(p)) * 0.8) + veil
+  =>: vec4(town/print((vec3(0.95 0.96 0.94) * mix(vec3(1 1 1) vec3(0.34 0.42 0.68) night))) (a * smoothstep(0 0.15 age) * smoothstep(1 0.5 age)))
+
 # Each part is worked out only where it shows (see `town`). The pictures and
 # fwidth are read outside, for a part that may be left out can't.
 # A hill: its side away from the light is darker, and dabs of the brush go round it
@@ -92,7 +134,11 @@ defshader-fn hilly(bare p n high aa wob):
   off =: (0.5 - abs((fract(up) - 0.5))) * (0.8 / max(slope 0.05))
   dabs =: smoothstep(0.42 0.56 noise2(vec2(((p.x * 0.55) + (floor((up + 0.5)) * 7.3)) (p.y * 0.55))))
   line =: (1 - smoothstep(0.05 (0.09 + aa) off)) * dabs * steep * smoothstep(0.3 0.12 aa)
-  =>: mix((bare * (1 + (away * steep * 0.2))) (bare * vec3(0.42 0.5 0.42)) (line * 0.6))
+  earth =: mix((bare * (1 + (away * steep * 0.2))) (bare * vec3(0.42 0.5 0.42)) (line * 0.6))
+  # Where water has cut through, bare rock with cracks.
+  rock =: mix(vec3(0.5 0.49 0.46) vec3(0.63 0.6 0.54) smoothstep(0.4 0.6 noise2(vec2(((p.x + p.y) * 0.9) (high * 2.2))))) * (1 + (away * 0.15))
+  crack =: smoothstep(0.05 0.02 abs((noise2(vec2(((p.x - p.y) * 1.6) (high * 1.1))) - 0.5)))
+  =>: mix(earth mix(rock vec3(0.25 0.23 0.22) (crack * 0.7)) smoothstep(1.15 1.35 slope))
 
 defshader ground(uv color):
   p =: world-pos.xz
