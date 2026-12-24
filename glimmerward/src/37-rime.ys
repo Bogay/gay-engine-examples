@@ -1,0 +1,187 @@
+!ys-0
+
+# Rime Crown, a finishing move drawn from the cast's age:
+#   stream (0 to STREAM)     a ring spins round the hand and a stream of
+#                            mist and chips of ice jets to the target
+#   frost  (STREAM on)       a ring of spikes races out over the floor,
+#                            which rimes over
+#   crown  (RIME-RISE on)    a crown of great crystals bursts up, one
+#                            giant in the middle and two rings leaning out
+#   peak   (RIME-PEAK)       the picture holds in two inks
+#   burst  (RIME-BURST on)   the crown shatters into spinning shards and a
+#                            ring of cold mist rolls out over the yard
+# A crystal is one mesh made at the start (crystal-fx): a six-sided
+# column with a point, shaded flat so each facet is one tone.
+
+STREAM =: 0.6
+RIME-RISE =: 0.8
+RIME-PEAK =: 2.6
+RIME-HOLD =: 0.18
+RIME-BURST =: 2.8
+RIME-END =: 5.0
+SPIKES =: 30
+BITS =: 44
+MISTS =: 11
+
+defn rime-age(a):
+  cond:
+    (a < RIME-PEAK): a
+    (a < (RIME-PEAK + RIME-HOLD)): RIME-PEAK
+    else: a - RIME-HOLD
+
+# The crystal: one unit tall and one across, standing on the origin.
+defn crystal-ring(y r): mapcat(\(vector((r * det-cos((_ * PI2) / 6)) y (r * det-sin((_ * PI2) / 6)))) range(6))
+
+defn crystal-side(lo hi i):
+  j =: mod((i + 1) 6)
+  =>: vector((lo + i) (hi + i) (lo + j) (lo + j) (hi + i) (hi + j))
+
+defn crystal-fx():
+  =>: hash-map("mesh-make" "ice-crystal"
+    "positions" vec(concat(crystal-ring(0 0.34) crystal-ring(0.72 0.5) [0 1 0]))
+    "indices" vec(concat(mapcat(partial(crystal-side 0 6) range(6)) mapcat(\(vector((6 + _) 12 (6 + mod((_ + 1) 6)))) range(6)))))
+
+# Where the stream has got to along the way from the hand to the target
+# (k from 0 at the hand to 1 there), with a little sag.
+defn stream-point(c k):
+  p =: v3-lerp(HAND p3(c.at 0.7) k)
+  =>: v3-add(p vector(0 (0.5 * k * (1 - k)) 0))
+
+# A chip of ice riding the stream: a small diamond turning as it goes.
+defn stream-chip(c a tail head i):
+  k =: tail + ((head - tail) * mod(((jit(i c.seed) * 0.6) + (a * 2.6)) 1))
+  side =: v3-scale(vector((jit((i + 4) c.seed) - 0.5) (jit((i + 8) c.seed) - 0.5) 0) (0.5 * k))
+  =>: hash-map("mesh" "cube" "pos" v3-add(stream-point(c k) side) "rot" vector(0.785 ((a * 9) + i) 0.785) "scale" 0.07 "color" "#f0fbff" "unlit" true "blend" "add")
+
+defn rime-stream(c a):
+  head =: ease-out-cubic(ramp(a 0 STREAM))
+  tail =: ramp(a (STREAM * 0.7) (STREAM + 0.25))
+  fade =: 1 - ramp(a (STREAM + 0.1) (STREAM + 0.3))
+  when (fade > 0):
+    n =: 14
+    ks =: map(\(tail + (((head - tail) * _) / (n - 1))) range(n))
+    pts =: vec(mapcat(partial(stream-point c) reverse(ks)))
+    spin =: a * 8
+    =>: concat(
+      vector(
+        hash-map("ribbon" pts "widths" mapv(\(0.15 + (0.55 * (_ / (n - 1)))) range(n)) "color" "#bfe8ff" "unlit" true "blend" "add" "shader" "mist" "params" hash-map("fade" fade))
+        hash-map("ribbon" vec(loop-points(HAND vector(det-cos(spin) 0 det-sin(spin)) [0 1 0] 0.28 40)) "width" 0.03 "color" color-alpha("#e6f7ff" fade) "blend" "add")
+        glow-ball(HAND 0.8 color-alpha("#9adcff" (0.8 * fade))))
+      map(partial(stream-chip c a tail head) range(10)))
+
+# The ring of spikes that races out as the stream lands: small crystals
+# lying outward, each up for a moment as the ring passes it.
+defn frost-spike(c a i):
+  b =: a - STREAM
+  ang =: ((i * PI2) / SPIKES) + c.seed
+  r =: 0.6 + (4.4 * ease-out-cubic(ramp(b 0 0.55))) + (0.3 * jit(i c.seed))
+  up =: ease-out-back(ramp(b 0.02 0.2)) * (1 - ramp(b 0.5 0.85))
+  x =: c.at.0 + (r * det-cos(ang))
+  z =: c.at.1 + (r * det-sin(ang))
+  h =: (0.5 + (0.6 * jit((i + 3) c.seed))) * up
+  =>: hash-map("mesh" "ice-crystal" "pos" vector(x (0.02 + ground(x z)) z) "rot" vector(0 (0 - ang) -1.05) "scale" vector(0.3 h 0.3) "color" "#ffffff" "unlit" true
+    "shader" "ice" "params" hash-map("fade" 1))
+
+# Crystal i of the crown: [angle round, how far out, how tall, how wide,
+# how far it leans out, when it comes up]. 0 is the giant in the middle.
+defn crown-spec(c i):
+  cond:
+    (i == 0): vector(0 0 6.4 1.9 0 0)
+    (i < 7): vector((((i * PI2) / 6) + c.seed) 1.0 (3.6 + (1.2 * jit(i c.seed))) 1.35 0.42 (0.06 + (0.03 * i)))
+    else: vector((((((i - 7) + 0.5) * PI2) / 10) + c.seed) 2.1 (1.8 + (1.2 * jit(i c.seed))) 0.95 0.85 (0.2 + (0.025 * i)))
+
+CROWN =: 17
+
+defn crown-crystal(c g i):
+  sp =: crown-spec(c i)
+  up =: ease-out-back(ramp(g (RIME-RISE + sp.5) (RIME-RISE + sp.5 + 0.3)))
+  x =: c.at.0 + (sp.1 * det-cos(sp.0))
+  z =: c.at.1 + (sp.1 * det-sin(sp.0))
+  =>: hash-map("mesh" "ice-crystal" "pos" vector(x (ground(x z) - 0.15) z) "rot" vector(0 (0 - sp.0) (0 - sp.4)) "scale" vector(sp.3 (sp.2 * up) sp.3) "color" "#ffffff" "unlit" true
+    "shader" "ice" "params" hash-map("fade" 1))
+
+# A shard of the burst crown: thrown up and out from somewhere on it,
+# falling and spinning, smaller as it goes.
+defn crown-bit(c b i):
+  ang =: (i * 2.39996) + c.seed
+  from =: v3-add(p3(c.at 0) vector((1.6 * jit(i c.seed) * det-cos(ang)) (0.5 + (4.5 * jit((i + 5) c.seed))) (1.6 * jit(i c.seed) * det-sin(ang))))
+  sp =: 3.5 + (5 * jit((i + 2) c.seed))
+  rise =: 2 + (6 * jit((i + 7) c.seed))
+  y =: max(0.1 ((from.1 + (rise * b)) - (9 * b * b)))
+  size =: (0.25 + (0.45 * jit((i + 9) c.seed))) * (1 - ramp(b 0.9 1.6))
+  =>: hash-map("mesh" "ice-crystal" "pos" vector((from.0 + (sp * b * det-cos(ang))) y (from.2 + (sp * b * det-sin(ang)))) "rot" vector((b * (5 + i)) (ang + (b * 7)) (b * 9)) "scale" vector(size (size * 1.8) size) "color" "#ffffff" "unlit" true
+    "shader" "ice" "params" hash-map("fade" 1))
+
+# A cloud of cold mist rolling out over the floor after the burst.
+defn mist-cloud(c b i):
+  ang =: ((i * PI2) / MISTS) + (jit(i c.seed) * 0.4)
+  r =: 1.5 + (6.5 * ease-out-cubic(ramp(b 0 1.3)))
+  size =: (1.3 + (1.3 * jit((i + 2) c.seed))) * ease-out-back(ramp(b (0.02 * i) (0.3 + (0.02 * i)))) * (1 - ease-in-cubic(ramp(b 1 1.9)))
+  x =: c.at.0 + (r * det-cos(ang))
+  z =: c.at.1 + (r * det-sin(ang))
+  =>: hash-map("billboard" "glow" "pos" vector(x ((size * 0.42) + ground(x z)) z) "w" (size * 1.5) "h" size "color" "#ffffff" "unlit" true
+    "shader" "gale-cloud" "params" hash-map("seed" (i * 2.9) "fade" 1))
+
+defn rime-burst(c g):
+  b =: g - RIME-BURST
+  k =: ease-out-cubic(ramp(b 0 0.6))
+  =>: concat(
+    if((b < 1.6) map(partial(crown-bit c b) range(BITS)) vector())
+    if((b < 1.9) map(partial(mist-cloud c b) range(MISTS)) vector())
+    vector(
+      ground-ring(c.at 0.08 (0.8 + (8 * k)) (0.9 * (1 - k)) color-alpha("#f2faff" (1 - ramp(b 0.25 0.6))))
+      ground-ring(c.at 0.5 (0.5 + (5.5 * k)) (0.4 * (1 - k)) color-alpha("#9adcff" (1 - ramp(b 0.2 0.5))))))
+
+defn rime-view(c a):
+  g =: rime-age(a)
+  fade =: 1 - ramp(a (RIME-END - 0.9) RIME-END)
+  crown =: (g >= RIME-RISE) && (g < RIME-BURST)
+  k =: ease-out-cubic(ramp(a STREAM (STREAM + 0.55)))
+  =>: concat(
+    vector(mark(c "frost" "#9adcff" hash-map("reach" ease-out-cubic(ramp(a (STREAM * 0.8) (STREAM + 0.5))) "fade" fade) "add"))
+    rime-stream(c a)
+    if(((a >= STREAM) && (a < (STREAM + 0.85))) map(partial(frost-spike c a) range(SPIKES)) vector())
+    if(((a >= STREAM) && (a < (STREAM + 0.7))) vector(ground-ring(c.at 0.06 (0.6 + (4.6 * k)) (0.5 * (1 - k)) color-alpha("#e8f8ff" (1 - ramp(a (STREAM + 0.3) (STREAM + 0.7)))))) vector())
+    if(crown map(partial(crown-crystal c g) range(CROWN)) vector())
+    if((g >= RIME-BURST) rime-burst(c g) vector())
+    vector(light(p3(c.at 2) "#7cc8ff" ((1.5 * ramp(a 0 STREAM)) + (4 * if(crown 1 0)) + (7 * rime-flash(a)) + (1.5 * fade * if((g >= RIME-BURST) 1 0))) 10)))
+
+# The white rush over the screen: as the crown bursts up, and as it shatters.
+defn rime-flash(a):
+  g =: rime-age(a)
+  up =: ramp(a (RIME-RISE - 0.02) RIME-RISE) * (1 - ramp(a RIME-RISE (RIME-RISE + 0.3)))
+  out =: ramp(g (RIME-BURST - 0.02) RIME-BURST) * (1 - ramp(g RIME-BURST (RIME-BURST + 0.4)))
+  =>: max(up out)
+
+defn rime-inked?(a): (a >= RIME-PEAK) && (a < (RIME-PEAK + (RIME-HOLD * 0.7)))
+
+defn rime-shake(a):
+  g =: rime-age(a)
+  =>: (0.5 * ramp(a (RIME-RISE - 0.01) RIME-RISE) * (1 - ramp(a RIME-RISE (RIME-RISE + 0.6)))) + (1 * ramp(g (RIME-BURST - 0.01) RIME-BURST) * (1 - ramp(g RIME-BURST (RIME-BURST + 0.6))))
+
+# The camera's part: low behind the stream as it jets out, flung back
+# and up as the crown bursts from the floor and round it, a punch in for
+# the held frame, thrown wide when it shatters, then home.
+defn rime-cam(c a):
+  g =: rime-age(a)
+  home =: ease-in-out-sine(ramp(g (RIME-BURST + 0.6) ((RIME-END - RIME-HOLD) - 0.3)))
+  live =: 1 - home
+  near =: ease-in-out-sine(ramp(a 0 (STREAM - 0.1)))
+  rise =: ease-out-back(ramp(a RIME-RISE (RIME-RISE + 0.4)))
+  punch =: ease-out-cubic(ramp(a RIME-PEAK (RIME-PEAK + 0.07))) * (1 - ramp(g RIME-BURST (RIME-BURST + 0.12)))
+  blown =: ramp(g RIME-BURST (RIME-BURST + 0.12)) * (1 - ease-out-cubic(ramp(g (RIME-BURST + 0.12) (RIME-BURST + 0.9))))
+  =>: hash-map(
+    "to" vector(c.at.0 0.4 c.at.1) "focus" (0.75 * near * live)
+    "dist" ((((5.5 * rise) - (5.5 * near * (1 - rise))) * live) + (2.5 * blown) + (-4 * punch))
+    "up" (((0.2 * near) + (2.4 * rise)) * live)
+    "pitch" (((-0.34 * near * (1 - rise)) - (0.2 * rise)) * live)
+    "yaw" (((-0.25 * near) + (0.9 * ease-in-out-sine(ramp(g RIME-RISE RIME-BURST)))) * live)
+    "fov" ((8 * near * (1 - rise) * live) + (-9 * punch) + (10 * blown)))
+
+defn rimes(s): filter(\(_.spell == 1) s.casts)
+defn rime-move(s):
+  c =: first(rimes(s))
+  when c:
+    =>: rime-cam(c age(s c))
+defn rime-rumble(s): reduce(max 0 map(\(rime-shake(age(s _))) rimes(s)))
+defn rime-inked(s): if(some(\(rime-inked?(age(s _))) rimes(s)) 1 0)
