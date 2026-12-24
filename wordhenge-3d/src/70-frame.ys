@@ -1,0 +1,68 @@
+!ys-0
+
+# The whole frame. The room is drawn into a canvas larger than the window's own and brought
+# down again, which smooths its edges (the engine has no anti-aliasing for 3D); the hints
+# and the rubbings are drawn over it at the window's size.
+
+# K sets how large the room is drawn: twice the canvas, three times, or as it is.
+# A game cannot see how long a frame took, so the player chooses.
+FINES =:: [2, 3, 1, 0]   # 0 is once and without sun shadows, the cheapest
+SHOWN =: 100             # ticks that a new size is shown
+SIZE-UP =: 54            # over the row of hints
+defn fine-of(s): s.fine || 2
+defn place-of(xs x): first(keep-indexed(\(when((_2 == x) _1)) xs))
+defn next-fine(s):
+  i =: mod(inc(place-of(FINES fine-of(s))) count(FINES))
+  =>: merge(s hash-map("fine" nth(FINES i) "styled" s.t))
+defn refine(s in): if(in.pressed.k next-fine(s) s)
+
+# K and a square in as many parts as the room is fine: one for the cheapest, up to four by four.
+defn size-view(s):
+  left =: when(s.styled (SHOWN - (s.t - s.styled)))
+  k =: clamp(((left || 0) / 20.0) 0 1)
+  x =: FOOT-X + key-wide("K") + BY-KEY
+  drawn =: concat(a-key("K" FOOT-X) draw-lines(nth(GRIDS fine-of(s)) x (FOOT-Y - (PIC-TALL / 2)) PIC-TALL))
+  =>: when((k > 0) vector(hash-map("y" (0 - SIZE-UP) "group" plate(((x + PIC-TALL) - FOOT-X) drawn k))))
+
+# Bring the large picture down: four smooth reads for each pixel of the window, whatever
+# its size, and a grain finer than one step of colour, so that no gradient shows its steps.
+# When you are caught the colour drains out of it, from its edges in towards you: only a cold
+# grey is left, a little lighter where you are.
+defshader resolve(uv color):
+  you =: param(vec2)
+  d =: fwidth(uv) * 0.25
+  a =: image("fine" (uv + d)) + image("fine" (uv - d))
+  b =: image("fine" (uv + vec2(d.x (0 - d.y)))) + image("fine" (uv - vec2(d.x (0 - d.y))))
+  c =: ((a + b) * 0.25).rgb
+  far =: clamp((distance((uv * vec2(1.5 1)) (you * vec2(1.5 1))) / 1.1) 0 1)
+  gone =: smoothstep(0 1 ((drain * 1.5) - (0.5 * (1 - far))))
+  c =: mix(c (vec3(0.74 0.8 1) * dot(c vec3(0.2126 0.7152 0.0722)) * mix(1.25 0.6 far)) gone)
+  g =: (hash2(floor((uv / fwidth(uv)))) - 0.5) / 255
+  =>: vec4(pow((pow(c vec3(0.4545)) + vec3(g)) vec3(2.2)) 1)
+
+# The sky has 64 colours. Mixed from its neighbours it has them all.
+defshader soften(uv color):
+  c =:
+    reduce _ vec3(0) range(49):
+      fn(acc i):
+        x =: mod(i 7) - 3
+        y =: floor((i / 7)) - 3
+        =>: acc + image("sky" (uv + vec2((x * 0.0035) (y * 0.009)))).rgb
+  =>: vec4((c / 49) 1)
+SOFT-SKY =: hash-map("canvas" "sky-soft" "size" [1024 512] "draw" vector(hash-map("rect" [0 0 1024 512] "shader" "soften" "color" 'white')))
+
+defn frame-view(s):
+  fine =: max(fine-of(s) 1)
+  drain =: drained(s)
+  p =: when((drain > 0) on-screen(s v3-add(you-at(s) [0 0.75 0])))
+  you =: if(p vector((p.0 / (W * 1.0)) (p.1 / (H * 1.0))) [0.5 0.5])
+  =>: concat(
+    slips-made(s)
+    vector(
+      SOFT-SKY
+      hash-map("canvas" "fine" "size" vector((W * fine) (H * fine)) "background" SHADOW "draw"
+        vector(hash-map("group" place-view(s) "scale" fine)))
+      hash-map("rect" vector(0 0 W H) "shader" "resolve" "color" 'white' "params" hash-map("drain" drain "you" you)))
+    sheet-view(s)
+    hint-view(s)
+    size-view(s))

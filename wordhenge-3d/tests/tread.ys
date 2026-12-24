@@ -1,0 +1,178 @@
+!ys-0
+
+# Tread: the word LO, stepping on and off a plate, and a search through every place each line can
+# be spoken from. The search walks with `region` and speaks with `speak`, the game's own.
+
+z0 =: room-called(test-init(1) "Clash")
+t0 =: room-called(z0 "Tread")
+
+defn tap3(s k): test-run(s vector({"pressed" vector(k)}))
+defn wait3(s n): test-run(s vec(repeat(n {})))
+defn hold3(s k n): test-run(s vec(repeat(n {"keys" vector(k)})))
+defn see3(s): if(s.tour see3(test-step(s {})) s)
+defn put3(s p):
+  s =: merge(s hash-map("pos" p "at" middle(p)))
+  =>: reworded(s s.slots)
+
+# ---- the language ----
+
+PLATE =:: {id: plate, kind: plate, rest: 0, top: 1}
+TRODDEN =:: {id: plate, kind: plate, rest: 1, top: 1}
+LAMP5 =:: {id: lamp, kind: lamp, rest: 0, top: 5}
+WATER5 =:: {id: water, kind: water, rest: 0, top: 5}
+# [lamp water] off the plate and on it.
+defn both-ways(& steles):
+  one =: \(settle(vector(_ LAMP5 WATER5) steles))
+  pair =: \(vector(_.state.lamp _.state.water))
+  =>: vector(pair(one(PLATE)) pair(one(TRODDEN)))
+defn said-of(words): settle(vector(TRODDEN LAMP5 WATER5) vector(words)).status.0
+
+# ---- the room after each line ----
+
+slots-by =: vec(reductions(written first-slots(t0.room) t0.room.rite))
+defn levels-by(slots on):
+  st =: world(t0.room slots on).state
+  =>: vector(st.lamp st.water)
+off-levels =: mapv(\(levels-by(_ "")) slots-by)
+on-levels =: mapv(\(levels-by(_ "plate")) slots-by)
+
+# ---- the search ----
+
+defn whole-way3(s): region(s.room s.worlds s.pos)
+defn stands3(s): disj(whole-way3(s) s.room.exit)
+defn out3?(s): contains?(whole-way3(s) s.room.exit)
+defn on-plate?(p): trod(t0.room p) == "plate"
+defn say-at(s p): speak(put3(s p))
+# Every place each line can be spoken from and lived through, a layer for each line.
+defn next-layer3(ss): vec(distinct(mapcat(\(filterv(\(not(_.held)) mapv(partial(say-at _) stands3(_)))) ss)))
+layers3 =: vec(take(5 iterate(next-layer3 vector(t0))))
+# From the last line back: the cells you may be left in by line i and still win.
+defn wins-from(s later): filterv(\(contains?(later _) && not(say-at(s _).held)) stands3(s))
+defn before-it3(later layer): set(mapv(\(_.pos) filter(\(out3?(_) || seq(wins-from(_ later))) layer)))
+goods3 =: vec(reverse(reductions(before-it3 set(mapv(\(_.pos) filter(out3? peek(layers3)))) reverse(pop(layers3)))))
+defn cells-for3(i):
+  later =: nth(goods3 (i + 1))
+  =>: set(mapcat(\(wins-from(_ later)) filterv(\(contains?(nth(goods3 i) _.pos)) nth(layers3 i))))
+speaking3 =: mapv(cells-for3 range(4))
+open-after3 =: filterv(\(boolean(some(out3? nth(layers3 _)))) range(5))
+# Cells without sockets that a line can be spoken from by whoever has done all right so far.
+defn bare?(p): nil?(mark-at(t0.room p.0 p.1))
+defn bare-cells(i): set(filter(bare? mapcat(stands3 filterv(\(contains?(nth(goods3 i) _.pos)) nth(layers3 i)))))
+
+# How many there are, and how many of them can still win.
+defn bare-tally(i): vector(count(bare-cells(i)) count(filter(partial(contains? nth(speaking3 i)) bare-cells(i))))
+
+# ---- habits ----
+
+defn go-by3(habit ss): vec(distinct(filterv(\(not(_.held)) mapcat(\(mapv(partial(say-at _) habit(_))) ss))))
+defn plays-win3?(habit ss):
+  cond:
+    empty?(ss): false
+    some(out3? ss): true
+    not(next-line(t0.room first(ss).line)): false
+    else: plays-win3?(habit go-by3(habit ss))
+defn habit-wins3?(habit): plays-win3?(habit vector(t0))
+# Walking as if every slab were a wall.
+defn dry-worlds(s): merge(s hash-map("room" assoc-in(s.room ["cells"] mapv(\(mapv(\(if((_ == "o") "#" _)) _)) s.room.cells))))
+defn bare-way(s): set(filter(\(not(on-plate?(_))) region(dry-worlds(s).room s.worlds s.pos)))
+defn off-plates(s): filterv(\(not(on-plate?(_))) stands3(s))
+defn on-plates(s): filterv(on-plate? stands3(s))
+defn steps-off3(p): abs((p.0 - t0.room.exit.0)) + abs((p.1 - t0.room.exit.1))
+defn crow-off3(p): ((p.0 - t0.room.exit.0) * (p.0 - t0.room.exit.0)) + ((p.1 - t0.room.exit.1) * (p.1 - t0.room.exit.1))
+defn nearest3(far s):
+  cells =: vec(whole-way3(s))
+  least =: reduce(min map(far cells))
+  =>: filterv(\(far(_) == least) cells)
+defn stay3(s): vector(s.pos)
+
+# ---- played with the keys ----
+
+defn near3?(s i to): abs((nth(s.at i) - (to + 0.5))) < 0.1
+defn walk-on3(s k i to left):
+  =>: if((near3?(s i to) || (left <= 0) || s.won) s walk-on3(test-step(s {"keys" vector(k)}) k i to (left - 1)))
+defn go-to3(s p):
+  i =: if((s.pos.0 != p.0) 0 1)
+  k =: if((i == 0) if((p.0 > s.pos.0) "right" "left") if((p.1 > s.pos.1) "down" "up"))
+  =>: if((s.pos == p) s walk-on3(s k i nth(p i) (90 * max(1 abs((nth(p i) - nth(s.pos i)))))))
+defn say3(s): tap3(tap3(s "enter") "enter")
+defn play3(s steps): reduce(\(if((_2 == "say") say3(_1) go-to3(_1 _2))) s steps)
+defn levels3(s): vector(s.world.state.lamp s.world.state.water)
+
+on-first =: play3(t0 [[6 2]])
+near-bank =: play3(on-first [[8 2]])
+line-one =: play3(near-bank ["say"])
+far-bank3 =: play3(line-one [[16 2]])
+line-two =: play3(far-bank3 ["say"])
+on-second =: play3(line-two [[16 3] [15 3]])
+drowned =: play3(on-second ["say"])
+line-four =: play3(drowned ["say"])
+out-by-key =: play3(line-four [[16 3] [16 2] [22 2]])
+in-bay =: play3(line-one [[11 2] [11 3] "say" "say" "say"])
+defn ended(s): vector(s.pos s.line s.fell s.held)
+# No walk of any keys leaves you on shut floor or shuts it under you.
+defn holds-you?(s): open?(s.room s.world.state s.pos.0 s.pos.1) && (s.pos == cell-of(s.at)) && (s.world == world(s.room s.slots trod(s.room s.pos)))
+mash3 =: reductions(\(hold3(_1 _2 9)) near-bank take(120 cycle(["left" "up" "right" "right" "down" "left" "left"])))
+
+# ---- the picture ----
+
+defn take-nth3(n xs): keep-indexed(\(when((mod(_1 n) == 0) _2)) xs)
+going-on =: vec(reductions(\(test-step(_1 _2)) wait3(play3(t0 [[5 2]]) 60) repeat(80 {"keys" ["right"]})))
+stepped-on =: first(filter(\(_.pos == [6 2]) going-on))
+stood =: vec(reductions(\(test-step(_1 _2)) stepped-on repeat(80 {})))
+defn eye3(s): get(cam3-orbit(s.look.shot.at s.look.shot.yaw s.look.shot.pitch s.look.shot.dist) "camera3d")
+defn eye-clear3?(s):
+  e =: eye3(s)
+  far-from =: \(v3-len(vector((e.0 - _1) 0 (e.2 - _2))) > _3)
+  crag? =: \((e.1 > (_.1 + (10 * _.5))) || far-from(_.0 _.2 (2.3 * _.4)))
+  stone? =: \((e.1 > (_.1 + 4.8)) || far-from(_.0 _.2 0.9))
+  =>: (e.1 > ((rock-y(s.room int(floor(e.0)) int(floor(e.2))) || -9) + 0.5)) && every?(crag? lay(s.room).crags) && every?(stone? mapv(\(stele-spot(s.room _)) range(count(s.room.steles))))
+defn film3(s): reductions(\(test-step(_1 _2)) tap3(s "enter") repeat(200 {}))
+defn visit3(p): reductions(\(test-step(_1 _2)) put3(t0 p) concat([{"pressed" ["e"]}] repeat(60 {}) [{"pressed" ["e"]}] repeat(40 {})))
+defn reads3(n): filterv(\(open?(t0.room t0.world.state _.0 _.1) && (stele-read-from(t0.room _) == n)) steps(nth(t0.room.at n)))
+# Being caught, watched to its end.
+defn caught-film3(s): take(330 iterate(\(test-step(_ {})) tap3(s "enter")))
+caught-films =: mapv(caught-film3 [on-first line-two play3(line-one [[11 2] [11 3] "say" "say"]) play3(t0 ["say" "say" "say"])])
+defn slab-levels(s): mapv(\(pressed(s _)) slab-cells(s.room))
+
+=>: check(
+  expect("while you stand there the lamp is lit" both-ways(["SA" "LO" "PA" "SOL" "TI"]) [[0 0] [3 0]])
+  expect("with NU, while you do not" both-ways(["SA" "LO" "NU" "PA" "SOL" "TI"]) [[3 0] [0 0]])
+  expect("KA reads it as well" both-ways(["MIR" "KA" "LO"]) [[0 0] [0 1]])
+  expect("no stele moves it, and none is at odds for asking" [both-ways(["LO" "PA"]) both-ways(["LO" "NU" "PA"]) said-of(["LO" "NU" "PA"])] [[[0 0] [0 0]] [[0 0] [0 0]] "on"])
+  expect("whatever is no lamp leaves it out" [both-ways(["NU" "SOL" "PA"]) said-of(["NU" "SOL" "NU" "PA"])] [[[0 1] [0 1]] "on"])
+  expect("but read after SA it is among whatever is no lamp and no water" both-ways(["SA" "NU" "SOL" "NU" "PA" "SOL" "PA"]) [[1 0] [0 0]])
+  expect("lamp and water after each line, off the plate" off-levels [[0 3] [3 3] [0 3] [0 4] [0 0]])
+  expect("and on it" on-levels [[3 3] [0 3] [3 3] [3 4] [3 0]])
+  expect("no stele is ever broken or at odds" set(mapcat(\(concat(world(t0.room _ "").status world(t0.room _ "plate").status)) slots-by)) hash-set("on" "waiting"))
+
+  expect("Tread can be won" contains?(first(goods3) t0.pos) true)
+  expect("the way out can be walked to only after the last line" open-after3 [4])
+  expect("the first line from the near bank, the second from the far one, the others from the second slab" speaking3 [hash-set([7 2] [8 2] [9 2] [7 3] [8 3] [9 3]) hash-set([15 2] [16 2] [17 2] [16 3] [17 3]) hash-set([15 3]) hash-set([15 3])])
+  expect("cells without sockets are there at the first two lines, and all of them fail" mapv(bare-tally range(2)) [[13 0] [2 0]])
+  expect("whoever plays every way wins, so the search can tell" habit-wins3?(stands3) true)
+  expect("never treading on a plate fails" habit-wins3?(bare-way) false)
+  expect("so does treading on them and never speaking there" habit-wins3?(off-plates) false)
+  expect("and speaking every line on a plate" habit-wins3?(on-plates) false)
+  expect("and going to the cell nearest the way out, however near is meant" [habit-wins3?(partial(nearest3 steps-off3)) habit-wins3?(partial(nearest3 crow-off3))] [false false])
+  expect("and speaking all lines where you begin, and walking then" habit-wins3?(stay3) false)
+
+  expect("a slab in dark floor bears you, for you light it" [open?(t0.room t0.world.state 6 2) on-first.pos levels3(on-first) levels3(near-bank)] [false [6 2] [3 3] [0 3]])
+  expect("the lit way beyond is never yours" hold3(near-bank "right" 60).pos [9 2])
+  expect("turned round, the slab is a hole and the way is lit" [hold3(line-one "left" 60).pos far-bank3.pos] [[7 2] [16 2]])
+  expect("from the landing it can no longer be crossed then" hold3(say3(t0) "right" 120).pos [5 2])
+  expect("played with the keys it is won" [out-by-key.won out-by-key.line out-by-key.caught] [true 4 0])
+  expect("its way out leads on to Turn" [wait3(out-by-key 200).room.name tap3(out-by-key "enter").room.name] ["Turn" "Turn"])
+  expect("on the first slab the first line shuts the floor" ended(say3(on-first)) [[6 2] 1 1 "shut"])
+  expect("on the lit way the second does, on the far bank the third" [play3(line-one [[14 2] "say"]).held play3(line-two ["say"]).held] ["shut" "shut"])
+  expect("in the bay nothing shuts, and nothing leads out" ended(in-bay) [[11 3] 4 4 "left"])
+  expect("walking never catches you, and the room is always the one for where you are" [every?(holds-you? mash3) (count(set(mapv(\(_.pos) mash3))) > 5)] [true true])
+
+  expect("the slab goes down in a quarter of a second, and the lamp follows as after a line" [mapv(int slab-levels(nth(stood 0))) mapv(int slab-levels(nth(stood 15))) (0 < level(nth(stood 20) "lamp") < 3) level(nth(stood 60) "lamp")] [[0 0] [1 0] true 3])
+  expect("the camera stays with you, and no film runs" set(mapcat(\(vector(_.look.aim _.tour)) stood)) hash-set(["you"] nil))
+  expect("you go down with it" (round((1000 * (floor-y(t0.room 6 2) + (PROUD - DOWN)))) == round((1000 * wait3(on-first 60).look.y))) true)
+  expect("each stone is read from the cells before it" [reads3(0) reads3(1) wait3(tap3(put3(t0 [4 1]) "e") 70).look.aim] [[[3 1] [2 2]] [[3 3]] ["order"]])
+  expect("the camera touches no rock and no stone, at the stones or in a film" every?(eye-clear3? concat(mapcat(visit3 [[3 1] [2 2] [3 3] [4 1] [5 1]]) mapcat(film3 [t0 on-first near-bank far-bank3 on-second drowned]))) true)
+  expect("floor that goes dark, a bank that is flooded and no way out are each staged their own way" mapv(\(caught-how(last(_))) caught-films) ["dark" "flood" "left" "left"])
+  expect("the camera stays clear of rock and stone in all of them" mapv(\(every?(eye-clear3? _)) caught-films) [true true true true])
+  expect("and they can be drawn" every?(\(some?(seq(view(_)))) mapcat(\(take-nth3(11 _)) caught-films)) true)
+  expect("every moment can be drawn" every?(\(some?(seq(view(_)))) concat(stood mapcat(\(take-nth3(9 film3(_))) [on-first near-bank on-second drowned]) [out-by-key in-bay hold3(wait3(tap3(put3(t0 [2 2]) "e") 70) "tab" 20)])) true))

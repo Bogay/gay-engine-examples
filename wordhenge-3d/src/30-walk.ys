@@ -1,0 +1,72 @@
+!ys-0
+
+# Walking. `at` is where you are, in cells: [x y] with whole numbers on the edges
+# between them, so the cell you are in is `at` rounded down. That cell is `pos`, and
+# all rules ask for `pos` alone. A cell that is not open, or of another height, is a
+# wall. Both are asked of the room as it will be with you there (`step-to?`): a plate may turn it.
+
+PACE =: 4.2 / 60        # cells a tick
+GIRTH =: 0.24           # how near your middle comes to a wall
+
+defn cell-of(at): vector(int(floor(at.0)) int(floor(at.1)))
+defn middle(pos): vector((pos.0 + 0.5) (pos.1 + 0.5))
+
+defn held(in a b): boolean((get(in.keys a) || get(in.keys b) || get(in.pressed a) || get(in.pressed b)))
+defn axis(in less more): if(held(in more.0 more.1) 1 0) - if(held(in less.0 less.1) 1 0)
+
+defn way-to(at i d): if((i == 0) vector(d at.1) vector(at.0 d))
+
+# One step along axis i (0 across, 1 down) by d. The cells in front are those your
+# shoulders reach into, but not a side cell you could not be in anyway: floor
+# that shut beside you may not hold you fast. In the way only of a shoulder, a
+# corner lets you slide round it.
+defn slide(s at i d):
+  j =: 1 - i
+  front =: if((d > 0) 1 -1)
+  here =: cell-of(at)
+  come? =: \((_ == here) || not(under-way?(s)) || not(goes?(s.room _)))
+  open =: \(come?(cell-of(_)) && step-to?(s.room s.worlds here cell-of(_)))
+  to =: nth(at i) + d
+  lead =: to + (GIRTH * front)
+  same? =: floor(lead) == floor(nth(at i))
+  mid =: open(way-to(at i lead))
+  # The shoulders, left and right of the way: each blocks only where the cell
+  # beside you is open and the one before it is not.
+  bump =:
+    fn(side):
+      p =: assoc(at j (nth(at j) + (side * GIRTH)))
+      =>: open(p) && not(open(way-to(p i lead)))
+  bumps =: when((mid && not(same?)) filterv(bump [-1 1]))
+  # Up to the edge, but never back from where you already are.
+  edge =: if((d > 0) ((floor(nth(at i)) + 1) - GIRTH) (floor(nth(at i)) + GIRTH))
+  stop =: if((d > 0) max(nth(at i) min(to edge)) min(nth(at i) max(to edge)))
+  =>:
+    cond:
+      (d == 0): at
+      same?: assoc(at i to)
+      not(mid): assoc(at i stop)
+      (count(bumps) == 1): assoc(assoc(at i stop) j (nth(at j) - (first(bumps) * abs(d))))
+      (count(bumps) == 2): assoc(at i stop)
+      else: assoc(at i to)
+
+# A lift or a bridge that your step on or off a slab has set going needs its time to come. `borne` is the tick it
+# stands at: until then you can't step on to it, and if it is the lift under you, you only come in from its edge.
+# Otherwise you could be where the picture has nothing yet.
+defn goes?(room p): contains?(hash-set("lift" "arms") get(mark-at(room p.0 p.1) "is"))
+defn under-way?(s): s.t < s.borne
+defn set-going(old new):
+  steps =: \(abs((get(new.world.state _) - get(old.world.state _))))
+  run =: \(if((contains?(hash-set("lift" "bridge") _.kind) && (steps(_.id) > 0)) run-ticks(_.kind steps(_.id)) 0))
+  ticks =: if((old.world == new.world) 0 reduce(max 0 map(run new.room.things)))
+  =>: if((ticks > 0) assoc(new "borne" (new.t + ticks)) new)
+defn off-edge(at pos): mapv(\(_1 + clamp((clamp(_1 (_2 - 0.15) (_2 + 0.15)) - _1) (0 - PACE) PACE)) at middle(pos))
+
+defn walk(s in):
+  =>: if((under-way?(s) && goes?(s.room s.pos)) assoc(s "at" off-edge(s.at s.pos)) set-going(s stride(s in)))
+defn stride(s in):
+  x =: axis(in ["left" "a"] ["right" "d"])
+  y =: axis(in ["up" "w"] ["down" "s"])
+  d =: PACE * if(((x != 0) && (y != 0)) 0.7071 1)
+  at =: slide(s slide(s s.at 0 (x * d)) 1 (y * d))
+  pos =: cell-of(at)
+  =>: merge(s hash-map("at" at "pos" pos "world" get(s.worlds trod(s.room pos))))

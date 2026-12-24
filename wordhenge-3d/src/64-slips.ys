@@ -1,0 +1,68 @@
+!ys-0
+
+# Your notes in the room: a slip of paper beside each tablet that you have noted, there while the camera is close to
+# its stone. On a stele it is on the left, for the strokes that count the slots are on the right; on the
+# order stone it is on the right of the word; and one stands on the tablet in your hand. A sign without a note has none.
+
+SLIP-FINE =: 400         # pixels of its picture to a cell
+SLIP-TALL =: 0.27
+SLIP-SIZE =: 72          # of the letters, in those pixels
+SLIP-MOST =: 470         # a longer note is written smaller
+SLIP-EDGE =: 26
+
+defn slip-size(t): SLIP-SIZE * min(1 (SLIP-MOST / (1.0 * max(1 note-wide(t SLIP-SIZE)))))
+defn slip-wide(t): int((note-wide(t slip-size(t)) + (2 * SLIP-EDGE))) / (SLIP-FINE * 1.0)
+defn slip-name(word): str("slip-" word)
+
+# The pictures of the slips, before all that shows them.
+defn slip-picture(s word):
+  t =: note-of(s word)
+  w =: int(round((slip-wide(t) * SLIP-FINE)))
+  h =: int(round((SLIP-TALL * SLIP-FINE)))
+  size =: slip-size(t)
+  =>: hash-map("canvas" slip-name(word) "size" vector(w h) "draw" vector(
+    hash-map("rect" vector(0 0 w h) "shader" "slip-paper" "color" '#e6dabf' "params" hash-map("w" w "h" h))
+    note-text(t SLIP-EDGE (((h - (1.2 * size)) / 2) - 2) size '#2e2d35')))
+defshader slip-paper(uv color):
+  p =: uv * vec2(w h)
+  d =: min(min(p.x (w - p.x)) min(p.y (h - p.y))) - (noise2((p * 0.13)) * 5)
+  tone =: (0.94 + (0.08 * noise2((p * vec2(0.03 0.4))))) - (0.14 * smoothstep(14 0 d))
+  =>: vec4((color.rgb * tone) smoothstep(0 1.5 d))
+defn slips-made(s): when((closeness(s) > 0) mapv(\(slip-picture(s _)) sort(filter(\(note-of(s _)) keys(s.notes)))))
+
+# A slip with the middle of its left edge (`side` 1) or its right edge (-1) at `at`, and how far it has come, 0 to 1.
+defn slip-3d(s word at side size k):
+  t =: note-of(s word)
+  =>:
+    when (t && (k > 0)):
+      w =: slip-wide(t) * size
+      x =: side * ((w / 2) - (0.12 * (1 - k)))
+      =>: hash-map("pos" at "rot" vector(0 0 slant-of(word)) "group" vector(
+        hash-map("mesh" "plane" "pos" vector(x 0 0) "rot" [-1.5707963 0 0] "scale" vector(w 1 (SLIP-TALL * size)) "texture" slip-name(word) "unlit" true "color" color-alpha('#ece0c8' k))))
+
+defn noted-on?(s n): boolean(some(\(note-of(s _)) nth(s.slots n)))
+defn stele-slips(s n):
+  k =: soft(((close-to(s n) - 0.4) / 0.6))
+  slots =: count(nth(s.slots n))
+  one =:
+    fn(i):
+      word =: word-now(s n i)
+      =>: when(word slip-3d(s word vector(-0.275 slot-y(slots i) (DEEP + 0.05)) -1 1 k))
+  =>: when((k > 0) keep(one range(slots)))
+
+defn order-slips(s):
+  k =: soft(((close-to-order(s) - 0.4) / 0.6))
+  n =: count(s.room.rite)
+  size =: row-size(n)
+  one =:
+    fn(i):
+      word =: nth(s.room.rite i).word
+      =>: when(word slip-3d(s word vector(((COLUMNS.word + 0.26) * size) row-y(n i) (THICK + 0.03)) 1 size k))
+  =>: when((k > 0) keep(one carved-lines(s)))
+
+# On the tablet in your hand, `h` of `hand-at`.
+defn hand-slip(s h):
+  k =: soft(((closeness(s) - 0.4) / 0.6))
+  t =: note-of(s s.hand)
+  one =: when(t slip-3d(s s.hand vector((-0.36 * slip-wide(t)) (0.35 * h.size) 0.05) 1 0.72 k))
+  =>: when(one hash-map("pos" h.pos "rot" vector(-0.08 h.yaw 0) "group" vector(one)))

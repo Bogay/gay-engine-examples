@@ -1,0 +1,271 @@
+!ys-0
+
+# The four rites that Wordhenge has too: a search through every place each line can be spoken from, with every swap
+# on the way, by the game's own `swap`, `written`, `worlds-of` and `region`; the ways to wait that need no
+# reading; and each rite walked with the keys. The search is that of wordhenge/src/30-solve.ys and
+# wordhenge/tests/rooms.ys, and must find what it finds there.
+
+q0 =: test-init(1)
+defn rite-of(name): room-called(q0 name)
+rites =: mapv(\(rite-of(_).room) ["Rite" "Order" "Clash" "Burden"])
+
+# ---- the search ----
+#
+# Tiles are moved from the cells before a stele's face, for only while it is read do the number keys work.
+# A place is the tiles on the steles, the tile in the hand and the part of the room that can be walked.
+
+defn spot(room slots hand p): hash-map("slots" slots "hand" hand "reg" region(room worlds-of(room slots) p))
+defn key-of(node): vector(node.slots node.hand first(sort(node.reg)))
+defn out?(room node): contains?(node.reg room.exit)
+defn moves-at(room node n p):
+  keep _ range(count(nth(node.slots n))):
+    fn(i):
+      r =: swap(room node.slots node.hand n i)
+      =>: when(r spot(room r.0 r.1 p))
+
+defn moves(room node):
+  mapcat _ range(count(room.steles)):
+    fn(n): mapcat(\(moves-at(room node n _)) filter(\(contains?(node.reg _) && (stele-read-from(room _) == n)) steps(nth(room.at n))))
+
+# ---- rooms with a rite ----
+#
+# Here a place also has the lines spoken so far. Where the player waits while a
+# line is spoken decides everything, and a line can cut the part they walk in into
+# pieces. So every cell of the part is asked for: those still open fall into
+# parts in the new room, and each of these is a place to go on from. No such part
+# is a line that catches everyone. `pick` gives the cells of a part a player may
+# wait on, so that a habit ("stay on this row") can be tried as well as everything.
+
+defn parts(room now cells):
+  if empty?(cells):
+    then: vector()
+    else:
+      reg =: region(room now first(cells))
+      =>: cons(reg parts(room now remove(\(contains?(reg _)) cells)))
+
+# The places line i leads to for someone waiting on one of these cells.
+defn speak-from(room node i cells):
+  slots =: written(node.slots next-line(room i))
+  now =: worlds-of(room slots)
+  left =: parts(room now filter(\(open?(room get(now "").state _.0 _.1)) cells))
+  =>: mapv(\(hash-map("slots" slots "hand" node.hand "reg" _)) remove(\(stranded?(room (i + 1) _)) left))
+
+# Every place the swaps lead to from these, with the same lines spoken.
+defn swap-places(room seen front):
+  if empty?(front):
+    then: seen
+    else:
+      more =: into({} map(\(vector(key-of(_) _)) mapcat(\(moves(room _)) front)))
+      new =: into({} remove(\(contains?(seen _.0)) more))
+      =>: swap-places(room merge(seen new) vals(new))
+defn by-key(room nodes):
+  first-ones =: into({} map(\(vector(key-of(_) _)) nodes))
+  =>: swap-places(room first-ones vals(first-ones))
+
+# The places before each line and after the last, as maps from key to place.
+# Whoever can walk out does, so nothing is looked for behind such a place.
+defn rite-places(room pick):
+  start =: spot(room first-slots(room) room.hand room.start)
+  go =:
+    fn(all i):
+      in =: remove(\(out?(room _)) vals(peek(all)))
+      =>: conj(all by-key(room mapcat(\(speak-from(room _ i pick(room _.reg i))) in)))
+  =>: reduce(go vector(by-key(room vector(start))) range(count(room.rite)))
+
+defn anywhere(room reg i): reg
+defn rite-out?(room pick): boolean(some(\(some(partial(out? room) vals(_))) rite-places(room pick)))
+
+# The first line after which the way out can be walked to, 0 for before them all.
+defn way-out-from(room):
+  all =: rite-places(room anywhere)
+  =>: first(filter(\(some(partial(out? room) vals(nth(all _)))) range(count(all))))
+
+# From the last line back: the keys of the places one can still get out from.
+# A swap can always be taken back, so one good place makes good all it swaps to.
+defn spread-good(room places good):
+  more =: filter(\(not(contains?(good _)) && some(partial(contains? good) map(key-of moves(room get(places _))))) keys(places))
+  =>: if(seq(more) spread-good(room places into(good more)) good)
+defn good-before(room all i later):
+  places =: nth(all i)
+  leads =:
+    fn(k):
+      node =: get(places k)
+      =>: out?(room node) || (not(rite-over?(room i)) && some(partial(contains? later) map(key-of speak-from(room node i node.reg))))
+  =>: spread-good(room places set(filter(leads keys(places))))
+defn good-places(room all):
+  =>: reduce(\(cons(good-before(room all _2 first(_1)) _1)) list() reverse(range(count(all))))
+
+# What becomes of someone on each cell of a place when line i is spoken: "caught",
+# "doomed" (still there, but with no way left through the rest) or "alive".
+defn fates(room node i later):
+  leads =: speak-from(room node i node.reg)
+  good =: filter(\(contains?(later key-of(_))) leads)
+  safe =: set(mapcat(\(_.reg) good))
+  still =: set(mapcat(\(_.reg) leads))
+  =>: into({} map(\(vector(_ if(contains?(safe _) "alive" if(contains?(still _) "doomed" "caught")))) node.reg))
+
+# For each line how many cells are caught, doomed and alive: [[4 2 1] ...]. A cell
+# counts once for every way the tiles can lie while it can be walked to.
+defn rite-report(room):
+  all =: rite-places(room anywhere)
+  good =: good-places(room all)
+  row =:
+    fn(i):
+      in =: remove(partial(out? room) vals(nth(all i)))
+      got =: frequencies(mapcat(\(vals(fates(room _ i nth(good (i + 1))))) in))
+      =>: mapv(\(get(got _ 0)) vector("caught" "doomed" "alive"))
+  =>: mapv(row range(count(room.rite)))
+# ---- rooms with a rite ----
+
+# Ways to wait that need no reading. Each gives the cells one would stand on
+# while a line is spoken, and passes a room if any choice among them does, with
+# every swap there is allowed on the way.
+defn at-right(cells):
+  x =: reduce(max 0 map(first cells))
+  =>: filterv(\(_.0 == x) cells)
+defn on-row(y cells): filterv(\(_.1 == y) cells)
+defn or-else(a b): if(seq(a) a b)
+# In Rite row 4 is the refuge itself, and its first line can do no harm.
+defn staying(room cells i): vector(room.start)
+defn furthest(room cells i): at-right(cells)
+# Where the row cannot be walked to, wait at the furthest right or at the start.
+defn row-or-right(y): \(or-else(on-row(y _2) at-right(_2)))
+defn row-end(y): \(at-right(or-else(on-row(y _2) _2)))
+defn row-or-start(y): \(or-else(on-row(y _2) filterv(partial(contains? set([_1.start])) _2)))
+# The rows on which a habit passes a room.
+defn rows-of(room habit): filterv(\(rite-out?(room habit(_))) range(1 (room.h - 1)))
+defn rows-that-pass(habit): mapv(\(rows-of(_ habit)) rites)
+
+# ---- the habit of going forward ----
+#
+# The first player walked as far on as he could at every line, pressed Enter and
+# was through a room without reading it. These are the ways to do that. Each gives
+# the cells of a place one would wait on; a habit passes when any choice among them
+# does, with every swap there is allowed on the way. `node.old` is what could be
+# walked to before the last line was spoken, nil before the first.
+
+# The cells that can ever be stood on, and how far each is from the start by them.
+defn all-floor(room):
+  =>: set(filter(\(not(contains?(set(vector(nil "wall" "stele" "lamp")) floor-kind(room _)))) mapcat(\(map(partial(vector _) range(room.h))) range(room.w))))
+defn floor-kind(room p):
+  c =: cell(room p.0 p.1)
+  =>: if((c == "#") "wall" get-in(room.marks vector(c "is") "plain"))
+defn layers(cells all):
+  seen =: set(apply(concat all))
+  more =: set(filter(\(contains?(cells _) && not(contains?(seen _))) mapcat(steps peek(all))))
+  =>: if(empty?(more) all layers(cells conj(all more)))
+# Along the floor one can walk now, or, where the way back to the start is shut,
+# along all the floor there is.
+defn furthest-walk(room reg):
+  by =: if(contains?(reg room.start) reg all-floor(room))
+  =>: vec(first(filter(seq map(\(filter(partial(contains? reg) _)) reverse(layers(by vector(set(vector(room.start)))))))))
+
+defn new-floor(room node):
+  new =: remove(partial(contains? (node.old || set([]))) node.reg)
+  =>: if(node.old if(seq(new) vec(new) vec(node.reg)) furthest-walk(room node.reg))
+defn off(p q): ((p.0 - q.0) * (p.0 - q.0)) + ((p.1 - q.1) * (p.1 - q.1))
+defn by-the-exit(room node):
+  least =: reduce(min 1000000 map(\(off(_ room.exit)) node.reg))
+  =>: filterv(\(off(_ room.exit) == least) node.reg)
+defn furthest-on(room node): furthest-walk(room node.reg)
+
+# The places before each line, each with what could be walked to before the last,
+# for someone who waits on the cells of `pick`.
+defn swapped-to(room node): map(\(assoc(_ "old" node.old)) vals(by-key(room vector(node))))
+defn once(nodes): vals(into({} map(\(vector(vector(key-of(_) _.old) _)) nodes)))
+defn spoken-at(room pick i node): map(\(assoc(_ "old" node.reg)) speak-from(room node i pick(room node)))
+defn line-on(room pick nodes i):
+  =>: once(mapcat(partial(swapped-to room) mapcat(partial(spoken-at room pick i) remove(partial(out? room) nodes))))
+defn habit-places(room pick):
+  start =: once(swapped-to(room spot(room first-slots(room) room.hand room.start)))
+  =>: reductions(partial(line-on room pick) start range(count(room.rite)))
+defn habit-out?(room pick): boolean(some(\(some(partial(out? room) _)) habit-places(room pick)))
+
+# Ways that go by the sockets alone: the low floor that floods last or else the far
+# floor that is lit first, and the other way about.
+defn floor-is(room is p): get-in(room.marks vector(cell(room p.0 p.1) "is")) == is
+defn need-at(room p): get-in(room.marks vector(cell(room p.0 p.1) "need"))
+defn best(room is better cells):
+  mine =: filterv(partial(floor-is room is) cells)
+  need =: when(seq(mine) apply(better map(partial(need-at room) mine)))
+  =>: filterv(\(need-at(room _) == need) mine)
+defn low-first(room node): or-else(best(room "low" max node.reg) or-else(best(room "far" min node.reg) vec(node.reg)))
+defn far-first(room node): or-else(best(room "far" min node.reg) or-else(best(room "low" max node.reg) vec(node.reg)))
+FORWARD =: vector(new-floor by-the-exit furthest-on)
+defn try-habits(habits): mapv(\(mapv(partial(habit-out? _) habits)) rites)
+
+defn carved(room): assoc(room "steles" mapv(\(assoc(_ "fixed" vec(range(count(_.slots))))) room.steles))
+
+defn lamp-levels(room): mapv(\(get-in(worlds-of(room _) ["" "state" "lamp"])) reductions(written first-slots(room) room.rite))
+
+# ---- walked with the keys ----
+
+defn tap-key(s k): test-run(s vector({"pressed" vector(k)}))
+defn by-axis?(s i to): abs((nth(s.at i) - (to + 0.5))) < 0.1
+defn stroll-to(s k i to left): if((by-axis?(s i to) || (left <= 0) || s.won) s stroll-to(test-step(s {"keys" vector(k)}) k i to (left - 1)))
+defn stroll(s p):
+  i =: if((s.pos.0 != p.0) 0 1)
+  k =: if((i == 0) if((p.0 > s.pos.0) "right" "left") if((p.1 > s.pos.1) "down" "up"))
+  =>: if((s.pos == p) s stroll-to(s k i nth(p i) (22 * (1 + abs((nth(p i) - nth(s.pos i)))))))
+# Steps are cells in a straight line, "say" for the next line, its film skipped, and keys.
+defn one-step(s x):
+  cond:
+    (x == "say"): tap-key(tap-key(s "enter") "enter")
+    string?(x): tap-key(s x)
+    else: stroll(s x)
+defn walked(name steps): reduce(one-step rite-of(name) steps)
+
+RITE-WAY =:: [say, [11, 2], [11, 4], say, [11, 5], [21, 5]]
+ORDER-WAY =:: [[5, 2], [5, 3], [8, 3], say, say, [8, 5], [13, 5], [13, 7], [10, 7], say, say, [10, 8], [27, 8]]
+BURDEN-WAY =:: [[2, 2], e, "2", e, say, [10, 2], [10, 3], e, "2", e, [10, 2], [13, 2], say, [22, 2], [22, 3], say, say, [26, 3], [26, 1], [27, 1]]
+throughs =: vector(walked("Rite" RITE-WAY) walked("Order" ORDER-WAY) walked("Burden" BURDEN-WAY))
+stayed =: walked("Rite" ["say" "say"])
+drowned =: walked("Order" [[5 2] [5 1] [7 1] "say"])
+darkened =: walked("Order" [[5 2] [5 3] [8 3] "say" [20 3] "say"])
+after-number =: walked("Burden" [[2 2] "e" "2" "e" "say" [10 2] [10 3] "e" "5" "e" [10 2] [13 2] "say"])
+defn fate(s): vector(s.line s.held caught-how(s))
+defn settled(s n): test-run(s vec(repeat(n {})))
+
+# The camera before each stele and before the order stone, and on its way there from you: clear of rock, crags and steles.
+defn lens(l): get(cam3-orbit(l.at l.yaw l.pitch l.dist) "camera3d")
+defn free-lens?(room l):
+  e =: lens(l)
+  off =: \(v3-len(vector((e.0 - _1) 0 (e.2 - _2))) > _3)
+  =>: (e.1 > ((rock-y(room int(floor(e.0)) int(floor(e.2))) || -9) + 0.5)) && every?(\((e.1 > (_.1 + (10 * _.5))) || off(_.0 _.2 (2.3 * _.4))) lay(room).crags) && every?(\((e.1 > (_.1 + 4.6)) || off(_.0 _.2 0.9)) mapv(\(stele-spot(room _)) range(count(room.steles))))
+defn free-path?(s p goal):
+  you =: you-shot(s.room camera-goal(merge(s {"pos" p "at" middle(p)})))
+  =>: every?(\(free-lens?(s.room mix-shot(you goal (_ / 12.0)))) range(13))
+defn blocked-in(name):
+  s =: rite-of(name)
+  stele =:
+    fn(n):
+      p =: first(filter(\(plain-floor?(s.room _.0 _.1) && (stele-read-from(s.room _) == n)) steps(nth(s.room.at n))))
+      =>: when(not((p && free-path?(s p stele-shot(s.room n)))) vector(name n))
+  order =: \(when(not((nil?(stele-read-from(s.room _)) && free-path?(s _ order-shot(s.room)))) vector(name "order" _)))
+  =>: concat(keep(stele range(count(s.room.steles))) keep(order lay(s.room).order.by))
+
+# The order stone seen from the way in: how much of it is behind a stele, in cells, and where its middle is in the picture.
+defn stood-looks(room): mapv(\({"off" _}) lay(room).off)
+defn covered(room): hidden-by(room stood-looks(room) lay(room).order.at.0 lay(room).order.at.1 0.7)
+defn in-picture?(s):
+  p =: cam3-project(shot-camera(you-shot(s.room camera-goal(s))) v3-add(order-spot(s.room) [0 1.6 0]) W H)
+  =>: (60 < p.0 < (W - 60)) && (40 < p.1 < (H - 40))
+
+=>: check(
+  expect("the lamp's level before the first line and after each" mapv(lamp-levels rites) [[0 3 4] [1 4 3 5 2] [3 2 3 0 4 3] [2 3 3 3 4]])
+  expect("the way out can be walked to after the last line, not before" mapv(way-out-from rites) [2 4 5 4])
+  expect("cells caught, doomed and alive at each line" mapv(rite-report rites) [[[0 0 13] [47 0 2]] [[38 12 2] [13 12 2] [24 10 6] [25 0 2]] [[15 0 15] [16 15 2] [26 14 2] [37 17 3] [57 0 3]] [[0 0 124] [62 81 2] [20 86 2] [86 0 2]]])
+  expect("whoever stays at the start is caught" mapv(\(rite-out?(_ staying)) rites) [false false false false])
+  expect("and whoever goes as far right as can be" mapv(\(rite-out?(_ furthest)) rites) [false false false false])
+  expect("and whoever goes to the right end of one row" rows-that-pass(row-end) [[] [] [] []])
+  expect("and whoever keeps to one row, and to the start until it is there" rows-that-pass(row-or-start) [[4] [] [] []])
+  expect("or to the furthest right until it is there" rows-that-pass(row-or-right) [[4] [] [] []])
+  expect("whoever waits on new floor, by the exit or furthest on is caught, but for new floor in Rite" try-habits(FORWARD) [[true false false] [false false false] [false false false] [false false false]])
+  expect("the most sockets on low floor, or the fewest on far floor, do not lead through Order or Clash" subvec(try-habits(vector(low-first far-first)) 1 3) [[false false] [false false]])
+  expect("only Burden needs a swap" mapv(\(rite-out?(carved(_) anywhere)) rites) [true true true false])
+  expect("each can be walked through with the keys" mapv(\(vector(_.won _.caught _.swaps)) throughs) [[true 0 0] [true 0 0] [true 0 2]])
+  expect("the three ways of being caught" mapv(fate [stayed drowned darkened after-number]) [[2 "left" "left"] [1 "shut" "flood"] [2 "shut" "dark"] [2 "shut" "flood"]])
+  expect("no more than a corner of an order stone is behind a stele from the way in" filterv(\(covered(_) > 0.45) [rites.0 rites.1 rites.3]) [])
+  expect("the camera goes up to each stele and order stone through no rock and no stone" vec(mapcat(blocked-in ["Rite" "Order" "Clash" "Burden" "Ascent" "Tread"])) [])
+  expect("and it is in the picture" mapv(\(in-picture?(rite-of(_.name))) rites) [true true true true])
+  expect("each can be drawn, also while you are being caught" every?(\(some?(seq(view(_)))) concat(throughs mapv(\(settled(_ 100)) [stayed drowned darkened]))) true))

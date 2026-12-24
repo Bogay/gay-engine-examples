@@ -1,0 +1,269 @@
+!ys-0
+
+# Where a room stands in space. A cell is one unit: cell [x y] covers x to x + 1
+# and z = y to y + 1, up is y. Nothing here decides anything.
+# How a room lies there is its `lay` (src/48-lay.ys).
+defn lay(room): room.lay
+
+LEVEL =: 1.3            # as tall as one storey of the lift's shaft
+
+# Clash: each row is a terrace of its own, lower the nearer it is to you.
+
+ROW-Y =:: [0, 4.95, 4.95, 4.2, 3.75, 3.3, 3.3, 1.4, 1.4, 0]
+BLOCK =:: [6, 3]        # up to this cell the terrace you come in on
+# Ground that floods later stands a little higher, by this much a level, and the
+# water of a terrace rises by the same: so the picture floods what the rules flood.
+RISE =: 0.11
+SKIN-DEEP =: 0.07       # the water over ground that it has just reached
+STAIRS =:: {top: 3.6, foot: 1.4, from: 6, to: 8}
+
+# The cells a bridge swings over are air, not ground.
+defn ground?(room x y):
+  c =: cell(room x y)
+  =>: boolean((c && (c != "#") && (get-in(room.marks vector(c "is")) != "arms")))
+defn mark-at(room x y): get(room.marks cell(room x y))
+defn thing-of(room id): first(filter(\(_.id == id) room.things))
+defn wet?(m): (m.is == "low") || (m.is == "water")
+# The level that floor opens or shuts at, nil for floor that is always the same.
+defn need-of(m): m.need || when(((m.is == "shade") || (m.is == "water")) 1)
+BED =: 0.3              # so far a bed lies under the ground beside it
+defn bed?(room x y): boolean((lay(room).bed && (get(mark-at(room x y) "is") == "water")))
+defn stair?(room x y): not(lay(room).base) && ground?(room x y) && ((y == 7) || ((y == 6) && (cell(room x y) != "!")))
+
+# The top of a cell's floor. The lift's own is that of the floor it rests in.
+defn floor-y(room x y):
+  base =: lay(room).base
+  m =: mark-at(room x y)
+  =>:
+    if base:
+      then: base + (LEVEL * get(room.heights cell(room x y) 0)) + if((m.is == "low") ((m.need - 2) * RISE) if(bed?(room x y) (0 - BED) 0))
+      else: clash-y(room x y)
+defn clash-y(room x y):
+  m =: mark-at(room x y)
+  base =: if(((x <= BLOCK.0) && (y <= BLOCK.1)) ROW-Y.1 nth(ROW-Y y))
+  =>:
+    cond:
+      stair?(room x y): STAIRS.top - ((STAIRS.top - STAIRS.foot) * (((y + 0.5) - STAIRS.from) / 2.0))
+      (m.is == "low"): base + ((m.need - 2) * RISE)
+      ((m.is == "far") && ((y == 3) || (y == 6)) && (x > BLOCK.0)): base + if((y == 3) 0.4 0.3)
+      else: base
+
+# Where the water of row y stands at a level.
+defn water-y(room y lv): (lay(room).base || nth(ROW-Y y)) + ((lv - 2) * RISE) + SKIN-DEEP
+
+# And where it stands in a cell: in a bed always a little under the ground.
+defn water-top(room x y lv): if(bed?(room x y) (lay(room).base - max(0.05 (0.2 - (0.06 * lv)))) (water-y(room y lv) + (LEVEL * if(lay(room).base get(room.heights cell(room x y) 0) 0))))
+
+# How high your feet are at a point; stairs are a slope.
+defn feet-y(room at):
+  x =: int(floor(at.0))
+  y =: int(floor(at.1))
+  =>:
+    if stair?(room x y):
+      then: STAIRS.top - ((STAIRS.top - STAIRS.foot) * ((at.1 - STAIRS.from) / 2.0))
+      else: floor-y(room x y)
+
+# How high the slab of a lift is now, in the picture.
+defn lift-y(s thing): lay(s.room).base + (LEVEL * level(s thing.id))
+# How high you stand: as `feet-y`, but on a lift as high as that has come.
+defn stand-y(s):
+  m =: mark-at(s.room s.pos.0 s.pos.1)
+  cond:
+    (m.is == "lift"): lift-y(s thing-of(s.room m.id))
+    m.plate: feet-y(s.room s.at) + slab-up(s s.pos)
+    else: feet-y(s.room s.at)
+
+# ---- the camera ----
+#
+# A shot is the point looked at, the bearing, the slope, the distance, and how near it is to
+# each stele and, last, to the order stone (src/55-order.ys), 0 to 1. The camera goes from one
+# shot to another by mixing them.
+
+PI =: 3.141592653589793
+LENS =: 38
+HALF-TALL =: 0.3443     # how much is seen above the middle, at a distance of 1
+
+# With you it looks to the north-east, so that a row nearer to you also stands further right,
+# as in the 2D picture, with the cliff on the left and the evening on the right.
+YAW =: -0.36
+FOLLOW =:: {pitch: 0.35, dist: 17.5}    # further off in a long room: `dist` of its `lay`
+OVER =: 0.4             # the slope when V shows the whole room
+
+# Before a stele it stands square to the face, on its normal and a little above. The words
+# and the mark fill this many of the canvas's 640 pixels.
+READ =:: {pitch: 0.12, fill: 536}
+
+defn mix-num(a b k): a + ((b - a) * k)
+defn shot(at yaw pitch dist near): hash-map("at" at "yaw" yaw "pitch" pitch "dist" dist "near" near)
+defn mix-shot(a b k):
+  =>: if((k >= 1) b shot(v3-lerp(a.at b.at k) mix-num(a.yaw b.yaw k) mix-num(a.pitch b.pitch k) mix-num(a.dist b.dist k) mapv(\(mix-num(_1 _2 k)) a.near b.near)))
+
+defn far-off(room): vec(repeat((count(room.steles) + 1) 0))
+defn you-shot(room cam): shot(cam YAW FOLLOW.pitch (lay(room).dist || FOLLOW.dist) far-off(room))
+defn over-shot(room): shot(lay(room).over.at YAW OVER lay(room).over.dist far-off(room))
+
+# ---- how the steles stand ----
+#
+# Each has a bearing of its own (`yaw` above), as the camera has: 0 faces down the plan, more turns
+# it to the right. None faces the camera (YAW). In Clash the three stand round the landing you come in on and
+# are turned in towards it, each to the cell it is read from: the first down to the
+# middle of the landing, the second and the third towards each other across the cells between
+# them. In Ascent the second faces the lift it speaks of. They stand off the middle of their
+# cells (`off`), so that from YAW they hide less of each
+# other and of the order stone, and so that none is before another's face.
+STELE-LEAN =: -0.07
+defn yaw-of(room n): nth(lay(room).yaw n)
+
+defn stele-turn(room n): m4-compose(stele-spot(room n) vector(STELE-LEAN yaw-of(room n) 0) 1)
+# A point of stele n in the room, from one on the stone: x across, y up, z out of its face.
+defn on-stele(room n p): m4-apply(stele-turn(room n) p)
+defn stele-shot(room n):
+  slots =: count(get(nth(room.steles n) "slots"))
+  # No nearer to a small one than so.
+  tall =: max(2.3 ((slots * PITCH) + 0.72))
+  mid =: FOOT + (((slots * PITCH) + 0.72) / 2)
+  =>: shot(on-stele(room n vector(0 mid DEEP)) yaw-of(room n) READ.pitch (tall * (H / (READ.fill * 2 * HALF-TALL))) assoc(far-off(room) n 1))
+
+# A point of the plan as stele n has it: how far to the right along its face, and how far
+# out before it, from the stele's middle.
+defn from-stele(room n at):
+  p =: stele-spot(room n)
+  yaw =: yaw-of(room n)
+  dx =: at.0 - p.0
+  dz =: at.1 - p.2
+  =>: vector(((dx * clojure::math/cos(yaw)) - (dz * clojure::math/sin(yaw))) ((dx * clojure::math/sin(yaw)) + (dz * clojure::math/cos(yaw))))
+# The cosine between the way a stele faces and the way to a cell's middle.
+defn facing(room n pos):
+  q =: from-stele(room n middle(pos))
+  =>: q.1 / sqrt(((q.0 * q.0) + (q.1 * q.1)))
+# The stele whose face you can see from a cell beside it: from there it can be read (src/35-read.ys).
+BEFORE =: 0.25
+defn stele-read-from(room pos): first(filter(\(facing(room _ pos) > BEFORE) steles-by(room pos)))
+
+# What a line turned, all of it in the picture: the lamp or the spring, and their floor. Where a
+# lift is among it, it is shown from its pit up, and the lamp, with more room to the left.
+defn effect-shot(room things cells):
+  =>: if(some(\(_.kind == "lift") things) rise-shot(room things) turned-shot(room things cells))
+defn rise-shot(room things):
+  xs =: mapv(\(first(find-mark(room.cells _.mark)) + 0.5) things)
+  low =: reduce(min xs)
+  high =: reduce(max xs)
+  =>: shot(vector(((low + high) / 2) (lay(room).base + (1.75 * LEVEL)) 3.4) -0.3 0.38 clamp(((high - low) + 7.5) 13 21.5) far-off(room))
+defn turned-shot(room things cells):
+  spots =: concat(mapv(\(vector((_.0 + 0.5) (_.1 + 0.5))) cells) mapv(\(middle(find-mark(room.cells _.mark))) things))
+  low =: \(reduce(min map(_ spots)))
+  high =: \(reduce(max map(_ spots)))
+  wide =: high(first) - low(first)
+  z =: (low(second) + high(second)) / 2
+  y =: if(lay(room).base (lay(room).base + 1.2) (4.4 - (z * 0.32)))
+  =>: shot(vector(((low(first) + high(first)) / 2) y z) -0.3 0.42 clamp(((wide + 3) / (HALF-TALL * 3)) 13 21.5) far-off(room))
+
+# What a tile you moved has changed, all of it and you.
+defn answer-shot(room pos things cells):
+  spots =: concat(vector(middle(pos)) mapv(middle cells) mapv(\(middle(find-mark(room.cells _.mark))) things))
+  low =: \(reduce(min map(_ spots)))
+  high =: \(reduce(max map(_ spots)))
+  wide =: high(first) - low(first)
+  =>: shot(vector(((low(first) + high(first)) / 2) ((lay(room).base || 3) + 1) 2.8) YAW 0.38 clamp(((wide + 7) / (HALF-TALL * 3)) lay(room).dist 30) far-off(room))
+
+defn camera(s): shot-camera(s.look.shot)
+defn shot-camera(c):
+  =>: merge(cam3-orbit(c.at c.yaw c.pitch c.dist) hash-map("fov" LENS "near" 0.5 "far" 220 "sky" "sky-soft" "fog" {"near" 24 "far" 170}))
+
+# The point it follows. It moves less far to the right than you do, so that the steles
+# stay in the picture for as long as they can: they are what changes the rest.
+defn camera-goal(s): vector(clamp((1.6 + (shown-at(s).0 * 0.74)) lay(s.room).cam.0 lay(s.room).cam.1) (stand-y(s) + 0.3) clamp((shown-at(s).1 + 0.6) 2.6 7.4))
+
+# ---- what the picture remembers of you ----
+#
+# `look` is only for the eye, apart from `aim`, which says whether a stele is being read:
+#   y face gait hid     your height, where you face, your step, a stone before you
+#   cam                 the point the camera follows
+#   aim from since ease shot   what it is to show, from which shot, and the shot now
+#   invite              the sign on each stone that it can be read from here, 0 to 1 (src/35-read.ys)
+#   wide sheet hint     V, the rubbings, the next line's tablet: the last two 0 to 1
+#   answer              {at shot}: what the last tile you moved has changed
+#   born                when the room began, for its name in the threshold
+#   opening             the first shots of a room that is shown whole, until the camera has another aim
+#   row                 the line alight on the order stone, on its way to the next
+
+# A stele between you and the camera: near the line from you to it, seen from above.
+defn behind?(s):
+  one =:
+    fn(n):
+      p =: stele-spot(s.room n)
+      dx =: p.0 - s.at.0
+      dz =: p.2 - s.at.1
+      =>: (abs(((dx * clojure::math/cos(YAW)) - (dz * clojure::math/sin(YAW)))) < 0.6) && (0.3 < ((dx * clojure::math/sin(YAW)) + (dz * clojure::math/cos(YAW))) < 4)
+  =>: boolean(some(one range(count(s.room.steles))))
+
+defn hinting?(s): boolean((next-line(s.room s.line) && not(s.tour) && not(s.held) && not(s.won)))
+
+# A room whose way out you would not see from where you come in is shown whole at first, with its gate. The camera
+# begins before the threshold, where the room's name is alight, draws back until all is in the picture, and then
+# comes to you. In ticks: how long it stays at the name, the way from there, the stay, the way to you. Not after R.
+AT-NAME =: 54
+TO-WHOLE =: 54
+WHOLE =: 14
+WHOLE-EASE =: 78
+defn exit-seen?(room shot):
+  e =: room.exit
+  p =: cam3-project(shot-camera(shot) vector((e.0 + 0.4) (floor-y(room e.0 e.1) + 1) (e.1 + 0.5)) W H)
+  =>: boolean((p && (0 < p.0 < (W - 12)) && (0 < p.1 < H)))
+defn new-here?(s): get-in(s ["pic" "came" "was" "n"]) != s.n
+
+defn settle-in(s):
+  cam =: camera-goal(s)
+  shot =: you-shot(s.room cam)
+  whole? =: new-here?(s) && not(exit-seen?(s.room shot))
+  first =: if(whole? name-shot(s.room) shot)
+  =>: assoc(s "look" hash-map("y" stand-y(s) "face" 0.6 "gait" 0 "cam" cam "hid" if(behind?(s) 1 0)
+      "aim" YOU "from" first "since" if(whole? (s.t + AT-NAME + TO-WHOLE + WHOLE) -100) "ease" if(whole? WHOLE-EASE 1) "shot" first
+      "opening" when(whole? {"from" first "to" over-shot(s.room) "at" (s.t + AT-NAME)})
+      "born" s.t "invite" [] "wide" false "sheet" 0 "row" row-wanted(s) "hint" if(hinting?(s) 1 0)))
+
+defn toward(a b k): a + ((b - a) * k)
+defn nearer(a b step): if((a < b) min(b (a + step)) max(b (a - step)))
+defn turn-to(a b k):
+  d =: mod(((b - a) + PI) (2 * PI)) - PI
+  =>: a + (d * k)
+
+# As you strike the ground for a line you turn to the stele it goes to, and to a stone that you read.
+defn turned-to(s):
+  =>: if((s.tour && (s.t < s.tour.leave)) vector("stele" s.tour.n) read-stone(s))
+
+# On a lift you go up and down with it, not after it.
+defn riding?(old new): (old.pos == new.pos) && (get(mark-at(new.room new.pos.0 new.pos.1) "is") == "lift")
+
+# What a tile that was moved by hand has changed, to be shown (`aim-of`, src/45-film.ys).
+defn answer-to(old new):
+  things =: when((new.swaps > old.swaps) changed-things(old new))
+  =>: if(seq(things) hash-map("at" new.t "shot" answer-shot(new.room new.pos things turned-cells(old new))) new.look.answer)
+
+defn follow(old new in):
+  l =: new.look
+  came =: get-in(new ["pic" "came" "at"])
+  dx =: new.at.0 - old.at.0
+  dz =: new.at.1 - old.at.1
+  # More than a step is a span that has turned.
+  going =: 0.001 < (abs(dx) + abs(dz)) < 0.5
+  wide =: if(get(in.pressed "v") not(l.wide) (l.wide && not(new.tour) && not(new.reading)))
+  stone =: turned-to(new)
+  =>:
+    if (came == new.t):
+      then: assoc-in(settle-in(new) ["look" "wide"] wide)
+      else:
+        # R in a room as it was at first moves nothing, but lights its name again too (`born`).
+        look =: merge(l hash-map(
+          "y" (stand-y(new) + (0.72 * (l.y - if(riding?(old new) stand-y(old) stand-y(new)))))
+          "face" if(going turn-to(l.face clojure::math/atan2(dx dz) 0.2) if(stone turn-to(l.face way-to-stone(new stone) 0.16) l.face))
+          "gait" if(going (l.gait + 1) 0)
+          "cam" v3-lerp(l.cam camera-goal(new) 0.07)
+          "hid" nearer(l.hid if(behind?(new) 1 0) 0.08)
+          "invite" inviting(l new)
+          "answer" when(new.reading answer-to(old new))
+          "born" if(get(in.pressed "r") new.t l.born)
+          "wide" wide
+          "row" nearer(l.row row-wanted(new) 0.04)
+          "hint" if(new.tour 0 nearer(l.hint if(hinting?(new) 1 0) 0.05))))
+        =>: read-now(assoc(new "look" aimed(new look)))

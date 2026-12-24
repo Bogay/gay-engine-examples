@@ -1,0 +1,70 @@
+!ys-0
+
+# Reading a stone. Where you can see a stone's face from the cell before it, E (or Space) takes you up to
+# it: the camera goes there, and you stand still until E, Space or Escape lets you go. Walking past
+# does nothing but light the stone's rim (`invite`), which says that it can be read from here. The number
+# keys move tiles only while you read, for only there can you see which slot is which.
+#
+#   s.reading   nil, or the stones you came to read here, as the camera has them (["stele" n] or ORDER):
+#               the first is before you, the others come next
+#
+# If more than one can be read from where you stand, E takes the one you face, E again the next, and
+# after the last it lets you go. In the rooms there are no such cells so far; a test looks.
+
+defn stones-at(room pos):
+  seen =: mapv(\(vector("stele" _)) filter(\(facing(room _ pos) > BEFORE) steles-by(room pos)))
+  =>: if(by-order?(room pos) conj(seen ORDER) seen)
+defn stone-spot(room stone): if((stone == ORDER) order-spot(room) stele-spot(room stone.1))
+defn way-to-stone(s stone):
+  p =: stone-spot(s.room stone)
+  =>: clojure::math/atan2((p.0 - s.at.0) (p.2 - s.at.1))
+# So far you would have to turn to have it before you, in radians.
+defn off-face(s stone): abs((mod(((way-to-stone(s stone) - s.look.face) + PI) (2 * PI)) - PI))
+defn stones-before(s): vec(sort-by(partial(off-face s) stones-at(s.room s.pos)))
+
+defn read-stone(s): first(s.reading)
+defn read-stele(s): when((read-stone(s) && (read-stone(s) != ORDER)) read-stone(s).1)
+
+defn read-key?(in): boolean((in.pressed.e || in.pressed.space))
+defn next-stone(s):
+  on =: if(s.reading rest(s.reading) stones-before(s))
+  =>: assoc(s "reading" when(seq(on) vec(on)))
+# A bridge that your tile has set going may take you away from the stone.
+defn still-there(s): if(some(\(_ == read-stone(s)) stones-at(s.room s.pos)) s assoc(s "reading" nil))
+
+defn walk-or-read(s in):
+  cond:
+    (s.reading && (in.pressed.escape || in.pressed.v)): assoc(s "reading" nil)
+    read-key?(in): next-stone(s)
+    s.reading: still-there(walk(handle(s asked(s in)) {}))
+    else: walk(s in)
+
+# ---- the sign that a stone can be read from here ----
+
+# Of each stone, the order stone last, how far its sign has come, 0 to 1 (`invite` in `look`).
+INVITE-STEP =: 0.05
+defn invited(s):
+  busy =: s.reading || s.tour || s.held || s.won
+  stone =: when(not(busy) first(stones-before(s)))
+  =>: when(stone if((stone == ORDER) count(s.room.steles) stone.1))
+defn inviting(l s):
+  n =: invited(s)
+  =>: mapv(\(nearer(nth(l.invite _ 0) if((_ == n) 1 0) INVITE-STEP)) range((count(s.room.steles) + 1)))
+defn invite(s n): soft(nth(s.look.invite n 0))
+
+# A soft line of light round a face `wide` and `tall`, a little inside the edge of the stone.
+RIM-SOFT =: 0.2
+defshader face-rim(uv color):
+  p =: abs(((uv - vec2(0.5 0.5)) * vec2(w h)))
+  q =: p - ((vec2(w h) * 0.5) - vec2(soft))
+  d =: abs((length(max(q vec2(0 0))) + min(max(q.x q.y) 0)))
+  line =: smoothstep(0.024 0.006 d)
+  glow =: pow(clamp((1 - (d / soft)) 0 1) 2)
+  =>: vec4(color.rgb (color.a * ((0.75 * line) + (0.5 * glow))))
+defn rim-3d(s mid wide tall k):
+  w =: wide + (2 * RIM-SOFT)
+  h =: tall + (2 * RIM-SOFT)
+  breath =: 0.85 + (0.15 * clojure::math/sin((s.t * 0.05)))
+  =>:
+    when (k > 0):
+      vector: hash-map("mesh" "plane" "pos" mid "rot" [1.5707963 0 0] "scale" vector(w 1 h) "shader" "face-rim" "params" hash-map("w" w "h" h "soft" RIM-SOFT) "unlit" true "blend" "add" "color" color-alpha('#ffd9a0' (k * breath)))

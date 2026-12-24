@@ -1,0 +1,77 @@
+!ys-0
+
+# The bridge: a span of stone on a carved post that swings round to the landing its level names, with
+# whoever stands on it (`swung-to`, src/20-room.ys). Nothing is written on it: which level meets which landing is seen
+# as at the lift (src/54-lift.ys). The edge of each landing has as many square sockets as that level, none for the one
+# at 0, and they and the seam before them are alight only while the span lies there. At a level that no
+# landing has the span is drawn up, and leads nowhere, unless you stand on it.
+
+BRIDGE-LIT =: '#ffa9c6'     # what is alight for the bridge
+RAISED =: 0.95              # how steep the span stands when it is drawn up, in radians
+
+# The level whose span is there: that of the room, but the one under you stays (`hung?`).
+defn stands-at(s):
+  m =: mark-at(s.room s.pos.0 s.pos.1)
+  =>: when(s.room.bridge if((m.is == "arms") m.need get(s.world.state s.room.bridge.id)))
+
+# How it lies: [bearing raised], the bearing 0 to the right of the plan and growing to the left as seen from
+# above, `raised` 0 or 1. Drawn up it keeps the bearing it had.
+defn pose-at(room lv was):
+  way =: get-in(room.bridge ["ways" lv])
+  =>: if(way vector(turn-to(was.0 clojure::math/atan2((0 - way.1) way.0) 1) 0) vector(was.0 1))
+defn pose(s):
+  sw =: get(pic-of(s) "swing")
+  =>: if(sw mapv(\(mix-num(_1 _2 along(s sw.at sw.ticks))) sw.from sw.to) pose-at(s.room stands-at(s) [0 0]))
+defn swing-run(old new delay):
+  from =: pose(assoc(old "t" new.t))
+  to =: pose-at(new.room stands-at(new) from)
+  far =: max(1 (abs((to.0 - from.0)) / (PI / 2)))
+  =>: hash-map("from" from "to" to "at" (new.t + delay) "ticks" run-ticks("bridge" far))
+
+# Where you are in the picture, in cells: on a span still on its way, as far round as that is.
+defn shown-at(s):
+  sw =: get(pic-of(s) "swing")
+  on? =: sw && (s.t < (sw.at + sw.ticks)) && (get(mark-at(s.room s.pos.0 s.pos.1) "is") == "arms")
+  =>:
+    if on?:
+      then:
+        k =: pose(s).0 - sw.to.0
+        =>: turned-about(s.room s.at [1 0] vector(clojure::math/cos(k) (0 - clojure::math/sin(k))))
+      else: s.at
+
+# Where floor meets the end of a span, as `lift-joins`: the last cell of the span, and the way on.
+defn bridge-joins(room):
+  b =: room.bridge
+  at =: \(vector((b.at.0 + (_1.0 * _2)) (b.at.1 + (_1.1 * _2))))
+  one =:
+    fn(lv way):
+      p =: at(way b.long)
+      c =: at(way (b.long + 1))
+      =>: when(ground?(room c.0 c.1) hash-map("d" way "h" lv "x" (p.0 + 0.5) "z" (p.1 + 0.5) "y" floor-y(room c.0 c.1)))
+  =>: when(b vec(keep(\(one(_.0 _.1)) b.ways)))
+# How nearly the span lies there, 0 to 1.
+defn meets(room pose lv):
+  goal =: pose-at(room lv pose)
+  =>: clamp((1 - (4 * (abs((goal.0 - pose.0)) + abs((goal.1 - pose.1))))) 0 1)
+
+defn bridge-3d(s):
+  b =: s.room.bridge
+  now =: pose(s)
+  k =: stir(s b.id)
+  c =: vector((b.at.0 + 0.5) lay(s.room).base (b.at.1 + 0.5))
+  lit =: hash-map("Glow" hash-map("shader" nil "unlit" true "color" color-mix('#c9728f' '#ffd3e0' k)))
+  stone =: \(merge(stony(0.55) hash-map("mesh" _1 "pos" _2 "color" '#ecd6c6' "parts" lit)))
+  # What weighs against the span, on the other side of the post.
+  weight =: merge(stony(0.6) hash-map("mesh" "cube" "pos" [-0.7 -0.15 0] "scale" [0.38 0.28 0.7] "color" '#b0948c'))
+  deck =: hash-map("rot" vector(0 0 (RAISED * now.1)) "group" vec(concat(
+    mapv(\(stone("span" vector((_ + 1) 0 0))) range(b.long))
+    vector(weight))))
+  =>:
+    concat:
+      vector:
+        stone("pivot" c)
+        hash-map("pos" c "rot" vector(0 now.0 0) "group" vector(deck))
+      # Its word lies on the post, and stands on its front.
+      word-3d: v3-add(c [0 0.008 0]) "VEI" [-1.5707963 0 0] [1.75 1.75 0.5] k
+      word-3d: v3-add(c [0 -0.82 0.39]) "VEI" 0 1.3 k
+      mapcat: \(join-3d(meets(s.room now _.h) _ BRIDGE-LIT '#4d2436')) s.still.landings

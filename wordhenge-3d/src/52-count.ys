@@ -1,0 +1,105 @@
+!ys-0
+
+# Numbers in the scene, none of them in our digits. There are two ways, and no third:
+#
+#   a slot, and the level a floor waits for: so many square pips in a column (not strokes: two strokes would read as the word KA). They stand beside
+#     each slot of a stele, in the rows of the order stone and on the rubbings.
+#   a level that comes and goes: so many storeys filled, from the foot up. The lantern has
+#     a light in each, the gauge by the spring has water standing in its shaft. What it falls
+#     back to is a brass collar at that height, at the foot when it is none. The lift stands as many
+#     storeys out of the ground (src/54-lift.ys).
+
+# ---- strokes ----
+
+# How high the strokes of n lie, in steps from the middle, from the top down. After every
+# fourth there is half a step more, so that five and more can still be told.
+defn tally-steps(n):
+  ys =: mapv(\(_ + (0.5 * quot(_ 4))) range(n))
+  mid =: (peek(ys) || 0) / 2.0
+  =>: mapv(\(mid - _) ys)
+# A step, for n strokes within `tall`: always as for four, but closer from five on.
+defn tally-step(n tall): tall / max(4 (1 + (2 * (first(tally-steps(n)) || 0))))
+
+# n strokes round the point p of a stone's face, `wide` across.
+defn tally(n p wide tall color):
+  step =: tally-step(n tall)
+  =>: hash-map("mesh" "notch" "unlit" true "meshes" vec(mapcat(\(v3-add(p vector(0 (_ * step) 0))) tally-steps(n)))
+      "scale" vector((0.62 * step) (0.62 * step) 0.03) "color" color)
+# To the right of each slot of stele n, let into the stone: dull from afar, bright as it is read.
+TALLY-X =: 0.306
+defn slot-tallies(s n close):
+  slots =: count(nth(s.slots n))
+  one =:
+    fn(i):
+      p =: vector(TALLY-X slot-y(slots i) (DEEP + 0.004))
+      =>: vector(
+        merge(tally((i + 1) p 0.105 0.44 '#33262e') hash-map("scale" [0.085 0.085 0.03]))
+        tally((i + 1) v3-add(p [0 0 0.005]) 0.08 0.44 color-mix('#a88462' '#ffdf9c' close)))
+  =>: mapcat(one range(slots))
+
+# ---- storeys ----
+
+# As in the asset script.
+STOREY =: 0.4
+FOOT-TALL =: 0.3
+BRASS =: '#e08a35'
+UNLIT =: '#20172a'
+WATER-LIT =: '#d4e4ff'
+
+defn storeys(top): mapv(\(FOOT-TALL + (_ * STOREY)) range(top))
+
+# The lantern: a storey for each level it can have, alight up to the one it is at.
+defn lamp-3d(s):
+  lv =: level(s "lamp")
+  thing =: thing-of(s.room "lamp")
+  top =: top-of(thing)
+  lit =: clamp(lv 0 1)
+  flicker =: 1 + (0.03 * (clojure::math/sin((s.t * 0.21)) + clojure::math/sin((s.t * 0.083))))
+  p =: v3-add(spot-of(s "lamp") vector(0 PLINTH 0))
+  up =: \(v3-add(p vector(0 _ 0)))
+  tier =:
+    fn(i):
+      k =: clamp((lv - i) 0 1)
+      =>: merge(stony(0.5) hash-map("mesh" "tier" "pos" up(nth(storeys(top) i)) "color" '#8d7074' "parts" hash-map(
+        "Glow" hash-map("shader" nil "unlit" true "color" color-mix(UNLIT CORE k)) "Dark" hash-map("color" '#5b4752'))))
+  # The glow is behind it, so that a dark storey stays dark.
+  mid =: v3-add(up((FOOT-TALL + (lv * STOREY * 0.5))) [0.3 0 -0.7])
+  # All but its light is kept for as long as the lamp stands at one level.
+  still =:
+    fn(_): vec(concat(
+      vector(
+        merge(stony(0.5) hash-map("mesh" "foot" "pos" p "color" '#8d7074'))
+        merge(stony(0.5) hash-map("mesh" "roof" "pos" up((FOOT-TALL + (top * STOREY))) "color" '#8d7074'))
+        hash-map("mesh" "cube" "pos" up(((FOOT-TALL + (rest-of(thing) * STOREY)) - 0.03)) "scale" [0.74 0.07 0.74] "unlit" true "color" BRASS))
+      plinth-3d(p "SOL" 0.94 0.9 stir(s "lamp"))
+      mapv(tier range(top))))
+  =>:
+    concat:
+      made-for: still s "lamp" vector(s.n s.room.rows top lv stir(s "lamp"))
+      when (lv > 0):
+        vector:
+          hash-map("light3d" true "pos" v3-add(p [0 2.7 0.5]) "color" '#ff9a48' "range" (5 + (3 * lv)) "energy" ((0.5 + (0.62 * lv)) * lit * flicker))
+          glow3(mid ((2.4 + (0.6 * lv)) * flicker) color-alpha('#ffb040' (0.62 * lit)))
+
+# The gauge: a shaft of stone beside the spring, open to the front. The water in it stands as many
+# storeys high as its level, with a notch at each.
+GAUGE-BY =:: [-2.05, 0.1, 0.1]      # from a spring in the rock, so far that it is seen from the way in
+defn gauge-3d(s):
+  lv =: level(s "water")
+  thing =: thing-of(s.room "water")
+  top =: top-of(thing)
+  tall =: lv * STOREY
+  notch =:
+    fn(i):
+      home =: i == rest-of(thing)
+      =>: hash-map("mesh" "notch" "unlit" true "pos" vector(0 (FOOT-TALL + (i * STOREY)) 0.225) "scale" if(home [0.74 0.09 0.06] [0.62 0.06 0.04]) "color" if(home BRASS '#b39a94'))
+  =>: vector(hash-map("pos" v3-add((lay(s.room).gauge || v3-add(spot-of(s "water") GAUGE-BY)) vector(0 PLINTH 0)) "rot" vector(0 YAW 0) "group" vec(concat(
+    plinth-3d([0 0 0] "MIR" 0.76 0.66 stir(s "water"))
+    vector(
+      merge(stony(0.5) hash-map("mesh" "foot" "pos" [0 0 0] "color" '#8d7074'))
+      merge(stony(0.5) hash-map("mesh" "foot" "pos" vector(0 (FOOT-TALL + (top * STOREY)) 0) "scale" [0.9 0.7 0.7] "color" '#8d7074')))
+    mapv(\(merge(stony(0.5) hash-map("mesh" "well" "pos" vector(0 _ 0) "color" '#8d7074' "parts" hash-map("Dark" hash-map("shader" nil "unlit" true "color" UNLIT))))) storeys(top))
+    when((lv > 0) vector(
+      hash-map("mesh" "cube" "unlit" true "pos" vector(0 (FOOT-TALL + (tall / 2)) 0.05) "scale" vector(0.34 tall 0.2) "color" '#6f9cf2')
+      hash-map("mesh" "cube" "unlit" true "pos" vector(0 ((FOOT-TALL + tall) - 0.025) 0.06) "scale" [0.34 0.05 0.2] "color" WATER-LIT)))
+    mapv(notch range((top + 1)))))))

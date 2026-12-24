@@ -1,0 +1,167 @@
+!ys-0
+
+# A room: rows of marks, the things the words are about, and the steles with
+# their slots. `#` is wall, `@` the way in, `E` the way out; every thing and
+# stele names its own mark, and a lamp also the mark of the floor it lights.
+#
+# A door lets you through while astir, a water bed while its water is not,
+# shaded floor while its lamp is. A great water also floods its `low` floor, and
+# a great lamp also lights its `far` floor: from level 2 where the room names one
+# mark, or from the levels it gives in a map of marks (`far: {";": 2, "!": 4}`).
+# Steles and lamp posts are always in the way.
+#
+# Every cell has a height: 0, or what a lift's `at` gives its mark (`at: {"b": 2}`), and the
+# lift's own cell has the height of its level. You step only between cells of one height, so a
+# lift joins a terrace to the rest while it stands at just that height. A lift is always
+# floor: whoever stands on it when a line is spoken goes with it.
+#
+# A bridge turns on a pivot, its `mark`, which is always floor. `arms` names the cells its span lies
+# over at each level (`arms: {"a": 0, "b": 1}`): straight runs out from the pivot, all of one length.
+# Only the span of the present level is there, the rest is air. Whoever stands on the span as it turns
+# goes with it (`swung-to`). To a level without a span it does not turn under you: it stays until you
+# step off it. So where it stands follows from the level and from where you are (`hung?`), and nothing
+# more has to be kept. A room has one bridge at most.
+#
+# A plate is a slab let into the floor at every cell of its mark. `on` names the mark of the ground
+# it lies in (`{mark: o, on: "+"}`): the cell then opens and shuts as that ground does. Its level
+# is 1 while you stand on any of its slabs, so the room has one state for each plate you may be on
+# and one for none (`worlds`). A step is judged by the room as it is once you stand there: a slab
+# in floor that its own weight lights bears you, and walking never leaves you on shut floor.
+# How high things lie is judged as you step, before your weight has changed: from a slab you step onto the
+# lift where the slab holds it, and it takes you along as the slab comes up.
+
+defn row-hits(cells m y): mapv(\(vector(_ y)) filter(\(get-in(cells vector(y _)) == m) range(count(nth(cells y)))))
+defn find-mark(cells m): first(mapcat(\(row-hits(cells m _)) range(count(cells))))
+
+# The marks of a thing's far or low floor, each with the level it answers to.
+defn floors(thing part):
+  f =: get(thing part)
+  =>:
+    cond:
+      nil?(f): hash-map()
+      map?(f): f
+      else: hash-map(f 2)
+defn mark-floors(part marks thing):
+  =>: reduce(\(assoc(_1 _2.0 hash-map("is" part "id" thing.id "need" _2.1))) marks floors(thing part))
+
+# The bridge of a room: where it turns, how many cells its span has, and the way it points at each level.
+defn bridge-in(things cells):
+  thing =: first(filter(\(_.kind == "bridge") things))
+  p =: when(thing find-mark(cells thing.mark))
+  way =:
+    fn(m): first(filter(\(get-in(cells vector((p.1 + _.1) (p.0 + _.0))) == m) [[1 0] [-1 0] [0 1] [0 -1]]))
+  =>: when(thing hash-map("id" thing.id "at" p "ways" into({} mapv(\(vector(_.1 way(_.0))) thing.arms))
+      "long" count(mapcat(\(row-hits(cells first(keys(thing.arms)) _)) range(count(cells))))))
+
+defn prepare(room):
+  cells =: mapv(\(mapv(str _)) room.rows)
+  marks =: reduce(\(assoc(_1 _2.mark hash-map("is" _2.kind "id" _2.id))) {} room.things)
+  marks =: reduce(\(if(_2.shade assoc(_1 _2.shade hash-map("is" "shade" "id" _2.id)) _1)) marks room.things)
+  marks =: reduce(partial(mark-floors "far") marks room.things)
+  marks =: reduce(partial(mark-floors "low") marks room.things)
+  marks =: reduce(partial(mark-floors "arms") marks room.things)
+  marks =: reduce(\(assoc(_1 get(nth(room.steles _2) "mark") hash-map("is" "stele" "n" _2))) marks range(count(room.steles)))
+  marks =: reduce(\(if((_2.kind == "plate") assoc(_1 _2.mark merge({"is" "plate" "id" _2.id} get(_1 _2.on) {"plate" _2.id})) _1)) marks room.things)
+  heights =: reduce(\(merge(_1 get(_2 "at"))) {} room.things)
+  =>: merge(room hash-map("heights" heights "bridge" bridge-in(room.things cells) "cells" cells "w" count(first(cells)) "h" count(cells) "marks" marks
+      "at" mapv(\(find-mark(cells _.mark)) room.steles) "start" find-mark(cells "@") "exit" find-mark(cells "E")))
+
+defn cell(room x y): get-in(room.cells vector(y x))
+
+defn open?(room state x y):
+  c =: cell(room x y)
+  m =: get(room.marks c)
+  cond:
+    not(c): false
+    (c == "#"): false
+    not(m): true
+    (m.is == "door"): get(state m.id) > 0
+    (m.is == "water"): get(state m.id) == 0
+    (m.is == "low"): get(state m.id) < m.need
+    (m.is == "shade"): get(state m.id) > 0
+    (m.is == "far"): get(state m.id) >= m.need
+    (m.is == "lift"): true
+    (m.is == "plate"): true
+    (m.is == "bridge"): true
+    (m.is == "arms"): get(state m.id) == m.need
+    else: false
+
+# How high a cell is, and whether you can step from one cell to the next to it.
+defn height(room state x y):
+  c =: cell(room x y)
+  m =: get(room.marks c)
+  =>: if((m.is == "lift") get(state m.id) get(room.heights c 0))
+
+# Whether you stand at p on a span that the bridge, at a level without one, has not yet taken away.
+defn hung?(room state p):
+  m =: get(room.marks cell(room p.0 p.1))
+  =>: boolean(((m.is == "arms") && not(get-in(room.bridge ["ways" get(state m.id)]))))
+# Where you are once the room has come to this state: on a span that turns you go with it. Of `at`, a
+# point in cells, `turned-about` says the same, by the ways from and to.
+defn turned-about(room at from to):
+  mid =: \(nth(room.bridge.at _) + 0.5)
+  x =: at.0 - mid(0)
+  y =: at.1 - mid(1)
+  out =: (x * from.0) + (y * from.1)
+  side =: (y * from.0) - (x * from.1)
+  =>: vector((mid(0) + ((out * to.0) - (side * to.1))) (mid(1) + ((out * to.1) + (side * to.0))))
+defn swung-to(room state p at):
+  m =: get(room.marks cell(room p.0 p.1))
+  to =: when((m.is == "arms") get-in(room.bridge ["ways" get(state m.id)]))
+  =>: if(to turned-about(room at get(room.bridge.ways m.need) to) at)
+
+# The plate you stand on at a cell, by its id, or "" for none.
+defn trod(room p): get(get(room.marks cell(room p.0 p.1)) "plate" "")
+# Whether you can step from a to b: b is open in the room as it is once you are there, and as high as a
+# in the room as it is before.
+defn step-to?(room worlds a b):
+  now =: get(worlds trod(room a)).state
+  there =: get(worlds trod(room b)).state
+  open =: open?(room there b.0 b.1) || (hung?(room now a) && (cell(room a.0 a.1) == cell(room b.0 b.1)))
+  =>: open && (height(room now a.0 a.1) == height(room now b.0 b.1))
+
+defn steps(p): vector(vector((p.0 + 1) p.1) vector((p.0 - 1) p.1) vector(p.0 (p.1 + 1)) vector(p.0 (p.1 - 1)))
+
+defn spread(room worlds seen front):
+  if empty?(front):
+    =>: seen
+    else:
+      on-from =:
+        fn(p): filterv(\(not(contains?(seen _)) && step-to?(room worlds p _)) steps(p))
+      more =: distinct(mapcat(on-from front))
+      =>: spread(room worlds into(seen more) more)
+
+# Every cell that can be walked to from p.
+defn region(room worlds p): spread(room worlds set(vector(p)) vector(p))
+
+# The steles next to p, as their numbers.
+defn steles-by(room p): vec(keep(\(get-in(room.marks vector(cell(room _.0 _.1) "n"))) steps(p)))
+
+defn sentences(slots): mapv(\(vec(remove(nil? _))) slots)
+defn weighed(room on): mapv(\(if((_.kind == "plate") assoc(_ "rest" if((_.id == on) 1 0)) _)) room.things)
+defn world(room slots on=""): settle(weighed(room on) sentences(slots))
+# {plate: the room while you stand on it}, and under "" while you stand on none.
+defn worlds-of(room slots):
+  ids =: cons("" mapv(\(_.id) filter(\(_.kind == "plate") room.things)))
+  =>: into({} mapv(\(vector(_ world(room slots _))) ids))
+defn first-slots(room): mapv(\(vec(_.slots)) room.steles)
+
+# A rite is a list of lines, {stele slot word}, both counted from 0. A line is
+# spoken when the player says so, and writes its word into its slot (~ empties
+# it). It writes to carved slots only, so nobody can lift what a rite wrote.
+defn next-line(room i): nth(get(room "rite") i nil)
+defn rite-words(room): vec(remove(nil? map(\(_.word) room.rite)))
+defn written(slots line): assoc(slots line.stele assoc(nth(slots line.stele) line.slot line.word))
+defn rite-over?(room i): i >= count(room.rite)
+
+# The rite is over and the way out cannot be walked to: that is being caught too,
+# or whoever waits on floor that never shuts would only be left standing there.
+defn stranded?(room i reg): rite-over?(room i) && not(contains?(reg room.exit))
+
+# Slot i of stele n and the hand change places: [slots hand], or nil when the
+# tile is carved in or there is nothing to move.
+defn swap(room slots hand n i):
+  row =: nth(slots n)
+  tile =: nth(row i nil)
+  ok =: (i < count(row)) && not(some(\(_ == i) get(nth(room.steles n) "fixed"))) && (tile || hand)
+  =>: when(ok vector(assoc(slots n assoc(row i hand)) tile))

@@ -1,0 +1,316 @@
+!ys-0
+
+# The water: it wells up at the spring, lies over the floor it has flooded and runs to the edges,
+# and goes over them as falls.
+#
+# A fall is a sheet let hang from the lip of a cell (assets/fall.glb), and where two meet at a
+# corner a fan of a quarter turn between them (fall-corner.glb). The models are flat, or a single
+# point: the vertex part of `fall` bends them over the edge. The view only says where a fall is, how
+# deep, and when it began or stopped. All that moves is moved by the shaders' clock.
+#
+# What each fall of a batch has of its own:
+#
+#   a   [deep deep' q span]: how far it falls at its left and at its right end; `q` is where its
+#       left end lies on a line drawn along all the lips and round the corners, so that strands go
+#       on from one piece to the next, and `span` how much of that line it has
+#   b   [left right born gone]: 1 where nothing goes on beside it and it frays, and
+#       the seconds at which it began and at which it stopped
+
+# ---- shaders ----
+
+# The way down: over the lip in a quarter round, the first LIP of v, then the rest.
+defshader-fn lip-round(tall): min((tall * 0.45) mix(0.2 0.27 step(1 tall)))
+defshader-fn fall-down(v tall):
+  r =: lip-round(tall)
+  =>: (r * (1 - cos((clamp((v / 0.3) 0 1) * 1.5708)))) + ((tall - r) * clamp(((v - 0.3) / 0.7) 0 1))
+defshader-fn fall-out(v tall q t):
+  g =: clamp(((v - 0.3) / 0.7) 0 1)
+  =>: (lip-round(tall) * sin((clamp((v / 0.3) 0 1) * 1.5708))) + (pow(g 1.4) * (0.1 + (0.08 * tall) + (0.035 * tall * sin(((q * 2.3) + 1))) + (0.03 * sin(((q * 5) + (t * 2.6))))))
+
+# How far a fall that began, or stopped, so long ago has come down.
+defshader-fn fallen(ago): (0.6 * ago) + (3.4 * ago * ago)
+
+defshader-vertex fall(pos):
+  a =: param(vec4 each)
+  tall =: mix(a.x a.y uv.x)
+  =>: (pos + (world-normal * fall-out(uv.y tall (a.z + (uv.x * a.w)) time))) - vec3(0 fall-down(uv.y tall) 0)
+
+defshader fall(uv color):
+  a =: param(vec4 each)
+  b =: param(vec4 each)
+  tall =: mix(a.x a.y uv.x)
+  q =: a.z + (uv.x * a.w)
+  d =: fall-down(uv.y tall)
+  f =: d / tall
+  # Strands: drawn out, and faster, the further down.
+  k =: (sqrt((d + 0.05)) * 2.4) - (time * 2.3)
+  s =: (noise2(vec2((q * 3.7) (k * 0.4))) * 0.38) + (noise2(vec2((q * 10.3) (k * 0.7))) * 0.4) + (noise2(vec2((q * 27) (k * 1.1))) * 0.22)
+  ago =: max((time - b.w) 0)
+  # The sheet opens towards its foot, at its free ends, and all over once it has stopped.
+  side =: min((uv.x + ((1 - b.x) * 9)) ((1 - uv.x) + ((1 - b.y) * 9)))
+  free =: smoothstep((0.08 + (0.42 * f)) 0 side)
+  open =: (pow(f 1.3) * clamp((tall * 0.55) 0.3 1)) + (free * 0.55) + (min(ago 1) * 0.3)
+  bar =: 0.12 + (0.42 * open)
+  body =: smoothstep((bar - 0.05) (bar + 0.05) s)
+  rag =: (s - 0.5) * 0.9
+  here =: smoothstep(0 -0.2 ((d + rag) - fallen(min((time - b.z) 9))))
+  torn =: if((time > b.w) smoothstep(0 0.25 ((d + rag) - fallen(ago))) 1)
+  # Below, it is lost: in the mist when it is deep, in its own foam when it is not.
+  ends =: 1 - smoothstep(mix(0.94 0.6 step(1 tall)) 1 (f + (rag * 0.12) + ((noise((q * 1.9)) - 0.5) * 0.45 * f * step(1 tall))))
+  c =: mix(color.rgb vec3(0.34 0.43 0.7) smoothstep(0.42 0.47 s))
+  c =: mix(c vec3(0.52 0.61 0.84) smoothstep(0.52 0.57 s))
+  c =: mix(c vec3(0.8 0.84 0.94) smoothstep(0.62 0.66 s))
+  # White over the lip, where strands part, and at the foot.
+  lip =: smoothstep(0.12 0.02 abs(((d - 0.05) + (rag * 0.16))))
+  parts =: smoothstep((bar + 0.13) (bar + 0.05) s) * smoothstep(0.1 0.4 open)
+  foot =: smoothstep((tall * 0.72) (tall * 0.95) (d + (rag * 0.45 * tall)))
+  c =: mix(c vec3(0.84 0.87 0.95) clamp(max(max((lip * 0.6) (parts * 0.7)) (foot * 0.75)) 0 1))
+  # The side turned from the evening is a little darker, so that a corner is seen to be round.
+  c =: c * (0.88 + (0.14 * world-normal.x))
+  # The uppermost layer of the haze (HAZE) would show as a line across it: from above it is led up to.
+  c =: mix(c vec3(0.35 0.24 0.32) (0.34 * smoothstep(1.35 0.5 world-pos.y) * step(0.5 world-pos.y)))
+  =>: vec4(c (color.a * body * here * torn * ends))
+
+# Flooded floor: flat blue, with paler threads drawn out the way it runs, and foam along the edges it
+# goes over (`rims`: west, east, south) or where a fall comes down on it (the last, at its north).
+defshader pool(uv color):
+  flow =: param(vec2 each)
+  rims =: param(vec4 each)
+  p =: world-pos.xz
+  f =: fract(p)
+  on =: dot(p flow) - (time * 0.62)
+  over =: dot(p vec2(flow.y (0 - flow.x)))
+  sway =: noise2(((p * 1.7) + vec2((time * 0.2) 0))) * 0.14
+  a =: noise2(vec2(((over + sway) * 5.5) (on * 0.8)))
+  b =: noise2(vec2(((over + sway) * 13) ((on * 1.4) - (time * 0.3))))
+  n =: (a * 0.6) + (b * 0.4)
+  c =: mix(color.rgb (color.rgb * vec3(0.84 0.87 0.94)) smoothstep(0.4 0.34 n))
+  c =: mix(c vec3(0.2 0.31 0.62) (smoothstep(0.55 0.58 n) * 0.9))
+  c =: mix(c vec3(0.55 0.66 0.92) (smoothstep(0.7 0.73 n) * 0.8))
+  lip =: min(min((f.x + ((1 - rims.x) * 9)) ((1 - f.x) + ((1 - rims.y) * 9))) ((1 - f.y) + ((1 - rims.z) * 9)))
+  foam =: smoothstep(0.03 -0.03 (lip - (0.02 + (0.2 * b))))
+  # Bubbles that go out from where a fall comes down.
+  m =: noise2(((p * vec2(7 9)) - vec2(0 (time * 1.4))))
+  land =: smoothstep(0.05 -0.05 (abs((f.y - 0.4)) - (0.34 * (m - 0.28)))) * rims.w
+  =>: vec4(mix(c vec3(0.8 0.85 0.95) clamp(max((foam * 0.75) (land * 0.7)) 0 1)) color.a)
+
+# Water down a stair: it lies on each tread and drops to the next. `v` runs from the head of the
+# stairs over all `n` treads, each `deep` long and `drop` high.
+defshader-fn rill-y(t n): 0 - min(max(((floor(t) - 1) + smoothstep(0 0.4 fract(t))) 0) (n + 1))
+defshader-vertex rill(pos):
+  t =: uv.y * (n + 0.6)
+  =>: pos + vec3(0 ((rill-y(t n) * drop) + (0.012 * sin(((time * 5) + (pos.x * 9) + (t * 2))))) (t * deep))
+defshader rill(uv color):
+  b =: param(vec2 each)
+  t =: uv.y * (n + 0.6)
+  g =: fract(t)
+  q =: world-pos.x
+  s =: (noise2(vec2((q * 4.4) ((t * 0.8) - (time * 2.1)))) * 0.55) + (noise2(vec2((q * 13) ((t * 1.3) - (time * 3.3)))) * 0.45)
+  ago =: max((time - b.y) 0)
+  side =: min(uv.x (1 - uv.x))
+  bank =: smoothstep(0 0.035 (side - (0.16 * noise2(vec2((q * 3) ((t * 1.7) - (time * 0.8)))))))
+  steep =: smoothstep(0.02 0.1 g) * smoothstep(0.5 0.36 g) * step(1 t)
+  c =: mix(color.rgb vec3(0.34 0.43 0.7) smoothstep(0.48 0.53 s))
+  c =: mix(c vec3(0.8 0.85 0.95) clamp(((smoothstep(0.46 0.54 (s + (steep * 0.05))) * steep * 0.85) + (smoothstep(0.66 0.7 s) * 0.8)) 0 1))
+  # Foam as it comes out from under the stone at the head, and along both banks.
+  c =: mix(c vec3(0.8 0.85 0.95) clamp(max((0.8 * smoothstep(0.9 0.5 (t + s))) (0.7 * smoothstep(0.09 0.04 (side - (0.08 * s))))) 0 1))
+  here =: smoothstep(0 -0.5 ((t + s) - (3 * fallen(min((time - b.x) 9)))))
+  torn =: if((time > b.y) smoothstep(0 0.7 ((t + (3 * (s - 0.5))) - (3 * fallen(ago)))) 1)
+  ends =: smoothstep((n + 0.55) (n + 0.1) (t + (s * 0.4)))
+  =>: vec4(c (color.a * bank * here * torn * ends))
+
+# Mist where a fall comes down: a few soft puffs that rise and roll. It is added to what is behind, for
+# then its thin edge hides nothing, and is gone before it meets the haze, which would cut it off.
+defshader mist(uv color):
+  b =: param(vec3 each)
+  p =: vec2(((uv.x * 2.4) + b.z) (uv.y * 1.7))
+  n =: (noise2((p + vec2((time * 0.13) (time * 0.42)))) * 0.62) + (noise2(((p * 2.3) + vec2((0 - (time * 0.1)) (time * 0.7)))) * 0.38)
+  r =: distance(uv vec2(0.5 0.62)) * 2
+  k =: smoothstep(1 0.15 (r + ((0.5 - n) * 0.9)))
+  on =: smoothstep(0.5 1.4 (time - b.x)) * (1 - smoothstep(0.3 1.3 (time - b.y)))
+  =>: vec4(color.rgb (color.a * k * on * smoothstep(0.5 1.05 world-pos.y)))
+
+# The spring's own pool: rings run out from where the water comes up, and that is white.
+defshader well(uv color):
+  p =: (uv - vec2(0.5 0.42)) * vec2(1.5 1)
+  r =: length(p) + (0.07 * noise2(((uv * 7) + vec2(0 time))))
+  ring =: smoothstep(0.25 0.75 sin(((r * 34) - (time * 6))))
+  c =: mix(color.rgb vec3(0.55 0.68 0.98) (ring * smoothstep(0.6 0.2 r)))
+  =>: vec4(mix(c vec3(0.93 0.96 1) smoothstep(0.2 0.1 r)) color.a)
+defshader-vertex upwell(pos):
+  beat =: noise2(vec2((uv.x * 6) (time * 2.6))) - 0.3
+  =>: pos + vec3(0 (max(world-normal.y 0) * 0.12 * beat) 0)
+defshader upwell(uv color):
+  n =: noise2(vec2((uv.x * 14) ((uv.y * 5) - (time * 2.2))))
+  =>: vec4(mix(color.rgb vec3(0.84 0.88 0.96) max(smoothstep(0.5 0.56 n) (0.55 * smoothstep(0.9 0.98 world-normal.y)))) color.a)
+
+# ---- when it began, and when it stopped ----
+
+defn low-cells(room): filterv(\((get(mark-at(room _.0 _.1) "is") == "low") || bed?(room _.0 _.1)) cells-where(room \(ground?(room _1 _2))))
+
+POOL =: '#4d6db2'
+FALL =: '#6f8ac4'
+ALWAYS =: -100          # seconds: it has been there for long, or
+NEVER =: 100000         # goes on for good
+TORN =: 90              # ticks that one that has stopped is still drawn
+
+# The level at which the water just stands over floor of a need, by `floor-y` and `water-y`.
+defn wets-at(need): need - (SKIN-DEEP / RISE)
+
+# How far along something is, 0 to 1, when `soft` of it is k.
+defn unsoft(k): 0.5 - clojure::math/sin((clojure::math/asin((1 - (2 * k))) / 3.0))
+
+# Ground of a need under water: [born gone], in seconds, or nil when it is dry. Falls live a little
+# longer than the water over their floor, which is told from the run of the level in `s.pic`.
+defn wet-since(s need):
+  c =: wets-at(need)
+  run =: get-in(pic-of(s) ["levels" "water"])
+  real =: get(s.world.state "water")
+  turns? =: run && (run.to == real) && ((run.from > c) != (run.to > c))
+  at =: if(turns? (run.at + (run.ticks * unsoft(((c - run.from) / (run.to - run.from))))) 0)
+  up? =: real > c
+  =>:
+    cond:
+      not(turns?): when(up? vector(ALWAYS NEVER))
+      up?: when((s.t >= at) vector((at / 60.0) NEVER))
+      (s.t < at): vector(ALWAYS NEVER)
+      (s.t < (at + TORN)): vector(ALWAYS (at / 60.0))
+      else: nil
+
+# The picture of the water is the same for as long as no level moves and no fall grows or tears.
+defn water-key(s now):
+  run =: get-in(pic-of(s) ["levels" "water"])
+  =>: vector(now when(run vector(run.at (s.t < (run.at + run.ticks + TORN)))))
+
+# ---- falls ----
+
+# How low a fall goes from the water of a cell over its side [dx dy], or nil if it does not. With
+# nothing below it goes down into the haze.
+ABYSS =: -0.9
+defn fall-foot(s lv top x y):
+  over =: ground?(s.room x y) && not(standing-in?(s.room x y))
+  foot =:
+    cond:
+      stair?(s.room x y): nil
+      over: max(floor-y(s.room x y) if(wet?(mark-at(s.room x y)) water-top(s.room x y lv) -9))
+      else: (rock-y(s.room x y) || ABYSS) - 0.1
+  =>: when((foot && ((top - foot) > 0.12)) (top - foot))
+
+SIDES =:: [[-1, 0], [1, 0], [0, 1]]
+
+# Water that is there or has just gone: its cell, its top, its times, and how deep it falls to the west,
+# the east and the south. To the north nobody sees it.
+defn wet-cell(s lv p):
+  need =: need-of(mark-at(s.room p.0 p.1))
+  since =: wet-since(s need)
+  =>:
+    when since:
+      gone? =: since.1 != NEVER
+      top =: if(gone? (floor-y(s.room p.0 p.1) + 0.02) max(water-top(s.room p.0 p.1 lv) (floor-y(s.room p.0 p.1) + 0.01)))
+      =>: hash-map("x" p.0 "y" p.1 "top" top "since" since "gone" gone? "deep" mapv(\(fall-foot(s lv top (p.0 + _.0) (p.1 + _.1))) SIDES))
+
+defn wet-cells(s lv): vec(keep(\(wet-cell(s lv _)) filterv(\(not(stair?(s.room _.0 _.1))) s.still.low)))
+
+# The pieces of a cell: a sheet for each side it goes over, a fan for each corner between two.
+CORNER =: 0.5
+defn fall-piece(mesh c x z rot a b): hash-map("mesh" mesh "pos" vector(x c.top z) "rot" rot "a" a "b" vector(b.0 b.1 c.since.0 c.since.1))
+defn pieces(by c):
+  w =: c.deep.0
+  e =: c.deep.1
+  s =: c.deep.2
+  x =: c.x
+  z =: c.y
+  on? =: \(boolean(get-in(by [_1 "deep" _2])))
+  free =: \(if(_ 0 1))
+  right =: x + 1 + CORNER
+  =>: remove(nil? vector(
+    when(w fall-piece("fall" c x (z + 0.5) (0 - (PI / 2)) vector(w w (x - 1 - CORNER) 1) vector(free(on?([x (z - 1)] 0)) free((s || on?([x (z + 1)] 0))))))
+    when((w && s) fall-piece("fall-corner" c x (z + 1) 0 vector(w s (x - CORNER) CORNER) [0 0]))
+    when(s fall-piece("fall" c (x + 0.5) (z + 1) 0 vector(s s x 1) vector(free((w || on?([(x - 1) z] 2))) free((e || on?([(x + 1) z] 2))))))
+    when((s && e) fall-piece("fall-corner" c (x + 1) (z + 1) (PI / 2) vector(s e (x + 1) CORNER) [0 0]))
+    when(e fall-piece("fall" c (x + 1) (z + 0.5) (PI / 2) vector(e e right 1) vector(free((s || on?([x (z + 1)] 1))) free(on?([x (z - 1)] 1)))))))
+
+defn falls-batch(mesh all):
+  mine =: filterv(\(_.mesh == mesh) all)
+  =>: batch(mesh mapv(\(_.pos) mine) hash-map("rots" mapv(\(_.rot) mine) "shader" "fall" "unlit" true "color" color-alpha(FALL 0.96)
+      "params" hash-map("a" mapv(\(_.a) mine) "b" mapv(\(_.b) mine))))
+
+# Mist at the foot of the deep ones, and a breath of it where the others come down.
+defn mist-batch(all):
+  mine =: filterv(\((_.mesh == "fall") && (_.a.0 > 0.3)) all)
+  deep? =: \(_.a.0 > 1)
+  at =:
+    fn(p):
+      out =: if(deep?(p) 0.55 0.42)
+      =>: v3-add(p.pos vector((out * clojure::math/sin(p.rot)) (if(deep?(p) 0.35 0.12) - min(p.a.0 (p.pos.1 - 0.5))) (out * clojure::math/cos(p.rot))))
+  =>: when(seq(mine) hash-map("billboard" "stone" "billboards" vec(mapcat(at mine)) "ws" mapv(\(if(deep?(_) 2.3 1.25)) mine) "hs" mapv(\(if(deep?(_) 1.5 0.5)) mine)
+      "colors" mapv(\(if(deep?(_) if(((_.pos.1 - _.a.0) < 0.5) '#a2a3c048' '#a2a3c078') '#a4b0d860')) mine) "shader" "mist" "blend" "add" "unlit" true
+      "params" hash-map("b" mapv(\(vector(_.b.2 _.b.3 (_.pos.0 * 1.37))) mine))))
+
+# ---- what lies flat ----
+
+# Which way the water of a cell runs: over its own edge, first of all to the front, or to the
+# nearest cell that has one.
+defn own-way(c):
+  w =: c.deep.0
+  e =: c.deep.1
+  s =: c.deep.2
+  =>:
+    cond:
+      s: vector(0 1)
+      e: vector(1 0)
+      w: vector(-1 0)
+      else: nil
+defn way(cells c):
+  far =: \(abs((_.x - c.x)) + abs((_.y - c.y)))
+  near =: when(not(own-way(c)) first(sort-by(far filterv(own-way cells))))
+  =>:
+    cond:
+      own-way(c): own-way(c)
+      nil?(near): vector(1 0)
+      (near.x == c.x): vector(0 1)
+      else: vector(if((near.x > c.x) 1 -1) 0)
+
+defn pools-batch(by cells):
+  flat =: filterv(\(not(_.gone)) cells)
+  rims =:
+    fn(c): conj(mapv(\(if(_ 1 0)) c.deep) if(get-in(by [[c.x (c.y - 1)] "deep" 2]) 1 0))
+  =>: batch("plane" mapv(\(vector((_.x + 0.5) _.top (_.y + 0.5))) flat) hash-map("shader" "pool" "unlit" true "color" color-alpha(POOL 0.95)
+      "params" hash-map("flow" mapv(\(way(cells _)) flat) "rims" mapv(rims flat))))
+
+# On the stairs of Clash it runs down over the treads, out from under the stone at their head.
+defn rills-batch(s):
+  since =: \(wet-since(s get(mark-at(s.room _ 6) "need")))
+  mine =: filterv(\((get(mark-at(s.room _ 6) "is") == "low") && since(_)) [3 22])
+  drop =: (STAIRS.top - STAIRS.foot) / 8.0
+  =>: batch("rill" mapv(\(vector((_ + 0.5) ((STAIRS.top - (0.5 * drop)) + 0.07) STAIRS.from)) mine) hash-map("shader" "rill" "unlit" true "color" color-alpha(FALL 0.95)
+      "params" hash-map("n" 8 "deep" 0.25 "drop" drop "b" mapv(since mine))))
+
+defn waters-view(s):
+  cells =: wet-cells(s level(s "water"))
+  by =: into({} mapv(\(vector(vector(_.x _.y) _)) cells))
+  all =: vec(mapcat(\(pieces(by _)) cells))
+  =>: vec(remove(nil? vector(
+    pools-batch(by cells)
+    when(not(lay(s.room).base) rills-batch(s))
+    falls-batch("fall" all)
+    falls-batch("fall-corner" all)
+    mist-batch(all))))
+
+# ---- the spring ----
+
+# The water comes up in the mouth of the stone, in a white swell, and goes over its sill into the
+# crack before it.
+defn spring-3d(s):
+  lv =: level(s "water")
+  p =: v3-add(spot-of(s "water") [0 0.32 0])
+  k =: clamp(lv 0 1)
+  y =: 0.24 + (0.12 * k)
+  =>:
+    concat:
+      vector: merge(stony(0.6) hash-map("mesh" "spring" "pos" p "color" '#8d7074'))
+      when (lv > 0):
+        vector:
+          hash-map("mesh" "plane" "pos" v3-add(p vector(0 y 0.13)) "scale" [0.56 1 0.56] "shader" "well" "unlit" true "color" POOL)
+          hash-map("mesh" "sphere" "pos" v3-add(p vector(0 (y - 0.01) 0.1)) "scale" vector(0.42 ((0.05 + (0.02 * lv)) * k) 0.34) "shader" "upwell" "unlit" true "color" '#6f8ac4')
+          hash-map("mesh" "fall" "pos" v3-add(p vector(0 y 0.41)) "scale" [0.54 1 1] "shader" "fall" "unlit" true "color" color-alpha(FALL 0.96) "params" hash-map("a" [0.42 0.42 0 0.54] "b" vector(1 1 ALWAYS NEVER)))

@@ -1,0 +1,206 @@
+!ys-0
+
+# The language of the steles, without a picture. A sentence is a vector of
+# words. Eleven words: six things (TOR door, MIR water, SOL lamp, RU lift, LO plate, VEI bridge), PA "astir"
+# (a door open, water flowing, a lamp lit), TI "three", NU "not", SA "when", and
+# KA "as".
+#
+#   number    a run of PA and TI, worth 1 or more
+#   clause    [NU] thing [number] [NU number] | [NU] thing [NU] KA thing
+#   sentence  clause | SA clause clause
+#
+# A number is 3 for every TI, plus 1 for every PA after the last TI, minus 1 for
+# every other PA: "TI PA" is 4 and "PA TI" is 2, as VI and IV are in Roman
+# numerals. With no TI every PA adds 1. "PA PA PA TI" is 0, and no number.
+#
+# A thing has levels: 0 and 1, or 0 to its `top` for a great one. A number n
+# after it is "at least n", and NU before the number is "less than n".
+# So "MIR PA" is water at 1 or more, "MIR PA PA" at 2, "MIR NU PA" at 0,
+# "MIR NU PA PA" at 1 or less, and "MIR PA NU PA PA" at 1 and no more. "MIR PA
+# NU PA" asks for 1 at least and less than 1: it clashes with itself. A thing with
+# fewer levels takes a number above its top as its top, so "TOR TI" opens a door.
+#
+# "MIR KA SOL" is water at least as astir as the lamp, and "MIR NU KA SOL" water
+# less astir than it. Only the first thing is asked to move: the level of the
+# second is read from the room (the highest, where there are several). A thing
+# with fewer levels is as astir as it can be at its top. No water is less astir
+# than a lamp at 0, so then the stele clashes with itself, until the lamp rises.
+#
+# "NU TOR PA" is whatever is not a door, astir, and "NU TOR KA SOL" whatever is
+# neither a door nor a lamp, as astir as the lamp. After SA the first clause is
+# read from the room and the second is made so while the first holds.
+#
+# A sentence does not set a level. It says where the level may be, and the
+# thing stays as near its rest as that lets it.
+#
+# A lift is a thing like the others: its level is how high it stands ("RU TI" at 3 or
+# more). What that opens is another matter, for src/20-room.ys: its level has to be met
+# exactly. So has that of a bridge, whose level is the way it points.
+#
+# A plate is at 1 while you stand on it, and at 0 while you do not (src/20-room.ys says so by
+# its `rest`). That is no stele's to say: whatever a clause asks to move, a plate is left out,
+# also from "NU SOL PA". So it is only read, after SA and after KA.
+
+KINDS =:: {TOR: door, MIR: water, SOL: lamp, RU: lift, LO: plate, VEI: bridge}
+MOST =: 9
+
+defn top-of(t): get(t "top" 1)
+defn rest-of(t):
+  cond:
+    number?(t.rest): t.rest
+    t.rest: 1
+    else: 0
+
+defn digit?(w): (w == "PA") || (w == "TI")
+defn run-of(ws): vec(take-while(digit? ws))
+
+# What a run of PA and TI is worth. The PAs that follow the last TI add, and so
+# do all of them where there is no TI.
+defn worth(run):
+  tis =: count(filter(\(_ == "TI") run))
+  adding =: count(take-while(\(_ == "PA") reverse(run)))
+  taking =: count(run) - (tis + adding)
+  =>: ((3 * tis) + adding) - taking
+
+# The clause at the head of ws and the words left over, or nil: {"kind" "others"
+# "lo" "hi"} for one with a number, {"kind" "others" "as" kind "less" bool} with KA.
+defn clause-at(ws):
+  outer =: first(ws) == "NU"
+  a =: if(outer rest(ws) ws)
+  kind =: get(KINDS first(a))
+  b =: rest(a)
+  less =: first(b) == "NU"
+  k =: if(less rest(b) b)
+  =>: when(kind if((first(k) == "KA") as-clause(kind outer less rest(k)) marks-clause(kind outer b)))
+
+defn as-clause(kind outer less ws):
+  y =: get(KINDS first(ws))
+  =>: when(y vector(hash-map("kind" kind "others" outer "as" y "less" less) vec(rest(ws))))
+
+# No number before the NU is fine, but one worth nothing is a mistake on either
+# side of it. The tiles are counted off by the length of a run, not its worth.
+defn marks-clause(kind outer b):
+  least =: run-of(b)
+  c =: drop(count(least) b)
+  neg =: (first(c) == "NU") && digit?(second(c))
+  under =: if(neg run-of(rest(c)) [])
+  lo =: worth(least)
+  hi =: if(neg dec(worth(under)) MOST)
+  left =: if(neg drop((count(under) + 1) c) c)
+  ok =: (seq(least) || neg) && (empty?(least) || (lo > 0)) && (hi >= 0)
+  # Only a NU can ask for less than the least: a number past MOST is just high.
+  torn =: neg && (lo > hi)
+  =>: when(ok vector(hash-map("kind" kind "others" outer "lo" lo "hi" hi "torn" torn) vec(left)))
+
+# {"idle" true} for no words, {"do" clause} or {"on" clause "do" clause} for a
+# sentence, {"torn" true} for one that asks for more than it allows ("MIR PA NU
+# PA"), nil for words that are not one.
+defn whole(torn m): if(torn hash-map("torn" true) m)
+defn plain(c): dissoc(c "torn")
+
+defn parse(ws):
+  cond:
+    empty?(ws): hash-map("idle" true)
+    (first(ws) == "SA"):
+      c1 =: clause-at(rest(ws))
+      c2 =: when(c1 clause-at(c1.1))
+      =>: when((c2 && empty?(c2.1)) whole((c1.0.torn || c2.0.torn) hash-map("on" plain(c1.0) "do" plain(c2.0))))
+    else:
+      c =: clause-at(ws)
+      =>: when((c && empty?(c.1)) whole(c.0.torn hash-map("do" plain(c.0))))
+
+# What a clause speaks of. With NU in front, neither its own kind nor the kind
+# it compares with.
+defn spoken-of?(c t): if(c.others ((t.kind != c.kind) && (t.kind != c.as)) (t.kind == c.kind))
+defn targets(things c): filter(\(spoken-of?(c _)) things)
+defn movable(things c): filter(\(_.kind != "plate") targets(things c))
+
+# The highest level among the things of a kind, 0 where there are none.
+defn level-of-kind(things state kind): reduce(max 0 map(\(get(state _.id)) filter(\(_.kind == kind) things)))
+
+# The least and the most a clause lets t be at in this state: [least most].
+defn span(things state c t):
+  y =: when(c.as level-of-kind(things state c.as))
+  cond:
+    not(y): vector(min(c.lo top-of(t)) c.hi)
+    c.less: vector(0 (y - 1))
+    else: vector(min(y top-of(t)) top-of(t))
+defn within?(s v): (s.0 <= v) && (v <= s.1)
+defn holds?(things state c): every?(\(within?(span(things state c _) get(state _.id))) targets(things c))
+defn rest-state(things): reduce(\(assoc(_1 _2.id rest-of(_2))) {} things)
+
+# The steles that speak in this state: whole sentences, not switched off, and
+# after SA only while the first clause holds.
+defn speaking(things state parsed off):
+  filterv _ range(count(parsed)):
+    fn(i):
+      p =: nth(parsed i)
+      =>: p && p.do && not(contains?(off i)) && (not(p.on) || holds?(things state p.on))
+
+# [stele thing least most] for everything the steles `is` ask for in this state.
+defn forces(things state parsed is):
+  mapcat _ is:
+    fn(i):
+      c =: get(nth(parsed i) "do")
+      =>: mapv(\(into(vector(i _.id) span(things state c _))) movable(things c))
+
+# The steles that leave a thing no level: one asks for more than another allows.
+defn clash-with(g a): mapcat(\(when((a.2 > _.3) vector(a.0 _.0))) g)
+defn clash-in(g): mapcat(\(clash-with(g _)) g)
+defn clashing(fs): set(mapcat(clash-in vals(group-by(second fs))))
+
+# The level a thing takes: as near its rest as the steles let it, or the least
+# they ask for when they leave it none.
+defn level-of(fs t):
+  mine =: filter(\(_.1 == t.id) fs)
+  lo =: reduce(max 0 map(\(_.2) mine))
+  hi =: reduce(min top-of(t) map(\(_.3) mine))
+  =>: max(lo min(hi rest-of(t)))
+
+# Lets the steles speak until nothing changes, or until a state comes back.
+# {"state" "live" "clash"} when the room comes to rest, with the steles that
+# disagree there: on the way a thing may be left no level for a moment, and that
+# is no clash yet. {"spin" states} when it goes round, with every state it goes
+# through. `past` is the states so far, `state` the last of them.
+defn run-from(things parsed off past):
+  state =: peek(past)
+  is =: speaking(things state parsed off)
+  fs =: forces(things state parsed is)
+  new =: reduce(\(assoc(_1 _2.id level-of(fs _2))) {} things)
+  cond:
+    (new == state): hash-map("state" state "live" set(is) "clash" clashing(fs))
+    some(\(_ == new) past): hash-map("spin" vec(drop-while(\(_ != new) past)))
+    else: run-from(things parsed off conj(past new))
+
+# What stele i says in a state: whether it speaks, and what it asks of each thing.
+defn voice(things parsed off state i):
+  is =: filter(\(_ == i) speaking(things state parsed off))
+  =>: vector(count(is) vec(forces(things state parsed is)))
+defn steady?(things parsed off states i): count(distinct(map(\(voice(things parsed off _ i)) states))) == 1
+
+# Steles that clash go silent, both of them. When the room never rests, those
+# that do not say the same all the way round go silent. Then the room settles
+# again from its rest.
+defn settle-off(things parsed off):
+  r =: run-from(things parsed off vector(rest-state(things)))
+  cond:
+    r.spin: settle-off(things parsed into(off remove(\(steady?(things parsed off r.spin _)) range(count(parsed)))))
+    seq(r.clash): settle-off(things parsed into(off r.clash))
+    else: assoc(r "off" off)
+
+defn status(parsed r i):
+  p =: nth(parsed i)
+  cond:
+    not(p): "broken"
+    p.idle: "idle"
+    p.torn: "clash"
+    contains?(r.off i): "clash"
+    contains?(r.live i): "on"
+    else: "waiting"
+
+# What the room is like under these sentences: {"state" {thing: level}
+# "status" [one of idle, on, waiting, broken, clash for each stele]}.
+defn settle(things sentences):
+  parsed =: mapv(parse sentences)
+  r =: settle-off(things parsed set(vector()))
+  =>: hash-map("state" r.state "status" mapv(\(status(parsed r _)) range(count(parsed))))

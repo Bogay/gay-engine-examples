@@ -1,0 +1,122 @@
+!ys-0
+
+# The order stone: the rite cut in stone, a line to a row, from the top down. A row is the
+# mark of the stele, as many strokes as the number of the slot, as they are cut beside that slot
+# on the stele (src/52-count.ys), and the word it brings, or a cut frame when it empties the slot.
+# The row of the line to be spoken next glows, those spoken are dark.
+#
+# The stone is a plain slab with a sunken panel (assets/order.glb), and a row is set into it from
+# small pieces (mark-N, notch, tablet-WORD), so the same pieces serve any rite.
+#
+# It stands on rock of its own behind the terrace you come in on, in the row of the plan that is
+# all wall, so no rule and no step knows of it. Where that is: `order-lay` in src/48-lay.ys.
+
+ORDER-UP =: 0.85                    # over the floor before it, to be seen past the third stele
+ORDER-YAW =: -0.2
+ORDER-LEAN =: -0.1
+ORDER-READ =:: {yaw: -0.3, pitch: 0.1, fill: 580}
+
+# As in the asset script.
+SILL =: 0.34
+PANEL-TALL =: 2.6
+THICK =: 0.22
+PANEL-DEEP =: 0.07
+
+defn order-spot(room):
+  o =: lay(room).order
+  c =: first(o.by)
+  =>: vector(o.at.0 (floor-y(room c.0 c.1) + ORDER-UP) o.at.1)
+defn order-turn(room): m4-compose(order-spot(room) vector(ORDER-LEAN ORDER-YAW 0) 1)
+defn by-order?(room pos): boolean((room.rite && some(\(_ == pos) lay(room).order.by)))
+
+# The camera before it: the whole panel in the picture.
+defn order-shot(room):
+  mid =: SILL + (PANEL-TALL / 2)
+  tall =: PANEL-TALL + 0.1
+  =>: shot(m4-apply(order-turn(room) vector(0 mid THICK)) ORDER-READ.yaw ORDER-READ.pitch (tall * (H / (ORDER-READ.fill * 2 * HALF-TALL))) assoc(far-off(room) count(room.steles) 1))
+defn close-to-order(s): close-to(s count(s.room.steles))
+
+# ---- which lines it shows ----
+
+# The lines cut in it: all of them in a room that is `ahead`, else only the next.
+defn carved-lines(s):
+  n =: count(s.room.rite)
+  =>: vec(if(s.room.ahead range(n) if((s.line < n) vector(s.line) [])))
+
+# Reading it keeps a rubbing of the lines it shows (`lines`, a sorted list of their numbers).
+defn order-rubbed(s): assoc(s "lines" vec(sort(distinct(concat(s.lines carved-lines(s))))))
+
+# Which row is alight, going over from one to the next when the film of a line brings the
+# camera home (`row` in `look`), so it is seen by whoever stands before the stone.
+defn row-wanted(s): if((s.tour && (s.t < (s.tour.home + 6))) (s.line - 1) s.line)
+defn row-lit(row i): clamp((1 - abs((row - i))) 0 1)
+defn row-spent(row i): clamp((row - i) 0 1)
+
+# ---- the picture ----
+
+LINE-TALL =: 0.5
+COLUMNS =:: {mark: -0.45, tally: -0.045, word: 0.36}
+# The front of a piece lies almost level with the stone round the panel.
+SET-IN =: THICK - 0.06
+
+defn row-size(n): min(1 (5.0 / max(n 1)))
+defn row-y(n i): (SILL + (PANEL-TALL / 2)) + ((((n - 1) / 2.0) - i) * LINE-TALL * row-size(n))
+
+defn piece(name x y k lit spent):
+  stone =: color-mix(color-mix('#9a7c74' '#c98a5c' lit) '#5f4c56' spent)
+  cut =: color-mix(color-mix('#d9a052' CORE lit) '#30263a' spent)
+  =>: merge(stony(0.45) hash-map("mesh" name "pos" vector(x y SET-IN) "scale" k "color" stone
+      "parts" hash-map("Glow" hash-map("shader" nil "unlit" true "color" cut))))
+
+defn order-rows(s):
+  room =: s.room
+  row =: s.look.row
+  n =: count(room.rite)
+  k =: row-size(n)
+  shown =: carved-lines(s)
+  rows =: mapv(\(vector(nth(room.rite _) row-y(n _) row-lit(row _) row-spent(row _))) shown)
+  =>:
+    concat:
+      mapcat _ rows:
+        fn(r):
+          =>: vector(
+            piece(str("mark-" sign-of(room r.0.stele)) (COLUMNS.mark * k) r.1 k r.2 r.3)
+            piece(str("tablet-" (r.0.word || "none")) (COLUMNS.word * k) r.1 k r.2 r.3))
+      map _ rows:
+        fn(r):
+          color =: color-mix(color-mix('#d9a052' CORE r.2) '#75606a' r.3)
+          =>: tally((r.0.slot + 1) vector((COLUMNS.tally * k) r.1 ((THICK - PANEL-DEEP) + 0.03)) (0.2 * k) (0.36 * k) color)
+
+defn order-3d(s):
+  room =: s.room
+  n =: count(room.rite)
+  close =: close-to-order(s)
+  row =: s.look.row
+  sign =: invite(s count(room.steles)) * (1 - close)
+  breath =: 0.42 + (0.25 * sign) + (0.08 * clojure::math/sin((s.t * 0.05)))
+  bar =:
+    fn(i):
+      k =: row-lit(row i)
+      =>: when((k > 0) hash-map("mesh" "cube" "unlit" true "pos" vector(0 row-y(n i) (THICK - PANEL-DEEP)) "scale" vector(1.5 ((LINE-TALL * row-size(n)) - 0.02) 0.012) "color" color-mix('#4a3c4c' '#d08a34' k)))
+  warm =:
+    fn(i):
+      k =: row-lit(row i) * breath * (1 - (0.6 * close))
+      =>: when((k > 0) mapv(\(glow3(vector(_ row-y(n i) (THICK + 0.12)) 1.5 color-alpha('#ffc857' k))) [-0.45 0.4]))
+  # The rim goes round the sunken panel.
+  group =:
+    hash-map("pos" order-spot(room) "rot" vector(ORDER-LEAN ORDER-YAW 0) "group" vec(concat(
+      vector(merge(stony(0.8) hash-map("mesh" "order" "color" '#a78a80' "parts" hash-map("Dark" hash-map("color" '#5a4854')))))
+      keep(bar range(n))
+      made-for(\(vec(order-rows(_))) s "order" vector(s.n room.rows room.rite carved-lines(s) row))
+      mapcat(warm range(n))
+      order-slips(s)
+      rim-3d(s vector(0 (SILL + (PANEL-TALL / 2)) (THICK + 0.012)) 1.62 (PANEL-TALL + 0.12) (0.7 * sign)))))
+  # Before it a light stands to the left and above, for the cuts' walls.
+  lamp =: hash-map("light3d" true "pos" m4-apply(order-turn(room) [-1.7 3.2 1.7]) "color" '#ffd9b0' "range" 5 "energy" (1.1 * close))
+  =>: when((n > 0) if((close > 0) vector(lamp group) vector(group)))
+
+defn order-rock(room):
+  y =: when(lay(room).order order-spot(room).1)
+  =>:
+    batch "column-1" mapv(\(vector((_.0 + 0.5) y (_.1 + 0.5))) lay(room).order.cells):
+      merge(stony(0.75) hash-map("rots" [0 1.5707963 0] "scale" 1.04 "color" '#8d7078'))

@@ -1,0 +1,73 @@
+!ys-0
+
+# The paper, and the notebook on the back of it: your own guess at what each sign means, as in
+# wordhenge/src/35-notes.ys. The game never says whether a guess is right.
+#
+# Tab holds the paper up, and it stays until Tab or Escape. On the one side are the rubbings, on the other the
+# notes; Left and Right turn it over, and it comes up with the side you last had. While it is up the room waits (its clock
+# `t` stands still) and every key is the paper's, so a note can hold any letter.
+#
+#   s.seen    the signs met so far, in the order they turned up
+#   s.notes   {sign: note}, kept from room to room and saved as the paper goes down
+#   s.paper   {open side at turn clock}: whether it is up; "rubs" or "notes"; which of `seen` is chosen;
+#             how far it is turned, 0 (rubbings) to 1; ticks for the caret
+#   s.composing   what an input method has not finished yet
+
+NOTE-MAX =: 10
+NOTES-SLOT =: "wordhenge-3d"
+FLIP-RUN =: 16          # ticks in which the paper turns over
+NEW-PAPER =:: {open: false, side: rubs, at: 0, turn: 0, clock: 0}
+
+# The words of the steles, of the lines to come and of the hand.
+defn signs-met(seen room):
+  words =: concat(apply(concat first-slots(room)) rite-words(room) vector(room.hand))
+  =>: vec(distinct(concat(seen remove(nil? words))))
+
+defn note-of(s word): when(seq(get(s.notes word)) get(s.notes word))
+defn paper-up?(s): boolean(get-in(s ["paper" "open"]))
+defn writing?(s): paper-up?(s) && (s.paper.side == "notes")
+defn sign-chosen(s): nth(s.seen s.paper.at)
+
+defn paper-put(s more): assoc(s "paper" merge(s.paper more))
+defn paper-shut(s): dissoc(paper-put(s {"open" false}) "composing")
+defn turned-over(s): dissoc(paper-put(s hash-map("side" if((s.paper.side == "notes") "rubs" "notes"))) "composing")
+defn other-sign(s d): paper-put(s hash-map("at" mod((s.paper.at + d) count(s.seen)) "clock" 0))
+defn note-typed(s in):
+  word =: sign-chosen(s)
+  old =: get(s.notes word "")
+  # An emoji cut in half would be none.
+  new =: type-into(old in)
+  new =: if((count(new) > NOTE-MAX) subs(new 0 NOTE-MAX) new)
+  s =: if((new == old) s use(assoc-in(s ["notes" word] new) "write" true))
+  =>: assoc(s "composing" get-in(in ["preedit" "text"]))
+
+defn either(in k): boolean((get(in.pressed k) || get(in.repeated k)))
+defn paper-keys(s in):
+  notes =: writing?(s)
+  cond:
+    # Tab brings it up.
+    not(paper-up?(s)): use(merge(paper-put(s {"open" true "clock" 0}) {"leaf" 0}) "tab" read-any?(s))
+    # While an input method is composing, the keys are its own.
+    (notes && in.preedit): note-typed(s in)
+    (in.pressed.tab || in.pressed.escape): use(paper-shut(s) "shut" true)
+    (in.pressed.left || in.pressed.right): use(turned-over(s) "turn" true)
+    not(notes): s
+    either(in "up"): use(other-sign(s -1) "choose" true)
+    either(in "down"): use(other-sign(s 1) "choose" true)
+    else: note-typed(s in)
+
+# The paper on its way up or down, or over. This goes on whether the room waits or not.
+defn paper-moved(s):
+  p =: s.paper
+  turn =: nearer(p.turn if((p.side == "notes") 1 0) (1.0 / FLIP-RUN))
+  sheet =: nearer(s.look.sheet if(p.open 1 0) (1.0 / SHEET-RUN))
+  =>: assoc-in(paper-put(s hash-map("turn" turn "clock" if(p.open (p.clock + 1) 0))) ["look" "sheet"] sheet)
+
+# What the engine is asked for: an input method by the caret while you write, and the notes saved as
+# the paper goes down.
+defn paper-asks(old new):
+  =>: vec(remove(nil? vector(
+    when((writing?(new) && (not(writing?(old)) || (note-caret(old) != note-caret(new)))) hash-map("ime" note-caret(new)))
+    when((writing?(old) && not(writing?(new))) {"ime" false})
+    when((paper-up?(old) && not(paper-up?(new))) save-effect({"notes" new.notes} NOTES-SLOT)))))
+defn saved-notes(env): get(load-save(env {"notes" {}} NOTES-SLOT) "notes")

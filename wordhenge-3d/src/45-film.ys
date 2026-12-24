@@ -1,0 +1,178 @@
+!ys-0
+
+# What the camera looks at, and the short film of a line that is spoken.
+#
+# The rules act the moment you press Enter (`speak`, src/25-play.ys). `film` then sets the
+# picture's own clock back: the tile falls when the camera has come to its stele, the water
+# and the lamp move when it has come to them, and being caught (src/62-caught.ys) is shown when it is back with you.
+# While `s.tour` is there walking waits (`think`, main.ys); Enter ends it at once.
+#
+#   s.tour   {n word at aim leave go land fx effect home end}: the stele, and the clock at each step
+#   s.rubs   {stele: words}: a rubbing of each stele that has been seen from near
+#   s.lines  the numbers of the lines read on the order stone (src/55-order.ys)
+
+# All in ticks, sixty to the second.
+STRIKE =: 22        # the camera stays so long to see you strike the ground (src/58-call.ys)
+TO-STELE =: 30      # from you to the stele, and longer from far away (`way-there`)
+FLY =: 16           # the tile comes down from over the stone, and then falls in (DROP)
+SEE-TILE =: 10      # it is looked at
+TO-EFFECT =: 36
+LEAD =: 10          # the water starts to move so long before the camera is there
+SEE-EFFECT =: 38    # and longer for a lift, until it stands (`see-out`)
+TO-YOU =: 32
+READ-IN =: 30       # going up to a stone to read it,
+READ-OUT =: 24      # and back
+SHOW-EASE =: 34     # to what a tile you moved has changed, and to the stele again
+SWING =: 18         # and so many more for each radian the camera has to go round
+OVER-EASE =: 44
+SEEN =: 0.85        # how near it is when the words count as read
+
+# What a line changed: the things whose level is another, and the floor they turned.
+defn changed-things(old new): filterv(\(get(old.world.state _.id) != get(new.world.state _.id)) new.room.things)
+defn turned-cells(old new):
+  =>: cells-where(new.room \(open?(new.room old.world.state _1 _2) != open?(new.room new.world.state _1 _2)))
+
+defn swing(a b): int((SWING * abs((a.yaw - b.yaw))))
+# Two ticks more for each cell past the eighth, at most half a second, and the way round.
+defn way-there(s n):
+  goal =: stele-shot(s.room n)
+  =>: TO-STELE + int(clamp((2 * (v3-len(v3-sub(s.look.shot.at goal.at)) - 8)) 0 30)) + swing(s.look.shot goal)
+
+# A lift and a bridge are watched until they have come to a stand, and a moment more.
+STANDING =: 14
+defn see-out(new things):
+  ticks =: mapv(\(get-in(new.pic ["levels" _.id "ticks"])) filter(\((_.kind == "lift") || (_.kind == "bridge")) things))
+  =>: reduce(max SEE-EFFECT map(\((_ - LEAD) + STANDING) ticks))
+
+defn start-tour(old new):
+  line =: next-line(old.room old.line)
+  t =: new.t
+  go =: way-there(old line.stele)
+  leave =: t + STRIKE
+  land =: leave + go + DROP
+  things =: changed-things(old new)
+  fx =: when(seq(things) (land + SEE-TILE))
+  home =: if(fx (fx + TO-EFFECT + see-out(new things)) (land + SEE-TILE + 8))
+  end =: home + TO-YOU
+  =>: hash-map("n" line.stele "word" line.word "at" t "aim" old.look.aim "leave" leave "go" go "land" land "fx" fx "home" home "end" end
+      "effect" when(fx effect-shot(new.room things turned-cells(old new))))
+
+# The picture's changes, which `remember` (src/42-moves.ys) began just now, set to the film.
+defn on-cue(p tour):
+  now =: tour.at + ANSWER
+  answer =: if(tour.fx ((tour.fx + TO-EFFECT) - LEAD) tour.land)
+  late =: \(if((_1 && (_1.at == now)) assoc(_1 "at" _2) _1))
+  drops =: conj(pop(p.drops) assoc(peek(p.drops) "at" (tour.land - DROP)))
+  levels =: into({} mapv(\(vector(_.0 late(_.1 answer))) p.levels))
+  bands =: when(p.bands vec(map-indexed(\(late(_2 if((_1 == tour.n) tour.land answer))) p.bands)))
+  # Being caught begins (`CAUGHT`) as the camera comes to rest on you.
+  =>: merge(p hash-map("drops" drops "levels" levels "bands" bands "swing" late(p.swing answer)) when((p.fell == tour.at) {"fell" (tour.end - 50)}))
+
+# Skipped: the tile is in, and the rest moves now.
+defn cut-short(s):
+  soon =: \(if((_1 && (_1.at > _2)) assoc(_1 "at" _2) _1))
+  p =: s.pic
+  drops =: mapv(\(soon(_ (s.t - DROP))) p.drops)
+  levels =: into({} mapv(\(vector(_.0 soon(_.1 s.t))) p.levels))
+  bands =: when(p.bands mapv(\(soon(_ s.t)) p.bands))
+  # A lift or a span that the line set going has still to come to its place (src/30-walk.ys).
+  swing =: soon(p.swing s.t)
+  lift =: when(lift-of(s.room) get(levels lift-of(s.room).id))
+  borne =: reduce(max 0 mapv(\(_.at + _.ticks) remove(nil? vector(swing lift))))
+  =>: assoc(s "borne" borne "pic" merge(p hash-map("drops" drops "levels" levels "bands" bands "swing" swing) when((p.fell && (p.fell > (s.t - 40))) {"fell" (s.t - 40)})))
+
+defn rubbed(s n): assoc-in(s ["rubs" n] vec(nth(s.slots n)))
+defn tour-over(s): assoc(rubbed(s s.tour.n) "tour" nil)
+
+defn film(old new in):
+  tour =: new.tour
+  cond:
+    (new.line > old.line):
+      tour =: start-tour(old new)
+      pic =: on-cue(new.pic tour)
+      =>: merge(new hash-map("tour" tour "pic" if((new.held == "left") assoc(pic "gap" gap-of(new)) pic)))
+    not(tour): new
+    go-on?(in): tour-over(cut-short(new))
+    (new.t >= tour.end): tour-over(new)
+    (new.t == tour.land): rubbed(new tour.n)
+    else: new
+
+# ---- where the camera is to be ----
+
+# What the camera is to show: one of these, or ["stele" n].
+ORDER =:: ["order"]
+YOU =:: ["you"]
+EFFECT =:: ["effect"]
+OVERVIEW =:: ["over"]
+NO-WAY =:: ["gap"]
+# Where it comes home to: you, or if you are caught with no way out, the way that is missing.
+defn home-aim(s): if(((s.held == "left") && get(s.pic "gap")) NO-WAY YOU)
+
+defn tour-aim(s):
+  tour =: s.tour
+  cond:
+    (s.t < tour.leave): tour.aim
+    (s.t >= tour.home): home-aim(s)
+    (tour.fx && (s.t >= tour.fx)): EFFECT
+    else: vector("stele" tour.n)
+
+# When a tile you moved has changed the room, the camera goes back from the stele to show you that,
+# once the tile is in its place, and comes again if you still read.
+SEE-ANSWER =: 104
+defn answering?(s l):
+  u =: when(l.answer (s.t - l.answer.at))
+  =>: boolean((u && (u >= if((l.aim.0 == "answer") 0 CARRY)) && (u < (CARRY + SEE-ANSWER))))
+
+defn aim-of(s l):
+  cond:
+    s.tour: tour-aim(s)
+    l.wide: OVERVIEW
+    s.held: home-aim(s)
+    s.won: YOU
+    answering?(s l): vector("answer" l.answer.at)
+    s.reading: read-stone(s)
+    else: YOU
+
+defn goal-shot(s l):
+  kind =: l.aim.0
+  cond:
+    (kind == "stele"): stele-shot(s.room l.aim.1)
+    (kind == "order"): order-shot(s.room)
+    (kind == "effect"): s.tour.effect
+    (kind == "over"): over-shot(s.room)
+    (kind == "gap"): s.pic.gap.shot
+    (kind == "answer"): l.answer.shot
+    else: assoc(you-shot(s.room l.cam) "dist" mix-num(lay(s.room).dist 10 drawn-in(s)))
+
+defn stone-aim?(aim): (aim == ORDER) || (aim.0 == "stele")
+defn ease-of(s aim old-aim from goal):
+  cond:
+    s.tour: get({"stele" s.tour.go "effect" TO-EFFECT "you" TO-YOU "gap" TO-YOU} aim.0)
+    ((aim.0 == "over") || (old-aim.0 == "over")): OVER-EASE
+    (stone-aim?(aim) && (old-aim.0 != "answer")): READ-IN
+    (stone-aim?(old-aim) && (aim == YOU)): READ-OUT
+    else: SHOW-EASE + swing(from goal)
+
+# The shot now: from where the camera was when it got its aim, slow at both ends.
+defn aimed(s l):
+  aim =: aim-of(s l)
+  goal =: goal-shot(s assoc(l "aim" aim))
+  l =: if((aim == l.aim) l merge(l hash-map("opening" nil "aim" aim "from" l.shot "since" (s.t - 1) "ease" ease-of(s aim l.aim l.shot goal))))
+  one =: l.opening
+  from =: if(one mix-shot(one.from one.to along(s one.at TO-WHOLE)) l.from)
+  =>: assoc(l "shot" mix-shot(from goal along(s l.since l.ease)))
+
+defn walking?(in): (axis(in ["left" "a"] ["right" "d"]) != 0) || (axis(in ["up" "w"] ["down" "s"]) != 0)
+
+# How near the camera is to stele n, 0 to 1.
+defn close-to(s n): nth(s.look.shot.near n)
+defn closeness(s): reduce(max 0 s.look.shot.near)
+
+# A rubbing of the stele or the order stone you read, once it is large enough to read.
+defn read-now(s):
+  aim =: s.look.aim
+  n =: when((not(s.tour) && (aim.0 == "stele")) aim.1)
+  cond:
+    (n && (close-to(s n) >= SEEN) && (get(s.rubs n) != nth(s.slots n))): rubbed(s n)
+    ((aim == ORDER) && not(s.tour) && (close-to-order(s) >= SEEN)): order-rubbed(s)
+    else: s

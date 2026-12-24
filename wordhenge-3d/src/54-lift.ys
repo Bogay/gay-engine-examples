@@ -1,0 +1,77 @@
+!ys-0
+
+# The lift: a slab on a shaft of stone that comes up out of a pit in the ground, and where the
+# terraces meet it. Nothing is written on it: how high it stands is seen in three ways.
+#
+#   the shaft has a brass band for each level, a storey apart, so as many are out of the
+#     ground as the level it stands at;
+#   a terrace has as many square sockets in its edge beside the lift as its height
+#     (src/52-count.ys), on the top and under the lip, and they are alight only while the
+#     lift stands at just that height;
+#   and then the seam between the two is alight as well: there you can step over.
+
+PIT =: 0.35                 # the ground under the slab lies so much lower
+SLAB =: 0.24                # as in the asset script
+LIFT-LIT =: '#c9f58c'       # what is alight for the lift, as warm is for the lamp and blue for water
+LIFT-DARK =: '#4a5236'
+
+defn lift-at?(room p): get(mark-at(room p.0 p.1) "is") == "lift"
+defn lift-of(room): first(filter(\(_.kind == "lift") room.things))
+
+# Where floor meets the lift: the way out to it from the lift, and the height of it.
+defn lift-joins(room):
+  thing =: lift-of(room)
+  p =: when(thing find-mark(room.cells thing.mark))
+  beside =: \(vector((p.0 + _.0) (p.1 + _.1)))
+  floor? =: \(ground?(room _.0 _.1) && not(standing-in?(room _.0 _.1)))
+  =>:
+    when p:
+      mapv _ filter(\(floor?(beside(_))) [[1 0] [-1 0] [0 1] [0 -1]]):
+        fn(d):
+          c =: beside(d)
+          h =: get(room.heights cell(room c.0 c.1) 0)
+          =>: hash-map("d" d "h" h "x" (p.0 + 0.5) "z" (p.1 + 0.5) "y" floor-y(room c.0 c.1))
+
+# How nearly the lift stands at height h, 0 to 1.
+defn flush(lv h): clamp((1 - (4 * abs((lv - h)))) 0 1)
+
+# What is set into one edge, alight in the colour `lit` as far as k. `out` is how far from the middle of the lift, `side` along the edge.
+defn join-3d(k j lit rim-lit):
+  across =: j.d.0 != 0
+  spot =:
+    fn(out side up): vector((j.x + if(across (j.d.0 * out) side)) (j.y + up) (j.z + if(across side (j.d.1 * out))))
+  size =:
+    fn(out side up): if(across vector(out up side) vector(side up out))
+  sides =: mapv(\((_ - ((j.h - 1) / 2.0)) * 0.29) range(j.h))
+  lay-in =:
+    fn(out up big color):
+      =>: batch("cube" mapv(\(spot(out _ up)) sides) hash-map("scale" big "unlit" true "color" color))
+  rim =: color-mix('#c3aeb0' rim-lit k)
+  pip =: color-mix('#150e1c' lit k)
+  =>: remove(nil? vector(
+    hash-map("mesh" "cube" "unlit" true "pos" spot(0.55 0 0.004) "scale" size(0.1 0.94 0.02) "color" color-mix('#3a2c3a' lit k))
+    lay-in(0.74 0.004 size(0.25 0.25 0.02) rim)
+    lay-in(0.74 0.012 size(0.18 0.18 0.02) pip)
+    lay-in(0.5 -0.3 size(0.04 0.25 0.25) rim)
+    lay-in(0.49 -0.3 size(0.04 0.18 0.18) pip)
+    when((k > 0) glow3(spot(0.75 0 0.15) 1.7 color-alpha(lit (0.5 * k))))))
+
+defn lift-3d(s):
+  thing =: lift-of(s.room)
+  p =: find-mark(s.room.cells thing.mark)
+  lv =: level(s thing.id)
+  y =: lift-y(s thing)
+  at =: \(vector((p.0 + 0.5) _ (p.1 + 0.5)))
+  top =: top-of(thing)
+  storey =: \(at((y - SLAB) - ((_ + 1) * LEVEL)))
+  =>:
+    concat:
+      vector:
+        merge(stony(0.6) hash-map("mesh" "lift" "pos" at(y) "color" '#f0ddcc' "parts" hash-map("Glow" hash-map("shader" nil "unlit" true "color" LIFT-LIT))))
+        glow3(at((y + 0.1)) 1.5 color-alpha(LIFT-LIT 0.16))
+      # Its word lies on the slab, and hangs on the shaft under it, to be read when the slab is up.
+      # On the slab it is cut less deep, or its near walls would hide it from so low a camera.
+      word-3d: at((y + 0.008)) "RU" [-1.5707963 0 0] [1.75 1.75 0.5] stir(s thing.id)
+      word-3d: v3-add(at((y - 0.72)) [0 0 0.31]) "RU" 0 1.05 stir(s thing.id)
+      map: \(merge(stony(0.6) hash-map("mesh" "shaft" "pos" storey(_) "color" '#d0b4aa' "parts" hash-map("Glow" hash-map("shader" nil "unlit" true "color" color-mix('#3a2a2a' BRASS clamp((4 * (lv - _)) 0 1))))))) range(top)
+      mapcat: \(join-3d(flush(lv _.h) _ LIFT-LIT '#33451c')) s.still.joins
