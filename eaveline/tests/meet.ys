@@ -65,6 +65,56 @@ kept =: json/load(json/dump(keep-all(assoc(s0 "met" {"edo" hash-set("tea") "yazd
 # What one was given to keep doesn't stand in the way of the next thing; what somebody waits for does.
 holding =: \(boolean(tells?(assoc(one "hand" _) one.folk.0 tale-of(one "tea"))))
 
+# The strangers. Each comes to one of its places out of the walker's sight, says its words and is in
+# the book, and goes once nobody looks.
+all-guests =: for([culture keys(CULTURES) guest get(CULTURES culture).meet.guests] vector(culture guest))
+around =: \(merge(_1 hash-map("stroll" merge(_1.stroll hash-map("x" _2.0 "z" _2.2 "y" (_2.1 + EYES) "talk" nil "guest-t" 0)))))
+# A walk of its own that begins `far` metres from one of the guest's places, looking away from it.
+defn before-guest(culture guest):
+  s =: merge(get(towns culture) hash-map("passing" false "gather" false "met" hash-map(culture disj(set(map(\(_.id) get(CULTURES culture).meet.guests)) guest.id)) "hour" ((guest.hours || [11]).0 + 0.2) "season" (guest.season || 0)))
+  spots =: filter(\(not(_.inside)) mapcat(\(get(s.places _ [])) guest.at))
+  try =:
+    fn([place yaw]):
+      at =: merge(s.stroll hash-map("x" (place.spot.0 + (20 * sin(yaw))) "z" (place.spot.2 + (20 * cos(yaw))) "yaw" (yaw + 3.14159) "talk" nil "guest-t" 0))
+      now =: guest-step(assoc(s "stroll" at))
+      =>: when(guest-in(now) now)
+  =>: first(keep(try for([place spots k range(6)] vector(place k))))
+defn guest-played(culture guest):
+  s =: before-guest(culture guest)
+  if nil?(s):
+    then: "never comes"
+    else:
+      who =: guest-in(s)
+      hidden =: not(in-sight?(s who.at))
+      walked =: nth(iterate(\(guest-step(folk-step(assoc(_ "t" (_.t + 0.1)) 0.1))) assoc-in(s ["stroll" "talk"] nil)) 60)
+      there =: guest-in(walked)
+      s =: all-said(begin-talk(s who.n))
+      again =: speech(s who).lines
+      # Round the corner from them.
+      left =: guest-step(assoc(s "stroll" merge(s.stroll hash-map("x" (who.at.0 + 30) "z" who.at.2 "yaw" -1.5708))))
+      =>: vector(hidden (there && ((count(there.trail) > 8) == boolean(guest.roams))) contains?(met-in(s) guest.id) (again == guest.later) nil?(guest-in(left)))
+defn about-lines(culture guest): count(split(text-wrap(guest.about (BOOK-BOX.2 - 180) hash-map("font" get(CULTURES culture).font "size" 16)) "\n"))
+mesh-names =: into({} map(fn([culture] let([make get-in(CULTURES [culture "meshes"])] vector(culture set(keys(make()))))) keys(CULTURES)))
+
+# In each culture that has arcades: somebody under one, and the walker three metres out on the street.
+defn under-arcade(culture):
+  s =: get(towns culture)
+  try =:
+    fn(e):
+      u =: 0.5 * e.p.len
+      c =: cos(e.p.yaw)
+      n =: sin(e.p.yaw)
+      spot =: \(vector((e.p.at.0 + (c * u) + (n * _)) 0 ((e.p.at.2 - (n * u)) + (c * _))))
+      in out =: vector(spot(-1.2) spot(1.8))
+      floor =: arcade-floor(s in.0 in.2)
+      when (floor && nil?(arcade-floor(s out.0 out.2))):
+        w =: merge(s.stroll hash-map("x" out.0 "z" out.2 "y" (floor-at(s out.0 out.2) + EYES) "yaw" e.p.yaw "pitch" 0 "talk" nil))
+        who =: merge(first(before-eyes(s "none").folk) hash-map("at" vector(in.0 floor in.2)))
+        s =: merge(s hash-map("stroll" w "folk" vector(who) "gather" false "cam" eyes-cam(w)))
+        =>: folk-near(s hash-map("x" (W / 2) "y" (H / 2)))
+  =>: first(keep(try filter(\(of-kind(_.p "street") && not(opening(_.p))) vals(s.stand))))
+arcaded =: filterv(\(get-in(CULTURES [_ "arcade"])) keys(CULTURES))
+
 =>: check(
   expect("whoever stands near has a mark" vector(near.mark.id near.mark.key near.mark.on) ["talk" 0 true])
   expect("a click has them say something and turn to the walker" vector(boolean(talking.stroll.talk) (count(sheet-view(talking)) > count(sheet-view(one)))) [true true])
@@ -75,6 +125,12 @@ holding =: \(boolean(tells?(assoc(one "hand" _) one.folk.0 tale-of(one "tea"))))
   expect("everybody has something to say" for([culture keys(CULTURES) job jobs(culture) :when not(seq(small-talk(assoc(get(towns culture) "talks" 1) hash-map("n" 0 "job" job "state" "walk"))))] job) [])
   expect("every tale can be played to its end" for([[culture tale] all-tales :let [got played(culture tale)] :when (got != want(tale))] vector(culture tale.id got)) [])
   expect("one thing to carry at a time, and a gift is put away for it" vector(holding({"mesh" "lamp"}) holding({"mesh" "cup" "tale" "tea"})) [true false])
-  expect("the book opens and closes" let([open tick(one {"pressed" ["b"]})] vector(open.stroll.book tick(open {"pressed" ["escape"]}).stroll.book)) [true nil])
+  expect("every stranger comes, talks and goes" for([[culture guest] all-guests :let [got guest-played(culture guest)] :when (got != [true true true true true])] vector(culture guest.id got)) [])
+  expect("each has a title, a sign, words, a hint and what is known" filterv(\(not((_.1.title && _.1.sign && _.1.name && _.1.hint && _.1.about && seq(_.1.words) && seq(_.1.later)))) all-guests) [])
+  expect("their meshes are there" for([[culture guest] all-guests mesh concat([guest.mesh] map(\(_.mesh) concat(guest.with guest.after))) :when not(contains?(get(mesh-names culture) mesh))] vector(culture mesh)) [])
+  expect("what is known of them fits into the book" for([[culture guest] all-guests :when (about-lines(culture guest) > 5)] vector(guest.id about-lines(culture guest))) [])
+  expect("the book's pages turn, and it closes after the last" mapv(\(_.stroll.book) take(4 iterate(\(tick(_ {"pressed" ["right"]})) tick(one {"pressed" ["b"]})))) [0 1 2 nil])
+  expect("one can talk to somebody under an arcade" vector((count(arcaded) > 0) filterv(\(not((under-arcade(_) && under-arcade(_).on))) arcaded)) [true []])
+  expect("the book opens and closes" let([open tick(one {"pressed" ["b"]})] vector(open.stroll.book tick(open {"pressed" ["escape"]}).stroll.book)) [0 nil])
   expect("whom one has met is in the save" open-met(kept) {"edo" hash-set("tea") "yazd" hash-set("calf")})
   expect("and nothing unknown comes out of one" vector(open-met({"met" {"edo" ["nobody" 3] "mars" ["x"]}}) open-met({"met" 7}) open-met({})) vector({"edo" hash-set()} {} {})))

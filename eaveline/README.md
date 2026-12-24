@@ -32,7 +32,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Drawing style | G or the seals on the right; each place remembers its own |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | Walk through the town | C or the seal 歩: the view comes down to the street. W A S D walk, Shift hurries, a drag looks round, a click on the ground goes there; C or Esc goes back up |
-| Talk to somebody | on that walk: a click on who stands or walks nearby, and one more for what they say next. Most make small talk, some want something or know something. B opens the book of whom you have met |
+| Talk to somebody | on that walk: a click on who stands or walks nearby, and one more for what they say next. Most make small talk, some want something or know something. B opens the book of whom you have met, the arrows turn its pages |
 | Burn incense | on that walk in Taiwan: a click on the burner before the earth god's shrine |
 | Go by boat | on that walk, near a river: a click on a boat, or Space, which calls one; Space or a click on the bank puts you ashore |
 | Ride along | on that walk, near a road: a click on a rickshaw, a palanquin, a cart, a donkey or a horse that is free, or Space, which calls one; Space or a click beside the road lets you off |
@@ -243,6 +243,10 @@ Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/gl
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
 The posters on its walls (`assets/posters.png`) were made the same way with `tools/eaveline_posters.py`, after Japanese posters of 1903 to 1913,
 with words in Yuji Syuku. No poster printed for Taiwan in those years was found, so their look is a guess for Taipei. They name no real shop.
+
+Some of those who pass through on a walk are people of history (`src/63-guests.ys`; a culture lists them under
+`"guests"` in its `75-meet.ys`). Nobody on the street says who they are: the book of the walk does, with their dates, what is
+known, and what is only told. What they say in the street is made up, and they may be a century away from the houses around them.
 
 The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
