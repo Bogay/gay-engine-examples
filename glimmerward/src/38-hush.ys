@@ -1,0 +1,126 @@
+!ys-0
+
+# Hush Star, a finishing move drawn from the cast's age:
+#   swell (0 to FOLD)     the dusk goes dark, a black star far bigger than
+#                         the dummies swells over a circle of runes, with
+#                         a crisp white ring, a disk in hard bands and
+#                         streaks of light falling in from all round
+#   peak  (HUSH-PEAK)     the picture holds in two inks
+#   fold  (FOLD on)       it folds to a point and bursts in a spiked
+#                         flash and a wide shock ring
+# The clock's times of the fold (the props let go, the tower's blast, the
+# strike) are HUSH-HOLD later than FOLD, since the drawing stood still.
+
+HUSH-Y =: 2.4
+FOLD =: 3.0
+HUSH-PEAK =: FOLD - 0.2
+HUSH-HOLD =: 0.18
+HUSH-R =: 1.45
+INFALL =: 22
+
+defn hush-age(a):
+  cond:
+    (a < HUSH-PEAK): a
+    (a < (HUSH-PEAK + HUSH-HOLD)): HUSH-PEAK
+    else: a - HUSH-HOLD
+
+# The disk, tipped toward the camera so it shows as a wide ellipse.
+DISK-TILT =: 0.3
+DISK-U =:: [1, 0, 0]
+DISK-V =: vector(0 (0 - det-sin(DISK-TILT)) det-cos(DISK-TILT))
+DISK-N =: vector(0 det-cos(DISK-TILT) det-sin(DISK-TILT))
+
+defn disk-point(centre r a arm n k):
+  f =: k / (n - 1)
+  rad =: r * (1.1 + (1.7 * (1 - f)))
+  ang =: ((arm * PI2) / 5) + (2.6 * (1 - f)) + (a * (1.2 + (2.5 * f)))
+  =>: v3-add(centre v3-add(v3-scale(DISK-U (rad * det-cos(ang))) v3-scale(DISK-V (rad * det-sin(ang)))))
+
+# Light falling in: arms that wind in to the star, faint at the edge and
+# white near it.
+defn disk-arm(centre r a g arm):
+  n =: 36
+  =>: hash-map("ribbon" vec(mapcat(partial(disk-point centre r a arm n) range(n)))
+    "widths" mapv(\(r * (0.04 + (0.16 * (_ / (n - 1))))) range(n))
+    "colors" mapv(\(color-alpha(color-mix("#7a4cff" "#f4ecff" (_ / (n - 1))) (g * 0.9 * det-sin(3.0 * (_ / (n - 1)))))) range(n))
+    "facing" DISK-N "unlit" true)
+
+# A streak of light dragged in from far off, again and again.
+defn infall(c centre g amount i):
+  ang =: (i * 2.39996) + c.seed
+  far =: v3-add(centre vector((9 * det-cos(ang)) ((jit(i c.seed) * 5) - 1.5) (9 * det-sin(ang))))
+  p =: mod(((g * (0.7 + (0.5 * jit((i + 3) c.seed)))) + jit((i + 6) c.seed)) 1)
+  head =: v3-lerp(far centre ease-in-cubic(p))
+  tail =: v3-lerp(far centre ease-in-cubic(max((p - 0.22) 0)))
+  =>: hash-map("ribbon" vec(concat(tail v3-lerp(tail head 0.5) head)) "widths" [0 0.09 0.02] "color" color-alpha("#e6d8ff" (amount * det-sin(3.14159 * p))) "unlit" true)
+
+defn hush-star(c g):
+  centre =: p3(c.at HUSH-Y)
+  grow =: ease-out-back(ramp(g 0.15 0.9))
+  fold =: ramp(g FOLD (FOLD + 0.12))
+  r =: HUSH-R * grow * (1 - fold) * (1 + (0.14 * ramp(g (FOLD - 0.9) FOLD)))
+  when (r > 0.01):
+    =>: concat(
+      vector(
+        hash-map("mesh" "plane" "pos" centre "rot" vector(DISK-TILT (g * 0.4) 0) "scale" (r * 5.6) "color" "#ffffff" "unlit" true "shader" "accretion-cel" "params" hash-map("hole" 0.2 "fade" 1))
+        hash-map("mesh" "sphere" "pos" centre "scale" (2 * r) "color" "#000000" "unlit" true)
+        hash-map("mesh" "sphere" "pos" centre "scale" (2.16 * r) "color" "#ffffff" "unlit" true "blend" "add" "shader" "cel-rim" "params" hash-map("edge" 0.36 "fade" 1))
+        hash-map("mesh" "sphere" "pos" centre "scale" (2.7 * r) "color" "#8a5cff" "unlit" true "blend" "add" "shader" "cel-rim" "params" hash-map("edge" 0.3 "fade" 0.7))
+        light(centre "#8a5cff" (2.5 * grow) 9))
+      map(partial(disk-arm centre r g grow) range(5))
+      map(partial(infall c centre g (grow * (1 - fold))) range(INFALL)))
+
+defn hush-burst(c g):
+  centre =: p3(c.at HUSH-Y)
+  b =: g - (FOLD + 0.12)
+  when (b > 0):
+    k =: ease-out-cubic(ramp(b 0 0.3))
+    =>: vector(
+      hash-map("billboard" "glow" "pos" centre "w" (2 + (16 * k)) "h" (2 + (16 * k)) "color" "#ffffff" "unlit" true "shader" "burst-star" "params" hash-map("seed" c.seed "open" ramp(b 0.12 0.55) "fade" 1))
+      ground-ring(c.at 0.06 (0.5 + (9 * ease-out-cubic(ramp(b 0 0.5)))) (0.9 * (1 - ramp(b 0 0.5))) "#e8dcff")
+      ground-ring(c.at (HUSH-Y * 0.6) (0.5 + (6.5 * ease-out-cubic(ramp(b 0 0.45)))) (0.4 * (1 - ramp(b 0 0.45))) "#c8a8ff")
+      light(centre "#d0c0ff" (9 * (1 - ramp(b 0 0.6))) 12))
+
+defn hush-view(c a):
+  g =: hush-age(a)
+  grow =: ease-out-cubic(ramp(g 0 0.7))
+  fade =: 1 - ramp(g FOLD (FOLD + 1.2))
+  =>: concat(
+    vector(mark(c "rune" "#b48cff" hash-map("fade" (grow * fade) "spin" 0.35) "add"))
+    (hush-star(c g) || vector())
+    (hush-burst(c g) || vector()))
+
+defn hush-dark(a): 0.8 * ramp(a 0 0.9) * (1 - ramp(hush-age(a) FOLD (FOLD + 0.7)))
+
+defn hush-inked?(a): (a >= HUSH-PEAK) && (a < (HUSH-PEAK + (HUSH-HOLD * 0.7)))
+
+defn hush-shake(a):
+  g =: hush-age(a)
+  =>: (0.3 * ramp(a 0.8 HUSH-PEAK) * (1 - ramp(g HUSH-PEAK FOLD))) + (1.2 * ramp(g (FOLD + 0.1) (FOLD + 0.12)) * (1 - ramp(g (FOLD + 0.12) (FOLD + 0.75))))
+
+# The camera's part: it creeps in and round the star, rising to it, its
+# lens narrowing all the while; a punch in for the held frame; thrown
+# wide when the star bursts, then home.
+defn hush-cam(c a):
+  g =: hush-age(a)
+  home =: ease-in-out-sine(ramp(g (FOLD + 0.7) (FOLD + 1.5)))
+  live =: 1 - home
+  creep =: ease-in-out-sine(ramp(a 0.1 HUSH-PEAK))
+  punch =: ease-out-cubic(ramp(a HUSH-PEAK (HUSH-PEAK + 0.07))) * (1 - ramp(g FOLD (FOLD + 0.12)))
+  blown =: ramp(g (FOLD + 0.1) (FOLD + 0.14)) * (1 - ease-out-cubic(ramp(g (FOLD + 0.14) (FOLD + 1))))
+  =>: hash-map(
+    "to" vector(c.at.0 (HUSH-Y * 0.7) c.at.1) "focus" (0.7 * creep * live)
+    "dist" (((1.5 * creep) * live) + (-3 * punch) + (5 * blown))
+    "up" 0
+    "pitch" ((-0.2 * creep) * live)
+    "yaw" ((1.1 * creep) * live)
+    "fov" (((-7 * creep) * live) + (-6 * punch) + (14 * blown)))
+
+defn hushes(s): filter(\(_.spell == 3) s.casts)
+defn hush-move(s):
+  c =: first(hushes(s))
+  when c:
+    =>: hush-cam(c age(s c))
+defn hush-dusk(s): reduce(max 0 map(\(hush-dark(age(s _))) hushes(s)))
+defn hush-rumble(s): reduce(max 0 map(\(hush-shake(age(s _))) hushes(s)))
+defn hush-inked(s): if(some(\(hush-inked?(age(s _))) hushes(s)) 1 0)
