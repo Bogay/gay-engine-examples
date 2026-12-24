@@ -75,7 +75,56 @@ defn at-hour(s h): assoc(s "hour" h)
 by-day =: test-idle(at-hour(town 9) 1500)
 evening =: test-idle(merge(stood(street) {"passing" false "night" true}) 400)
 
+# The seals that change how the town is drawn.
+defn click-on(s r): test-idle(test-step(s {"mouse" {"x" (r.0 + 9) "y" (r.1 + 9) "down" true "pressed" true}}) 3)
+styled-as =: mapv(\(click-on(town style-rect(_))) range(count(STYLES)))
+unpainted =: click-on(town style-rect(count(STYLES)))
+
+# The wall of tiles at the end of a street's row.
+walls =: fn([s] filterv(\(_.kind == "tile-wall") mapcat(val s.plan)))
+wall =: first(walls(street))
+by-wall =: assoc(stood(street) "found" hash-set())
+opened =: test-idle(open-game(by-wall "tiles" wall.key) 80)
+defn click-tile(s i): test-idle(test-step(s {"mouse" {"x" (tile-rect(i).0 + 50) "y" (tile-rect(i).1 + 50) "down" true "pressed" true}}) 14)
+defn turned-to(s i want): nth(iterate(\(click-tile(_ i)) s) mod((want - nth(s.play.state.turns i)) 4))
+# The four ways to lay it: the flowers' hearts at every other corner, begun at a, b.
+defn laid(a b):
+  =>:
+    vec:
+      for [y range(TILES-Y) x range(TILES-X)]:
+        =>: if((rem((y + b) 2) == 0) if((rem((x + a) 2) == 0) 0 1) if((rem((x + a) 2) == 0) 3 2))
+ways-to-lay =: mapv(\(laid(_.0 _.1)) [[0 0] [1 0] [0 1] [1 1]])
+# Of the first tile's four turns each leaves one way to go on: tile by tile, all that join.
+defn go-on(starts):
+  =>:
+    reduce _ starts range(1 TILES-N):
+      fn(all i):
+        =>: vec(for([t all r range(4) :let [n conj(t r)] :when every?(\((_.1 != i) || joins?(n _.0 _.1)) SEAMS)] n))
+one-click =: click-tile(opened 0)
+finished =: reduce(\(turned-to(_1 _2 nth(laid(1 0) _2))) opened range(TILES-N))
+left-off =: test-idle(leave-game(one-click) 200)
+back-in-town =: test-idle(leave-game(finished) 200)
+row-of =: \(get(_.lines wall.row).tiles)
+copied =: settled(unpack(s0 text-town(town-text(back-in-town))))
+
 =>: check(
+  expect("a row of shops ends in one wall of tiles" [count(walls(street)) count(walls(row))] [1 0])
+  expect("the sample towns have some too" [(count(walls(town)) > 0) (count(walls(bend)) > 0)] [true true])
+  expect("the tiles lie wrong at first" mapv(\(joined?(_.turns)) concat(walls(town) walls(bend) [wall])) mapv(fn([_] false) concat(walls(town) walls(bend) [wall])))
+  expect("there are four ways to lay them, and no others" [every?(joined? ways-to-lay) (set(go-on([[0] [1] [2] [3]])) == set(ways-to-lay))] [true true])
+  expect("a click turns one tile a quarter" mapv(- one-click.play.state.turns opened.play.state.turns) mapv(\(if((_ == 0) if((nth(wall.turns 0) == 3) -3 1) 0)) range(TILES-N)))
+  expect("nothing is won before it joins" [one-click.play.won-t contains?(one-click.found "tiles")] [nil false])
+  expect("once it does, the album has its page" [boolean(finished.play.won-t) contains?(finished.found "tiles")] [true true])
+  expect("the wall keeps what was laid" [first(walls(back-in-town)).turns back-in-town.play] vector(laid(1 0) nil))
+  expect("also what was left half done" first(walls(left-off)).turns one-click.play.state.turns)
+  expect("one undo brings the old wall back" row-of(go-back(back-in-town "undo" "redo")) nil)
+  expect("a town sent to a friend has the wall" first(walls(copied)).turns laid(1 0))
+  expect("with other text there it lies as at first" mapv(\(open-line(assoc(pack-line(get(street.lines "l2")) "tiles" _)).tiles) ["012" "01230123012301x" 7 nil]) [nil nil nil nil])
+  expect("looking at it changes nothing" row-of(leave-game(opened)) nil)
+  expect("a seal changes the style and nothing else" mapv(\([_.style (_.lines == town.lines) (_.want == test-idle(town 4).want)]) styled-as) mapv(\([_ true true]) range(count(STYLES))))
+  expect("the save keeps the style" mapv(\(open-style(keep-all(_))) styled-as) vec(range(count(STYLES))))
+  expect("a save without one, or with one unknown, has the first" [open-style({}) open-style({"style" "crayon"}) open-style({"style" 7})] [0 0 0])
+  expect("another takes the pictures away" [town.painted unpainted.painted] [true false])
   expect("a row is houses" set(kinds(row "l1")) set(["house"]))
   expect("they meet end to end" (worst-gap(row "l1") < 0.01) true)
   expect("narrower than they are deep" every?(\(_.len < _.deep) pieces(row "l1")) true)

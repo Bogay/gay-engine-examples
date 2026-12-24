@@ -48,6 +48,23 @@ From the most work to the least. The first four are worth changing in a shared v
 7. **The sample towns fit one depth.** Rows drawn for houses 7 m deep stand in each other's way at 14 m, so
    both towns were drawn anew.
 
+## A small game taken over
+
+Eaveline's `src/47-games.ys`, which plays the maths tablet, plays the wall of tiles here. Its idea held: a game is a map with
+a start, a step and a view. Two things were missing, as the tablet leaves nothing behind: `start` now gets the piece
+the game hangs on, and `keep` puts what was made there into the town. What a wall keeps belongs to its row, not to the
+piece, because pieces are worked out anew and only lines are saved, undone and copied.
+
+## Six styles at once
+
+The look was meant to be picked once, and all of the trials stayed. That is cheap, because a style is one `defshader` over
+the finished picture and one line in a table: about 230 lines for six, no pictures of their own, and only the chosen
+one runs. The buildings had to learn one thing, to leave out their joints where a style asks for flat colour.
+What it costs is looking: a new material or light has to read well in six styles, by day and by night, and no
+test sees that. `tools/archline_styles.py` makes one sheet to look at.
+
+A theme with its own houses and plants would be another matter, as every piece would need a version for each.
+
 ## A shared version, if there is a third
 
 Two copies are cheaper than a frame for both as long as there are only two. If a third country comes, the cut would be: a

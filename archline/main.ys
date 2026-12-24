@@ -10,6 +10,7 @@
 #   src/20-plan.ys    from the lines to the pieces that stand on them, and how deep a house is
 #   src/30-kit.ys     quads, boxes and what they are made of
 #   src/32-shop.ys    a shophouse    src/34-gates.ys  gates, bridges, fences, a shrine, lamps
+#   src/33-tiles.ys   a wall of glazed tiles at a row's end
 #   src/35-marks.ys, src/36-things.ys  small things, trees and people
 #   src/38-finds.ys   what grows by itself, and the album of it
 #   src/39-kinds.ys   everything a kind of piece is, in one table
@@ -18,6 +19,7 @@
 #   src/42-life.ys    people who pass by, and boats   src/43-folk.ys  the residents and their day
 #   src/44-wild.ys    egrets, fish, smoke
 #   src/45-keep.ys    saving and sharing
+#   src/46-tiles.ys   the game of turning tiles   src/47-games.ys  what plays it and small games like it
 #   src/50-tools.ys, src/51-aim.ys, src/52-pull.ys  the player's hand and the camera
 #   src/55-look.ys    every shader
 #   src/60-view.ys    the picture    src/65-sheet.ys  the sheet round it
@@ -47,18 +49,22 @@ defn init(env):
     "stand" {} "queue" {} "dying" [] "made" 0 "walkers" [] "boats" [] "plan" {} "found" hash-set()
     "tool" "house" "stroke" nil "undo" [] "redo" [] "saved" true "edited" 0
     "hour" 15.5 "passing" true "folk" [] "places" {} "cover" {} "roads" {"links" [] "on" {}} "shut" hash-set() "gather" false
-    "season" 1 "night" false "dusk" 0 "rain" false "wet" 0
+    "season" 1 "style" 0 "painted" true "night" false "dusk" 0 "rain" false "wet" 0
     "want" VIEW0 "at" VIEW0 "cam" cam-of(VIEW0) "stale" true "still" {"moving" [] "saplings" []}
     "samples" vector(env.data.towns.first env.data.towns.second) "shown" 0 "grass" grass-view(look))
-  s =: if(env.save assoc(unpack(s env.save) "found" open-found(env.save)) s)
+  s =: if(env.save merge(unpack(s env.save) hash-map("found" open-found(env.save) "style" open-style(env.save))) s)
   =>: apply(fx keep-still(s) things-fx())
 
 defn choose(s what):
   cond:
     (what.0 == "tool"): assoc(s "tool" what.1)
-    (what.0 == "entry"): assoc(s "peek" what.1)
+    (what.0 == "play"): open-game(s what.1 what.2)
+    (what.0 == "entry"): merge(s hash-map("peek" what.1 "how" false))
+    (what.0 == "page"): assoc(s "how" not(s.how))
     (what.1 == "album"): merge(s hash-map("album" not(s.album) "peek" nil))
     (what.1 == "rain"): merge(s hash-map("rain" not(s.rain) "after" true "saved" false "edited" s.t))
+    (what.0 == "style"): merge(s hash-map("style" what.1 "saved" false "edited" s.t))
+    (what.0 == "painted"): assoc(s "painted" not(s.painted))
     (what.1 == "undo"): go-back(s "undo" "redo")
     (what.1 == "redo"): go-back(s "redo" "undo")
     (what.1 == "night"): next-light(s)
@@ -84,6 +90,8 @@ defn keys-step(s in):
     p.h: assoc(s "photo" not(s.photo))
     p.v: follow-next(s)
     p.n: choose(s ["low" "night"])
+    p.g: choose(s vector("style" rem((s.style + 1) count(STYLES))))
+    p.p: choose(s ["painted"])
     p.f3: assoc(s "stats" not(s.stats))
     (p.f && s.point): change-row(s s.point turn-round)
     else: s
@@ -126,7 +134,7 @@ defn hand-step(s in):
 
 defn toward(v goal step): if((v < goal) min((v + step) goal) max((v - step) goal))
 
-# What the player does in the town.
+# What the player does in the town, while no game is open.
 defn town-step(s in):
   s =: follow-step(s in)
   s =: cam-step(s in s.over)
@@ -136,12 +144,12 @@ defn town-step(s in):
 
 defn update(s in):
   dt =: in.dt
-  s =: merge(s hash-map("t" (s.t + dt) "leaf" nil "copy" nil "chime" nil))
+  s =: merge(s hash-map("t" (s.t + dt) "leaf" nil "copy" nil "chime" nil "mark" when(nil?(s.play) game-near(s in.mouse))))
   s =: assoc(s "over" sheet-under(s in.mouse))
   s =: if((s.sure && ((s.t - s.sure) > 3)) assoc(s "sure" nil) s)
   s =: if((s.note && ((s.t - s.note-t) > 5)) assoc(s "note" nil) s)
   s =: clock-step(s dt)
-  s =: town-step(s in)
+  s =: if(s.play game-step(s in) town-step(s in))
   s =: if(in.mouse.down s assoc(s "rubbing" nil))
   # Once the hand rests and every row is planned, people walk the new paths, and
   # then what grows by itself is looked for again: a little an update, so that
@@ -163,7 +171,7 @@ defn update(s in):
   save =: not(s.saved) && nil?(s.stroke) && nil?(s.pull) && ((s.t - s.edited) > 1.5)
   s =: if(save assoc(s "saved" true) s)
   look =: look-params(s)
-  s =: if((s.looked == look) s assoc(s "grass" assoc(s.grass "params" merge(s.grass.params look))))
+  s =: if((s.looked == look) s assoc(s "grass" assoc(s.grass "params" merge(s.grass.params weather(s)))))
   s =: keep-still(s)
   =>: apply(fx s concat(fxs
     when(s.leaf vector(hash-map("sound" s.leaf "volume" 0.3 "pitch" 1.5)))
@@ -175,5 +183,5 @@ defn update(s in):
 defn view(s):
   =>: concat(
     vector(s.ground.marks s.ground.plots)
-    vector(hash-map("group" conj(vec(world-view(s)) hash-map("post" "ink" "params" hash-map("night" s.dusk "rain" s.wet)))))
+    vector(hash-map("group" conj(vec(world-view(s)) hash-map("post" STYLES.(s.style).post "params" hash-map("night" s.dusk "rain" s.wet)))))
     sheet-view(s))
