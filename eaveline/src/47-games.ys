@@ -1,0 +1,192 @@
+!ys-0
+
+# Small games at things that stand in the town. A game hangs on a kind of piece;
+# a click there brings the view close and lets its board down, and solving
+# it puts its page into the album. This file opens, plays and records them.
+# What a game itself is lies in a file of its own, as a map of
+#   "piece" "spot" "sign" "name" "title"   where it is and what it is called
+#   "words"   {ask help done how [paragraphs] page [paragraphs]}
+#   "start"   () the state of a new game
+#   "step"    (state in) the next one; "won" ends it, "sound" is heard
+#   "view"    (state since) its commands on the board; since it was won, in seconds
+#
+#   s.play  {"id" "t" when it was opened "eye" the view of it "back" the view before
+#            "state" "won-t" "how"}, nil in the town
+
+GAMES =: hash-map("sangaku" SANGAKU)
+
+BOARD =:: [236, 58, 808, 572]
+FALL-IN =: 0.8         # seconds until the board begins to come down
+DOWN =: 1.2            # and until it hangs still
+
+# ---- the way in
+
+# Every place a game can be played at: [id piece point].
+defn game-spots(s):
+  =>:
+    for [[id game] GAMES p get(s.plan "+" []) :when (p.kind == game.piece)]:
+      u y v =: game.spot
+      c =: cos(p.yaw)
+      n =: sin(p.yaw)
+      =>: vector(id p vector((p.at.0 + (u * c) + (v * n)) (p.at.1 + y) ((p.at.2 - (u * n)) + (v * c))))
+
+# The seal that shows over a game, or below it near the sheet's upper edge, where
+# the hint is.
+defn low-mark?(at): at.1 < 150
+defn mark-rect(at): vector((at.0 - 16) (at.1 + if(low-mark?(at) 26 -62)) 32 32)
+
+# The game nearest to the pointer, as {"id" "key" "at" [x y] on the screen "on"
+# whether a click opens it}, or nil when none can be seen near it.
+defn game-near(s m):
+  eye =: cam3-pos(s.cam)
+  seen =:
+    fn([id p spot]):
+      f =: front-of(p)
+      at =: when(((((eye.0 - spot.0) * f.0) + ((eye.2 - spot.2) * f.1)) > 0) cam3-project(s.cam spot W H))
+      far =: when(at p-dist(vector(at.0 at.1) vector(m.x m.y)))
+      when (far && (far < 130)):
+        to =: v3-sub(spot eye)
+        d =: v3-len(to)
+        hit =: aim-at(s hash-map("origin" eye "dir" v3-norm(to)))
+        =>: when(not((hit && hit.piece && (hit.t < (d - 1)))) hash-map("id" id "key" p.key "at" vector(at.0 at.1) "far" far "on" ((far < max(28 (900 / d))) || within?(mark-rect(at) m))))
+  =>: when((nil?(s.stroke) && nil?(s.pull) && not(s.rubbing) && not(s.photo) && not(s.album) && not(contains?(set(["erase" "pull"]) s.tool))) first(sort-by(\(_.far) keep(seen game-spots(s)))))
+
+# The nearest way round to `yaw`.
+defn near-turn(from yaw): from + (mod(((yaw - from) + 3.14159265) 6.2831853) - 3.14159265)
+
+defn open-game(s id key):
+  p =: first(filter(\(_.key == key) get(s.plan "+" [])))
+  game =: get(GAMES id)
+  if (p && game):
+    then:
+      c =: middle(p)
+      begin =: game.start
+      eye =: hash-map("x" c.0 "z" c.1 "yaw" near-turn(s.at.yaw p.yaw) "pitch" 0.06 "dist" 10)
+      =>: merge(s NO-PEEK hash-map("follow" nil "mark" nil "over" nil "point" nil "play" hash-map("id" id "t" s.t "eye" eye "back" s.want "state" begin() "won-t" nil "how" false)))
+    else: s
+
+defn leave-game(s): merge(s hash-map("want" s.play.back "play" nil "over" nil))
+
+# ---- playing
+
+defn solved?(s id): contains?(s.found id)
+defn board-down?(s): (s.t - s.play.t) > DOWN
+
+defn button-rect(i): vector((BOARD.0 + 42 + (i * 206)) ((BOARD.1 + BOARD.3) - 52) 192 34)
+
+# The buttons of an open game: [what words].
+defn game-buttons(s):
+  known =: s.play.won-t || solved?(s s.play.id)
+  =>: vec(concat([["close" "Back to the town"]] when(known vector(vector("how" if(s.play.how "Hide the working" "How it is worked out"))))))
+
+# What is under the pointer while a game is open.
+defn game-under(s m):
+  all =: game-buttons(s)
+  i =: first(filter(\(within?(button-rect(_) m)) range(count(all))))
+  =>: cond(
+    not(board-down?(s)) nil
+    i vector("game" nth(all i).0)
+    within?(BOARD m) nil
+    true vector("game" "close"))
+
+defn game-won(s id):
+  s =: assoc-in(s ["play" "won-t"] s.t)
+  =>: if(solved?(s id) assoc(s "chime" true) into-album(s filterv(\(_.0 == id) ALBUM)))
+
+defn game-step(s in):
+  play =: s.play
+  game =: get(GAMES play.id)
+  s =: cam-ease(s play.eye 5 in.dt)
+  picked =: when((in.mouse.pressed && s.over) s.over.1)
+  cond:
+    (in.pressed.escape || (picked == "close")): leave-game(s)
+    (picked == "how"): assoc-in(s ["play" "how"] not(play.how))
+    (not(board-down?(s)) || play.won-t): s
+    else:
+      step =: game.step
+      now =: step(play.state in)
+      s =: merge(s hash-map("play" assoc(play "state" now) "leaf" now.sound))
+      =>: if(now.won game-won(s play.id) s)
+
+# ---- the picture
+
+defn button-view(r words hot):
+  =>: vector(
+    hash-map("rect" r "color" if(hot SEAL "#f3e9d0") "radius" 4)
+    hash-map("rect" r "color" INK "fill" false "line" 2 "radius" 4)
+    word(words (r.0 + (r.2 / 2)) (r.1 + 4) 17 hash-map("align" "center" "color" if(hot "#f7ecd2" INK))))
+
+# Paragraphs in lines `wide` at most, `step` apart, with `gap` after each.
+defn paragraphs(texts x y wide size step gap):
+  one =:
+    fn([out y] text):
+      lines =: split(text-wrap(text wide hash-map("font" "yuji" "size" size)) "\n")
+      =>: vector(into(out map-indexed(\(word(_2 x (y + (_1 * step)) size)) lines)) (y + (step * count(lines)) + gap))
+  =>: first(reduce(one vector([] y) texts))
+
+# A board of cedar with its frame, hung on two cords.
+defn board-view(x y w h):
+  grain =: mapcat(\(vector((x + 14) (y + 20 + (_ * 19) + (6 * luck(_ 3))) (w - 28) (1 + (2 * luck(_ 5))))) range(quot((h - 30) 19)))
+  =>: vector(
+    hash-map("rects" vector((x + 120) 0 5 max(0 y) ((x + w) - 125) 0 5 max(0 y)) "color" "#7c3a2a")
+    hash-map("rect" vector(x y w h) "color" "#e3c48f")
+    hash-map("rects" vec(grain) "color" [0.62 0.42 0.2 0.16])
+    hash-map("rects" vector(x y w 12 x ((y + h) - 12) w 12 x y 12 h ((x + w) - 12) y 12 h) "color" "#4a3222")
+    hash-map("rect" vector(x y w h) "color" INK "fill" false "line" 2))
+
+# The red stamp of what is solved, pressed on.
+defn stamp-view(sign since):
+  k =: 1 + (0.8 * max(0 (1 - (since / 0.18))))
+  r =: 34 * k
+  x =: (BOARD.0 + BOARD.2) - 74
+  y =: (BOARD.1 + BOARD.3) - 72
+  =>: vector(
+    hash-map("rect" vector((x - r) (y - r) (r * 2) (r * 2)) "color" SEAL "radius" 8)
+    hash-map("rect" vector((x - (r * 0.86)) (y - (r * 0.86)) (r * 1.72) (r * 1.72)) "color" "#f7ecd2" "fill" false "line" 2 "radius" 6)
+    word(sign x (y - (r * 0.86)) (r * 1.36) {"align" "center" "color" "#f7ecd2"}))
+
+defn game-view(s):
+  play =: s.play
+  game =: get(GAMES play.id)
+  words =: game.words
+  since =: when(play.won-t (s.t - play.won-t))
+  k =: clamp((((s.t - play.t) - FALL-IN) / (DOWN - FALL-IN)) 0 1)
+  x y w h =: BOARD
+  up =: (1 - k) * (1 - k) * -640
+  figure =: game.view
+  =>: when((k > 0) concat(
+    vector(hash-map("rect" vector(0 0 W H) "color" vector(0.1 0.08 0.06 (0.35 * k))))
+    board-view(x (y + up) w h)
+    when((k == 1) concat(
+      vector(word(game.title (x + 42) (y + 24) 34))
+      if(play.how paragraphs(words.how (x + 128) (y + 18) (w - 160) 15 21 0) paragraphs([words.ask] (x + 128) (y + 26) (w - 160) 18 26 0))
+      figure(play.state since)
+      vector(word(if(play.won-t words.done words.help) (x + (w / 2)) ((y + h) - 88) 17 {"align" "center"}))
+      mapcat(\(button-view(button-rect(_) nth(game-buttons(s) _).1 (s.over == vector("game" nth(game-buttons(s) _).0)))) range(count(game-buttons(s))))
+      when((since || solved?(s play.id)) stamp-view(game.sign (since || 1)))))))
+
+# A seal over a game that the pointer is near.
+defn mark-view(s):
+  near =: s.mark
+  when near:
+    game =: get(GAMES near.id)
+    =>: seal-view(mark-rect(near.at) game.sign (near.on == true) near.on game.name not(low-mark?(near.at)))
+
+# ---- the page of a solved game in the album
+
+defn page-of(s): when((s.album && contains?(GAMES s.peek) && solved?(s s.peek)) get(GAMES s.peek))
+
+# A click on the page itself does nothing, and nothing is drawn behind it.
+defn page-under(s m):
+  i =: first(filter(\(within?(button-rect(_) m)) [0 1]))
+  =>: cond(i nth([["entry" nil] ["page" "how"]] i) within?(BOARD m) ["paper"] true vector("low" "album"))
+
+defn page-view(s):
+  game =: page-of(s)
+  x y w _ =: BOARD
+  words =: game.words
+  =>: concat(
+    vector(word(game.title (x + 42) (y + 20) 32) word(game.name ((x + w) - 42) (y + 32) 18 {"align" "right"}))
+    if(s.how paragraphs(cons(words.ask words.how) (x + 42) (y + 92) (w - 84) 17 27 14) paragraphs(words.page (x + 42) (y + 92) (w - 84) 17 27 14))
+    button-view(button-rect(0) "Back to the album" (s.over == ["entry" nil]))
+    button-view(button-rect(1) if(s.how "About the tablets" "How it is worked out") (s.over == ["page" "how"])))

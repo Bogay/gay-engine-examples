@@ -25,6 +25,7 @@ font is Yuji Syuku (`assets/yuji-OFL.txt`).
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Season, light, rain, album | T, N, R, B. The light goes from a day that passes by itself (about seven minutes) to noon and to evening |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
+| The painted tablet at a shrine | a click opens it: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
 | Hide the sheet's seals | H |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
@@ -58,6 +59,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   each a wish by their trade, the town gives the places, and where paths meet gives the way there.
   One of them thinks in an update, and the others walk along points that are ready. Shops
   hang out their cloth in the morning and put up shutters at night.
+- **The tablet at a shrine** (`src/46-sangaku.ys`) is a small game: a problem in geometry from a real
+  sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
+  nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
+  and puts its page in the album. A second game is a file like the first and a line in `GAMES`.
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `src/32-house.ys`), 150 to 300 each, their ends
@@ -79,5 +84,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_art.py` the
 sounds, the icon and the cut-down font. The font is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
+
+The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
+([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
+tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
 `FRICTION.md` has the numbers and what the engine lacked.
