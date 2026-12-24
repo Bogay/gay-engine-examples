@@ -35,69 +35,7 @@ defn ground-ring(at y r width col):
 # A number from 0 to 1 that stays the same for the same i and seed.
 defn jit(i seed): mod((det-sin(((i * 12.9898) + (seed * 78.233))) * 43758.5453) 1)
 
-# --- Cinder Seed: the hand flares, a seed of cel fire arcs out with a
-# trail of flame tongues, bursts into a dome of flame, and leaves flames
-# licking on a burnt patch while dark smoke rises.
-
-defn seed-pos(c a):
-  k =: clamp((a / FLY) 0 1)
-  base =: v3-lerp(HAND p3(c.at 0.25) k)
-  =>: v3-add(base vector(0 (2.4 * 4 * k * (1 - k)) 0))
-
-# Sparks thrown up from the hand as the seed leaves it.
-defn hand-spark(c a col i):
-  k =: ramp(a 0 0.3)
-  dir =: vector(((jit(i c.seed) - 0.5) * 0.6) (0.5 + jit((i + 7) c.seed)) ((jit((i + 3) c.seed) - 0.5) * 0.6))
-  tip =: v3-add(HAND v3-scale(dir (0.15 + (0.9 * k))))
-  =>: hash-map("ribbon" vec(concat(v3-add(tip v3-scale(dir -0.12)) tip)) "widths" [0.035 0] "color" color-alpha(col (1 - k)) "blend" "add")
-
-defn hand-flare(c a col):
-  k =: 1 - ramp(a 0 0.3)
-  when (k > 0):
-    =>: concat(vector(glow-ball(HAND (0.5 + (0.9 * k)) color-alpha(col (0.9 * k)))) map(partial(hand-spark c a col) range(6)))
-
-defn cinder-flight(c a):
-  pos =: seed-pos(c a)
-  ages =: map(\(max((a - (_ * 0.03)) 0)) range(10))
-  pts =: vec(mapcat(\(seed-pos(c _)) ages))
-  =>: concat(
-    vector(
-      hash-map("ribbon" pts "widths" mapv(\(0.5 * (1 - (_ / 9))) range(10)) "color" "#ffffff" "shader" "flame-trail" "params" hash-map() "unlit" true "blend" "add")
-      hash-map("mesh" "sphere" "pos" pos "scale" 0.24 "color" "#fff4d0" "unlit" true)
-      hash-map("mesh" "sphere" "pos" pos "scale" 0.5 "color" "#ff7a20" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 1.2 "fade" 1))
-      glow-ball(pos 1.5 color-alpha("#ff8a30" 0.7))
-      light(pos "#ff9a40" 2 4))
-    hand-flare(c a "#ffb060"))
-
-# A tongue of flame standing on the burnt patch: where it stands and how
-# tall come from the cast's seed, and it grows, flickers and dies down.
-defn flame-tongue(c b i):
-  ang =: (i * 2.4) + c.seed
-  r =: 0.25 + (1.35 * jit(i c.seed))
-  x =: c.at.0 + (r * det-cos(ang))
-  z =: c.at.1 + (r * det-sin(ang))
-  life =: ramp(b (0.05 + (0.08 * jit((i + 5) c.seed))) 0.3) * (1 - ramp(b (1.3 + (0.6 * jit((i + 9) c.seed))) 2.1))
-  h =: (0.8 + (1.1 * jit((i + 2) c.seed))) * (1.3 - (r / 2.2)) * life
-  =>: hash-map("billboard" "glow" "pos" vector(x ground(x z) z) "w" (h * 0.7) "h" h "pivot" [0.5 1] "lock" "y" "color" "#ffffff" "unlit" true "shader" "flame" "params" hash-map("seed" (i * 1.7) "fade" 1))
-
-TONGUES =: 11
-
-defn cinder-burst(c b):
-  centre =: p3(c.at 0.4)
-  k =: ease-out-cubic(ramp(b 0 0.35))
-  dome =: if((b < 0.75)
-    vector(hash-map("mesh" "sphere" "pos" v3-add(centre vector(0 (0.5 * k) 0)) "scale" (0.6 + (3 * k)) "color" "#ffffff" "unlit" true "shader" "flame-dome" "params" hash-map("burn" ramp(b 0.1 0.72) "fade" 1)))
-    vector())
-  tongues =: if((b < 2.1) map(partial(flame-tongue c b) range(TONGUES)) vector())
-  =>: concat(
-    vector(
-      mark(c "scorch" "#ffffff" hash-map("fade" (1 - ramp(b 1.5 2.15)) "heat" (1 - ramp(b 0.2 1.8))) "alpha")
-      ground-ring(c.at 0.06 (0.4 + (3.6 * k)) (0.45 * (1 - k)) color-alpha("#ffd090" (1 - ramp(b 0.1 0.4)))))
-    dome tongues
-    vector(light(v3-add(centre [0 0.6 0]) "#ff8030" ((5 * (1 - ramp(b 0 1.6))) + (1.2 * (1 - ramp(b 1.2 2.1)))) 7)))
-
-defn cinder-view(c a):
-  if (a < FLY): cinder-flight(c a) cinder-burst(c (a - FLY))
+# --- Cinder Seed is in 36-cinder.ys.
 
 # --- Rime Crown: a ring spins round the hand and a stream of mist and
 # glinting chips jets out to the target. A wide ring of cold sweeps over
@@ -270,6 +208,10 @@ defn cast-overlay(s c):
     (c.spell == 3) && (a > (FOLD - 0.3)) && (a < (FOLD + 0.8)):
       k =: ramp(a (FOLD - 0.3) FOLD) * (1 - ramp(a (FOLD + 0.2) (FOLD + 0.8)))
       =>: vector(hash-map("rect" vector(0 0 W H) "color" color-alpha("#0a0418" (0.85 * k)) "shader" "vignette"))
+    (c.spell == 0) && (cinder-flash(a) > 0):
+      =>: vector(
+        hash-map("rect" vector(0 0 W H) "color" color-alpha("#fff0d0" (0.3 * cinder-flash(a))) "blend" "add")
+        hash-map("rect" vector(0 0 W H) "color" color-alpha("#fff6e0" (0.75 * cinder-flash(a))) "shader" "speedlines"))
     (c.spell == 2) && (gale-flash(a) > 0):
       =>: vector(
         hash-map("rect" vector(0 0 W H) "color" color-alpha("#eafffa" (0.25 * gale-flash(a))) "blend" "add")
