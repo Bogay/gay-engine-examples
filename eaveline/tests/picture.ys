@@ -1,0 +1,62 @@
+!ys-0
+
+# A picture with a town in it: the text goes into a PNG and comes out of it, other files are passed over,
+# and the steps from the key to the player's dialog.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+town =: stood(settled(unpack(s0 nth(get(s0.samples "edo") 1))))
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 640 "y" 400}) more))
+
+# PNGs of three lengths, so that the cut falls anywhere between base64's groups. What is in them isn't
+# looked at, only their chunks.
+pngs =: mapv(\(fs-bytes-base64(vec(concat(PNG-HEAD chunk("IHDR" range(13)) chunk("IDAT" range((40 + _))) PNG-END)))) range(3))
+sizes =: mapv(\(count(fs-base64-bytes(_))) pngs)
+text =: card-text(town)
+filled =: mapv(\(with-town(_1 _2 text)) pngs sizes)
+whole =: fs-base64-bytes(nth(filled 0))
+
+# The steps, with the engine's answers put in by hand.
+taking =: tick(town {"pressed" ["p"]})
+defn answered(s id answer): picture-step(s hash-map("fs" hash-map(id answer)))
+shot =: picture-step(taking {})
+read =: answered(shot.0 "picture" {"ok" true})
+fill =: answered(read.0 "picture" hash-map("bytes" nth(pngs 0) "size" nth(sizes 0)))
+offer =: answered(fill.0 "picture" {"ok" true})
+failed =: first(answered(shot.0 "picture" {"error" "no renderer"}))
+
+other =: assoc(into-culture(s0 "taiwan") "want" {"x" 0 "z" 0 "yaw" 0 "pitch" 1 "dist" 50})
+opened =: open-picture(other nth(filled 0))
+refused =: mapv(\(open-picture(other _)) vector(nth(pngs 0) "" "abcd" nil subs(nth(filled 0) 0 400) with-town(nth(pngs 0) nth(sizes 0) "Eaveline town {]") with-town(nth(pngs 0) nth(sizes 0) "Eaveline town {\"v\":2}")))
+# Every length a chunk may claim, in a file that ends.
+lying =: mapv(fn([n] town-in(fs-bytes-base64(vec(concat(PNG-HEAD four(n) bytes-of(TOWN-CHUNK) range(40 60)))))) [0 1 16 17 5000 4294967295])
+
+# As from a camera: more chunks than fit into one part of the file, and the town after them. And one letter
+# of the town changed on the way.
+many =: vec(concat(PNG-HEAD apply(concat repeat(5 chunk("IDAT" repeat(70001 7)))) PNG-END))
+late =: with-town(fs-bytes-base64(many) count(many) text)
+changed =: fs-bytes-base64(let([at (count(whole) - 40)] assoc(whole at (nth(whole at) + 1))))
+
+# The whole way of a chosen file, among people who walk on the old town's roads.
+lively =: test-idle(merge(town {"saved" true}) 200)
+chosen =: tick(lively hash-map("fs" hash-map("bytes" hash-map("bytes" with-town(nth(pngs 0) nth(sizes 0) card-text(assoc(other "want" nil)))))))
+
+=>: check(
+  expect("the sum of a PNG's last chunk" crc(bytes-of("IEND")) 2923585666)
+  expect("the town is in the picture, whatever its length" mapv(town-in filled) [text text text])
+  expect("and it is a PNG still" vector(vec(take(8 whole)) vec(take-last(12 whole))) [PNG-HEAD PNG-END])
+  expect("a picture without one has none" mapv(town-in pngs) [nil nil nil])
+  expect("a town far into a file is found" (town-in(late) == text) true)
+  expect("one that was changed on the way is not taken" town-in(changed) nil)
+  expect("what lies about its length has none" mapv(\(if(_ text-town(_))) lying) [nil nil nil nil nil nil])
+  expect("the seals go while it is taken" vector(taking.photo boolean(taking.card)) [true true])
+  expect("then the screen is saved" mapv(\(_.screen) shot.1) [true])
+  expect("the seals come back" vector(read.0.photo mapv(\(_.as) read.1)) [false ["bytes"]])
+  expect("the town goes in" town-in(first(fill.1).bytes) text)
+  expect("and the player is asked where to put it" vector(offer.0.card mapv(\(_.fs) offer.1)) [nil ["offer"]])
+  expect("a picture that fails says so" vector(failed.card failed.photo string?(failed.note)) [nil false true])
+  expect("the town comes out as it was" vector(opened.culture map(\(_.pts) vals(opened.lines)) opened.trees.(0).x) vector("edo" map(\(_.pts) vals(town.lines)) town.trees.(0).x))
+  expect("seen from where it was taken" mapv(\(round2(get(opened.at _))) SEEN) mapv(\(round2(get(town.at _))) SEEN))
+  expect("Ctrl+Z brings the old town back" go-back(opened "undo" "redo").culture "taiwan")
+  expect("one can look at it at once" vector(chosen.culture (count(view(chosen)) > 0) test-idle(chosen 30).culture) ["taiwan" true "taiwan"])
+  expect("anything else changes nothing and says so" mapv(\(vector(_.lines _.culture string?(_.note))) refused) vec(repeat(7 vector(other.lines "taiwan" true)))))
