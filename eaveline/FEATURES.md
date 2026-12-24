@@ -47,6 +47,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | A new town, the seal 白: the page of places | row, `"1 @390,654" "2 mouse-left" "5"`, then `"1 @850,320" "2 mouse-left" "30"` | two pictures, then bare land with Taiwan's seals |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
+| Drawing style, G or the seals on the right | the first town, `"1 g"` | the seal 影 is red, thick strokes and hot light |
 | Album, B; a hint by a click on a blank | `"1 b" "5"` | 40 places |
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Shrine tablet | second town, `"260" "35 w" "20 a" "30" "1 @636,190" "2 mouse-left" "90"` | a board with circles fills the view |
@@ -79,6 +80,8 @@ stands on the ground, run many more: `GAY=path/to/gay python3 tools/eaveline_hun
 It prints a town that breaks a rule as a few steps; mend the game, then put those steps in `KEPT`. With `--speed` it times
 updates while the hand heaps in a town, and fails when they are slow. A new rule is a function that
 gives what is wrong or nil, and a line in `wrong-with`; a new kind of step is a line in `rand-step` and one in `stepped`.
+
+`tools/eaveline_styles.py` puts all styles on one sheet; look at it after a new material or light.
 
 A test proves the pieces. Whether they look right only a shot says, so look at one for anything drawn.
 

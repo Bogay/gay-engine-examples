@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes archline/data/towns.yaml: the sample towns, from a few points a line.
+"""Writes eaveline/data/taiwan.yaml: Taiwan's sample towns, from a few points a line.
 
-    python3 tools/archline_town.py
+    python3 tools/eaveline_taiwan.py
 """
 import math
 from pathlib import Path
@@ -45,10 +45,10 @@ BEND_TREES = [(-18, 40, "banyan"), (-10, 40, "banyan"), (-14, 44, "banyan"), (-4
 
 
 def main():
-    rows = ["# The sample towns, written by tools/archline_town.py. The format is src/45-keep.ys's."]
+    rows = ["# The sample towns, written by tools/eaveline_taiwan.py. The format is src/45-keep.ys's."]
     rows += ["first:"] + town(STREET, STREET_TREES) + ["second:"] + town(BEND, BEND_TREES)
-    rows = [r for r in rows if r != "  season: 0"]
-    Path(__file__).resolve().parent.parent.joinpath("archline/data/towns.yaml").write_text("\n".join(rows) + "\n")
+    rows = ["  culture: taiwan" if r == "  season: 0" else r for r in rows]
+    Path(__file__).resolve().parent.parent.joinpath("eaveline/data/taiwan.yaml").write_text("\n".join(rows) + "\n")
 
 
 if __name__ == "__main__":

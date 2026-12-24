@@ -94,3 +94,28 @@ A player with a real graphics card found the browser version a little rough, mos
 - **`0.0 == 0` is false**, so a test for "nothing heaped here" with `==` was true nowhere and cost ten times the work until
   a profile showed it. `zero?` is right. `gay lint` could warn about `== 0`.
   It came back with water: heights that were 0 one time and 0.0 the next made undo plan houses again where nothing had moved.
+
+## A second culture
+
+Taiwan began as a copy of this game, Archline, to find out how far one design of a building toy reaches. Three lines in four stayed
+as they were. Both are one game now: the rules in `src/`, and a plugin for each culture. What didn't stretch, from the
+most work to the least:
+
+- **What a kind of building is was spread over eight files**: shape, block for the pointer, depth, height, sound, album page. It
+  is one table now.
+- **Everything stood in the middle of its line.** An arcade house has its front on the line and all of its depth behind.
+- **A house's size was a constant.** Now it is limited by paths, water, older rows and bends, and asks for neighbours up to 32 m away.
+- **People walked beside a path at a fixed distance**, and nothing could be over their heads.
+- **Seasons reach into every shader.** A culture with one season has it fixed.
+- **The sample towns fit one depth.** Rows drawn for houses 7 m deep stand in each other's way at 14 m.
+
+A style of drawing is cheap, about 40 lines and no pictures of its own, but it costs looking: a new material has to read
+well in all of them by day and by night, and no test sees that.
+
+Found in the engine's language meanwhile:
+
+- **`fn([a b]):` with a block takes one argument and opens it, `fn([a b] ...)` in brackets takes two.** Mixed up, the first
+  error came far from the mistake, or not at all.
+- **`f(x)(y)` doesn't call what `f(x)` returns.** It is two expressions. When `y` is a map that gives nil without an error.
+- **A material number plus metres in one uv** runs into the next material when the metres are negative. A test checks
+  that all corners of a quad are of one material.

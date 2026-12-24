@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Eaveline's sounds, icon and font.
 
-    python3 tools/eaveline_art.py [YujiSyuku-Regular.ttf]
+    python3 tools/eaveline_art.py [YujiSyuku-Regular.ttf LXGWWenKaiTC-Bold.ttf]
 
-With the font given (OFL, https://github.com/google/fonts/tree/main/ofl/yujisyuku)
-it also cuts it down to the letters the game uses. Needs numpy, Pillow and fontTools.
+With the fonts given (OFL, https://github.com/google/fonts, ofl/yujisyuku and ofl/lxgwwenkaitc)
+it also cuts them down to the letters the game uses: the first for Edo, the second for Taiwan. Needs numpy, Pillow and fontTools.
 """
 import subprocess
 import sys
@@ -17,7 +17,8 @@ from PIL import Image, ImageDraw, ImageFont
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 RATE = 44100
 AIR = 16000
-SIGNS = "山土板擬八算額幸宮神時人蔵湯堂長城塁櫓楼天堀曲祭宴茶月雪家道川田滝垣木階消戻進春夏秋冬夜昼雨晴町白見聞帖軒の線店門井橋廊鳥舟車池庭社札灯鐘茅塔鯉蛍花"
+SIGNS = "版影石粉水墨山土板擬八算額幸宮神時人蔵湯堂長城塁櫓楼天堀曲祭宴茶月雪家道川田滝垣木階消戻進春夏秋冬夜昼雨晴町白見聞帖軒の線店門井橋廊鳥舟車池庭社札灯鐘茅塔鯉蛍花"
+TAIWAN_SIGNS = "厝道川田籬樹樓消拉退進時夜日雨晴街白冊人亭仔腳見聞店隘天井燈橋船池福石粉墨磚花水影山版瀑"
 
 
 def save(name, x):
@@ -110,10 +111,10 @@ def main():
     save("pluck", pluck(293.66, 1.8))
     airs()
     Image.new("RGBA", (4, 4), "white").save(OUT / "white.png")
-    if len(sys.argv) > 1:
-        text = SIGNS + "".join(map(chr, range(32, 127)))
-        subprocess.run([sys.executable, "-m", "fontTools.subset", sys.argv[1], f"--text={text}",
-                        f"--output-file={OUT / 'yuji.ttf'}", "--layout-features=", "--no-hinting"], check=True)
+    for source, name, signs in zip(sys.argv[1:], ("yuji", "kai"), (SIGNS, TAIWAN_SIGNS)):
+        text = signs + "".join(map(chr, range(32, 127)))
+        subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={text}",
+                        f"--output-file={OUT / f'{name}.ttf'}", "--layout-features=", "--no-hinting"], check=True)
     icon = Image.new("RGBA", (128, 128))
     d = ImageDraw.Draw(icon)
     d.rounded_rectangle((4, 4, 123, 123), 14, "#b8402c")

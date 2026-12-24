@@ -1,7 +1,7 @@
 # Eaveline
 
-A building toy made with GAY Engine and drawn like a coloured woodblock print, in Edo Japan or in the old
-arcade streets of Taiwan. Draw a line and a row of townhouses grows along it. There is nothing to win: lines change each other,
+A building toy made with GAY Engine, in Edo Japan or in the old arcade streets of Taiwan around 1910, drawn like
+a coloured woodblock print, a film poster or in four other ways. Draw a line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
 bridge with a lantern at each end, a path that ends among trees a shrine. Heap up a
 hill and a row steps over it on stone walls, and a steep path becomes stairs. A castle wall that closes raises a keep, and a house
@@ -27,6 +27,7 @@ fonts are Yuji Syuku (`assets/yuji-OFL.txt`) and LXGW WenKai TC (`assets/kai-OFL
 | Turn a row's front round | F over it |
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Season, light, rain, album | T, N, R, B. The light goes from a day that passes by itself (about seven minutes) to noon and to evening |
+| Drawing style | G or the seals on the right; each place remembers its own |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | The painted tablet at a shrine | a click opens it: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
 | Hide the sheet's seals | H |
@@ -99,14 +100,36 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **What has settled is one ready list** of draw commands (`src/60-view.ys`), so a frame of a big
   town costs little more than one of an empty meadow.
 
+## The styles
+
+The town can be drawn in six ways: as a woodblock print, a film poster painted by hand, a lithograph, gouache, transparent
+watercolour, or ink and dots. Each is one post shader over the whole picture and one line in `STYLES`
+(`src/56-styles.ys`), and only the chosen one runs. The buildings know nothing of it, except that the lithograph
+asks walls and roofs for no joints. A culture names the style it begins with, Edo the woodblock print and Taiwan the film
+poster (such posters belong to its cinemas of the 1950s and 60s, later than the town itself).
+
+What is new in a town has to read well in all of them. `python3 tools/eaveline_styles.py` puts every style, in each
+culture, by day and by night on one sheet, `out/eaveline-styles.png`.
+
+## Taiwan
+
+- **A line is the front, not the middle.** It is the edge of the arcade, and the house goes back from it as far as it can,
+  at most 14.6 m. A path, water, an older row or the row's own bend makes it shorter (`depth-of` in `src/20-plan.ys`).
+- **A deep house has a light well.** With room enough it is two buildings with an open yard between them (`plugins/taiwan/20-shop.ys`).
+- **People know what is over them.** The residents walk under the arcades, others when it rains (`src/41-arcade.ys`).
+- **A row of shops with two floors or more has a wall of glazed tiles at one end**, if there is room before it. A click opens it as
+  a small game, and the wall keeps the tiles as they were left (`plugins/taiwan/50-tiles-game.ys`).
+- It is a toy with the air of a time, not a model of a place. The electric light and the brick and stucco fronts belong to the
+  years after 1905, glazed tiles came from about 1915. The boards over the shops name goods, not real shops.
+
 ## Files
 
-`tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_art.py` the
-sounds, the icon and the cut-down font. The font is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
+`tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
+`data/taiwan.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
 Taiwan's signs are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
 Its boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
-(Gemini) without any writing, and the words are set with the font.
+(Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
 
 The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
