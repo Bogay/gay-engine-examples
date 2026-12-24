@@ -1,0 +1,157 @@
+!ys-0
+# Stallrow: a short street of game booths to walk in first person. Each
+# booth is another game of this repo, opened beside this one (host-open)
+# and shown live on the booth's screen. Walk up, press E, and it fills the
+# window and takes your keys and mouse; F10 puts you back in the street.
+
+W =: 1280
+H =: 720
+
+# The booths: the game's id and folder, its name, where the booth stands
+# and which way it faces (1 looks toward +x, -1 toward -x), its colour.
+# A booth with no "dir" only has a sign.
+BOOTHS =::
+- {id: brass, dir: ../brassdeep, name: Brassdeep, at: [-4.2, -3], face: 1, color: '#7fb8a8'}
+- {id: gear, dir: ../gearyard, name: Gearyard, at: [4.2, -3], face: -1, color: '#e0a070'}
+- {id: lampcove, dir: ../lampcove, name: Lampcove, at: [-4.2, -10], face: 1, color: '#e6c860'}
+- {id: glimmer, name: Glimmerward, note: needs meshes made at run time, at: [4.2, -10], face: -1, color: '#9a7ae0'}
+
+REACH =: 4.8
+# What the Lampcove booth's owner put out: models made in the editor's
+# Model tool (models/, by tools/*.yaml), each with where it stands.
+DECOR =::
+- [lamp, [-3.1, 0, -7.7]]
+- [lamp, [-3.1, 0, -12.9]]
+- [crates, [-3.4, 0, -12.2]]
+MODELS =: vector("lamp" "crates")
+
+SPEED =: 3.4
+EYE =: 1.6
+
+defn config()::
+  title: Stallrow
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1c1a2a'
+  requires: [model]
+  engine: '0.6'
+
+defn playable(): filter(\(get(_ "dir")) BOOTHS)
+
+defn init(env):
+  s =: hash-map("pos" [0 2.5] "yaw" 0 "pitch" 0 "in" nil "t" 0 "seen" hash-map() "models" hash-map())
+  =>: apply(fx s concat(mapv(\(host-open(_.id _.dir)) playable()) mapv(\(model-read(str("model/" _) _)) MODELS)))
+
+defn held?(in k): boolean(get(in.keys k))
+defn axis(in neg pos): if(held?(in pos) 1 0) - if(held?(in neg) 1 0)
+
+# The booth the player stands at and looks toward, if any.
+defn near(s):
+  to =: \(vector((_.at.0 - s.pos.0) (_.at.1 - s.pos.1)))
+  look =: vector(clojure::math/sin(s.yaw) (0 - clojure::math/cos(s.yaw)))
+  ahead =: \(v-dot(look to(_)) / max(0.01 v-len(to(_))))
+  seen =: filter(\((v-len(to(_)) < REACH) && (ahead(_) > 0.4)) BOOTHS)
+  =>: first(sort-by(\(0 - ahead(_)) seen))
+
+defn walk(s in):
+  locked =: get-in(in ["mouse" "locked"])
+  yaw =: s.yaw + if(locked (get-in(in ["mouse" "dx"] 0) * 0.0035) 0) + (axis(in "left" "right") * 1.8 * in.dt)
+  pitch =: clamp((s.pitch - if(locked (get-in(in ["mouse" "dy"] 0) * 0.003) 0)) -1.1 1.1)
+  f =: axis(in "s" "w") + axis(in "down" "up")
+  r =: axis(in "a" "d")
+  sn =: clojure::math/sin(yaw)
+  cs =: clojure::math/cos(yaw)
+  x =: clamp((s.pos.0 + (((f * sn) + (r * cs)) * SPEED * in.dt)) -2.7 2.7)
+  z =: clamp((s.pos.1 + (((r * sn) - (f * cs)) * SPEED * in.dt)) -14.5 4)
+  =>: assoc(s "pos" vector(x z) "yaw" yaw "pitch" pitch)
+
+defn update(s in):
+  seen =: into(hash-map() map(\(vector(_.id hash-map("error" host-error(in _.id) "busy" host-busy?(in _.id)))) playable()))
+  got =: into(s.models keep(\(when-let([m fs-data(in str("model/" _))] vector(_ m))) MODELS))
+  s =: assoc(s "t" (s.t + in.dt) "seen" seen "models" got)
+  b =: near(s)
+  cond:
+    (s.in && get(in.pressed "f10")): fx(assoc(s "in" nil) host-pause(s.in))
+    s.in: s
+    (b && get(b "dir") && get(in.pressed "e") && not(host-error(in b.id))):
+      fx(assoc(s "in" b.id) host-play(b.id) hash-map("cursor" "default"))
+    (get-in(in ["mouse" "pressed"]) && not(get-in(in ["mouse" "locked"]))): fx(walk(s in) hash-map("cursor" "lock"))
+    else: walk(s in)
+
+# --- Drawing.
+
+# What a booth's screen shows, drawn into an image the booth wears: the
+# game itself as it stands, or the sign of a booth with no game yet.
+defn screen(b):
+  body =: if(get(b "dir")
+    vector(hash-map("rect" [0 0 W H] "color" "#101018") host-viewport(b.id [0 0 W H]))
+    vector(
+      hash-map("rect" [0 0 W H] "color" "#241c38")
+      hash-map("text" b.name "x" (W / 2) "y" 250 "size" 12 "align" "center" "color" b.color)
+      hash-map("text" get(b "note" "") "x" (W / 2) "y" 420 "size" 5 "align" "center" "color" "#c8c0e0")))
+  =>: hash-map("group" body "into" hash-map("name" str("screen-" b.id) "size" 0.5))
+
+defn sign-img(b):
+  =>: hash-map("group" vector(
+      hash-map("rect" [0 0 W H] "color" b.color)
+      hash-map("text" b.name "x" (W / 2) "y" 300 "size" 12 "align" "center" "color" "#1c1a2a"))
+    "into" hash-map("name" str("sign-" b.id) "size" 0.25))
+
+defn box(pos scale color): hash-map("mesh" "cube" "pos" pos "scale" scale "color" color)
+
+# A booth: a counter, two posts, a roof, the sign over it and the screen
+# at the back, all turned to face the street.
+defn booth(b):
+  x =: b.at.0
+  z =: b.at.1
+  back =: x - (b.face * 1.1)
+  =>: vector(
+    box(vector(x 0.5 z) [1.0 1.0 3.4] "#5a4a3a")
+    box(vector(x 1.02 z) [1.2 0.06 3.6] "#8a7458")
+    box(vector(back 1.5 (z - 1.8)) [0.14 3.0 0.14] "#3a3040")
+    box(vector(back 1.5 (z + 1.8)) [0.14 3.0 0.14] "#3a3040")
+    box(vector((x - (b.face * 0.3)) 3.05 z) [2.4 0.12 4.2] b.color)
+    hash-map("mesh" "cube" "pos" vector((x + (b.face * 0.75)) 3.45 z) "scale" [0.06 0.7 3.4] "color" "#ffffff" "texture" str("sign-" b.id) "unlit" true)
+    hash-map("mesh" "cube" "pos" vector(back 1.95 z) "scale" [0.06 1.7 3.0] "color" "#ffffff" "texture" str("screen-" b.id) "unlit" true)
+    hash-map("light3d" true "pos" vector((x + (b.face * 1.2)) 2.6 z) "color" b.color "range" 6 "energy" 1.4))
+
+defn decor(s p):
+  m =: get(s.models first(p))
+  lit =: when((first(p) == "lamp") hash-map("light3d" true "pos" v3-add(second(p) [0.3 2.4 0.3]) "color" "#ffd76a" "range" 5 "energy" 1.6))
+  =>: if(m concat(model-draw(m hash-map("pos" second(p))) if(lit vector(lit) vector())) vector())
+
+defn street(s):
+  dir =: vector((clojure::math/sin(s.yaw) * clojure::math/cos(s.pitch)) clojure::math/sin(s.pitch) (0 - (clojure::math/cos(s.yaw) * clojure::math/cos(s.pitch))))
+  eye =: vector(s.pos.0 EYE s.pos.1)
+  =>: concat(
+    vector(
+      hash-map("camera3d" eye "target" v3-add(eye dir) "fov" 70 "fog" hash-map("color" "#1c1a2a" "near" 14 "far" 34)
+        "sky" hash-map("top" "#0e0c1c" "horizon" "#3a2c50"))
+      hash-map("light3d" [-0.4 -1 -0.3] "color" "#8a86b0" "ambient" [0.32 0.3 0.4])
+      box([0 -0.05 -5] [5.6 0.1 22] "#4a4658")
+      box([-7 -0.06 -5] [8.4 0.1 22] "#2e3a34")
+      box([7 -0.06 -5] [8.4 0.1 22] "#2e3a34")
+      box([0 2 -16.2] [14 4 0.3] "#3a3048"))
+    mapcat(booth BOOTHS)
+    mapcat(\(decor(s _)) DECOR))
+
+defn hud(s):
+  b =: near(s)
+  line =: cond(
+    not(b) "W A S D walk   arrows or mouse look (click first)"
+    not(get(b "dir")) str(b.name ", " get(b "note" ""))
+    get-in(s ["seen" b.id "error"]) str(b.name " could not open, " get-in(s ["seen" b.id "error"]))
+    get-in(s ["seen" b.id "busy"]) str(b.name " is opening...")
+    :else str("E  play " b.name))
+  =>: vector(
+    hash-map("rect" [0 (H - 64) W 64] "color" "#00000090")
+    hash-map("text" line "x" (W / 2) "y" (H - 46) "size" 3 "align" "center" "color" "#f0ecff"))
+
+defn view(s):
+  if s.in:
+    vector(
+      host-viewport(s.in [0 0 W H] hash-map("input" true))
+      hash-map("rect" [0 0 300 30] "color" "#00000090")
+      hash-map("text" "F10  back to the street" "x" 12 "y" 7 "size" 2 "color" "#f0ecff"))
+    vec(concat(mapcat(\(vector(screen(_) sign-img(_))) BOOTHS) street(s) hud(s)))
