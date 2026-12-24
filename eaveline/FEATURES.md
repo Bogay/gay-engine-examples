@@ -74,7 +74,9 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
 ## Where a change goes
 
 - Something that must keep clear of its neighbours grows by itself: a search in `src/38-finds.ys` (`placed`, `SEARCHES`), a shape
-  in `src/35-marks.ys`, a line in `shape-of` (`src/34-gates.ys`) and one in `ALBUM`. A search doesn't see what another search has just found.
+  in `src/35-marks.ys`, a line in `KINDS` (`src/41-kinds.ys`) and one in `ALBUM`. A search doesn't see what another search has just found.
+- What a kind of piece needs from the rules (room, sound, smoke, visitors) is a key in `KINDS`, and what a kind of line
+  needs is one in `LINES`. A rule never names a new building.
 - A decoration that always sits at one spot of a piece is a prop in that piece's shape. The props `toro` and `lamp` light up in the
   evening by themselves. A piece needs a `body` even when it is all props.
 - What a bridge looks like comes from what is round it (`bridge-style` in `src/31-bridges.ys`), looked at when the hand rests.
