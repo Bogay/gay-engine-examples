@@ -4,11 +4,15 @@
     python3 tools/eaveline_fonts.py burg Almendra-Bold.ttf
     python3 tools/eaveline_fonts.py riva Cardo-Bold.ttf
     python3 tools/eaveline_fonts.py yazd ArefRuqaa-Bold.ttf
+    python3 tools/eaveline_fonts.py kai LXGWWenKaiTC-Bold.ttf
 
 The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra), Cardo's (OFL, ofl/cardo), which
 goes back to the type of Aldus Manutius in Venice, and those that Aref Ruqaa (OFL, ofl/arefruqaa) has beside its
 Arabic ones, as if written with a broad pen. The signs of the seals are pictures drawn here, like small woodcuts,
 and put where Unicode has a sign for the same thing. Needs fontTools.
+
+kai.ttf is LXGW WenKai TC (OFL, https://github.com/lxgw/LxgwWenKaiTC) with the letters that it has already and those
+of the translations in eaveline/lang and eaveline/plugins/*/lang. Run it again after a change to those texts.
 """
 import math
 import subprocess
@@ -155,15 +159,33 @@ YAZD = {
 }
 
 
+def cut(source, letters, out):
+    subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
+
+
+def chinese(source):
+    out = OUT / "kai.ttf"
+    game = OUT.parent
+    texts = [f.read_text() for f in [*game.glob("lang/*.yaml"), *game.glob("plugins/*/lang/*.yaml")]]
+    letters = {chr(c) for c in TTFont(out).getBestCmap()} | {c for text in texts for c in text if c > " "}
+    lacks = letters - {chr(c) for c in TTFont(source).getBestCmap()}
+    if lacks:
+        sys.exit(f"{source} has no {' '.join(sorted(lacks))}")
+    cut(source, "".join(sorted(letters)), out)
+    print(out, len(letters), "letters,", out.stat().st_size)
+
+
 def main():
     name, source = sys.argv[1:]
+    if name == "kai":
+        return chinese(source)
     signs = SIGNS | {"riva": VENICE, "yazd": YAZD}.get(name, {})
     # What the font calls itself: family, id, full name, PostScript name.
     title = f"Eaveline {name.capitalize()}"
     called = {1: title, 3: f"{title} Bold", 4: f"{title} Bold", 6: f"{title.replace(' ', '')}-Bold"}
     out = OUT / f"{name}.ttf"
     letters = "".join(map(chr, range(32, 127)))
-    subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
+    cut(source, letters, out)
     font = TTFont(out)
     em = font["head"].unitsPerEm
     # Its small letters are smaller than those of the other fonts.

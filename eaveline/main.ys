@@ -17,6 +17,7 @@
 # The rules are for every culture:
 #
 #   src/05-culture.ys what a culture says  src/41-kinds.ys   its tables of pieces and lines
+#   src/06-tongue.ys  the languages of the texts, which are in lang/
 #   src/10-land.ys    lines on the ground and what is near what
 #   src/12-hills.ys   how high the ground is, and the hand that changes it
 #   src/15-chance.ys  chance that is always the same
@@ -57,6 +58,7 @@ defn config()::
   tick-rate: 60
   background: '#efe2c2'
   fonts: [yuji, kai, burg, riva, yazd]
+  default-locale: en
   engine: "0.6"
   filter: linear
   history: 0
@@ -82,12 +84,13 @@ defn init(env):
     "samples" into({} map(\(vector(key(_) samples-of(env.data val(_).samples))) CULTURES)) "shown" 0 "grass" nil "sown" true "plots-due" hash-set() "crops" {})
   s =: if(env.save assoc(unpack(s env.save) "found" open-found(env.save) "met" open-met(env.save) "paint" open-paint(env.save)) assoc(s "choosing" true))
   s =: merge(s hash-map("grass" grass-view(s look-params(s)) "plots-due" hash-set() "sowing" crops-due(s) "cam" cam-of(s.grid s.at)))
-  =>: apply(fx keep-still(s) concat(land-meshes(s.grid) things-fx()))
+  =>: apply(fx keep-still(s) concat(first-tongue(env) land-meshes(s.grid) things-fx()))
 
 defn choose(s what):
   cond:
     (what.0 == "tool"): assoc(s "tool" what.1)
     (what.0 == "entry"): merge(s hash-map("peek" what.1 "how" false))
+    (what.0 == "tongue"): assoc(s "tongue" what.1)
     (what.0 == "page"): assoc(s "how" not(s.how))
     (what.0 == "paper"): s
     (what.0 == "play"): open-game(s what.1 what.2)
@@ -114,6 +117,7 @@ defn keys-step(s in):
     in.paste: assoc(paste-town(s in.paste) "choosing" nil)
     (s.choosing && (p.escape || p.h)): merge(s hash-map("choosing" nil "photo" if(p.h true s.photo)))
     (p.o && not(ctrl)): assoc(s "asks" true)
+    (p.l && not(ctrl)): assoc(s "tongue" next-tongue())
     s.choosing: s
     (ctrl && p.z && in.keys.shift): go-back(s "redo" "undo")
     (ctrl && p.z): go-back(s "undo" "redo")
@@ -187,7 +191,7 @@ defn above-step(s in):
 
 defn update(s in):
   dt =: in.dt
-  s =: merge(s hash-map("t" (s.t + dt) "leaf" nil "copy" nil "chime" nil "mark" when((nil?(s.play) && nil?(s.stroll.boat)) mark-near(s in.mouse))))
+  s =: merge(s hash-map("t" (s.t + dt) "leaf" nil "tongue" nil "copy" nil "chime" nil "mark" when((nil?(s.play) && nil?(s.stroll.boat)) mark-near(s in.mouse))))
   s =: assoc(s "over" sheet-under(s in.mouse))
   s =: if((s.note && ((s.t - s.note-t) > 5)) assoc(s "note" nil) s)
   s =: clock-step(s dt)
@@ -224,6 +228,7 @@ defn update(s in):
   s =: keep-still(s)
   s taken =: picture-step(s in)
   =>: apply(fx s concat(fxs crops plots taken opening ask-fx(s)
+    tongue-fx(s)
     when(s.leaf vector(hash-map("sound" s.leaf "volume" 0.3 "pitch" 1.5)))
     when(s.copy vector(hash-map("copy" town-text(s))))
     when(s.chime mapv(\(hash-map("sound" "pluck" "volume" 0.5 "pitch" _)) [1 1.498]))

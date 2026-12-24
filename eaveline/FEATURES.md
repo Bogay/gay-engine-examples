@@ -137,6 +137,8 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
 - What grows by itself (`src/38-finds.ys`) is looked for only once the hand rests, and a town put down by 町 adds
   nothing to the album.
 - The font holds only the signs the game uses: add one to `SIGNS` in `tools/eaveline_art.py` and cut it again.
+- A text that changes in English loses its translation: change its line in `lang/zh-TW.yaml` or the culture's own, then
+  run `python3 tools/eaveline_tongue.py` and `tests/tongue.ys`. `gay shot … --locale zh-TW` shows the Chinese sheet.
 - In a `defshader` both branches of an `if` are worked out, so a branch saves no time.
 - Without a graphics card a shot is right, but its frame times say nothing.
 
