@@ -11,15 +11,9 @@
 # houses that stand alone: only the last one stretches, until it splits in two.
 
 LOTS =: vector(4.2 5.4 4.8 6.0 4.2 5.4 3.6)    # widths a house may have
-FENCE-LOT =: vector(2.4)
 DEEP =: 2.3            # half a house's depth
 GATE =: 1.75           # half the gap a gate takes
-SHORT =: 2.4           # no lot is narrower
-
-# Lines of what keeps clear of older rows.
-BUILT =: set(["house" "castle"])
-
-defn width-at(line i): if((line.kind == "fence") 2.4 pick-by(line.seed i LOTS))
+defn width-at(line i): pick-by(line.seed i of-line(line "lots"))
 
 # Where the way from p on along pts first is w from p: [q i], or nil. pts from
 # `from` on are the ones ahead of p.
@@ -44,7 +38,7 @@ defn step-on(pts from p w):
 defn joints(line):
   pts =: line.pts
   end =: last(pts)
-  least =: if((line.kind == "fence") 1.2 SHORT)
+  least =: of-line(line "least")
   loop [out [hash-map("p" first(pts) "id" "0")] i 0 n 0]:
     p =: last(out).p
     next =: step-on(pts i p width-at(line n))
@@ -137,8 +131,8 @@ defn yaw-of(t): clojure::math/atan2((0 - t.1) t.0)
 # Lots that were rubbed out stay empty, and so do those that would stand in the
 # houses of an older row (`old`), so a row drawn into another one joins it.
 defn row-pieces(grid line old):
-  castle =: line.kind == "castle"
-  js =: gated(grid if(castle wall-joints(line) joints(line)) if((line.kind == "fence") 0.6 2.6))
+  castle =: of-line(line "wall")
+  js =: gated(grid if(castle wall-joints(line) joints(line)) of-line(line "beside"))
   n =: count(js) - 1
   ring =: line.ring && (n > 2)
   line =: if((castle && ring) assoc(line "side" outside(line.pts)) line)
@@ -150,7 +144,7 @@ defn row-pieces(grid line old):
         d =: way(a.p b.p)
         =>: hash-map("id" a.id "a" a.p "b" b.p "d" d "len" p-dist(a.p b.p) "gate" boolean(a.gate) "mid" a.mid)
   gone =: set(line.gaps)
-  bare =: mapv(\(contains?(gone str(line.id "/" _.id)) || (contains?(BUILT line.kind) && taken?(old _))) lots)
+  bare =: mapv(\(contains?(gone str(line.id "/" _.id)) || (of-line(line "built") && taken?(old _))) lots)
   lots =: mapv(\(assoc(_1 "bare" _2)) lots bare)
   piece =:
     fn(i):
@@ -187,31 +181,27 @@ defn lot-piece(grid line i lot ka kb):
   k0 =: if(flip kb ka)
   k1 =: if(flip ka kb)
   wet =: wet?(grid m.0 m.1)
-  kind =:
-    cond:
-      (line.kind == "castle"): if(lot.gate "castle-gate" "rampart")
-      lot.gate: cond((line.kind == "fence") "torii" (line.floors == 1) "long-gate" true "gate")
-      (line.kind == "fence"): "fence"
-      wet: "gallery"
-      else: "house"
+  choose =: of-line(line "piece")
+  kind =: choose(line lot.gate wet)
+  its =: \(get-in(KINDS [kind _]))
   # A path within a few metres of a side makes it a street side.
   street =: \(laid-dist(grid "path" (m.0 + (n.0 * _)) (m.1 + (n.1 * _)) 5) < 3.4)
-  house =: kind == "house"
+  house =: its("street")
   y =: base-of(grid a b n kind)
   foot =: stones-under(grid a b n kind y)
   seed =: rem(((line.seed * 31) + (hash-id(lot.id) * 17)) 997)
   floors =: line.floors
   # Now and then a house has a floor less than its row.
   # A castle's gate has lanterns before it where that isn't the moat.
-  open =: (kind == "castle-gate") && (laid-dist(grid "river" (m.0 + (n.0 * 3)) (m.1 + (n.1 * 3)) 4) > 2.6)
+  open =: its("guarded") && (laid-dist(grid "river" (m.0 + (n.0 * 3)) (m.1 + (n.1 * 3)) 4) > 2.6)
   low =: house && (floors > 1) && (luck(seed 3) < 0.16) && nil?(line.even)
   =>: hash-map(
     "key" str(line.id "/" lot.id) "line" line.id "kind" kind "at" vector(a.0 y a.1) "yaw" yaw-of(t)
     "len" lot.len "k0" (k0 || 0) "k1" (k1 || 0) "end0" nil?(k0) "end1" nil?(k1) "seed" seed
     "mid" if(lot.mid p-dist(a lot.mid) 0) "floors" if(low (floors - 1) floors)
     "front" (open || (house && street(3.4))) "rear" (house && street(-3.4))
-    "half" if((line.kind == "castle") 2.1 nil)
-    "tilt" if(((kind == "fence") || (kind == "gallery")) (land-y(grid b.0 b.1) - land-y(grid a.0 a.1)) 0)
+    "half" its("half")
+    "tilt" if(its("ground") (land-y(grid b.0 b.1) - land-y(grid a.0 a.1)) 0)
     "foot" foot)
 
 defn hash-id(id): reduce(\(rem(((_1 * 31) + int(_2)) 9973)) 7 id)
@@ -219,22 +209,23 @@ defn hash-id(id): reduce(\(rem(((_1 * 31) + int(_2)) 9973)) 7 id)
 # The floor a piece stands on: the highest ground under it, but a fence follows
 # the ground.
 defn base-of(grid a b n kind):
+  follows =: get-in(KINDS [kind "ground"])
   cond:
-    (kind == "fence"): land-y(grid a.0 a.1)
-    (kind == "gallery"): max(land-y(grid a.0 a.1) land-y(grid b.0 b.1))
+    (follows == "start"): land-y(grid a.0 a.1)
+    (follows == "ends"): max(land-y(grid a.0 a.1) land-y(grid b.0 b.1))
     else:
       =>: apply(max map(\(land-y(grid _.0 _.1)) under-piece(a b n kind)))
 
 # Points under a piece from a to b. Where there are hills its corners count too.
 defn under-piece(a b n kind):
   m =: p-lerp(a b 0.5)
-  r =: if((kind == "house") DEEP 0.5)
+  r =: get-in(KINDS [kind "wall"]) || 0.5
   by =: fn([p k] vector((p.0 + (n.0 * k)) (p.1 + (n.1 * k))))
   =>: vector(a b by(m r) by(m (0 - r)) by(a r) by(a (0 - r)) by(b r) by(b (0 - r)))
 
 # How deep the stones under a piece go on a slope, in steps of half a metre, or 0.
 defn stones-under(grid a b n kind y):
-  if (nil?(get(grid "hills")) || (kind == "fence") || (kind == "gallery")):
+  if (nil?(get(grid "hills")) || get-in(KINDS [kind "ground"])):
     then: 0
     else:
       low =: y - apply(min map(\(land-y(grid _.0 _.1)) under-piece(a b n kind)))

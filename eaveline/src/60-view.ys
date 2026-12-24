@@ -64,7 +64,7 @@ defn plots-view(s):
       mapv(\(hash-map("poly" mark-points(_.pts) "color" vector(0 1 0) "blend" "add")) gardens(s))
       mapv(\(hash-map("circle" vector(((_.1 + HALF) * MARK-K) ((_.3 + HALF) * MARK-K) (_.5 * 12)) "color" vector(0 0 1) "blend" "add")) rocks(s)))))
 
-defn gardens(s): filter(\(_.ring && (_.kind == "fence")) vals(s.lines))
+defn gardens(s): filter(\(_.ring && (of-line(_ "inside") == "garden")) vals(s.lines))
 
 # Three stones stand in a raked garden.
 defn rocks(s):
@@ -99,7 +99,7 @@ defn marks-view(s):
         p =: e.p
         c =: cos(p.yaw)
         n =: sin(p.yaw)
-        =>: when(((p.kind == "house") || (p.kind == "rampart") || contains?(LONE p.kind)) vector(vector(p.at.0 p.at.2) vector((p.at.0 + (c * p.len)) (p.at.2 - (n * p.len)))))
+        =>: when((of-kind(p "home") || of-kind(p "solid")) vector(vector(p.at.0 p.at.2) vector((p.at.0 + (c * p.len)) (p.at.2 - (n * p.len)))))
   =>: hash-map("canvas" "marks" "size" [1024 1024] "background" "black" "draw"
     vec(concat(
       filled(ponds)
@@ -122,8 +122,8 @@ defn still-view(s):
     "moving" vec(remove(\(settled?(s _)) all))
     "trees" vec(tree-batches(s look filter(now s.trees)))
     "saplings" vec(remove(now s.trees))
-    "smoky" filterv(\(contains?(set(["house" "farm" "bath"]) _.p.kind)) still)
-    "turning" filterv(\(contains?(set(["wheel" "carp" "stage"]) _.p.kind)) still)
+    "smoky" filterv(\(of-kind(_.p "smoke")) still)
+    "turning" filterv(\(of-kind(_.p "turns")) still)
     "lamps" lamps-of(still))
 
 # A closed row has a yard, and a yard has a well.
@@ -131,7 +131,7 @@ defn yard-things(s): concat(wells(s) rocks(s))
 
 defn wells(s):
   =>:
-    keep _ filter(\(_.ring && (_.kind == "house")) vals(s.lines)):
+    keep _ filter(\(_.ring && (of-line(_ "inside") == "well")) vals(s.lines)):
       fn(line):
         x z =: ring-middle(line)
         =>: when(free?(s x z 1) vector("well" x land-y(s.grid x z) z luck(line.seed 2) 1))
@@ -199,13 +199,14 @@ defn who-view(s look):
 # so that the shadows' edges hold still while the camera nears.
 defn sun-view(s): hash-map("light3d" vector(0.62 (0 - (0.95 - (0.25 * s.dusk))) -0.5) "ambient" "#888888" "shadows" {"distance" (85 + (15 * quot(int(s.at.dist) 15))) "size" 2048 "soft" 1})
 
-BRUSHES =:: {house: 1.1, path: 1.7, river: 2.6, field: 3.2, fence: 0.5, tree: 0.9, castle: 1.7, hill: 6, floors: 0.5, erase: 1, pull: 0.7}
+# Half as wide as the tools that draw no line.
+BRUSHES =:: {tree: 0.9, hill: 6, floors: 0.5, erase: 1, pull: 0.7}
 
 defn brush-view(s):
   p =: s.point
   if (p && not(s.over) && not(s.photo)):
     then:
-      size =: get(BRUSHES s.tool)
+      size =: get-in(LINES [s.tool "brush"]) || get(BRUSHES s.tool)
       rub =: s.tool == "erase"
       =>: vector(hash-map("ribbon" ring-around(s p size) "width" 0.13 "facing" [0 1 0] "color" if(rub "#b8402c" "#fbf3dc") "fog" false))
     else: vector()
@@ -221,7 +222,7 @@ defn hover-view(s):
     then:
       c =: cos(piece.yaw)
       n =: sin(piece.yaw)
-      half =: if((piece.kind == "house") 2.9 (piece.half || 0.9))
+      half =: half-of(piece "outline" 0.9)
       at =: fn([u v] let([x (piece.at.0 + (u * c) + (v * n)) z ((piece.at.2 + (v * c)) - (u * n))] vector(x (land-y(s.grid x z) + 0.15) z)))
       =>: vector(hash-map("ribbon" vec(concat(at(-0.4 half) at((piece.len + 0.4) half) at((piece.len + 0.4) (0 - half)) at(-0.4 (0 - half)) at(-0.4 half))) "width" 0.16 "facing" [0 1 0] "color" if((s.tool == "erase") "#c8442e" "#fbf3dc") "fog" false))
     else: if((hit && hit.tree) vector(hash-map("ribbon" ring-around(s vector(hit.tree.x hit.tree.z) 1.2) "width" 0.16 "facing" [0 1 0] "color" if((s.tool == "erase") "#c8442e" "#fbf3dc") "fog" false)) vector())

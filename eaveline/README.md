@@ -42,6 +42,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
   maps, the pieces, and only pieces that differ from what stands are made again
   (`src/40-stand.ys`). Undo is the old list.
+- **What a kind is stands in one table** (`src/41-kinds.ys`): its shape, the room it takes, its sound, who visits
+  it. A second table has the lines that can be drawn. The rules ask the tables.
 - **The start of a row never changes.** Lots are laid from its first point on with widths from its
   seed, so drawing on stretches the last house until it splits in two and leaves the others alone.
 - **Lines look for each other on a grid** of 4 m squares (`src/10-land.ys`) with every piece of path,
