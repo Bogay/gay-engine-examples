@@ -1,0 +1,99 @@
+!ys-0
+
+# The castle town. Rows of timber houses, what a house alone becomes, the castle, what grows
+# by itself, and that every mesh is sound.
+
+s0 =: into-culture(test-init(1) "europe")
+
+# Draws a line as the hand does: down at the first point, over the others, up.
+defn draw(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn pieces(s id): get(s.plan id [])
+defn kinds(s id): mapv(\(_.kind) pieces(s id))
+defn made(s kind): count(filter(\(_.kind == kind) mapcat(val s.plan)))
+defn find(s kind): first(filter(\(_.kind == kind) mapcat(val s.plan)))
+defn planted(s spots): reduce(\(plant(_1 _2)) s spots)
+defn circle(r x=0 z=0): map(\(vector((x + (r * cos((_ * 0.3142)))) (z + (r * sin((_ * 0.3142)))))) range(21))
+defn box-of(r): map(fn([[x z]] vector((x * r) (z * r))) [[-1 -1] [1 -1] [1 1] [-1 1] [-1 -0.95]])
+defn floors(s at n): nth(iterate(\(change-row(stood(_) at more-floors)) s) n)
+defn click(s at): settled(end-stroke(start-stroke(assoc(s "tool" "house") "house" at)))
+defn in-season(s n night=false): settled(assoc(s "season" n "night" night))
+defn heaped-hill(s at n=40): nth(iterate(\(heap-step(start-heap(_) at false)) s) n)
+
+row =: draw(s0 "house" [[-15 0] [15 0]])
+gate =: draw(row "path" [[0 -16] [0 9]])
+street =: draw(draw(draw(s0 "path" [[-20 0] [20 0]]) "house" [[-15 -2.6] [15 -2.6]]) "house" [[-15 2.6] [15 2.6]])
+over =: draw(draw(s0 "river" [[0 -20] [0 20]]) "house" [[-15 0] [15 0]])
+stone =: draw(draw(s0 "river" [[-20 0] [20 0]]) "path" [[0 -10] [0 10]])
+landing =: draw(draw(s0 "river" [[-20 0] [20 0]]) "path" [[0 -14] [0 -3]])
+mill =: draw(draw(s0 "river" [[-20 0] [20 0]]) "house" [[-14 12] [14 12]])
+fold =: draw(draw(s0 "fence" box-of(8)) "path" [[0 0] [0 -14]])
+grove =: draw(planted(s0 [[-4 9] [4 9] [0 11]]) "path" [[0 -10] [0 3]])
+meet =: draw(draw(s0 "path" [[-14 0] [14 0]]) "path" [[0 0] [0 14]])
+yard =: draw(s0 "house" circle(17))
+
+castle =: draw(s0 "castle" box-of(14))
+gated =: draw(draw(castle "river" [[-30 19] [30 19]]) "path" [[0 30] [0 9]])
+raze =: fn([s kind] settled(erase(assoc(s "aim" hash-map("piece" find(s kind))) [0 0])))
+bare =: raze(castle "keep")
+none =: raze(bare "ruin")
+falls =: settled(end-heap(heaped-hill(draw(s0 "river" [[-26 0] [26 0]]) [0 0])))
+moated =: draw(castle "river" [[-21 -21] [21 -21] [21 21] [-21 21] [-21 -20]])
+
+alone =: click(s0 [0 0])
+at-door =: middle(find(alone "farm") || find(alone "house"))
+three =: first(filter(\(find(_ "church")) iterate(\(settled(change-row(stood(_) at-door more-floors))) alone)))
+beside =: click(three [12 0])
+hill =: click(stood(settled(end-heap(heaped-hill(s0 [0 0])))) [0 0])
+
+town =: stood(settled(unpack(s0 s0.samples.europe.0)))
+village =: stood(settled(unpack(s0 s0.samples.europe.1)))
+again =: stood(settled(unpack(s0 text-town(town-text(village)))))
+shape-of-town =: fn([s] frequencies(map(\(_.kind) mapcat(val s.plan))))
+two-rows =: draw(draw(s0 "house" [[-15 0] [15 0]]) "house" [[0 -20] [0 20]])
+sharp =: draw(s0 "house" [[-14 10] [0 0] [14 10]])
+
+# A house's meshes: every quad has four corners of numbers, all of one material.
+defn quad-ok(q): (count(q.0) == 12) && (count(q.1) == 8) && every?(\(number?(_) && (abs(_) < 1000000)) concat(q.0 q.1)) && (count(set(map(\(int((nth(q.1 _) / 16))) [1 3 5 7]))) == 1)
+defn bad-pieces(s): remove(\(let([m shape-of(_)] (every?(quad-ok concat(m.body m.roof)) && (count(concat(m.body m.roof)) < 2400)))) mapcat(val s.plan))
+# What stands about, of a thing that there is no mesh of.
+meshes =: let([make europe/CULTURE.meshes] make())
+defn strange(s): set(remove(\(contains?(meshes _)) map(first mapcat(\(shape-of(_).props) mapcat(val s.plan)))))
+album =: set(map(first europe/ALBUM))
+# Every town here, by all seasons and in the summer's night.
+all =: vector(falls row gate street over stone landing mill fold grove meet yard castle gated bare none moated alone three beside hill two-rows sharp town village
+  in-season(yard 1 true) in-season(yard 3) in-season(town 1) in-season(town 1 true) in-season(village 2) in-season(village 3) in-season(planted(alone [[-7 0] [-8 4] [-12 1]]) 0))
+seen =: reduce(into set([]) map(\(_.present) all))
+
+=>: check(
+  expect("a row is houses, narrower than deep" [set(kinds(row "l1")) every?(\(_.len < _.deep) pieces(row "l1"))] [set(["house"]) true])
+  expect("a path through it opens one gatehouse" made(gate "gate") 1)
+  expect("houses on both sides of a path face it" map(\(if((front-of(first(pieces(street _))).1 > 0) 1 -1)) ["l2" "l3"]) [1 -1])
+  expect("and hang their washing over it" (made(street "line") > 0) true)
+  expect("a row goes over a river on arches" [(made(over "bridge-house") > 0) made(over "gate")] [true 0])
+  expect("a bridge is of stone" [kinds(stone "l2") find(stone "bridge").style] [["bridge"] nil])
+  expect("by a castle it can be drawn up" find(gated "bridge").style "drawbridge")
+  expect("a path that ends in the water has a landing" [made(landing "landing") made(landing "bridge")] [1 0])
+  expect("a row along a river has one wheel" made(mill "wheel") 1)
+  expect("a garden wall has a rose arch, and sheep when closed" [made(fold "arch") contains?(fold.present "fold")] [1 true])
+  expect("a path into a grove ends at a chapel" made(grove "chapel") 1)
+  expect("where paths meet there is a signpost" made(meet "signpost") 1)
+  expect("a closed castle has towers and a keep" [made(castle "turret") made(castle "keep")] [4 1])
+  expect("rubbed out it is a ruin, and then nothing" [made(bare "keep") made(bare "ruin") made(none "ruin") made(none "keep")] [0 1 0 0])
+  expect("a river round it is a moat" [contains?(moated.present "moat") contains?(castle.present "moat")] [true false])
+  expect("a house alone with three floors is a church" made(three "church") 1)
+  expect("with a square before it" made(three "square") 1)
+  expect("one beside it is the market hall" [made(beside "hall") made(beside "church")] [1 1])
+  expect("one on a hill is a windmill" made(hill "windmill") 1)
+  expect("a pole in spring, a fire on a summer night" [made(yard "maypole") made(in-season(yard 1 true) "bonfire") made(in-season(yard 1) "bonfire") made(in-season(yard 2) "maypole")] [1 1 0 0])
+  expect("storks nest from spring to summer" mapv(\(made(in-season(row _) "nest")) range(4)) [1 1 0 0])
+  expect("the samples have what they are for" [made(town "church") made(town "hall") made(town "keep") made(town "square") made(village "windmill") made(village "chapel") made(village "wheel")] [1 1 1 1 1 1 2])
+  expect("a town comes back as it was from text" shape-of-town(again) shape-of-town(village))
+  expect("every piece has a sound mesh" distinct(map(\(_.kind) mapcat(bad-pieces all))) [])
+  expect("there is a mesh for all that stands about" reduce(into map(strange all)) set([]))
+  expect("the album's page can be come upon" sort(remove(seen album)) [])
+  expect("every kind in the album is one there is" sort(remove(\(contains?(europe/KINDS _) || contains?(set(["shop" "yard" "pond" "waterfall" "field" "fold" "firefly" "drawbridge" "moat"]) _)) album)) []))

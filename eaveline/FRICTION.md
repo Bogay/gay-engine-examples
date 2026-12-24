@@ -109,6 +109,16 @@ most work to the least:
 - **Seasons reach into every shader.** A culture with one season has it fixed.
 - **The sample towns fit one depth.** Rows drawn for houses 7 m deep stand in each other's way at 14 m.
 
+A third, the castle town of about 1500, was a test of that. It is about 1,550 lines in `plugins/europe/`, its font, its towns and
+its tests. What the rules still had to learn:
+
+- **Two things that both others had moved out of them**: the walls of a house whose ends slant (`src/32-walls.ys`) and what a closed row has in
+  its yard (`src/37-yards.ys`).
+- **Ground, crop and signs of styles by culture**: three keys that a culture may leave out.
+- **Wide lots**: a river passed under a house whose middle it missed, and the house stood in the water.
+- **An old mistake came to light.** A row's front was settled by its first two points when the hand was slow, so it could turn its back on
+  a path. No shot of the others had shown it, for from most sides both fronts look alike there.
+
 A style of drawing is cheap, about 40 lines and no pictures of its own, but it costs looking: a new material has to read
 well in all of them by day and by night, and no test sees that.
 
@@ -118,4 +128,5 @@ Found in the engine's language meanwhile:
   error came far from the mistake, or not at all.
 - **`f(x)(y)` doesn't call what `f(x)` returns.** It is two expressions. When `y` is a map that gives nil without an error.
 - **A material number plus metres in one uv** runs into the next material when the metres are negative. A test checks
-  that all corners of a quad are of one material.
+  that all corners of a quad are of one material. Round things that begin deep in the ground or end high up fell into it all the same,
+  the lamp posts of the other two among them; `turned` (`src/30-kit.ys`) keeps clear of it now.
