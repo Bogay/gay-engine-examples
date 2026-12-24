@@ -1,0 +1,254 @@
+!ys-0
+
+# Gale Coil, a finishing move in four beats, all drawn from the cast's age:
+#   gather (0 to GALE-HIT)   the sky dims, wind is drawn in over the floor
+#                            to a circle of runes, a gust runs from the hand
+#   tower  (GALE-HIT on)     a cel-shaded funnel shoots up, far taller than
+#                            the dummies, ringed with clouds and ribbons
+#   peak   (GALE-PEAK)       the picture holds for a moment in two inks
+#   burst  (GALE-BURST on)   the funnel tears open, a ring of wind sweeps
+#                            the yard and leaves a scar of streaks
+# The funnel is one mesh made at the start (gale-mesh-fx): a lathe of its
+# outline, leaning a little so that it wobbles as it turns.
+
+GALE-HIT =: 0.8
+GALE-PEAK =: 2.7
+GALE-HOLD =: 0.2
+GALE-BURST =: 3.0
+GALE-END =: 4.8
+FUNNEL-H =: 5.6
+STRANDS =: 3
+CLOUDS =: 12
+
+# The age the tornado is drawn at: it stands still for GALE-HOLD at the peak.
+defn gale-age(a):
+  cond:
+    (a < GALE-PEAK): a
+    (a < (GALE-PEAK + GALE-HOLD)): GALE-PEAK
+    else: a - GALE-HOLD
+
+# Where the funnel is f (0 foot, 1 top) of the way up: how wide, and how
+# far it leans.
+defn funnel-r(f): 0.26 + (1.9 * det-pow(f 1.6))
+defn funnel-lean(f): 0.4 * f * det-sin(f * 4.2)
+
+GALE-AROUND =: 36
+GALE-UP =: 28
+
+defn gale-vertex(j i):
+  f =: j / GALE-UP
+  ang =: (i * PI2) / GALE-AROUND
+  =>: vector((funnel-lean(f) + (funnel-r(f) * det-cos(ang))) f (funnel-r(f) * det-sin(ang)))
+
+defn gale-quad(j i):
+  a =: (j * (GALE-AROUND + 1)) + i
+  b =: a + GALE-AROUND + 1
+  =>: vector(a b (a + 1) (a + 1) b (b + 1))
+
+# The funnel one unit tall (drawn FUNNEL-H tall), its uvs once round and
+# once up, for the gale-wall shader.
+defn gale-mesh-fx():
+  grid =: for([j range((GALE-UP + 1)) i range((GALE-AROUND + 1))] vector(j i))
+  =>: hash-map("mesh-make" "gale-funnel"
+    "positions" vec(mapcat(\(gale-vertex(_.0 _.1)) grid))
+    "normals" vec(mapcat(\(vector(det-cos((_.1 * PI2) / GALE-AROUND) -0.3 det-sin((_.1 * PI2) / GALE-AROUND))) grid))
+    "uvs" vec(mapcat(\(vector((_.1 / GALE-AROUND) (1 - (_.0 / GALE-UP)))) grid))
+    "indices" vec(mapcat(\(gale-quad(_.0 _.1)) for([j range(GALE-UP) i range(GALE-AROUND)] vector(j i)))))
+
+# The same funnel turned inside out, for the wall seen down its mouth.
+defn gale-inside-fx():
+  m =: gale-mesh-fx()
+  =>: assoc(m "mesh-make" "gale-funnel-in"
+    "indices" vec(mapcat(\(vector(_.0 _.2 _.1)) partition(3 get(m "indices"))))
+    "normals" mapv(\((0 - _)) get(m "normals")))
+
+defn gale-grow(g): ease-out-back(ramp(g GALE-HIT (GALE-HIT + 0.5)))
+defn gale-swell(g): 1 + (0.22 * ramp(g (GALE-PEAK - 0.7) GALE-PEAK)) + (0.9 * ease-out-cubic(ramp(g GALE-BURST (GALE-BURST + 0.5))))
+defn gale-burn(g): ramp(g GALE-BURST (GALE-BURST + 0.5))
+defn gale-fade(g): 1 - ramp(g (GALE-BURST + 0.25) (GALE-BURST + 0.6))
+defn gale-spin(g): 0 - (g * 3.4)
+
+# How much of the white rush covers the screen: as the funnel shoots up,
+# and again as it bursts.
+defn gale-flash(a):
+  g =: gale-age(a)
+  up =: ramp(a (GALE-HIT - 0.03) GALE-HIT) * (1 - ramp(a GALE-HIT (GALE-HIT + 0.3)))
+  out =: ramp(g (GALE-BURST - 0.02) GALE-BURST) * (1 - ramp(g GALE-BURST (GALE-BURST + 0.4)))
+  =>: max(up out)
+
+# The peak: the yard in two inks while the picture holds.
+defn gale-inked?(a): (a >= GALE-PEAK) && (a < (GALE-PEAK + (GALE-HOLD * 0.7)))
+
+# How dark the dusk turns while the wind is up.
+defn gale-dark(a): 0.6 * ramp(a 0 0.6) * (1 - ramp(a (GALE-BURST + GALE-HOLD) (GALE-BURST + GALE-HOLD + 0.7)))
+
+# The camera's extra shake: a rumble that builds to the peak, a jolt at the burst.
+defn gale-shake(a):
+  g =: gale-age(a)
+  =>: (0.35 * ramp(a GALE-HIT GALE-PEAK) * (1 - ramp(g GALE-PEAK GALE-BURST))) + (1.1 * ramp(g (GALE-BURST - 0.01) GALE-BURST) * (1 - ramp(g GALE-BURST (GALE-BURST + 0.6))))
+
+# A point f up the funnel at angle ang, r-scale times as far out as its wall.
+defn funnel-point(c g f ang r-scale):
+  lean-a =: gale-spin(g)
+  lean =: funnel-lean(f)
+  r =: funnel-r(f) * r-scale * gale-swell(g)
+  x =: c.at.0 + (lean * det-cos(lean-a)) + (r * det-cos(ang))
+  z =: (c.at.1 - (lean * det-sin(lean-a))) + (r * det-sin(ang))
+  =>: vector(x ((f * FUNNEL-H * gale-grow(g)) + 0.1 + ground(c.at.0 c.at.1)) z)
+
+defn gale-funnel(c g):
+  fade =: gale-fade(g)
+  size =: vector(gale-swell(g) (FUNNEL-H * max(gale-grow(g) 0.01)) gale-swell(g))
+  pos =: p3(c.at 0.1)
+  =>: vector(
+    hash-map("mesh" "gale-funnel-in" "pos" pos "rot" vector(0 gale-spin(g) 0) "scale" vector((size.0 * 0.97) size.1 (size.2 * 0.97)) "color" "#ffffff" "unlit" true
+      "shader" "gale-inside" "params" hash-map("burn" gale-burn(g) "fade" fade))
+    hash-map("mesh" "gale-funnel" "pos" pos "rot" vector(0 gale-spin(g) 0) "scale" size "color" "#ffffff" "unlit" true
+      "shader" "gale-wall" "params" hash-map("burn" gale-burn(g) "fade" fade))
+    hash-map("mesh" "gale-funnel" "pos" pos "rot" vector(0 (gale-spin(g) * -0.6) 0) "scale" vector((size.0 * 1.28) (size.1 * 0.92) (size.2 * 1.28)) "color" "#e8fffa" "unlit" true "blend" "add"
+      "shader" "gale-sheath" "params" hash-map("fade" (0.45 * fade))))
+
+# A wide ribbon of wind wound up the funnel.
+defn strand(c g j):
+  n =: 40
+  pts =: map(\(funnel-point(c g (_ / (n - 1)) ((((j * PI2) / STRANDS) + ((_ / (n - 1)) * 7.5)) - (g * 9)) 1.16)) range(n))
+  =>: hash-map("ribbon" vec(apply(concat pts))
+    "widths" mapv(\(0.05 + (0.2 * (_ / (n - 1)))) range(n))
+    "colors" mapv(\(color-alpha(if(even?(j) "#f2fffb" "#9eeee2") (gale-fade(g) * det-sin(3.14159 * (_ / (n - 1)))))) range(n))
+    "unlit" true)
+
+# A toon cloud riding the funnel: big ones crowd its rim, small ones
+# trail part-way up.
+defn gale-cloud(c g i):
+  low =: mod(i 4) == 3
+  f =: if(low (0.42 + (0.3 * jit(i c.seed))) (0.93 + (0.09 * jit(i c.seed))))
+  ang =: (((i * PI2) / CLOUDS) + (jit((i + 4) c.seed) * 0.4)) - (g * (1.6 + (0.6 * jit((i + 9) c.seed))))
+  pop =: ease-out-back(ramp(g (GALE-HIT + 0.25 + (0.03 * i)) (GALE-HIT + 0.6 + (0.03 * i))))
+  h =: (1.5 + (0.7 * jit((i + 2) c.seed))) * pop * (1 + (0.5 * gale-burn(g))) * if(low 0.55 1)
+  =>: hash-map("billboard" "glow" "pos" funnel-point(c g f ang if(low 1.08 0.98)) "w" (h * 1.5) "h" h "color" "#ffffff" "unlit" true
+    "shader" "gale-cloud" "params" hash-map("seed" (i * 2.3) "fade" gale-fade(g)))
+
+# The band of white wind that rides the rim.
+defn gale-crown(c g):
+  n =: 48
+  pts =: map(\(funnel-point(c g (0.97 + (0.025 * det-sin((_ * 0.8) + (g * 5)))) (((_ * PI2) / (n - 1)) - (g * 4)) 1.06)) range(n))
+  =>: hash-map("ribbon" vec(apply(concat pts)) "widths" mapv(\(0.14 + (0.2 * det-sin(3.14159 * (_ / (n - 1))))) range(n))
+    "color" color-alpha("#f4fffc" (gale-fade(g) * gale-grow(g))) "unlit" true)
+
+# Gather: streaks of wind drawn in over the floor, winding to the middle.
+defn gather-point(c a i k):
+  head =: ease-in-cubic(ramp(a 0 GALE-HIT))
+  r =: 0.5 + ((6 * (1 - head)) * (0.4 + (0.6 * k))) + (1.6 * k)
+  ang =: ((i * PI2) / 9) + (k * 1.9) + (a * 6) + (head * 3)
+  x =: c.at.0 + (r * det-cos(ang))
+  z =: c.at.1 + (r * det-sin(ang))
+  =>: vector(x (0.12 + (0.5 * (1 - k) * head) + ground(x z)) z)
+
+defn gather-streak(c a i):
+  n =: 14
+  fade =: ramp(a (0.03 * i) (0.25 + (0.03 * i))) * (1 - ramp(a GALE-HIT (GALE-HIT + 0.25)))
+  =>: hash-map("ribbon" vec(mapcat(\(gather-point(c a i (_ / (n - 1)))) range(n)))
+    "widths" mapv(\(0.22 * det-sin(3.14159 * (_ / (n - 1)))) range(n))
+    "color" color-alpha("#dffff6" (0.85 * fade)) "facing" [0 1 0] "unlit" true)
+
+# A streak of the gust: a short wavy stretch running from the hand
+# towards the target, each a little to the side and later than the last.
+defn gust-point(c a i k):
+  side =: (jit(i c.seed) - 0.5) * 3
+  p =: v3-lerp(HAND p3(c.at 0.6) k)
+  dx =: (c.at.1 - HAND.2)
+  dz =: (HAND.0 - c.at.0)
+  l =: max(v-len(vector(dx dz)) 0.01)
+  wave =: (side * det-sin((k * 3.14159))) + (0.15 * det-sin(((k * 11) + i + (a * 6))))
+  =>: v3-add(p vector(((dx / l) * wave) (0.4 * jit((i + 3) c.seed) * det-sin((k * 3.14159))) ((dz / l) * wave)))
+
+defn gust-streak(c a i):
+  t0 =: 0.07 * i
+  head =: ease-out-cubic(ramp(a t0 (t0 + 0.45)))
+  tail =: max((head - 0.35) 0)
+  fade =: 1 - ramp(a (t0 + 0.35) (t0 + 0.6))
+  n =: 12
+  ks =: map(\(tail + (((head - tail) * _) / (n - 1))) range(n))
+  =>: hash-map("ribbon" vec(mapcat(partial(gust-point c a i) ks))
+    "widths" mapv(\(0.1 * det-sin(3.14159 * (_ / (n - 1)))) range(n))
+    "color" color-alpha("#eefffa" (0.85 * fade)) "unlit" true)
+
+# Burst: spokes of wind thrown out low over the floor.
+defn burst-spoke(c g i):
+  b =: g - GALE-BURST
+  ang =: ((i * PI2) / 14) + (jit(i c.seed) * 0.4)
+  head =: 1 + (9 * ease-out-cubic(ramp(b 0 0.55)))
+  tail =: 0.6 + (8 * ease-out-cubic(ramp(b 0.12 0.75)))
+  y =: 0.4 + (1.2 * jit((i + 5) c.seed))
+  from =: vector((c.at.0 + (tail * det-cos(ang))) (y + ground(c.at.0 c.at.1)) (c.at.1 + (tail * det-sin(ang))))
+  to =: vector((c.at.0 + (head * det-cos((ang + 0.25)))) ((y * 0.6) + ground(c.at.0 c.at.1)) (c.at.1 + (head * det-sin((ang + 0.25)))))
+  =>: hash-map("ribbon" vec(concat(from v3-lerp(from to 0.5) to)) "widths" [0 0.3 0] "color" color-alpha("#f2fffb" (1 - ramp(b 0.45 0.75))) "unlit" true)
+
+defn gale-burst(c g):
+  b =: g - GALE-BURST
+  k =: ease-out-cubic(ramp(b 0 0.6))
+  =>: concat(
+    map(partial(burst-spoke c g) range(14))
+    vector(
+      ground-ring(c.at 0.08 (0.6 + (8 * k)) (0.9 * (1 - k)) color-alpha("#eafffa" (1 - ramp(b 0.25 0.6))))
+      ground-ring(c.at 0.5 (0.4 + (5.5 * k)) (0.4 * (1 - k)) color-alpha("#9eeee2" (1 - ramp(b 0.2 0.5))))))
+
+defn gale-view(c a):
+  g =: gale-age(a)
+  up =: g >= GALE-HIT
+  standing =: up && (g < (GALE-BURST + 0.6))
+  glow =: (ramp(a 0.1 GALE-HIT) * (1 - ramp(g GALE-BURST (GALE-BURST + 0.5))))
+  scar =: ramp(g GALE-BURST (GALE-BURST + 0.3))
+  =>: concat(
+    vector(mark(c "gale-mark" "#b8fff0" hash-map("glow" glow "scar" scar "spin" (g * 0.9) "fade" (1 - ramp(a (GALE-END - 0.9) GALE-END))) "add"))
+    if((a < 1) map(partial(gust-streak c a) range(7)) vector())
+    if((a < (GALE-HIT + 0.25)) map(partial(gather-streak c a) range(9)) vector())
+    if(standing gale-funnel(c g) vector())
+    if(standing map(partial(strand c g) range(STRANDS)) vector())
+    if(standing vector(gale-crown(c g)) vector())
+    if(standing map(partial(gale-cloud c g) range(CLOUDS)) vector())
+    if((g >= GALE-BURST) gale-burst(c g) vector())
+    vector(
+      ground-ring(c.at 0.05 (1.3 + (0.3 * det-sin(a * 9))) 0.14 color-alpha("#dffff6" (0.7 * glow)))
+      light(p3(c.at 2.2) "#a8fff0" ((1 * ramp(a 0 GALE-HIT)) + (3 * if(up gale-fade(g) 0)) + (6 * gale-flash(a))) 9)))
+
+# The whole yard under a Gale Coil: the darkest dusk, the most shake and
+# whether the picture holds in two inks.
+defn gales(s): filter(\(_.spell == 2) s.casts)
+defn gale-dusk(s): reduce(max 0 map(\(gale-dark(age(s _))) gales(s)))
+defn gale-rumble(s): reduce(max 0 map(\(gale-shake(age(s _))) gales(s)))
+defn gale-inked(s): if(some(\(gale-inked?(age(s _))) gales(s)) 1 0)
+
+# How high a dummy in a Gale Coil is whirled, k seconds after it took hold,
+# and how far round it has turned.
+defn gale-lift(k): 3.4 * ease-out-cubic(ramp(k 0.1 0.9)) * (1 - ease-in-cubic(ramp(k (GALE-BURST - GALE-HIT) ((GALE-BURST - GALE-HIT) + 0.75))))
+defn gale-whirl(k): 9 * ease-in-out-sine(ramp(k 0.1 ((GALE-BURST - GALE-HIT) + 0.75)))
+
+# The clock of something Gale Coil holds, which it took hold of `at`
+# seconds into the cast: it stops with the tornado at the peak.
+defn gale-held(k at): gale-age((k + at)) - at
+
+# The camera's part, for the first Gale Coil in the yard: it pushes in
+# low on the runes while the wind gathers, is flung back and up as the
+# funnel rises and circles it, punches in for the held frame, and is
+# thrown wide by the burst before it settles. Answers what cam-move takes.
+defn gale-cam(c a):
+  g =: gale-age(a)
+  home =: ease-in-out-sine(ramp(g (GALE-BURST + 0.55) ((GALE-END - GALE-HOLD) - 0.15)))
+  near =: ease-in-out-sine(ramp(a 0.05 (GALE-HIT - 0.05)))
+  rise =: ease-out-back(ramp(a GALE-HIT (GALE-HIT + 0.4)))
+  punch =: ease-out-cubic(ramp(a GALE-PEAK (GALE-PEAK + 0.07))) * (1 - ramp(g GALE-BURST (GALE-BURST + 0.12)))
+  blown =: ramp(g GALE-BURST (GALE-BURST + 0.12)) * (1 - ease-out-cubic(ramp(g (GALE-BURST + 0.12) (GALE-BURST + 0.9))))
+  live =: 1 - home
+  =>: hash-map(
+    "to" vector(c.at.0 0.4 c.at.1) "focus" (0.75 * near * live)
+    "dist" ((((5.5 * rise) - (5 * near * (1 - rise))) * live) + (2.5 * blown) + (-4 * punch))
+    "up" (((0.3 * near) + (2.6 * rise)) * live)
+    "pitch" (((-0.3 * near * (1 - rise)) - (0.24 * rise)) * live)
+    "yaw" (((0.3 * near) - (0.95 * ease-in-out-sine(ramp(g GALE-HIT GALE-BURST)))) * live)
+    "fov" ((8 * near * (1 - rise) * live) + (-9 * punch) + (10 * blown)))
+
+defn gale-move(s):
+  c =: first(gales(s))
+  when c:
+    =>: gale-cam(c age(s c))
