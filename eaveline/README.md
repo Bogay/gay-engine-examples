@@ -188,8 +188,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - **Fields are salt pans, paths and yards are paved**: the ground's shader has both, by the keys `"crop"` and `"paved"`.
 - **A hill gets olive trees**, since salt pans can't lie on a slope. They stand for the Euganean hills behind the lagoon:
   Petrarch wrote about 1371 that he had bought olive groves and some vines there, as [Wikipedia](https://en.wikipedia.org/wiki/Euganean_Hills) quotes him.
-- It is a toy too. It is a mixture of the years around 1500: the palaces are Gothic, most boats are plain work boats, gondolas have a cabin
-  and colours, chimneys are cones and some roofs have a wooden terrace, all as in paintings of that time. Its shape, signs and coats of arms are made up.
+- It is a toy too. It is a mixture of the years around 1500: the palaces are Gothic, most boats are plain work boats, gondolas are dark
+  with a cloth in some colour over hoops, as Carpaccio painted them about 1496, chimneys are cones and some roofs have a wooden terrace, all as in paintings of that time. Its shape, signs and coats of arms are made up.
 
 ## Yazd
 
