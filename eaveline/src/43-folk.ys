@@ -161,21 +161,6 @@ defn road-by(s x z r):
 
 # ---- where there is something to do
 
-# What is said of someone on the way there, and of someone who is there.
-DOINGS =::
-  home: [home, at home]
-  shop: [the shops, looking over the goods]
-  bath: [the bath house, in the bath]
-  hall: [the temple, praying before the hall]
-  shrine: [the shrine, praying at the shrine]
-  board: [the notice board, reading the notices]
-  landing: [the landing, looking out over the water]
-  bridge: [the bridge, looking down at the river]
-  tea: [the tea stall, drinking tea]
-  field: [the field, working in the field]
-  guard: [the castle gate, on guard at the gate]
-  own: [the shop, minding the shop]
-
 defn place(s kind key x z yaw inside r):
   node =: road-by(s x z r)
   =>: when(node hash-map("key" key "kind" kind "spot" vector(x land-y(s.grid x z) z) "node" node "yaw" yaw "inside" inside))
@@ -212,14 +197,12 @@ defn places-of(s):
 
 # ---- who lives here
 
-JOBS =:: [keeper, neighbour, child, keeper, farmer, neighbour, watch, guard, keeper, child, neighbour, farmer, guard, neighbour]
-JOB-WORDS =:: {keeper: A shopkeeper, neighbour: A neighbour, child: A child, farmer: A farmer, watch: The night watch, guard: A castle guard}
-
 # One to a house, as long as there are houses and work for them.
 defn folk-of(s):
   shops =: get(s.places "shop" [])
-  work =: \(cond((_ == "farmer") seq(get(s.places "field")) (_ == "guard") seq(get(s.places "guard")) (_ == "watch") (count(shops) > 3) true true))
-  jobs =: take(min(MOST-FOLK count(shops)) filter(work JOBS))
+  who-for =: ours(s "folk")
+  work =: \(let([[kind least] get(who-for.work _)] (nil?(kind) || (count(get(s.places kind)) >= least))))
+  jobs =: take(min(MOST-FOLK count(shops)) filter(work who-for.jobs))
   was =: into({} map(\(vector(_.n _)) s.folk))
   one =:
     fn(n job):
@@ -260,27 +243,8 @@ defn wish(s who):
   stay =: fn([a b] (a + ((b - a) * chance(2))))
   home =: vector(who.home stay(5 9))
   go =: fn([kinds a b] let([p pick(kinds)] if(p vector(p stay(a b)) home)))
-  # The gate may have gone a moment ago.
-  posts =: get(s.places "guard" [])
-  cond:
-    (who.job == "watch"): if(((h > 19.8) || (h < 4.8)) go(["shop" "board" "bridge" "shrine"] 1.5 3) home)
-    late?(h): home
-    (who.job == "guard"): if(((6.5 < h) && (h < 19) && seq(posts)) vector(nth(posts rem(who.n count(posts))) stay(10 18)) home)
-    (who.job == "keeper"):
-      cond:
-        (h < 6.8): home
-        (h < 19.3): vector(merge(who.home {"kind" "own" "inside" false}) stay(8 14))
-        else: go(["bath"] 14 22)
-    (who.job == "farmer"):
-      cond:
-        ((h < 17.5) && (chance(3) < 0.85)): go(["field"] 16 30)
-        (h > 17.5): go(["bath" "shrine"] 12 20)
-        else: home
-    (h < 7.2): home
-    (who.job == "child"): if((h < 18) go(["shrine" "landing" "bridge" "tea" "board" "field" "hall"] 3 7) home)
-    ((h > 18) && (chance(3) < 0.5)): go(["bath"] 14 22)
-    (chance(3) < 0.18): vector(who.home stay(12 20))
-    else: go(["shop" "shop" "board" "shrine" "landing" "bridge" "tea" "hall"] 7 14)
+  want =: ours(s "folk").wish
+  =>: want(s who hash-map("hour" h "chance" chance "home" home "stay" stay "go" go))
 
 # Someone whose time is up does the next thing.
 defn set-out(s who):
@@ -363,25 +327,14 @@ defn shop-step(s beat):
   turn =: when(beat first(filter(\(open?(s _) == contains?(s.shut _.key)) filter(street? mapcat(val s.plan)))))
   =>: if(turn merge(s hash-map("shut" if(contains?(s.shut turn.key) disj(s.shut turn.key) conj(s.shut turn.key)) "stale" true)) s)
 
-# What stands before a shop only while it is open.
-WARES =: set(["noren-6" "noren-7" "noren-8" "drape-6" "drape-7" "drape-8" "bench" "barrel" "sign"])
 defn shown(s e):
   =>:
     cond:
       not(street?(e.p)): e.laid
-      contains?(s.shut e.p.key): remove(\(contains?(WARES _.0)) e.laid)
+      contains?(s.shut e.p.key): remove(\(contains?(ours(s "folk").wares _.0)) e.laid)
       else: remove(\(_.0 == "shutter") e.laid)
 
 # ---- the picture
-
-defn folk-mesh(who):
-  =>: cond(
-    (who.job == "guard") "samurai"
-    (who.job == "farmer") "walker-c"
-    (who.job == "watch") "walker-a"
-    (who.job == "keeper") if((rem(who.n 2) == 0) "towner-a" "towner-b")
-    (rem(who.n 3) == 0) "walker-b"
-    true if((rem(who.n 2) == 0) "towner-b" "towner-c"))
 
 defn folk-out(s): filter(\(_.state != "in") s.folk)
 
@@ -402,7 +355,7 @@ defn folk-view(s look):
   dark =: when((s.dusk > 0.3) filter(\(_.job != "child") out))
   hands =: vec(mapcat(hand-of dark))
   =>: concat(
-    map(of group-by(folk-mesh out))
+    map(of group-by(ours(s "folk").mesh out))
     when(seq(hands) vector(
       styled(hash-map("mesh" "lamp" "meshes" hands "scales" vec(repeat(count(dark) 0.8))) "town" look)
       hash-map("billboards" hands "billboard" "white" "w" 3.6 "h" 3.6 "blend" "add" "unlit" true "shader" "glow" "params" {"night" look.night}))))
@@ -481,8 +434,9 @@ defn follow-mark(s):
 
 defn follow-words(s):
   who =: followed(s)
-  words =: when(who.goal get(DOINGS who.goal.kind))
-  =>: str(get(JOB-WORDS who.job) ", " cond(
+  folk =: ours(s "folk")
+  words =: when(who.goal get(folk.doings who.goal.kind))
+  =>: str(get(folk.words who.job) ", " cond(
     (who.bow && (s.t < (who.bow + BOW))) "greeting a neighbour"
     nil?(words) if((who.state == "in") "at home" "looking round")
     (who.state == "walk") if((who.goal.kind == "home") "on the way home" str("on the way to " words.0))
