@@ -1,0 +1,98 @@
+!ys-0
+
+# How people make room for each other. Everybody keeps to a way of their own, and whoever has somebody
+# before them goes `aside` of it for a few steps: metres to the left of where they walk, back to 0 once
+# the way is free. Where there is no room to pass somebody slower, their `pace` drops from 1.
+#
+#   s.crowd   [x z dx dz v] of everybody out of doors, first those who pass by, then the residents;
+#             AWAY for one who isn't there. A few are looked at an update: they walk about 0.2 m until their next turn.
+
+ROUNDS =: 12           # updates until everybody has had a turn
+LOOK-ON =: 2.6         # metres ahead that somebody is seen
+BESIDE-ON =: -0.7      # and until when it is still passed
+ROOM =: 0.75           # metres between two who pass
+ROOM-CART =: 1.25
+MOST-ASIDE =: 0.8
+ENOUGH =: 0.87          # the part of that room that is enough once they have it
+AWAY =: vector(99999 99999 0 0 0)
+
+defn heading(yaw): vector(sin(yaw) cos(yaw))
+
+# Where a person is and goes, for the crowd.
+defn passer-in(s w):
+  when ((s.dusk <= 0.6) || (w.look < 0.15)):
+    at =: spot-of(s w)
+    d =: heading(at.3)
+    =>: vector(at.0 at.2 d.0 d.1 (abs(w.v) * (w.pace || 1)))
+defn resident-in(who):
+  when (who.state != "in"):
+    d =: heading(who.yaw)
+    =>: vector(who.at.0 who.at.2 d.0 d.1 if((who.state == "walk") (who.v * (who.pace || 1)) 0))
+
+# What is in the way besides people: [x z dx dz v room].
+defn cart-in(s c):
+  at =: ride-spot(s c)
+  d =: heading(at.3)
+  =>: vector(at.0 at.2 d.0 d.1 if(c.held 0 abs(c.v)) ROOM-CART)
+defn walker-in(w): when((w && nil?(w.boat)) vector(w.x w.z 0 0 0 0.95))
+
+# What `me` has to do about `one`: [how near ahead, how far aside it is, how much room it wants, its
+# speed along my way], or nil when it is no trouble.
+# Who is `more` than 0 metres out of the way already looks that much wider, so as not to step back too soon.
+defn trouble([x z dx dz v] more one):
+  rx =: one.0 - x
+  when (abs(rx) < LOOK-ON):
+    rz =: one.1 - z
+    ahead =: (rx * dx) + (rz * dz)
+    left =: (rz * dx) - (rx * dz)
+    room =: get(one 5) || ROOM
+    along =: one.4 * ((one.2 * dx) + (one.3 * dz))
+    # Somebody who goes the same way and no slower gets away by themselves.
+    =>: when(((BESIDE-ON < ahead < LOOK-ON) && (abs(left) < (room + more)) && (along < (v + 0.05))) vector(ahead left room along))
+
+# The first trouble on somebody's way: number `i` in the crowd, who is at `me` and goes `aside`.
+defn first-trouble(crowd i me aside):
+  more =: if((abs(aside) > 0.05) 0.3 0)
+  x =: me.0
+  z =: me.1
+  near =: filterv(\((abs((nth(_ 0) - x)) < LOOK-ON) && (abs((nth(_ 1) - z)) < LOOK-ON)) crowd)
+  =>: when((count(near) > 1) first(sort-by(first keep(\(when((_ != me) trouble(me more _))) near))))
+
+# [aside pace] that somebody wants who is at `me`, already goes `aside` and has `one` before them.
+defn way-round(s me aside one):
+  if one:
+    then:
+      ahead left room along =: one
+      # To the side that it is not on. Whoever is already on the way to one side stays with it, and else
+      # each goes to their own left when it is right before them.
+      side =: cond(((abs(left) < 0.45) && (abs(aside) > 0.12)) if((aside > 0) 1 -1) (left > 0.12) -1 true 1)
+      to =: fn([k] clamp((aside + left + (k * room)) (0 - MOST-ASIDE) MOST-ASIDE))
+      free? =: fn([a] not(blocked?(s ((me.0 - (me.3 * (a - aside))) + (me.2 * 0.8)) (me.1 + (me.2 * (a - aside)) + (me.3 * 0.8)))))
+      far? =: fn([a] (abs((a - aside - left)) > (room * 0.7)))
+      best =: first(filter(\((far?(_) && free?(_))) vector(to(side) to((0 - side)))))
+      # Whoever has nearly the room already stays where they are, else two side by side sway for as long as they walk.
+      =>: if((abs(left) > (room * ENOUGH)) vector(aside 1) if(best vector(best 1) vector(aside if(((along >= 0) && (0 < ahead < 1.1)) clamp((along / 1.2) 0.4 1) 1))))
+    else: vector(0 1)
+
+defn room-step(s dt):
+  a =: count(s.walkers)
+  b =: a + count(s.folk)
+  carts =: filterv(\(_.ride) s.boats)
+  n =: b + count(carts) + 1
+  who-in =: \(or(cond((_ < a) passer-in(s nth(s.walkers _)) (_ < b) resident-in(nth(s.folk (_ - a))) (_ < (n - 1)) cart-in(s nth(carts (_ - b))) true walker-in(s.stroll)) AWAY))
+  turn =: rem((s.turn || 0) ROUNDS)
+  crowd =: if((count(s.crowd) == n) reduce(\(assoc(_1 _2 who-in(_2))) s.crowd range(turn n ROUNDS)) mapv(who-in range(n)))
+  wants =: fn([who i] let([me nth(crowd i)] if((me.4 > 0) way-round(s me (who.aside || 0) first-trouble(crowd i me (who.aside || 0))) [0 1])))
+  # They step aside at a walk, not with a jump.
+  eased =:
+    fn(who):
+      to pace =: who.room
+      =>: if(((to == who.aside) && (pace == who.pace)) who merge(who hash-map("aside" toward((who.aside || 0) to (dt * 0.9)) "pace" toward((who.pace || 1) pace (dt * 2.5)))))
+  each =:
+    fn(all from):
+      vec:
+        map-indexed _ all:
+          fn(i who):
+            who =: if((rem((i + from) ROUNDS) == turn) assoc(who "room" wants(who (i + from))) who)
+            =>: if(who.room eased(who) who)
+  =>: merge(s hash-map("turn" (turn + 1) "crowd" crowd "walkers" each(s.walkers 0) "folk" each(s.folk a)))

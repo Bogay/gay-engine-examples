@@ -1,0 +1,47 @@
+!ys-0
+
+# People step aside for each other, and for a vehicle or whoever walks in the town.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+TICK =: 1.0 / 60
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+begun =: start-stroke(assoc(s0 "tool" "path") "path" [-48 0])
+road =: stood(settled(end-stroke(reduce(\(drag-stroke(_1 _2 true)) begun mapv(\(vector((_ * 2) 0)) range(-23 25))))))
+who =: merge(first(road.walkers) {"side" 0 "look" 0.9 "aside" 0 "pace" 1})
+
+# Those who walk, from a place along the road and with a speed, and nobody else.
+defn with(s walks): merge(s hash-map("walkers" mapv(fn([[i v]] merge(who hash-map("i" i "v" v))) walks) "folk" [] "boats" [] "crowd" [] "turn" 0))
+defn run(s): vec(take(1500 iterate(\(room-step(life-step(_ TICK) TICK)) s)))
+defn spots(s): mapv(\(spot-of(s _)) s.walkers)
+defn gap-of(a b): p-dist(vector(a.0 a.2) vector(b.0 b.2))
+defn nearest(states): reduce(min 99 mapv(\(apply(gap-of spots(_))) states))
+defn asides(states k): mapv(\(nth(_.walkers k).aside) states)
+defn back?(states): every?(\(abs(_.aside) < 0.01) last(states).walkers)
+
+meets =: run(with(road [[10 1.1] [24 -1.1]]))
+passes =: run(with(road [[10 1.5] [14 0.6]]))
+alone =: run(with(road [[10 1.1]]))
+
+# How often somebody's way aside turns back by more than 5 cm.
+defn swings(states k):
+  step =: fn([[low high up n] v] cond((up && (v < (high - 0.05))) vector(v v false (n + 1)) (not(up) && (v > (low + 0.05))) vector(v v true (n + 1)) true vector(min(low v) max(high v) up n)))
+  =>: nth(reduce(step vector(0 0 true 0) asides(states k)) 3)
+together =: for([gap [0.2 0.4 0.6 0.8]] run(with(road vector([10 1.1] vector((10 + gap) 1.1)))))
+
+# Somebody who stands in the road on foot.
+foot =: test-idle(walk-out(road) 60)
+stands =: spot-of(road merge(who {"i" 20 "v" 1.1}))
+before =: assoc(foot "stroll" merge(foot.stroll hash-map("x" stands.0 "z" stands.2)))
+rounds =: run(with(before [[10 1.1]]))
+clear =: reduce(min 99 mapv(\(gap-of(first(spots(_)) stands)) rounds))
+steps =: mapv(fn([[a b]] abs((b - a))) partition(2 1 asides(rounds 0)))
+
+=>: check(
+  expect("two who meet pass beside each other" (nearest(meets) > 0.6) true)
+  expect("and walk where they walked before" back?(meets) true)
+  expect("somebody faster goes round somebody slower" (nearest(passes) > 0.6) true)
+  expect("and is before them in the end" (last(passes).walkers.0.i > last(passes).walkers.1.i) true)
+  expect("nobody steps aside for nobody" every?(\(_ == 0) asides(alone 0)) true)
+  expect("two who go together don't sway" mapv(\((swings(_ 0) + swings(_ 1)) < 5) together) [true true true true])
+  expect("they go round whoever stands in the road" (clear > 0.7) true)
+  expect("a step at a time" (apply(max steps) < 0.02) true))
