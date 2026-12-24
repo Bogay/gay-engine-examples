@@ -26,7 +26,8 @@ from PIL import Image, ImageChops, ImageDraw
 MARKS = {"eaveline": "Eaveline town ", "archline": "Archline town "}
 OUT = Path("out/town-shots")
 
-# A play begins with a town: a sample's name, or None for bare land. Then its steps, each one of
+# A play begins with a town: a sample's name, or None for bare land. In Eaveline "taiwan/first"
+# is a sample of another culture, and "taiwan/" its bare land. Then its steps, each one of
 #   ("wait", ticks)   ("key", name)   ("wheel", steps)   ("turn", dx)
 #   ("draw", tool's key, [x y] points the hand goes through)
 #   ("hold", key, ticks)   ("move", x, y)   ("click", x, y)
@@ -66,6 +67,8 @@ MORE = {
         "autumn": ("second", [("key", "t"), ("key", "t"), ("key", "n"), ("key", "n"), ("wait", 600)]),
         "winter": ("first", [("key", "t"), ("key", "t"), ("key", "t"), ("wait", 600)]),
         "tablet": ("second", [("key", "h"), ("wait", 260), ("hold", "w", 35), ("hold", "a", 20), ("wait", 30), ("click", 636, 190), ("wait", 90)]),
+        **{f"taiwan-{name}": (f"taiwan/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "night", "close", "street", "ring", "water", "fence", "follow", "sheet")},
+        "taiwan-tiles": ("taiwan/first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),
     },
     "archline": {
         "tiles": ("first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),
@@ -81,9 +84,10 @@ MORE = {
 
 def town_text(game, town):
     """A sample town as the text a player pastes."""
-    data = {"v": 1, "lines": [], "trees": []}
-    if town:
-        data = yaml.safe_load(Path(game, "data/towns.yaml").read_text())[town]
+    culture, _, name = (town or "").rpartition("/")
+    data = {"v": 1, "lines": [], "trees": []} | ({"culture": culture} if culture else {})
+    if name:
+        data = yaml.safe_load(Path(game, f"data/{culture or 'towns'}.yaml").read_text())[name]
     return MARKS[game] + json.dumps(data)
 
 

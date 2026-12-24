@@ -26,7 +26,7 @@ from pathlib import Path
 GAME = Path(__file__).resolve().parent.parent / "eaveline"
 
 SLOW = 60
-TOWN = ["5", "1 @334,654", "2 mouse-left", "60", "1 @334,654", "2 mouse-left", "300", "1 -"]
+TOWN = ["2", "1 escape", "5", "1 @334,654", "2 mouse-left", "60", "1 @334,654", "2 mouse-left", "300", "1 -"]
 
 
 def speed():

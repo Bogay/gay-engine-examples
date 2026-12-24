@@ -9,17 +9,19 @@ From the repo root. Each step is "TICKS [keys] [@X,Y]" (`tools/make_input.ys`); 
 
 ```bash
 mkdir -p out
-gay script tools/make_input.ys out/e.jsonl "5" "1 @334,654" "2 mouse-left" "200"
+gay script tools/make_input.ys out/e.jsonl "2" "1 escape" "5" "1 @334,654" "2 mouse-left" "200"
 gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready, all of it standing
 ```
 
+- **A game without a save starts with the page of places.** Begin with `"2" "1 escape"` for bare land in Edo, or with
+  `"2" "1 @850,320" "1 mouse-left"` for Taiwan, whose seals along the bottom stand one place further left from the third on.
 - **A shot starts on empty land.** The seal 町 at 334,654 puts down a town: one click for the small one (a street,
   a shrine), a second for the larger one (a river, a shrine with a tablet), a third for the castle.
   Leave 20 ticks between clicks.
 - **Houses rise one after another.** Wait 200 ticks after the first town, 260 and 300 after the others.
   Residents come out later still.
 - To draw: choose the tool, press, move while held, let go, wait.
-  `"5" "1 1" "1 @400,400" "2 mouse-left" "20 mouse-left+shift @900,400" "80"` is a straight row.
+  `"2" "1 escape" "5" "1 1" "1 @400,400" "2 mouse-left" "20 mouse-left+shift @900,400" "80"` is a straight row.
 - `"1 wheel=-6"` brings the view nearer, `"20 q"` turns it (a right drag does nothing
   in a recording), `"1 h"` hides the seals, `"1 f3"` shows numbers.
 - `--at 100,200` takes several pictures (`out/e-00100.png`), `--state out/e.json` writes the state after the last tick:
@@ -42,6 +44,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Hill, -: hold to heap, Shift digs | `"1 -" "1 @640,300" "90 mouse-left" "20"` | the land rises, with dabs of the brush round it |
 | A row, a path over a hill | that hill, then the row through 300,420, or a path up it as above | a wall of stones under the houses, stairs on the path; at the top a shrine with a torii below, if there is room |
 | A waterfall | `"1 3"`, a river from 150,420 to 1100,330, `"1 -" "1 @560,330" "130 mouse-left" "60"` | the river lies higher by the hill, with a fall at each end; a boat stays on one stretch |
+| A new town, the seal 白: the page of places | row, `"1 @390,654" "2 mouse-left" "5"`, then `"1 @850,320" "2 mouse-left" "30"` | two pictures, then bare land with Taiwan's seals |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
 | Album, B; a hint by a click on a blank | `"1 b" "5"` | 40 places |
@@ -63,6 +66,8 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 - `town` and `village` are the first two towns, standing.
 
 `tests/hand.ys` checks saving and undo while the hand holds something.
+
+`tests/choose.ys` is about the page that begins a new town.
 
 `tests/taiwan.ys` does for `plugins/taiwan/` what `tests/eaveline.ys` does for Edo. It begins with `into-culture(test-init(1) "taiwan")`.
 
