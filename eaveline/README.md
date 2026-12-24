@@ -1,6 +1,6 @@
 # Eaveline
 
-A building toy made with GAY Engine, in Edo Japan, in the old arcade streets of Taiwan around 1910 or in a castle town of Germany around 1500, drawn like
+A building toy made with GAY Engine, in Edo Japan, in the old arcade streets of Taiwan around 1910, in a castle town of Germany or on the canals of Venice around 1500, drawn like
 a coloured woodblock print, a film poster or in four other ways. Draw a line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
 bridge with a lantern at each end, a path that ends among trees a shrine. Heap up a
@@ -12,7 +12,7 @@ It was inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_
 drawing walls that build themselves, and a path that opens a way through them. It is not connected with
 that game or its makers. All of its code, shapes, texts and sounds were made for this example; the
 fonts are Yuji Syuku (`assets/yuji-OFL.txt`), LXGW WenKai TC (`assets/kai-OFL.txt`) and, cut down with signs added
-and so under another name, Almendra (`assets/burg-OFL.txt`).
+and so under other names, Almendra (`assets/burg-OFL.txt`) and Cardo (`assets/riva-OFL.txt`).
 
 | | |
 |---|---|
@@ -21,7 +21,7 @@ and so under another name, Almendra (`assets/burg-OFL.txt`).
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
-| Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near castle walls; a river is lifted and falls in steps, and a field on it is laid out as the place does it: rice terraces, rows of tea or a vineyard |
+| Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near castle walls; a river is lifted and falls in steps, and a field on it is laid out as the place does it: rice terraces, rows of tea, a vineyard or olive trees |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
 | A new town, and where it is | the seal 白: a page with a picture of each place. A click beside them keeps your town, and Ctrl+Z brings back one that made way |
@@ -35,7 +35,7 @@ and so under another name, Almendra (`assets/burg-OFL.txt`).
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
-The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town has two as well, and signs that are small pictures. The town is saved by itself.
+The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town and Venice have two as well, and signs that are small pictures. The town is saved by itself.
 
 [FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
 
@@ -45,7 +45,7 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
   maps, the pieces, and only pieces that differ from what stands are made again
   (`src/40-stand.ys`). Undo is the old list.
-- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910, and `plugins/europe/` for the castle town), and the rules in `src/` are for any culture. What a kind of piece is
+- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910, `plugins/europe/` for the castle town and `plugins/venice/` for Venice), and the rules in `src/` are for any culture. What a kind of piece is
   stands in one of the plugin's tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
   lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`). Its trees, residents,
   signs and words are there too, and `90-culture.ys` hands all of it to the rules as one map.
@@ -65,7 +65,7 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **A field on a hill** (`src/48-crops.ys`) is cut from the ground's own triangles: each is clipped to the field and to
   steps of one height, which gives level terraces and the walls that hold them. Rows of plants stand where such heights
   cross the squares of the ground, so they follow the slope. A culture says with its key `slope` which of the two it has:
-  Edo terraces for rice, Taiwan rows of tea on the bare slope, and the castle town both, vines on terraces. It is
+  Edo terraces for rice, Taiwan rows of tea on the bare slope, the castle town both, vines on terraces, and Venice olive trees that stand `"apart"` on the grass. It is
   made for a plot of 16 m at a time and spread over several updates, and all of it comes from the lines and the hills.
 - **One house set down alone** looks round before it is built (`plugins/edo/28-lone.ys`). Its floors, the
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
@@ -145,21 +145,34 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   are probably of the 13th to 15th century, and each vine on a stake of its own.
 - It is a toy too: a mixture of towns in the south of Germany, with things from about 1450 to 1600 side by side. The flags and signs are made up.
 
+## Venice
+
+- **Houses stand in the water.** The house line has the key `"bank"`: a row drawn near a canal moves to its edge when the hand lets go
+  (`banked` in `src/20-plan.ys`) and turns its front to it. Each piece knows how far off the water is (`"shore"`), and gets
+  a water gate with steps and mooring posts, or a quay (`plugins/venice/20-house.ys`).
+- **Boats are the street life.** With the key `"boats"` a culture has several on each canal, of its own kinds, that keep to their side.
+- **The wall is the Arsenal's** (`plugins/venice/22-arsenal.ys`), with docks inside instead of a keep. A canal through it opens a water gate.
+- **Fields are salt pans, paths and yards are paved**: the ground's shader has both, by the keys `"crop"` and `"paved"`.
+- **A hill gets olive trees**, since salt pans can't lie on a slope. They stand for the Euganean hills behind the lagoon:
+  Petrarch wrote about 1371 that he had bought olive groves and some vines there, as [Wikipedia](https://en.wikipedia.org/wiki/Euganean_Hills) quotes him.
+- It is a toy too. It is a mixture of the years around 1500: the palaces are Gothic, most boats are plain work boats, gondolas have a cabin
+  and colours, chimneys are cones and some roofs have a wooden terrace, all as in paintings of that time. Its shape, signs and coats of arms are made up.
+
 ## Files
 
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
-`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
+`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
 Taiwan's signs are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
-`tools/eaveline_burg.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it.
-Its boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
+`tools/eaveline_fonts.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it, and does the same with [Cardo](https://github.com/google/fonts/tree/main/ofl/cardo) by David J. Perry for Venice.
+Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
 
 The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys` and `tests/europe.ys` the same for the other two. `tests/land.ys` makes towns at random,
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys` and `tests/venice.ys` the same for the others. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to

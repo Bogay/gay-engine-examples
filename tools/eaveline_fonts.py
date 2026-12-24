@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Eaveline's font for the castle town, eaveline/assets/burg.ttf.
+"""Eaveline's fonts for the castle town and for Venice, eaveline/assets/burg.ttf and riva.ttf.
 
-    python3 tools/eaveline_burg.py Almendra-Bold.ttf
+    python3 tools/eaveline_fonts.py burg Almendra-Bold.ttf
+    python3 tools/eaveline_fonts.py riva Cardo-Bold.ttf
 
-The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra). The signs of the seals are
-pictures drawn here, like small woodcuts, and put where Unicode has a sign for the same thing. Needs fontTools.
+The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra) and Cardo's (OFL, ofl/cardo), which
+goes back to the type of Aldus Manutius in Venice. The signs of the seals are pictures drawn here, like small woodcuts,
+and put where Unicode has a sign for the same thing. Needs fontTools.
 """
 import math
 import subprocess
@@ -14,8 +16,8 @@ from pathlib import Path
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
-# What the font calls itself: family, id, full name, PostScript name.
-NAMES = {1: "Eaveline Burg", 3: "Eaveline Burg Bold", 4: "Eaveline Burg Bold", 6: "EavelineBurg-Bold"}
+# How much smaller the small letters of each are than those of the other fonts.
+SMALLER = {"burg": 0.88, "riva": 0.98}
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 
 
@@ -125,19 +127,34 @@ SIGNS = {
 }
 
 
+# What Venice has instead: a palace with a pointed window, a gondola's iron, heaps of salt, a cypress and a
+# church with a dome.
+VENICE = {
+    "⌂": [box(10, 4, 90, 78), box(4, 78, 96, 88), hole((38, 4), (38, 36), (44, 48), (50, 62), (56, 48), (62, 36), (62, 4)), gap(18, 48, 30, 66), gap(70, 48, 82, 66), gap(18, 16, 30, 32), gap(70, 16, 82, 32)],
+    "♜": [fill((30, 2), (54, 2), (52, 20), (92, 22), (92, 30), (52, 30), (52, 36), (92, 38), (92, 46), (52, 46), (52, 52), (92, 54), (92, 62), (54, 62), (60, 72), (84, 74), (90, 84), (74, 97), (44, 94), (28, 78), (24, 50))],
+    "⚘": [fill((2, 10), (30, 62), (38, 62), (66, 10)), fill((58, 10), (70, 32), (74, 44), (80, 44), (98, 10)), line([(50, 14), (84, 90)], 6), line([(72, 92), (96, 82)], 7)],
+    "♣": [fill((50, 99), (38, 78), (31, 50), (33, 28), (44, 18), (44, 3), (56, 3), (56, 18), (67, 28), (69, 50), (62, 78))],
+    "⛪": [box(16, 4, 84, 46), fill(*ring(50, 46, 27, a0=0, a1=180), (23, 46)), box(46, 72, 54, 86), box(47, 84, 53, 99), box(41, 89, 59, 94), hole((42, 4), (42, 24), (50, 34), (58, 24), (58, 4)), gap(24, 18, 32, 34), gap(68, 18, 76, 34)],
+}
+
+
 def main():
-    source = sys.argv[1]
-    out = OUT / "burg.ttf"
+    name, source = sys.argv[1:]
+    signs = SIGNS | (VENICE if name == "riva" else {})
+    # What the font calls itself: family, id, full name, PostScript name.
+    title = f"Eaveline {name.capitalize()}"
+    called = {1: title, 3: f"{title} Bold", 4: f"{title} Bold", 6: f"{title.replace(' ', '')}-Bold"}
+    out = OUT / f"{name}.ttf"
     letters = "".join(map(chr, range(32, 127)))
     subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
     font = TTFont(out)
     em = font["head"].unitsPerEm
     # Its small letters are smaller than those of the other fonts.
-    font["head"].unitsPerEm = em = round(em * 0.88)
+    font["head"].unitsPerEm = em = round(em * SMALLER[name])
     # The field stands on the line as a capital does and is a little higher.
     size, low = em * 0.88, em * -0.1
-    names = {}
-    for sign, outlines in SIGNS.items():
+    glyphs = {}
+    for sign, outlines in signs.items():
         pen = TTGlyphPen(None)
         for outline in outlines:
             points = [(round(em * 0.03 + x / 100 * size), round(low + y / 100 * size)) for x, y in outline]
@@ -145,18 +162,18 @@ def main():
             for p in points[1:]:
                 pen.lineTo(p)
             pen.closePath()
-        name = names[ord(sign)] = f"sign{ord(sign):04x}"
-        glyph = font["glyf"][name] = pen.glyph()
+        glyph_name = glyphs[ord(sign)] = f"sign{ord(sign):04x}"
+        glyph = font["glyf"][glyph_name] = pen.glyph()
         glyph.recalcBounds(font["glyf"])
-        font["hmtx"][name] = (round(em * 0.94), glyph.xMin)
+        font["hmtx"][glyph_name] = (round(em * 0.94), glyph.xMin)
     for table in font["cmap"].tables:
         if table.isUnicode():
-            table.cmap.update(names)
+            table.cmap.update(glyphs)
     font["maxp"].numGlyphs = len(font.getGlyphOrder())
     # "Almendra" is a reserved name: a font made from it must have another (assets/burg-OFL.txt, 3).
     for record in font["name"].names:
-        if record.nameID in NAMES:
-            record.string = NAMES[record.nameID]
+        if record.nameID in called:
+            record.string = called[record.nameID]
     font["name"].names = [record for record in font["name"].names if record.nameID != 7]
     font.save(out)
     print(out, out.stat().st_size)

@@ -1,0 +1,161 @@
+!ys-0
+
+# What grows by itself in Venice, and the album of it. How that is looked for and kept:
+# src/38-finds.ys, and src/39-spots.ys for what other cultures have too.
+
+# Where a path ends: a ferry at the water, a shrine in a grove or on a hilltop.
+defn venice/end-finds(s homes line):
+  =>:
+    keep _ path-ends(line):
+      fn([end p dir pts]):
+        key =: str(line.id end)
+        wet =: laid-dist(s.grid "river" p.0 p.1 5.5)
+        # Just over a bridge is no place for a ferry.
+        crossed =: (wet > 3) && some(\(laid-dist(s.grid "river" _.0 _.1 3) < 2.3) take(12 pts))
+        trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
+        c =: vector((p.0 + (dir.0 * 2.8)) (p.1 + (dir.1 * 2.8)))
+        up =: when(get(s.grid "hills") hill-climb(s.grid pts))
+        cond:
+          crossed: nil
+          (wet < 5.4):
+            # From the last dry point, out over the water.
+            from =: first(filter(\(laid-dist(s.grid "river" _.0 _.1 6) > 3) pts))
+            near =: when(from laid-point(s.grid "river" from.0 from.1 9))
+            =>: when((near && not(by-fall?(s.grid near.1 5))) placed(str("landing/" key) "landing" from way(from near.1) 1.7 {"reach" min(5 (near.0 + 0.4))}))
+          (((trees > 2) || (up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1)))) && clear?(homes c 1.9) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)):
+            placed(str("shrine/" key) "shrine" c vector((0 - dir.0) (0 - dir.1)) 2.5 hash-map("front-at" p))
+          else: nil
+
+# Where two lanes meet, a well stands in one of the corners.
+defn venice/well-finds(s homes):
+  meet =:
+    for [line ways(s "path") p line.pts hit laid-near(s.grid "path" p.0 p.1 1.7) :when ((hit.5 != line.id) && (p-near(p.0 p.1 hit.1 hit.2 hit.3 hit.4) < 1.7))]:
+      =>: vector(sort([line.id hit.5]) p)
+  firsts =: vals(reduce(\(if(contains?(_1 _2.0) _1 assoc(_1 _2.0 _2))) {} meet))
+  =>:
+    keep _ take(8 firsts):
+      fn([ids c]):
+        spots =: map(\(let([a (_ * 0.7854)] vector((c.0 + (4.4 * cos(a))) (c.1 + (4.4 * sin(a)))))) range(8))
+        ok =: first(filter(\(dry?(s _ 3.4 5) && clear?(homes _ 2)) spots))
+        =>: when(ok placed(str("meeting/" join("-" ids)) "meeting" ok way(ok c) 3))
+
+# Stakes beside the way of the boats, one in thirty metres of a canal, clear of bridges and
+# of walls.
+defn venice/bricola-finds(s homes):
+  =>:
+    take 8:
+     keep identity:
+      for [line ways(s "river") i range(14 (count(line.pts) - 8) 30) :when not(line.ring)]:
+        p =: nth(line.pts i)
+        d =: way(nth(line.pts (i - 1)) nth(line.pts (i + 1)))
+        k =: if((luck((line.seed + i) 3) < 0.5) 2.1 -2.1)
+        c =: vector((p.0 - (d.1 * k)) (p.1 + (d.0 * k)))
+        ok =: clear?(homes c 3.4) && (laid-dist(s.grid "path" c.0 c.1 6) > 5) && not(by-fall?(s.grid p 5)) && (laid-dist(s.grid "river" c.0 c.1 4) > 1.9)
+        =>: when(ok placed(str("bricola/" line.id "/" i) "bricola" c d 0.6 {"lift" -0.5}))
+
+# In a wide yard at carnival, in winter, there is dancing under flags. In a closed garden a vine
+# grows over a pergola.
+defn venice/yard-finds(s homes):
+  yards =:
+    keep _ when((s.season == 3) filter(\((_.kind == "house") && _.ring) vals(s.lines))):
+      fn(line):
+        m =: ring-middle(line)
+        =>: when((clear?(homes m 4.2) && dry?(s m 4.2 6)) placed(str("carnival/" line.id) "carnival" m [0 1] 2 {"half" 3.4}))
+  gardens =:
+    keep _ filter(\((_.kind == "fence") && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        r =: apply(min map(\(p-dist(m _)) line.pts))
+        =>: when(((r > 4) && clear?(homes m 2.8) && dry?(s m 2.8 5) && every?(\(p-dist(m [_.x _.z]) > 3) s.trees)) placed(str("pergola/" line.id) "pergola" m [0 1] 2 {"half" 2.6}))
+  =>: concat(yards gardens)
+
+# In a closed wall of the Arsenal, where there is room, the docks: the wider the more halls.
+defn venice/docks-finds(s homes):
+  =>:
+    keep _ filter(\((_.kind == "castle") && _.ring && (_.keep != "none")) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        walls =: get(s.plan line.id [])
+        gate =: first(filter(\(_.kind == "water-gate") walls)) || first(filter(\(_.kind == "castle-gate") walls)) || first(walls)
+        room =:
+          fn(c):
+            wall =: apply(min map(\(p-dist(c _)) line.pts)) - 1.4
+            n =: first(filter(\((clojure::math/hypot((_ * venice/HALL * 0.5) (venice/HALL-LONG * 0.5)) + 0.6) < wall) [4 3 2 1]))
+            r =: when(n (venice/docks-half(n) + 0.6))
+            =>: when((n && clear?(homes c r) && (laid-dist(s.grid "path" c.0 c.1 (r + 1.2)) > (r + 0.6)) && (laid-dist(s.grid "river" c.0 c.1 (r + 3)) > (r + 2.6))) vector(n c))
+        spots =: cons(m mapcat(fn([r] map(\(let([a (_ * 0.7854)] vector((m.0 + (r * cos(a))) (m.1 + (r * sin(a)))))) range(8))) [4 7]))
+        best =: first(sort-by(\(0 - _.0) keep(room spots)))
+        =>: when(best placed(str("docks/" line.id) "docks" best.1 if(gate front-of(gate) [0 1]) (best.0 * venice/HALL) {"half" (venice/HALL-LONG * 0.5) "floors" best.0}))
+
+# Every search for things that grow by themselves, over the town s.
+venice/SEARCHES =:
+  vector:
+    fn([s _] let([homes vec(houses-of(s))] concat(vec(mapcat(\(venice/end-finds(s homes _)) ways(s "path"))) venice/well-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(square-finds(s homes venice/CAMPO) venice/bricola-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(venice/docks-finds(s homes) venice/yard-finds(s homes))))
+    fn([s _] line-finds(s vec(houses-of(s))))
+    fn([s _] line-finds(s vec(houses-of(s)) "river"))
+
+venice/ALBUM =::
+- [palace, P, House on the water, 'Draw a row along a canal.']
+- [shop, S, Shops, 'Houses beside a path open to it.']
+- [gate, L, Sotoportego, 'Draw a path through a row of houses.']
+- [yard, C, Courtyard, 'Close a row of houses into a ring.']
+- [altana, A, Altana, 'Some roofs of many have a terrace.']
+- [bridge, B, Stone bridge, 'Take a path over a canal.']
+- [bridge-wood, W, Wooden bridge, 'Bridges look round before they choose.']
+- [bridge-shops, R, Bridge of shops, 'Bridges look round before they choose.']
+- [bridge-house, H, House over the water, 'Take a row of houses over a canal.']
+- [canal, C, Canal, 'Houses on both banks.']
+- [arch, D, Garden door, 'Draw a path through a garden wall.']
+- [pergola, V, Pergola, 'Close a garden wall into a wide ring.']
+- [landing, T, Ferry, 'Let a path end at the water.']
+- [bricola, B, Stakes, 'A long canal without houses.']
+- [pond, P, Fish pond, 'Close a canal into a ring.']
+- [waterfall, W, Waterfall, 'Heap a hill by a canal.']
+- [field, S, Salt pans, 'Paint a field.']
+- [casone, H, Hut of reeds, 'One house alone, one floor.']
+- [squero, G, Boatyard, 'One house alone, one floor, by the water.']
+- [church, C, Church, 'One house alone, three floors.']
+- [square, C, Campo, 'Leave room before the door of a church.']
+- [campanile, B, Bell tower, 'Set one house down beside a church.']
+- [beacon, L, Beacon, 'Set one house down on a hill.']
+- [shrine, S, Shrine, 'Let a path end among three trees.']
+- [meeting, W, Well, 'Let two paths meet.']
+- [line, W, Washing lines, 'Put a row on both sides of a path or a canal.']
+- [carnival, M, Carnival, 'Winter in a wide yard.']
+- [firefly, F, Fireflies, 'A summer night by the water.']
+- [rampart, A, The Arsenal's wall, 'Draw with the lion seal.']
+- [turret, T, Tower, 'Turn a corner with the wall.']
+- [castle-gate, L, Gate of the lion, 'Draw a path through the wall.']
+- [water-gate, G, Water gate, 'Take a canal through the wall.']
+- [docks, D, Docks, 'Close the wall into a wide ring.']
+
+# Has some stretch of a canal houses on both its banks?
+defn venice/canal?(s ps):
+  fronts =: filterv(\((_.shore || 9) < 1.2) ps)
+  =>:
+    boolean:
+      some _ fronts:
+        fn(p):
+          f =: front-of(p)
+          m =: middle(p)
+          # Over there, about as far as a canal is wide.
+          =>: some(\(let([g front-of(_) q middle(_)] ((((f.0 * g.0) + (f.1 * g.1)) < -0.8) && (p-dist([(m.0 + (f.0 * 5.6)) (m.1 + (f.1 * 5.6))] q) < 4)))) fronts)
+
+# What the album has besides the kinds of pieces.
+defn venice/present(s ps kinds):
+  ring? =: fn([kind] some(\((_.kind == kind) && _.ring) vals(s.lines)))
+  home? =: \(contains?(set(["house" "gate" "bridge-house"]) _.kind))
+  =>:
+    concat:
+      when(some(\((_.kind == "house") && ((_.shore || 9) < 1.2)) ps) ["palace"])
+      when(some(\((_.front || _.rear) && (_.kind == "house")) ps) ["shop"])
+      when(some(\((_.kind == "house") && venice/has-altana?(_)) ps) ["altana"])
+      when(venice/canal?(s ps) ["canal"])
+      keep(\(when(((_.kind == "bridge") && _.style) str("bridge-" _.style))) ps)
+      when(ring?("house") ["yard"])
+      when(ring?("river") ["pond"])
+      when(some(\(_.kind == "field") vals(s.lines)) ["field"])
+      when(open-falls(s) ["waterfall"])
+      when(((s.season == 1) && s.night && some(\(_.kind == "river") vals(s.lines))) ["firefly"])
