@@ -5,7 +5,7 @@
 STEP =: 0.8            # metres between a line's points
 LAZY =: 0.7            # how far the brush trails the pointer
 
-defn snapshot(s): select-keys(s ["lines" "trees" "next"])
+defn snapshot(s): select-keys(s ["lines" "trees" "next" "hills"])
 # What a change left to do is done before the next one begins: a new row looks at
 # the rows round it, and what the player comes upon is told from what a loaded
 # town brought.
@@ -19,7 +19,7 @@ defn remember(was):
   =>: merge(s hash-map("undo" vec(take-last(60 conj(s.undo snapshot(s)))) "redo" [] "saved" false "edited" s.t))
 
 # Everything planned again from the lines, after an undo, a load or a rubbed-out path.
-defn regrid(s): assoc(s "grid" laid-of(vals(s.lines)))
+defn regrid(s): reshape(assoc(s "grid" assoc(laid-of(vals(s.lines)) "hills" get(s.grid "hills"))))
 # It is done over the next updates (`update` in main.ys).
 defn replan-all(s):
   ids =: remove(\(_ == "+") concat(keys(s.lines) keys(s.of)))
@@ -134,7 +134,10 @@ defn end-stroke(s):
     (nil?(line) || (count(line.pts) < 2)):
     # A dab of the brush: nothing was drawn, and there is nothing to undo.
       =>: replan(merge(s hash-map("lines" dissoc(s.lines k.id) "undo" pop(s.undo))) k.id)
-    else: merge(s {"reborn" true "after" true})
+    else:
+      # Hills give way to a river, a field or a castle once it is drawn.
+      s =: if(s.hills reshape(s) s)
+      =>: merge(s {"reborn" true "after" true})
 
 # A click or a short stroke stands for one house, along the stroke or across the view.
 ONE =: 5
@@ -157,7 +160,8 @@ defn tree-kind(s p):
     else: "pine"
 
 # Is x, z inside what stands (or within `room` of it)?
-defn inside?(e x z room):
+defn inside?(e x z room): if(e.p.ends (p-near(x z e.p.ends.0.0 e.p.ends.0.1 e.p.ends.1.0 e.p.ends.1.1) < (0.9 + room)) inside-box?(e x z room))
+defn inside-box?(e x z room):
   p =: e.p
   dx =: x - p.at.0
   dz =: z - p.at.2
@@ -204,7 +208,7 @@ defn erase(s p):
   cond:
     nil?(hit): s
     hit.tree: merge(s hash-map("trees" filterv(\(_ != hit.tree) s.trees) "stale" true "leaf" "tok"))
-    (hit.piece && (hit.piece.kind == "bridge")): cut-way(s hit.piece.line p)
+    (hit.piece && contains?(set(["bridge" "stairs"]) hit.piece.kind)): cut-way(s hit.piece.line p)
     # Once the keep is gone its stones stand bare, as Edo castle's did from
     # 1657 on; rubbed out again, they go too.
     (hit.piece && contains?(FORTS hit.piece.kind)):
@@ -249,15 +253,18 @@ defn turn-round(line): assoc(line "side" (0 - line.side))
 
 # ---- the camera: it circles `look` on the ground
 
-defn cam-of(c):
-  y =: land-y(c.x c.z)
-  =>: merge(cam3-orbit(vector(c.x (y + 1.5) c.z) c.yaw c.pitch c.dist) {"fov" 30 "near" 1 "far" 400})
+defn cam-of(grid c):
+  y =: land-y(grid c.x c.z)
+  at =: \(merge(cam3-orbit(vector(c.x (y + 1.5) c.z) c.yaw _ c.dist) {"fov" 30 "near" 1 "far" 400}))
+  # It looks over a hill that stands in the way of where it is, not out of it.
+  clear? =: fn([cam] let([e cam.camera3d] (e.1 > (land-y(grid e.0 e.2) + 2))))
+  =>: if(get(grid "hills") (first(filter(clear? map(\(at(min(1.4 (c.pitch + (_ * 0.09))))) range(16)))) || at(1.4)) at(c.pitch))
 
 # The view a step nearer to `want`, the sooner the higher the rate.
 defn cam-ease(s want rate dt):
   ease =: 1 - clojure::math/exp((0 - (rate * dt)))
   now =: into({} map(\(vector(_ (get(s.at _) + ((get(want _) - get(s.at _)) * ease)))) ["x" "z" "yaw" "pitch" "dist"]))
-  =>: merge(s hash-map("at" now "cam" cam-of(now)))
+  =>: merge(s hash-map("at" now "cam" cam-of(s.grid now)))
 
 defn cam-step(s in over-ui):
   c =: s.want
