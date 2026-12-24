@@ -49,9 +49,9 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 
 ## Testing it
 
-`gay test eaveline` (about 15 s; a file is stopped at 20, so a long new test
-goes in a file of its own), `gay lint eaveline`, `gay fmt --check eaveline`. `tests/eaveline.ys` is one
-file: towns and helpers at the top, then checks. Use its helpers for a new check:
+`gay test eaveline` (8 to 15 s; engine 0.6 stops a file after 20 s, later ones after 60, so a long new
+test goes in a file of its own), `gay lint eaveline`, `gay fmt --check eaveline`. `tests/eaveline.ys`
+is one file: towns and helpers at the top, then checks. Use its helpers for a new check:
 
 - `draw(s0 "path" [[0 -9] [0 9]])` draws in metres as the hand does; `stood(s)` lets everything rise.
 - `kinds(s "l1")` lists the pieces of the first line drawn, `made(s "gate")` counts a kind in the town.
@@ -64,7 +64,7 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
 ## Where a change goes
 
 - Something that must keep clear of its neighbours grows by itself: a search in `src/38-finds.ys` (`placed`, `SEARCHES`), a shape
-  in `src/35-marks.ys` and a line in `shape-of` (`src/34-gates.ys`). A search doesn't see what another search has just found.
+  in `src/35-marks.ys`, a line in `shape-of` (`src/34-gates.ys`) and one in `ALBUM`. A search doesn't see what another search has just found.
 - A decoration that always sits at one spot of a piece is a prop in that piece's shape. The props `toro` and `lamp` light up in the
   evening by themselves. A piece needs a `body` even when it is all props.
 - Clear of a path is about 2.4 m from its line, clear of a river about 3.9 m, clear of a house about 4 m.
@@ -72,12 +72,10 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
 ## What trips people up
 
 - **Run `gay lint eaveline` before a test or a shot**; it names most slips in a second.
-
 - **A top-level name in the test file replaces the game's function of that name**, in the game too. `round`
   or `spot` there breaks things far away. Search `src/` for a new name first; `gay lint` doesn't see it.
-- `{…}` with a call or a negative number inside is a YAML error; write `hash-map("a" f(x))`. A ` #` in a string on a
-  code line starts a comment. Each pair of
-  operators needs its parentheses: `((a + b) - c)`.
+- `{…}` with a call or a negative number inside is a YAML error; write `hash-map("a" f(x))`. A ` #` in a
+  string on a code line starts a comment. Each pair of operators needs its parentheses: `((a + b) - c)`.
 - The mouse over a seal or an open page doesn't draw. The strip at y 34 to 66 is the hint's.
 - What grows by itself (`src/38-finds.ys`) is looked for only once the hand rests, and a town put down by 町 adds
   nothing to the album.
