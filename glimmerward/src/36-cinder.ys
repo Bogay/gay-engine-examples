@@ -1,0 +1,173 @@
+!ys-0
+
+# Cinder Seed, a finishing move drawn from the cast's age:
+#   charge (0 to CINDER-CHARGE)  rings of flame wind round the apprentice
+#                                and the hand flares
+#   flight (FLY more)            the seed arcs out with a trail of flame
+#   erupt  (CINDER-LAND on)      a pillar of cel flame far taller than the
+#                                dummies, a dome, a ring of fire on the
+#                                floor and a shock ring over the flagstones
+#   peak   (CINDER-PEAK)         the picture holds in two inks
+#   smoke  (CINDER-OUT on)       the pillar sinks and a column of toon
+#                                smoke climbs from the burnt patch
+
+CINDER-CHARGE =: 0.55
+CINDER-LAND =: CINDER-CHARGE + FLY
+CINDER-PEAK =: 2.35
+CINDER-HOLD =: 0.18
+CINDER-OUT =: 2.5
+CINDER-END =: 4.6
+TONGUES =: 13
+SMOKES =: 9
+
+# The age the fire is drawn at: it stands still for CINDER-HOLD at the peak.
+defn cinder-age(a):
+  cond:
+    (a < CINDER-PEAK): a
+    (a < (CINDER-PEAK + CINDER-HOLD)): CINDER-PEAK
+    else: a - CINDER-HOLD
+
+defn seed-pos(c a):
+  k =: clamp((a / FLY) 0 1)
+  base =: v3-lerp(HAND p3(c.at 0.25) k)
+  =>: v3-add(base vector(0 (3.2 * 4 * k * (1 - k)) 0))
+
+# Sparks thrown up from the hand as the seed leaves it.
+defn hand-spark(c a col i):
+  k =: ramp(a 0 0.3)
+  dir =: vector(((jit(i c.seed) - 0.5) * 0.6) (0.5 + jit((i + 7) c.seed)) ((jit((i + 3) c.seed) - 0.5) * 0.6))
+  tip =: v3-add(HAND v3-scale(dir (0.15 + (0.9 * k))))
+  =>: hash-map("ribbon" vec(concat(v3-add(tip v3-scale(dir -0.12)) tip)) "widths" [0.035 0] "color" color-alpha(col (1 - k)) "blend" "add")
+
+defn hand-flare(c a col):
+  k =: 1 - ramp(a 0 0.3)
+  when (k > 0):
+    =>: concat(vector(glow-ball(HAND (0.5 + (0.9 * k)) color-alpha(col (0.9 * k)))) map(partial(hand-spark c a col) range(6)))
+
+defn cinder-flight(c a):
+  pos =: seed-pos(c a)
+  ages =: map(\(max((a - (_ * 0.03)) 0)) range(10))
+  pts =: vec(mapcat(\(seed-pos(c _)) ages))
+  =>: concat(
+    vector(
+      hash-map("ribbon" pts "widths" mapv(\(0.5 * (1 - (_ / 9))) range(10)) "color" "#ffffff" "shader" "flame-trail" "params" hash-map() "unlit" true "blend" "add")
+      hash-map("mesh" "sphere" "pos" pos "scale" 0.24 "color" "#fff4d0" "unlit" true)
+      hash-map("mesh" "sphere" "pos" pos "scale" 0.5 "color" "#ff7a20" "unlit" true "blend" "add" "shader" "rim" "params" hash-map("power" 1.2 "fade" 1))
+      glow-ball(pos 1.5 color-alpha("#ff8a30" 0.7))
+      light(pos "#ff9a40" 2 4))
+    hand-flare(c a "#ffb060"))
+
+# Charge: arcs of flame winding round the apprentice, faster and tighter.
+defn charge-arc(c a i):
+  k =: ramp(a 0 CINDER-CHARGE)
+  n =: 16
+  y =: 0.5 + (0.55 * i)
+  r =: 1.15 - (0.35 * k)
+  from =: ((i * PI2) / 3) + (a * (9 + (5 * k)))
+  pts =: map(\(vector((CASTER.0 + (r * det-cos((from - (_ * 0.13))))) (y + (0.25 * det-sin((a * 7) + i))) (CASTER.2 + (r * det-sin((from - (_ * 0.13)))))) ) range(n))
+  =>: hash-map("ribbon" vec(apply(concat pts)) "widths" mapv(\(0.34 * (1 - (_ / (n - 1)))) range(n)) "color" "#ffffff" "shader" "flame-trail" "params" hash-map() "unlit" true "facing" [0 1 0])
+
+defn cinder-charge(c a):
+  k =: ramp(a 0 CINDER-CHARGE)
+  =>: concat(
+    map(partial(charge-arc c a) range(3))
+    vector(
+      glow-ball(HAND (0.5 + (1.6 * k)) color-alpha("#ffb060" (0.9 * k)))
+      hash-map("mesh" "sphere" "pos" HAND "scale" (0.1 + (0.2 * k)) "color" "#fff4d0" "unlit" true)
+      light(HAND "#ff9a40" (3 * k) 5)))
+
+# A tongue of flame on the burnt patch, i of them round it: where it
+# stands and how tall come from the cast's seed.
+defn flame-tongue(c b i):
+  ang =: (i * 2.4) + c.seed
+  r =: 0.5 + (2.3 * jit(i c.seed))
+  x =: c.at.0 + (r * det-cos(ang))
+  z =: c.at.1 + (r * det-sin(ang))
+  life =: ease-out-back(ramp(b (0.03 + (0.1 * jit((i + 5) c.seed))) 0.3)) * (1 - ramp(b (1.6 + (0.9 * jit((i + 9) c.seed))) 2.9))
+  h =: (1.4 + (2.2 * jit((i + 2) c.seed))) * (1.25 - (r / 4)) * life
+  =>: hash-map("billboard" "glow" "pos" vector(x ground(x z) z) "w" (h * 0.7) "h" h "pivot" [0.5 1] "lock" "y" "color" "#ffffff" "unlit" true "shader" "flame" "params" hash-map("seed" (i * 1.7) "fade" 1))
+
+# The pillar: three great tongues one inside the other, standing on the
+# strike, that swell to the peak and sink when the fire goes out.
+defn pillar-tongue(c b i):
+  up =: ease-out-back(ramp(b (0.04 * i) (0.32 + (0.04 * i))))
+  swell =: 1 + (0.18 * ramp(b 0.6 (CINDER-PEAK - CINDER-LAND)))
+  down =: 1 - ease-in-cubic(ramp(b (CINDER-OUT - CINDER-LAND) ((CINDER-OUT - CINDER-LAND) + 0.4)))
+  h =: get([8.6 6.4 4.4] i) * up * swell * down
+  w =: get([4.4 3.4 2.4] i) * (0.6 + (0.4 * up)) * swell * (0.4 + (0.6 * down))
+  =>: hash-map("billboard" "glow" "pos" p3(c.at (0.02 * i)) "w" w "h" h "pivot" [0.5 1] "lock" "y" "color" "#ffffff" "unlit" true "shader" "flame" "params" hash-map("seed" (c.seed + (i * 3.3)) "fade" 1))
+
+# A puff of the smoke column: it leaves the patch, climbs and grows.
+defn smoke-puff(c b i):
+  t0 =: ((CINDER-OUT - CINDER-LAND) - 0.25) + (0.09 * i)
+  k =: ramp(b t0 (t0 + 1.9))
+  when ((k > 0) && (k < 1)):
+    ang =: (i * 2.4) + c.seed
+    r =: 0.25 + (0.9 * jit(i c.seed) * (1 - (0.4 * k)))
+    y =: 0.5 + (6.5 * ease-out-cubic(k)) + (0.6 * jit((i + 3) c.seed))
+    size =: (1.5 + (1.6 * ease-out-cubic(k))) * ease-out-back(ramp(k 0 0.2)) * (1 - ease-in-cubic(ramp(k 0.7 1)))
+    =>: hash-map("billboard" "glow" "pos" vector((c.at.0 + (r * det-cos(ang))) (y + ground(c.at.0 c.at.1)) (c.at.1 + (r * det-sin(ang)))) "w" (size * 1.5) "h" size "color" "#ffffff" "unlit" true
+      "shader" "smoke-cloud" "params" hash-map("seed" (i * 1.9) "fade" 1 "heat" (1 - ramp(k 0 0.35))))
+
+defn cinder-burst(c b):
+  centre =: p3(c.at 0.4)
+  k =: ease-out-cubic(ramp(b 0 0.4))
+  out =: CINDER-OUT - CINDER-LAND
+  dome =: if((b < 0.9)
+    vector(hash-map("mesh" "sphere" "pos" v3-add(centre vector(0 (0.8 * k) 0)) "scale" (0.8 + (5.4 * k)) "color" "#ffffff" "unlit" true "shader" "flame-dome" "params" hash-map("burn" ramp(b 0.1 0.85) "fade" 1)))
+    vector())
+  pillar =: if((b < (out + 0.4)) map(partial(pillar-tongue c b) range(3)) vector())
+  tongues =: if((b < 2.9) map(partial(flame-tongue c b) range(TONGUES)) vector())
+  =>: concat(
+    vector(
+      mark(c "scorch" "#ffffff" hash-map("fade" (1 - ramp(b 2.9 3.5)) "heat" (1 - ramp(b 0.4 3))) "alpha")
+      ground-ring(c.at 0.07 (0.5 + (8 * k)) (0.9 * (1 - k)) color-alpha("#fff0c0" (1 - ramp(b 0.15 0.5))))
+      ground-ring(c.at 0.4 (0.4 + (5 * k)) (0.4 * (1 - k)) color-alpha("#ffb060" (1 - ramp(b 0.1 0.4)))))
+    dome pillar tongues
+    keep(partial(smoke-puff c b) range(SMOKES))
+    vector(light(v3-add(centre [0 1.6 0]) "#ff8030" ((9 * (1 - ramp(b out (out + 0.5)))) + (1.5 * (1 - ramp(b 1.6 3)))) 11)))
+
+defn cinder-view(c a):
+  g =: cinder-age(a)
+  cond:
+    (a < CINDER-CHARGE): cinder-charge(c a)
+    (a < CINDER-LAND): cinder-flight(c (a - CINDER-CHARGE))
+    else: cinder-burst(c (g - CINDER-LAND))
+
+# The white rush over the screen as the seed lands.
+defn cinder-flash(a): ramp(a (CINDER-LAND - 0.02) CINDER-LAND) * (1 - ramp(a CINDER-LAND (CINDER-LAND + 0.35)))
+
+defn cinder-inked?(a): (a >= CINDER-PEAK) && (a < (CINDER-PEAK + (CINDER-HOLD * 0.7)))
+
+# The camera's extra shake: the pillar's roar, building to the peak.
+defn cinder-shake(a):
+  g =: cinder-age(a)
+  =>: 0.45 * ramp(a (CINDER-LAND + 0.3) CINDER-PEAK) * (1 - ramp(g CINDER-PEAK CINDER-OUT))
+
+# The camera's part (what cam-view's `move` takes): close on the
+# apprentice for the charge, after the seed as it flies, flung back and up
+# by the eruption and round it, a punch in for the held frame, then home
+# with the smoke.
+defn cinder-cam(c a):
+  g =: cinder-age(a)
+  home =: ease-in-out-sine(ramp(g (CINDER-OUT + 0.5) ((CINDER-END - CINDER-HOLD) - 0.2)))
+  live =: 1 - home
+  near =: ease-in-out-sine(ramp(a 0 0.35))
+  fly =: ease-in-out-sine(ramp(a (CINDER-CHARGE - 0.1) (CINDER-LAND - 0.05)))
+  rise =: ease-out-back(ramp(a CINDER-LAND (CINDER-LAND + 0.4)))
+  punch =: ease-out-cubic(ramp(a CINDER-PEAK (CINDER-PEAK + 0.07))) * (1 - ramp(g CINDER-PEAK (CINDER-PEAK + 0.12)))
+  =>: hash-map(
+    "to" v3-lerp(vector(CASTER.0 1.2 CASTER.2) vector(c.at.0 0.4 c.at.1) fly) "focus" (0.8 * near * live)
+    "dist" ((((6 * rise) - ((7 - (3 * fly)) * near * (1 - rise))) * live) + (-4 * punch))
+    "up" ((3 * rise) * live)
+    "pitch" (((-0.32 * near * (1 - rise)) - (0.26 * rise)) * live)
+    "yaw" (((-0.35 * near * (1 - fly)) + (0.8 * ease-in-out-sine(ramp(g CINDER-LAND CINDER-OUT)))) * live)
+    "fov" ((6 * near * (1 - rise) * live) + (-9 * punch)))
+
+defn cinders(s): filter(\(_.spell == 0) s.casts)
+defn cinder-move(s):
+  c =: first(cinders(s))
+  when c:
+    =>: cinder-cam(c age(s c))
+defn cinder-rumble(s): reduce(max 0 map(\(cinder-shake(age(s _))) cinders(s)))
+defn cinder-inked(s): if(some(\(cinder-inked?(age(s _))) cinders(s)) 1 0)
