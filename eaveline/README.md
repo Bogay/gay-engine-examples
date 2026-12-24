@@ -1,6 +1,6 @@
 # Eaveline
 
-A building toy made with GAY Engine, in Edo Japan, in the old arcade streets of Taiwan around 1910, in a castle town of Germany or on the canals of Venice around 1500, or among the wind towers of Yazd in the Persian desert around 1750, drawn like
+A building toy made with GAY Engine, in Edo Japan, in the old arcade streets of Taiwan around 1910, in a castle town of Germany or on the canals of Venice around 1500, among the wind towers of Yazd in the Persian desert around 1750, or in a Dong village in the south of China around 1920, drawn like
 a coloured woodblock print, a film poster or in four other ways. Draw a line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
 bridge with a lantern at each end, a path that ends among trees a shrine. Heap up a
@@ -21,6 +21,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
+| Drying racks | tool 0 in the Dong village, which has no castle: racks for rice on the stalk, with a gate where a path goes through |
 | Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near castle walls; a river is lifted and falls in steps, and a field on it is laid out as the place does it: rice terraces, rows of tea, a vineyard, olive or almond trees |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
@@ -35,7 +36,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
-The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town, Venice and Yazd have two as well, and signs that are small pictures. The town is saved by itself.
+The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town, Venice and Yazd have two as well, and signs that are small pictures. The Dong village has two by the seal 寨. The town is saved by itself.
 
 [FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
 
@@ -45,7 +46,7 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
   maps, the pieces, and only pieces that differ from what stands are made again
   (`src/40-stand.ys`). Undo is the old list.
-- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910, `plugins/europe/` for the castle town, `plugins/venice/` for Venice and `plugins/yazd/` for Yazd), and the rules in `src/` are for any culture. What a kind of piece is
+- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910, `plugins/europe/` for the castle town, `plugins/venice/` for Venice, `plugins/yazd/` for Yazd and `plugins/dong/` for the Dong village), and the rules in `src/` are for any culture. What a kind of piece is
   stands in one of the plugin's tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
   lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`). Its trees, residents,
   signs and words are there too, and `90-culture.ys` hands all of it to the rules as one map.
@@ -174,12 +175,31 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   From general knowledge and not looked up: the clothes, the almonds on slopes, the black tents, and that all of this stood side by side about 1750.
 - It is a toy too: wells stand much closer than they did, and the mosque, its tiles and the garden are made up after the kind and copy no building.
 
+## The Dong village
+
+- **A drum tower stands in the middle.** It grows in a closed row with a wide yard, or on a house set down alone and raised to
+  three floors (`plugins/dong/22-drum.ys`). It has an odd number of roofs, more of them the more houses are near, and before it
+  lies the ground where the village sings.
+- **A house stands on posts** (`plugins/dong/20-house.ys`), so it has no wall of stones on a slope: its posts reach down as far as they must.
+- **A bridge is a hall** (`plugins/dong/24-bridges.ys`), with a roof, benches and towers. The rivers here are small, so one with several
+  towers goes on over both banks.
+- **There is no castle.** Its seal draws racks where rice dries on the stalk instead (`plugins/dong/26-gates.ys`), a line kind of its own.
+- **In autumn there is a dance to reed pipes** on the singing ground, by day and when it is dry (`plugins/dong/38-wild.ys`), and in winter a long table.
+- Read in excerpts of articles that a search gave, whose pages were not opened: a tower on four main pillars with a fire pit in its middle and
+  an open square before it, towers with eleven or more roofs, houses of fir on stilts with three or four floors, the Chengyang bridge
+  of 1912 to 1924 with stone piers and five pavilions, racks for sticky rice, granaries built over ponds away from the houses for fear of
+  fire (that source is partly about the Yao), dyeing with indigo, and singing in many voices. From general knowledge and not looked up:
+  the clothes, the stage, the woven fence with its gate, the bamboo wheel, the long table and the bark on some roofs.
+- The old mound with a half open umbrella stands for the altar of the grandmother that villages honour. It is small, nobody
+  climbs it, and nothing in the game is done with it but bringing tea.
+- It is a toy too: a tower has thirteen roofs beside a few dozen houses, everything stands closer than it did, and no building is a copy of a real one.
+
 ## Files
 
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
-`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
+`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_dong.py` those in `data/dong.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
-Taiwan's signs are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
+The signs of Taiwan and the Dong village are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
 `tools/eaveline_fonts.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it, and does the same with [Cardo](https://github.com/google/fonts/tree/main/ofl/cardo) by David J. Perry for Venice and [Aref Ruqaa](https://github.com/google/fonts/tree/main/ofl/arefruqaa) by the Aref Ruqaa Project Authors for Yazd.
 Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
@@ -188,7 +208,7 @@ The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys` and `tests/yazd.ys` the same for the others. `tests/land.ys` makes towns at random,
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys` and `tests/dong.ys` the same for the others. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to

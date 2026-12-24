@@ -1,0 +1,131 @@
+!ys-0
+
+# Bridges, where a path goes over a river. They keep off the wind and the rain, and people sit in them
+# and look at the water. What is round one decides its style, looked at when the hand rests:
+#
+#   log      trunks side by side, out by the fields
+#   covered  a long roof on posts, where hardly anybody lives
+#   one, three, five   as many towers on that roof, on piers of stone where there is room, and
+#                      the more of them the more houses are near and the longer it is
+
+# How high the middle rises: at most so much, and for each metre of length.
+defn dong/bridge-y(p k):
+  rise =: if((p.style == "log") min(0.35 (p.len * 0.05)) min(1.25 (p.len * 0.15)))
+  # Up over the first quarter, level, and down over the last. What reaches over the banks lies on them.
+  e =: clamp((min(k (1 - k)) / 0.26) 0 1)
+  =>: (p.tilt * clamp(k 0 1)) + (rise * e * e * (3 - (2 * e))) + if((0 <= k <= 1) 0.12 0.03)
+
+# How far a bridge with several towers goes on over each bank: the rivers here are small, and it is as
+# much a hall as a bridge.
+dong/REACH =: 4.2
+defn dong/reach(p): if(contains?(set(["three" "five"]) p.style) dong/REACH 0)
+
+defn dong/towers(p): cond((p.style == "five") 5 (p.style == "three") 3 (p.style == "one") 1 true 0)
+defn dong/bridge-high(p): cond((p.style == "log") 1.4 (p.style == "covered") 5.2 true 8)
+
+defn dong/bridge-shape(p): if((p.style == "log") dong/log-bridge(p) dong/roofed-bridge(p))
+
+defn dong/bridge-points(p n): mapv(\(vector((p.len * (_ / n)) dong/bridge-y(p (_ / n)))) range((n + 1)))
+
+defn dong/log-bridge(p):
+  xs =: dong/bridge-points(p max(4 int((p.len / 1.8))))
+  trunk =: fn([[a b] z] mapcat(\(vector(faced(WOOD vector(0 1 _) vector(a.0 a.1 z) vector(b.0 b.1 z) vector(b.0 (b.1 - 0.16) (z + (_ * 0.17))) vector(a.0 (a.1 - 0.16) (z + (_ * 0.17))) a.0 b.0 0 0.24))) [1 -1]))
+  leg =: fn([a] concat(mapcat(\(box(WOOD (a.0 - 0.08) (a.0 + 0.08) (a.1 - 3) (a.1 + 0.1) (_ - 0.08) (_ + 0.08))) [0.85 -0.85]) box(WOOD (a.0 - 0.08) (a.0 + 0.08) (a.1 - 0.32) (a.1 - 0.16) -1 1)))
+  rail =: fn([[a b]] vector(quad(WOOD vector(a.0 (a.1 + 0.8) 0.88) vector(b.0 (b.1 + 0.8) 0.88) vector(b.0 (b.1 + 0.88) 0.88) vector(a.0 (a.1 + 0.88) 0.88) 0 1 0 0.1) quad(WOOD vector(b.0 (b.1 + 0.8) 0.84) vector(a.0 (a.1 + 0.8) 0.84) vector(a.0 (a.1 + 0.88) 0.84) vector(b.0 (b.1 + 0.88) 0.84) 0 1 0 0.1)))
+  stake =: \(box(WOOD (_.0 - 0.05) (_.0 + 0.05) (_.1 - 0.2) (_.1 + 0.95) 0.82 0.92))
+  bits =: partition(2 1 xs)
+  =>: hash-map("body" concat(mapcat(fn([ab] mapcat(\(trunk(ab _)) [-0.68 -0.34 0 0.34 0.68])) bits) mapcat(rail bits) mapcat(stake xs) mapcat(leg subvec(xs 1 (count(xs) - 1)))) "roof" [] "props" [])
+
+dong/HALF-WAY =: 1.5       # half as wide as a bridge's floor
+defn dong/roofed-bridge(p):
+  far =: dong/reach(p)
+  over =: \(vector(_ dong/bridge-y(p (_ / p.len))))
+  bank-part =: when((far > 0) mapv(over vector((0 - far) (far * -0.66) (far * -0.33) -0.1)))
+  xs =: vec(concat(bank-part dong/bridge-points(p max(6 int((p.len / 1.5)))) map(over reverse(map(\(p.len - _.0) bank-part)))))
+  bits =: partition(2 1 xs)
+  h =: 2.45
+  w =: dong/HALF-WAY
+  up =: fn([[x y] k z] vector(x (y + k) z))
+  # The floor, a skirt of boards below it, a railing and a bench inside it.
+  bay =:
+    fn([a b]):
+      along =: fn([mat z out k0 k1] faced(mat vector(0 0 out) up(a k0 z) up(b k0 z) up(b k1 z) up(a k1 z) a.0 b.0 0 (k1 - k0)))
+      flat =: fn([mat dir k z0 z1 k2] faced(mat dir up(a k z0) up(b k z0) up(b k2 z1) up(a k2 z1) a.0 b.0 0 abs((z1 - z0))))
+      side =:
+        fn(s):
+          =>: vector(
+            along(dong/FIR (s * w) s -0.5 0.05) along(dong/RAIL (s * w) s 0.05 0.85) along(dong/RAIL (s * (w - 0.05)) (0 - s) 0.45 0.85) flat(WOOD [0 1 0] 0.92 (s * (w - 0.08)) (s * (w + 0.08)) 0.92) along(WOOD (s * (w + 0.08)) s 0.82 0.92)
+            flat(BOARDS [0 1 0] 0.45 (s * (w - 0.05)) (s * (w - 0.42)) 0.45) along(BOARDS (s * (w - 0.42)) (0 - s) 0.33 0.45)
+            flat(dong/GREY vector(0 1 s) 0.02 (s * w) (s * (w + 0.62)) -0.34) along(dong/LIME (s * (w + 0.62)) s -0.45 -0.33) flat(WOOD [0 -1 0] -0.06 (s * w) (s * (w + 0.62)) -0.44)
+            along(WOOD (s * w) s (h - 0.2) h) along(WOOD (s * (w - 0.1)) (0 - s) (h - 0.2) h)
+            flat(dong/GREY vector(0 1 s) (h + 0.95) 0 (s * (w + 0.75)) (h - 0.3)) along(dong/LIME (s * (w + 0.75)) s (h - 0.42) (h - 0.29)) flat(WOOD [0 -1 0] (h + 0.86) 0 (s * (w + 0.75)) (h - 0.42)))
+      =>: concat(side(1) side(-1) vector(flat(BOARDS [0 1 0] 0 (0 - w) w 0) flat(WOOD [0 -1 0] -0.5 (0 - w) w -0.5) along(RIDGE 0.1 1 (h + 0.85) (h + 1.12)) along(RIDGE -0.1 -1 (h + 0.85) (h + 1.12)) flat(RIDGE [0 1 0] (h + 1.12) -0.1 0.1 (h + 1.12))))
+  post =: fn([[x y]] mapcat(\(box(WOOD (x - 0.08) (x + 0.08) (y - 0.4) (y + h) ((_ * w) - 0.08) ((_ * w) + 0.08))) [1 -1]))
+  end =:
+    fn([x y] k):
+      =>: vector(faced(BOARDS vector(k 0 0) vector(x (y + h) (0 - w)) vector(x (y + h) w) vector(x (y + h + 0.8) 0) vector(x (y + h + 0.8) 0) 0 3 0 1)
+        faced(dong/LIME vector(k 0 0) vector(x ((y + h) - 0.42) (w + 0.75)) vector(x ((y + h) - 0.28) (w + 0.75)) vector(x (y + h + 0.98) 0) vector(x (y + h + 0.84) 0) 0 0.14 0 2.6) faced(dong/LIME vector(k 0 0) vector(x ((y + h) - 0.42) (0 - (w + 0.75))) vector(x ((y + h) - 0.28) (0 - (w + 0.75))) vector(x (y + h + 0.98) 0) vector(x (y + h + 0.84) 0) 0 0.14 0 2.6))
+  n =: dong/towers(p)
+  # Where the towers stand: one in the middle, else from bank to bank.
+  all =: p.len + (2 * far)
+  at =: \(((if((n < 2) 0.5 (0.17 + (_ * (0.66 / (n - 1))))) * all) - far) / p.len)
+  tower =:
+    fn(i):
+      k =: at(i)
+      =>: dong/bridge-tower((p.len * k) (dong/bridge-y(p k) + h) (i == quot(n 2)) (n > 1))
+  pier =: \(dong/pier((p.len * at(_)) (dong/bridge-y(p at(_)) - 0.5)))
+  # Out in the water only where a boat still finds its way beside them.
+  piers =: filter(\(let([x (p.len * at(_))] ((n > 1) && (0 < x < p.len) && ((x < 2.6) || (x > (p.len - 2.6)) || (p.len > 15))))) range(n))
+  bank =: \(box(FITTED (_.0 - 0.5) (_.0 + 0.5) -3 (_.1 - 0.02) (0 - (w + 0.1)) (w + 0.1)))
+  =>: hash-map(
+    "body" concat(mapcat(bay bits) mapcat(post xs) bank(over(0)) bank(over(p.len)) mapcat(pier piers))
+    "roof" concat(end(first(xs) -1) end(last(xs) 1) mapcat(tower range(n)))
+    "props" concat(map(\(vector("lamp" _.0 (_.1 + 2) 0 0 1)) vector(first(xs) last(xs))) when((n > 0) vector(vector("lamp" (p.len / 2) (dong/bridge-y(p 0.5) + 2.2) 0 0 1)))))
+
+# A tower on the roof of a bridge: three roofs, a pointed one with eight sides over them in the middle,
+# and two slopes at the ends.
+defn dong/bridge-tower(x y mid many):
+  r =: \(1.55 - (0.33 * _))
+  s =: 0.72
+  tier =:
+    fn(i):
+      yi =: y + 0.25 + (i * s)
+      =>: concat(dong/walls(dong/PAINT dong/rect((x - r(i)) (x + r(i)) (0 - r(i)) r(i)) (yi - 0.3) (yi + s)) dong/eaves(dong/GREY dong/rect((x - r(i)) (x + r(i)) (0 - r(i)) r(i)) dong/rect((x - (r(i) + 0.85)) (x + r(i) + 0.85) (0 - (r(i) + 0.85)) (r(i) + 0.85)) (yi + 0.38) yi 0.24))
+  top =: y + 0.25 + (3 * s)
+  =>: concat(mapcat(tier range(3))
+    if((mid || not(many))
+      concat(turned(dong/COMB x 0 8 vector(vector((top - 0.1) 0.62) vector((top + 0.3) 0.95))) dong/eaves(dong/GREY dong/round(8 x 0 0.05) dong/round(8 x 0 1.4) (top + 1.05) (top + 0.25) 0.26) dong/spire(x 0 (top + 1) 0.8))
+      dong/gable(dong/GREY (x - 0.7) (x + 0.7) -0.75 0.75 (top + 0.05) 0.55)))
+
+# A pier with a sharp nose up the stream and down it, and logs on it that reach further out one over
+# the other.
+defn dong/pier(x y):
+  ring =: vector(vector((x - 0.95) 1.5) vector(x 2.5) vector((x + 0.95) 1.5) vector((x + 0.95) -1.5) vector(x -2.5) vector((x - 0.95) -1.5))
+  low =: -3.2
+  high =: max((y - 0.75) -0.2)
+  logs =: fn([[k reach]] mapcat(\(box(WOOD (x - reach) (x + reach) (y - k) (y - (k - 0.22)) (_ - 0.12) (_ + 0.12))) [-1.2 -0.6 0 0.6 1.2]))
+  =>: concat(dong/walls(FITTED ring low high) map(\(let([a nth(ring _) b nth(ring rem((_ + 1) 6))] faced(STONE [0 1 0] vector(a.0 high a.1) vector(b.0 high b.1) vector(x high 0) vector(x high 0) 0 1 0 1))) range(6)) mapcat(logs [[0.72 1.1] [0.48 1.7] [0.24 2.3]]))
+
+# The styles of these bridges among all pieces, {piece's key style}.
+defn dong/bridge-styles(s bridges ps):
+  homes =: filterv(\(_.kind == "house") ps)
+  built =: filterv(\(of-kind(_ "block") && not(of-kind(_ "way")) && not(of-kind(_ "anywhere"))) ps)
+  # Whether the path goes straight on over both banks, with nothing beside it.
+  open? =:
+    fn(p):
+      a b =: vector(vector(p.at.0 p.at.2) far-end(p))
+      d =: way(a b)
+      ends =: for([[q k] vector(vector(a -1) vector(b 1)) far [1.5 3 4.4]] vector((q.0 + (d.0 * k * far)) (q.1 + (d.1 * k * far))))
+      =>: every?(fn([q] ((laid-dist(s.grid "path" q.0 q.1 3) < 0.9) && (fall-of(s.grid vector(a q)) < 0.6) && every?(\(not(inside?({"p" _} q.0 q.1 2.4))) built) && every?(\(p-dist(q vector(_.x _.z)) > 2.6) s.trees))) ends)
+  style =:
+    fn(p):
+      a =: vector(p.at.0 p.at.2)
+      m =: p-lerp(a far-end(p) 0.5)
+      n =: count(filter(\(p-dist(middle(_) m) < 30) homes))
+      =>: cond(
+        ((n < 3) && (laid-dist(s.grid "field" m.0 m.1 17) < 16)) "log"
+        (n < 3) "covered"
+        ((n < 6) || not(open?(p))) "one"
+        ((n < 14) || (p.len < 8)) "three"
+        true "five")
+  =>: into({} map(\(vector(_.key style(_))) bridges))

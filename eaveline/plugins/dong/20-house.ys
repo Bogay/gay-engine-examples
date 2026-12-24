@@ -1,0 +1,133 @@
+!ys-0
+
+# A house of fir on stilts, in its own space: x along the row from 0 to len, y up from its floor,
+# z to its front (z 0), from where it goes back to z = -deep. Each stands by itself, straight, in
+# the piece of land that the row gives it. Below are the beasts, the wood and the loom, over that an
+# open gallery along the front, and rooms that reach further out with every floor.
+
+dong/GROUND =: 2.3        # how high the lowest floor is
+dong/UPPER =: 2.3         # and each over it
+dong/LEGS =: -5           # how far down its posts go, on a slope or into water
+
+defn dong/top-of(p): dong/GROUND + (dong/UPPER * p.floors)
+
+# [x0 x1] of the straight house in the lot of p, whose ends may be slanted.
+defn dong/width-of(p):
+  d =: p.deep || 6
+  x0 =: max(0 (0 - (d * p.k0))) + 0.4
+  x1 =: (p.len - max(0 (d * p.k1))) - 0.4
+  m =: (x0 + x1) / 2
+  =>: if(((x1 - x0) < 2.4) vector((m - 1.2) (m + 1.2)) vector(x0 x1))
+
+defn dong/post(x z y): box(WOOD (x - 0.09) (x + 0.09) dong/LEGS y (z - 0.09) (z + 0.09))
+defn dong/window(f u y w h): concat(vector(patch(f LATTICE (u - w) (u + w) y (y + h) 0.04)) ledge(f WOOD (u - (w + 0.07)) (u + w + 0.07) (y - 0.09) y 0 0.1) ledge(f WOOD (u - (w + 0.07)) (u + w + 0.07) (y + h) (y + h + 0.08) 0 0.08))
+
+# Boards from y to y + high on a face, `n` bays of them with a window in some.
+defn dong/boarded(p f y high n k):
+  one =: f.len / n
+  bay =:
+    fn(i):
+      u =: (i + 0.5) * one
+      =>: cond((luck(p.seed (k + i)) < 0.62) dong/window(f u (y + 0.85) min(0.55 (one * 0.3)) 0.85) true nil)
+  stud =: \(ledge(f WOOD max(0 ((_ * one) - 0.06)) min(f.len ((_ * one) + 0.06)) y ((y + high) - 0.14) 0 0.05))
+  =>: concat(vector(patch(f dong/FIR 0 f.len y (y + high) 0)) mapcat(bay range(n)) mapcat(stud range((n + 1))) ledge(f WOOD 0 f.len (y - 0.1) (y + 0.08) 0 0.1))
+
+# A house that looks at a path has a workshop below: some dye, some weave, some beat silver.
+defn dong/shop?(p): p.front && (luck(p.seed 8) < 0.6)
+defn dong/craft(p): pick-by(p.seed 9 ["loom" "vats" "silver" "vats" "loom" "baskets"])
+
+defn dong/below(p x0 x1 d n):
+  z =: -1.5
+  f =: wall-face([x0 z] [x1 z])
+  one =: f.len / n
+  bay =:
+    fn(i):
+      a =: i * one
+      b =: a + one
+      k =: luck(p.seed (30 + i))
+      =>: cond(
+        (dong/shop?(p) || (k < 0.18)) vector(patch(f dong/SHADE a b 0 dong/GROUND -0.02))
+        (k < 0.52) vector(patch(f dong/SHADE a b 0 dong/GROUND -0.04) patch(f dong/RAIL a b 0 1.35 0))
+        true vector(patch(f dong/FIR a b 0 dong/GROUND 0)))
+  side =: \(patch(_ dong/FIR 0 _.len 0 dong/GROUND 0))
+  =>: concat(mapcat(bay range(n)) vector(side(wall-face(vector(x0 (0 - d)) vector(x0 z))) side(wall-face(vector(x1 z) vector(x1 (0 - d)))) side(wall-face(vector(x1 (0 - d)) vector(x0 (0 - d)))))
+    box(BOARDS x0 x1 -0.14 0.02 (0 - d) -0.1))
+
+# The gallery: a floor behind a railing, the rooms' wall further in.
+defn dong/gallery(p x0 x1 d n):
+  y =: dong/GROUND
+  h =: dong/UPPER
+  z =: -1.3
+  wall =: wall-face([x0 z] [x1 z])
+  door =: int((luck(p.seed 5) * n))
+  one =: wall.len / n
+  rail =: fn([f] vector(patch(f dong/RAIL 0 f.len (y + 0.12) (y + 0.86) 0)))
+  hand =: fn([f] ledge(f WOOD 0 f.len (y + 0.84) (y + 0.95) -0.08 0.08))
+  front =: wall-face([x0 0] [x1 0])
+  left =: wall-face([x0 z] [x0 0])
+  right =: wall-face([x1 0] [x1 z])
+  =>: concat(
+    dong/boarded(p wall y h n 40) vector(patch(wall dong/SHADE ((door + 0.28) * one) ((door + 0.72) * one) (y + 0.08) (y + 1.85) 0.06))
+    box(BOARDS x0 x1 (y - 0.12) (y + 0.04) z 0.06) vector(quad(WOOD [x0 (y - 0.12) z] [x1 (y - 0.12) z] [x1 (y - 0.12) 0.06] [x0 (y - 0.12) 0.06] 0 1 0 1))
+    mapcat(\(concat(rail(_) hand(_))) vector(front left right))
+    ledge(front WOOD 0 front.len ((y + h) - 0.16) (y + h) -0.05 0.08))
+
+defn dong/house-shape(p):
+  d =: p.deep || 6
+  x0 x1 =: dong/width-of(p)
+  w =: x1 - x0
+  n =: max(2 int((w / 1.7)))
+  top =: dong/top-of(p)
+  # How far the floors over the gallery reach out.
+  out =: \(0.12 + (0.22 * _))
+  floor =:
+    fn(i):
+      y =: dong/GROUND + (i * dong/UPPER)
+      f =: wall-face(vector(x0 out(i)) vector(x1 out(i)))
+      knob =: \(turned(WOOD (x0 + (_ * (w / n))) (out(i) - 0.02) 6 vector(vector((y - 0.42) 0) vector((y - 0.32) 0.1) vector((y - 0.18) 0.06) vector((y - 0.08) 0.09))))
+      =>: concat(dong/boarded(p f y dong/UPPER n (50 + (i * 10))) mapcat(knob range((n + 1))) vector(quad(WOOD vector(x0 (y - 0.08) -0.2) vector(x1 (y - 0.08) -0.2) vector(x1 (y - 0.08) out(i)) vector(x0 (y - 0.08) out(i)) 0 1 0 1)))
+  sides =:
+    fn(i):
+      y =: dong/GROUND + (i * dong/UPPER)
+      z =: if((i == 0) -1.3 out(i))
+      m =: max(2 int((d / 2.2)))
+      =>: concat(dong/boarded(p wall-face(vector(x0 (0 - d)) [x0 z]) y dong/UPPER m (80 + (i * 10))) dong/boarded(p wall-face([x1 z] vector(x1 (0 - d))) y dong/UPPER m (84 + (i * 10))) dong/boarded(p wall-face(vector(x1 (0 - d)) vector(x0 (0 - d))) y dong/UPPER n (110 + (i * 10))))
+  posts =: mapcat(fn([i] let([x (x0 + (i * (w / n)))] concat(dong/post(x -0.05 (dong/GROUND + dong/UPPER)) dong/post(x (0.05 - d) dong/GROUND)))) range((n + 1)))
+  reach =: out((p.floors - 1))
+  # Over the gallery a narrow roof of its own, where it isn't the topmost floor.
+  waist =: when(((p.floors > 1) && (luck(p.seed 12) < 0.5)) let([y (dong/GROUND + dong/UPPER)] vector(
+    faced(dong/GREY [0 1 1] vector((x0 - 0.3) (y - 0.3) 1.05) vector((x1 + 0.3) (y - 0.3) 1.05) vector((x1 + 0.3) (y + 0.18) 0.1) vector((x0 - 0.3) (y + 0.18) 0.1) 0 w 0 1.1)
+    faced(dong/LIME [0 0 1] vector((x0 - 0.3) (y - 0.42) 1.05) vector((x1 + 0.3) (y - 0.42) 1.05) vector((x1 + 0.3) (y - 0.29) 1.05) vector((x0 - 0.3) (y - 0.29) 1.05) 0 w 0 0.13)
+    faced(WOOD [0 -1 0] vector((x0 - 0.3) (y - 0.42) 1.05) vector((x1 + 0.3) (y - 0.42) 1.05) vector((x1 + 0.3) (y + 0.1) 0.1) vector((x0 - 0.3) (y + 0.1) 0.1) 0 w 0 1.1))))
+  =>: hash-map(
+    "body" concat(posts dong/below(p x0 x1 d n) dong/gallery(p x0 x1 d n) mapcat(floor range(1 p.floors)) mapcat(sides range(p.floors)) waist)
+    "roof" dong/gable(if((luck(p.seed 13) < 0.2) dong/BARK dong/GREY) x0 x1 (0 - d) reach top 0.95)
+    "props" dong/house-props(p x0 x1 d n))
+
+# What hangs from the eaves and the railing, and stands below: [kind x y z turn size]
+defn dong/house-props(p x0 x1 d n):
+  one =: (x1 - x0) / n
+  y =: dong/GROUND
+  hung =: fn([i] let([what pick-by(p.seed (130 + i) ["corn" "none" "chilli" "none" "cloth-hung" "corn" "none"])] vector(what (x0 + ((i + 0.5) * one)) if((what == "cloth-hung") (y + 0.95) (y + 1.95)) if((what == "cloth-hung") 0.08 -0.3) 0 1)))
+  goods =: fn([i] vector(dong/craft(p) (x0 + ((i + 0.5) * one)) 0.02 -0.75 0 min(1 (one / 1.7))))
+  back =: \(vector(pick-by(p.seed _1 ["none" "logs" "none" "hen" "basket" "none" "shrub"]) _2 -0.05 (0 - (d + 0.8)) (_1 * 0.7) 1))
+  =>: remove(\(_.0 == "none") concat(mapv(hung range(n)) vector(vector("lamp" (x0 + 0.35) (y + 1.75) -0.35 0 0.9)) if(dong/shop?(p) vector(goods(0) goods((n - 1))) vector(vector(pick-by(p.seed 71 ["logs" "none" "basket" "none"]) (x0 + (one * 0.5)) 0.02 -0.8 0 0.9)))
+    when(not(p.rear) vector(back(72 (x0 + (one * 0.6))) back(74 (x1 - (one * 0.6)))))))
+
+# ---- a way under a house: its rooms stand on tall posts over the path
+
+defn dong/gate-shape(p):
+  d =: 4.6
+  high =: 3
+  y =: high + dong/UPPER
+  n =: max(2 int((p.len / 1.7)))
+  f =: wall-face([0.1 0] vector((p.len - 0.1) 0))
+  m =: clamp(p.mid 1.6 (p.len - 1.6))
+  posts =: mapcat(\(concat(dong/post(_ -0.1 high) dong/post(_ (0.1 - d) high) box(WOOD (_ - 0.07) (_ + 0.07) (high - 0.35) (high - 0.17) (0 - d) 0))) vector(0.2 (m - 1.35) (m + 1.35) (p.len - 0.2)))
+  fill =: fn([[a b]] when(((b - a) > 0.4) mapcat(\(vector(faced(dong/FIR vector(0 0 _.1) vector(a -0.4 _.0) vector(b -0.4 _.0) vector(b high _.0) vector(a high _.0) a b 0 (high + 0.4)))) vector([-0.12 1] vector((0.12 - d) -1)))))
+  =>: hash-map(
+    "body" concat(posts fill(vector(0.2 (m - 1.4))) fill(vector((m + 1.4) (p.len - 0.2))) dong/boarded(p f high dong/UPPER n 40) dong/boarded(p wall-face(vector((p.len - 0.1) (0 - d)) vector(0.1 (0 - d))) high dong/UPPER n 50)
+      map(\(patch(_ dong/FIR 0 _.len high y 0)) vector(wall-face(vector(0.1 (0 - d)) [0.1 0]) wall-face(vector((p.len - 0.1) 0) vector((p.len - 0.1) (0 - d)))))
+      vector(quad(BOARDS vector(0.1 high (0 - d)) vector((p.len - 0.1) high (0 - d)) vector((p.len - 0.1) high 0) vector(0.1 high 0) 0 p.len 0 d)))
+    "roof" dong/gable(dong/GREY 0.1 (p.len - 0.1) (0 - d) 0 y 0.95)
+    "props" vector(vector("lamp" (m - 1.1) 2.5 0.1 0 1) vector("lamp" (m + 1.1) 2.5 0.1 0 1)))
