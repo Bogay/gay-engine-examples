@@ -105,6 +105,11 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   rivers and yards in one, fields and gardens in the other. The river's bed is lowered by the
   vertex shader. Rice fields come in whole paddies, because a pixel asks whether the
   middle of its paddy was painted.
+- **What stands beside a house stands on the ground.** A house on a slope has its floor above the ground, and its
+  barrels and stepping stones went up with it. Now a low thing with no floor of its piece under it (`footed` in
+  `src/40-stand.ys`) goes down to the ground where it is.
+- **Fish and rice are the place's own**: a culture's `"fish"` names those of its ponds and rivers, and `"crop" "rice twice"`
+  has paddies newly planted, green and ripe side by side, as where rice is cut twice a year.
 - **What has settled is one ready list** of draw commands (`src/60-view.ys`), so a frame of a big
   town costs little more than one of an empty meadow.
 
