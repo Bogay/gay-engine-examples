@@ -37,6 +37,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Go by boat | on that walk, near a river: a click on a boat, or Space, which calls one; Space or a click on the bank puts you ashore |
 | Ride along | on that walk, near a road: a click on a rickshaw, a palanquin, a cart, a donkey or a horse that is free, or Space, which calls one; Space or a click beside the road lets you off |
 | The painted tablet at a shrine | a click opens it, from above or standing before it on the walk: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
+| Language | L, or the seal below the drawing styles: English or Traditional Chinese. The game begins in the browser's or the system's language and keeps your choice |
 | Hide the sheet's seals | H |
 | Save a picture, open one | P or the seal 写 saves what you see as a PNG, on the walk too. The town is in the file: O opens it, here or at a friend's, seen from the same spot |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
@@ -124,6 +125,14 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   has paddies newly planted, green and ripe side by side, as where rice is cut twice a year.
 - **What has settled is one ready list** of draw commands (`src/60-view.ys`), so a frame of a big
   town costs little more than one of an empty meadow.
+
+## The languages
+
+The texts are written in English where they are used. `lang/zh-TW.yaml` has each of them beside its translation, and
+`plugins/NAME/lang/zh-TW.yaml` those that only one culture says (`src/06-tongue.ys`). What has no translation shows in English.
+Seals and title cards keep their own signs. Another language is another file of each kind, with the font it needs as `lang.font`.
+`tests/tongue.ys` checks that nothing a culture says is left out and that it fits, `tools/eaveline_tongue.py` does the same for the texts in `src/`,
+and `tools/eaveline_fonts.py kai` cuts the font anew when a text brings a new letter.
 
 ## The styles
 
@@ -240,7 +249,7 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
 `data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_dong.py` those in `data/dong.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
-The signs of Taiwan and the Dong village are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
+The signs of Taiwan and the Dong village and all Chinese texts are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
 `tools/eaveline_fonts.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it, and does the same with [Cardo](https://github.com/google/fonts/tree/main/ofl/cardo) by David J. Perry for Venice and [Aref Ruqaa](https://github.com/google/fonts/tree/main/ofl/arefruqaa) by the Aref Ruqaa Project Authors for Yazd.
 Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.

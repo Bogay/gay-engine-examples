@@ -38,6 +38,10 @@ defn within?(r m): (r.0 <= m.x) && (m.x < (r.0 + r.2)) && (r.1 <= m.y) && (m.y <
 defn style-rect(i): vector((W - 88) (240 + (i * 48)) 42 42)
 defn style-under(m): let([i first(filter(\(within?(style-rect(_) m)) range(count(STYLES))))] when(i vector("style" i)))
 
+# Below them the one for the language. On the page of places it is beside the button for a picture.
+defn tongue-rect(s): if(s.choosing vector((W - 266) 36 42 42) let([r style-rect(count(STYLES))] vector(r.0 (r.1 + 14) r.2 r.3)))
+defn tongue-under(s m): when((next-tongue() && within?(tongue-rect(s) m)) vector("tongue" next-tongue()))
+
 # What is under the pointer on the sheet: ["tool" id], ["low" id] or nil.
 defn sheet-under(s m):
   tool =: first(filter(\(within?(seal-rect(_) m)) range(count(ours(s "seals")))))
@@ -46,17 +50,21 @@ defn sheet-under(s m):
     s.play game-under(s m)
     s.stroll let([i (count(low-seals(s)) - 1)] cond(s.photo nil within?(low-rect(i) m) vector("low" "stroll") (meet-of(s) && within?(low-rect((i + 1)) m)) vector("low" "meet") within?(low-rect((i + 2)) m) vector("low" "picture") true nil))
     s.photo nil
-    s.choosing place-under(m)
+    s.choosing (tongue-under(s m) || place-under(m))
     page-of(s) page-under(s m)
     s.album album-under(s m)
     tool vector("tool" nth(ours(s "seals") tool).0)
     low vector("low" nth(low-seals(s) low).0)
     style-under(m) style-under(m)
+    tongue-under(s m) tongue-under(s m)
     (s.mark && s.mark.on) vector("play" s.mark.id s.mark.key)
     true nil)
 
 # Words are in the first culture's hand here; `in-hand` puts all of a sheet in the town's.
 defn word(text x y size opts={}): merge(hash-map("text" text "x" x "y" y "size" size "font" "yuji" "color" INK) opts)
+
+# How wide the paper under a label is.
+defn label-wide(label): 22 + if(tongue-font() text-width(label hash-map("font" tongue-font() "size" 17)) (count(label) * 10))
 
 # A seal; its label shows beside it, or above it for the seals along the bottom.
 defn seal-view(r sign on hot label above):
@@ -74,7 +82,7 @@ defn seal-view(r sign on hot label above):
       hash-map("rect" vector((x - grow) (y - grow) (w + (grow * 2)) (h + (grow * 2))) "color" if(on SEAL "#7c3a2a") "radius" 5 "fill" false "line" 2)
       word(sign (x + (w / 2)) (y + (h * 0.12)) (h * 0.68) hash-map("align" "center" "color" if(on "#f7ecd2" SEAL))))
     when(hot vector(
-      hash-map("rect" vector(side (mid - 14) (22 + (count(label) * 10)) 28) "color" PAPER-COLOR "radius" 4)
+      hash-map("rect" vector(side (mid - 14) label-wide(label) 28) "color" PAPER-COLOR "radius" 4)
       word(label (side + 10) (mid - 10) 17))))
 
 defn margin-view():
@@ -84,19 +92,27 @@ defn margin-view():
     hash-map("rect" vector(m m (W - (m * 2)) (H - (m * 2))) "color" INK "fill" false "line" 2))
 
 # Their names stand to the left of them, always of the one under the pointer.
+defn side-seal(r sign on hot name font):
+  w =: 22 + text-width(name hash-map("font" font "size" 17))
+  =>: concat(
+    seal-view(r sign on false "" false)
+    when(hot vector(
+      hash-map("rect" vector((r.0 - (w + 8)) (r.1 + 7) w 28) "color" PAPER-COLOR "radius" 4)
+      word(name ((r.0 - w) + 3) (r.1 + 11) 17 hash-map("font" font)))))
+
 defn styles-view(s):
   one =:
     fn(i):
-      r =: style-rect(i)
       style =: STYLES.(i)
-      hot =: s.over == vector("style" i)
-      w =: 22 + text-width(style.name hash-map("font" ours(s "font") "size" 17))
-      =>: concat(
-        seal-view(r (nth(ours(s "signs").styles i nil) || style.sign) (i == style-of(s)) false "" false)
-        when(hot vector(
-          hash-map("rect" vector((r.0 - (w + 8)) (r.1 + 7) w 28) "color" PAPER-COLOR "radius" 4)
-          word(style.name ((r.0 - w) + 3) (r.1 + 11) 17))))
-  =>: mapcat(one range(count(STYLES)))
+      =>: side-seal(style-rect(i) (nth(ours(s "signs").styles i nil) || style.sign) (i == style-of(s)) (s.over == vector("style" i)) spoken(style.name) words-font(s))
+  =>: concat(mapcat(one range(count(STYLES))) tongue-view(s))
+
+# The next language calls itself by its own name, in its own letters. On the page of places the
+# heading is where that would show.
+defn tongue-view(s):
+  code =: next-tongue()
+  font =: tongue-says(code "font") || "yuji"
+  =>: when(code map(\(if(_.text assoc(_ "font" font) _)) side-seal(tongue-rect(s) (tongue-says(code "sign") || code) false ((s.over == vector("tongue" code)) && not(s.choosing)) locale-name(code) font)))
 
 defn title-card(s):
   sign =: ours(s "signs")
@@ -110,43 +126,45 @@ defn title-card(s):
       word(sign.stamp (W - 67) 187 18 {"align" "center" "color" "#f7ecd2"})))
 
 defn hint-view(s):
-  text =: cond(s.note s.note followed(s) follow-words(s) true get(ours(s "tips") s.tool))
+  text =: cond(s.note spoken(s.note) followed(s) follow-words(s) true voiced(s get(ours(s "tips") s.tool)))
   =>: told-view(s text)
 
 defn told-view(s text):
-  w =: 26 + text-width(text hash-map("font" ours(s "font") "size" 17))
+  w =: 26 + text-width(text hash-map("font" words-font(s) "size" 17))
   =>: vector(
     hash-map("rect" vector(((W - w) / 2) 34 w 32) "color" [0.94 0.89 0.76 0.88] "radius" 4)
     word(text (W / 2) 41 17 {"align" "center"}))
 
-defn in-hand(s cmds): let([font ours(s "font")] map(\(if(_.font assoc(_ "font" font) _)) cmds))
+# Signs of one letter are in the town's own hand, and so are the words where it has their letters.
+defn in-hand(s cmds): lettered(ours(s "font") words-font(s) cmds)
+defn lettered(own words cmds): map(\(if((_.font == "yuji") assoc(_ "font" if((count(_.text) == 1) own words)) _)) cmds)
 
-# On the page of places each culture's sign is in its own hand.
+# On the page of places each culture's sign is in its own hand, and the words in the first one's.
 defn sheet-view(s):
   =>: cond(
     s.play in-hand(s concat(game-view(s) margin-view()))
-    (s.choosing && not(s.photo)) concat(choose-view(s) margin-view())
+    (s.choosing && not(s.photo)) concat(lettered("yuji" (tongue-font() || "yuji") choose-view(s)) margin-view())
     true in-hand(s town-sheet(s)))
 
 # On a walk only the way back is left of the seals.
 defn stroll-sheet(s):
   i =: count(low-seals(s)) - 1
-  words =: s.note || when(s.stroll.offer offer-of(s).words) || bank-words(s) || when(((s.t - s.stroll.t) > 9) hand-words(s)) || "W A S D walk, Shift hurries. Drag to look round, or click where you want to go. C or Esc goes back up."
-  =>: concat(when(not(s.photo) mark-view(s)) margin-view() title-card(s) when(not(s.photo) concat(seal-view(low-rect(i) nth(low-seals(s) i).1 true (s.over == ["low" "stroll"]) nth(low-seals(s) i).2 true) when(meet-of(s) seal-view(low-rect((i + 1)) ours(s "signs").album boolean(s.stroll.book) (s.over == ["low" "meet"]) "The book of the walk" true)) seal-view(low-rect((i + 2)) nth(low-seals(s) (i - 1)).1 false (s.over == ["low" "picture"]) "Save a picture" true) when(s.stroll.talk talk-view(s)) when(s.stroll.book book-view(s)) when((nil?(s.stroll.book) && (s.note || s.stroll.offer || bank-words(s) || s.hand || ((s.t - s.stroll.t) < 9))) told-view(s words)))))
+  words =: spoken(s.note) || when(s.stroll.offer voiced(s offer-of(s).words)) || spoken(bank-words(s)) || when(((s.t - s.stroll.t) > 9) hand-words(s)) || spoken("W A S D walk, Shift hurries. Drag to look round, or click where you want to go. C or Esc goes back up.")
+  =>: concat(when(not(s.photo) mark-view(s)) margin-view() title-card(s) when(not(s.photo) concat(seal-view(low-rect(i) nth(low-seals(s) i).1 true (s.over == ["low" "stroll"]) spoken(nth(low-seals(s) i).2) true) when(meet-of(s) seal-view(low-rect((i + 1)) ours(s "signs").album boolean(s.stroll.book) (s.over == ["low" "meet"]) spoken("The book of the walk") true)) seal-view(low-rect((i + 2)) nth(low-seals(s) (i - 1)).1 false (s.over == ["low" "picture"]) spoken("Save a picture") true) when(s.stroll.talk talk-view(s)) when(s.stroll.book book-view(s)) when((nil?(s.stroll.book) && (s.note || s.stroll.offer || bank-words(s) || s.hand || ((s.t - s.stroll.t) < 9))) told-view(s words)))))
 
 defn town-sheet(s): if(s.stroll stroll-sheet(s) above-sheet(s))
 defn above-sheet(s):
   hot =: s.over
   seals =: ours(s "seals")
-  tools =: mapcat(\(seal-view(seal-rect(_) nth(seals _).1 (nth(seals _).0 == s.tool) (hot == vector("tool" nth(seals _).0)) nth(seals _).2 false)) range(count(seals)))
+  tools =: mapcat(\(seal-view(seal-rect(_) nth(seals _).1 (nth(seals _).0 == s.tool) (hot == vector("tool" nth(seals _).0)) voiced(s nth(seals _).2) false)) range(count(seals)))
   lows =: low-seals(s)
-  low =: mapcat(\(seal-view(low-rect(_) nth(lows _).1 ((nth(lows _).0 == "follow") && boolean(followed(s))) (hot == vector("low" nth(lows _).0)) nth(lows _).2 true)) range(count(lows)))
+  low =: mapcat(\(seal-view(low-rect(_) nth(lows _).1 ((nth(lows _).0 == "follow") && boolean(followed(s))) (hot == vector("low" nth(lows _).0)) spoken(nth(lows _).2) true)) range(count(lows)))
   =>: concat(
     when(not(s.photo) concat(follow-mark(s) mark-view(s)))
     margin-view()
     title-card(s)
     if(s.photo [] concat(tools low if(s.album album-view(s) concat(styles-view(s) hint-view(s)))
-      vector(word("right drag turn    wheel nearer    WASD move    Ctrl+Z undo    H hide    P picture" (W - 34) (H - 52) 15 {"align" "right" "outline" [2 PAPER-COLOR]}))))
+      vector(word(spoken("right drag turn    wheel nearer    WASD move    Ctrl+Z undo    H hide    P picture") (W - 34) (H - 52) 15 {"align" "right" "outline" [2 PAPER-COLOR]}))))
     when(s.stats vector(word(str(count(s.stand) " pieces, " count(s.queue) " waiting, " count(s.trees) " trees, " count(s.walkers) " walkers") 100 90 15))))
 
 # ---- the album: a seal for each thing come upon, blank ones for the rest
@@ -171,14 +189,14 @@ defn album-view(s):
         vector(hash-map("rect" r "color" if(got SEAL [0.55 0.45 0.35 0.12]) "radius" 5))
         when((hot || (s.peek == id)) vector(hash-map("rect" r "color" INK "fill" false "line" 2 "radius" 5)))
         vector(word(if(got sign "?") (r.0 + 29) (r.1 + if(got 6 14)) if(got 40 26) hash-map("align" "center" "color" if(got "#f7ecd2" "#8a7660")))
-          word(if(got name "") (r.0 + 29) (r.1 + 64) 14 {"align" "center"})))
+          word(if(got voiced(s name) "") (r.0 + 29) (r.1 + 64) 14 {"align" "center"})))
   peek =: first(filter(\(_.0 == s.peek) ours(s "album")))
   =>: concat(
     vector(
       hash-map("rect" ALBUM-BOX "color" "#f3e9d0" "radius" 4)
       hash-map("rect" ALBUM-BOX "color" INK "fill" false "line" 2 "radius" 4))
     if(page-of(s) page-view(s) concat(vector(
-      word(ours(s "signs").book (x + 42) (y + 20) 32)
-      word(str("Come upon so far, " count(found-in(s)) " of " count(ours(s "album"))) ((x + w) - 42) (y + 32) 18 {"align" "right"})
-      word(if(peek if(contains?(found-in(s) peek.0) str(peek.2 ". " peek.3) peek.3) "Click a blank seal if you want a hint.") (x + (w / 2)) ((y + h) - 36) 17 {"align" "center"}))
+      word(voiced(s ours(s "signs").book) (x + 42) (y + 20) 32)
+      word(spoken("Come upon so far, {n} of {all}" {"n" count(found-in(s)) "all" count(ours(s "album"))}) ((x + w) - 42) (y + 32) 18 {"align" "right"})
+      word(if(peek if(contains?(found-in(s) peek.0) spoken("{name}. {about}" {"name" voiced(s peek.2) "about" voiced(s peek.3)}) voiced(s peek.3)) spoken("Click a blank seal if you want a hint.")) (x + (w / 2)) ((y + h) - 36) 17 {"align" "center"}))
       mapcat(entry range(count(ours(s "album")))))))
