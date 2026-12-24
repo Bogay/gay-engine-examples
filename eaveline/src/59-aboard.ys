@@ -6,7 +6,8 @@
 #
 #   s.stroll.boat  {"n" which of s.boats "line" the river it is on "heading" the way it goes, "t" since
 #                   when}, nil on foot
-#   s.stroll.bank  since when a boat's river is near, for the words that tell of it
+#   s.stroll.bank  since when a boat's river is near, for the words that tell of it, and
+#   s.stroll.told  when they were last said
 #   A boat that was called has "call" the point of its river where somebody waits, "was" its own
 #   speed and, once there, "stay" the time until which it waits.
 
@@ -20,6 +21,7 @@ NEAR-WATER =: 7        # metres to a river from where one calls
 CALLED =: 6            # metres a second that a called boat makes
 HURRIED =: 3.6         # and a vehicle
 WAITS =: 14            # seconds that it stays
+TOLD-T =: 60           # and until the sheet says again that there is something to ride in
 
 # The boats with their places: [n boat spot].
 defn boats-about(s): map-indexed(\(vector(_1 _2 boat-spot(s _2))) s.boats)
@@ -47,6 +49,7 @@ defn boat-under(s m):
 # boats; else where on a road with something to ride in they are.
 defn water-near(s): way-near(s remove(\(_.ride) s.boats) NEAR-WATER)
 defn road-near(s): way-near(s filter(\(_.ride.seat) s.boats) NEAR-ROAD)
+defn comes-to?(boat i): (boat.from || 0) <= i <= (boat.to || 99999)
 defn way-near(s boats reach):
   w =: s.stroll
   ids =: distinct(map(\(_.line) boats))
@@ -54,9 +57,10 @@ defn way-near(s boats reach):
     fn(id):
       pts =: get(s.lines id).pts
       far =: \(p-dist(vector(w.x w.z) nth(pts _)))
-      i =: apply(min-key far range(count(pts)))
-      =>: vector(id i far(i))
-  close =: filter(\(_.2 < reach) map(at filter(\(get(s.lines _)) ids)))
+      # Only where one of them gets to: a boat turns back at a waterfall.
+      open =: filterv(\(some(fn([b] ((b.line == id) && comes-to?(b _))) boats)) range(count(pts)))
+      =>: when(seq(open) let([i apply(min-key far open)] vector(id i far(i))))
+  close =: filter(\(_.2 < reach) keep(at filter(\(get(s.lines _)) ids)))
   =>: first(sort-by(last close))
 
 # ---- going aboard and ashore
@@ -84,7 +88,7 @@ defn freed(boat): if(boat.was merge(boat hash-map("v" (if((boat.v < 0) -1 1) * a
 
 # The boat of that river which is nearest to point i sets out for it.
 defn called(s [id i _]):
-  mine =: filter(\(let([b nth(s.boats _)] ((b.line == id) && rideable?(b)))) range(count(s.boats)))
+  mine =: filter(\(let([b nth(s.boats _)] ((b.line == id) && rideable?(b) && comes-to?(b i)))) range(count(s.boats)))
   n =: first(sort-by(\(abs((nth(s.boats _).i - i))) mine))
   call =: \(let([b freed(_)] merge(b hash-map("call" clamp(i (b.from || 0) (b.to || i)) "was" b.v "stay" nil))))
   =>: assoc(s "boats" vec(map-indexed(\(if((_1 == n) call(_2) freed(_2))) s.boats)))
@@ -149,7 +153,9 @@ defn bank-step(s in):
   w =: s.stroll
   water =: when(seq(s.boats) water-near(s))
   near =: when(seq(s.boats) boat-near(s))
-  s =: assoc(s "stroll" assoc(w "bank" when((water || near) (w.bank || s.t))))
+  # The words come once in a while, not each time one passes by.
+  since =: when((water || near) (w.bank || if((w.told && ((s.t - w.told) < TOLD-T)) (s.t - 99) s.t)))
+  s =: assoc(s "stroll" merge(w hash-map("bank" since "told" if((since == s.t) s.t w.told))))
   come =: \(merge(called(s _1) hash-map("note" str(_2 " is on its way to you.") "note-t" s.t)))
   if in.pressed.space:
     then:
