@@ -92,6 +92,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   each a wish by their trade, the town gives the places, and where paths meet gives the way there.
   One of them thinks in an update, and the others walk along points that are ready. Shops
   hang out their cloth in the morning and put up shutters at night.
+  Everybody keeps to a way of their own, and steps aside of it (`src/43-room.ys`) for who comes the other way,
+  stands there or is slower, for a vehicle, and for you on foot. A few people look ahead in an update.
 - **The tablet at a shrine** (`plugins/edo/50-sangaku.ys`) is a small game: a problem in geometry from a real
   sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
@@ -257,7 +259,7 @@ The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys` and `tests/dong.ys` the same for the others. `tests/land.ys` makes towns at random,
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys` and `tests/dong.ys` the same for the others. `tests/room.ys` tests how people pass each other. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
