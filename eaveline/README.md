@@ -214,7 +214,10 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   lies the ground where the village sings.
 - **A house stands on posts** (`plugins/dong/20-house.ys`), so it has no wall of stones on a slope: its posts reach down as far as they must.
 - **A bridge is a hall** (`plugins/dong/24-bridges.ys`), with a roof, benches and towers. The rivers here are small, so one with several
-  towers goes on over both banks.
+  towers goes on over both banks. Its roof is level from end to end, and only the floor below it climbs.
+- **Their sizes** come from photos: the tower's from [one in Zhaoxing](https://commons.wikimedia.org/wiki/File:ZhaoxingDrumTower.jpg) (Doron, 2000, CC BY-SA 3.0),
+  measured by a person in the picture and made about a seventh narrower to fit a yard, the bridge's towers from the [Chengyang bridge](https://commons.wikimedia.org/wiki/File:Sanjiang_Chengyang_Yongji_Qiao_2012.10.02_17-49-49.jpg)
+  (Zhangzhugang, 2012, CC BY-SA 3.0).
 - **There is no castle.** Its seal draws racks where rice dries on the stalk instead (`plugins/dong/26-gates.ys`), a line kind of its own.
 - **In autumn there is a dance to reed pipes** on the singing ground, by day and when it is dry (`plugins/dong/38-wild.ys`), and in winter a long table.
 - Read in excerpts of articles that a search gave, whose pages were not opened: a tower on four main pillars with a fire pit in its middle and
