@@ -1,0 +1,219 @@
+!ys-0
+
+# Thornward, a finishing move drawn from the cast's age:
+#   root  (0 on)          a green circle of runes flares, the floor cracks
+#                         and thorned vines burst out of it in a ring
+#   weave (0.15 to 1.1)   the vines climb over each other into a dome and
+#                         panes of emerald light fill the gaps
+#   bloom (WARD-BLOOM)    a rose of light opens on the top
+#   peak  (WARD-PEAK)     the picture holds in two inks
+#   break (WARD-BREAK)    the panes shatter into shards, the vines fall
+#                         open and sink, and a ring runs out
+# The rules (25-props.ys) ward what stands inside from 0.15 s until
+# WARD-BREAK on the cast's real age, so the view breaks the dome at
+# WARD-BREAK less the hold.
+
+THORNS =: 12
+DOME-R =: 2.3
+WARD-BLOOM =: 2.0
+WARD-PEAK =: 2.55
+WARD-HOLD =: 0.18
+# When the dome breaks, and how many shards it breaks into.
+WARD-BREAK =: 3.5
+SHARDS-N =: 40
+VINES =: 7
+VINE-SEGS =: 22
+VINE-SIDES =: 5
+LEAVES =: 26
+
+defn ward-age(a):
+  cond:
+    (a < WARD-PEAK): a
+    (a < (WARD-PEAK + WARD-HOLD)): WARD-PEAK
+    else: a - WARD-HOLD
+
+# The shard triangle, made once at the start: flat on XZ facing +Y like a
+# plane, one unit across, with a uv at each corner for its edge shader.
+defn shard-fx():
+  =>: hash-map("mesh-make" "ward-shard" "positions" [0 0 -0.577  0.5 0 0.289  -0.5 0 0.289] "normals" [0 1 0  0 1 0  0 1 0] "uvs" [0 0  1 0  0 1])
+
+defn v3-unit(a): v3-scale(a (1 / max(0.0001 det-pow(((a.0 * a.0) + (a.1 * a.1) + (a.2 * a.2)) 0.5))))
+
+# A vine's middle line over a dome one unit in radius: it starts under the
+# floor, climbs to the top and swings `dir` (1 or -1) round as it goes.
+defn vine-point(dir f):
+  up =: -0.12 + (1.62 * f)
+  round =: dir * 1.5 * det-sin(f * 1.5708)
+  r =: 1.03 + (0.05 * det-sin(f * 9))
+  =>: vector((r * det-cos(up) * det-cos(round)) (r * det-sin(up)) (r * det-cos(up) * det-sin(round)))
+
+defn vine-thick(f): 0.1 * (1 - (0.65 * f))
+
+# The frame at f: the point, the way out from the dome, and the way across.
+defn vine-frame(dir f):
+  p =: vine-point(dir f)
+  along =: v3-unit(v3-add(vine-point(dir (f + 0.01)) v3-scale(vine-point(dir (f - 0.01)) -1)))
+  out =: v3-unit(p)
+  =>: vector(p out v3-unit(v3-cross(along out)) along)
+
+defn vine-side(fr ang): v3-add(v3-scale(fr.1 det-cos(ang)) v3-scale(fr.2 det-sin(ang)))
+
+defn vine-quad(j i):
+  a =: (j * (VINE-SIDES + 1)) + i
+  b =: a + VINE-SIDES + 1
+  =>: vector(a (a + 1) b (a + 1) (b + 1) b)
+
+# A thorn on ring j: three points on the vine and a tip.
+defn thorn-points(dir j):
+  f =: j / VINE-SEGS
+  fr =: vine-frame(dir f)
+  d =: vine-side(fr (j * 2.1))
+  e =: vine-side(fr ((j * 2.1) + 1.5708))
+  base =: v3-add(fr.0 v3-scale(d (vine-thick(f) * 0.5)))
+  =>: vector(
+    v3-add(base v3-scale(fr.3 0.07))
+    v3-add(v3-add(base v3-scale(fr.3 -0.07)) v3-scale(e 0.05))
+    v3-add(v3-add(base v3-scale(fr.3 -0.07)) v3-scale(e -0.05))
+    v3-add(fr.0 v3-scale(d (vine-thick(f) + 0.2))))
+
+defn thorn-faces(at): map(\((_ + at)) [0 1 3  1 0 3  1 2 3  2 1 3  2 0 3  0 2 3])
+
+# The vine as a mesh: a tube along the line with thorns on every other
+# ring. Drawn DOME-R in size, turned round the dome's middle.
+defn vine-fx(name dir):
+  grid =: for([j range((VINE-SEGS + 1)) i range((VINE-SIDES + 1))] vector(j i))
+  rings =: count(grid)
+  thorned =: filter(odd? range(2 (VINE-SEGS - 1)))
+  =>: hash-map("mesh-make" name
+    "positions" vec(concat(
+      mapcat(\(v3-add(vine-frame(dir (_.0 / VINE-SEGS)).0 v3-scale(vine-side(vine-frame(dir (_.0 / VINE-SEGS)) ((_.1 * PI2) / VINE-SIDES)) vine-thick((_.0 / VINE-SEGS))))) grid)
+      mapcat(\(apply(concat thorn-points(dir _))) thorned)))
+    "normals" vec(concat(
+      mapcat(\(vine-side(vine-frame(dir (_.0 / VINE-SEGS)) ((_.1 * PI2) / VINE-SIDES))) grid)
+      mapcat(\(apply(concat repeat(4 vine-side(vine-frame(dir (_ / VINE-SEGS)) (_ * 2.1))))) thorned)))
+    "uvs" vec(concat(
+      mapcat(\(vector((_.1 / VINE-SIDES) (_.0 / VINE-SEGS))) grid)
+      mapcat(\(vector(0 (_ / VINE-SEGS) 0 (_ / VINE-SEGS) 0 (_ / VINE-SEGS) 0 (_ / VINE-SEGS))) thorned)))
+    "indices" vec(concat(
+      mapcat(\(vine-quad(_.0 _.1)) for([j range(VINE-SEGS) i range(VINE-SIDES)] vector(j i)))
+      mapcat(\(thorn-faces((rings + (4 * _)))) range(count(thorned))))))
+
+defn vines-fx(): vector(vine-fx("ward-vine" 1) vine-fx("ward-vine-back" -1))
+
+# Vine i of a ring (`name` says which way it swings): it bursts up in its
+# turn, twisting as it comes; b seconds after the break it falls open and
+# sinks.
+defn ward-vine(c g b name i):
+  from =: 0.12 + (0.035 * i)
+  k =: ease-out-back(ramp(g from (from + 0.55)))
+  open =: ease-out-cubic(ramp(b 0 0.5))
+  sink =: 1 - ease-in-cubic(ramp(b 0.1 0.75))
+  ang =: ((i * PI2) / VINES) + c.seed + (if((name == "ward-vine") 1 -1) * ((1.4 * (1 - k)) + (0.5 * open)))
+  wide =: DOME-R * (0.55 + (0.45 * k)) * (1 + (0.45 * open))
+  =>: hash-map("mesh" name "pos" p3(c.at 0) "rot" vector(0 ang 0) "scale" vector(wide (DOME-R * k * sink) wide) "color" "#ffffff" "unlit" true "shader" "vine-cel" "params" hash-map("fade" 1))
+
+# A leaf thrown up as the vines burst out (from 0), or out as they break.
+defn ward-leaf(c t power i):
+  ang =: (i * 2.39996) + c.seed
+  speed =: power * (1.5 + (2.5 * jit(i c.seed)))
+  rise =: power * (2.5 + (3 * jit((i + 3) c.seed)))
+  r =: (DOME-R * 0.9) + (speed * t)
+  y =: (0.2 + (rise * t)) - (3.2 * t * t)
+  =>: hash-map("mesh" "ward-shard" "pos" vector((c.at.0 + (r * det-cos(ang))) (max(y 0.05) + ground(c.at.0 c.at.1)) (c.at.1 + (r * det-sin(ang))))
+    "rot" vector((t * (4 + (6 * jit((i + 6) c.seed)))) ang (t * 5)) "scale" vector(0.16 1 0.34) "color" if(even?(i) "#8fe070" "#3f9a48") "unlit" true "shader" "leaf" "params" hash-map("fade" (1 - ramp(t 0.7 1.1))))
+
+# Shard i, b seconds after the break: it starts on the dome (spread over it
+# by the golden angle), flies out the way the dome faced there, falls, and
+# tumbles.
+defn ward-shard(c b i):
+  y =: (i + 0.5) / SHARDS-N
+  ang =: (i * 2.39996) + c.seed
+  r =: det-pow(max((1 - (y * y)) 0) 0.5)
+  dir =: vector((r * det-cos(ang)) y (r * det-sin(ang)))
+  speed =: 3 + (3.5 * jit(i c.seed))
+  p0 =: v3-add(p3(c.at 0) v3-scale(dir DOME-R))
+  p =: v3-add(p0 vector(((dir.0 * speed) * b) (((dir.1 * speed) * b) - (5 * b * b)) ((dir.2 * speed) * b)))
+  low =: ground(p.0 p.2) + 0.05
+  pos =: vector(p.0 max(p.1 low) p.2)
+  pitch =: det-atan2(r y) + (b * (3 + (5 * jit((i + 6) c.seed))))
+  rot =: vector(pitch (1.5708 - ang) 0)
+  size =: 1.1 * (1 - ramp(b 0.6 1.05))
+  fade =: 1 - ramp(b 0.5 1.05)
+  =>: vector(hash-map("mesh" "ward-shard" "pos" pos "rot" rot "scale" size "color" "#b8ffd0" "unlit" true "shader" "shard-edge" "params" hash-map("fade" fade)))
+
+defn ward-rose(c g b):
+  open =: ease-out-back(ramp(g WARD-BLOOM (WARD-BLOOM + 0.45)))
+  gone =: 1 - ramp(b 0 0.25)
+  at =: p3(c.at (DOME-R + 0.75))
+  =>: if(((open > 0) && (gone > 0))
+    vector(
+      glow-ball(at (5 * open * gone) color-alpha("#b8ffc8" 0.7))
+      hash-map("billboard" "glow" "pos" at "w" (2.8 * gone) "h" (2.8 * gone) "color" "#ffffff" "unlit" true "shader" "rose" "params" hash-map("open" open "fade" 1)))
+    vector())
+
+defn ward-view(c a):
+  g =: ward-age(a)
+  b =: g - (WARD-BREAK - WARD-HOLD)
+  up =: ease-out-back(ramp(g 0.45 1.1))
+  bloom =: ramp(g WARD-BLOOM (WARD-BLOOM + 0.3))
+  fade =: 1 - ramp(b 0 0.6)
+  dome =: if(((b < 0) && (up > 0))
+    vector(hash-map("mesh" "sphere" "pos" p3(c.at 0) "scale" (2 * DOME-R * 0.97) "color" "#7dffb0" "unlit" true "blend" "add" "shader" "ward-hex" "params" hash-map("fade" (up * (0.75 + (0.25 * bloom)) * (1 - (0.4 * ramp(b -0.2 0)))))))
+    vector())
+  =>: concat(
+    vector(mark(c "ward-mark" "#b8ff90" hash-map("rune" (ramp(a 0 0.15) * (1 - (0.5 * ramp(g 0.6 1.4)))) "reach" ease-out-cubic(ramp(g 0.1 0.7)) "fade" (1 - ramp(a 4.1 4.6))) "alpha"))
+    map(partial(ward-vine c g b "ward-vine") range(VINES))
+    map(partial(ward-vine c g b "ward-vine-back") range(VINES))
+    dome
+    ward-rose(c g b)
+    if(((g > 0.12) && (g < 1.25)) map(partial(ward-leaf c (g - 0.12) 1) range(LEAVES)) vector())
+    if(((b >= 0) && (b < 1.1)) map(partial(ward-leaf c b 1.6) range(LEAVES)) vector())
+    if(((b >= 0) && (b < 1.05)) mapcat(partial(ward-shard c b) range(SHARDS-N)) vector())
+    if(((b >= 0) && (b < 0.5))
+      vector(ground-ring(c.at 0.06 (DOME-R + (5 * ease-out-cubic(ramp(b 0 0.5)))) (0.5 * (1 - ramp(b 0 0.5))) "#d8ffb8"))
+      vector())
+    if((g < 0.6)
+      vector(ground-ring(c.at 0.06 (0.4 + (4.5 * ease-out-cubic(ramp(g 0.1 0.6)))) (0.4 * (1 - ramp(g 0.1 0.6))) color-alpha("#c8ffa0" ramp(g 0.1 0.15))))
+      vector())
+    vector(light(p3(c.at 1.4) "#c0ff98" ((1.8 * fade) + (3 * bloom * fade) + (4 * (1 - ramp(b 0 0.4)) * if((b >= 0) 1 0))) 8)))
+
+defn ward-flash(a):
+  g =: ward-age(a)
+  b =: g - (WARD-BREAK - WARD-HOLD)
+  bloom =: ramp(a (WARD-BLOOM + 0.3) (WARD-BLOOM + 0.36)) * (1 - ramp(a (WARD-BLOOM + 0.36) (WARD-BLOOM + 0.6)))
+  =>: max(bloom (ramp(b 0 0.03) * (1 - ramp(b 0.03 0.35))))
+
+defn ward-inked?(a): (a >= WARD-PEAK) && (a < (WARD-PEAK + (WARD-HOLD * 0.7)))
+
+defn ward-shake(a):
+  b =: ward-age(a) - (WARD-BREAK - WARD-HOLD)
+  =>: (0.7 * ramp(a 0.12 0.2) * (1 - ramp(a 0.2 0.9))) + (0.8 * ramp(b 0 0.03) * (1 - ramp(b 0.03 0.6)))
+
+# The camera's part: down low and close as the vines burst out, pulled
+# back and round the dome as it closes, up over the rose as it blooms
+# with a punch in for the held frame, thrown back by the break, then home.
+defn ward-cam(c a):
+  g =: ward-age(a)
+  b =: g - (WARD-BREAK - WARD-HOLD)
+  home =: ease-in-out-sine(ramp(b 0.35 0.9))
+  live =: 1 - home
+  near =: ease-out-cubic(ramp(a 0 0.3))
+  back =: ease-out-back(ramp(a 0.45 1.1))
+  crane =: ease-in-out-sine(ramp(g (WARD-BLOOM - 0.3) (WARD-BLOOM + 0.4)))
+  punch =: ease-out-cubic(ramp(a WARD-PEAK (WARD-PEAK + 0.07))) * (1 - ramp(g WARD-PEAK (WARD-PEAK + 0.12)))
+  blown =: ramp(b 0 0.1) * (1 - ease-out-cubic(ramp(b 0.1 0.8)))
+  =>: hash-map(
+    "to" vector(c.at.0 1 c.at.1) "focus" (0.8 * near * live)
+    "dist" (((((-6.5 * near * (1 - back)) - (2.5 * back)) - (1 * crane)) * live) + (-2 * punch) + (3 * blown))
+    "up" (((0.3 * back) + (1.3 * crane)) * live)
+    "pitch" ((((-0.34 * near * (1 - back)) - (0.12 * back)) + (0.3 * crane)) * live)
+    "yaw" (((0.35 * near) - (1.1 * ease-in-out-sine(ramp(g 0.45 (WARD-BREAK - WARD-HOLD))))) * live)
+    "fov" ((10 * near * (1 - back) * live) + (-8 * punch) + (9 * blown)))
+
+defn wards(s): filter(\(_.spell == 5) s.casts)
+defn ward-move(s):
+  c =: first(wards(s))
+  when c:
+    =>: ward-cam(c age(s c))
+defn ward-rumble(s): reduce(max 0 map(\(ward-shake(age(s _))) wards(s)))
+defn ward-inked(s): if(some(\(ward-inked?(age(s _))) wards(s)) 1 0)
