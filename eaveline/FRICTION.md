@@ -138,6 +138,15 @@ that it needs everywhere is in `src/34-faces.ys` now, where Venice takes its win
 - **A row that a house alone can look at, but that is no house** (`"noted"`), and one that stands on the ground at its `"middle"`.
 - **An old mistake came to light.** With one more culture the random towns fell to other cultures, and one of Venice's had a water gate 2.7 cm in the ground.
 
+A sixth, the Dong village, is about 1,370 lines in `plugins/dong/`, and nothing in the rules had to change for it: `src/34-faces.ys` only took
+over the helpers for walls round a shape with many corners, which Yazd had and which towers need too. What it showed:
+
+- **A house on posts needs no wall of stones.** The rules for ground (`"ground" "all"`) had that from Venice. The test of the random towns had the
+  length of Venice's walls written into it, and asks the shape itself now.
+- **Rivers are too narrow for the long bridges** that this place is known for. The bridge goes on over both banks instead, where the path is straight and nothing is near.
+- **The square before a tower was often missing**, since the land rolls more than a level square allows. It lies on the land like a cloth there.
+- **The same trap of the tests again**: a town called `crossing` took the place of a function of the rules, and a fence got two gates.
+
 A style of drawing is cheap, about 40 lines and no pictures of its own, but it costs looking: a new material has to read
 well in all of them by day and by night, and no test sees that.
 

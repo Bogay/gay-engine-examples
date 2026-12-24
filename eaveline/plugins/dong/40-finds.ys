@@ -1,0 +1,152 @@
+!ys-0
+
+# What grows by itself in a Dong village, and the album of it. How that is looked for and kept:
+# src/38-finds.ys, and src/39-spots.ys for what other cultures have too.
+
+defn dong/trees-clear?(s c r): every?(\(p-dist(c [_.x _.z]) > r) s.trees)
+
+# A path ends at the water at steps to wash at, on a hill at a pavilion, among trees at the old mound.
+defn dong/end-finds(s homes line):
+  =>:
+    keep _ path-ends(line):
+      fn([end p dir pts]):
+        key =: str(line.id end)
+        wet =: laid-dist(s.grid "river" p.0 p.1 5.5)
+        # Just over a bridge is no place for a landing.
+        crossed =: (wet > 3) && some(\(laid-dist(s.grid "river" _.0 _.1 3) < 2.3) take(12 pts))
+        trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
+        c =: vector((p.0 + (dir.0 * 3.2)) (p.1 + (dir.1 * 3.2)))
+        back =: vector((0 - dir.0) (0 - dir.1))
+        up =: when(get(s.grid "hills") hill-climb(s.grid pts))
+        free =: clear?(homes c 2.6) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)
+        cond:
+          crossed: nil
+          (wet < 5.4):
+            from =: first(filter(\(laid-dist(s.grid "river" _.0 _.1 6) > 3) pts))
+            near =: when(from laid-point(s.grid "river" from.0 from.1 9))
+            =>: when((near && not(by-fall?(s.grid near.1 5))) placed(str("landing/" key) "landing" from way(from near.1) 1.7 {"reach" min(5 (near.0 + 0.4))}))
+          (free && up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1))): placed(str("pavilion/" key) "pavilion" c back 3.9 hash-map("half" 1.9 "front-at" p))
+          (free && (trees > 2) && dong/trees-clear?(s c 1.9)): placed(str("altar/" key) "altar" c back 3.6 hash-map("half" 1.8 "front-at" p))
+          else: nil
+
+# Where two paths meet there is a spring in one of the corners.
+defn dong/well-finds(s homes):
+  meet =:
+    for [line ways(s "path") p line.pts hit laid-near(s.grid "path" p.0 p.1 1.7) :when ((hit.5 != line.id) && (p-near(p.0 p.1 hit.1 hit.2 hit.3 hit.4) < 1.7))]:
+      =>: vector(sort([line.id hit.5]) p)
+  # Not on the ground before a tower.
+  grounds =: mapv(\(behind-front(_ -6)) filter(\(_.kind == "drum-ground") homes))
+  firsts =: vals(reduce(\(if(contains?(_1 _2.0) _1 assoc(_1 _2.0 _2))) {} meet))
+  =>:
+    keep _ take(8 firsts):
+      fn([ids c]):
+        spots =: map(\(let([a (_ * 0.7854)] vector((c.0 + (4.3 * cos(a))) (c.1 + (4.3 * sin(a)))))) range(8))
+        ok =: first(filter(fn([q] (dry?(s q 3.2 11.5) && clear?(homes q 2) && dong/trees-clear?(s q 2) && every?(\(p-dist(q _) > 8.5) grounds))) spots))
+        =>: when(ok placed(str("well/" join("-" ids)) "well" ok way(ok c) 3 {"half" 1.5}))
+
+# How many roofs a tower at c has: an odd number, more of them the more houses are near.
+defn dong/tiers-at(homes c):
+  n =: count(filter(\((_.kind == "house") && (p-dist(c middle(_)) < 38)) homes))
+  =>: cond((n < 4) 5 (n < 9) 7 (n < 16) 9 (n < 26) 11 true 13)
+
+# A tower stands on the ground laid for it, and in every closed row that has room.
+defn dong/drum-finds(s homes):
+  tower =: fn([key c f more] placed(str("drum/" key) "drum" c f 7.2 merge(hash-map("half" 3.6 "tiers" dong/tiers-at(homes c)) more)))
+  set-down =:
+    for [p homes :when (p.kind == "drum-ground")]:
+      c =: behind-front(p (dong/BASE / 2))
+      =>: tower(p.key c front-of(p) hash-map("lift" ((p.at.1 + 0.1) - land-y(s.grid c.0 c.1))))
+  rings =:
+    keep _ filter(\((_.kind == "house") && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        # It looks at the way in, where there is one.
+        gate =: first(filter(\(_.kind == "gate") get(s.plan line.id [])))
+        free =: clear?(homes m 5) && (laid-dist(s.grid "path" m.0 m.1 6) > 4.8) && (laid-dist(s.grid "river" m.0 m.1 8) > 6.5) && (laid-dist(s.grid "field" m.0 m.1 8) > 7) && dong/trees-clear?(s m 4.6)
+        =>: when(free tower(line.id m if(gate way(m middle(gate)) [0 1]) {}))
+  =>: concat(set-down rings)
+
+# The singing ground before a tower. It lies on the land as it is, so it can do with some fall.
+defn dong/ground-finds(s homes):
+  flat? =: fn([p] let([c p.mid-at h p.half] (fall-of(s.grid for([u [-1 0 1] v [-1 0 1]] vector((c.0 + (h * u)) (c.1 + (h * v))))) < 1.7)))
+  =>: map(\(if((s.season == 3) assoc(_ "style" "feast") _)) filter(flat? square-finds(s homes dong/FIELDS "drum-ground")))
+
+# In a closed line of racks granaries stand over a pond, in a closed fence there are beds.
+defn dong/inside-finds(s homes kind of sizes room):
+  =>:
+    keep _ filter(\((_.kind == of) && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        inside =: fn([r] (ringed?(line.pts m) && every?(\(p-dist(m _) > r) line.pts)))
+        half =: first(filter(\(inside(((_ * room) + 1)) && clear?(homes m (_ * room)) && dry?(s m ((_ * room) + 1.5) ((_ * room) + 3)) && dong/trees-clear?(s m (_ * room))) sizes))
+        round =: \(for([v [-1 -0.5 0 0.5 1] u [-1 -0.5 0 0.5 1]] vector((m.0 + (_ * u)) (m.1 + (_ * v)))))
+        # Beds follow the land, a pond's rim is as high as the land about it.
+        when half:
+          y =: land-y(s.grid m.0 m.1)
+          highs =: mapv(\(round2((land-y(s.grid _.0 _.1) - y)) / 100.0) round(half))
+          =>: placed(str(kind "/" line.id) kind m [0 1] (half * 2) merge({"half" half} if((kind == "pond") hash-map("lift" max(0 apply(max highs))) hash-map("way" highs))))
+
+# Between a river and a field near it stands a wheel, one for each field.
+defn dong/noria-finds(s homes):
+  =>:
+    keep _ ways(s "field"):
+      fn(line):
+        spots =: keep(fn([p] let([near laid-point(s.grid "river" p.0 p.1 11)] when((near && (near.0 > 5)) vector(near.0 near.1 way(near.1 p))))) line.pts)
+        best =: first(sort-by(first spots))
+        when best:
+          _ q d =: best
+          c =: vector((q.0 + (d.0 * 2.3)) (q.1 + (d.1 * 2.3)))
+          =>: when((clear?(homes c 1.6) && (laid-dist(s.grid "path" c.0 c.1 6) > 5) && not(by-fall?(s.grid c 4.5))) placed(str("noria/" line.id) "noria" c d 3.4 {"half" 0.8}))
+
+# Every search for things that grow by themselves, over the town s.
+dong/SEARCHES =:
+  vector:
+    fn([s _] let([homes vec(houses-of(s))] concat(vec(mapcat(\(dong/end-finds(s homes _)) ways(s "path"))) dong/well-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(dong/drum-finds(s homes) dong/ground-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(dong/inside-finds(s homes "pond" "rack" [6.4 5.2 4.2 3.2] 1) dong/inside-finds(s homes "garden" "fence" [6 4.6 3.4 2.4] 1.42) dong/noria-finds(s homes))))
+    fn([s _] line-finds(s vec(houses-of(s)) "path" {"floors" 1 "kind" "cloth"}))
+
+dong/ALBUM =::
+- [stilts, '樓', House on stilts, 'Draw a row of houses.']
+- [shop, '坊', Workshops, 'Houses beside a path open to it.']
+- [gate, '巷', Way under a house, 'Draw a path through a row of houses.']
+- [drum, '鼓', Drum tower, 'One house alone, three floors. Or close a row round a wide yard.']
+- [drum-high, '高', Tower of eleven roofs, 'A village that grows builds higher.']
+- [square, '歌', Singing ground, 'Leave room before a drum tower.']
+- [pipes, '笙', Reed pipes, 'Autumn on the singing ground.']
+- [feast, '宴', The long table, 'The year begins in winter.']
+- [stage, '戲', Stage, 'Set one house down near a drum tower.']
+- [covered, '廊', Covered bridge, 'Out here a bridge is a roof first.']
+- [flower, '橋', Bridge with towers, 'Many hands build a finer bridge.']
+- [log, '木', Bridge of logs, 'Between fields a few trunks will do.']
+- [village-gate, '門', Village gate, 'Draw a path through a fence.']
+- [garden, '菜', Beds of vegetables, 'Close a fence into a ring.']
+- [rack, '禾', Drying racks, 'Draw with the rice seal.']
+- [rack-gate, '架', Way through the racks, 'Draw a path through racks.']
+- [pond, '魚', Granaries over a pond, 'Close racks into a wide ring.']
+- [granary, '倉', Granaries, 'One house alone, one floor.']
+- [dyer, '藍', Dye house, 'Set one house down by a river.']
+- [cloth, '布', Cloth over a lane, 'Put a row on both sides of a path.']
+- [well, '井', Spring, 'Let two paths meet.']
+- [landing, '洗', Washing place, 'Let a path end at the water.']
+- [altar, '祖', The old mound, 'Let a path end among three trees.']
+- [pavilion, '亭', Pavilion, 'Let a path end on a hill.']
+- [field, '田', Rice and fish, 'Paint a field.']
+- [noria, '車', Water wheel, 'Paint a field not far from a river.']
+- [waterfall, '瀑', Waterfall, 'Heap a hill by a river.']
+
+# What the album has besides the kinds of pieces.
+defn dong/present(s ps kinds):
+  style? =: fn([ok] some(\((_.kind == "bridge") && ok(_.style)) ps))
+  =>:
+    concat:
+      when(contains?(kinds "house") ["stilts"])
+      when(some(\((_.kind == "house") && dong/shop?(_)) ps) ["shop"])
+      when(some(\((_.kind == "drum") && (_.tiers > 10)) ps) ["drum-high"])
+      when((contains?(kinds "square") && dong/pipes?(s)) ["pipes"])
+      when(some(\(_.style == "feast") ps) ["feast"])
+      when(style?(\(_ == "log")) ["log"])
+      when(style?(\(_ == "covered")) ["covered"])
+      when(style?(\(contains?(set(["one" "three" "five"]) _))) ["flower"])
+      when(some(\(_.kind == "field") vals(s.lines)) ["field"])
+      when(get(s.grid "falls") ["waterfall"])
