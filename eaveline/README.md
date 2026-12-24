@@ -35,6 +35,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Talk to somebody | on that walk: a click on who stands or walks nearby, and one more for what they say next. Most make small talk, some want something or know something. B opens the book of whom you have met |
 | Burn incense | on that walk in Taiwan: a click on the burner before the earth god's shrine |
 | Go by boat | on that walk, near a river: a click on a boat, or Space, which calls one; Space or a click on the bank puts you ashore |
+| Ride along | on that walk, near a road: a click on a rickshaw, a palanquin, a cart, a donkey or a horse that is free, or Space, which calls one; Space or a click beside the road lets you off |
 | The painted tablet at a shrine | a click opens it, from above or standing before it on the walk: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
 | Hide the sheet's seals | H |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
@@ -148,6 +149,15 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   1910 I found no source for, so the rows are a guess after later tea gardens.
 - It is a toy with the air of a time, not a model of a place. The electric light and the brick and stucco fronts belong to the
   years after 1905, glazed tiles came from about 1915. The boards over the shops name goods, not real shops.
+
+## On the roads
+
+- **Vehicles are boats of the land** (`src/61-carts.ys`): they are in the same list as the boats, so calling one, sitting in it and
+  getting off is the same code (`src/59-aboard.ys`). A culture lists its own under `"carts"`; one with a `seat` takes along who walks.
+- They keep to one side, or to the middle where a gate or an arcade leaves no room, turn at the ends of a stretch without stairs
+  and bridges, and wait for each other and for who stands before them. Passers-by go round them; residents on their errands don't yet.
+- Edo has a palanquin and a handcart, Taiwan a rickshaw and an ox cart, the castle town two horse carts, Yazd donkeys beside its caravan.
+  Venice has none, as streets with steps want none. The horses of the Dong village are a guess, for which no source was found yet.
 
 ## The castle town
 

@@ -1,0 +1,80 @@
+!ys-0
+
+# What the vehicles on the roads are made of: bars, wheels and the animals before them. They go
+# towards +x. What a culture has on its roads is in its own 37-roads.ys; src/61-carts.ys drives it.
+
+# A bar from p to q, w0 thick at p and w1 at q.
+defn town/bar(mat p q w0 w1=nil):
+  w1 =: w1 || w0
+  long =: max(0.001 v3-len(v3-sub(q p)))
+  u =: v3-scale(v3-sub(q p) (1 / long))
+  a =: v3-norm(v3-cross(u if((abs(u.1) > 0.9) [1 0 0] [0 1 0])))
+  b =: v3-cross(a u)
+  at =: fn([p w i j] v3-add(p v3-add(v3-scale(a (i * w * 0.5)) v3-scale(b (j * w * 0.5)))))
+  side =: fn([[i j k l]] let([out v3-add(v3-scale(a (i + k)) v3-scale(b (j + l)))] faced(mat out at(p w0 i j) at(q w1 i j) at(q w1 k l) at(p w0 k l) 0 long 0 w0)))
+  end =: fn([p w out] faced(mat out at(p w -1 -1) at(p w 1 -1) at(p w 1 1) at(p w -1 1) 0 w 0 w))
+  =>: concat(mapv(side vector([1 -1 1 1] [1 1 -1 1] [-1 1 -1 -1] [-1 -1 1 -1])) vector(end(p w0 v3-scale(u -1)) end(q w1 u)))
+
+# A wheel round z, r to the outside of its rim, which is `wide`. Without spokes it is of boards.
+defn town/wheel(mat r wide spokes):
+  n =: 14
+  h =: wide / 2
+  in =: r * if(spokes 0.86 0)
+  at =: fn([i r z] let([a (i * (6.28319 / n))] vector((r * cos(a)) (r * sin(a)) z)))
+  bit =:
+    fn(i):
+      out =: at((i + 0.5) 1 0)
+      =>: concat(
+        vector(
+          faced(mat out at(i r (0 - h)) at(i r h) at((i + 1) r h) at((i + 1) r (0 - h)) 0 wide 0 0.4)
+          faced(mat [0 0 1] at(i in h) at(i r h) at((i + 1) r h) at((i + 1) in h) 0 0.2 0 0.4)
+          faced(mat [0 0 -1] at(i in (0 - h)) at(i r (0 - h)) at((i + 1) r (0 - h)) at((i + 1) in (0 - h)) 0 0.2 0 0.4))
+        when(spokes vector(faced(mat v3-scale(out -1) at(i in (0 - h)) at(i in h) at((i + 1) in h) at((i + 1) in (0 - h)) 0 wide 0 0.4))))
+  hub =: \(town/bar(_ vector(0 0 (0 - (h * 2.2))) vector(0 0 (h * 2.2)) (r * 0.24)))
+  spoke =: \(let([a (_ * (6.28319 / spokes))] town/bar(mat vector((0.1 * r * cos(a)) (0.1 * r * sin(a)) 0) vector((r * 0.9 * cos(a)) (r * 0.9 * sin(a)) 0) (wide * 0.6))))
+  =>: concat(mapcat(bit range(n)) hub(DARK) when(spokes mapcat(spoke range(spokes))))
+
+# An animal on four legs. `is` has its hide, the mane's and hooves' material "dark", how high its
+# "back" is and how "long" and "round" its trunk, where the head begins and the muzzle ends
+# ("poll", "nose", each [x y]), "ears", "horns" and "mane".
+defn town/beast(is):
+  hide =: is.hide
+  half =: is.long / 2
+  r =: is.round
+  y =: is.back - r
+  trunk =: turned(hide 0 0 9 vector(vector((0 - half) (r * 0.3)) vector((-0.86 * half) (r * 0.86)) vector((-0.3 * half) r) vector((0.45 * half) (r * 0.98)) vector((0.86 * half) (r * 0.8)) vector(half (r * 0.35)) vector(half 0)))
+  # `turned` goes up: laid over, up becomes along.
+  laid =: map(fn([q] vector(vec(mapcat(\(vector(nth(q.0 ((_ * 3) + 1)) (y - nth(q.0 (_ * 3))) nth(q.0 ((_ * 3) + 2)))) range(4))) q.1)) trunk)
+  flat =: \(vector(_.0 _.1 0))
+  root =: vector((half * 0.72) (is.back - (r * 0.75)) 0)
+  poll =: flat(is.poll)
+  leg =:
+    fn([x z]):
+      knee =: y * 0.52
+      hind =: if((x < 0) -0.07 0)
+      =>: concat(
+        town/bar(hide vector(x (y - (r * 0.4)) z) vector((x + hind) knee z) (r * 0.62) (r * 0.34))
+        town/bar(hide vector((x + hind) knee z) vector((x + hind) 0.07 z) (r * 0.32) (r * 0.26))
+        town/bar(is.dark vector((x + hind) 0.09 z) vector((x + hind + 0.03) 0 z) (r * 0.36) (r * 0.42)))
+  ear =: fn([k] town/bar(hide vector((poll.0 - 0.02) (poll.1 + 0.02) (k * 0.06)) vector((poll.0 - 0.03) (poll.1 + is.ears) (k * 0.1)) 0.07 0.025))
+  horn =:
+    fn(k):
+      mid =: vector((poll.0 - 0.1) (poll.1 + 0.08) (k * 0.42))
+      =>: concat(town/bar(is.dark vector(poll.0 (poll.1 + 0.03) (k * 0.08)) mid 0.1 0.07) town/bar(is.dark mid vector((poll.0 - 0.34) (poll.1 + 0.22) (k * 0.46)) 0.07 0.02))
+  mane =: when(is.mane town/bar(is.dark v3-add(root [-0.12 0.2 0]) v3-add(poll [-0.1 0.04 0]) 0.12 0.08))
+  tail =: town/bar(is.dark vector((0 - half) (is.back - (r * 0.3)) 0) vector((-0.12 - half) (y * 0.62) 0) 0.07 if(is.mane 0.13 0.05))
+  =>: concat(laid
+    town/bar(hide root poll (r * 1.15) (r * 0.62)) town/bar(hide v3-add(poll [-0.06 0.02 0]) flat(is.nose) (r * 0.62) (r * 0.4))
+    mapcat(leg vector(vector((half * 0.72) (r * 0.5)) vector((half * 0.72) (r * -0.5)) vector((half * -0.74) (r * 0.5)) vector((half * -0.74) (r * -0.5))))
+    ear(1) ear(-1) when(is.horns concat(horn(1) horn(-1))) mane tail)
+
+# How high the corners of a quad lie.
+defn town/heights(q): mapv(\(nth(q.0 _)) [1 4 7 10])
+
+# Somebody of a culture's own shape, looking to where the cart goes, their feet at x, y, z.
+defn town/ahead(person x y z): moved(turned-by(person 1.5708) x y z)
+
+# Somebody who sits: what is over the knees (0.62 m), on a seat at y, with the legs to the front.
+defn town/sitting(person mat x y z):
+  body =: filter(\(apply(min town/heights(_)) >= 0.6) person)
+  =>: concat(town/ahead(body x (y - 0.72) z) mapcat(\(concat(town/bar(mat vector(x (y + 0.06) (z + _)) vector((x + 0.42) (y + 0.04) (z + _)) 0.15) town/bar(mat vector((x + 0.4) (y + 0.06) (z + _)) vector((x + 0.44) (y - 0.4) (z + _)) 0.13))) [0.1 -0.1]))
