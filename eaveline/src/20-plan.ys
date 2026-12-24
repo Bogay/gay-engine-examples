@@ -143,7 +143,7 @@ defn row-pieces(grid line old):
         d =: way(a.p b.p)
         =>: hash-map("id" a.id "a" a.p "b" b.p "d" d "len" p-dist(a.p b.p) "gate" boolean(a.gate) "mid" a.mid)
   gone =: set(line.gaps)
-  bare =: mapv(\(contains?(gone str(line.id "/" _.id)) || (of-line(line "built") && taken?(old _))) lots)
+  bare =: mapv(\(contains?(gone str(line.id "/" _.id)) || (of-line(line "built") && taken?(old _)) || (of-line(line "dry") && in-water?(grid _))) lots)
   lots =: mapv(\(assoc(_1 "bare" _2)) lots bare)
   piece =:
     fn(i):
@@ -154,22 +154,25 @@ defn row-pieces(grid line old):
       joined =: \(when((_1 && _2 && not(_1.bare) && not(_2.bare) && not(_1.gate) && not(_2.gate) && mitred?(_1.d _2.d _1.len _2.len of-line(line "deep"))) slant(_1.d _2.d lot.d)))
       ka =: joined(back lot)
       kb =: joined(lot on)
-      p =: lot-piece(grid line i lot ka kb)
+      p =: lot-piece(grid line i lot ka kb lots old)
       # One piece alone may be something else.
       =>: if((n == 1) alone(grid line p old) p)
   =>: into(mapv(piece remove(\(nth(bare _)) range(n))) when(castle turret-pieces(grid line js)))
 
-# Does a lot run into one of the old houses, each [ax az bx bz]?
+# Does a lot run into one of the old houses, each [ax az bx bz kind piece]?
 defn taken?(old lot):
   hit =:
     fn(k):
       p =: p-lerp(lot.a lot.b k)
-      =>: some(\(p-near(p.0 p.1 _.0 _.1 _.2 _.3) < 3) old)
+      =>: some(\(if(_.5.deep inside?({"p" _.5} p.0 p.1 0.3) (p-near(p.0 p.1 _.0 _.1 _.2 _.3) < 3))) old)
   =>: boolean((seq(old) && (hit(0.5) || hit(0.12) || hit(0.88))))
+
+# Is some of a lot over water? A row that keeps dry goes on over there.
+defn in-water?(grid lot): some(\(let([p p-lerp(lot.a lot.b _)] (laid-dist(grid "river" p.0 p.1 4) < 3.4))) [0 0.5 1])
 
 defn wet?(grid x z): laid-dist(grid "river" x z 2.6) < 1.9
 
-defn lot-piece(grid line i lot ka kb):
+defn lot-piece(grid line i lot ka kb lots old):
   flip =: line.side < 0
   # Turned round, start and end change places, and so does the front.
   a =: if(flip lot.b lot.a)
@@ -182,21 +185,22 @@ defn lot-piece(grid line i lot ka kb):
   wet =: wet?(grid m.0 m.1)
   choose =: of-line(line "piece")
   kind =: choose(line lot.gate wet)
+  seed =: rem(((line.seed * 31) + (hash-id(lot.id) * 17)) 997)
   # So much is known of the piece already.
-  p =: hash-map("kind" kind "culture" line.culture)
+  p =: hash-map("kind" kind "culture" line.culture "at" vector(a.0 0 a.1) "yaw" yaw-of(t) "len" lot.len "k0" (k0 || 0) "k1" (k1 || 0) "seed" seed)
+  p =: if((of-line(line "depth") && of-kind(p "home")) assoc(p "deep" depth-of(grid p of-line(line "depth") lots i old)) p)
   its =: \(of-kind(p _))
   # A path within a few metres of a side makes it a street side.
   street =: \(laid-dist(grid "path" (m.0 + (n.0 * _)) (m.1 + (n.1 * _)) 5) < 3.4)
   house =: its("street")
   y =: base-of(grid a b n p)
   foot =: stones-under(grid a b n p y)
-  seed =: rem(((line.seed * 31) + (hash-id(lot.id) * 17)) 997)
   floors =: line.floors
   # Now and then a house has a floor less than its row.
   # A castle's gate has lanterns before it where that isn't the moat.
   open =: its("guarded") && (laid-dist(grid "river" (m.0 + (n.0 * 3)) (m.1 + (n.1 * 3)) 4) > 2.6)
   low =: house && (floors > 1) && (luck(seed 3) < 0.16) && nil?(line.even)
-  =>: hash-map(
+  whole =: hash-map(
     "key" str(line.id "/" lot.id) "line" line.id "kind" kind "at" vector(a.0 y a.1) "yaw" yaw-of(t)
     "len" lot.len "k0" (k0 || 0) "k1" (k1 || 0) "end0" nil?(k0) "end1" nil?(k1) "seed" seed
     "mid" if(lot.mid p-dist(a lot.mid) 0) "floors" if(low (floors - 1) floors)
@@ -204,6 +208,47 @@ defn lot-piece(grid line i lot ka kb):
     "half" its("half")
     "tilt" if(its("ground") (land-y(grid b.0 b.1) - land-y(grid a.0 a.1)) 0)
     "foot" foot)
+  whole =: if(p.deep assoc(whole "deep" p.deep) whole)
+  finish =: of-line(line "finish")
+  =>: if(finish finish(line whole) whole)
+
+# ---- how deep a house is
+
+# A house of a line with `depth` takes the land behind it as far as nothing else needs
+# it: up to a path or water, an older house, or the middle between it and another part
+# of its own row. So a corner has shallow houses, and a ring leaves its yard.
+defn depth-of(grid p [least most] lots i old):
+  t =: vector(cos(p.yaw) (0 - sin(p.yaw)))
+  back =: vector(t.1 (0 - t.0))
+  at =: fn([x d] vector((p.at.0 + (t.0 * x) + (back.0 * d)) (p.at.2 + (t.1 * x) + (back.1 * d))))
+  m =: at((p.len / 2) (most / 2))
+  mine =: way(nth(lots i).a nth(lots i).b)
+  # Lots of the row that lie on, or go on in, the same straight line never come
+  # behind this one.
+  rivals =:
+    filterv _ lots:
+      fn(o):
+        q =: p-lerp(o.a o.b 0.5)
+        ahead =: ((q.0 - p.at.0) * back.0) + ((q.1 - p.at.2) * back.1)
+        =>: (ahead > 0.4) && (p-dist(q m) < ((most * 1.5) + 4)) && not((((mine.0 * o.d.0) + (mine.1 * o.d.1)) > 0.97) && (ahead < 2))
+  near =: filterv(\(p-dist(middle(_.5) m) < (most * 1.6)) old)
+  room? =:
+    fn(d):
+      x0 =: 0 - (d * p.k0)
+      x1 =: p.len - (d * p.k1)
+      free =:
+        fn(spot):
+          q edge =: spot
+          =>: (laid-dist(grid "path" q.0 q.1 3) > if(edge 1.5 2.4)) && (laid-dist(grid "river" q.0 q.1 4) > 3.2)
+            && not(some(\(p-near(q.0 q.1 _.a.0 _.a.1 _.b.0 _.b.1) < (d + 0.2)) rivals))
+            && not(some(\(inside?({"p" _.5} q.0 q.1 0.5)) near))
+      =>: ((x1 - x0) > 2.2) && every?(free vector(vector(at((x0 + 0.1) d) true) vector(at(((x0 + x1) / 2) d) false) vector(at((x1 - 0.1) d) true)))
+  =>:
+    loop [d least]:
+      cond:
+        ((d + 1.2) > most): between(p.seed 40 (most - 2.4) most)
+        room?((d + 1.2)): recur((d + 1.2))
+        else: d
 
 defn hash-id(id): reduce(\(rem(((_1 * 31) + int(_2)) 9973)) 7 id)
 
@@ -220,9 +265,9 @@ defn base-of(grid a b n p):
 # Points under a piece from a to b. Where there are hills its corners count too.
 defn under-piece(a b n p):
   m =: p-lerp(a b 0.5)
-  r =: of-kind(p "wall") || 0.5
+  from to =: if(of-kind(p "span") span-of(p "wall" 0.5) let([r (of-kind(p "wall") || 0.5)] vector((0 - r) r)))
   by =: fn([p k] vector((p.0 + (n.0 * k)) (p.1 + (n.1 * k))))
-  =>: vector(a b by(m r) by(m (0 - r)) by(a r) by(a (0 - r)) by(b r) by(b (0 - r)))
+  =>: vector(a b by(m to) by(m from) by(a to) by(a from) by(b to) by(b from))
 
 # Was the land heaped or dug at any of these points?
 defn heaped-at?(grid pts): let([h get(grid "hills")] (h && some(\(not(zero?(hill-at(h _.0 _.1)))) pts)))

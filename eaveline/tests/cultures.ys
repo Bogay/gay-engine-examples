@@ -11,7 +11,16 @@ NORTH =: merge(edo/CULTURE hash-map(
   "album" [["yard" "庭" "A north yard" "Close a row."] ["hut" "小" "A hut" "One house alone."]]
   "trees" dissoc(edo/TREES "willow")
   "shaders" {"town" "edo/town" "leaves" "edo/leaves" "backdrop" "edo/burst"}))
-CULTURES =: hash-map("edo" edo/CULTURE "north" NORTH)
+# "South" builds deep houses with an arcade in front, which end at a river, and has
+# a last word on every piece.
+SOUTH-HOUSE =: hash-map("span" \(vector((_.deep || 5) 0.3)) "block" \(let([d (_.deep || 5)] vector(((d + 0.3) / 2) -0.3 8 0 ((0.3 - d) / 2)))) "door" [-1.2 0.4])
+SOUTH-ROW =: hash-map("depth" [5 14.6] "dry" true "beside-path" true "finish" \(assoc(_2 "mark" _1.id)))
+SOUTH =: merge(edo/CULTURE hash-map(
+  "kinds" assoc(edo/KINDS "house" merge(edo/KINDS.house SOUTH-HOUSE))
+  "lines" assoc(edo/LINES "house" merge(edo/LINES.house SOUTH-ROW))
+  "far" {"way" 18 "cut" 18 "row" 28.8 "old" 32}
+  "arcade" [2.4 0.3]))
+CULTURES =: hash-map("edo" edo/CULTURE "north" NORTH "south" SOUTH)
 
 s0 =: test-init(1)
 n0 =: into-culture(s0 "north")
@@ -37,6 +46,31 @@ again =: stood(settled(go-back(back "redo" "undo")))
 both =: draw(back "path" [[-20 0] [20 0]])
 castle-in-hand =: assoc(s0 "tool" "castle")
 
+# A long row along a path, in both cultures, and what else may stand behind it.
+defn street(s): settled(draw(draw(s "path" [[-24 4] [24 4]]) "house" [[-20 0] [20 0]]))
+defn deeps(s id): mapv(\(_.deep) get(s.plan id))
+defn row-id(s): last(sort(map(\(_.id) filter(\(_.kind == "house") vals(s.lines)))))
+defn houses-in(s): filter(\(_.kind == "house") mapcat(val s.plan))
+u0 =: into-culture(s0 "south")
+deep-street =: street(u0)
+edo-street =: street(s0)
+front-row =: row-id(deep-street)
+behind =: settled(draw(deep-street "house" [[-20 -13] [20 -13]]))
+walled-in =: settled(draw(draw(u0 "path" [[-24 -9] [24 -9]]) "house" [[-20 0] [20 0]]))
+over-water =: settled(draw(draw(u0 "river" [[0 -24] [0 24]]) "house" [[-20 0] [20 0]]))
+ring =: settled(draw(u0 "house" circle(16)))
+one-deep =: first(houses-in(deep-street))
+# A spot so far behind the middle of a house's front, or before it when d is under 0.
+defn behind-front(p d):
+  mx mz =: middle(p)
+  =>: vector((mx - (d * sin(p.yaw))) (mz - (d * cos(p.yaw))))
+defn over?(p [x z]): inside?(hash-map("p" p) x z 0)
+defn apart?(s):
+  homes =: houses-in(s)
+  clear? =: fn([p] not(some(\((_.key != p.key) && over?(_ behind-front(p (p.deep - 0.6)))) homes)))
+  =>: every?(clear? homes)
+defn under-cover(s): count(filter(\(_.2 > 0.9) mapcat(\(mapcat(val val(_))) gather(s).cover)))
+
 =>: check(
   expect("a line and its pieces are of the town's culture" [set(map(\(_.culture) vals(yard.lines))) cultures-in(yard)] [set(["north"]) set(["north"])])
   expect("so is what grows by itself" set(map(\(_.culture) mapcat(val settled(unpack(s0 assoc(s0.samples.1 "culture" "north"))).plan))) set(["north"]))
@@ -58,4 +92,16 @@ castle-in-hand =: assoc(s0 "tool" "castle")
   expect("an old save's list is Edo's" open-found({"found" ["yard" "hut" "gate"]}) {"edo" set(["yard" "gate"])})
   expect("a broken one is empty" mapv(\(open-found(hash-map("found" _))) [nil 3 {"edo" 3} {"mars" ["yard"]}]) [{} {} {"edo" set([])} {}])
   expect("the picture is drawn by the town's own" [look-params(over).shaders.backdrop look-params(back).shaders.backdrop] ["edo/burst" "edo/backdrop"])
-  expect("and has no errors while one makes way for the other" mapv(\(count(test-view(_)) > 10) [over there back]) [true true true]))
+  expect("and has no errors while one makes way for the other" mapv(\(count(test-view(_)) > 10) [over there back]) [true true true])
+  expect("only a culture with deep houses has them" [every?(\((_.deep >= 5) && (_.deep <= 14.6)) houses-in(deep-street)) some(\(_.deep) houses-in(edo-street))] [true nil])
+  expect("with free land behind they are as deep as can be" every?(\(_.deep >= 12.2) houses-in(deep-street)) true)
+  expect("a path behind makes them shallow" every?(\(_.deep < 9) houses-in(walled-in)) true)
+  expect("houses that stand keep their depth when others come" deeps(behind front-row) deeps(deep-street front-row))
+  expect("the backs of a ring run into no other house" apart?(ring) true)
+  expect("and nor does a row behind another" apart?(behind) true)
+  expect("a deep house is under the hand far behind its front" mapv(\(over?(one-deep behind-front(one-deep _))) [10 -1]) [true false])
+  expect("its front looks at the path" every?(\(front-of(_).1 > 0.9) houses-in(deep-street)) true)
+  expect("a dry row stops at the banks and goes on" [(count(houses-in(over-water)) > 2) some(\(in-water?(over-water.grid hash-map("a" vector(_.at.0 _.at.2) "b" far-end(_)))) houses-in(over-water))] [true nil])
+  expect("a line has the last word on its pieces" set(map(\(_.mark) houses-in(deep-street))) set([front-row]))
+  expect("people walk under the arcades of the side with houses" [(under-cover(deep-street) > 8) gather(edo-street).cover] [true nil])
+  expect("and nowhere once the town is of another culture" into-culture(gather(deep-street) "edo").cover nil))
