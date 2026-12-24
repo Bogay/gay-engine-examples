@@ -1,0 +1,127 @@
+!ys-0
+
+# The fair: what the street and its booths are made of, built from the kit's quads
+# (src/10-kit.ys, Eaveline's) into one mesh and drawn by one shader.
+
+CANVAS =: 21           # 21 to 24: a booth's canvas, one colour each
+GRASS =: 25
+PATH =: 26
+POT =: 27
+BULB =: 28
+FLAG =: 29             # u is which flag it is; its colour comes from that
+
+defshader-fn fair/canvas(c u v): c * (0.95 + (0.05 * smoothstep(0.42 0.5 abs((fract((u / 0.6)) - 0.5))))) * (0.97 + (0.05 * noise2(vec2((u * 3) (v * 3)))))
+
+defshader-fn fair/flag(u):
+  h =: hash(floor(u))
+  warm =: mix(vec3(0.96 0.62 0.66) vec3(0.98 0.86 0.5) step(0.25 h))
+  cool =: mix(vec3(0.56 0.82 0.76) vec3(0.76 0.68 0.92) step(0.75 h))
+  =>: mix(warm cool step(0.5 h))
+
+defshader fair/built(uv color):
+  m =: floor((uv.y / 16))
+  v =: uv.y - (m * 16) - 0.5
+  u =: uv.x
+  aa =: length(fwidth(world-pos)) * 0.6
+  p =: world-pos
+  n =: world-normal
+  base =:
+    reduce _ vec3(0 0 0) range(1):
+      fn(none once):
+        cond:
+          (m < 20.5): town/material(m u v aa p n night season)
+          (m < 21.5): fair/canvas(vec3(0.6 0.83 0.78) u v)
+          (m < 22.5): fair/canvas(vec3(0.97 0.76 0.62) u v)
+          (m < 23.5): fair/canvas(vec3(0.96 0.88 0.6) u v)
+          (m < 24.5): fair/canvas(vec3(0.8 0.72 0.93) u v)
+          (m < 25.5): mix(vec3(0.58 0.74 0.44) vec3(0.72 0.83 0.5) noise3((p * 1.3))) * (0.96 + (0.06 * noise3((p * 7))))
+          (m < 26.5): vec3(0.96 0.91 0.8) * (0.94 + (0.07 * noise3((p * 2.1))))
+          (m < 27.5): vec3(0.82 0.52 0.38) * (0.94 + (0.08 * noise3((p * 9))))
+          (m < 28.5): vec3(1 0.93 0.66)
+          else: fair/flag(u)
+  bulb =: if((m > 27.5) if((m < 28.5) 1 0) 0)
+  shown =: town/built(base vec3(1 1 1) m p n night snow sunlit bulb)
+  =>: mix(shown vec4(town/print(base) 1) bulb)
+
+# The same quad seen from the other side too, for cloth that has no thickness.
+defn both(q):
+  p =: q.0
+  t =: q.1
+  at =: \(subvec(p (_ * 3) ((_ * 3) + 3)))
+  uv =: \(subvec(t (_ * 2) ((_ * 2) + 2)))
+  =>: vector(q vector(vec(concat(at(1) at(0) at(3) at(2))) vec(concat(uv(1) uv(0) uv(3) uv(2)))))
+
+# Flags and bulbs on a line from a to b ([x y z]) that sags by `sag` in the middle.
+defn line-at(a b sag t): vector((a.0 + ((b.0 - a.0) * t)) ((a.1 + ((b.1 - a.1) * t)) - (sag * 4 * t * (1 - t))) (a.2 + ((b.2 - a.2) * t)))
+
+defn flag(a b sag n seed i):
+  l =: line-at(a b sag (i / n))
+  r =: line-at(a b sag ((i + 0.8) / n))
+  tip =: vector(((l.0 + r.0) / 2) (((l.1 + r.1) / 2) - 0.3) ((l.2 + r.2) / 2))
+  =>: both(quad(FLAG tip tip r l (seed + i) (seed + i) 0 0.3))
+
+defn bunting(a b sag n seed): vec(mapcat(\(flag(a b sag n seed _)) range(n)))
+
+defn bulb(a b sag n i):
+  c =: line-at(a b sag ((i + 0.5) / n))
+  =>: turned(BULB c.0 c.2 6 vector(vector((c.1 - 0.16) 0.01) vector((c.1 - 0.1) 0.06) vector((c.1 - 0.04) 0.05) vector(c.1 0.01)))
+
+defn lights(a b sag n): vec(mapcat(\(bulb(a b sag n _)) range(n)))
+
+# A plant in a pot at x, z: h is how tall the green is.
+defn potted(x z h):
+  =>: concat(
+    turned(POT x z 8 [[0 0.13] [0.3 0.19] [0.32 0.16]])
+    turned(LEAF x z 7 vector([0.3 0.05] vector((0.3 + (h * 0.35)) (0.2 + (h * 0.12))) vector((0.3 + (h * 0.75)) (0.14 + (h * 0.08))) vector((0.3 + h) 0.01))))
+
+defn tree(x z h):
+  =>: concat(
+    turned(WOOD x z 7 vector([0 0.2] vector((h * 0.5) 0.13)))
+    turned(LEAF x z 9 vector(vector((h * 0.4) 0.3) vector((h * 0.6) 1.5) vector((h * 0.85) 1.2) vector(h 0.05))))
+
+# A planter: a low box of boards with green in it.
+defn planter(x0 x1 z0 z1):
+  =>: concat(
+    box(BOARDS x0 x1 0 0.3 z0 z1)
+    vector(quad(LEAF vector(x0 0.36 z1) vector(x1 0.36 z1) vector(x1 0.36 z0) vector(x0 0.36 z0) 0 (x1 - x0) 0 (z1 - z0)))
+    mapcat(\(turned(LEAF (x0 + 0.3 + (_ * 0.55)) ((z0 + z1) / 2) 6 [[0.3 0.12] [0.55 0.22] [0.8 0.03]])) range(int(((x1 - x0) - 0.3) / 0.55))))
+
+# A booth as it stands at 0, 0 looking toward +z: a canvas tent on four posts over a
+# counter, a back cloth for the screen, a valance and flags along the front.
+defn tent-post(x z): box(WOOD (x - 0.05) (x + 0.05) 0 2.7 (z - 0.05) (z + 0.05))
+
+# One side of the roof, from the eave at z0 up to the ridge.
+defn tent-slope(canvas z0):
+  l =: if((z0 > 0) -2.3 2.3)
+  =>: both(quad(canvas vector(l 2.7 z0) vector((0 - l) 2.7 z0) vector((0 - l) 3.5 0) vector(l 3.5 0) 0 4.6 0 1.7))
+
+defn tent-end(canvas x): both(quad(canvas vector(x 2.7 1.5) vector(x 2.7 -1.5) vector(x 3.5 0) vector(x 3.5 0) 0 3 0 0.8))
+
+defn booth-shape(canvas seed):
+  =>: concat(
+    tent-post(-2 1.1) tent-post(2 1.1) tent-post(-2 -1.1) tent-post(2 -1.1)
+    tent-slope(canvas 1.5) tent-slope(canvas -1.5) tent-end(canvas -2.3) tent-end(canvas 2.3)
+    both(quad(canvas [-2.3 2.42 1.5] [2.3 2.42 1.5] [2.3 2.7 1.5] [-2.3 2.7 1.5] 0 4.6 0 0.28))
+    both(quad(PLASTER [-2 0 -1.1] [2 0 -1.1] [2 2.7 -1.1] [-2 2.7 -1.1] 0 4 0 2.7))
+    box(BOARDS -1.9 1.9 0 0.92 0.5 1.0)
+    box(WOOD -2 2 0.92 0.98 0.4 1.1)
+    bunting([-2.3 2.42 1.52] [2.3 2.42 1.52] 0.05 12 seed)
+    potted(-1.5 0.75 0.5) potted(1.6 0.75 0.35))
+
+defn booth-quads(b i):
+  =>: moved(turned-by(booth-shape((CANVAS + i) (i * 20)) (b.face * 1.5708)) b.at.0 0 b.at.1)
+
+# The ground, the green round it and what hangs over the street.
+defn flat(mat x0 x1 z0 z1 y): quad(mat vector(x0 y z1) vector(x1 y z1) vector(x1 y z0) vector(x0 y z0) 0 1 0 1)
+
+defn street-quads():
+  =>: concat(
+    vector(flat(GRASS -40 40 -50 30 0) flat(PATH -2.6 2.6 -17 6 0.015))
+    planter(-2.5 -1.6 -7.2 -5.8) planter(1.6 2.5 -7.2 -5.8)
+    planter(-2.5 2.5 -17.6 -16.9)
+    potted(-2.3 1.2 0.7) potted(2.3 1.2 0.5) potted(2.2 -13.5 0.8)
+    tree(-8 -1 5) tree(8.5 -7 6) tree(-9 -13 5.5) tree(7.5 -15 4.5) tree(0 -22 7) tree(-5 -21 5) tree(5.5 -22 5.5) tree(-7.5 7 5) tree(7 8 6)
+    bunting([-2.6 3.3 0.5] [2.6 3.3 0.5] 0.5 14 100) lights([-2.6 3.4 -1] [2.6 3.4 -1] 0.5 9)
+    bunting([-2.6 3.3 -6.5] [2.6 3.3 -6.5] 0.5 14 140) lights([-2.6 3.4 -5] [2.6 3.4 -5] 0.5 9)
+    bunting([-2.6 3.3 -13] [2.6 3.3 -13] 0.5 14 180) lights([-2.6 3.4 -8] [2.6 3.4 -8] 0.5 9)
+    lights([-2.6 3.4 -14.5] [2.6 3.4 -14.5] 0.5 9))
