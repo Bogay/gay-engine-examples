@@ -78,9 +78,13 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
 - What a kind of piece needs from the rules (room, sound, smoke, visitors) is a key in `edo/KINDS`, and what a kind of line
   needs is one in `edo/LINES` (`src/41-kinds.ys` explains them). A rule never names a new building.
 - What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`. A plugin loads before `src/`: its functions may
-  call the rules and the building kit, its values at the top of a file may not.
-- A decoration that always sits at one spot of a piece is a prop in that piece's shape. The props `toro` and `lamp` light up in the
-  evening by themselves. A piece needs a `body` even when it is all props.
+  call the rules and the building kit, its values at the top of a file may not. `python3 tools/eaveline_names.py`
+  finds a culture's name in `src/`. What the rules ask of a culture is listed in `src/05-culture.ys`; a new key goes
+  there, in `90-culture.ys` and in `ASKED` in `tests/eaveline.ys`.
+- A shader function that a culture's shader and the game's both call goes in `plugins/town/`: a shader can only call what
+  loaded before it. A new material is a number in `10-materials.ys` and a line in `edo/town` (`80-look.ys`).
+- A decoration that always sits at one spot of a piece is a prop in that piece's shape. What lights up in the evening
+  is named in the culture's `glows`. A piece needs a `body` even when it is all props.
 - What a bridge looks like comes from what is round it (`edo/bridge-style` in `plugins/edo/30-bridges.ys`), looked at when the hand rests.
   Players are meant to find that out: the README doesn't tell, the album only hints.
 - Never write a height: ask `land-y(s.grid x z)`. A piece of a line takes its height from `base-of` and the stones under it from
