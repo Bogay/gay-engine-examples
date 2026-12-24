@@ -41,7 +41,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Castle, 0: a closed ring grows a keep if wide enough | `"1 0"`, then a ring by mouse, or the third town | turrets on corners |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
-| Album, B; a hint by a click on a blank | `"1 b" "5"` | 35 places |
+| Album, B; a hint by a click on a blank | `"1 b" "5"` | 39 places |
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Shrine tablet | second town, `"260" "35 w" "20 a" "30" "1 @636,190" "2 mouse-left" "90"` | a board with circles fills the view |
 | Turn a row's front round, F over it | row, `"1 @600,370" "1 f" "90"` | the plain backs face the view |
@@ -67,6 +67,8 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   in `src/35-marks.ys`, a line in `shape-of` (`src/34-gates.ys`) and one in `ALBUM`. A search doesn't see what another search has just found.
 - A decoration that always sits at one spot of a piece is a prop in that piece's shape. The props `toro` and `lamp` light up in the
   evening by themselves. A piece needs a `body` even when it is all props.
+- What a bridge looks like comes from what is round it (`bridge-style` in `src/31-bridges.ys`), looked at when the hand rests.
+  Players are meant to find that out: the README doesn't tell, the album only hints.
 - Clear of a path is about 2.4 m from its line, clear of a river about 3.8 m, clear of a house about 4 m.
 
 ## What trips people up
