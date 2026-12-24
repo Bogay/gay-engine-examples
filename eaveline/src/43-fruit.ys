@@ -1,0 +1,130 @@
+!ys-0
+
+# What falls from a fruit tree, and who picks it up and eats it. A culture says with the key "fruit"
+# of its folk which tree it is and when it is ripe: {"tree" kind "seasons" #{...}}. It has the meshes
+# "windfall" and "fruit-hand", and sends its people to places of the kind "orchard".
+#
+#   s.orchard  [{"key" "at" [x y z] "turn"}]: what lies under the trees, nil when it has to be laid anew
+#   s.unlaid   the trees that wait for that
+#   s.eaten    {key t}: when it was taken from the ground. After a while the next one falls there
+#
+# Somebody at such a place has "ate", when they began to reach for it.
+
+MOST-ORCHARD =: 16     # trees that people go to
+FAR-OFF =: 26          # metres from a path that somebody goes for a fruit
+REACH-T =: 0.65        # seconds until the hand is at the ground
+RISE-T =: 1.3          # and until they stand again
+EATEN-T =: 7
+NEXT-FALLS =: 35       # seconds until another falls
+FALL-HIGH =: 1.9
+
+defn fruit-of(s): ours(s "folk").fruit
+defn ripe?(s): let([fruit fruit-of(s)] boolean((fruit && contains?(fruit.seasons s.season))))
+
+# The nearest point of a path from which somebody gets to c in a straight line: [node point], or nil.
+defn way-off(s near c):
+  far =: \(p-dist(c second(_)))
+  spots =: for([line ways(s "path") i range(0 count(line.pts) 3) :let [q nth(line.pts i)] :when (p-dist(c q) < FAR-OFF)] vector(vector(line.id i) q))
+  clear? =:
+    fn([_ q]):
+      steps =: int(clojure::math/ceil((p-dist(c q) / 0.6)))
+      =>: not(some(\(let([x p-lerp(c q (_ / steps))] (some(fn([e] inside?(e x.0 x.1 0.15)) near) || wet?(s.grid x.0 x.1)))) range(steps)))
+  =>: first(filter(clear? take(14 sort-by(far spots))))
+
+# Under a tree: up to three places to stand on the side of the path, each with a fruit before it,
+# and two fruits more: [places fruits], or nil when nobody gets there.
+defn under-tree(s tree):
+  c =: vector(tree.x tree.z)
+  id =: str("orchard/" int((tree.x * 10)) "/" int((tree.z * 10)))
+  near =: filterv(\(p-dist(c vector(_.p.at.0 _.p.at.2)) < (_.p.len + FAR-OFF + 10)) map(\(hash-map("p" _)) mapcat(val s.plan)))
+  off =: way-off(s near c)
+  when off:
+    q =: second(off)
+    out =: clojure::math/atan2((q.0 - c.0) (q.1 - c.1))
+    at =: fn([a r] vector((c.0 + (r * sin(a))) (c.1 + (r * cos(a)))))
+    lying =: fn([key p] hash-map("key" key "at" vector(p.0 land-y(s.grid p.0 p.1) p.1) "turn" (luck(p.0 p.1) * 6.28)))
+    stands =:
+      for [k [0 1 -1] :let [a (out + (k * 1.1)) p at(a 1.8)] :when not(some(\(inside?(_ p.0 p.1 0.2)) near))]:
+        key =: str(id "/" k)
+        there =: hash-map("key" key "kind" "orchard" "spot" vector(p.0 land-y(s.grid p.0 p.1) p.1) "node" first(off) "yaw" (a + 3.14159) "inside" false)
+        =>: vector(there lying(key at(a 1.28)))
+    more =: map(\(lying(str(id "/more" _) at((luck(tree.x _) * 6.28) (0.5 + (0.7 * luck(tree.z _)))))) [1 2])
+    =>: when(seq(stands) vector(map(first stands) concat(map(second stands) more)))
+
+# A tree an update, once the hand is off the sheet.
+defn orchard-step(s):
+  cond:
+    (s.gather || s.stroke || s.pull): s
+    nil?(s.orchard):
+      trees =: when(fruit-of(s) filter(\(_.kind == fruit-of(s).tree) s.trees))
+      =>: merge(s hash-map("orchard" [] "places" dissoc(s.places "orchard") "unlaid" vec(take(MOST-ORCHARD sort-by(\(luck(_.x _.z)) trees)))))
+    seq(s.unlaid):
+      there lying =: under-tree(s first(s.unlaid)) || vector([] [])
+      =>: merge(s hash-map("unlaid" subvec(s.unlaid 1) "orchard" into(s.orchard lying) "places" assoc(s.places "orchard" into(get(s.places "orchard" []) there))))
+    else: s
+
+# From under a tree they go back by the way that they came: a path may be farther than anybody looks.
+defn road-of(s who): if(((who.state == "stay") && who.goal && (who.goal.kind == "orchard")) who.goal.node road-by(s who.at.0 who.at.2 14))
+
+# How high a fruit is over where it lies, or nil while there is none.
+defn fruit-up(s f):
+  t =: get(s.eaten f.key)
+  k =: if(t (s.t - t) 9999)
+  drop =: k - NEXT-FALLS
+  =>: cond((k < 0) 0 (drop < 0) nil true max(0 (FALL-HIGH - (drop * drop * 4.9))))
+
+# Somebody who stands under a tree reaches for what lies there, once it does.
+defn eat-step(s who):
+  begun =: who.until - who.stay
+  lies =: ripe?(s) && first(filter(\(_.key == who.goal.key) s.orchard))
+  =>: if((nil?(who.ate) && lies && (s.t > (begun + 0.8)) && (fruit-up(s lies) == 0)) merge(who hash-map("ate" s.t "until" (s.t + EATEN-T + 1.5) "stay" (EATEN-T + 1.5))) who)
+
+# What was reached for in this update is taken.
+defn taken(s): reduce(\(if((_2.ate == s.t) assoc(_1 "eaten" assoc(_1.eaten _2.goal.key (s.t + REACH-T))) _1)) s s.folk)
+
+# ---- the picture
+
+# How far somebody bends for it, from 0 to 1.
+defn bent(s who): let([k if(who.ate ((s.t - who.ate) / RISE-T) 1)] if((k < 1) sin((3.14159 * k)) 0))
+
+# The turn of somebody at `yaw` who leans forward by a.
+defn leaning(yaw a):
+  sy =: sin(yaw / 2)
+  cy =: cos(yaw / 2)
+  sa =: sin(a / 2)
+  ca =: cos(a / 2)
+  =>: vector((cy * sa) (sy * ca) (0 - (sy * sa)) (cy * ca))
+
+# Where what they eat is, and how much is left: [x y z size held?], or nil. They bite, chew with
+# the hand down, bite again, and throw the core away.
+defn bite-of(s who tall):
+  t =: s.t - who.ate
+  spot =: fn([ahead side high] vector((who.at.0 + (ahead * sin(who.yaw)) + (side * cos(who.yaw))) (who.at.1 + high) ((who.at.2 + (ahead * cos(who.yaw))) + (0 - (side * sin(who.yaw))))))
+  up =: smooth-k(((t - REACH-T) / (RISE-T - REACH-T)))
+  chew =: (t - RISE-T) / 1.4
+  bites =: floor(chew)
+  k =: chew - bites
+  mouth =: if((k < 0.45) sin((3.14159 * (k / 0.45))) 0)
+  left =: 1 - (0.13 * (bites + if((k > 0.22) 1 0)))
+  fly =: t - EATEN-T
+  =>: cond(
+    (t < REACH-T) nil
+    (t < RISE-T) conj(spot((0.52 - (0.22 * up)) (0.1 * up) (0.02 + (1.02 * tall * up))) 1 (up > 0.3))
+    (t < EATEN-T) conj(spot((0.3 - (0.09 * mouth)) (0.1 * (1 - mouth)) (tall * (1.04 + (0.43 * mouth)))) left true)
+    (fly < 0.6) conj(spot((0.3 + (fly * 2.4)) 0.1 max(0.03 ((tall * 1.04) + (fly * 1.2) + (fly * fly * -4.9)))) 0.42 false)
+    true nil)
+
+defn smooth-k(k): let([k clamp(k 0 1)] (k * k * (3 - (2 * k))))
+
+defn fruit-view(s look):
+  when fruit-of(s):
+    lying =: when(ripe?(s) keep(\(let([y fruit-up(s _)] when(y vector(_.at.0 (_.at.1 + y) _.at.2 _.turn 1)))) s.orchard))
+    held =: keep(\(when((_.ate && (_.state == "stay")) let([b bite-of(s _ tall-of(_))] when(b vector(b.0 b.1 b.2 _.yaw nth(b 3) nth(b 4)))))) s.folk)
+    all =: concat(lying held)
+    hands =: filter(\(nth(_ 5)) held)
+    =>: concat(
+      when(seq(all) vector(sized("windfall" all look)))
+      when(seq(hands) vector(batch("fruit-hand" hands look))))
+
+defn sized(mesh spots look): assoc(batch(mesh spots look) "scales" mapv(\(nth(_ 4)) spots))
+defn tall-of(who): if((who.job == "child") 0.66 1)
