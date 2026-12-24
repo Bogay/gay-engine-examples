@@ -9,6 +9,7 @@ PATH =: 26
 POT =: 27
 BULB =: 28
 FLAG =: 29             # u is which flag it is; its colour comes from that
+CANVASES =: vector(21 22 23 24 30 31)
 
 defshader-fn fair/canvas(c u v): c * (0.95 + (0.05 * smoothstep(0.42 0.5 abs((fract((u / 0.6)) - 0.5))))) * (0.97 + (0.05 * noise2(vec2((u * 3) (v * 3)))))
 
@@ -38,7 +39,9 @@ defshader fair/built(uv color):
           (m < 26.5): vec3(0.96 0.91 0.8) * (0.94 + (0.07 * noise3((p * 2.1))))
           (m < 27.5): vec3(0.82 0.52 0.38) * (0.94 + (0.08 * noise3((p * 9))))
           (m < 28.5): vec3(1 0.93 0.66)
-          else: fair/flag(u)
+          (m < 29.5): fair/flag(u)
+          (m < 30.5): fair/canvas(vec3(0.95 0.6 0.56) u v)
+          else: fair/canvas(vec3(0.62 0.78 0.94) u v)
   bulb =: if((m > 27.5) if((m < 28.5) 1 0) 0)
   shown =: town/built(base vec3(1 1 1) m p n night snow sunlit bulb)
   =>: mix(shown vec4(town/print(base) 1) bulb)
@@ -97,31 +100,69 @@ defn tent-slope(canvas z0):
 
 defn tent-end(canvas x): both(quad(canvas vector(x 2.7 1.5) vector(x 2.7 -1.5) vector(x 3.5 0) vector(x 3.5 0) 0 3 0 0.8))
 
-defn booth-shape(canvas seed):
+# The three roofs. A gable tent, as most booths have.
+defn roof-gable(canvas):
+  =>: concat(tent-slope(canvas 1.5) tent-slope(canvas -1.5) tent-end(canvas -2.3) tent-end(canvas 2.3))
+
+# A lean-to awning, high at the back: where an app or a shader stands.
+defn roof-awning(canvas):
+  side =: \(both(quad(canvas vector(_ 2.7 1.7) vector(_ 2.7 -1.3) vector(_ 3.4 -1.3) vector(_ 2.7 1.7) 0 3 0 0.7)))
+  =>: concat(
+    both(quad(canvas [-2.3 2.7 1.7] [2.3 2.7 1.7] [2.3 3.4 -1.3] [-2.3 3.4 -1.3] 0 4.6 0 3.1))
+    side(-2.3) side(2.3))
+
+# A pavilion with a point and a pennant on it: where a game in 3D stands.
+defn roof-round(canvas seed):
+  top =: vector(0 4.2 0)
+  face =: \(both(quad(canvas _1 _2 top top 0 4 0 2.2)))
+  =>: concat(
+    face([-2.3 2.7 1.5] [2.3 2.7 1.5]) face([2.3 2.7 1.5] [2.3 2.7 -1.5])
+    face([2.3 2.7 -1.5] [-2.3 2.7 -1.5]) face([-2.3 2.7 -1.5] [-2.3 2.7 1.5])
+    box(WOOD -0.03 0.03 4.15 4.9 -0.03 0.03)
+    both(quad(FLAG [0.03 4.55 0] [0.03 4.55 0] [0.6 4.72 0] [0.03 4.9 0] (seed + 7) (seed + 7) 0 0.3)))
+
+# What stands on and by the counter, by the kind of booth.
+defn booth-things(kind):
+  =>: cond(
+    (kind == "awning") concat(box(BOARDS -1.7 -1.2 0.98 1.4 0.55 0.95) box(BOARDS -1.6 -1.3 1.4 1.68 0.6 0.9) potted(1.6 0.75 0.3))
+    (kind == "round") concat(potted(-1.5 0.75 0.8) turned(POT 1.5 0.75 8 [[0.98 0.12] [1.2 0.2] [1.42 0.1]]))
+    :else concat(potted(-1.5 0.75 0.5) potted(1.6 0.75 0.35)))
+
+# A booth as it stands at 0, 0 looking toward +z: a canvas roof on four posts over a
+# counter, a back cloth for the screen, a valance and flags along the front. A closed
+# booth has its front cloth let down.
+defn booth-shape(kind canvas seed closed):
   =>: concat(
     tent-post(-2 1.1) tent-post(2 1.1) tent-post(-2 -1.1) tent-post(2 -1.1)
-    tent-slope(canvas 1.5) tent-slope(canvas -1.5) tent-end(canvas -2.3) tent-end(canvas 2.3)
+    cond((kind == "awning") roof-awning(canvas) (kind == "round") roof-round(canvas seed) :else roof-gable(canvas))
     both(quad(canvas [-2.3 2.42 1.5] [2.3 2.42 1.5] [2.3 2.7 1.5] [-2.3 2.7 1.5] 0 4.6 0 0.28))
     both(quad(PLASTER [-2 0 -1.1] [2 0 -1.1] [2 2.7 -1.1] [-2 2.7 -1.1] 0 4 0 2.7))
     box(BOARDS -1.9 1.9 0 0.92 0.5 1.0)
     box(WOOD -2 2 0.92 0.98 0.4 1.1)
     bunting([-2.3 2.42 1.52] [2.3 2.42 1.52] 0.05 12 seed)
-    potted(-1.5 0.75 0.5) potted(1.6 0.75 0.35))
+    if(closed both(quad(canvas [-2 0.98 1.08] [2 0.98 1.08] [2 2.5 1.08] [-2 2.5 1.08] 0 4 0 1.5)) booth-things(kind)))
 
-defn booth-quads(b i):
-  =>: moved(turned-by(booth-shape((CANVAS + i) (i * 20)) (b.face * 1.5708)) b.at.0 0 b.at.1)
+defn booth-quads(b):
+  =>: moved(turned-by(booth-shape(b.kind b.canvas (b.i * 20) not(get(b "dir"))) (b.face * 1.5708)) b.at.0 0 b.at.1)
 
 # The ground, the green round it and what hangs over the street.
 defn flat(mat x0 x1 z0 z1 y): quad(mat vector(x0 y z1) vector(x1 y z1) vector(x1 y z0) vector(x0 y z0) 0 1 0 1)
 
-defn street-quads():
+# The ground and the green round it, for a street that ends at z = far.
+defn street-quads(far):
   =>: concat(
-    vector(flat(GRASS -40 40 -50 30 0) flat(PATH -2.6 2.6 -17 6 0.015))
-    planter(-2.5 -1.6 -7.2 -5.8) planter(1.6 2.5 -7.2 -5.8)
-    planter(-2.5 2.5 -17.6 -16.9)
-    potted(-2.3 1.2 0.7) potted(2.3 1.2 0.5) potted(2.2 -13.5 0.8)
-    tree(-8 -1 5) tree(8.5 -7 6) tree(-9 -13 5.5) tree(7.5 -15 4.5) tree(0 -22 7) tree(-5 -21 5) tree(5.5 -22 5.5) tree(-7.5 7 5) tree(7 8 6)
-    bunting([-2.6 3.3 0.5] [2.6 3.3 0.5] 0.5 14 100) lights([-2.6 3.4 -1] [2.6 3.4 -1] 0.5 9)
-    bunting([-2.6 3.3 -6.5] [2.6 3.3 -6.5] 0.5 14 140) lights([-2.6 3.4 -5] [2.6 3.4 -5] 0.5 9)
-    bunting([-2.6 3.3 -13] [2.6 3.3 -13] 0.5 14 180) lights([-2.6 3.4 -8] [2.6 3.4 -8] 0.5 9)
-    lights([-2.6 3.4 -14.5] [2.6 3.4 -14.5] 0.5 9))
+    vector(flat(GRASS -45 45 (far - 40) 30 0) flat(PATH -2.6 2.6 (far - 1) 6 0.015))
+    planter(-2.5 2.5 (far - 1.6) (far - 0.9))
+    potted(-2.3 1.2 0.7) potted(2.3 1.2 0.5)
+    tree(-7.5 7 5) tree(7 8 6) tree(0 (far - 6) 7) tree(-5 (far - 5) 5) tree(5.5 (far - 6) 5.5))
+
+# What hangs over the street and grows beside it between two rows of booths, the
+# row at z and the next.
+defn row-quads(k z step):
+  mid =: z - (step / 2)
+  =>: concat(
+    bunting(vector(-2.6 3.3 mid) vector(2.6 3.3 mid) 0.5 14 (100 + (k * 40)))
+    lights(vector(-2.6 3.4 (mid + 1.2)) vector(2.6 3.4 (mid + 1.2)) 0.5 9)
+    if(even?(k) planter(-2.5 -1.6 (mid - 0.7) (mid + 0.7)) planter(1.6 2.5 (mid - 0.7) (mid + 0.7)))
+    tree(if(even?(k) 8.5 -8.5) (mid + 1) (4.5 + mod((k * 7) 3)))
+    tree(if(even?(k) -9.5 9) (mid - 1.5) (5 + mod((k * 5) 3))))
