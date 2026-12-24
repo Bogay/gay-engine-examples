@@ -18,7 +18,7 @@ GALE-BURST =: 3.0
 GALE-END =: 4.8
 FUNNEL-H =: 5.6
 STRANDS =: 3
-CLOUDS =: 11
+CLOUDS =: 12
 
 # The age the tornado is drawn at: it stands still for GALE-HOLD at the peak.
 defn gale-age(a):
@@ -54,6 +54,13 @@ defn gale-mesh-fx():
     "normals" vec(mapcat(\(vector(det-cos((_.1 * PI2) / GALE-AROUND) -0.3 det-sin((_.1 * PI2) / GALE-AROUND))) grid))
     "uvs" vec(mapcat(\(vector((_.1 / GALE-AROUND) (1 - (_.0 / GALE-UP)))) grid))
     "indices" vec(mapcat(\(gale-quad(_.0 _.1)) for([j range(GALE-UP) i range(GALE-AROUND)] vector(j i)))))
+
+# The same funnel turned inside out, for the wall seen down its mouth.
+defn gale-inside-fx():
+  m =: gale-mesh-fx()
+  =>: assoc(m "mesh-make" "gale-funnel-in"
+    "indices" vec(mapcat(\(vector(_.0 _.2 _.1)) partition(3 get(m "indices"))))
+    "normals" mapv(\((0 - _)) get(m "normals")))
 
 defn gale-grow(g): ease-out-back(ramp(g GALE-HIT (GALE-HIT + 0.5)))
 defn gale-swell(g): 1 + (0.22 * ramp(g (GALE-PEAK - 0.7) GALE-PEAK)) + (0.9 * ease-out-cubic(ramp(g GALE-BURST (GALE-BURST + 0.5))))
@@ -94,6 +101,8 @@ defn gale-funnel(c g):
   size =: vector(gale-swell(g) (FUNNEL-H * max(gale-grow(g) 0.01)) gale-swell(g))
   pos =: p3(c.at 0.1)
   =>: vector(
+    hash-map("mesh" "gale-funnel-in" "pos" pos "rot" vector(0 gale-spin(g) 0) "scale" vector((size.0 * 0.97) size.1 (size.2 * 0.97)) "color" "#ffffff" "unlit" true
+      "shader" "gale-inside" "params" hash-map("burn" gale-burn(g) "fade" fade))
     hash-map("mesh" "gale-funnel" "pos" pos "rot" vector(0 gale-spin(g) 0) "scale" size "color" "#ffffff" "unlit" true
       "shader" "gale-wall" "params" hash-map("burn" gale-burn(g) "fade" fade))
     hash-map("mesh" "gale-funnel" "pos" pos "rot" vector(0 (gale-spin(g) * -0.6) 0) "scale" vector((size.0 * 1.28) (size.1 * 0.92) (size.2 * 1.28)) "color" "#e8fffa" "unlit" true "blend" "add"
@@ -108,14 +117,23 @@ defn strand(c g j):
     "colors" mapv(\(color-alpha(if(even?(j) "#f2fffb" "#9eeee2") (gale-fade(g) * det-sin(3.14159 * (_ / (n - 1)))))) range(n))
     "unlit" true)
 
-# A toon cloud riding the funnel: most round its rim, some part-way up.
+# A toon cloud riding the funnel: big ones crowd its rim, small ones
+# trail part-way up.
 defn gale-cloud(c g i):
-  f =: if((mod(i 3) == 2) (0.45 + (0.3 * jit(i c.seed))) (0.86 + (0.14 * jit(i c.seed))))
-  ang =: (((i * PI2) / CLOUDS) + (jit((i + 4) c.seed) * 0.5)) - (g * (2.2 + jit((i + 9) c.seed)))
+  low =: mod(i 4) == 3
+  f =: if(low (0.42 + (0.3 * jit(i c.seed))) (0.93 + (0.09 * jit(i c.seed))))
+  ang =: (((i * PI2) / CLOUDS) + (jit((i + 4) c.seed) * 0.4)) - (g * (1.6 + (0.6 * jit((i + 9) c.seed))))
   pop =: ease-out-back(ramp(g (GALE-HIT + 0.25 + (0.03 * i)) (GALE-HIT + 0.6 + (0.03 * i))))
-  w =: (1.25 + (0.9 * jit((i + 2) c.seed))) * pop * (1 + (0.5 * gale-burn(g))) * if((f < 0.8) 0.7 1)
-  =>: hash-map("billboard" "glow" "pos" funnel-point(c g f ang 1.05) "w" (w * 1.5) "h" w "color" "#ffffff" "unlit" true
+  h =: (1.5 + (0.7 * jit((i + 2) c.seed))) * pop * (1 + (0.5 * gale-burn(g))) * if(low 0.55 1)
+  =>: hash-map("billboard" "glow" "pos" funnel-point(c g f ang if(low 1.08 0.98)) "w" (h * 1.5) "h" h "color" "#ffffff" "unlit" true
     "shader" "gale-cloud" "params" hash-map("seed" (i * 2.3) "fade" gale-fade(g)))
+
+# The band of white wind that rides the rim.
+defn gale-crown(c g):
+  n =: 48
+  pts =: map(\(funnel-point(c g (0.97 + (0.025 * det-sin((_ * 0.8) + (g * 5)))) (((_ * PI2) / (n - 1)) - (g * 4)) 1.06)) range(n))
+  =>: hash-map("ribbon" vec(apply(concat pts)) "widths" mapv(\(0.14 + (0.2 * det-sin(3.14159 * (_ / (n - 1))))) range(n))
+    "color" color-alpha("#f4fffc" (gale-fade(g) * gale-grow(g))) "unlit" true)
 
 # Gather: streaks of wind drawn in over the floor, winding to the middle.
 defn gather-point(c a i k):
@@ -187,6 +205,7 @@ defn gale-view(c a):
     if((a < (GALE-HIT + 0.25)) map(partial(gather-streak c a) range(9)) vector())
     if(standing gale-funnel(c g) vector())
     if(standing map(partial(strand c g) range(STRANDS)) vector())
+    if(standing vector(gale-crown(c g)) vector())
     if(standing map(partial(gale-cloud c g) range(CLOUDS)) vector())
     if((g >= GALE-BURST) gale-burst(c g) vector())
     vector(
@@ -209,6 +228,27 @@ defn gale-whirl(k): 9 * ease-in-out-sine(ramp(k 0.1 ((GALE-BURST - GALE-HIT) + 0
 # seconds into the cast: it stops with the tornado at the peak.
 defn gale-held(k at): gale-age((k + at)) - at
 
-# How far the camera draws back to take the funnel in.
-defn gale-back-at(a): ease-in-out-sine(ramp(a (GALE-HIT - 0.3) (GALE-HIT + 0.5))) * (1 - ease-in-out-sine(ramp(a (GALE-BURST + GALE-HOLD + 0.3) (GALE-END - 0.4))))
-defn gale-back(s): reduce(max 0 map(\(gale-back-at(age(s _))) gales(s)))
+# The camera's part, for the first Gale Coil in the yard: it pushes in
+# low on the runes while the wind gathers, is flung back and up as the
+# funnel rises and circles it, punches in for the held frame, and is
+# thrown wide by the burst before it settles. Answers what cam-move takes.
+defn gale-cam(c a):
+  g =: gale-age(a)
+  home =: ease-in-out-sine(ramp(g (GALE-BURST + 0.55) ((GALE-END - GALE-HOLD) - 0.15)))
+  near =: ease-in-out-sine(ramp(a 0.05 (GALE-HIT - 0.05)))
+  rise =: ease-out-back(ramp(a GALE-HIT (GALE-HIT + 0.4)))
+  punch =: ease-out-cubic(ramp(a GALE-PEAK (GALE-PEAK + 0.07))) * (1 - ramp(g GALE-BURST (GALE-BURST + 0.12)))
+  blown =: ramp(g GALE-BURST (GALE-BURST + 0.12)) * (1 - ease-out-cubic(ramp(g (GALE-BURST + 0.12) (GALE-BURST + 0.9))))
+  live =: 1 - home
+  =>: hash-map(
+    "to" vector(c.at.0 0.4 c.at.1) "focus" (0.75 * near * live)
+    "dist" ((((5.5 * rise) - (5 * near * (1 - rise))) * live) + (2.5 * blown) + (-4 * punch))
+    "up" (((0.3 * near) + (2.6 * rise)) * live)
+    "pitch" (((-0.3 * near * (1 - rise)) - (0.24 * rise)) * live)
+    "yaw" (((0.3 * near) - (0.95 * ease-in-out-sine(ramp(g GALE-HIT GALE-BURST)))) * live)
+    "fov" ((8 * near * (1 - rise) * live) + (-9 * punch) + (10 * blown)))
+
+defn gale-move(s):
+  c =: first(gales(s))
+  when c:
+    =>: gale-cam(c age(s c))

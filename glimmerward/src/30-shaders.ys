@@ -327,21 +327,38 @@ defshader lens(uv color):
   c =: sample(uv - (off / vec2(aspect 1)))
   =>: vec4((c.rgb * dark) c.a)
 
-# Gale Coil's funnel wall (u once round, v down from the rim): three flat
-# tones in bands that wind up it, an ink edge where it turns from the
-# camera and a torn rim. `burn` (0 to 1) thins the bands away as it bursts.
+# Gale Coil's funnel wall (u once round, v down from the rim), painted in
+# flat tones: bands that wind up it, darker at the foot, each with an ink
+# line under it and fine brush streaks; a lit side and a shaded side; an
+# ink edge where it turns from the camera and a pale lip at the rim.
+# `burn` (0 to 1) thins the bands away as it bursts.
 defshader gale-wall(uv color):
   h =: 1 - uv.y
   wob =: (0.5 * sin(6.2831853 * (((uv.x * 4) + (h * 3)) - (time * 1.6)))) + (0.3 * sin(6.2831853 * (((uv.x * 7) - (h * 5)) + (time * 1.1))))
-  s =: fract((((uv.x * 2) + (h * 3.2)) - (time * 1.5)) + (wob * 0.09))
-  deep =: vec3(0.08 0.40 0.52)
-  mid =: vec3(0.34 0.78 0.80)
-  pale =: vec3(0.74 0.95 0.93)
-  c =: mix(mix(deep mid step(0.3 s)) pale step(0.78 s))
+  s =: fract((((uv.x * 2) + (h * 3.2)) - (time * 1.5)) + (wob * 0.07))
+  deep =: vec3(0.05 0.33 0.47)
+  mid =: mix(vec3(0.16 0.60 0.68) vec3(0.36 0.80 0.80) smoothstep(0.1 0.9 h))
+  pale =: vec3(0.72 0.94 0.92)
+  band =: mix(mix(deep mid step(0.26 s)) pale step(0.74 s))
+  brush =: step(0.55 fract((((uv.x * 14) + (h * 22.4)) - (time * 10.5)))) * step(0.3 s) * step(s 0.7)
+  painted =: mix(band (band * 0.86) brush)
+  ink =: step(abs(s - 0.26) 0.022) + step(abs(s - 0.74) 0.012)
+  lined =: mix(painted vec3(0.03 0.22 0.36) min(1 ink))
+  side =: step(0 dot(world-normal vec3(-0.55 0.3 0.78)))
+  shaded =: mix((lined * vec3(0.62 0.74 0.86)) lined side)
   face =: abs(dot(world-normal view-dir))
-  inked =: mix(deep c step(0.2 face))
-  rim =: step(h (0.94 + (0.06 * sin(6.2831853 * ((uv.x * 7) - (time * 2))))))
-  =>: vec4(inked (rim * step(burn (s + 0.001)) * fade))
+  edged =: mix(vec3(0.03 0.22 0.36) shaded step(0.24 face))
+  lip =: step(0.965 h)
+  =>: vec4(mix(edged vec3(0.86 0.98 0.96) lip) (step(burn (s + 0.001)) * fade))
+
+# The inside of the funnel, seen down its mouth: dark, with pale rings of
+# wind running down into it.
+defshader gale-inside(uv color):
+  h =: 1 - uv.y
+  s =: fract((((uv.x * 2) - (h * 4)) - (time * 2.2)))
+  deep =: mix(vec3(0.02 0.16 0.30) vec3(0.08 0.42 0.54) smoothstep(0.3 1 h))
+  c =: mix(deep vec3(0.50 0.86 0.86) (step(0.8 s) * smoothstep(0.35 0.9 h)))
+  =>: vec4(c (step(burn (s + 0.001)) * fade))
 
 # The sheath of wind round the funnel: bright streaks alone.
 defshader gale-sheath(uv color):
@@ -350,17 +367,26 @@ defshader gale-sheath(uv color):
   thin =: step(0.93 s) * smoothstep(0.02 0.2 h) * (1 - smoothstep(0.8 1 h))
   =>: vec4(color.rgb (thin * fade))
 
-# A toon cloud on a billboard: a scalloped white blob, shaded blue-grey
-# underneath, with an ink edge.
+# How far q is outside a toon cloud (below 0: inside): five round lobes
+# on a flat foot, nudged by `k` so no two clouds match.
+defshader-fn cloud-d(q k):
+  a =: length(q - vec2((-0.78 + (0.05 * sin(k))) 0.12)) - 0.36
+  b =: length(q - vec2((-0.34 + (0.04 * sin(k * 1.7))) -0.14)) - 0.5
+  c =: length(q - vec2((0.18 + (0.05 * sin(k * 2.3))) -0.02)) - 0.46
+  d =: length(q - vec2((0.7 + (0.04 * sin(k * 3.1))) 0.14)) - 0.34
+  e =: length(q - vec2(0.0 0.2)) - 0.42
+  =>: max(min(min(min(a b) min(c d)) e) (q.y - 0.42))
+
+# A toon cloud on a billboard half again as wide as tall: white on top,
+# a blue-grey shadow along its foot shaped like the cloud, an ink line
+# round it.
 defshader gale-cloud(uv color):
-  p =: (uv - [0.5 0.5]) * 2
-  r =: length(p)
-  a =: atan2(p.y p.x)
-  edge =: 0.74 + (0.13 * sin((a * 5) + seed)) + (0.06 * sin((a * 11) - (seed * 2)))
-  under =: step(0.12 (p.y + (0.22 * sin((p.x * 4) + seed))))
-  line =: step((edge - 0.09) r)
-  c =: mix(mix(vec3(1 1 1) vec3(0.66 0.84 0.88) under) vec3(0.10 0.42 0.52) line)
-  =>: vec4(c (step(r edge) * fade))
+  q =: vec2(((uv.x - 0.5) * 2.6) ((uv.y - 0.5) * 2 * 0.87))
+  d =: cloud-d(q seed)
+  lit =: cloud-d((q + vec2(0.07 0.2)) seed)
+  c =: mix(vec3(0.60 0.80 0.86) vec3(0.97 1 0.99) step(lit -0.03))
+  inked =: mix(c vec3(0.05 0.33 0.47) step(-0.055 d))
+  =>: vec4(inked (step(d 0) * fade))
 
 # Gale Coil's mark on the floor: a circle of runes while the wind gathers
 # and stands (`glow`), then a scar of streaks swept round (`scar`).
