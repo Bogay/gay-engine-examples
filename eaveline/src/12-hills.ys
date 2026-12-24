@@ -4,7 +4,7 @@
 # player heaps hills on it. A hill is kept as heights on points HILL apart:
 #
 #   s.hills        what the player made: a vector of heights, or nil for none
-#   s.grid.hills   what becomes of it where fields and castles want level ground and
+#   s.grid.hills   what becomes of it where castles want level ground and
 #                  water its own height, which is what everything stands on
 #
 # Water that is lifted falls in steps: src/13-water.ys says how high it lies and
@@ -18,7 +18,7 @@ HILL-W =: 35           # heights a side, one more all round than the land needs
 HIGHEST =: 9
 LOWEST =: -3
 STEEPEST =: 0.62       # metres up for a metre along, at most, by the hand
-LEVEL =: 7             # metres from water, fields and castles that stay level
+LEVEL =: 7             # metres from water and castles that stay level
 
 defn rolling(x z): (1.15 * sin((x * 0.047) + 0.6) * cos(z * 0.052)) + (0.45 * sin((x * 0.1) + (z * 0.075)))
 
@@ -64,7 +64,7 @@ defn hill-near(p r):
   hi =: \(min((HILL-W - 1) (2 + int(floor((((_ + r) + HALF) / HILL))))))
   =>: for([j range(lo(p.1) (hi(p.1) + 1)) i range(lo(p.0) (hi(p.0) + 1)) :when (p-dist(p [hill-x(i) hill-x(j)]) < r)] ((j * HILL-W) + i))
 
-# How high or deep the land may be at p, by the fields and castles and the land's edge.
+# How high or deep the land may be at p, by the castles and the land's edge.
 defn dry-cap(dry p):
   edge =: 61 - clojure::math/hypot(p.0 p.1)
   near =: reduce(\(min(_1 p-dist(p _2))) 30 dry)
@@ -210,7 +210,7 @@ defn heap-step(s p down):
       s =: assoc(s "caps" with-caps(s.caps hill-near(p HEAP)))
       # The land's rim gives way too, but there is nothing to say about that.
       flat =: (dry-cap(s.caps.dry p) < 0.2) && (p-dist(p [0 0]) < 52)
-      s =: if(flat merge(s hash-map("note" str("The land stays level by fields" if(some(\(_.wall) vals(ours(s "lines"))) " and castle walls") ".") "note-t" s.t)) s)
+      s =: if(flat merge(s hash-map("note" "The land stays level by castle walls." "note-t" s.t)) s)
       =>: reshape(merge(s hash-map("hills" heaped(s.hills s.caps p if(down (0 - HEAP-RATE) HEAP-RATE)) "heap" merge(k hash-map("next" (s.t + HEAP-EVERY) "n" 0)))))
 defn end-heap(s): merge(s hash-map("heap" nil "undo" if((last(s.undo).hills == s.hills) pop(s.undo) s.undo) "reborn" true "after" true))
 
@@ -234,9 +234,8 @@ defn plots-by(p):
 defn plot-frame(step):
   cell =: LAND-CELL * step
   n =: quot(PLOT-CELLS step) + 1
-  ns =: range(n)
   =>: hash-map("cell" cell "n" n
-    "uvs" vec(mapcat(fn([j] mapcat(\(vector((_ / (n - 1)) (j / (n - 1)))) ns)) ns))
+    "level" vec(repeat((2 * n * n) 0))
     "indices" vec(mapcat(fn([j] mapcat(fn([i] let([a ((j * n) + i)] vector(a (a + n) (a + 1) (a + 1) (a + n) (a + n + 1)))) range((n - 1)))) range((n - 1)))))
 FINE =: plot-frame(1)
 ROUGH =: plot-frame(2)
@@ -304,7 +303,26 @@ defn plot-mesh(grid k frame):
       nz =: (nth(nth(rows (j - 1)) i) - nth(nth(rows (j + 1)) i)) / two
       l =: clojure::math/sqrt((nx * nx) + 1 + (nz * nz))
       =>: vector((nx / l) (1 / l) (nz / l))
-  =>: hash-map("mesh-make" plot-name(k) "positions" vec(pos) "uvs" frame.uvs "indices" frame.indices "normals" vec(mapcat(slant points)))
+  =>: hash-map("mesh-make" plot-name(k) "positions" vec(pos) "uvs" hill-uvs(grid k frame rows) "indices" frame.indices "normals" vec(mapcat(slant points)))
+
+# The ground's shader wants to know where a hill lies: its height stands in u.
+defn hill-uvs(grid k frame rows):
+  h =: get(grid "hills")
+  =>:
+    if (h && some(\(not(zero?(nth(h _)))) hills-of(k))):
+      then:
+        x0 z0 =: plot-at(k)
+        n =: frame.n
+        flat =: land-heights({} x0 z0 n frame.cell)
+        =>: vec(mapcat(fn([j] let([row nth(rows (j + 1)) base nth(flat j)] mapcat(\(vector((nth(row (_ + 1)) - nth(base _)) 0)) range(n)))) range(n)))
+      else: frame.level
+
+# The points of the hills that have a part in a plot.
+defn hills-of(k):
+  c =: plot-at(k)
+  i0 =: int(floor(((c.0 + HALF) / HILL)))
+  j0 =: int(floor(((c.1 + HALF) / HILL)))
+  =>: for([j range(7) i range(7)] (((j0 + j) * HILL-W) + i0 + i))
 
 defn land-meshes(grid): map(\(plot-mesh(grid _ FINE)) range((PLOTS * PLOTS)))
 

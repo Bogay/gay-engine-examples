@@ -46,6 +46,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | A row, a path over a hill | that hill, then the row through 300,420, or a path up it as above | a wall of stones under the houses, stairs on the path; at the top a shrine with a torii below, if there is room |
 | A waterfall | `"1 3"`, a river from 150,420 to 1100,330, `"1 -" "1 @560,330" "130 mouse-left" "60"` | the river lies higher by the hill, with a fall at each end; a boat stays on one stretch |
 | A lock, in the castle town only | a river from 150,420 to 1100,330 with a hill as above, then a row beside the river just below the fall, and wait | stone walls and four gates in place of the waterfall; a boat waits, rises or sinks, and goes on |
+| A field on a hill | that hill, `"1 4" "1 @520,330" "2 mouse-left" "30 mouse-left @780,330" "90"` | rice terraces; tea or a vineyard in the other places |
 | A new town, the seal 白: the page of places | row, `"1 @390,654" "2 mouse-left" "5"`, then `"1 @640,320" "2 mouse-left" "30"` | three pictures, then bare land with Taiwan's seals |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
