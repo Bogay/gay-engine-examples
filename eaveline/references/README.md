@@ -10,6 +10,7 @@ What is known about the real places, and how far the game keeps to it. One file 
 | [venice.md](venice.md) | boats, houses |
 | [yazd.md](yazd.md) | wind towers, animals, water |
 | [dong.md](dong.md) | drum tower, bridge, houses |
+| [iceland.md](iceland.md) | a turf farm at Christmas: houses, clothes, the Yule Lads; for a place that is still to be built |
 | [people.md](people.md) | who may be met on a walk; it gives finds away |
 
 Every fact says how it is known: **read** (the page, photo or painting itself was looked at), **excerpt** (seen only in the text
