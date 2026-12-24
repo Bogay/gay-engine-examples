@@ -115,17 +115,19 @@ defn legs-back(roads done n from to):
 
 # ---- a way to walk
 
-# A point of a path as somebody walks it, on the left side, and over a bridge's arch.
-defn step-spot(s line i d):
+# A point of a path as somebody walks it who goes along the line (dir 1) or back: on
+# the left side, under the arcades there, and over a bridge's arch.
+defn step-spot(s line i d dir):
   p =: nth(line.pts i)
   bridge =: first(filter(\((_.from <= i) && (i <= _.to)) get(s.bridges line.id)))
-  off =: if(bridge 0.4 0.6)
+  cover =: cover-at(s line.id dir i)
+  off =: cond(bridge 0.4 cover cover.0 true BESIDE)
   if bridge:
     then:
       k =: (i - bridge.from) / (bridge.to - bridge.from)
       z =: bridge-z(bridge k)
       =>: vector((bridge.at.0 + (cos(bridge.yaw) * bridge.len * k) + (sin(bridge.yaw) * z) + (d.1 * off)) (bridge.at.1 + bridge-y(bridge k)) ((bridge.at.2 - (sin(bridge.yaw) * bridge.len * k)) + (cos(bridge.yaw) * z) + (d.0 * off * -1)))
-    else: vector((p.0 + (d.1 * off)) path-y(s line.id i p) (p.1 - (d.0 * off)))
+    else: vector((p.0 + (d.1 * off)) (path-y(s line.id i p) + if(cover cover.1 0)) (p.1 - (d.0 * off)))
 
 defn leg-spots(s [id from to]):
   line =: get(s.lines id)
@@ -135,7 +137,7 @@ defn leg-spots(s [id from to]):
     for [i if(up range(from (to + 1)) range(from (to - 1) -1))]:
       a =: nth(line.pts if(up max(0 (i - 1)) min((n - 1) (i + 1))))
       b =: nth(line.pts if(up min((n - 1) (i + 1)) max(0 (i - 1))))
-      =>: step-spot(s line i way(a b))
+      =>: step-spot(s line i way(a b) if(up 1 -1))
 
 # From where someone is to a place: every point on the way, or nil.
 defn way-to(s who place):
@@ -161,22 +163,26 @@ defn road-by(s x z r):
 
 # ---- where there is something to do
 
-defn place(s kind key x z yaw inside r):
+defn place(s kind key x z yaw inside r y=nil):
   node =: road-by(s x z r)
-  =>: when(node hash-map("key" key "kind" kind "spot" vector(x land-y(s.grid x z) z) "node" node "yaw" yaw "inside" inside))
+  =>: when(node hash-map("key" key "kind" kind "spot" vector(x (y || land-y(s.grid x z)) z) "node" node "yaw" yaw "inside" inside))
 
-# Before a piece: `along` from its middle and `out` from it, looking at it.
-defn front-of-piece(s kind p along out inside r):
+# Before a piece: `along` from its middle and `out` from it, looking at it. `up` is
+# how high above the piece's foot, when that isn't the ground.
+defn front-of-piece(s kind p along out inside r up=nil):
   m =: middle(p)
   f =: front-of(p)
-  =>: place(s kind str(p.key "/" along) (m.0 + (f.0 * out) + (f.1 * along)) ((m.1 + (f.1 * out)) - (f.0 * along)) (p.yaw + if((out < 0) 0 3.14159)) inside r)
+  =>: place(s kind str(p.key "/" along) (m.0 + (f.0 * out) + (f.1 * along)) ((m.1 + (f.1 * out)) - (f.0 * along)) (p.yaw + if((out < 0) 0 3.14159)) inside r when(up (p.at.1 + up)))
 
 defn street?(p): of-kind(p "street") && (p.front || p.rear)
 
 defn places-of(s):
   ps =: vec(mapcat(val s.plan))
   few =: \(take(MOST-PLACES sort-by(fn([p] luck(p.seed 60)) _)))
-  shop =: \(let([door (of-kind(_ "wall") + 1.7)] front-of-piece(s "shop" _ 0 if(_.front door (0 - door)) false 9)))
+  shop =:
+    fn(p):
+      out up =: of-kind(p "door") || vector((of-kind(p "wall") + 1.7) nil)
+      =>: front-of-piece(s "shop" p 0 if(p.front out (0 - out)) false 9 up)
   visited =: \(let([[along out inside near] of-kind(_ "visit")] front-of-piece(s _.kind _ along out inside near)))
   ends =: mapcat(fn([p] vector(front-of-piece(s "guard" p 2.1 3.4 false 12) front-of-piece(s "guard" p -2.1 3.4 false 12))) filter(\(of-kind(_ "guarded")) ps))
   # A guard looks the way the gate does.
@@ -185,7 +191,7 @@ defn places-of(s):
     fn(p):
       i =: quot((p.from + p.to) 2)
       line =: get(s.lines p.line)
-      spot =: step-spot(s line i vector((0.5 * cos(p.yaw)) (0 - (0.5 * sin(p.yaw)))))
+      spot =: step-spot(s line i vector((0.5 * cos(p.yaw)) (0 - (0.5 * sin(p.yaw)))) 1)
       =>: hash-map("key" p.key "kind" "bridge" "spot" spot "node" vector(p.line i) "yaw" (p.yaw + 3.14159) "inside" false)
   field =:
     fn(line):
@@ -215,12 +221,13 @@ defn folk-of(s):
         else: hash-map("n" n "job" job "home" home "state" "in" "until" (s.t + (n * 0.4)) "at" home.spot "yaw" (home.yaw + 3.14159) "v" (between(n 61 1.15 1.45) * if((job == "child") 1.7 1)) "early" between(n 62 -0.5 0.5) "picks" 0 "met" 0)
   =>: vec(map-indexed(one jobs))
 
-# Called once the lines are planned and what grows by itself was found: a third
+# Called once the lines are planned and what grows by itself was found: a part
 # of the work an update.
 defn gather(s):
   cond:
     (s.gather == "places"): merge(s hash-map("places" places-of(s) "gather" "folk"))
     (s.gather == "folk"): merge(s hash-map("folk" folk-of(s) "gather" false))
+    ((s.gather == true) && ours(s "arcade")): merge(s hash-map("cover" cover-of(s) "gather" "roads"))
     else: merge(s hash-map("roads" roads-of(s) "gather" "places"))
 
 # ---- what they would like to do

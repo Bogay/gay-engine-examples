@@ -52,8 +52,17 @@ defn ends-near(s p kind r):
   best =: first(sort-by(first hits))
   =>: when((best && (best.0 < r)) best)
 
-# Which side of a new row is its front: the one that faces the camera.
-defn front-side(s a b):
+# Which side of a new row is its front: that of a path along it, for a kind of row that
+# minds, else the one that faces the camera.
+defn front-side(s line a b):
+  t =: way(a b)
+  m =: p-lerp(a b 0.5)
+  far =: \(laid-dist(s.grid "path" (m.0 - (t.1 * _)) (m.1 + (t.0 * _)) 4))
+  if (of-line(line "beside-path") && (abs((far(3) - far(-3))) >= 0.8)):
+    then: if((far(3) < far(-3)) 1 -1)
+    else: camera-side(s a b)
+
+defn camera-side(s a b):
   t =: way(a b)
   n =: vector((0 - t.1) t.0)
   to =: cam3-flat-forward(s.cam)
@@ -100,7 +109,7 @@ defn drag-stroke(s p straight):
       =>: grow-line(s line into(pts more) tip)
 
 defn grow-line(s line pts tip):
-  side =: line.side || when((count(pts) > 2) front-side(s first(pts) last(pts)))
+  side =: line.side || when((count(pts) > 2) front-side(s line first(pts) last(pts)))
   way =: way?(line.kind)
   pond =: line.kind == "river"
   # Round to its own start, a row closes.
@@ -116,7 +125,7 @@ defn grow-line(s line pts tip):
   touched =:
     cond:
       (ring && (pond || of-line(line "wall"))): keys(s.lines)
-      way: lines-near(s tip if(pond row-or-path? row?) 9)
+      way: lines-near(s tip if(pond row-or-path? row?) far-of(s "way"))
       of-line(line "built"): sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s tip row? reach-of(line))))
       else: vector()
   =>: replan(assoc(s "due" into((s.due || hash-set()) remove(\(_ == line.id) touched))) line.id)
@@ -145,7 +154,7 @@ defn one-house(s line):
   d =: if((count(line.pts) > 1) way(a last(line.pts)) vector((0 - to.2) to.0))
   a =: if((count(line.pts) > 1) a p-lerp(a vector((a.0 - d.0) (a.1 - d.1)) (ONE / 2)))
   pts =: mapv(\(vector((a.0 + (d.0 * _)) (a.1 + (d.1 * _)))) range(0 (ONE + 0.01) (ONE / 6)))
-  =>: merge(line hash-map("pts" pts "lone" true "side" front-side(s first(pts) last(pts))))
+  =>: merge(line hash-map("pts" pts "lone" true "side" front-side(s line first(pts) last(pts))))
 
 # ---- trees
 
@@ -161,8 +170,8 @@ defn inside-box?(e x z room):
   n =: sin(p.yaw)
   u =: (dx * c) - (dz * n)
   v =: (dx * n) + (dz * c)
-  half =: half-of(p "room" 0.8)
-  =>: ((0 - room) < u) && (u < (p.len + room)) && (abs(v) < (half + room))
+  from to =: span-of(p "room" 0.8)
+  =>: ((0 - room) < u) && (u < (p.len + room)) && ((from - room) < v) && (v < (to + room))
 
 defn free?(s x z room): not(some(\(inside?(_ x z room)) vals(s.stand)))
 
@@ -215,7 +224,7 @@ defn erase(s p):
       s =: if((empty?(left) && of-line(line "wall")) regrid(s) s)
       # Who lived there moves out.
       s =: assoc(s "gather" true)
-      =>: assoc(reduce(replan s cons(line.id sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s p row? 20))))) "leaf" "tok")
+      =>: assoc(reduce(replan s cons(line.id sort-by(line-age filter(\(line-age(_) > line-age(line.id)) lines-near(s p row? far-of(s "row")))))) "leaf" "tok")
     else: cut-way(s hit.way p)
 
 defn cut-way(s id p):
@@ -224,7 +233,7 @@ defn cut-way(s id p):
   more =: map-indexed(\(merge(line hash-map("id" if((_1 == 0) id str("l" (s.next + _1))) "pts" _2 "ring" false))) runs)
   lines =: reduce(\(assoc(_1 _2.id _2)) dissoc(s.lines id) more)
   s =: regrid(merge(s hash-map("lines" lines "next" (s.next + count(runs)) "leaf" "tok" "reborn" true)))
-  =>: reduce(replan s distinct(concat([id] map(\(_.id) more) lines-near(s p row-or-path? 10))))
+  =>: reduce(replan s distinct(concat([id] map(\(_.id) more) lines-near(s p row-or-path? far-of(s "cut")))))
 
 # ---- a row's floors and front
 
@@ -236,7 +245,7 @@ defn change-row(s p f):
       s =: remember(s)
       s =: replan(assoc(s "lines" assoc(s.lines line.id f(line))) line.id)
       # A pagoda that came or went makes something else of the houses by it.
-      younger =: filter(\(line-age(_) > line-age(line.id)) lines-near(s p row? 20))
+      younger =: filter(\(line-age(_) > line-age(line.id)) lines-near(s p row? far-of(s "row")))
       =>: merge(s hash-map("after" true "gather" true "due" into((s.due || hash-set()) younger)))
     else: s
 

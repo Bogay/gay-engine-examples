@@ -80,6 +80,9 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   a shape in `26-marks.ys`, a line in `edo/KINDS` (`60-tables.ys`) and one in `edo/ALBUM`. A search doesn't see what another search has just found.
 - What a kind of piece needs from the rules (room, sound, smoke, visitors) is a key in `edo/KINDS`, and what a kind of line
   needs is one in `edo/LINES` (`src/41-kinds.ys` explains them). A rule never names a new building.
+- A piece needn't stand with its middle on its line: ask `span-of(p key other)`, not `half-of`, for what lies behind
+  and before it. Houses of a line with `depth` differ in depth (`"deep"` in the piece, `depth-of` in `src/20-plan.ys`).
+  Edo has neither, nor arcades (`src/41-arcade.ys`); `tests/cultures.ys` tries all three with a stand-in, "south".
 - What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`. A plugin loads before `src/`: its functions may
   call the rules and the building kit, its values at the top of a file may not. `python3 tools/eaveline_names.py`
   finds a culture's name in `src/`. What the rules ask of a culture is listed in `src/05-culture.ys`; a new key goes
