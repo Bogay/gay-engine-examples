@@ -1,0 +1,88 @@
+# Eaveline's features, and how to check a change
+
+What a player can do, how to get there with `gay`, what shows that it works, and what trips people up.
+Read it before a change; [README.md](README.md) says how the code is laid out. The steps here were run.
+
+## Seeing it
+
+From the repo root. Each step is "TICKS [keys] [@X,Y]" (`tools/make_input.ys`); the canvas is 1280 by 720.
+
+```bash
+mkdir -p out
+gay script tools/make_input.ys out/e.jsonl "5" "1 @334,654" "2 mouse-left" "200"
+gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready, all of it standing
+```
+
+- **A shot starts on empty land.** The seal 町 at 334,654 puts down a town: one click for the small one (a street,
+  a shrine), a second for the larger one (a river, a shrine with a tablet), a third for the castle.
+  Leave 20 ticks between clicks.
+- **Houses rise one after another.** Wait 200 ticks after the first town, 260 and 300 after the others.
+  Residents come out later still.
+- To draw: choose the tool, press, move while held, let go, wait.
+  `"5" "1 1" "1 @400,400" "2 mouse-left" "20 mouse-left+shift @900,400" "80"` is a straight row.
+- `"1 wheel=-6"` brings the view nearer, `"20 q"` turns it (a right drag does nothing
+  in a recording), `"1 h"` hides the seals, `"1 f3"` shows numbers.
+- `--at 100,200` takes several pictures (`out/e-00100.png`), `--state out/e.json` writes the state after the last tick:
+  a number there (`follow` is the resident's) proves more than a small picture. `| grep -v sound` keeps the output short.
+
+## The features
+
+"Row" is the straight row above. Steps go after it, or after the towns named.
+
+| What the player does | Steps | What shows it |
+|---|---|---|
+| Houses, key 1 | the row | a row of houses with roofs that meet |
+| Path, 2: a gate through a row, a bridge over a river, a shrine among trees | row, `"1 2" "1 @640,250" "2 mouse-left" "20 mouse-left+shift @640,600" "120"` | the row has a gate, the path goes through |
+| River 3, field 4, fence 5 | as the row, with that key | water, paddies, a fence |
+| Tree, 6 | `"1 6" "1 @560,300" "2 mouse-left"` | one tree a click |
+| Floors, 7 | row, `"1 7" "1 @600,370" "2 mouse-left" "90"` | that row is a floor higher |
+| Rub out, 8 | row, `"1 8" "1 @600,370" "2 mouse-left" "90"` | one house is missing |
+| Pull, 9 (Shift moves the whole line) | row, `"1 9" "1 @640,370" "2 mouse-left" "20 mouse-left @640,500" "120"` | the row bends |
+| Castle, 0: a closed ring grows a keep if wide enough | `"1 0"`, then a ring by mouse, or the third town | turrets on corners |
+| Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
+| Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
+| Album, B; a hint by a click on a blank | `"1 b" "5"` | 35 places |
+| Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
+| Shrine tablet | second town, `"260" "35 w" "20 a" "30" "1 @636,190" "2 mouse-left" "90"` | a board with circles fills the view |
+| Turn a row's front round, F over it | row, `"1 @600,370" "1 f" "90"` | the plain backs face the view |
+| Copy a town, Ctrl+C; paste one, Ctrl+V | `"1 ctrl+c"`; pasting only in a test, `paste-town(s text)` | the hint says it is copied |
+
+## Testing it
+
+`gay test eaveline` (about 15 s; a file is stopped at 20, so a long new test
+goes in a file of its own), `gay lint eaveline`, `gay fmt --check eaveline`. `tests/eaveline.ys` is one
+file: towns and helpers at the top, then checks. Use its helpers for a new check:
+
+- `draw(s0 "path" [[0 -9] [0 9]])` draws in metres as the hand does; `stood(s)` lets everything rise.
+- `kinds(s "l1")` lists the pieces of the first line drawn, `made(s "gate")` counts a kind in the town.
+- `planted(s0 [[4 9]])` plants, `in-season(s 1 true)` sets season and night, `pull(s a b whole)` pulls.
+- `hand(s x y down pressed)` and `tapped(s "b")` are the real mouse and keys, by way of `update`.
+- `town` and `village` are the first two towns, standing.
+
+A test proves the pieces. Whether they look right only a shot says, so look at one for anything drawn.
+
+## Where a change goes
+
+- Something that must keep clear of its neighbours grows by itself: a search in `src/38-finds.ys` (`placed`, `SEARCHES`), a shape
+  in `src/35-marks.ys` and a line in `shape-of` (`src/34-gates.ys`). A search doesn't see what another search has just found.
+- A decoration that always sits at one spot of a piece is a prop in that piece's shape. The props `toro` and `lamp` light up in the
+  evening by themselves. A piece needs a `body` even when it is all props.
+- Clear of a path is about 2.4 m from its line, clear of a river about 3.9 m, clear of a house about 4 m.
+
+## What trips people up
+
+- **Run `gay lint eaveline` before a test or a shot**; it names most slips in a second.
+
+- **A top-level name in the test file replaces the game's function of that name**, in the game too. `round`
+  or `spot` there breaks things far away. Search `src/` for a new name first; `gay lint` doesn't see it.
+- `{…}` with a call or a negative number inside is a YAML error; write `hash-map("a" f(x))`. A ` #` in a string on a
+  code line starts a comment. Each pair of
+  operators needs its parentheses: `((a + b) - c)`.
+- The mouse over a seal or an open page doesn't draw. The strip at y 34 to 66 is the hint's.
+- What grows by itself (`src/38-finds.ys`) is looked for only once the hand rests, and a town put down by 町 adds
+  nothing to the album.
+- The font holds only the signs the game uses: add one to `SIGNS` in `tools/eaveline_art.py` and cut it again.
+- In a `defshader` both branches of an `if` are worked out, so a branch saves no time.
+- Without a graphics card a shot is right, but its frame times say nothing.
+
+Change a key, a seal's place or a feature, and change its line here.

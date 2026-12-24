@@ -79,3 +79,9 @@ A player with a real graphics card found the browser version a little rough, mos
   recording made with it (this repository's own tool).
 - **The engine's web files don't run as a Claude artifact as they are**: it refuses `.ys` and `.yaml`,
   so they were renamed and `fetch` wrapped, as for Rulewright.
+- **A test file's top-level name replaces the game's function of that name, and nothing says so.** The game's own test had a
+  `crossing` that stood in for `crossing` in `src/10-land.ys`: every row planned after that line got its gates in the
+  wrong place. `gay lint` could warn.
+- **`gay shot --help` answers "shot needs --out FILE.png"**, and `gay test --help` looks for a folder of that name. Five of eight
+  sessions new to the game lost a look at the docs to it.
+- **`gay shot --state` keeps the last tick only.** With `--at`, a state for each picture would save a run for each.
