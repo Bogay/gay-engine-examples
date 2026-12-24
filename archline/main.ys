@@ -1,0 +1,180 @@
+!ys-0
+
+# ARCHLINE: draw a line, and a row of shophouses with an arcade grows behind it, as
+# in Taipei's Dadaocheng around 1905. There is nothing to win. It is Eaveline in
+# another culture, begun as a copy of it to find what the two can share
+# (FRICTION.md says what came of that).
+#
+#   src/10-land.ys    the ground, lines on it and what is near what
+#   src/15-chance.ys  chance that is always the same
+#   src/20-plan.ys    from the lines to the pieces that stand on them, and how deep a house is
+#   src/30-kit.ys     quads, boxes and what they are made of
+#   src/32-shop.ys    a shophouse    src/34-gates.ys  gates, bridges, fences, a shrine, lamps
+#   src/35-marks.ys, src/36-things.ys  small things, trees and people
+#   src/38-finds.ys   what grows by itself, and the album of it
+#   src/39-kinds.ys   everything a kind of piece is, in one table
+#   src/40-stand.ys   makes the pieces that changed, and lets them grow
+#   src/41-cover.ys   where a path has an arcade beside it
+#   src/42-life.ys    people who pass by, and boats   src/43-folk.ys  the residents and their day
+#   src/44-wild.ys    egrets, fish, smoke
+#   src/45-keep.ys    saving and sharing
+#   src/50-tools.ys, src/51-aim.ys, src/52-pull.ys  the player's hand and the camera
+#   src/55-look.ys    every shader
+#   src/60-view.ys    the picture    src/65-sheet.ys  the sheet round it
+
+W =: 1280
+H =: 720
+
+defn config()::
+  title: Archline
+  icon: icon
+  about: Draw a line and a street of arcade shophouses grows behind it.
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#efe2c2'
+  fonts: [kai]
+  engine: "0.6"
+  filter: linear
+  history: 0
+
+VIEW0 =:: {x: 0, z: 0, yaw: 0.55, pitch: 0.55, dist: 62}
+
+defn init(env):
+  look =: hash-map("night" 0 "season" 1 "snow" 0)
+  s =: hash-map(
+    "t" 0 "lines" {} "trees" [] "next" 1 "grid" {} "of" {} "bridges" {}
+    "stand" {} "queue" {} "dying" [] "made" 0 "walkers" [] "boats" [] "plan" {} "found" hash-set()
+    "tool" "house" "stroke" nil "undo" [] "redo" [] "saved" true "edited" 0
+    "hour" 15.5 "passing" true "folk" [] "places" {} "cover" {} "roads" {"links" [] "on" {}} "shut" hash-set() "gather" false
+    "season" 1 "night" false "dusk" 0 "rain" false "wet" 0
+    "want" VIEW0 "at" VIEW0 "cam" cam-of(VIEW0) "stale" true "still" {"moving" [] "saplings" []}
+    "samples" vector(env.data.towns.first env.data.towns.second) "shown" 0 "grass" grass-view(look))
+  s =: if(env.save assoc(unpack(s env.save) "found" open-found(env.save)) s)
+  =>: apply(fx keep-still(s) things-fx())
+
+defn choose(s what):
+  cond:
+    (what.0 == "tool"): assoc(s "tool" what.1)
+    (what.0 == "entry"): merge(s hash-map("peek" what.1))
+    (what.0 == "paper"): s
+    (what.1 == "album"): merge(s hash-map("album" not(s.album) "peek" nil))
+    (what.1 == "rain"): merge(s hash-map("rain" not(s.rain) "after" true "saved" false "edited" s.t))
+    (what.1 == "undo"): go-back(s "undo" "redo")
+    (what.1 == "redo"): go-back(s "redo" "undo")
+    (what.1 == "night"): next-light(s)
+    (what.1 == "follow"): follow-next(s)
+    (what.1 == "sample"): unpack(assoc(remember(s) "shown" (s.shown + 1)) nth(s.samples rem(s.shown count(s.samples))))
+    s.sure: merge(replan-all(regrid(merge(remember(s) {"lines" {} "trees" []}))) {"sure" nil "stale" true})
+    else: assoc(s "sure" s.t)
+
+defn keys-step(s in):
+  p =: in.pressed
+  ctrl =: in.keys.ctrl || in.keys.meta
+  tool =: first(filter(\(get(p nth(SEALS _).3)) range(count(SEALS))))
+  cond:
+    (ctrl && p.z && in.keys.shift): go-back(s "redo" "undo")
+    (ctrl && p.z): go-back(s "undo" "redo")
+    (ctrl && p.y): go-back(s "redo" "undo")
+    (ctrl && p.c): merge(s {"copy" true "note" "The town is copied as text. Paste it into another Archline with Ctrl+V." "note-t" s.t})
+    in.paste: paste-town(s in.paste)
+    ctrl: s
+    tool: assoc(s "tool" nth(SEALS tool).0)
+    p.r: choose(s ["low" "rain"])
+    (p.tab || p.b || (p.escape && s.album)): choose(s ["low" "album"])
+    p.h: assoc(s "photo" not(s.photo))
+    p.v: follow-next(s)
+    p.n: choose(s ["low" "night"])
+    p.f3: assoc(s "stats" not(s.stats))
+    (p.f && s.point): change-row(s s.point turn-round)
+    else: s
+
+defn paste-town(s text):
+  town =: text-town(text)
+  s =: cond(s.stroke end-stroke(s) s.pull end-pull(s) true s)
+  =>: if(town unpack(remember(s) town) assoc(s "note" "There is no town in that text." "note-t" s.t))
+
+defn rub(s m p):
+  was =: s.lines
+  trees =: s.trees
+  s =: erase(s p)
+  =>: assoc(s "rubbed" when(((s.lines != was) || (s.trees != trees)) vector(m.x m.y)) "aim" nil)
+
+defn hand-step(s in):
+  m =: in.mouse
+  p =: s.point
+  held =: m.down && not(in.keys.mouse-right) && (count(in.touches) < 2)
+  whole =: in.keys.shift
+  brush? =: contains?(set(["house" "path" "river" "fence" "field"]) s.tool)
+  cond:
+    (s.pull && not(held)): end-pull(s)
+    s.pull: if(p drag-pull(s on-land(p) whole) s)
+    (s.stroke && (count(in.touches) > 1)): end-stroke(s)
+    (s.stroke && not(held)): end-stroke(s)
+    s.stroke: if(p drag-stroke(s on-land(p) whole) s)
+    (m.pressed && s.over): choose(s s.over)
+    (nil?(p) || s.over): s
+    (m.pressed && brush? && (drawn(s) > (MOST-DRAWN - 40))): full(s)
+    (m.pressed && brush?): start-stroke(s s.tool on-land(p))
+    (m.pressed && (s.tool == "floors")): change-row(s p more-floors)
+    (m.pressed && (s.tool == "pull")): grab(s p)
+    (m.pressed && (s.tool == "erase")): assoc(rub(remember(s) m p) "rubbing" true)
+    (m.pressed && (s.tool == "tree")): assoc(plant(remember(s) p) "rubbing" true "last" p)
+    # What stands behind the thing that went is safe until the hand moves on.
+    (held && s.rubbing && (s.tool == "erase")): if((s.rubbed && (p-dist(s.rubbed [m.x m.y]) < 14)) s rub(s m p))
+    (held && s.rubbing && (s.tool == "tree") && (p-dist(p s.last) > 2.6)): assoc(plant(s p) "last" p)
+    else: s
+
+defn toward(v goal step): if((v < goal) min((v + step) goal) max((v - step) goal))
+
+# What the player does in the town.
+defn town-step(s in):
+  s =: follow-step(s in)
+  s =: cam-step(s in s.over)
+  s =: aimed(s in)
+  s =: keys-step(s in)
+  =>: hand-step(s in)
+
+defn update(s in):
+  dt =: in.dt
+  s =: merge(s hash-map("t" (s.t + dt) "leaf" nil "copy" nil "chime" nil))
+  s =: assoc(s "over" sheet-under(s in.mouse))
+  s =: if((s.sure && ((s.t - s.sure) > 3)) assoc(s "sure" nil) s)
+  s =: if((s.note && ((s.t - s.note-t) > 5)) assoc(s "note" nil) s)
+  s =: clock-step(s dt)
+  s =: town-step(s in)
+  s =: if(in.mouse.down s assoc(s "rubbing" nil))
+  # Once the hand rests and every row is planned, people walk the new paths, and
+  # then what grows by itself is looked for again: a little an update, so that
+  # letting go of a line isn't felt.
+  s =:
+    cond:
+      (in.mouse.down || seq(s.due)): s
+      s.reborn: new-life(assoc(s "reborn" nil))
+      s.after: search-step(s)
+      s.gather: gather(s)
+      else: s
+  s =: assoc(s "hover" when((s.point && not(s.over) && nil?(s.pull) && contains?(set(["erase" "floors" "pull"]) s.tool)) under(s s.point)))
+  s =: assoc(s "dusk" toward(s.dusk if(s.night 1 0) (dt * 0.7)))
+  s =: merge(s hash-map("air-was" s.air "air" air-of(s)))
+  s =: assoc(s "wet" toward(s.wet if(s.rain 1 0) (dt * 0.6)))
+  s fxs =: stand-step(s)
+  s =: folk-step(life-step(s dt) dt)
+  # Saved a moment after the last change.
+  save =: not(s.saved) && nil?(s.stroke) && nil?(s.pull) && ((s.t - s.edited) > 1.5)
+  s =: if(save assoc(s "saved" true) s)
+  look =: look-params(s)
+  s =: if((s.looked == look) s assoc(s "grass" assoc(s.grass "params" merge(s.grass.params look))))
+  s =: keep-still(s)
+  =>: apply(fx s concat(fxs
+    when(s.leaf vector(hash-map("sound" s.leaf "volume" 0.3 "pitch" 1.5)))
+    when(s.copy vector(hash-map("copy" town-text(s))))
+    when(s.chime mapv(\(hash-map("sound" "pluck" "volume" 0.5 "pitch" _)) [1 1.498]))
+    air-fx(s) folk-fx(s dt)
+    when(save vector(hash-map("save" keep-all(s))))))
+
+defn view(s):
+  =>: concat(
+    vector(s.ground.marks s.ground.plots)
+    vector(hash-map("group" conj(vec(world-view(s)) hash-map("post" "ink" "params" hash-map("night" s.dusk "rain" s.wet)))))
+    sheet-view(s))
