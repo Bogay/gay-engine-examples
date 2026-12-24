@@ -8,7 +8,7 @@ Status: **read** (the page or photo itself), **excerpt** (seen only in a search 
 ![A drum tower in Zhaoxing](photos/dong-zhaoxing-tower.jpg)
 
 [Zhaoxing drum tower](https://commons.wikimedia.org/wiki/File:ZhaoxingDrumTower.jpg), photo by Doron, 2000,
-CC BY-SA 3.0, cropped and made smaller. The page doesn't say which of the five towers it is. It has nine
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), cropped and made smaller. The page doesn't say which of the five towers it is. It has nine
 roofs with a gabled top, which fits what a travel site says of the Zhi tower (guess).
 
 Measured in that photo, read 2026-12-24. Metres come from one grown-up in the picture taken as 1.65 m,
@@ -50,7 +50,7 @@ Sizes from texts:
 ![The Chengyang bridge](photos/dong-chengyang-bridge.jpg)
 
 [Chengyang bridge from the north-east](https://commons.wikimedia.org/wiki/File:Sanjiang_Chengyang_Yongji_Qiao_2012.10.02_17-49-49.jpg),
-photo by Zhangzhugang, 2012, CC BY-SA 3.0, cropped and made smaller.
+photo by Zhangzhugang, 2012, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), cropped and made smaller.
 
 | What | Size | Status, source |
 |---|---|---|
@@ -74,7 +74,7 @@ Seen in the photo, read 2026-12-24:
 - The corridor has its own long tiled roof, and a second narrow one below the railing.
 
 A second photo, [Dong-minority-bridge-1](https://commons.wikimedia.org/wiki/File:Dong-minority-bridge-1.jpg)
-(CC BY-SA 3.0, no author given), shows the same steps of logs. It is not copied here.
+(photo by Pratyeka, 2003, CC BY-SA 3.0), shows the same steps of logs. It is not copied here.
 
 ## Village
 

@@ -8,7 +8,7 @@ Status: **read** (the page or photo itself), **excerpt** (seen only in a search 
 ![Two wind towers](photos/yazd-wind-tower.jpg)
 
 [Wind towers in Yazd](https://commons.wikimedia.org/wiki/File:Yazd_-_Bad_gir_-_Windcatcher_-_panoramio.jpg), photo by Alireza Javaheri, 2011,
-CC BY 3.0, cropped and made smaller.
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), cropped and made smaller.
 
 | What | Size | In the game | Status, source |
 |---|---|---|---|

@@ -14,8 +14,8 @@ painted about 1494 to 1496, public domain, made smaller. It is the best single s
 | What | In the painting, looked at | In the game |
 |---|---|---|
 | Who rows | on the small boats one, standing at the stern with one long oar; on the long boat in front one stands before the cabin, and the picture cuts off the rest, so a second one astern is possible | one at the stern |
-| Hull | black or very dark, pale tips; long, low, ends rising a little | red or blue on the gondolas, plain wood on the goods boats |
-| Irons at the ends | none tall: a small spike or a pale wedge | an `iron` at both ends, its top at about 1.3 m |
+| Hull | black or very dark, pale tips; long, low, ends rising a little | dark with pale tips on the gondolas, plain wood on the goods boats |
+| Irons at the ends | none tall: a small spike or a pale wedge | a pale tip with a small spike at both ends, its top at about 1.1 m |
 | Cabin | thin hoops with a mat over them, open at the sides; one a striped box; many boats have none | cloth over hoops |
 | Length | the small ones about two men long; the one in front is cut off after three and a half, so about 6 m or more | 5.3 m |
 | Clothes of who rows | short jacket, slit sleeves, striped or patterned hose, some a cap with a feather | |
