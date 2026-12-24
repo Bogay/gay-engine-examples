@@ -10,7 +10,7 @@
 defn placed(key kind c f len more={}):
   t =: vector(f.1 (0 - f.0))
   a =: vector((c.0 - (t.0 * len * 0.5)) (c.1 - (t.1 * len * 0.5)))
-  =>: merge(hash-map("key" str("+/" key) "line" "+" "kind" kind "at" vector(a.0 land-y(c.0 c.1) a.1) "yaw" yaw-of(t) "len" len
+  =>: merge(hash-map("key" str("+/" key) "line" "+" "kind" kind "at" vector(a.0 0 a.1) "mid-at" c "yaw" yaw-of(t) "len" len
     "k0" 0 "k1" 0 "end0" true "end1" true "seed" (1 + hash-id(key)) "mid" 0 "floors" 1 "front" false "rear" false "tilt" 0) more)
 
 defn houses-of(s): filter(\((_.kind == "house") || contains?(LONE _.kind)) mapcat(val s.plan))
@@ -44,6 +44,7 @@ defn end-finds(s homes line):
         crossed =: (wet > 3) && some(\(laid-dist(s.grid "river" _.0 _.1 3) < 2.3) take(12 pts))
         trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
         c =: vector((p.0 + (dir.0 * 3.4)) (p.1 + (dir.1 * 3.4)))
+        up =: when(get(s.grid "hills") hill-climb(s.grid pts))
         cond:
           crossed: nil
           (wet < 5.4):
@@ -51,9 +52,31 @@ defn end-finds(s homes line):
             from =: first(filter(\(laid-dist(s.grid "river" _.0 _.1 6) > 3) pts))
             near =: when(from laid-point(s.grid "river" from.0 from.1 9))
             =>: when(near placed(str("landing/" key) "landing" from way(from near.1) 1.7 {"reach" min(5 (near.0 + 0.4))}))
-          ((trees > 2) && clear-of?(homes c 4.6) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)):
-            placed(str("shrine/" key) "shrine" c vector((0 - dir.0) (0 - dir.1)) 3 {"half" 1.6})
+          (((trees > 2) || (up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1)))) && clear-of?(homes c 4.6) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)):
+            placed(str("shrine/" key) "shrine" c vector((0 - dir.0) (0 - dir.1)) 3 hash-map("half" 1.6 "front-at" p))
           else: nil
+
+# How a path comes up to its end: when that is HILLTOP above where it last was
+# low, the point where the climb begins, else nil. `pts` start at the end.
+HILLTOP =: 2
+defn hill-climb(grid pts):
+  highs =: mapv(\(land-y(grid _.0 _.1)) pts)
+  low =: apply(min highs)
+  top =: first(highs)
+  =>: when(((top - low) > HILLTOP) nth(pts first(filter(\(nth(highs _) < (low + 0.35)) range(count(pts))))))
+
+# Where a shrine stands at the top of a climb, a torii stands at the foot of it.
+defn torii-finds(s homes finds):
+  =>:
+    keep _ finds:
+      fn(p):
+        id =: when(((p.kind == "shrine") && level-find?(s.grid p)) subs(p.key 9))
+        line =: when(id get(s.lines subs(id 0 (count(id) - 1))))
+        pts =: when(line if((last(id) == last("a")) line.pts vec(reverse(line.pts))))
+        foot =: when(pts hill-climb(s.grid pts))
+        when (foot && clear-of?(homes foot 3)):
+          i =: first(filter(\(nth(pts _) == foot) range(count(pts))))
+          =>: placed(str("torii/" id) "torii" foot way(foot nth(pts max(0 (i - 3)))) 4 {"half" 1.2 "mid" 2})
 
 # Where two paths meet, a notice board stands in one of the corners.
 defn board-finds(s homes):
@@ -148,7 +171,7 @@ defn row-finds(s homes):
         yard =: when(home let([m middle(home) f front-of(home)] vector((m.0 + (f.0 * 4.6)) (m.1 + (f.1 * 4.6)))))
         dry =: yard && not(home.front) && clear-of?(homes yard 3.4) && (laid-dist(s.grid "river" yard.0 yard.1 4) > 3.5) && (laid-dist(s.grid "path" yard.0 yard.1 3) > 2.2)
         =>: keep(identity vector(
-          when(mid placed(str("tower/" id) "tower" middle(mid) front-of(mid) 1.8 {"half" 0 "lift" (wall-top(mid.floors) + 0.17 + (DEEP * PITCH) + (mid.at.1 - land-y(middle(mid).0 middle(mid).1)))}))
+          when(mid placed(str("tower/" id) "tower" middle(mid) front-of(mid) 1.8 {"half" 0 "lift" (wall-top(mid.floors) + 0.17 + (DEEP * PITCH) + (mid.at.1 - land-y(s.grid middle(mid).0 middle(mid).1)))}))
           when((dry && (s.season == 0)) placed(str("carp/" id) "carp" yard front-of(home) 0.4 {"half" 0.3}))
           when((dry && (s.season == 2) && s.night) placed(str("moon/" id) "moon" yard front-of(home) 1.4 {"half" 0.5}))
           when((dry && (s.season == 3)) placed(str("snowman/" id) "snowman" yard front-of(home) 1.2 {"half" 0.6}))))
@@ -223,15 +246,41 @@ defn ring-middle(line):
 # its houses.
 SEARCHES =:
   vector:
-    fn([s homes] mapcat(\(end-finds(s homes _)) ways(s "path")))
+    fn([s homes] let([ends vec(mapcat(\(end-finds(s homes _)) ways(s "path")))] concat(ends torii-finds(s homes ends))))
     fn([s homes] let([boards vec(board-finds(s homes))] concat(boards bridge-finds(s boards))))
     fn([s homes] wheel-finds(s))
     fn([s homes] string-finds(s homes))
     fn([s homes] concat(keep-finds(s homes) stage-finds(s homes) picnic-finds(s homes) tea-finds(s homes)))
     fn([s homes] lone-bells(row-finds(s homes)))
 
+# Nothing grows by itself on a slope, but for what hangs or stands on something else.
+defn level-find?(grid p):
+  if (nil?(get(grid "hills")) || p.lift || contains?(set(["string" "landing"]) p.kind)):
+    then: true
+    else:
+      r =: max(0.6 (p.half || 1))
+      c =: p.mid-at
+      highs =: map(\(land-y(grid (c.0 + (r * _.0)) (c.1 + (r * _.1)))) [[0 0] [1 0] [-1 0] [0 1] [0 -1]])
+      fall =: apply(max highs) - apply(min highs)
+      # A shrine stands on stones, but nobody climbs up to it from the path.
+      =>: if((p.kind == "shrine") ((fall < 2.2) && ((apply(max highs) - land-y(grid p.front-at.0 p.front-at.1)) < 1.2)) (fall < 0.75))
+
+# How high a find stands, and on how high a foot of stones.
+defn on-its-ground(grid p):
+  c =: p.mid-at
+  if ((p.kind == "shrine") && get(grid "hills")):
+    then:
+      n =: vector(sin(p.yaw) cos(p.yaw))
+      b =: far-end(p)
+      a =: vector(p.at.0 p.at.2)
+      highs =: map(\(land-y(grid _.0 _.1)) for([q vector(a b p-lerp(a b 0.5)) k [-2.2 0 2.2]] vector((q.0 + (n.0 * k)) (q.1 + (n.1 * k)))))
+      y =: apply(max highs)
+      low =: y - apply(min highs)
+      =>: merge(assoc-in(p ["at" 1] y) hash-map("foot" if((low < 0.7) 0 (0.5 * int((floor((low * 2)) + 2))))))
+    else: assoc-in(p ["at" 1] (land-y(grid c.0 c.1) + (p.lift || 0)))
+
 defn plant-finds(s finds):
-  want =: mapv(\(if(_.lift assoc-in(_ ["at" 1] (_.at.1 + _.lift)) _)) finds)
+  want =: mapv(\(on-its-ground(s.grid _)) filter(\(level-find?(s.grid _)) finds))
   s =: style-bridges(stand-by(s "+" want))
   =>: assoc(s "present" present-now(s want))
 
@@ -243,7 +292,7 @@ defn refind(s):
 # The same with one search an update, so that no single one is long. It starts
 # again when the town has changed since.
 defn search-step(s):
-  town =: vector(s.lines s.trees s.season s.night)
+  town =: vector(s.lines s.trees s.season s.night get(s.grid "hills"))
   k =: s.search
   cond:
     (nil?(k) || (k.town != town)): assoc(s "search" hash-map("town" town "homes" house-grid(houses-of(s)) "n" 0 "out" []))

@@ -4,11 +4,13 @@
 # nothing to win. Lines change each other: a path through a row opens a gate and
 # turns the houses beside it into shops, a river under a path gets a bridge.
 #
-#   src/10-land.ys    the ground, lines on it and what is near what
+#   src/10-land.ys    lines on the ground and what is near what
+#   src/12-hills.ys   how high the ground is, and the hand that changes it
 #   src/15-chance.ys  chance that is always the same
 #   src/20-plan.ys    from the lines to the pieces that stand on them
 #   src/30-kit.ys     quads, boxes and what they are made of
 #   src/32-house.ys   a house        src/34-gates.ys  gates, bridges, fences
+#   src/31-bridges.ys bridges and their styles   src/39-slopes.ys  stairs, and stones on a slope
 #   src/35-marks.ys   what stands by itself  src/36-things.ys  trees and small things
 #   src/38-finds.ys   where that is, and the album of it
 #   src/40-stand.ys   makes the pieces that changed, and lets them grow
@@ -41,15 +43,16 @@ VIEW0 =:: {x: 0, z: 0, yaw: 0.55, pitch: 0.55, dist: 62}
 defn init(env):
   look =: hash-map("night" 0 "season" 0 "snow" 0)
   s =: hash-map(
-    "t" 0 "lines" {} "trees" [] "next" 1 "grid" {} "of" {} "bridges" {}
+    "t" 0 "lines" {} "trees" [] "next" 1 "hills" nil "grid" {} "of" {} "bridges" {}
     "stand" {} "queue" {} "dying" [] "made" 0 "walkers" [] "boats" [] "plan" {} "found" hash-set()
     "tool" "house" "stroke" nil "undo" [] "redo" [] "saved" true "edited" 0
     "hour" 7.2 "passing" true "folk" [] "places" {} "roads" {"links" [] "on" {}} "shut" hash-set() "gather" false
     "season" 0 "night" false "dusk" 0 "white" 0 "rain" false "wet" 0
-    "want" VIEW0 "at" VIEW0 "cam" cam-of(VIEW0) "stale" true "still" {"moving" [] "saplings" []}
-    "samples" vector(env.data.towns.first env.data.towns.second env.data.towns.third) "shown" 0 "grass" grass-view(look))
+    "want" VIEW0 "at" VIEW0 "cam" cam-of({} VIEW0) "stale" true "still" {"moving" [] "saplings" []}
+    "samples" vector(env.data.towns.first env.data.towns.second env.data.towns.third) "shown" 0 "grass" nil "sown" true "plots-due" hash-set())
   s =: if(env.save assoc(unpack(s env.save) "found" open-found(env.save)) s)
-  =>: apply(fx keep-still(s) things-fx())
+  s =: merge(s hash-map("grass" grass-view(s look) "plots-due" hash-set() "cam" cam-of(s.grid s.at)))
+  =>: apply(fx keep-still(s) concat(land-meshes(s.grid) things-fx()))
 
 defn choose(s what):
   cond:
@@ -66,7 +69,7 @@ defn choose(s what):
     (what.1 == "night"): next-light(s)
     (what.1 == "follow"): follow-next(s)
     (what.1 == "sample"): unpack(assoc(remember(s) "shown" (s.shown + 1)) nth(s.samples rem(s.shown count(s.samples))))
-    s.sure: merge(replan-all(regrid(merge(remember(s) {"lines" {} "trees" []}))) {"sure" nil "stale" true})
+    s.sure: merge(replan-all(regrid(merge(remember(s) {"lines" {} "trees" [] "hills" nil}))) {"sure" nil "stale" true})
     else: assoc(s "sure" s.t)
 
 defn keys-step(s in):
@@ -93,7 +96,7 @@ defn keys-step(s in):
 
 defn paste-town(s text):
   town =: text-town(text)
-  s =: cond(s.stroke end-stroke(s) s.pull end-pull(s) true s)
+  s =: cond(s.stroke end-stroke(s) s.pull end-pull(s) s.heap end-heap(s) true s)
   =>: if(town unpack(remember(s) town) assoc(s "note" "There is no town in that text." "note-t" s.t))
 
 defn rub(s m p):
@@ -109,6 +112,8 @@ defn hand-step(s in):
   whole =: in.keys.shift
   brush? =: contains?(set(["house" "path" "river" "fence" "field" "castle"]) s.tool)
   cond:
+    (s.heap && not(held)): end-heap(s)
+    s.heap: if(p heap-step(s on-land(p) whole) s)
     (s.pull && not(held)): end-pull(s)
     s.pull: if(p drag-pull(s on-land(p) whole) s)
     (s.stroke && (count(in.touches) > 1)): end-stroke(s)
@@ -118,6 +123,7 @@ defn hand-step(s in):
     (nil?(p) || s.over): s
     (m.pressed && brush? && (drawn(s) > (MOST-DRAWN - 40))): full(s)
     (m.pressed && brush?): start-stroke(s s.tool on-land(p))
+    (m.pressed && (s.tool == "hill")): heap-step(start-heap(s) on-land(p) whole)
     (m.pressed && (s.tool == "floors")): change-row(s p more-floors)
     (m.pressed && (s.tool == "pull")): grab(s p)
     (m.pressed && (s.tool == "erase")): assoc(rub(remember(s) m p) "rubbing" true)
@@ -161,14 +167,16 @@ defn update(s in):
   s =: merge(s hash-map("air-was" s.air "air" air-of(s)))
   s =: assoc(s "wet" toward(s.wet if(s.rain 1 0) (dt * 0.6)))
   s fxs =: stand-step(s)
+  s plots =: plots-step(s)
+  s =: if((s.sown || in.mouse.down || seq(s.due) || s.after) s merge(s hash-map("sown" true "grass" grass-view(s look-params(s)))))
   s =: folk-step(life-step(s dt) dt)
   # Saved a moment after the last change.
-  save =: not(s.saved) && nil?(s.stroke) && nil?(s.pull) && ((s.t - s.edited) > 1.5)
+  save =: not(s.saved) && nil?(s.stroke) && nil?(s.pull) && nil?(s.heap) && ((s.t - s.edited) > 1.5)
   s =: if(save assoc(s "saved" true) s)
   look =: look-params(s)
   s =: if((s.looked == look) s assoc(s "grass" assoc(s.grass "params" merge(s.grass.params look))))
   s =: keep-still(s)
-  =>: apply(fx s concat(fxs
+  =>: apply(fx s concat(fxs plots
     when(s.leaf vector(hash-map("sound" s.leaf "volume" 0.3 "pitch" 1.5)))
     when(s.copy vector(hash-map("copy" town-text(s))))
     when(s.chime mapv(\(hash-map("sound" "pluck" "volume" 0.5 "pitch" _)) [1 1.498]))

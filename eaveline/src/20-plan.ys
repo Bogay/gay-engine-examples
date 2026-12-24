@@ -164,7 +164,7 @@ defn row-pieces(grid line old):
       p =: lot-piece(grid line i lot ka kb)
       # One house alone may be something else.
       =>: if(((n == 1) && (p.kind == "house")) as-lone(grid line p old) p)
-  =>: into(mapv(piece remove(\(nth(bare _)) range(n))) when(castle turret-pieces(line js)))
+  =>: into(mapv(piece remove(\(nth(bare _)) range(n))) when(castle turret-pieces(grid line js)))
 
 # Does a lot run into one of the old houses, each [ax az bx bz]?
 defn taken?(old lot):
@@ -197,7 +197,8 @@ defn lot-piece(grid line i lot ka kb):
   # A path within a few metres of a side makes it a street side.
   street =: \(laid-dist(grid "path" (m.0 + (n.0 * _)) (m.1 + (n.1 * _)) 5) < 3.4)
   house =: kind == "house"
-  y =: base-of(a b n kind)
+  y =: base-of(grid a b n kind)
+  foot =: stones-under(grid a b n kind y)
   seed =: rem(((line.seed * 31) + (hash-id(lot.id) * 17)) 997)
   floors =: line.floors
   # Now and then a house has a floor less than its row.
@@ -210,20 +211,34 @@ defn lot-piece(grid line i lot ka kb):
     "mid" if(lot.mid p-dist(a lot.mid) 0) "floors" if(low (floors - 1) floors)
     "front" (open || (house && street(3.4))) "rear" (house && street(-3.4))
     "half" if((line.kind == "castle") 2.1 nil)
-    "tilt" if(((kind == "fence") || (kind == "gallery")) (land-y(b.0 b.1) - land-y(a.0 a.1)) 0))
+    "tilt" if(((kind == "fence") || (kind == "gallery")) (land-y(grid b.0 b.1) - land-y(grid a.0 a.1)) 0)
+    "foot" foot)
 
 defn hash-id(id): reduce(\(rem(((_1 * 31) + int(_2)) 9973)) 7 id)
 
 # The floor a piece stands on: the highest ground under it, but a fence follows
 # the ground.
-defn base-of(a b n kind):
+defn base-of(grid a b n kind):
   cond:
-    (kind == "fence"): land-y(a.0 a.1)
-    (kind == "gallery"): max(land-y(a.0 a.1) land-y(b.0 b.1))
+    (kind == "fence"): land-y(grid a.0 a.1)
+    (kind == "gallery"): max(land-y(grid a.0 a.1) land-y(grid b.0 b.1))
     else:
-      m =: p-lerp(a b 0.5)
-      r =: if((kind == "house") DEEP 0.5)
-      =>: max(land-y(a.0 a.1) land-y(b.0 b.1) land-y((m.0 + (n.0 * r)) (m.1 + (n.1 * r))) land-y((m.0 - (n.0 * r)) (m.1 - (n.1 * r))))
+      =>: apply(max map(\(land-y(grid _.0 _.1)) under-piece(a b n kind)))
+
+# Points under a piece from a to b. Where there are hills its corners count too.
+defn under-piece(a b n kind):
+  m =: p-lerp(a b 0.5)
+  r =: if((kind == "house") DEEP 0.5)
+  by =: fn([p k] vector((p.0 + (n.0 * k)) (p.1 + (n.1 * k))))
+  =>: vector(a b by(m r) by(m (0 - r)) by(a r) by(a (0 - r)) by(b r) by(b (0 - r)))
+
+# How deep the stones under a piece go on a slope, in steps of half a metre, or 0.
+defn stones-under(grid a b n kind y):
+  if (nil?(get(grid "hills")) || (kind == "fence") || (kind == "gallery")):
+    then: 0
+    else:
+      low =: y - apply(min map(\(land-y(grid _.0 _.1)) under-piece(a b n kind)))
+      =>: if((low < 0.7) 0 (0.5 * int((floor((low * 2)) + 2))))
 
 # ---- bridges: where a path goes over a river
 
@@ -246,11 +261,53 @@ defn bridge-pieces(grid line):
         b =: nth(pts min((count(pts) - 1) (run.1 + 1)))
         len =: p-dist(a b)
         # A path that ends in the water gets a landing (src/38-finds.ys).
-        =>: when(((2 < len < 44) && (run.0 > 0) && (run.1 < (count(pts) - 1))) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" max(0 (run.0 - 1)) "to" min((count(pts) - 1) (run.1 + 1)) "seed" line.seed "tilt" (land-y(b.0 b.1) - land-y(a.0 a.1))))
+        =>: when(((2 < len < 44) && (run.0 > 0) && (run.1 < (count(pts) - 1))) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(grid a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" max(0 (run.0 - 1)) "to" min((count(pts) - 1) (run.1 + 1)) "seed" line.seed "tilt" (land-y(grid b.0 b.1) - land-y(grid a.0 a.1))))
+
+# ---- stairs: where a path climbs
+
+STEEP =: 0.3           # metres up for a metre along that nobody walks without them
+FLIGHT =: 7            # points in one piece of them
+
+# Runs of a path's points that go up or down steeply, cut into flights. `way`
+# holds each flight's points from its first one, and the way across: [x y z nx nz].
+# Where the land is higher beside the path, the stairs lie as high as that.
+defn stair-pieces(grid line):
+  when get(grid "hills"):
+    pts =: line.pts
+    end =: count(pts) - 1
+    ys =: mapv(\(land-y(grid _.0 _.1)) pts)
+    dry =: \(laid-dist(grid "river" _.0 _.1 4) > 3.5)
+    steep? =: fn([i] ((abs((nth(ys (i + 1)) - nth(ys i))) > (STEEP * max(0.1 p-dist(nth(pts i) nth(pts (i + 1)))))) && dry(nth(pts i))))
+    runs =: filter(\(steep?(first(_))) partition-by(steep? range(end)))
+    stair =:
+      fn(i from):
+        p =: nth(pts i)
+        a =: nth(pts from)
+        t =: way(nth(pts max(0 (i - 1))) nth(pts min(end (i + 1))))
+        beside =: \(land-y(grid (p.0 - (t.1 * _)) (p.1 + (t.0 * _))))
+        =>: vector((p.0 - a.0) (max(nth(ys i) beside(1.2) beside(-1.2)) - nth(ys from)) (p.1 - a.1) (0 - t.1) t.0)
+    =>:
+      for [run runs from range(first(run) (last(run) + 1) FLIGHT)]:
+        to =: min((last(run) + 1) (from + FLIGHT))
+        a =: nth(pts from)
+        b =: nth(pts to)
+        =>: hash-map("key" str(line.id "/s" from) "line" line.id "kind" "stairs" "at" vector(a.0 nth(ys from) a.1) "yaw" 0 "len" p-dist(a b) "seed" line.seed "tilt" 0
+          "from" from "to" to "ends" vector(a b) "way" mapv(\(stair(_ from)) range(from (to + 1))))
+
+# How high a path is at i along its points: its stairs, or the ground at p.
+defn path-y(s id i p):
+  st =: when(get(s.grid "hills") first(filter(\((_.kind == "stairs") && (_.from <= i) && (i <= _.to)) get(s.plan id []))))
+  if st:
+    then:
+      j =: min(int(floor((i - st.from))) (count(st.way) - 2))
+      a =: nth(nth(st.way j) 1)
+      b =: nth(nth(st.way (j + 1)) 1)
+      =>: st.at.1 + a + ((b - a) * ((i - st.from) - j))
+    else: land-y(s.grid p.0 p.1)
 
 defn line-pieces(grid line old=[]):
   cond:
-    (line.kind == "path"): bridge-pieces(grid line)
+    (line.kind == "path"): into(vec(bridge-pieces(grid line)) stair-pieces(grid line))
     way?(line.kind): vector()
     (count(line.pts) < 2): vector()
     else: row-pieces(grid line old)

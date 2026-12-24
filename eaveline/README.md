@@ -3,7 +3,8 @@
 A building toy in Edo Japan, made with GAY Engine and drawn like a coloured woodblock print. Draw a
 line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
-bridge with a lantern at each end, a path that ends among trees a shrine. A castle wall that closes raises a keep, and a house
+bridge with a lantern at each end, a path that ends among trees a shrine. Heap up a
+hill and a row steps over it on stone walls, and a steep path becomes stairs. A castle wall that closes raises a keep, and a house
 alone turns into what its neighbours make of it. The album keeps what you have come upon, and gives a
 hint only when asked.
 
@@ -15,10 +16,11 @@ font is Yuji Syuku (`assets/yuji-OFL.txt`).
 | | |
 |---|---|
 | Draw, plant, rub out | hold the left button and move; a click stands for one house |
-| Tools | keys 1 to 9 and 0 or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out, pull, castle |
+| Tools | keys 1 to 9, 0 and - or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out, pull, castle, hill |
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
+| Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near water, fields and castle walls |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
 | Turn a row's front round | F over it |
@@ -45,6 +47,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **Lines look for each other on a grid** of 4 m squares (`src/10-land.ys`) with every piece of path,
   river and field. A path that crosses a lot cuts a gate out of it, one that runs along a side
   makes it a street, and a river's piece under a lot makes that a gallery.
+- **The land is a sheet of heights** 4 m apart (`src/12-hills.ys`), and `land-y` is the one place that says how high it
+  is. A house stands on its highest corner, with a wall of stones down to the lowest (`src/39-slopes.ys`); where a
+  path climbs more than 3 in 10 its points become stairs. What is kept is what the hand heaped. Rivers, fields and castles
+  take level ground out of that each time, so a hill comes back when they are rubbed out.
 - **One house set down alone** looks round before it is built (`src/37-lone.ys`). Its floors, the
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
   a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
@@ -92,5 +98,10 @@ by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
 The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
+
+`tests/eaveline.ys` tests what grows from which lines. `tests/land.ys` makes towns at random, with hills, and asks of each
+whether everything stands on the ground, stairs lie where a path is steep, nobody walks on air, and undo and a saved town
+give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
+the steps that do it.
 
 `FRICTION.md` has the numbers and what the engine lacked.

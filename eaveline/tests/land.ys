@@ -1,0 +1,259 @@
+# The land under a town: heaps hills and draws lines at random, as the hand does,
+# and asks after every town whether all of it still stands as it should. A town
+# that breaks a rule is cut down to the few steps that do it, and those are
+# printed: keep them in KEPT below. tools/eaveline_hunt.py tries many more.
+#
+# A step is data: ["heap" x z pushes down?] ["line" kind [[x z] ...]]
+# ["trees" x z] ["rub" x z] ["pull" x z x2 z2].
+
+FROM =: 0
+TOWNS =: 4
+PICK =: nil            # steps of the town FROM to keep, as the hunt tries them
+BACK =: test-init(1)
+
+defn dice(n k a b): a + ((b - a) * luck((n + 0.37) (k + 1)))
+defn pick-of(n k xs): nth(xs int(floor(dice(n k 0 (count(xs) - 0.001)))))
+
+defn rand-line(n):
+  kind =: pick-of(n 1 ["house" "path" "path" "river" "fence" "field" "castle" "house"])
+  a =: vector(dice(n 2 -34 34) dice(n 3 -34 34))
+  turn =: dice(n 4 0 6.28)
+  bend =: dice(n 5 -0.7 0.7)
+  far =: dice(n 6 4 13)
+  pts =: reduce(fn([out i] let([p last(out) t (turn + (bend * i))] conj(out vector((p.0 + (far * cos(t))) (p.1 + (far * sin(t))))))) [a] range(int(floor(dice(n 7 1 4.9)))))
+  =>: vector("line" kind mapv(on-land pts))
+
+# A path to where a hill may be: from 16 m away in some direction.
+defn path-up(n to):
+  turn =: dice(n 15 0 6.28)
+  way-off =: fn([r] on-land(vector((to.0 + (r * cos(turn))) (to.1 + (r * sin(turn))))))
+  =>: vector("line" "path" vector(way-off(16) way-off(dice(n 16 -2 6))))
+
+defn rand-step(n):
+  what =: dice(n 0 0 1)
+  # Half of what happens is round one place, so that it meets.
+  at =: if((dice(n 14 0 1) < 0.5) pick-of(int((n / 100)) 17 [[-14 6] [12 -10] [0 14]]) vector(dice(n 8 -40 40) dice(n 9 -40 40)))
+  =>: cond(
+    (what < 0.42) vector("heap" at.0 at.1 int(floor(dice(n 10 4 34))) (dice(n 11 0 1) < 0.25))
+    (what < 0.52) path-up(n at)
+    (what < 0.86) rand-line(n)
+    (what < 0.92) vector("trees" at.0 at.1)
+    (what < 0.96) vector("rub" at.0 at.1)
+    true vector("pull" at.0 at.1 (at.0 + dice(n 12 -14 14)) (at.1 + dice(n 13 -14 14))))
+defn rand-town(n): mapv(\(rand-step(((n * 100) + _))) range(int(floor(dice(n 20 4 12)))))
+
+# ---- taking the steps, by what the hand calls
+
+defn drawn-line(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 12))) range(1 13))) partition(2 1 pts))
+  s =: reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way)
+  =>: if(s.stroke end-stroke(s) s)
+
+defn hill-pushed(s x z n down):
+  s =: reduce(fn([s _] heap-step(assoc(s "t" (s.t + 0.12)) on-land([x z]) down)) start-heap(s) range(n))
+  =>: end-heap(s)
+
+defn stepped(s step):
+  a b c d e =: concat(step [nil nil nil nil nil])
+  =>: cond(
+    (a == "heap") hill-pushed(s b c d e)
+    (a == "line") drawn-line(s b c)
+    (a == "trees") reduce(\(plant(_1 _2)) remember(s) [[b c] [(b + 4) c] [b (c + 4)]])
+    (a == "rub") erase(remember(s) [b c])
+    (a == "pull") let([k grab(s [b c])] if(k.pull end-pull(reduce(fn([k i] drag-pull(k p-lerp([b c] [d e] (i / 8)) false)) k range(1 9))) s))
+    true s)
+
+# Plans and makes all that is left to do, and keeps what each plot of the ground's
+# mesh was made from.
+defn at-rest(s):
+  s =: settled(s)
+  s _ =: plots-step(assoc(s "seen" merge(s.seen into({} map(\(vector(_ sight(s.grid _))) s.plots-due)))) 100)
+  =>: s
+defn sight(grid k): let([at plot-at(k)] mapv(fn([[u v]] land-y(grid (at.0 + u) (at.1 + v))) [[0 0] [8 8] [16 0] [0 16] [16 16] [4 12] [12 4]]))
+SIGHTS =: into({} map(\(vector(_ sight({} _))) range((PLOTS * PLOTS))))
+defn town-of(steps): reduce(\(at-rest(stepped(_1 _2))) assoc(BACK "seen" SIGHTS) steps)
+
+# The ground's mesh is as high as land-y says, at every point of a plot.
+defn mesh-off(s k frame):
+  at =: plot-at(k)
+  =>: some(fn([[x y z]] when(not(near-0?((y - land-y(s.grid (at.0 + x) (at.1 + z))) 0.0001)) [x y z])) partition(3 get(plot-mesh(s.grid k frame) "positions")))
+
+# ---- the rules: each gives what breaks it, or nil
+
+MOST-SLOPE =: 1.05
+defn near-0?(v e): abs(v) <= e
+defn ground-under(s p): if((p.kind == "shrine") shrine-ground(s p) house-ground(s p))
+# The middle of a shrine's sides, its back and its front.
+defn shrine-ground(s p):
+  c =: p.mid-at
+  =>: mapv(\(land-y(s.grid (c.0 + _.0) (c.1 + _.1))) [[0 0] [1.4 0] [-1.4 0] [0 1.4] [0 -1.4]])
+defn house-ground(s p): map(\(land-y(s.grid _.0 _.1)) let([b far-end(p) a vector(p.at.0 p.at.2) t way(a b)] under-piece(a b vector((0 - t.1) t.0) p.kind)))
+
+defn floats(s p slab=0.02):
+  ys =: ground-under(s p)
+  y =: p.at.1
+  =>: cond(
+    ((y + slab) < apply(max ys)) str(p.kind " " p.key " is " (apply(max ys) - y) " m in the ground")
+    ((y - max(0.7 (p.foot || 0)) - 0.02) > apply(min ys)) str(p.kind " " p.key " hangs " (y - apply(min ys)) " m over the ground on " p.foot " m of stones")
+    true nil)
+
+# What follows the ground from end to end: both ends are on it.
+defn ends-off(s p):
+  b =: far-end(p)
+  a-off =: p.at.1 - land-y(s.grid p.at.0 p.at.2)
+  b-off =: (p.at.1 + (p.tilt || 0)) - land-y(s.grid b.0 b.1)
+  =>: when(not((near-0?(a-off 0.02) && near-0?(b-off 0.02))) str(p.kind " " p.key " has its ends " a-off " and " b-off " m off the ground"))
+
+# Stairs lie on the ground, or as much higher as it is beside them.
+defn stairs-off(s p):
+  bad =:
+    some _ p.way:
+      fn([x y z]):
+        off =: (p.at.1 + y) - land-y(s.grid (p.at.0 + x) (p.at.2 + z))
+        =>: (off < -0.02) || (off > (MOST-SLOPE * 1.25))
+  =>: when(bad str("stairs " p.key " are off the ground"))
+
+# The slab of a shrine is thick enough for a hump of the ground under it.
+defn piece-wrong(s p):
+  =>: cond(
+    ((p.kind == "fence") || (p.kind == "bridge")) ends-off(s p)
+    (p.kind == "stairs") stairs-off(s p)
+    (p.kind == "gallery") nil
+    (p.kind == "turret") nil
+    (p.kind == "shrine") floats(s p 0.3)
+    (p.line == "+") when((nil?(p.lift) && not(level-find?(s.grid p))) str(p.kind " " p.key " grew on a slope"))
+    true floats(s p))
+
+# A path that climbs steeply has stairs there, but for by the water.
+defn bare-climb(s line):
+  stairs =: filter(\(_.kind == "stairs") get(s.plan line.id))
+  on-stairs? =: fn([p] some(fn([st] some(\(p-dist(p vector((st.at.0 + _.0) (st.at.2 + _.2))) < 0.01) st.way)) stairs))
+  =>:
+    first:
+      keep _ partition(2 1 line.pts):
+        fn([a b]):
+          up =: abs((land-y(s.grid a.0 a.1) - land-y(s.grid b.0 b.1)))
+          =>: when(((up > ((STEEP + 0.01) * max(0.1 p-dist(a b)))) && (laid-dist(s.grid "river" a.0 a.1 4) > 3.6) && not(on-stairs?(a))) str("path " line.id " climbs " up " m at " a " with no stairs"))
+
+# Who walks there has the ground, a bridge or stairs under their feet all the way.
+defn walks-off(s line):
+  =>:
+    first:
+      keep _ range(0 (count(line.pts) - 1.1) 0.5):
+        fn(i):
+          x y z _ =: spot-of(s hash-map("line" line.id "i" i "v" 1 "side" 0))
+          on-bridge =: some(\((_.from <= i) && (i <= _.to)) get(s.bridges line.id))
+          off =: y - land-y(s.grid x z)
+          stairs =: some(\((_.kind == "stairs") && (_.from <= i) && (i <= _.to)) get(s.plan line.id))
+          =>: cond(
+            on-bridge when((off < -0.5) str("a walker on " line.id " is " (0 - off) " m under the ground on a bridge at " i))
+            stairs when(not((-0.05 < off < (MOST-SLOPE * 1.25))) str("a walker on " line.id " is " off " m off the ground on stairs at " i))
+            not(near-0?(off 0.02)) str("a walker on " line.id " is " off " m off the ground at " i)
+            true nil)
+
+SPOTS =: vec(for([i range(12) j range(12)] vector(((i * 9.3) - 51) ((j * 9.3) - 51))))
+defn too-steep(s):
+  h =: 0.4
+  =>: first(keep(fn([[x z]] let([k (p-dist([(land-y(s.grid (x + h) z) - land-y(s.grid (x - h) z)) (land-y(s.grid x (z + h)) - land-y(s.grid x (z - h)))] [0 0]) / (2 * h))] when((k > MOST-SLOPE) str("the land climbs " k " at " [x z])))) SPOTS))
+
+# Where water and fields lie nothing was heaped.
+defn heaped-water(s):
+  h =: get(s.grid "hills")
+  =>: when(h first(keep(fn([line] when(contains?(set(["river" "field"]) line.kind) let([p first(filter(\(not(near-0?(hill-at(h _.0 _.1) 0.02))) line.pts))] when(p str(line.kind " " line.id " lies on a hill at " p))))) vals(s.lines))))
+
+# The pointer is on the ground it is seen on: the hit is on the ray, and nothing
+# on the ray before it is under the ground.
+defn hit-off(s):
+  =>:
+    first:
+      keep _ range(6):
+        fn(i):
+          cam =: cam-of(s.grid hash-map("x" dice(i 31 -30 30) "z" dice(i 32 -30 30) "yaw" dice(i 33 0 6) "pitch" dice(i 34 0.13 1.2) "dist" dice(i 35 19 110)))
+          ray =: cam3-ray(cam dice(i 36 100 1180) dice(i 37 200 700) W H)
+          p =: land-hit(s.grid ray)
+          o =: ray.origin
+          d =: ray.dir
+          over =: \((o.1 + (d.1 * _)) - land-y(s.grid (o.0 + (d.0 * _)) (o.2 + (d.2 * _))))
+          when p:
+            t =: p-dist([o.0 o.2] p) / max(0.0001 clojure::math/hypot(d.0 d.2))
+            =>: cond(
+              not(near-0?(over(t) 0.06)) str("the pointer misses the ground by " over(t) " m, ray " i)
+              (p-dist(p [0 0]) > 60) nil
+              some(\(over((t * (_ / 60))) < -0.35) range(60)) str("the pointer goes through a hill, ray " i)
+              (o.1 < (land-y(s.grid o.0 o.2) + 1.2)) str("the camera is in the ground, ray " i)
+              true nil)
+
+# The ground that is drawn is the ground that is stood on.
+defn old-mesh(s): first(keep(\(when(not(every?(true? map(fn([a b] near-0?((a - b) 0.0001)) get(s.seen _) sight(s.grid _)))) str("plot " _ " of the ground's mesh is old"))) range((PLOTS * PLOTS))))
+
+defn bare-plan(s): into({} map(fn([[id ps]] vector(id mapv(\(dissoc(_ "shape")) ps))) dissoc(s.plan "+")))
+# What differs between two towns, or nil.
+defn other-in(a b):
+  p =: bare-plan(a)
+  q =: bare-plan(b)
+  key =: first(filter(\(get(p _) != get(q _)) keys(merge(p q))))
+  =>: cond(
+    (a.lines != b.lines) "the lines"
+    (a.hills != b.hills) "the hills"
+    (get(a.grid "hills") != get(b.grid "hills")) "the ground"
+    key let([[x y] first(filter(fn([[x y]] (x != y)) map(vector concat(get(p key) [nil]) concat(get(q key) [nil]))))] str(get(get(a.lines key) "kind") " " key " in " vec(filter(\(get(x _) != get(y _)) keys(merge(x y))))))
+    true nil)
+
+# The last step taken back and done again leaves the same town.
+defn undo-wrong(before s):
+  back =: at-rest(go-back(s "undo" "redo"))
+  again =: at-rest(go-back(back "redo" "undo"))
+  =>: cond(
+    (count(s.undo) == count(before.undo)) nil
+    other-in(before back) str("undo changed " other-in(before back))
+    other-in(s again) str("redo changed " other-in(s again))
+    old-mesh(back) str("after undo " old-mesh(back))
+    true nil)
+
+defn save-wrong(s):
+  a =: pack(s)
+  b =: at-rest(unpack(assoc(BACK "seen" SIGHTS) json/load(json/dump(a))))
+  =>: cond(
+    (a.hills != pack(b).hills) "a saved town has other hills"
+    old-mesh(b) str("after a load " old-mesh(b))
+    not(every?(\(near-0?((land-y(s.grid _.0 _.1) - land-y(b.grid _.0 _.1)) 0.06)) SPOTS)) "a saved town lies on other ground"
+    true nil)
+
+# What was changed bit by bit is what it would be made anew.
+defn not-anew(s):
+  anew =: at-rest(replan-all(regrid(s)))
+  a =: bare-plan(s)
+  b =: bare-plan(anew)
+  bad =: first(filter(\(get(a _) != get(b _)) keys(merge(a b))))
+  =>: when(bad str(get(get(s.lines bad) "kind") " " bad " would be otherwise if it were made anew"))
+
+defn wrong-with(steps):
+  before =: town-of(drop-last(steps))
+  s =: town-of(steps)
+  paths =: filter(\((_.kind == "path") && (count(_.pts) > 3)) vals(s.lines))
+  =>: first(concat(
+    keep(\(piece-wrong(s _)) mapcat(val s.plan))
+    keep(\(bare-climb(s _)) paths) keep(\(walks-off(s _)) paths)
+    keep(identity vector(too-steep(s) heaped-water(s) old-mesh(s) hit-off(s) not-anew(s) undo-wrong(before s) save-wrong(s)))))
+
+# ---- towns that once broke a rule, and why
+
+SHRINE-HILL =: vec([["heap" 0 0 14 false] ["heap" 5 0 14 false] ["heap" 0 5 14 false] ["heap" 5 5 14 false] ["line" "path" [[2 -18] [2 0]]]])
+KEPT =: hash-map(
+  "a hill, a row over it, a path up it" [["heap" 0 0 30 false] ["line" "house" [[-14 2] [14 2]]] ["line" "path" [[0 -16] [0 -1]]]]
+  "a row, then a hill far from it" vec([["line" "house" [[28.45 -3.78] [31.1 2.31] [36.71 5.86]]] ["heap" -14 6 24 true]])
+  "a row at the foot of a hill" vec([["line" "house" [[5.94 27.2] [3.3 31.13]]] ["heap" 0 14 22 false]])
+  "a shrine at the top of a hill" SHRINE-HILL)
+
+defn tried(n):
+  steps =: rand-town(n)
+  steps =: if(PICK mapv(\(nth(steps _)) filter(\(_ < count(steps)) PICK)) steps)
+  bad =: when(seq(steps) wrong-with(steps))
+  =>: expect(str("town " n) when(bad vector(bad count(steps) steps)) nil)
+
+=>: apply(check concat(
+  when(nil?(PICK) mapv(fn([[k frame]] expect("a plot's mesh is as high as the ground" mesh-off(town-of(SHRINE-HILL) k frame) nil)) vector(vector(0 FINE) vector(63 ROUGH) vector(36 FINE) vector(27 ROUGH))))
+  when(nil?(PICK) vector(expect("a shrine with a torii below grows on a hill" set(map(\(_.kind) get(get(town-of(SHRINE-HILL) "plan") "+"))) set(["shrine" "torii"]))))
+  when(nil?(PICK) mapv(fn([[why steps]] expect(why wrong-with(steps) nil)) KEPT))
+  mapv(tried range(FROM (FROM + if(PICK 1 TOWNS))))))

@@ -85,3 +85,9 @@ A player with a real graphics card found the browser version a little rough, mos
 - **`gay shot --help` answers "shot needs --out FILE.png"**, and `gay test --help` looks for a folder of that name. Five of eight
   sessions new to the game lost a look at the docs to it.
 - **`gay shot --state` keeps the last tick only.** With `--at`, a state for each picture would save a run for each.
+- **A `mesh-heightfield` of 20 by 20 squares takes about 5 ms**, which is too much for land that moves under the hand. The plots of
+  hills are made by the game itself with the sheet's parts worked out by column and row, and with squares twice as wide while the
+  hand heaps, which took heaping from 13 ms an update to about 5.
+  Among houses an update also does only one of its jobs at a time (`heap-job`): in the browser 95% went from under 38 ms to under 19. A mesh whose heights alone can be sent again would do it better.
+- **`0.0 == 0` is false**, so a test for "nothing heaped here" with `==` was true nowhere and cost ten times the work until
+  a profile showed it. `zero?` is right. `gay lint` could warn about `== 0`.

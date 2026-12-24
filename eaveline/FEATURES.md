@@ -39,6 +39,8 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Rub out, 8 | row, `"1 8" "1 @600,370" "2 mouse-left" "90"` | one house is missing |
 | Pull, 9 (Shift moves the whole line) | row, `"1 9" "1 @640,370" "2 mouse-left" "20 mouse-left @640,500" "120"` | the row bends |
 | Castle, 0: a closed ring grows a keep if wide enough | `"1 0"`, then a ring by mouse, or the third town | turrets on corners |
+| Hill, -: hold to heap, Shift digs | `"1 -" "1 @640,300" "90 mouse-left" "20"` | the land rises, with dabs of the brush round it |
+| A row, a path over a hill | that hill, then the row through 300,420, or a path up it as above | a wall of stones under the houses, stairs on the path; at the top a shrine with a torii below, if there is room |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
 | Album, B; a hint by a click on a blank | `"1 b" "5"` | 39 places |
@@ -51,13 +53,21 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 
 `gay test eaveline` (8 to 15 s; engine 0.6 stops a file after 20 s, later ones after 60, so a long new
 test goes in a file of its own), `gay lint eaveline`, `gay fmt --check eaveline`. `tests/eaveline.ys`
-is one file: towns and helpers at the top, then checks. Use its helpers for a new check:
+has towns and helpers at the top, then checks. Use its helpers for a new check:
 
 - `draw(s0 "path" [[0 -9] [0 9]])` draws in metres as the hand does; `stood(s)` lets everything rise.
 - `kinds(s "l1")` lists the pieces of the first line drawn, `made(s "gate")` counts a kind in the town.
 - `planted(s0 [[4 9]])` plants, `in-season(s 1 true)` sets season and night, `pull(s a b whole)` pulls.
 - `hand(s x y down pressed)` and `tapped(s "b")` are the real mouse and keys, by way of `update`.
 - `town` and `village` are the first two towns, standing.
+
+`tests/hand.ys` checks saving and undo while the hand holds something.
+
+`tests/land.ys` makes a few towns at random, with hills, and checks rules on all of them. After a change to what
+stands on the ground, run many more: `GAY=path/to/gay python3 tools/eaveline_hunt.py --towns 100 --minutes 5` (about 5 s a town).
+It prints a town that breaks a rule as a few steps; mend the game, then put those steps in `KEPT`. With `--speed` it times
+updates while the hand heaps in a town, and fails when they are slow. A new rule is a function that
+gives what is wrong or nil, and a line in `wrong-with`; a new kind of step is a line in `rand-step` and one in `stepped`.
 
 A test proves the pieces. Whether they look right only a shot says, so look at one for anything drawn.
 
@@ -69,6 +79,9 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   evening by themselves. A piece needs a `body` even when it is all props.
 - What a bridge looks like comes from what is round it (`bridge-style` in `src/31-bridges.ys`), looked at when the hand rests.
   Players are meant to find that out: the README doesn't tell, the album only hints.
+- Never write a height: ask `land-y(s.grid x z)`. A piece of a line takes its height from `base-of` and the stones under it from
+  `stones-under` (`src/20-plan.ys`). Something that grows by itself is dropped on a slope (`level-find?`) unless it brings
+  its own stones, as the shrine does (`on-its-ground`).
 - Clear of a path is about 2.4 m from its line, clear of a river about 3.8 m, clear of a house about 4 m.
 
 ## What trips people up
