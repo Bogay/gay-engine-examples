@@ -56,7 +56,7 @@ MILLS = [
     ("fence", [(37, 6), (49, 7), (48, 15), (38, 14), (37, 6)], 1, 1, 6),
 ]
 MILLS_TREES = [(-2, 11, "willow"), (12, 23, "willow"), (28, 21, "willow"), (-44, 24, "willow"), (-28, 25, "linden"), (18, 27, "apple"),
-               (-41, 38, "apple"), (-36, 41, "apple"), (-33, 37.5, "apple"), (28, -42, "fir"), (42, -36, "fir"), (45, -28, "fir"), (24, -34, "fir"),
+               (-41, 38, "apple"), (-36, 41, "apple"), (-33, 37.5, "apple"), (-13.5, 34.5, "apple"), (-9.5, 31.8, "apple"), (-5, 34.5, "apple"), (28, -42, "fir"), (42, -36, "fir"), (45, -28, "fir"), (24, -34, "fir"),
                (40, -20, "fir"), (0, -16, "linden"), (6, -20, "linden"), (-4, -24, "linden"), (-46, -14, "linden"), (-48, -22, "linden"), (46, -10, "linden")]
 # Its hill: the middle, how far it reaches and how high it is.
 HILL = (33, -29, 21, 5)
