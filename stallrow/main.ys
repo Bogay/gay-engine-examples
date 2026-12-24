@@ -84,7 +84,11 @@ defn update(s in):
   # Games open as you come near their booths and close behind you, so that only a
   # few run at once.
   off =: \(abs((_.at.1 - s.pos.1)))
-  come =: filterv(\(not(contains?(s.live _.id)) && (off(_) < OPEN-AT)) playable())
+  # One game opens at a time, the nearest first: two starting in the same frame made the
+  # street stop for a moment.
+  starting =: some(\(not(get-in(s ["seen" _ "up"]))) s.live)
+  near-by =: sort-by(off filterv(\(not(contains?(s.live _.id)) && (off(_) < OPEN-AT)) playable()))
+  come =: if(starting vector() vec(take(1 near-by)))
   gone =: filterv(\(contains?(s.live _.id) && (off(_) > SHUT-AT) && (_.id != s.in)) playable())
   live =: reduce(disj into(s.live map(\(_.id) come)) map(\(_.id) gone))
   doors =: concat(mapv(\(host-open(_.id _.dir)) come) mapv(\(host-close(_.id)) gone))
@@ -107,7 +111,7 @@ defn step(s in b):
     (s.in && get(in.pressed "f10")): fx(assoc(s "in" nil) host-pause(s.in))
     s.in: s
     (b && get-in(s ["seen" b.id "up"]) && get(in.pressed "e") && not(host-error(in b.id))):
-      fx(assoc(s "in" b.id) host-play(b.id) hash-map("cursor" "default"))
+      fx(assoc(s "in" b.id "in-at" s.t) host-play(b.id) hash-map("cursor" "default"))
     (get-in(in ["mouse" "pressed"]) && not(get-in(in ["mouse" "locked"]))): fx(walk(s in) hash-map("cursor" "lock"))
     else: walk(s in)
 
@@ -245,9 +249,13 @@ defn hud(s):
 
 defn view(s):
   if s.in:
-    vector(
-      host-viewport(s.in [0 0 W H] hash-map("input" true))
-      hash-map("rect" [0 0 300 30] "color" "#00000090")
-      hash-map("text" "F10  back to the street" "x" 12 "y" 7 "size" 2 "color" "#f0ecff"))
+    # The way back is told for four seconds, then leaves the game's own picture alone.
+    vec(concat(
+      vector(host-viewport(s.in [0 0 W H] hash-map("input" true)))
+      if(((s.t - get(s "in-at" 0)) < 4)
+        vector(
+          hash-map("rect" [0 0 300 30] "color" "#00000090")
+          hash-map("text" "F10  back to the street" "x" 12 "y" 7 "size" 2 "color" "#f0ecff"))
+        vector())))
     vec(concat(mapcat(\(if(get(_ "dir") vector(screen(s _) sign-img(_)) vector(sign-img(_)))) in-sight(s))
       vector(hash-map("group" conj(vec(street(s)) hash-map("post" STYLE "params" hash-map("night" NIGHT "rain" 0 "screen-x" 5.2 "screen-z0" Z0 "screen-step" STEP "screen-rows" ROWS))))) hud(s)))
