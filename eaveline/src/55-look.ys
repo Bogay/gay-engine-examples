@@ -47,12 +47,15 @@ defshader-fn garden(p wob aa moss):
 # Paddies: water with seedlings, green, gold, then stubble, by the season.
 # q is the place in the paddies' own turn, hub the middle of the one it is in.
 defshader-fn paddy(q hub wob aa season):
+  off =: abs((q - hub))
+  =>: paddy-in(q hub (min((2.8 - off.x) (2.1 - off.y)) + (wob * 0.16)) aa season)
+
+# The same with rim-d, how far it is to the bank round it.
+defshader-fn paddy-in(q hub rim-d aa season):
   spring =: step(season 0.5)
   summer =: step(0.5 season) * step(season 1.5)
   autumn =: step(1.5 season) * step(season 2.5)
   cold =: step(2.5 season)
-  off =: abs((q - hub))
-  rim-d =: min((2.8 - off.x) (2.1 - off.y)) + (wob * 0.16)
   shade-of =: hash(((hub.x * 3.1) + (hub.y * 7.7)))
   plants =: town/rule(q.x 0.46 0.07 aa) * smoothstep(0.3 0.5 noise2((q * vec2(1.5 5.5)))) * smoothstep(0.3 0.42 rim-d)
   soil =: mix(mix(mix(vec3(0.62 0.74 0.72) vec3(0.5 0.62 0.32) summer) vec3(0.84 0.68 0.34) autumn) vec3(0.6 0.5 0.38) cold) * (0.94 + (0.1 * shade-of))
@@ -162,8 +165,49 @@ defshader-fn hilly(bare p n high aa wob):
   crack =: smoothstep(0.05 0.02 abs((noise2(vec2(((p.x - p.y) * 1.6) (high * 1.1))) - 0.5)))
   =>: mix(earth mix(rock vec3(0.25 0.23 0.22) (crack * 0.7)) smoothstep(1.15 1.35 slope))
 
+# The earth between plants on a slope, hoed along it: red for tea (0), grey with splinters
+# of slate for vines (1).
+defshader-fn tilled(p high wob aa season stony):
+  lump =: noise2((p * 2.3))
+  red =: mix(vec3(0.7 0.47 0.31) vec3(0.6 0.39 0.27) lump)
+  grey =: mix(vec3(0.68 0.61 0.5) vec3(0.55 0.5 0.43) lump)
+  weed =: smoothstep(0.58 0.7 noise2(((p * 0.9) + 13))) * 0.55
+  earth =: mix(mix(red grey stony) vec3(0.55 0.62 0.36) (weed * step(season 2.5)))
+  hoed =: smoothstep(0.56 0.62 noise2(vec2(((high + (wob * 0.05)) * 9) ((p.x + p.y) * 0.5)))) * smoothstep(0.35 0.1 aa)
+  chip =: stony * smoothstep(0.72 0.76 noise2((p * vec2(4.5 6)))) * smoothstep(0.25 0.08 aa)
+  =>: mix(mix(earth (earth * 0.72) (hoed * 0.6)) vec3(0.36 0.38 0.42) (chip * 0.8))
+
+# A terrace, a paddy unless it is tilled: uv.x is how far it is to the wall that holds it, uv.y which
+# step it is on and which way the steps run.
+defshader terrace(uv color):
+  tilled-as =: param(float)    # `soil` in src/48-crops.ys, as for the ground
+  p =: world-pos.xz
+  aa =: length(fwidth(p)) * 0.6
+  wob =: (noise2((p * 1.7)) - 0.5) + ((noise2((p * 5.3)) - 0.5) * 0.4)
+  own =: floor((uv.y + 0.5))
+  turned =: step(0.5 fract((own * 0.5)))
+  q0 =: paddy-turn(p)
+  q =: mix(q0 q0.yx turned)
+  long =: 6.4
+  along =: (q.x / long) + hash((own * 1.7))
+  hub =: vec2(floor(along) own)
+  side =: (0.5 - abs((fract(along) - 0.5))) * long
+  rim-d =: min(uv.x side) + (wob * 0.12)
+  wet =:
+    reduce _ vec3(0 0 0) range(1):
+      fn(none once):
+        if (tilled-as > 0.5):
+          then: tilled(p (uv.x * 0.45) wob aa season (tilled-as - 1))
+          else: paddy-in(q hub rim-d aa season)
+  mid =: noise2(((p / 6.5) + 31))
+  snowy =:
+    reduce _ wet range(1):
+      fn(bare once): if((snow > 0.001) mix(bare (vec3(0.93 0.94 0.95) * (0.94 + (0.08 * mid))) (smoothstep(0.1 0.5 ((snow * 1.2) - (noise2((p * 0.8)) * 0.35))) * 0.9)) bare)
+  =>: vec4(town/print(town/lit(snowy dot(world-normal sun-dir) sunlit night)) 1)
+
 defshader ground(uv color):
   dry-crop =: param(float)     # 1 where the fields are of grain
+  tilled-as =: param(float)    # `soil` in src/48-crops.ys
   p =: world-pos.xz
   aa =: length(fwidth(p)) * 0.6
   wob =: (noise2((p * 1.7)) - 0.5) + ((noise2((p * 5.3)) - 0.5) * 0.4)
@@ -183,6 +227,8 @@ defshader ground(uv color):
     reduce _ vec3(0 0 0) range(1):
       fn(none once):
         cond:
+          ((abs(uv.x) > 0.12) && (plot.r > 0.5) && (tilled-as > 0.5)): tilled(p uv.x wob aa season (tilled-as - 1))
+          ((abs(uv.x) > 0.12) && (max(plot.r field) > 0.5)): grass(p mid autumn aa)
           ((field > 0.5) && (dry-crop > 0.5)): grain(q hub wob aa season)
           (field > 0.5): paddy(q hub wob aa season)
           (plot.g > 0.5): garden(p wob aa plot.b)

@@ -1,0 +1,294 @@
+!ys-0
+
+# Fields on a slope. On level ground a field is drawn by the ground's shader; where a
+# hill lies under it, the culture says what becomes of it with its key "slope":
+#
+#   "terrace" h   level steps h metres high, each held by a wall of fitted stones
+#   "plant"       {look trunk leaves} as a tree has them (src/36-things.ys), in
+#   "rows" h      rows along the slope, one for each h metres up, and more where it is gentle
+#   "soil"        what lies under them: 1 red earth, 2 stony earth; 0 or none is a paddy
+#
+# with a terrace, or plants, or both.
+#
+# It is made plot by plot, as the ground's mesh is, and again when something under a
+# plot changes:
+#
+#   s.crops   {plot {"from" what it was made of, "top" "wall" whether it has these meshes,
+#             "plants" [[x y z turn size] ...], "tilled" which of its corners lie in a field}}
+#   s.sowing  the plots that wait for that, and s.tilling the one in work
+
+FLAT =: 0.12           # metres of hill that a field takes no notice of
+FIELD-HALF =: 3.2
+OFF-PATH =: 2.1        # metres from a path's middle where fields end
+OFF-WATER =: 3.7
+
+# How far x, z lies inside a field: over 0 in one, and less near what isn't tilled.
+defn tilled-by(grid x z):
+  d =: FIELD-HALF - laid-dist(grid "field" x z (FIELD-HALF + 0.9))
+  =>: if((d <= -0.9) d min(d (laid-dist(grid "path" x z 6) - OFF-PATH) (laid-dist(grid "river" x z 7) - OFF-WATER)))
+
+# The level that a terrace h metres high has where the hills are y high.
+defn terrace-of(y h): h * step-of(y h)
+defn step-of(y h): int(clojure::math/ceil((y / h)))
+
+# How high one stands at x, z: on a terrace where there is one, else on the ground.
+defn stand-y(s x z):
+  y =: land-y(s.grid x z)
+  h =: when(get(s.grid "hills") get(ours(s "slope") "terrace"))
+  up =: when(h (y - rolling(x z)))
+  =>: if((h && (abs(up) > FLAT) && (tilled-by(s.grid x z) > 0) && free?(s x z 0.5)) (rolling(x z) + terrace-of(up h)) y)
+
+# The same by what is made, near enough for the brush's ring and quick to tell.
+defn ring-y(s x z):
+  y =: land-y(s.grid x z)
+  i =: int(floor(((x + HALF) / LAND-CELL)))
+  j =: int(floor(((z + HALF) / LAND-CELL)))
+  crop =: get(s.crops ((quot(j PLOT-CELLS) * PLOTS) + quot(i PLOT-CELLS)))
+  # After a change of place what is made is the old culture's for a moment.
+  h =: get(ours(s "slope") "terrace")
+  over =: when((h && get(crop "top")) nth(crop.tilled ((rem(j PLOT-CELLS) * (PLOT-CELLS + 1)) + rem(i PLOT-CELLS)) false))
+  up =: when(over (y - rolling(x z)))
+  =>: if((over && (abs(up) > FLAT)) (rolling(x z) + terrace-of(up h)) y)
+
+# ---- one plot
+
+# What lies under a plot: nothing is made again while it stays the same.
+defn crop-from(s k):
+  c =: plot-at(k)
+  x =: c.0 + (PLOT / 2)
+  z =: c.1 + (PLOT / 2)
+  h =: get(s.grid "hills")
+  # A field reaches 3.2 m from its line, and a piece may lie in the square next to it.
+  near-by =: \(laid-near(s.grid _ x z ((PLOT / 2) + 5)))
+  near =: near-by("field")
+  when (h && seq(near)):
+    under =: mapv(\(nth(h _)) hills-of(k))
+    when some(\(abs(_) > FLAT) under):
+      # A house of up to 30 m has its middle this near when it reaches the plot.
+      houses =: keep(\(let([p _.p] when(((abs((p.at.0 - x)) < 40) && (abs((p.at.2 - z)) < 40)) vector(p.kind p.at p.yaw p.len p.deep)))) vals(s.stand))
+      falls =: filter(\(p-dist([x z] _) < 24) get(s.grid "falls"))
+      =>: vector(s.culture near near-by("path") near-by("river") under vec(houses) vec(falls))
+
+# How far each corner of a plot's squares is from pieces of lines, up to r: for each
+# piece only the corners round it are asked, which are few.
+defn far-from(c pieces r):
+  n =: PLOT-CELLS + 1
+  first-of =: fn([a b from] max(0 int(clojure::math/ceil(((min(a b) - r - from) / LAND-CELL)))))
+  last-of =: fn([a b from] min((n - 1) int(floor((((max(a b) + r) - from) / LAND-CELL)))))
+  one =:
+    fn(out l):
+      _ ax az bx bz _ =: l
+      is =: range(first-of(ax bx c.0) (last-of(ax bx c.0) + 1))
+      =>:
+        loop [js range(first-of(az bz c.1) (last-of(az bz c.1) + 1)) out out]:
+          if seq(js):
+            then:
+              j =: first(js)
+              z =: c.1 + (j * LAND-CELL)
+              at =: j * n
+              =>: recur(rest(js) reduce(fn([out i] let([d p-near((c.0 + (i * LAND-CELL)) z ax az bx bz)] if((d < nth(out (at + i))) assoc(out (at + i) d) out))) out is))
+            else: out
+  =>: reduce(one vec(repeat((n * n) r)) pieces)
+
+# The corners of a plot's squares as [x z hill inside ground], row by row.
+defn crop-corners(s k):
+  c =: plot-at(k)
+  n =: PLOT-CELLS + 1
+  mid =: PLOT / 2
+  near =: \(laid-near(s.grid _ (c.0 + mid) (c.1 + mid) (mid + 6)))
+  ys =: land-heights(s.grid c.0 c.1 n LAND-CELL)
+  flat =: land-heights({} c.0 c.1 n LAND-CELL)
+  field =: far-from(c near("field") (FIELD-HALF + 0.9))
+  path =: far-from(c near("path") (OFF-PATH + 6))
+  river =: far-from(c near("river") (OFF-WATER + 6))
+  stands =: filter(\((abs((_.p.at.0 - c.0)) < 48) && (abs((_.p.at.2 - c.1)) < 48)) vals(s.stand))
+  clear? =: fn([x z] not(some(\(inside?(_ x z 0.7)) stands)))
+  =>:
+    vec:
+      for [j range(n) i range(n)]:
+        at =: (j * n) + i
+        x =: c.0 + (i * LAND-CELL)
+        z =: c.1 + (j * LAND-CELL)
+        y =: nth(nth(ys j) i)
+        d =: min((FIELD-HALF - nth(field at)) (nth(path at) - OFF-PATH) (nth(river at) - OFF-WATER))
+        =>: vector(x z (y - nth(nth(flat j) i)) if(((d > 0) && not(clear?(x z))) -0.5 d) y)
+
+# The part of a polygon where `of` (2 the hill, 3 inside) is over `least`, times `sign`.
+defn cut-off(poly of least sign):
+  over =: \((nth(_ of) - least) * sign)
+  if ((count(poly) == 3) && (over(nth(poly 0)) >= 0) && (over(nth(poly 1)) >= 0) && (over(nth(poly 2)) >= 0)):
+    then: poly
+    else:
+      side =:
+        fn(a b):
+          u =: over(a)
+          v =: over(b)
+          meet =: when(((u >= 0) != (v >= 0)) let([t (u / (u - v))] assoc(mapv(\(_1 + ((_2 - _1) * t)) a b) of least)))
+          =>: concat(when((u >= 0) [a]) when(meet [meet]))
+      =>: vec(mapcat(side poly concat(rest(poly) [first(poly)])))
+
+defn near-to?(a b): abs((a - b)) < 0.0005
+
+# A wall from a to b that looks along n, from the heights lo to hi over the rolling land.
+defn bank(a b n lo hi):
+  p q =: if(((((b.0 - a.0) * n.1) - ((b.1 - a.1) * n.0)) >= 0) vector(a b) vector(b a))
+  at =: fn([c y] vector(c.0 (rolling(c.0 c.1) + y) c.1))
+  # Along the wall by the place alone, so that the stones go on from piece to piece.
+  l =: p-dist(p q)
+  u =: \((_.0 * n.1) - (_.1 * n.0))
+  =>: quad(FITTED at(p lo) at(q lo) at(q hi) at(p hi) u(p) (u(p) + l) 0 (hi - lo))
+
+# How steep a value is over a triangle: [along x, along z].
+defn slant-of([a b c] of):
+  x1 =: b.0 - a.0
+  z1 =: b.1 - a.1
+  x2 =: c.0 - a.0
+  z2 =: c.1 - a.1
+  v1 =: nth(b of) - nth(a of)
+  v2 =: nth(c of) - nth(a of)
+  den =: (x1 * z2) - (x2 * z1)
+  =>: vector((((v1 * z2) - (v2 * z1)) / den) (((v2 * x1) - (v1 * x2)) / den))
+
+# The steps in one triangle of the ground: [polygons, walls]. A step fills the slope up
+# to its level, so that the ground lies under it, and has its wall where it is lowest.
+defn terraces-in(tri h):
+  inside =: cut-off(tri 3 0 1)
+  hs =: map(\(nth(_ 2)) inside)
+  if (empty?(hs) || (apply(max map(abs hs)) <= FLAT)):
+    then: vector([] [])
+    else:
+      g =: slant-of(tri 2)
+      steep =: max(0.02 clojure::math/hypot(g.0 g.1))
+      out =: slant-of(tri 3)
+      # The paddies of a step are parted across it, whichever way it runs (they lie
+      # 0.32 radians round, `paddy-turn` in src/55-look.ys).
+      across =: if((abs(((g.0 * 0.949) + (g.1 * 0.315))) > abs(((g.1 * 0.949) - (g.0 * 0.315)))) 1 0)
+      # The sides of a step's part that are walls: its lowest, and where the field ends.
+      side =:
+        fn([a b] low top):
+          =>: cond(
+            (p-dist(a b) < 0.001) nil
+            (near-to?(nth(a 2) low) && near-to?(nth(b 2) low)) bank(a b vector((0 - g.0) (0 - g.1)) (top - h) top)
+            (near-to?(nth(a 3) 0) && near-to?(nth(b 3) 0)) bank(a b vector((0 - out.0) (0 - out.1)) (min(nth(a 2) nth(b 2)) - 0.25) top)
+            true nil)
+      step =:
+        fn(k):
+          top =: k * h
+          low =: if((k == 1) FLAT (top - h))
+          high =: if((k == 0) (0 - FLAT) top)
+          poly =: cut-off(cut-off(inside 2 low 1) 2 high -1)
+          own =: (k * 2) + across + 100
+          pts =: mapv(\(vector(_.0 _.1 min(9 ((nth(_ 2) - low) / steep)))) poly)
+          =>: when((count(poly) > 2) vector(vector(top pts own) keep(\(side(_ low top)) partition(2 1 concat(poly [first(poly)])))))
+      made =: keep(step range(step-of(apply(min hs) h) (step-of(apply(max hs) h) + 1)))
+      =>: vector(map(first made) mapcat(second made))
+
+# The triangles of some of a plot's rows of squares, as the ground's mesh has them.
+defn crop-triangles(corners rows):
+  n =: PLOT-CELLS + 1
+  at =: \(nth(corners _))
+  =>:
+    mapcat _ range((n * first(rows)) (n * (last(rows) + 1))):
+      fn(a):
+        tilled? =: some(\(nth(at(_) 3) > 0) vector(a (a + 1) (a + n) min((a + n + 1) ((n * n) - 1))))
+        =>: when((tilled? && (rem(a n) < PLOT-CELLS)) vector(vector(at(a) at((a + n)) at((a + 1))) vector(at((a + 1)) at((a + n)) at((a + n + 1)))))
+
+defn tops-mesh(name tops):
+  fan =: fn([n from] mapcat(\(vector(from (from + _) (from + _ + 1))) range(1 (n - 1))))
+  froms =: reductions(+ 0 map(\(count(nth(_ 1))) tops))
+  =>: hash-map("mesh-make" name
+    "positions" vec(mapcat(fn([[y pts _]] mapcat(\(vector(_.0 (rolling(_.0 _.1) + y) _.1)) pts)) tops))
+    "uvs" vec(mapcat(fn([[_ pts own]] mapcat(\(vector(_.2 own)) pts)) tops))
+    "indices" vec(mapcat(fn([top from] fan(count(nth(top 1)) from)) tops froms)))
+
+# Plants in rows: each stands where a row's height crosses a side of a square, on the
+# sides that the row runs across, so they stand about a square apart.
+defn rows-in(corners how):
+  n =: PLOT-CELLS + 1
+  part =: how.rows / 4
+  # On a terrace none stands on the wall itself, and all are as high as it.
+  on-wall? =: \(how.terrace && (abs((_ - terrace-of(_ how.terrace))) < 0.01))
+  one =:
+    fn(at):
+      a =: nth(corners at)
+      east =: nth(corners (at + 1))
+      south =: nth(corners (at + n))
+      gx =: (nth(east 2) - nth(a 2)) / LAND-CELL
+      gz =: (nth(south 2) - nth(a 2)) / LAND-CELL
+      steep =: clojure::math/hypot(gx gz)
+      b =: if((abs(gz) >= abs(gx)) south east)
+      # Where it is gentle there are rows between the rows.
+      each =: cond((steep > 0.27) 4 (steep > 0.13) 2 true 1)
+      lo =: min(nth(a 2) nth(b 2))
+      hi =: max(nth(a 2) nth(b 2))
+      =>:
+        for [k range(step-of(lo part) step-of(hi part)) :when (rem((k + 2) each) == 0) :let [y (k * part) t ((y - nth(a 2)) / (nth(b 2) - nth(a 2))) c mapv(\(_1 + ((_2 - _1) * t)) a b)] :when ((abs(y) > FLAT) && (nth(c 3) > 0.35) && not(on-wall?(y)))]:
+          =>: vector(c.0 if(how.terrace (rolling(c.0 c.1) + terrace-of(y how.terrace)) nth(c 4)) c.1)
+  =>: mapcat(one for([j range(PLOT-CELLS) i range(PLOT-CELLS)] ((j * n) + i)))
+
+# What grows in a plot, from its corners and what `terraces-in` gave for its triangles:
+# [the plot's entry in s.crops, effects].
+defn crop-of(s job):
+  k corners how =: vector(job.k job.corners ours(s "slope"))
+  name =: \(str("crop." k "." _))
+  tops =: vec(mapcat(first job.made))
+  walls =: vec(mapcat(second job.made))
+  plant =: fn([[x y z]] let([seed ((x * 7.3) + (z * 3.1))] vector(x (y - 0.04) z (luck(seed 3) * 6.28) between(seed 4 0.82 1.15))))
+  =>: vector(
+    hash-map("from" job.from "top" boolean(seq(tops)) "wall" boolean(seq(walls)) "tilled" when(how.terrace mapv(\(nth(_ 3) > 0) corners)) "plants" when(how.plant mapv(plant rows-in(corners how))))
+    keep(identity vector(when(seq(tops) tops-mesh(name("top") tops)) when(seq(walls) quads-mesh(name("wall") walls)))))
+
+defn crop-free(k was): keep(identity vector(when(was.top hash-map("mesh-free" str("crop." k ".top"))) when(was.wall hash-map("mesh-free" str("crop." k ".wall")))))
+
+# ---- a little an update, so that nobody feels it
+
+# The plots in reach of a field.
+defn crops-due(s): when(get(s.grid "hills") set(mapcat(\(mapcat(plots-by sparse(_.pts))) filter(\(_.kind == "field") vals(s.lines)))))
+
+AT-ONCE =: 5           # rows of squares whose terraces are made in one update
+
+# [s effects]. The plot in work is s.tilling: its corners first, then the terraces of a
+# few rows at a time, then its meshes and plants.
+defn crops-step(s):
+  # Something changed, so every plot with a field is looked at anew.
+  s =: if(s.stale assoc(s "sowing" into(set(keys(s.crops)) crops-due(s))) s)
+  job =: s.tilling
+  cond:
+    contains?(set(["push" "plan"]) heap-job(s)): vector(s [])
+    (job && ours(s "slope").terrace && (job.row < PLOT-CELLS)):
+      made =: mapv(\(terraces-in(_ ours(s "slope").terrace)) crop-triangles(job.corners range(job.row (job.row + AT-ONCE))))
+      =>: vector(assoc(s "tilling" merge(job hash-map("row" (job.row + AT-ONCE) "made" into(job.made made)))) [])
+    job:
+      was =: get(s.crops job.k)
+      now made =: crop-of(s job)
+      gone =: crop-free(job.k hash-map("top" (get(was "top") && not(now.top)) "wall" (get(was "wall") && not(now.wall))))
+      =>: vector(merge(s hash-map("tilling" nil "stale" true "crops" assoc(s.crops job.k now))) into(vec(made) gone))
+    else: next-plot(s)
+
+# Looks at the plots that wait, up to the first that has to be made again.
+defn next-plot(s):
+  loop [s s]:
+    k =: first(s.sowing)
+    if nil?(k):
+      then: vector(s [])
+      else:
+        was =: get(s.crops k)
+        from =: crop-from(s k)
+        s =: assoc(s "sowing" disj(s.sowing k))
+        cond:
+          (from == get(was "from")): recur(s)
+          nil?(from): vector(merge(s hash-map("stale" true "crops" dissoc(s.crops k))) crop-free(k was))
+          else: vector(assoc(s "tilling" hash-map("k" k "from" from "corners" crop-corners(s k) "row" 0 "made" [])) [])
+
+defn soil-of(s): get(ours(s "slope") "soil") || 0
+
+# What of it is drawn, among the things that stand still.
+defn crops-view(s look):
+  plants =: vec(mapcat(\(val(_).plants) s.crops))
+  mesh =: fn([part shader look] map(\(styled(hash-map("mesh" str("crop." key(_) "." part)) shader look)) filter(\(get(val(_) part)) s.crops)))
+  batch =: hash-map("meshes" vec(mapcat(\(take(3 _)) plants)) "rots" mapv(\(nth(_ 3)) plants) "scales" mapv(\(nth(_ 4)) plants))
+  =>: concat(
+    mesh("top" "terrace" assoc-in(look ["params" "tilled-as"] soil-of(s))) mesh("wall" "town" look)
+    when(seq(plants) vector(
+      styled(assoc(batch "mesh" mesh-of(look "crop-trunk")) "town" look)
+      styled(assoc(batch "mesh" mesh-of(look "crop-leaves")) "leaves" assoc-in(look ["params" "kind"] get-in(ours(s "slope") ["plant" "look"]))))))

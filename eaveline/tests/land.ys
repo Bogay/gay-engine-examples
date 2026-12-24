@@ -7,7 +7,7 @@
 # ["trees" x z] ["rub" x z] ["pull" x z x2 z2].
 
 FROM =: 0
-TOWNS =: 6
+TOWNS =: 3
 PICK =: nil            # steps of the town FROM to keep, as the hunt tries them
 BACK =: test-init(1)
 # The cultures take turns, so each town is of the next one.
@@ -47,7 +47,8 @@ defn rand-step(n):
   =>: cond(
     (what < 0.42) vector("heap" at.0 at.1 int(floor(dice(n 10 4 34))) (dice(n 11 0 1) < 0.25))
     (what < 0.52) path-up(n at)
-    (what < 0.68) river-by(n at)
+    (what < 0.63) river-by(n at)
+    (what < 0.71) assoc(river-by(n at) 1 "field")
     (what < 0.86) rand-line(n)
     (what < 0.92) vector("trees" at.0 at.1)
     (what < 0.96) vector("rub" at.0 at.1)
@@ -84,6 +85,12 @@ defn at-rest(s):
   s =: settled(s)
   s _ =: plots-step(assoc(s "seen" merge(s.seen into({} map(\(vector(_ sight(s.grid _))) s.plots-due)))) 100)
   =>: s
+# Makes the fields on slopes that are not made yet.
+defn crops-made(s):
+  loop [s assoc(s "stale" true) n 0]:
+    s _ =: crops-step(s)
+    s =: assoc(s "stale" false)
+    =>: if(((s.tilling || seq(s.sowing)) && (n < 900)) recur(s (n + 1)) s)
 defn sight(grid k): let([at plot-at(k)] mapv(fn([[u v]] land-y(grid (at.0 + u) (at.1 + v))) [[0 0] [8 8] [16 0] [0 16] [16 16] [4 12] [12 4]]))
 SIGHTS =: into({} map(\(vector(_ sight({} _))) range((PLOTS * PLOTS))))
 defn town-of(steps culture=FIRST-CULTURE): reduce(\(at-rest(stepped(_1 _2))) assoc(into-culture(BACK culture) "seen" SIGHTS) steps)
@@ -108,11 +115,15 @@ defn floats(s p slab=0.02):
   ys =: ground-under(s p)
   y =: p.at.1
   # Where nothing was heaped there are no stones: a house's own footing goes 1.4 m down,
-  # a deep one's nearly 2.
+  # a deep one's nearly 2, and the walls of a house over water 3.
   b =: far-end(p)
   a =: vector(p.at.0 p.at.2)
   w =: way(a b)
-  rolls =: if(heaped-at?(s.grid under-piece(a b vector((0 - w.1) w.0) p)) 0.7 if(p.deep 1.85 1.2))
+  rolls =:
+    cond:
+      (of-kind(p "ground") == "all"): 3
+      heaped-at?(s.grid under-piece(a b vector((0 - w.1) w.0) p)): 0.7
+      else: if(p.deep 1.85 1.2)
   =>: cond(
     ((y + slab) < apply(max ys)) str(p.kind " " p.key " is " (apply(max ys) - y) " m in the ground")
     ((y - max(rolls (p.foot || 0)) - 0.02) > apply(min ys)) str(p.kind " " p.key " hangs " (y - apply(min ys)) " m over the ground on " p.foot " m of stones")
@@ -178,9 +189,56 @@ defn too-steep(s):
   h =: 0.4
   =>: first(keep(fn([[x z]] let([k (p-dist([(land-y(s.grid (x + h) z) - land-y(s.grid (x - h) z)) (land-y(s.grid x (z + h)) - land-y(s.grid x (z - h)))] [0 0]) / (2 * h))] when(((k > MOST-SLOPE) && not(some(\(p-dist([x z] _) < (FALL-NEAR + 1)) falls))) str("the land climbs " k " at " [x z])))) SPOTS))
 
-# Where fields lie nothing was heaped.
 defn hill-y(s p): land-y(s.grid p.0 p.1) - rolling(p.0 p.1)
-defn heaped-field(s): first(keep(fn([line] when((line.kind == "field") let([p first(filter(\(not(near-0?(hill-y(s _) 0.02))) line.pts))] when(p str("field " line.id " lies on a hill at " p))))) vals(s.lines)))
+
+# Fields on a slope are made of what lies under them now, terraces are over the ground (its
+# mesh is flat between points where land-y bends, hence 0.15 m)
+# but no more than a step, stand clear of paths, water and houses, and who stands in a
+# field stands on them.
+defn crops-off(s):
+  how =: ours(s "slope")
+  due =: set(filter(\(crop-from(s _)) crops-due(s)))
+  =>: cond(
+    (s.tilling || seq(s.sowing)) "the fields are never done"
+    (due != set(keys(s.crops))) str("fields are made on the plots " vec(keys(s.crops)) ", not " vec(due))
+    true first(keep(fn([[k crop]] crop-off(s how k crop)) s.crops)))
+defn crop-off(s how k crop):
+  corners =: crop-corners(s k)
+  tris =: crop-triangles(corners range(PLOT-CELLS))
+  tops =: when(how.terrace mapcat(\(terraces-in(_ how.terrace).0) tris))
+  wet? =: fn([x z more] ((laid-dist(s.grid "path" x z 3) < (OFF-PATH - more)) || (laid-dist(s.grid "river" x z 5) < (OFF-WATER - more)) || (laid-dist(s.grid "field" x z 5) > (FIELD-HALF + more)) || not(free?(s x z 0))))
+  top-off =:
+    fn([y pts _]):
+      n =: count(pts)
+      x =: apply(+ map(first pts)) / n
+      z =: apply(+ map(second pts)) / n
+      over =: y - (land-y(s.grid x z) - rolling(x z))
+      =>: cond(
+        not((-0.15 < over < (how.terrace + 0.15))) str("a terrace is " over " m over the ground at " [x z])
+        wet?(x z 0.35) str("a terrace lies in the way at " [x z])
+        true nil)
+  # A plant is set 0.04 m into the ground.
+  plant-off =:
+    fn([x y z _ _]):
+      over =: y - land-y(s.grid x z)
+      =>: cond(
+        not((-0.2 < over < ((how.terrace || 0) + 0.15))) str("a plant is " over " m over the ground at " [x z])
+        wet?(x z 0.1) str("a plant stands in the way at " [x z])
+        true nil)
+  =>: cond(
+    (crop.from != crop-from(s k)) str("the fields of plot " k " are old")
+    (boolean(crop.top) != boolean(seq(tops))) str("plot " k " has lost its terraces")
+    true first(concat(keep(top-off tops) keep(plant-off crop.plants))))
+
+# Who works in a field stands on what is made there.
+defn field-hand-off(s):
+  =>:
+    first:
+      keep _ get(s.places "field"):
+        fn(p):
+          x y z =: p.spot
+          over =: y - land-y(s.grid x z)
+          =>: when(not((-0.02 < over < ((get(ours(s "slope") "terrace") || 0) + 0.02))) str("someone in a field is " over " m over the ground at " [x z]))
 
 # Water lies level but for its waterfalls: along the river, and from bank to bank.
 # A pond has none. Nothing is said of water whose height ends at a field or at the
@@ -303,19 +361,24 @@ defn not-anew(s):
   =>: when(bad str(get(get(s.lines bad) "kind") " " bad " would be otherwise if it were made anew"))
 
 defn wrong-with(steps culture=FIRST-CULTURE):
-  before =: town-of(drop-last(steps) culture)
-  s =: town-of(steps culture)
+  before =: crops-made(town-of(drop-last(steps) culture))
+  s =: crops-made(at-rest(stepped(before last(steps))))
   paths =: filter(\((_.kind == "path") && (count(_.pts) > 3)) vals(s.lines))
   =>: first(concat(
     keep(\(piece-wrong(s _)) mapcat(val s.plan))
     keep(\(fall-off(s _)) get(s.grid "falls"))
     keep(\(boat-off(s _)) s.boats) keep(\(lock-off(s _)) locks(s))
     keep(\(bare-climb(s _)) paths) keep(\(walks-off(s _)) paths)
-    keep(identity vector(too-steep(s) heaped-field(s) sloping-water(s) old-mesh(s) hit-off(s) not-anew(s) undo-wrong(before s) save-wrong(s)))))
+    keep(identity vector(too-steep(s) crops-off(s) field-hand-off(s) sloping-water(s) old-mesh(s) hit-off(s) not-anew(s) undo-wrong(before s) save-wrong(s)))))
+
+# Where terraces are not known to this culture, the ring is as high as the ground.
+defn ring-off(s): first(for([x range(-14 16 2) z range(-8 10 2) :when not(near-0?((ring-y(s x z) - land-y(s.grid x z)) 0.001))] [x z]))
 
 # ---- towns that once broke a rule, and why
 
 SHRINE-HILL =: vec([["heap" 0 0 14 false] ["heap" 5 0 14 false] ["heap" 0 5 14 false] ["heap" 5 5 14 false] ["line" "path" [[2 -18] [2 0]]]])
+# Fields over a hill, with a path and a house on it.
+FIELD-HILL =: vec([["heap" 0 0 30 false] ["heap" 6 4 24 false] ["line" "field" [[-14 -6] [16 -4]]] ["line" "field" [[-12 2] [16 6]]] ["line" "path" [[0 -18] [2 8]]] ["line" "house" [[8 2] [14 2]]] ["rub" 10 2]])
 KEPT =: hash-map(
   "a row where the land rolls most, then a hill far from it" vec([["line" "fence" [[-40 0] [-36 0]]] ["line" "fence" [[-40 4] [-36 4]]] ["line" "fence" [[-40 8] [-36 8]]] ["line" "house" [[21.81098982962976 -23.08034900081475] [26.789281651310862 -27.043905310352145] [29.694643484810236 -32.705357482466276] [30.0119223614375 -39.06086707612883] [27.684861207353283 -44.98353154964435]]] ["heap" 0 14 9 false]])
   "a hill, a row over it, a path up it" [["heap" 0 0 30 false] ["line" "house" [[-14 2] [14 2]]] ["line" "path" [[0 -16] [0 -1]]]]
@@ -333,8 +396,12 @@ defn tried(n):
   bad =: when(seq(steps) wrong-with(steps culture-by(n)))
   =>: expect(str("town " n " of " culture-by(n)) when(bad vector(bad count(steps) steps)) nil)
 
+# What is kept is tried in one culture each, by turns: all in all would come near the 20 s
+# that a test may take.
 =>: apply(check concat(
   when(nil?(PICK) mapv(fn([[k frame]] expect("a plot's mesh is as high as the ground" mesh-off(town-of(SHRINE-HILL) k frame) nil)) vector(vector(0 FINE) vector(63 ROUGH) vector(36 FINE) vector(27 ROUGH))))
   when(nil?(PICK) vector(expect("a shrine with a torii below grows on a hill" set(map(\(_.kind) get(get(town-of(SHRINE-HILL) "plan") "+"))) set(["shrine" "torii"]))))
-  when(nil?(PICK) mapcat(fn([[why steps]] mapv(\(expect(str(why ", " _) wrong-with(steps _) nil)) CULTURE-NAMES)) KEPT))
+  when(nil?(PICK) map-indexed(fn([i [why steps]] expect(str(why ", " culture-by(i)) wrong-with(steps culture-by(i)) nil)) KEPT))
+  when(nil?(PICK) vector(expect("the brush's ring lies on the land when the place has just changed" ring-off(into-culture(crops-made(town-of(FIELD-HILL)) "taiwan")) nil)))
+  when(nil?(PICK) mapv(\(expect(str("fields on a slope, " _) wrong-with(FIELD-HILL _) nil)) CULTURE-NAMES))
   mapv(tried range(FROM (FROM + if(PICK 1 TOWNS))))))

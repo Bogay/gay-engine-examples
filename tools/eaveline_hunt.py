@@ -62,7 +62,8 @@ def hunt(n, end):
     """One town: None when the time is over, else what is wrong with the fewest steps."""
     if time.time() > end:
         return None
-    said = run(n, 1)
+    # With steps picked, all of them here, the test leaves out the towns it keeps.
+    said = run(n, 1, range(99))
     count = re.search(r"town \d+ of \w+ -- got \[.*?\" (\d+) \[\[", said)
     if said and not count:
         raise SystemExit(f"the test itself does not run:\n{said}")

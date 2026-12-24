@@ -21,7 +21,7 @@ and so under another name, Almendra (`assets/burg-OFL.txt`).
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
-| Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near fields and castle walls; a river is lifted and falls in steps |
+| Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near castle walls; a river is lifted and falls in steps, and a field on it is laid out as the place does it: rice terraces, rows of tea or a vineyard |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
 | A new town, and where it is | the seal 白: a page with a picture of each place. A click beside them keeps your town, and Ctrl+Z brings back one that made way |
@@ -56,12 +56,17 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   makes it a street, and a river's piece under a lot makes that a gallery.
 - **The land is a sheet of heights** 4 m apart (`src/12-hills.ys`), and `land-y` is the one place that says how high it
   is. A house stands on its highest corner, with a wall of stones down to the lowest (`src/39-slopes.ys`); where a
-  path climbs more than 3 in 10 its points become stairs. What is kept is what the hand heaped. Fields and castles
+  path climbs more than 3 in 10 its points become stairs. What is kept is what the hand heaped. Castles
   take level ground out of that each time, so a hill comes back when they are rubbed out.
 - **Water lies level, so a lifted river falls** (`src/13-water.ys`). A river is cut into beds of about 10 m, each as high as the
   hills on it and beside it. Beds that hardly differ join, and where two still do there is a waterfall. Beds stay
   as one where a path goes over or two rivers meet, so a bridge never stands on a fall. All of it comes from the
   lines and the hills each time, and nothing of it is saved.
+- **A field on a hill** (`src/48-crops.ys`) is cut from the ground's own triangles: each is clipped to the field and to
+  steps of one height, which gives level terraces and the walls that hold them. Rows of plants stand where such heights
+  cross the squares of the ground, so they follow the slope. A culture says with its key `slope` which of the two it has:
+  Edo terraces for rice, Taiwan rows of tea on the bare slope, and the castle town both, vines on terraces. It is
+  made for a plot of 16 m at a time and spread over several updates, and all of it comes from the lines and the hills.
 - **One house set down alone** looks round before it is built (`plugins/edo/28-lone.ys`). Its floors, the
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
   a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
@@ -120,6 +125,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - **People know what is over them.** The residents walk under the arcades, others when it rains (`src/41-arcade.ys`).
 - **A row of shops with two floors or more has a wall of glazed tiles at one end**, if there is room before it. A click opens it as
   a small game, and the wall keeps the tiles as they were left (`plugins/taiwan/50-tiles-game.ys`).
+- **Tea grows on slopes**, in rows of single low bushes on red earth. That it was grown there is sure; how it was planted about
+  1910 I found no source for, so the rows are a guess after later tea gardens.
 - It is a toy with the air of a time, not a model of a place. The electric light and the brick and stucco fronts belong to the
   years after 1905, glazed tiles came from about 1915. The boards over the shops name goods, not real shops.
 
@@ -133,6 +140,9 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   how far its gates are open. A boat stops where it has to wait and asks for the level that it needs, and the water moves towards what is asked.
 - **One house alone** becomes a farm, a church, a market hall or a windmill (`plugins/europe/28-lone.ys`), by its floors, its neighbours
   and how high it stands.
+- **A hill gets a vineyard**: dry stone walls, as on the Mosel, where parts of
+  [those at Winningen](https://www.winesofgermany.com/our-regions/highlight-of-wine-culture/403/winninger-vineyard-terraces)
+  are probably of the 13th to 15th century, and each vine on a stake of its own.
 - It is a toy too: a mixture of towns in the south of Germany, with things from about 1450 to 1600 side by side. The flags and signs are made up.
 
 ## Files
@@ -151,7 +161,7 @@ tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
 `tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys` and `tests/europe.ys` the same for the other two. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
-level but for its falls, nobody walks on air, and undo and a saved town
+level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
 the steps that do it. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs.
 
