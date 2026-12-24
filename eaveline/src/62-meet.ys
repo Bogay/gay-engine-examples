@@ -27,7 +27,7 @@ RUN-V =: 6.5           # metres a second over the roofs
 
 defn meet-of(s): ours(s "meet")
 defn met-in(s): get(s.met s.culture hash-set())
-defn tale-of(s id): first(filter(\(_.id == id) meet-of(s).tales))
+defn tale-of(s id): first(filter(\(_.id == id) concat(meet-of(s).tales meet-of(s).guests)))
 defn eyes-to(s at): p-dist(vector(s.stroll.x s.stroll.z) vector(at.0 at.2))
 
 # ---- who can be talked to
@@ -47,7 +47,9 @@ defn folk-near(s m):
     who =: when(best get(s.folk best.key))
     to =: when(who v3-sub(vector(who.at.0 (who.at.1 + 1.4) who.at.2) vector(w.x w.y w.z)))
     hit =: when(who aim-at(s hash-map("origin" vector(w.x w.y w.z) "dir" v3-norm(to))))
-    =>: when((who && not((hit && hit.piece && (hit.t < (v3-len(to) - 0.6))))) best)
+    # A house is one block to a ray, with its arcade, but who stands under the arcade is in the open.
+    open =: hit && hit.piece && of-kind(hit.piece "street") && arcade-floor(s who.at.0 who.at.2)
+    =>: when((who && (open || not((hit && hit.piece && (hit.t < (v3-len(to) - 0.6)))))) best)
 
 # Of a game or a burner and of somebody, whatever is nearer to the pointer.
 defn mark-near(s m):
@@ -92,13 +94,14 @@ defn small-talk(s who):
 
 # What a click on somebody begins: {"lines" "tale" "ends"}.
 defn speech(s who):
-  brings =: when((s.hand && s.hand.tale) tale-of(s s.hand.tale))
+  brings =: when((s.hand && s.hand.tale && nil?(who.guest)) tale-of(s s.hand.tale))
   if (brings && has-job?(brings.to who) && (s.hand.from != who.n)):
     then: hash-map("lines" brings.thanks "tale" brings.id "ends" "brought")
     else:
       told =: fn([tale] let([shown when(tale.leads way-shown(s who tale))] when((nil?(tale.leads) || shown) vector(tale shown))))
       tale shown =: first(keep(told filter(\(tells?(s who _)) sort-by(\(if((_.hours || _.season) 0 1)) meet-of(s).tales))))
       =>: cond(
+        who.guest guest-speech(s who)
         nil?(tale) hash-map("lines" small-talk(s who))
         shown hash-map("lines" tale.words "tale" tale.id "ends" "leads" "shown" shown)
         tale.to hash-map("lines" tale.words "tale" tale.id "ends" "given")
@@ -202,7 +205,7 @@ defn heeds(s who dt):
   =>: when((talks || waits) assoc(who "yaw" turn-to(who.yaw clojure::math/atan2((w.x - who.at.0) (w.z - who.at.2)) min(1 (dt * 6)))))
 
 # Whether somebody is not free to think of something else to do.
-defn busy?(s who): boolean((who.guide || (s.stroll && s.stroll.talk && (s.stroll.talk.n == who.n))))
+defn busy?(s who): boolean((who.guide || who.guest || (s.stroll && s.stroll.talk && (s.stroll.talk.n == who.n))))
 
 # A guide who has come to the place shows it once the walker is there too. Nobody guides who has
 # lost the way, or whom the walker has left.
@@ -220,7 +223,7 @@ defn guide-step(s who):
 
 defn meet-step(s):
   guide =: when(meet-of(s) first(filter(\(_.guide) s.folk)))
-  s =: if(guide guide-step(s guide) s)
+  s =: guest-step(if(guide guide-step(s guide) s))
   s =: if((s.hand && s.hand.for && ((s.t - s.hand.t) > s.hand.for)) assoc(s "hand" nil) s)
   =>: if((s.sight && ((s.t - s.sight.t) > SIGHT-T)) assoc(s "sight" nil) s)
 
@@ -271,7 +274,7 @@ defn hand-view(s look):
           when((lamp && (look.night > 0.05)) hash-map("billboards" v3-add(at v3-scale(ahead 1.4)) "billboard" "white" "w" 5 "h" 5 "blend" "add" "unlit" true "shader" "glow" "params" {"night" look.night}))
     else: nil
 
-defn meet-view(s look): keep(identity conj(vec(hand-view(s look)) sight-view(s look)))
+defn meet-view(s look): keep(identity concat(hand-view(s look) vector(sight-view(s look)) guest-view(s look)))
 
 # ---- on the sheet
 
@@ -294,33 +297,48 @@ defn talk-view(s):
     when(seen vector(hash-map("poly" vector((tip - 9) ((y + h) - 1) (tip + 9) ((y + h) - 1) tip (y + h + 15)) "color" PAPER-COLOR)))
     vector(
       hash-map("rect" vector(x y w h) "color" PAPER-COLOR "radius" 6)
-      word(get(ours(s "folk").words who.job) (x + 18) (y + 10) 14 {"color" "#b8402c"}))
+      word((who.title || get(ours(s "folk").words who.job)) (x + 18) (y + 10) 14 {"color" "#b8402c"}))
     map-indexed(\(word(_2 (x + 18) (y + 32 + (_1 * 26)) 19)) lines)
     when((((talk.k + 1) < count(talk.lines)) && ((s.t - talk.at) > 0.6)) vector(hash-map("poly" vector(((x + w) - 26) ((y + h) - 17) ((x + w) - 14) ((y + h) - 17) ((x + w) - 20) ((y + h) - 9)) "color" SEAL))))
 
 defn hand-words(s): when(s.hand str("You carry " s.hand.called "."))
 
+# The book has the town's own tales on its first page, and on those after it whoever came from
+# elsewhere, three to a page. s.stroll.book is the page.
 BOOK-BOX =:: [290, 96, 700, 0]
 BOOK-ROW =: 112
+GUEST-ROW =: 156
+defn book-pages(s): vec(cons(meet-of(s).tales partition-all(3 meet-of(s).guests)))
+
+defn book-turned(s by):
+  page =: s.stroll.book + by
+  =>: assoc(s "stroll" assoc(s.stroll "book" when(((0 <= page) && (page < count(book-pages(s)))) page)))
+
 defn book-view(s):
-  x y w _ =: BOOK-BOX
-  tales =: meet-of(s).tales
-  h =: 128 + (BOOK-ROW * count(tales))
+  x _ w _ =: BOOK-BOX
+  pages =: book-pages(s)
+  page =: s.stroll.book
+  tales =: nth(pages page)
+  high =: if((page == 0) BOOK-ROW GUEST-ROW)
+  h =: 128 + (high * count(tales))
+  y =: if((page == 0) BOOK-BOX.1 58)
   font =: ours(s "font")
+  got? =: \(contains?(met-in(s) _.id))
   row =:
     fn(i tale):
-      got =: contains?(met-in(s) tale.id)
-      top =: y + 92 + (i * BOOK-ROW)
+      got =: got?(tale)
+      top =: y + 92 + (i * high)
       =>: concat(
         vector(
           hash-map("rect" vector((x + 42) top 64 64) "color" if(got SEAL [0.55 0.45 0.35 0.12]) "radius" 5)
           word(if(got tale.sign "?") (x + 74) (top + if(got 8 16)) if(got 42 28) hash-map("align" "center" "color" if(got "#f7ecd2" "#8a7660")))
           word(if(got tale.name "Not met yet") (x + 132) (top + 2) 21 hash-map("color" if(got INK "#8a7660"))))
-        paragraphs(font vector(if(got tale.about tale.hint)) (x + 132) (top + 34) (w - 180) 17 24 0))
+        paragraphs(font vector(if(got tale.about tale.hint)) (x + 132) (top + 34) (w - 180) if((page == 0) 17 16) if((page == 0) 24 22) 0))
   =>: concat(
     vector(
       hash-map("rect" vector(x y w h) "color" "#f3e9d0" "radius" 4)
       hash-map("rect" vector(x y w h) "color" INK "fill" false "line" 2 "radius" 4)
-      word("The book of the walk" (x + 42) (y + 26) 28)
-      word(str("Met so far, " count(met-in(s)) " of " count(tales)) ((x + w) - 42) (y + 34) 18 {"align" "right"}))
+      word(if((page == 0) "The book of the walk" "Strangers passing through") (x + 42) (y + 26) 28)
+      word(str("Met so far, " count(filter(got? tales)) " of " count(tales)) ((x + w) - 42) (y + 34) 18 {"align" "right"}))
+    when((count(pages) > 1) vector(word(str((page + 1) " / " count(pages)) (x + (w / 2)) ((y + h) - 30) 16 {"align" "center" "color" "#8a7660"})))
     apply(concat map-indexed(row tales)))

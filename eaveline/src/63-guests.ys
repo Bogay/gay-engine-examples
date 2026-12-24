@@ -1,0 +1,123 @@
+!ys-0
+
+# Strangers who pass through a town while somebody walks in it: people of its history, one at a time
+# and each only until the walker has spoken to them. Nobody says who they are. That stands in the book
+# of the walk, with what is known about them and what is only told. A culture says it in "meet":
+#   "guests" [{"id" "sign" "name" "hint" "about", as a tale has them (src/62-meet.ys)
+#              "title" what is seen of them  "words"  "later" what they say once they are met
+#              "mesh"  "tall" 1 if nothing else  "at" [kinds of place]  "hours" [from to]  "season"
+#              "roams" metres a second when they walk from place to place
+#              "with" [{"mesh" "side" "ahead" "turn"}] what stands beside them, or
+#              "after" [{"mesh" "behind"}] who follows them so many metres behind}]
+#
+# A guest is one of s.folk, the last, with "guest" (the id), "mesh", "tall", "title", "until" and, when
+# they roam, "trail": where they have been, a point for each TRAIL metres.
+
+FIRST-GUEST =: 40      # seconds on foot before the first of them comes
+NEXT-GUEST =: 75       # and from one to the next
+GUEST-STAY =: 170      # how long they stay
+GUEST-NEAR =: 14       # metres from the walker, at least so many when they come
+GUEST-FAR =: 42        # and at most
+TRAIL =: 0.25
+
+defn guests-of(s): meet-of(s).guests
+defn guest-in(s): first(filter(\(_.guest) s.folk))
+
+# Whether the walker could see a spot, if nothing stood before it.
+defn in-sight?(s at):
+  w =: s.stroll
+  look =: look-way(w.yaw 0)
+  dx =: at.0 - w.x
+  dz =: at.2 - w.z
+  =>: ((dx * look.0) + (dz * look.2)) > (0.45 * p-dist([0 0] [dx dz]))
+
+# Where a guest may come to: a place of theirs, neither close nor in sight, where nobody stands.
+defn guest-place(s guest):
+  free? =: fn([p] every?(\(p-dist([_.at.0 _.at.2] [p.spot.0 p.spot.2]) > 1.2) folk-out(s)))
+  ok? =: \(not(_.inside) && (GUEST-NEAR < eyes-to(s _.spot) < GUEST-FAR) && not(in-sight?(s _.spot)) && free?(_))
+  all =: filterv(ok? mapcat(\(get(s.places _ [])) guest.at))
+  =>: when(seq(all) nth(all rem(int(s.t) count(all))))
+
+defn guest-now?(s guest): not(contains?(met-in(s) guest.id)) && in-hours?(s.hour guest.hours) && (nil?(guest.season) || (guest.season == s.season))
+
+# At the water they look out over it, as everybody does; before a house or a shrine they turn their
+# back to it, with what they have between them and the street.
+LOOK-OUT =: set(["bridge" "landing"])
+defn come(s guest place):
+  yaw =: place.yaw + if(contains?(LOOK-OUT place.kind) 0 3.14159)
+  who =: hash-map(
+    "n" count(s.folk) "job" "guest" "guest" guest.id "mesh" guest.mesh "tall" (guest.tall || 1) "title" guest.title
+    "home" place "goal" place "state" "stay" "at" place.spot "yaw" yaw "face" yaw "v" (guest.roams || 1)
+    "early" 0 "picks" 0 "met" 0 "until" (s.t + if(guest.roams 1 GUEST-STAY)) "stay" 3 "goes" (s.t + GUEST-STAY) "trail" [])
+  =>: assoc(s "folk" conj(vec(s.folk) who))
+
+defn gone(s): merge(s hash-map("folk" filterv(\(nil?(_.guest)) s.folk) "stroll" (s.stroll && assoc(s.stroll "guest-t" (s.t + NEXT-GUEST)))))
+
+# From one of their places to the next, as long as there is a way.
+defn roam(s who guest):
+  far =: \(p-dist([who.at.0 who.at.2] [_.spot.0 _.spot.2]))
+  all =: take(4 sort-by(far filter(\(not(_.inside) && (_.key != who.goal.key) && (far(_) > 6)) mapcat(\(get(s.places _ [])) guest.at))))
+  n =: count(all)
+  to =: when((n > 0) nth(all rem((who.picks * 3) n)))
+  way =: when(to way-to(s who to))
+  =>: merge(who hash-map("picks" (who.picks + 1)) if(way hash-map("goal" to "way" way "k" 0 "state" "walk") hash-map("until" (s.t + 2))))
+
+defn trailed(who):
+  was =: last(who.trail)
+  if (was && (p-dist([was.0 was.2] [who.at.0 who.at.2]) < TRAIL)):
+    then: who
+    else: assoc(who "trail" vec(take-last(40 conj(who.trail conj(vec(who.at) who.yaw)))))
+
+defn guest-step(s):
+  who =: guest-in(s)
+  guest =: when(who first(filter(\(_.id == who.guest) guests-of(s))))
+  w =: s.stroll
+  cond:
+    (nil?(who) && (nil?(w) || nil?(guests-of(s)))): s
+    nil?(who):
+      due =: w.guest-t || (w.t + FIRST-GUEST)
+      if ((s.t < due) || w.talk || w.boat || w.offer || s.gather):
+        then: s
+        else:
+          all =: filterv(\(guest-now?(s _)) guests-of(s))
+          one =: when(seq(all) nth(all rem(int((s.t * 1.37)) count(all))))
+          place =: when(one guest-place(s one))
+          # Nowhere to come to, or nobody left: looked at again a little later.
+          =>: if(place come(s one place) assoc-in(s ["stroll" "guest-t"] (s.t + 3)))
+    (nil?(w) || nil?(guest)): gone(s)
+    (w.talk && (w.talk.n == who.n)): s
+    # They go when nobody looks.
+    ((eyes-to(s who.at) > (GUEST-FAR + 12)) || (((s.t > who.goes) || contains?(met-in(s) who.guest)) && (eyes-to(s who.at) > 9) && not(in-sight?(s who.at)))): gone(s)
+    guest.roams:
+      who =: if(((who.state == "stay") && (s.t > who.until)) roam(s who guest) who)
+      =>: assoc(s "folk" assoc(s.folk who.n trailed(who)))
+    else: s
+
+defn guest-speech(s who):
+  guest =: first(filter(\(_.id == who.guest) guests-of(s)))
+  =>: if(contains?(met-in(s) guest.id) hash-map("lines" guest.later) hash-map("lines" guest.words "tale" guest.id "ends" "kept"))
+
+# ---- the picture: what is with them. They themselves are drawn with the residents.
+
+# Where a follower walks, so many metres behind: [x y z yaw].
+defn behind-at(who far):
+  n =: count(who.trail)
+  =>: when((n > 0) nth(who.trail max(0 (n - (1 + int((far / TRAIL)))))))
+
+defn guest-view(s look):
+  who =: guest-in(s)
+  guest =: when(who first(filter(\(_.id == who.guest) guests-of(s))))
+  thing =: fn([mesh at yaw k] styled(hash-map("mesh" mesh-of(look mesh) "meshes" at "rots" leaning(yaw 0) "scales" vector(k k k)) "town" look))
+  yaw =: when(guest who.face)
+  beside =:
+    fn(it):
+      x =: who.at.0 + (sin(yaw) * it.ahead) + (cos(yaw) * it.side)
+      z =: who.at.2 + ((cos(yaw) * it.ahead) - (sin(yaw) * it.side))
+      =>: thing(it.mesh vector(x floor-at(s x z) z) (yaw + (it.turn || 0)) (it.size || 1))
+  after =:
+    fn(it):
+      at =: behind-at(who it.behind)
+      bob =: if((who.state == "walk") (0.05 * abs(sin(((s.t * 6) + it.behind)))) 0)
+      # Before the leader has gone so far, all of them would stand in one spot.
+      =>: when((at && (p-dist([at.0 at.2] [who.at.0 who.at.2]) > 0.6)) thing(it.mesh vector(at.0 (at.1 + bob) at.2) at.3 (it.size || 1)))
+  =>: when(guest concat(map(beside guest.with) keep(after guest.after)))
