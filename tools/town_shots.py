@@ -29,6 +29,8 @@ OUT = Path("out/town-shots")
 # A play begins with a town: a sample's name, or None for bare land. Then its steps, each one of
 #   ("wait", ticks)   ("key", name)   ("wheel", steps)   ("turn", dx)
 #   ("draw", tool's key, [x y] points the hand goes through)
+#   ("hold", key, ticks)   ("move", x, y)   ("click", x, y)
+# The recording hides the sheet's seals first; a play that is about them begins with ("key", "h").
 RING = [(420, 300), (640, 250), (860, 300), (880, 460), (640, 540), (410, 460), (420, 302)]
 PLAYS = {
     "first": ("first", [("wait", 420)]),
@@ -43,18 +45,35 @@ PLAYS = {
                      ("wait", 300)]),
     "fence": (None, [("draw", "5", RING), ("draw", "6", [(300, 300), (330, 420)]), ("draw", "6", [(950, 330)]), ("wait", 300)]),
     "lone": (None, [("draw", "1", [(400, 300)]), ("draw", "1", [(640, 420)]), ("draw", "1", [(860, 300)]), ("draw", "7", [(860, 296)]), ("wait", 300)]),
-    "changed": ("first", [("wait", 240), ("draw", "9", [(640, 330), (660, 400)]), ("draw", "8", [(420, 330), (470, 340)]),
-                          ("key", "ctrl+z"), ("wait", 240)]),
+    "changed": ("first", [("wait", 240), ("draw", "9", [(640, 330), (660, 400)]), ("draw", "8", [(420, 330), (470, 340)]), ("draw", "8", [(560, 250), (600, 260)]),
+                          ("key", "ctrl+z"), ("key", "ctrl+z"), ("wait", 240)]),
+    "rubbed": ("first", [("wait", 240), ("draw", "8", [(420, 330), (470, 340)]), ("draw", "8", [(560, 250), (600, 260)]), ("wait", 240)]),
+    "growing": ("first", [("wait", 45)]),
+    "turned": ("first", [("wait", 240), ("move", 500, 300), ("key", "f"), ("wait", 240)]),
+    "follow": ("second", [("key", "h"), ("wait", 300), ("key", "v"), ("wait", 150)]),
+    "seals": ("first", [("key", "h"), ("wait", 240), ("key", "f3"), ("move", 54, 180), ("wait", 5)]),
     "sheet": ("first", [("key", "h"), ("wait", 120), ("key", "b"), ("wait", 60)]),
+    "hint": ("first", [("key", "h"), ("wait", 120), ("key", "b"), ("wait", 10), ("click", 334, 165), ("wait", 10)]),
 }
 # What only one of them has.
 MORE = {
     "eaveline": {
         "castle": (None, [("draw", "0", RING), ("draw", "2", [(640, 620), (640, 420)]), ("wait", 400)]),
+        "third": ("third", [("wait", 500)]),
+        "pond": (None, [("draw", "3", RING), ("draw", "2", [(640, 180), (640, 620)]), ("wait", 300)]),
+        "moat": (None, [("draw", "3", [(250, 440), (1040, 440)]), ("draw", "0", [(330, 350), (940, 350)]), ("draw", "2", [(640, 200), (640, 620)]), ("wait", 300)]),
+        "summer": ("second", [("key", "t"), ("wait", 600)]),
+        "autumn": ("second", [("key", "t"), ("key", "t"), ("key", "n"), ("key", "n"), ("wait", 600)]),
         "winter": ("first", [("key", "t"), ("key", "t"), ("key", "t"), ("wait", 600)]),
+        "tablet": ("second", [("key", "h"), ("wait", 260), ("hold", "w", 35), ("hold", "a", 20), ("wait", 30), ("click", 636, 190), ("wait", 90)]),
     },
     "archline": {
-        "ink": ("first", [("key", "g")] * 4 + [("wait", 300)]),
+        "tiles": ("first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),
+        "litho": ("first", [("key", "g")] * 1 + [("wait", 300)]),
+        "gouache": ("first", [("key", "g")] * 2 + [("wait", 300)]),
+        "watercolour": ("first", [("key", "g")] * 3 + [("wait", 300)]),
+        "comic": ("first", [("key", "g")] * 4 + [("wait", 300)]),
+        "ink": ("first", [("key", "g")] * 5 + [("wait", 300)]),
         "unpainted": ("first", [("key", "p"), ("wait", 300)]),
     },
 }
@@ -96,6 +115,16 @@ def recording(game, play):
         elif what == "key":
             tick(rest[0].split("+"))
             tick()
+        elif what == "hold":
+            for _ in range(rest[1]):
+                tick([rest[0]])
+            tick()
+        elif what in ("move", "click"):
+            at[:] = rest
+            tick()
+            if what == "click":
+                tick(["mouse-left"])
+                tick()
         elif what == "wheel":
             tick(wheel=rest[0])
         elif what == "turn":
