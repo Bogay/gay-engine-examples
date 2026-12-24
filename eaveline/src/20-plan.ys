@@ -10,8 +10,6 @@
 # Joints are laid from the line's start on, so that drawing further leaves the
 # houses that stand alone: only the last one stretches, until it splits in two.
 
-LOTS =: vector(4.2 5.4 4.8 6.0 4.2 5.4 3.6)    # widths a house may have
-DEEP =: 2.3            # half a house's depth
 GATE =: 1.75           # half the gap a gate takes
 defn width-at(line i): pick-by(line.seed i of-line(line "lots"))
 
@@ -118,10 +116,10 @@ defn way(a b):
   =>: vector(((b.0 - a.0) / d) ((b.1 - a.1) / d))
 
 # Two lots share a slanted joint when they bend little enough for their length.
-defn mitred?(t0 t1 len0 len1):
+defn mitred?(t0 t1 len0 len1 deep):
   c =: (t0.0 * t1.0) + (t0.1 * t1.1)
   k =: clojure::math/sqrt(max(0 ((1 - c) / max(0.0001 (1 + c)))))
-  =>: (c > -0.4) && ((k * DEEP * 2.2) < min(len0 len1))
+  =>: (c > -0.4) && ((k * deep * 2.2) < min(len0 len1))
 
 defn yaw-of(t): clojure::math/atan2((0 - t.1) t.0)
 
@@ -132,6 +130,7 @@ defn yaw-of(t): clojure::math/atan2((0 - t.1) t.0)
 # houses of an older row (`old`), so a row drawn into another one joins it.
 defn row-pieces(grid line old):
   castle =: of-line(line "wall")
+  alone =: ours(line "alone")
   js =: gated(grid if(castle wall-joints(line) joints(line)) of-line(line "beside"))
   n =: count(js) - 1
   ring =: line.ring && (n > 2)
@@ -152,12 +151,12 @@ defn row-pieces(grid line old):
       at =: \(cond(((0 <= _) && (_ < n)) nth(lots _) ring nth(lots mod(_ n)) true nil))
       back =: at((i - 1))
       on =: at((i + 1))
-      joined =: \(when((_1 && _2 && not(_1.bare) && not(_2.bare) && not(_1.gate) && not(_2.gate) && mitred?(_1.d _2.d _1.len _2.len)) slant(_1.d _2.d lot.d)))
+      joined =: \(when((_1 && _2 && not(_1.bare) && not(_2.bare) && not(_1.gate) && not(_2.gate) && mitred?(_1.d _2.d _1.len _2.len of-line(line "deep"))) slant(_1.d _2.d lot.d)))
       ka =: joined(back lot)
       kb =: joined(lot on)
       p =: lot-piece(grid line i lot ka kb)
-      # One house alone may be something else.
-      =>: if(((n == 1) && (p.kind == "house")) as-lone(grid line p old) p)
+      # One piece alone may be something else.
+      =>: if((n == 1) alone(grid line p old) p)
   =>: into(mapv(piece remove(\(nth(bare _)) range(n))) when(castle turret-pieces(grid line js)))
 
 # Does a lot run into one of the old houses, each [ax az bx bz]?
@@ -183,12 +182,14 @@ defn lot-piece(grid line i lot ka kb):
   wet =: wet?(grid m.0 m.1)
   choose =: of-line(line "piece")
   kind =: choose(line lot.gate wet)
-  its =: \(get-in(KINDS [kind _]))
+  # So much is known of the piece already.
+  p =: hash-map("kind" kind "culture" line.culture)
+  its =: \(of-kind(p _))
   # A path within a few metres of a side makes it a street side.
   street =: \(laid-dist(grid "path" (m.0 + (n.0 * _)) (m.1 + (n.1 * _)) 5) < 3.4)
   house =: its("street")
-  y =: base-of(grid a b n kind)
-  foot =: stones-under(grid a b n kind y)
+  y =: base-of(grid a b n p)
+  foot =: stones-under(grid a b n p y)
   seed =: rem(((line.seed * 31) + (hash-id(lot.id) * 17)) 997)
   floors =: line.floors
   # Now and then a house has a floor less than its row.
@@ -208,18 +209,18 @@ defn hash-id(id): reduce(\(rem(((_1 * 31) + int(_2)) 9973)) 7 id)
 
 # The floor a piece stands on: the highest ground under it, but a fence follows
 # the ground.
-defn base-of(grid a b n kind):
-  follows =: get-in(KINDS [kind "ground"])
+defn base-of(grid a b n p):
+  follows =: of-kind(p "ground")
   cond:
     (follows == "start"): land-y(grid a.0 a.1)
     (follows == "ends"): max(land-y(grid a.0 a.1) land-y(grid b.0 b.1))
     else:
-      =>: apply(max map(\(land-y(grid _.0 _.1)) under-piece(a b n kind)))
+      =>: apply(max map(\(land-y(grid _.0 _.1)) under-piece(a b n p)))
 
 # Points under a piece from a to b. Where there are hills its corners count too.
-defn under-piece(a b n kind):
+defn under-piece(a b n p):
   m =: p-lerp(a b 0.5)
-  r =: get-in(KINDS [kind "wall"]) || 0.5
+  r =: of-kind(p "wall") || 0.5
   by =: fn([p k] vector((p.0 + (n.0 * k)) (p.1 + (n.1 * k))))
   =>: vector(a b by(m r) by(m (0 - r)) by(a r) by(a (0 - r)) by(b r) by(b (0 - r)))
 
@@ -228,9 +229,9 @@ defn heaped-at?(grid pts): let([h get(grid "hills")] (h && some(\(not(zero?(hill
 
 # How deep the stones under a piece go on a slope, in steps of half a metre, or 0.
 # Land that nobody heaped rolls so little that a piece's own footing is enough.
-defn stones-under(grid a b n kind y):
-  pts =: under-piece(a b n kind)
-  if (get-in(KINDS [kind "ground"]) || not(heaped-at?(grid pts))):
+defn stones-under(grid a b n p y):
+  pts =: under-piece(a b n p)
+  if (of-kind(p "ground") || not(heaped-at?(grid pts))):
     then: 0
     else:
       low =: y - apply(min map(\(land-y(grid _.0 _.1)) pts))
@@ -256,7 +257,7 @@ defn bridge-pieces(grid line):
         a =: nth(pts max(0 (run.0 - 1)))
         b =: nth(pts min((count(pts) - 1) (run.1 + 1)))
         len =: p-dist(a b)
-        # A path that ends in the water gets a landing (src/38-finds.ys).
+        # A path that ends in the water gets a landing (plugins/edo/40-finds.ys).
         =>: when(((2 < len < 44) && (run.0 > 0) && (run.1 < (count(pts) - 1))) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(grid a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" max(0 (run.0 - 1)) "to" min((count(pts) - 1) (run.1 + 1)) "seed" line.seed "tilt" (land-y(grid b.0 b.1) - land-y(grid a.0 a.1))))
 
 # ---- stairs: where a path climbs

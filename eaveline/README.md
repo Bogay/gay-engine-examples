@@ -42,8 +42,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
   maps, the pieces, and only pieces that differ from what stands are made again
   (`src/40-stand.ys`). Undo is the old list.
-- **What a kind is stands in one table** (`src/41-kinds.ys`): its shape, the room it takes, its sound, who visits
-  it. A second table has the lines that can be drawn. The rules ask the tables.
+- **Edo is a plugin** (`plugins/edo/`), and the rules in `src/` are for any culture. What a kind of piece is stands in
+  one of its tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
+  lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`).
 - **The start of a row never changes.** Lots are laid from its first point on with widths from its
   seed, so drawing on stretches the last house until it splits in two and leaves the others alone.
 - **Lines look for each other on a grid** of 4 m squares (`src/10-land.ys`) with every piece of path,
@@ -53,31 +54,31 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   is. A house stands on its highest corner, with a wall of stones down to the lowest (`src/39-slopes.ys`); where a
   path climbs more than 3 in 10 its points become stairs. What is kept is what the hand heaped. Rivers, fields and castles
   take level ground out of that each time, so a hill comes back when they are rubbed out.
-- **One house set down alone** looks round before it is built (`src/37-lone.ys`). Its floors, the
+- **One house set down alone** looks round before it is built (`plugins/edo/28-lone.ys`). Its floors, the
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
   a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
-- **A bridge's style** comes from what is round it (`src/31-bridges.ys`), and changes with that. Which
+- **A bridge's style** comes from what is round it (`plugins/edo/30-bridges.ys`), and changes with that. Which
   and when is for the player to find out; the album has a hint for each.
-- **What grows by itself** (`src/38-finds.ys`) is looked for when the hand lets go: landings,
+- **What grows by itself** (`plugins/edo/40-finds.ys`) is looked for when the hand lets go: landings,
   shrines, notice boards, a water wheel, stone lanterns at both ends of a bridge, lanterns over a
   street, a fire bell, and by the season a picnic, a dance, a table for the moon or a snowman. They
   are pieces like any other, on a line nobody drew.
 - **A castle wall is a line that likes corners** (`src/22-walls.ys`). The hand's line is straightened
   first; where it turns sharply a turret stands, and between two corners the wall is cut into
   even lengths. The stone base leans in more steeply towards its top, as real ones do
-  (`src/33-castle.ys`), and the ink between its stones comes from the shader. The keep looks out over the gate. A ring's own land
+  (`plugins/edo/22-castle.ys`), and the ink between its stones comes from the shader. The keep looks out over the gate. A ring's own land
   stays dry when a pond is drawn round it, which is what makes the pond a moat.
 - **The residents** (`src/43-folk.ys`) live in the houses beside paths, fourteen at most. The hour gives
   each a wish by their trade, the town gives the places, and where paths meet gives the way there.
   One of them thinks in an update, and the others walk along points that are ready. Shops
   hang out their cloth in the morning and put up shutters at night.
-- **The tablet at a shrine** (`src/46-sangaku.ys`) is a small game: a problem in geometry from a real
+- **The tablet at a shrine** (`plugins/edo/50-sangaku.ys`) is a small game: a problem in geometry from a real
   sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
-  and puts its page in the album. A second game is a file like the first and a line in `GAMES`.
+  and puts its page in the album. A second game is a file like the first and an entry in `"games"` of the culture (`60-tables.ys`).
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
-- **Houses are quads made in YS** (`src/30-kit.ys`, `src/32-house.ys`), 150 to 300 each, their ends
+- **Houses are quads made in YS** (`src/30-kit.ys`, `plugins/edo/20-house.ys`), 150 to 300 each, their ends
   slanted so that roofs meet at a corner. There is no model and no texture: the uvs say what a side
   is made of and where on it a pixel is, in metres, and one shader draws tiles, boards, paper,
   lattice and cloth from that.

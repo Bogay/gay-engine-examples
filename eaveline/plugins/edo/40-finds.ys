@@ -1,0 +1,274 @@
+!ys-0
+
+# What grows by itself in Edo: a landing where a path ends at the water, a shrine
+# where one ends in a grove, a water wheel on a house by a river. Then the album.
+# src/38-finds.ys has what every search uses, and plants what they find.
+
+defn edo/end-finds(s homes line):
+  =>:
+    keep _ path-ends(line):
+      fn([end p dir pts]):
+        key =: str(line.id end)
+        wet =: laid-dist(s.grid "river" p.0 p.1 5.5)
+        # Just over a bridge is no place for a landing.
+        crossed =: (wet > 3) && some(\(laid-dist(s.grid "river" _.0 _.1 3) < 2.3) take(12 pts))
+        trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
+        c =: vector((p.0 + (dir.0 * 3.4)) (p.1 + (dir.1 * 3.4)))
+        up =: when(get(s.grid "hills") hill-climb(s.grid pts))
+        cond:
+          crossed: nil
+          (wet < 5.4):
+            # From the last dry point, out over the water.
+            from =: first(filter(\(laid-dist(s.grid "river" _.0 _.1 6) > 3) pts))
+            near =: when(from laid-point(s.grid "river" from.0 from.1 9))
+            =>: when(near placed(str("landing/" key) "landing" from way(from near.1) 1.7 {"reach" min(5 (near.0 + 0.4))}))
+          (((trees > 2) || (up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1)))) && clear-of?(homes c 4.6) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)):
+            placed(str("shrine/" key) "shrine" c vector((0 - dir.0) (0 - dir.1)) 3 hash-map("half" 1.6 "front-at" p))
+          else: nil
+
+# Where a shrine stands at the top of a climb, a torii stands at the foot of it.
+defn edo/torii-finds(s homes finds):
+  =>:
+    keep _ finds:
+      fn(p):
+        id =: when(((p.kind == "shrine") && level-find?(s.grid p)) subs(p.key 9))
+        line =: when(id get(s.lines subs(id 0 (count(id) - 1))))
+        pts =: when(line if((last(id) == last("a")) line.pts vec(reverse(line.pts))))
+        foot =: when(pts hill-climb(s.grid pts))
+        when (foot && clear-of?(homes foot 3)):
+          i =: first(filter(\(nth(pts _) == foot) range(count(pts))))
+          =>: placed(str("torii/" id) "torii" foot way(foot nth(pts max(0 (i - 3)))) 4 {"half" 1.2 "mid" 2})
+
+# Where two paths meet, a notice board stands in one of the corners.
+defn edo/board-finds(s homes):
+  meet =:
+    for [line ways(s "path") p line.pts hit laid-near(s.grid "path" p.0 p.1 1.7) :when ((hit.5 != line.id) && (p-near(p.0 p.1 hit.1 hit.2 hit.3 hit.4) < 1.7))]:
+      =>: vector(sort([line.id hit.5]) p)
+  firsts =: vals(reduce(\(if(contains?(_1 _2.0) _1 assoc(_1 _2.0 _2))) {} meet))
+  =>:
+    keep _ take(8 firsts):
+      fn([ids c]):
+        spots =: map(\(let([a (_ * 0.7854)] vector((c.0 + (3.1 * cos(a))) (c.1 + (3.1 * sin(a)))))) range(8))
+        ok =: first(filter(\((laid-dist(s.grid "path" _.0 _.1 3) > 2.3) && (laid-dist(s.grid "river" _.0 _.1 4) > 3.4) && clear-of?(homes _ 4)) spots))
+        =>: when(ok placed(str("board/" join("-" ids)) "board" ok way(ok c) 2 {"half" 0.6}))
+
+# A stone lantern at each end of a bridge, beside the path. Of the places on both
+# sides, the bridge's end first and then further back, it takes the first that is
+# dry and free, also of the notice boards, which are looked for in the same step.
+# Where there is none, as between two walls, the lantern is left out.
+edo/LAMP-SPOTS =: vec(for([back [0.3 0.9 1.5 2.1 2.7 3.5 4.5] side [1 -1]] vector(back side)))
+edo/LAMP-ASIDE =: 2.45     # metres from the path's middle
+
+defn edo/bridge-finds(s boards):
+  ps =: mapcat(val s.plan)
+  bridges =: filterv(\(_.kind == "bridge") ps)
+  # Only what stands near an end of a bridge can be in the way.
+  tips =: mapcat(\(vector([_.at.0 _.at.2] far-end(_))) bridges)
+  by? =: fn([p] some(\(p-dist([p.at.0 p.at.2] _) < (10 + p.len)) tips))
+  walls =: filterv(\((_.line != "+") && (_.kind != "bridge") && by?(_)) ps)
+  # Clear by half a metre of the walls, not of the eaves.
+  half =: \(of-kind(_ "wall") || block-of(_).0)
+  clear? =: fn([c] not(some(\(p-near(c.0 c.1 _.at.0 _.at.2 far-end(_).0 far-end(_).1) < (half(_) + 0.5)) walls)))
+  free =:
+    fn(c out):
+      =>: (laid-dist(s.grid "path" c.0 c.1 4) > 2.3) && (laid-dist(s.grid "river" c.0 c.1 5) > 3.8) && (laid-dist(s.grid "field" c.0 c.1 5) > 3.6) && every?(\(p-dist(c [_.x _.z]) > 1.3) s.trees) && every?(\(p-dist(c middle(_)) > 1.9) out) && clear?(c)
+  one =:
+    fn(out [p end from d]):
+      spot =: \(vector(((from.0 + (d.0 * _.0)) - (d.1 * _.1 * edo/LAMP-ASIDE)) (from.1 + (d.1 * _.0) + (d.0 * _.1 * edo/LAMP-ASIDE))))
+      c =: first(filter(\(free(_ out)) map(spot edo/LAMP-SPOTS)))
+      # The river's name is in the key too, so that pulling either takes it away.
+      m =: middle(p)
+      river =: first(sort-by(\(p-near(m.0 m.1 _.1 _.2 _.3 _.4)) laid-near(s.grid "river" m.0 m.1 4)))
+      =>: if(c conj(out placed(str("toro/" p.key "-" (river && river.5) "/" end) "toro" c d 1 {"half" 0.5})) out)
+  ends =:
+    fn(p):
+      a =: vector(p.at.0 p.at.2)
+      b =: far-end(p)
+      =>: vector(vector(p "a" a way(b a)) vector(p "b" b way(a b)))
+  =>: drop(count(boards) reduce(one boards mapcat(ends bridges)))
+
+# One house a row that has the river along its wall gets a wheel.
+defn edo/wheel-finds(s):
+  side =:
+    fn(p k):
+      m =: middle(p)
+      n =: front-of(p)
+      q =: vector((m.0 + (n.0 * k * 3.3)) (m.1 + (n.1 * k * 3.3)))
+      d =: laid-dist(s.grid "river" q.0 q.1 5)
+      # The wheel stands in the edge of the water, its axle reaches the wall.
+      out =: max(3.3 (3.3 + (d - 2.2)))
+      at =: vector((m.0 + (n.0 * k * out)) (m.1 + (n.1 * k * out)))
+      =>: when(((d < 3.9) && (p.len > 3.5) && (laid-dist(s.grid "river" at.0 at.1 4) < 2.9)) vector(d p.key at vector((n.0 * k) (n.1 * k)) (out - 2.2)))
+  =>:
+    keep _ s.plan:
+      fn([id ps]):
+        hits =: keep(identity mapcat(\(vector(when(not(_.front) side(_ 1)) when(not(_.rear) side(_ -1)))) filter(\(_.kind == "house") ps)))
+        best =: first(sort-by(first hits))
+        =>: when(best placed(str("wheel/" id) "wheel" best.2 best.3 3.4 {"half" 1 "reach" best.4}))
+
+# Where houses look at each other over a path, lanterns hang from eave to eave.
+defn edo/string-finds(s homes):
+  far =:
+    fn(near p n k):
+      hit? =: fn([d] let([x (p.0 + (n.0 * k * d)) z (p.1 + (n.1 * k * d))] some(\(p-near(x z _.1 _.2 _.3 _.4) < 3.3) near)))
+      =>: first(filter(hit? [1.5 2 2.5 3 3.5 4 4.5 5 5.5]))
+  =>:
+    take 12:
+      for [line ways(s "path") i range(4 (count(line.pts) - 4) 7) :let [p nth(line.pts i) d way(nth(line.pts (i - 1)) nth(line.pts (i + 1))) n vector((0 - d.1) d.0) near laid-near(homes "house" p.0 p.1 8) a far(near p n 1) b far(near p n -1)] :when (a && b)]:
+        c =: vector((p.0 + (n.0 * (a - b) * 0.5)) (p.1 + (n.1 * (a - b) * 0.5)))
+        =>: placed(str("string/" line.id "/" i) "string" c d (a + b) {"half" 0})
+
+# The middle house of a long row carries the fire watch's bell. In spring the
+# first home of a row flies carp for its children.
+defn edo/row-finds(s homes):
+  =>:
+    mapcat _ s.plan:
+      fn([id ps]):
+        rows =: filterv(\(_.kind == "house") ps)
+        n =: count(rows)
+        mid =: when((n > 8) nth(rows quot(n 2)))
+        homes =: filter(\(not(_.front)) rows)
+        home =: when((n > 2) nth(rows 1))
+        yard =: when(home let([m middle(home) f front-of(home)] vector((m.0 + (f.0 * 4.6)) (m.1 + (f.1 * 4.6)))))
+        dry =: yard && not(home.front) && clear-of?(homes yard 3.4) && (laid-dist(s.grid "river" yard.0 yard.1 4) > 3.5) && (laid-dist(s.grid "path" yard.0 yard.1 3) > 2.2)
+        =>: keep(identity vector(
+          when(mid placed(str("tower/" id) "tower" middle(mid) front-of(mid) 1.8 {"half" 0 "lift" (edo/wall-top(mid.floors) + 0.17 + (edo/DEEP * edo/PITCH) + (mid.at.1 - land-y(s.grid middle(mid).0 middle(mid).1)))}))
+          when((dry && (s.season == 0)) placed(str("carp/" id) "carp" yard front-of(home) 0.4 {"half" 0.3}))
+          when((dry && (s.season == 2) && s.night) placed(str("moon/" id) "moon" yard front-of(home) 1.4 {"half" 0.5}))
+          when((dry && (s.season == 3)) placed(str("snowman/" id) "snowman" yard front-of(home) 1.2 {"half" 0.6}))))
+
+# In summer a yard that a path leads into through a gate has a stage for the drum.
+defn edo/stage-finds(s homes):
+  =>:
+    keep _ filter(\((_.kind == "house") && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        when ((s.season == 1) && clear-of?(homes m 7.5) && (laid-dist(s.grid "river" m.0 m.1 8) > 6) && some(\((_.kind == "gate") || (_.kind == "long-gate")) get(s.plan line.id))):
+          =>: placed(str("stage/" line.id) "stage" m [0 1] 2.4 {"half" 1.2})
+
+# In spring people sit under three cherries that stand together.
+defn edo/picnic-finds(s homes):
+  trees =: filterv(\((_.kind == "cherry") && (s.season == 0)) s.trees)
+  spot =:
+    fn(tree):
+      near =: take(3 filter(\(p-dist([tree.x tree.z] [_.x _.z]) < 9) trees))
+      c =: vector((reduce(+ 0 map(\(_.x) near)) / 3) (reduce(+ 0 map(\(_.z) near)) / 3))
+      =>: when(((count(near) == 3) && clear-of?(homes c 4.4) && (laid-dist(s.grid "path" c.0 c.1 4) > 3) && (laid-dist(s.grid "river" c.0 c.1 5) > 4) && (laid-dist(s.grid "field" c.0 c.1 5) > 4.5) && every?(\(p-dist(c [_.x _.z]) > 1.6) s.trees)) c)
+  apart =: reduce(\(if(some(fn([c] (p-dist(c _2) < 11)) _1) _1 conj(_1 _2))) [] keep(spot trees))
+  =>: map-indexed(\(placed(str("picnic/" int((_2.0 * 10)) "/" int((_2.1 * 10))) "picnic" _2 [0.6 0.8] 2.8 {"half" 1})) take(3 apart))
+
+# A house alone by a pond sets out a tea stall on the side of the water.
+defn edo/tea-finds(s homes):
+  ponds =: filter(\((_.kind == "river") && _.ring) vals(s.lines))
+  =>:
+    keep _ s.plan:
+      fn([id ps]):
+        p =: first(ps)
+        when (seq(ponds) && (count(ps) == 1) && (p.kind == "house")):
+          m =: middle(p)
+          pond =: first(sort-by(\(p-dist(m ring-middle(_))) ponds))
+          f =: front-of(p)
+          to =: way(m ring-middle(pond))
+          k =: if((((f.0 * to.0) + (f.1 * to.1)) < 0) -1 1)
+          c =: vector((m.0 + (f.0 * k * 4.9)) (m.1 + (f.1 * k * 4.9)))
+          near =: apply(min map(\(p-dist(c _)) pond.pts))
+          =>: when(((near < 9) && (laid-dist(s.grid "river" c.0 c.1 5) > 3.4) && (laid-dist(s.grid "path" c.0 c.1 4) > 2.6) && clear-of?(homes c 4)) placed(str("tea/" id) "tea" c vector((f.0 * k) (f.1 * k)) 3 {"half" 1}))
+
+# In a closed castle, where there is room, the keep: the wider the ring the more
+# floors.
+defn edo/keep-finds(s homes):
+  =>:
+    keep _ filter(\((_.kind == "castle") && _.ring && (_.keep != "none")) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        room =:
+          fn(c):
+            wall =: apply(min map(\(p-dist(c _)) line.pts)) - 2.6
+            n =: first(filter(\((edo/keep-half(_) + 2.2) < wall) [5 4 3]))
+            r =: when(n (edo/keep-half(n) + 1.5))
+            =>: when((n && clear-of?(homes c (r + 2.2)) && (laid-dist(s.grid "path" c.0 c.1 (r + 1.2)) > (r + 1)) && (laid-dist(s.grid "river" c.0 c.1 (r + 2.5)) > (r + 2.2))) vector(n c))
+        spots =: cons(m map(\(let([a (_ * 0.7854)] vector((m.0 + (4 * cos(a))) (m.1 + (4 * sin(a)))))) range(8)))
+        best =: first(sort-by(\(0 - _.0) keep(room spots)))
+        # It looks out over the gate, or over the wall that was drawn first.
+        walls =: get(s.plan line.id [])
+        gate =: first(filter(\(_.kind == "castle-gate") walls)) || first(walls)
+        =>: when(best placed(str("keep/" line.id) if((line.keep == "bare") "bare-foot" "keep") best.1 if(gate front-of(gate) [0 1]) (edo/keep-half(best.0) * 2) {"half" edo/keep-half(best.0) "floors" best.0}))
+
+# One bell is enough for the rows around it.
+defn edo/lone-bells(finds):
+  near? =: fn([p out] some(\((_.kind == "tower") && (p-dist([_.at.0 _.at.2] [p.at.0 p.at.2]) < 30)) out))
+  =>: reduce(\(if(((_2.kind == "tower") && near?(_2 _1)) _1 conj(_1 _2))) [] finds)
+
+# Every search for things that grow by themselves, over the town s and the grid of
+# its houses.
+edo/SEARCHES =:
+  vector:
+    fn([s homes] let([ends vec(mapcat(\(edo/end-finds(s homes _)) ways(s "path")))] concat(ends edo/torii-finds(s homes ends))))
+    fn([s homes] let([boards vec(edo/board-finds(s homes))] concat(boards edo/bridge-finds(s boards))))
+    fn([s homes] edo/wheel-finds(s))
+    fn([s homes] edo/string-finds(s homes))
+    fn([s homes] concat(edo/keep-finds(s homes) edo/stage-finds(s homes) edo/picnic-finds(s homes) edo/tea-finds(s homes)))
+    fn([s homes] edo/lone-bells(edo/row-finds(s homes)))
+
+edo/ALBUM =::
+- [shop, '店', Shops, 'Houses beside a path open to it.']
+- [gate, '門', Gate, 'Draw a path through a row of houses.']
+- [yard, '井', Yard, 'Close a row of houses into a ring.']
+- [bridge, '橋', Bridge, 'Take a path over a river.']
+- [earth-bridge, '土', Earth bridge, 'Out in the country, people bridge a river with what lies about.']
+- [town-bridge, '板', Town bridge, 'Where many live, a bridge is for everybody.']
+- [castle-bridge, '擬', Castle bridge, 'Look at the posts on the way to a lord.']
+- [plank-bridge, '八', Plank bridge, 'Still water needs no arch.']
+- [gallery, '廊', Gallery, 'Take a row of houses over a river.']
+- [torii, '鳥', Torii, 'Draw a path through a fence.']
+- [landing, '舟', Landing, 'Let a path end at the water.']
+- [wheel, '車', Water wheel, 'Draw a row along a river, close to it.']
+- [pond, '池', Pond, 'Close a river into a ring.']
+- [field, '田', Rice field, 'Paint a field.']
+- [garden, '庭', Raked garden, 'Close a fence into a ring.']
+- [shrine, '社', Shrine, 'Let a path end among three trees.']
+- [sangaku, '算', Shrine tablet, 'Solve the problem on a tablet that hangs at a shrine.']
+- [board, '札', Notice board, 'Let two paths meet.']
+- [string, '灯', Lantern street, 'Put a row on both sides of a path.']
+- [tower, '鐘', Fire bell, 'Draw a row of nine houses or more.']
+- [farm, '茅', Farmhouse, 'One house alone, one floor.']
+- [pagoda, '塔', Pagoda, 'One house alone, three floors.']
+- [kura, '蔵', Storehouse, 'One house alone behind a row, away from paths.']
+- [bath, '湯', Bath house, 'One house alone, one floor, between a path and a river.']
+- [hall, '堂', Temple hall, 'One house alone beside a pagoda.']
+- [long-gate, '長', Row-house gate, 'Draw a path through a row with one floor.']
+- [carp, '鯉', Carp streamers, 'A row of homes in spring, no path before it.']
+- [picnic, '宴', Blossom picnic, 'Three cherries together, in spring.']
+- [tea, '茶', Tea stall, 'One house alone by a pond, two floors.']
+- [firefly, '蛍', Fireflies, 'A summer night by the water.']
+- [fireworks, '花', Fireworks, 'A summer night over a town with a bridge.']
+- [bon, '祭', Bon dance, 'A summer night in a wide yard with a gate.']
+- [moon, '月', Moon viewing, 'An autumn night before a row of homes.']
+- [snowman, '雪', Snowman, 'Winter before a row of homes.']
+- [rampart, '塁', Castle wall, 'Draw with the castle seal.']
+- [turret, '櫓', Turret, 'Turn a corner with a castle wall.']
+- [castle-gate, '楼', Castle gate, 'Draw a path through a castle wall.']
+- [keep, '天', Keep, 'Close a castle wall into a wide ring.']
+- [moat, '堀', Moat, 'Lead a river round a closed castle.']
+
+# Is there water along most of a closed castle?
+defn edo/moat?(s):
+  by-water =: fn([line] let([ps keep-indexed(\(when((rem(_1 4) == 0) _2)) line.pts)] (count(filter(\(laid-dist(s.grid "river" _.0 _.1 9) < 8.5) ps)) > (0.6 * count(ps)))))
+  =>: boolean(some(\((_.kind == "castle") && _.ring && by-water(_)) vals(s.lines)))
+
+# What else than pieces is here, of the things in the album.
+defn edo/present(s ps kinds):
+  ring? =: fn([kind] some(\((_.kind == kind) && _.ring) vals(s.lines)))
+  wet =: some(\(_.kind == "river") vals(s.lines))
+  evening =: (s.season == 1) && s.night
+  =>:
+    concat:
+      when(some(\(_.front || _.rear) ps) ["shop"])
+      when(ring?("house") ["yard"])
+      when(ring?("river") ["pond"])
+      when(ring?("fence") ["garden"])
+      when(some(\(_.kind == "field") vals(s.lines)) ["field"])
+      when(edo/moat?(s) ["moat"])
+      when((evening && contains?(kinds "stage")) ["bon"])
+      when((evening && wet) ["firefly"])
+      when((evening && contains?(kinds "bridge")) ["fireworks"])
