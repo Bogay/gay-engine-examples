@@ -1,0 +1,93 @@
+!ys-0
+
+# The desert town. Its channel under the ground, what a house alone becomes, the caravanserai, what
+# grows by itself, and that every mesh is sound.
+
+s0 =: into-culture(test-init(1) "yazd")
+
+# Draws a line as the hand does: down at the first point, over the others, up.
+defn draw(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn made(s kind): count(filter(\(_.kind == kind) mapcat(val s.plan)))
+defn find(s kind): first(filter(\(_.kind == kind) mapcat(val s.plan)))
+defn planted(s spots): reduce(\(plant(_1 _2)) s spots)
+defn circle(r x=0 z=0): map(\(vector((x + (r * cos((_ * 0.3142)))) (z + (r * sin((_ * 0.3142)))))) range(21))
+defn box-of(r): map(fn([[x z]] vector((x * r) (z * r))) [[-1 -1] [1 -1] [1 1] [-1 1] [-1 -0.95]])
+defn click(s at): settled(end-stroke(start-stroke(assoc(s "tool" "house") "house" at)))
+defn in-season(s n night=false): settled(assoc(s "season" n "night" night))
+defn heaped-hill(s at n=40): nth(iterate(\(heap-step(start-heap(_) at false)) s) n)
+# The town with the row at a point changed until there is something of a kind, or after three times.
+defn until(s at kind): first(filter(\(find(_ kind)) take(4 iterate(\(settled(change-row(stood(_) at more-floors))) s)))) || s
+
+row =: draw(s0 "house" [[-16 0] [16 0]])
+gate =: draw(row "path" [[0 -16] [0 9]])
+street =: draw(draw(draw(s0 "path" [[-26 0] [26 0]]) "house" [[-24 -2.6] [24 -2.6]]) "house" [[-24 2.6] [24 2.6]])
+yard =: draw(s0 "house" circle(17))
+
+channel =: draw(s0 "qanat" [[-24 0] [24 0]])
+crossed =: draw(channel "path" [[0 -12] [0 12]])
+homes =: draw(draw(channel "path" [[-26 13] [26 13]]) "house" [[-20 15.6] [20 15.6]])
+many =: draw(draw(homes "house" [[-20 10.4] [-6 10.4]]) "house" [[8 10.4] [24 10.4]])
+downhill =: draw(settled(end-heap(heaped-hill(s0 [20 0]))) "qanat" [[-20 0] [18 0]])
+
+garden =: draw(s0 "fence" box-of(10))
+door =: draw(draw(s0 "fence" box-of(8)) "path" [[0 0] [0 -14]])
+inn =: draw(s0 "castle" box-of(14))
+entered =: draw(inn "path" [[0 30] [0 9]])
+wall =: draw(s0 "castle" [[-14 0] [14 0]])
+grove =: draw(planted(s0 [[-4 9] [4 9] [0 11]]) "path" [[0 -10] [0 3]])
+meet =: draw(draw(s0 "path" [[-14 0] [14 0]]) "path" [[0 0] [0 14]])
+grain =: draw(s0 "field" [[-10 0] [10 0]])
+
+alone =: click(s0 [0 0])
+at-door =: middle(find(alone "house"))
+mosque =: until(alone at-door "mosque")
+beside =: click(mosque [14 0])
+camp =: until(alone at-door "camp")
+near-wells =: click(draw(s0 "qanat" [[-24 -6] [24 -6]]) [0 3])
+ice =: until(near-wells middle(find(near-wells "house")) "ice")
+hill =: click(stood(settled(end-heap(heaped-hill(s0 [0 0])))) [0 0])
+
+town =: stood(settled(unpack(s0 s0.samples.yazd.0)))
+road =: stood(settled(unpack(s0 s0.samples.yazd.1)))
+again =: stood(settled(unpack(s0 text-town(town-text(road)))))
+shape-of-town =: fn([s] frequencies(map(\(_.kind) mapcat(val s.plan))))
+sharp =: draw(s0 "house" [[-14 10] [0 0] [14 10]])
+
+# A piece's meshes: every quad has four corners of numbers, all of one material.
+defn quad-ok(q): (count(q.0) == 12) && (count(q.1) == 8) && every?(\(number?(_) && (abs(_) < 1000000)) concat(q.0 q.1)) && (count(set(map(\(int((nth(q.1 _) / 16))) [1 3 5 7]))) == 1)
+defn bad-pieces(s): remove(\(let([m shape-of(_)] (every?(quad-ok concat(m.body m.roof)) && (count(concat(m.body m.roof)) < 2400)))) mapcat(val s.plan))
+# What stands about, of a thing that there is no mesh of.
+meshes =: let([make yazd/CULTURE.meshes] make())
+defn strange(s): set(remove(\(contains?(meshes _)) map(first mapcat(\(shape-of(_).props) mapcat(val s.plan)))))
+album =: set(map(first yazd/ALBUM))
+all =: vector(row gate street yard channel crossed homes many downhill garden door inn entered wall grove meet grain alone mosque beside camp ice hill town road sharp in-season(yard 1))
+seen =: reduce(into set([]) map(\(_.present) all))
+extra =: set(["badgir" "shop" "nowruz" "field" "cistern-six" "caravan"])
+
+=>: check(
+  expect("a path through a row opens one lane under it" [made(gate "gate") made(row "gate")] [1 0])
+  expect("a lane between two rows has a roof, before shops a bazaar" [(made(street "sabat") > 0) (made(street "bazaar") > 0) made(row "sabat")] [true true 0])
+  expect("a yard has a basin, and a feast in spring" [made(yard "court") find(yard "court").style find(in-season(yard 1) "court").style] [1 "feast" nil])
+  expect("a channel shows its wells, and steps where a path goes over" [(made(channel "shaft") > 4) made(channel "steps") made(crossed "steps")] [true 0 1])
+  expect("it comes out at its lower end" (find(channel "spring").mid-at.0 < -20) true)
+  expect("also where a hill was heaped" (find(downhill "spring").mid-at.0 < -18) true)
+  expect("where it passes homes there is a cistern, with more towers where more drink" [made(channel "cistern") made(homes "cistern") (find(homes "cistern").floors < find(many "cistern").floors)] [0 1 true])
+  expect("a closed garden wall has a garden in it, an open one a door" [made(garden "garden") made(door "arch") made(door "garden")] [1 1 0])
+  expect("a caravanserai has towers, a gate, rooms and camels" [made(inn "turret") made(entered "castle-gate") find(inn "rampart").style made(inn "halt") made(entered "halt")] [4 1 "rooms" 1 1])
+  expect("a wall by itself has none of that" [find(wall "rampart").style made(wall "halt")] [nil 0])
+  expect("a path into a grove ends at a fountain" made(grove "fountain") 1)
+  expect("where lanes meet there is a basin" made(meet "meeting") 1)
+  expect("a house alone is a camp or a mosque by its floors" [made(camp "camp") made(mosque "mosque")] [1 1])
+  expect("before a mosque there is a square, beside it a bath" [made(mosque "square") made(beside "bath") made(beside "mosque")] [1 1 1])
+  expect("one at the wells is an ice house, one on a hill a tower" [made(ice "ice") made(hill "tower")] [1 1])
+  expect("the samples have what they are for" map(\(made(_.0 _.1) > 0) vector([town "mosque"] [town "square"] [town "bath"] [town "garden"] [town "cistern"] [town "court"] [town "sabat"] [town "spring"] [road "halt"] [road "castle-gate"] [road "ice"] [road "camp"] [road "garden"] [road "spring"])) repeat(14 true))
+  expect("a town comes back as it was from text" shape-of-town(again) shape-of-town(road))
+  expect("every piece has a sound mesh" distinct(map(\(_.kind) mapcat(bad-pieces all))) [])
+  expect("there is a mesh for all that stands about" reduce(into map(strange all)) set([]))
+  expect("the album's page can be come upon" sort(remove(seen album)) [])
+  expect("every kind in the album is one there is" sort(remove(\(contains?(yazd/KINDS _) || contains?(extra _)) album)) []))

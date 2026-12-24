@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Eaveline's fonts for the castle town and for Venice, eaveline/assets/burg.ttf and riva.ttf.
+"""Eaveline's fonts for the castle town, Venice and Yazd, eaveline/assets/burg.ttf, riva.ttf and yazd.ttf.
 
     python3 tools/eaveline_fonts.py burg Almendra-Bold.ttf
     python3 tools/eaveline_fonts.py riva Cardo-Bold.ttf
+    python3 tools/eaveline_fonts.py yazd ArefRuqaa-Bold.ttf
 
-The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra) and Cardo's (OFL, ofl/cardo), which
-goes back to the type of Aldus Manutius in Venice. The signs of the seals are pictures drawn here, like small woodcuts,
+The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra), Cardo's (OFL, ofl/cardo), which
+goes back to the type of Aldus Manutius in Venice, and those that Aref Ruqaa (OFL, ofl/arefruqaa) has beside its
+Arabic ones, as if written with a broad pen. The signs of the seals are pictures drawn here, like small woodcuts,
 and put where Unicode has a sign for the same thing. Needs fontTools.
 """
 import math
@@ -17,7 +19,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 # How much smaller the small letters of each are than those of the other fonts.
-SMALLER = {"burg": 0.88, "riva": 0.98}
+SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98}
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 
 
@@ -138,9 +140,20 @@ VENICE = {
 }
 
 
+# What Yazd has instead: a dome beside a wind tower, a row of wells, a camel at rest, a cypress and a mosque's gate
+# between two minarets.
+YAZD = {
+    "⌂": [box(4, 4, 96, 40), fill(*ring(33, 40, 23, a0=0, a1=180), (10, 40)), box(66, 38, 90, 88), box(62, 86, 94, 95), gap(70, 58, 75, 82), gap(81, 58, 86, 82), hole((24, 4), (24, 20), (33, 31), (42, 20), (42, 4))],
+    "≈": [f for x, y, s in ((22, 8, 1), (50, 38, .8), (76, 64, .62)) for f in (fill(*[(x + dx * s, y + dy * s) for dx, dy in ((-22, 0), (-12, 20), (12, 20), (22, 0))]), hole(*ring(x, y + 16 * s, 8 * s, squash=.45)), disc(x, y + 20 * s, 12 * s, squash=.45), hole(*ring(x, y + 20 * s, 8 * s, squash=.45)))],
+    "♜": [fill((4, 6), (4, 22), (12, 38), (22, 48), (32, 66), (40, 72), (48, 66), (58, 46), (66, 36), (72, 40), (76, 58), (74, 78), (78, 86), (88, 86), (98, 78), (96, 72), (86, 72), (88, 52), (84, 28), (74, 16), (86, 14), (86, 6))],
+    "♣": [fill((50, 99), (38, 78), (31, 50), (33, 28), (44, 18), (44, 3), (56, 3), (56, 18), (67, 28), (69, 50), (62, 78))],
+    "⛪": [fill((24, 4), (24, 72), (76, 72), (76, 4)), box(6, 4, 18, 84), box(82, 4, 94, 84), box(3, 74, 21, 80), box(79, 74, 97, 80), fill((6, 84), (12, 97), (18, 84)), fill((82, 84), (88, 97), (94, 84)), hole((34, 4), (34, 38), (40, 50), (50, 60), (60, 50), (66, 38), (66, 4))],
+}
+
+
 def main():
     name, source = sys.argv[1:]
-    signs = SIGNS | (VENICE if name == "riva" else {})
+    signs = SIGNS | {"riva": VENICE, "yazd": YAZD}.get(name, {})
     # What the font calls itself: family, id, full name, PostScript name.
     title = f"Eaveline {name.capitalize()}"
     called = {1: title, 3: f"{title} Bold", 4: f"{title} Bold", 6: f"{title.replace(' ', '')}-Bold"}
@@ -170,6 +183,12 @@ def main():
         if table.isUnicode():
             table.cmap.update(glyphs)
     font["maxp"].numGlyphs = len(font.getGlyphOrder())
+    if name == "yazd":
+        # Its lines are as high as Arabic ones need, and its spaces as narrow.
+        high, deep, of = round(em * 1.01), round(em * 0.37), font["OS/2"]
+        font["hhea"].ascent, font["hhea"].descent, font["hhea"].lineGap = high, -deep, 0
+        of.sTypoAscender, of.sTypoDescender, of.sTypoLineGap, of.usWinAscent, of.usWinDescent = high, -deep, 0, high, deep
+        font["hmtx"]["space"] = (round(em * 0.23), 0)
     # "Almendra" is a reserved name: a font made from it must have another (assets/burg-OFL.txt, 3).
     for record in font["name"].names:
         if record.nameID in called:
