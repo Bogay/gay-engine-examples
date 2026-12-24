@@ -88,6 +88,30 @@ defshader-fn grain(q hub wob aa season):
   baulk =: mix(vec3(0.5 0.6 0.34) vec3(0.72 0.62 0.38) (step(1.5 season) * 0.7))
   =>: mix(dotted baulk smoothstep(0.24 0.18 rim-d))
 
+# Salt pans: shallow water between low banks of clay, and the farther the summer is the more of
+# it has gone and left a crust; in autumn the salt is raked up, in winter the water is back.
+defshader-fn salt(q hub wob aa season):
+  own =: hash(((hub.x * 3.1) + (hub.y * 7.7)))
+  off =: abs((q - hub))
+  rim-d =: min((2.8 - off.x) (2.1 - off.y)) + (wob * 0.1)
+  dry =: clamp(((1 - (abs((season - 1.4)) * 0.75)) + ((own - 0.5) * 0.9)) 0 1)
+  brine =: mix(vec3(0.55 0.71 0.72) vec3(0.86 0.72 0.68) smoothstep(0.55 0.75 own)) * (0.95 + (0.1 * noise2((q * vec2(0.6 2.2)))))
+  crust =: vec3(0.95 0.94 0.9) * (0.93 + (0.09 * noise2((q * 6))))
+  pan =: mix(brine crust smoothstep(0.42 0.5 (dry + ((noise2((q * 1.3)) - 0.5) * 0.7))))
+  glint =: smoothstep(0.66 0.7 noise2(((q * vec2(0.5 2.6)) + (time * 0.1)))) * 0.4 * (1 - dry)
+  bank =: mix(vec3(0.66 0.6 0.47) vec3(0.57 0.6 0.42) smoothstep(0.4 0.6 noise2((q * 0.9))))
+  laid =: mix(mix(pan vec3(0.95 0.97 0.95) glint) bank smoothstep(0.3 0.25 rim-d))
+  =>: mix(laid vec3(0.3 0.28 0.25) ((1 - smoothstep(0.02 (0.05 + (aa * 0.7)) abs((rim-d - 0.29)))) * 0.6))
+
+# Flagstones of grey trachyte in rows, with worn edges.
+defshader-fn flagged(p aa):
+  row =: floor((p.y / 0.62))
+  x =: (p.x / 1.05) + (hash((row + 3)) * 5)
+  tone =: hash2(vec2(floor(x) row))
+  gap =: max(town/rule(p.y 0.62 0.02 aa) town/rule((x * 1.05) 1.05 0.02 aa))
+  stone =: mix(vec3(0.66 0.64 0.6) vec3(0.79 0.75 0.68) tone) * (0.95 + (0.1 * noise2((p * 1.1))))
+  =>: mix(stone vec3(0.42 0.39 0.36) (gap * 0.65 * smoothstep(0.35 0.08 aa)))
+
 # Pebbles lie along a path's edges, each with its own line round it.
 defshader-fn pebbled(dry p aa side):
   spot =: floor((p / 0.85))
@@ -206,7 +230,8 @@ defshader terrace(uv color):
   =>: vec4(town/print(town/lit(snowy dot(world-normal sun-dir) sunlit night)) 1)
 
 defshader ground(uv color):
-  dry-crop =: param(float)     # 1 where the fields are of grain
+  dry-crop =: param(float)     # 1 where the fields are of grain, 2 where they are salt pans
+  paved =: param(float)        # 1 where paths, yards and banks are of stone
   tilled-as =: param(float)    # `soil` in src/48-crops.ys
   p =: world-pos.xz
   aa =: length(fwidth(p)) * 0.6
@@ -229,6 +254,7 @@ defshader ground(uv color):
         cond:
           ((abs(uv.x) > 0.12) && (plot.r > 0.5) && (tilled-as > 0.5)): tilled(p uv.x wob aa season (tilled-as - 1))
           ((abs(uv.x) > 0.12) && (max(plot.r field) > 0.5)): grass(p mid autumn aa)
+          ((field > 0.5) && (dry-crop > 1.5)): salt(q hub wob aa season)
           ((field > 0.5) && (dry-crop > 0.5)): grain(q hub wob aa season)
           (field > 0.5): paddy(q hub wob aa season)
           (plot.g > 0.5): garden(p wob aa plot.b)
@@ -239,10 +265,11 @@ defshader ground(uv color):
   dry =:
     reduce _ meadow range(1):
       fn(bare once):
-        if ((path-in > 0.3) || (m.b > 0.2)):
-          then: trodden(bare p aa path-in on-path (m.b + (wob * 0.3)) edge-w)
+        cond:
+          ((paved > 0.5) && ((path-in > 0.4) || (m.b > 0.3))): mix(bare flagged(p aa) max(smoothstep(0.42 0.46 path-in) smoothstep(0.38 0.46 (m.b + (wob * 0.1)))))
+          ((paved < 0.5) && ((path-in > 0.3) || (m.b > 0.2))): trodden(bare p aa path-in on-path (m.b + (wob * 0.3)) edge-w)
           else: bare
-  side =: smoothstep(0.36 0.42 path-in) * smoothstep(0.8 0.62 path-in) * smoothstep(0.22 0.08 aa)
+  side =: (1 - paved) * smoothstep(0.36 0.42 path-in) * smoothstep(0.8 0.62 path-in) * smoothstep(0.22 0.08 aa)
   drawn =:
     reduce _ dry range(1):
       fn(bare once): if((side > 0.001) pebbled(bare p aa side) bare)
@@ -252,7 +279,7 @@ defshader ground(uv color):
   wet =: smoothstep(0.46 0.48 river)
   bed =:
     reduce _ snowy range(1):
-      fn(bare once): if((river > 0.28) mix(mix(bare vec3(0.55 0.45 0.33) (smoothstep(0.3 0.36 river) * 0.85)) water(p river aa) wet) bare)
+      fn(bare once): if((river > 0.28) mix(mix(bare mix(vec3(0.55 0.45 0.33) vec3(0.87 0.84 0.77) paved) (smoothstep(0.3 0.36 river) * 0.85)) (water(p river aa) * mix(vec3(1 1 1) vec3(0.86 1.03 0.93) paved)) wet) bare)
   rim =: (1 - smoothstep(0 river-w abs((river - 0.47)))) * 0.8
   sloped =: mix(hilly(bed p world-normal world-pos.y aa wob) bed max(wet (on-path * 0.7)))
   inked =: mix(sloped vec3(0.2 0.2 0.24) rim)

@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image
 
 # Where the page of places and the seal for a town are clicked, for each culture.
-TOWNS = {"edo": ("236,320", "334,654"), "taiwan": ("640,320", "278,654"), "europe": ("1044,320", "334,654")}
+TOWNS = {"edo": ("486,200", "334,654"), "taiwan": ("794,200", "278,654"), "europe": ("486,470", "334,654"), "venice": ("794,470", "334,654")}
 DAY = ["160", "14 wheel=-4", "100"]
 NIGHT = ["100", "1 n", "60", "1 n", "20", "18 wheel=-4", "300"]
 

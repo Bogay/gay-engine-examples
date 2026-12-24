@@ -119,6 +119,17 @@ its tests. What the rules still had to learn:
 - **An old mistake came to light.** A row's front was settled by its first two points when the hand was slow, so it could turn its back on
   a path. No shot of the others had shown it, for from most sides both fronts look alike there.
 
+A fourth, Venice, is about 1,540 lines in `plugins/venice/` and about 180 changed in the rules. Two thirds of those are parts that the castle town
+had and that both need now: faces of a wall for windows (`src/34-faces.ys`), the square before a church and the washing lines (`src/39-spots.ys`).
+What was new to the rules:
+
+- **A line that moves to another**: a row beside a canal. It happens when the hand lets go, or the row would jump while it is drawn.
+- **More than one boat on a river**, and boats of several kinds.
+- **A front that looks for water before it looks for a path.**
+- **The page of places** had room for three.
+- **An old mistake of the tests.** A town in `tests/europe.ys` was called like a function of the rules, `gated`, so no gate was made in the
+  towns after it, and no check said so.
+
 A style of drawing is cheap, about 40 lines and no pictures of its own, but it costs looking: a new material has to read
 well in all of them by day and by night, and no test sees that.
 
