@@ -3,7 +3,7 @@
 A building toy in Edo Japan, made with GAY Engine and drawn like a coloured woodblock print. Draw a
 line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
-bridge, a path that ends among trees a shrine. A castle wall that closes raises a keep, and a house
+bridge with a lantern at each end, a path that ends among trees a shrine. A castle wall that closes raises a keep, and a house
 alone turns into what its neighbours make of it. The album keeps what you have come upon, and gives a
 hint only when asked.
 
@@ -49,9 +49,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
   a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
 - **What grows by itself** (`src/38-finds.ys`) is looked for when the hand lets go: landings,
-  shrines, notice boards, a water wheel, lanterns over a street, a fire bell, and by the season a
-  picnic, a dance, a table for the moon or a snowman. They are pieces like
-  any other, on a line nobody drew.
+  shrines, notice boards, a water wheel, stone lanterns at both ends of a bridge, lanterns over a
+  street, a fire bell, and by the season a picnic, a dance, a table for the moon or a snowman. They
+  are pieces like any other, on a line nobody drew.
 - **A castle wall is a line that likes corners** (`src/22-walls.ys`). The hand's line is straightened
   first; where it turns sharply a turret stands, and between two corners the wall is cut into
   even lengths. The stone base leans in more steeply towards its top, as real ones do

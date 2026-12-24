@@ -68,6 +68,37 @@ defn board-finds(s homes):
         ok =: first(filter(\((laid-dist(s.grid "path" _.0 _.1 3) > 2.3) && (laid-dist(s.grid "river" _.0 _.1 4) > 3.4) && clear-of?(homes _ 4)) spots))
         =>: when(ok placed(str("board/" join("-" ids)) "board" ok way(ok c) 2 {"half" 0.6}))
 
+# A stone lantern at each end of a bridge, beside the path. Of the places on both
+# sides, the bridge's end first and then further back, it takes the first that is
+# dry and free, also of the notice boards, which are looked for in the same step.
+# Where there is none, as between two walls, the lantern is left out.
+LAMP-SPOTS =: vec(for([back [0.3 0.9 1.5 2.1 2.7 3.5 4.5] side [1 -1]] vector(back side)))
+LAMP-ASIDE =: 2.45     # metres from the path's middle
+
+defn bridge-finds(s boards):
+  ps =: mapcat(val s.plan)
+  walls =: remove(\((_.line == "+") || (_.kind == "bridge")) ps)
+  # Clear by half a metre of the walls, not of the eaves.
+  half =: \(if((_.kind == "house") DEEP block-of(_).0))
+  clear? =: fn([c] not(some(\(p-near(c.0 c.1 _.at.0 _.at.2 far-end(_).0 far-end(_).1) < (half(_) + 0.5)) walls)))
+  free =:
+    fn(c out):
+      =>: (laid-dist(s.grid "path" c.0 c.1 4) > 2.3) && (laid-dist(s.grid "river" c.0 c.1 5) > 3.8) && (laid-dist(s.grid "field" c.0 c.1 5) > 3.6) && every?(\(p-dist(c [_.x _.z]) > 1.3) s.trees) && every?(\(p-dist(c middle(_)) > 1.9) out) && clear?(c)
+  one =:
+    fn(out [p end from d]):
+      spot =: \(vector(((from.0 + (d.0 * _.0)) - (d.1 * _.1 * LAMP-ASIDE)) (from.1 + (d.1 * _.0) + (d.0 * _.1 * LAMP-ASIDE))))
+      c =: first(filter(\(free(_ out)) map(spot LAMP-SPOTS)))
+      # The river's name is in the key too, so that pulling either takes it away.
+      m =: middle(p)
+      river =: first(sort-by(\(p-near(m.0 m.1 _.1 _.2 _.3 _.4)) laid-near(s.grid "river" m.0 m.1 4)))
+      =>: if(c conj(out placed(str("toro/" p.key "-" (river && river.5) "/" end) "toro" c d 1 {"half" 0.5})) out)
+  ends =:
+    fn(p):
+      a =: vector(p.at.0 p.at.2)
+      b =: far-end(p)
+      =>: vector(vector(p "a" a way(b a)) vector(p "b" b way(a b)))
+  =>: drop(count(boards) reduce(one boards mapcat(ends filter(\(_.kind == "bridge") ps))))
+
 # One house a row that has the river along its wall gets a wheel.
 defn wheel-finds(s):
   side =:
@@ -189,7 +220,7 @@ defn ring-middle(line):
 SEARCHES =:
   vector:
     fn([s homes] mapcat(\(end-finds(s homes _)) ways(s "path")))
-    fn([s homes] board-finds(s homes))
+    fn([s homes] let([boards vec(board-finds(s homes))] concat(boards bridge-finds(s boards))))
     fn([s homes] wheel-finds(s))
     fn([s homes] string-finds(s homes))
     fn([s homes] concat(keep-finds(s homes) stage-finds(s homes) picnic-finds(s homes) tea-finds(s homes)))

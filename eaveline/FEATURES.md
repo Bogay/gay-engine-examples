@@ -32,7 +32,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | What the player does | Steps | What shows it |
 |---|---|---|
 | Houses, key 1 | the row | a row of houses with roofs that meet |
-| Path, 2: a gate through a row, a bridge over a river, a shrine among trees | row, `"1 2" "1 @640,250" "2 mouse-left" "20 mouse-left+shift @640,600" "120"` | the row has a gate, the path goes through |
+| Path, 2: a gate through a row, a bridge over a river with a lantern at each end, a shrine among trees | row, `"1 2" "1 @640,250" "2 mouse-left" "20 mouse-left+shift @640,600" "120"` | the row has a gate, the path goes through |
 | River 3, field 4, fence 5 | as the row, with that key | water, paddies, a fence |
 | Tree, 6 | `"1 6" "1 @560,300" "2 mouse-left"` | one tree a click |
 | Floors, 7 | row, `"1 7" "1 @600,370" "2 mouse-left" "90"` | that row is a floor higher |
@@ -67,7 +67,7 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   in `src/35-marks.ys`, a line in `shape-of` (`src/34-gates.ys`) and one in `ALBUM`. A search doesn't see what another search has just found.
 - A decoration that always sits at one spot of a piece is a prop in that piece's shape. The props `toro` and `lamp` light up in the
   evening by themselves. A piece needs a `body` even when it is all props.
-- Clear of a path is about 2.4 m from its line, clear of a river about 3.9 m, clear of a house about 4 m.
+- Clear of a path is about 2.4 m from its line, clear of a river about 3.8 m, clear of a house about 4 m.
 
 ## What trips people up
 
