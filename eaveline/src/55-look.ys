@@ -54,11 +54,18 @@ defshader-fn garden(p wob aa moss):
   raked =: mix(gravel vec3(0.62 0.58 0.5) (town/rule((p.y + (0.25 * sin((p.x * 0.8)))) 0.34 0.03 aa) * 0.8))
   =>: mix(raked (vec3(0.42 0.52 0.3) * (0.9 + (0.2 * noise2((p * 4))))) step(0.5 moss))
 
-# Paddies: water with seedlings, green, gold, then stubble, by the season.
+# Paddies: seedlings in open water, then rows of tufts with the water between them and round
+# them, drained and gold in autumn, then stubble.
 # q is the place in the paddies' own turn, hub the middle of the one it is in.
 defshader-fn paddy(q hub wob aa season):
   off =: abs((q - hub))
   =>: paddy-in(q hub (min((2.8 - off.x) (2.1 - off.y)) + (wob * 0.16)) aa season)
+
+# Where rice grows twice a year, summer has all of it at once: one paddy in five is newly
+# planted (0), one in seven is ripe (2) and the rest are green (1).
+defshader-fn paddy-age(hub):
+  own =: hash(((hub.x * 1.7) + (hub.y * 5.3)))
+  =>: step(0.2 own) + step(0.86 own)
 
 # The same with rim-d, how far it is to the bank round it.
 defshader-fn paddy-in(q hub rim-d aa season):
@@ -67,14 +74,20 @@ defshader-fn paddy-in(q hub rim-d aa season):
   autumn =: step(1.5 season) * step(season 2.5)
   cold =: step(2.5 season)
   shade-of =: hash(((hub.x * 3.1) + (hub.y * 7.7)))
-  plants =: town/rule(q.x 0.46 0.07 aa) * smoothstep(0.3 0.5 noise2((q * vec2(1.5 5.5)))) * smoothstep(0.3 0.42 rim-d)
-  soil =: mix(mix(mix(vec3(0.62 0.74 0.72) vec3(0.5 0.62 0.32) summer) vec3(0.84 0.68 0.34) autumn) vec3(0.6 0.5 0.38) cold) * (0.94 + (0.1 * shade-of))
-  plant =: mix(mix(mix(vec3(0.38 0.55 0.28) vec3(0.33 0.47 0.23) summer) vec3(0.62 0.44 0.18) autumn) vec3(0.42 0.33 0.24) cold)
-  sheen =: smoothstep(0.62 0.68 noise2(((q * vec2(0.5 2.6)) + (time * 0.1)))) * 0.35 * spring
+  rows =: town/rule(q.x 0.46 0.07 aa) * smoothstep(0.3 0.5 noise2((q * vec2(1.5 5.5))))
+  # Each tuft is a round spot on its row, a little off its place, with a light side.
+  spot =: vec2((q.x / 0.62) ((q.y / 0.5) + (hash(floor(((q.x / 0.62) + 0.5))) * 3)))
+  own =: hash2(floor((spot + 0.5)))
+  from =: (fract((spot + 0.5)) - 0.5) + ((own - 0.5) * 0.2)
+  tuft =: smoothstep((0.42 + (0.08 * own)) (0.3 + (0.08 * own)) length(from))
+  plants =: mix(rows tuft summer) * smoothstep(0.4 0.52 rim-d)
+  soil =: mix(mix(mix(vec3(0.62 0.74 0.72) vec3(0.55 0.71 0.7) summer) vec3(0.84 0.68 0.34) autumn) vec3(0.6 0.5 0.38) cold) * (0.94 + (0.1 * shade-of))
+  plant =: mix(mix(mix(vec3(0.38 0.55 0.28) mix(vec3(0.33 0.48 0.22) vec3(0.5 0.64 0.3) step(from.y (from.x * 0.6))) summer) vec3(0.62 0.44 0.18) autumn) vec3(0.42 0.33 0.24) cold)
+  sheen =: smoothstep(0.62 0.68 noise2(((q * vec2(0.5 2.6)) + (time * 0.1)))) * 0.35 * (spring + summer)
   bund =: mix(vec3(0.6 0.6 0.36) vec3(0.72 0.6 0.4) (autumn * 0.7))
   sown =: mix(mix(soil vec3(0.93 0.95 0.9) sheen) plant (plants * 0.85))
-  banked =: mix(sown bund smoothstep(0.34 0.3 rim-d))
-  =>: mix(banked vec3(0.3 0.26 0.18) ((1 - smoothstep(0.02 (0.05 + (aa * 0.7)) abs((rim-d - 0.33)))) * 0.7))
+  banked =: mix(sown bund smoothstep(0.42 0.38 rim-d))
+  =>: mix(banked vec3(0.3 0.26 0.18) ((1 - smoothstep(0.02 (0.05 + (aa * 0.7)) abs((rim-d - 0.41)))) * 0.7))
 
 # Dry fields: strips of grain that is green in spring and ripe in summer with poppies in it;
 # after the harvest one is stubble and the next ploughed, and winter grain comes up in rows.
@@ -240,7 +253,7 @@ defshader terrace(uv color):
   =>: vec4(town/print(town/lit(snowy dot(world-normal sun-dir) sunlit night)) 1)
 
 defshader ground(uv color):
-  dry-crop =: param(float)     # 1 where the fields are of grain, 2 where they are salt pans
+  dry-crop =: param(float)     # 1 where the fields are of grain, 2 of salt, 3 of rice twice a year
   paved =: param(float)        # 1 where paths, yards and banks are of stone
   tilled-as =: param(float)    # `soil` in src/48-crops.ys
   sandy =: param(float)        # 1 where the open ground is desert
@@ -266,6 +279,7 @@ defshader ground(uv color):
           ((abs(uv.x) > 0.12) && (plot.r > 0.5) && (tilled-as > 0.5)): tilled(p uv.x wob aa season (tilled-as - 1))
           ((sandy > 0.5) && ((abs(uv.x) > 0.12) || (field < 0.5)) && (plot.g < 0.5)): sand(p mid aa)
           ((abs(uv.x) > 0.12) && (max(plot.r field) > 0.5)): grass(p mid autumn aa)
+          ((field > 0.5) && (dry-crop > 2.5)): paddy(q hub wob aa (season * paddy-age(hub)))
           ((field > 0.5) && (dry-crop > 1.5)): salt(q hub wob aa season)
           ((field > 0.5) && (dry-crop > 0.5)): grain(q hub wob aa season)
           (field > 0.5): paddy(q hub wob aa season)
