@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parent.parent / "archline" / "assets"
-SIGNS = "厝道川田籬樹樓消拉退進時夜日雨晴街白冊人亭仔腳見聞店隘天井燈橋船池福原石粉墨圖磚花"
+SIGNS = "厝道川田籬樹樓消拉退進時夜日雨晴街白冊人亭仔腳見聞店隘天井燈橋船池福原石粉墨圖磚花水影"
 
 
 def icon():
