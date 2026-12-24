@@ -80,6 +80,9 @@ says so.
 `gay test archline` draws rows, paths and rivers with the hand's own functions and checks what grows, how
 deep the houses are, that each mesh is sound, and who walks where in the rain.
 
+`python3 tools/town_shots.py` plays the same recordings with this game and Eaveline as they are now and as they are
+on main, and names every picture that differs.
+
 The boards, cloth signs, tiles and bills come from sheets painted by an image model (Gemini) without any writing;
 `tools/archline_pictures.py` cuts them and sets the words with the font.
 
