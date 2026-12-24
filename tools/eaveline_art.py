@@ -17,10 +17,10 @@ from PIL import Image, ImageDraw, ImageFont
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 RATE = 44100
 AIR = 16000
-SIGNS = "版影石粉水墨山土板擬八算額幸宮神時人蔵湯堂長城塁櫓楼天堀曲祭宴茶月雪家道川田滝垣木階消戻進春夏秋冬夜昼雨晴町白見聞帖軒の線店門井橋廊鳥舟車池庭社札灯鐘茅塔鯉蛍花"
+SIGNS = "歩版影石粉水墨山土板擬八算額幸宮神時人蔵湯堂長城塁櫓楼天堀曲祭宴茶月雪家道川田滝垣木階消戻進春夏秋冬夜昼雨晴町白見聞帖軒の線店門井橋廊鳥舟車池庭社札灯鐘茅塔鯉蛍花"
 TAIWAN_SIGNS = "厝道川田籬樹樓消拉退進時夜日雨晴街白冊人亭仔腳見聞店隘天井燈橋船池福石粉墨磚花水影山版瀑"
 # The Dong village writes with the same brush.
-DONG_SIGNS = "屋禾春夏秋冬寨侗鼓坊巷高歌笙宴戲廊木門菜架魚倉藍布洗祖車"
+DONG_SIGNS = "行屋禾春夏秋冬寨侗鼓坊巷高歌笙宴戲廊木門菜架魚倉藍布洗祖車"
 
 
 def save(name, x):

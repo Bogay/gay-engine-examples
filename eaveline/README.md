@@ -31,6 +31,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Season, light, rain, album | T, N, R, B. The light goes from a day that passes by itself (about seven minutes) to noon and to evening |
 | Drawing style | G or the seals on the right; each place remembers its own |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
+| Walk through the town | C or the seal 歩: the view comes down to the street. W A S D walk, Shift hurries, a drag looks round, a click on the ground goes there; C or Esc goes back up |
 | The painted tablet at a shrine | a click opens it: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
 | Hide the sheet's seals | H |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
@@ -117,6 +118,10 @@ poster (such posters belong to its cinemas of the 1950s and 60s, later than the 
 
 What is new in a town has to read well in all of them. `python3 tools/eaveline_styles.py` puts every style, in each
 culture, by day and by night on one sheet, `out/eaveline-styles.png`.
+
+- **A walk in first person** (`src/58-stroll.ys`) asks the same tables as everything else: what is solid is what a piece's `"block"`
+  says, its passage is at `"mid"`, and floors come from `bridge-y`, `path-y`, `land-y` and the culture's `"arcade"`. So it has no
+  line for any one place. A path can always be walked, whatever stands beside it. `tests/stroll.ys` tries every point of every path in all sample towns.
 
 ## Taiwan
 

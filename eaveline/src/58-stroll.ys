@@ -1,0 +1,216 @@
+!ys-0
+
+# A walk through the town, seen with the eyes of whoever takes it. It starts on the path nearest to
+# the middle of the picture. What is solid is asked of the tables of kinds, so every culture has it:
+# houses and walls stop a walker, a gate lets them through, under an arcade and over a bridge they go
+# as the residents do, and water is only crossed on a bridge.
+#
+#   s.stroll  {"x" "z" where "y" how high the eyes are "yaw" "pitch" the way they look
+#              "goal" [x z] when a click sent them there "drag" how far the hand has gone since it
+#              went down "back" the view from above to come back to}, nil from above
+#   s.swoop   {"cam" "t"} while the view goes from one to the other
+
+EYES =: 1.6            # metres over the ground
+WIDE =: 56             # degrees that the eyes take in, from top to bottom
+BODY =: 0.3            # half as wide as a walker is
+STRIDE =: 2.7          # metres a second, and in a hurry
+HURRY =: 6
+SWOOP =: 1.1           # seconds that the view takes to come down
+EDGE =: 60             # nobody goes farther from the middle than that
+
+# ---- the ground under a walker
+
+# x, z in a piece's own space: [along towards the front].
+defn in-piece(p x z):
+  c =: cos(p.yaw)
+  n =: sin(p.yaw)
+  dx =: x - p.at.0
+  dz =: z - p.at.2
+  =>: vector(((dx * c) - (dz * n)) ((dx * n) + (dz * c)))
+
+# How high the floor of a bridge at x, z is, or nil when there is none.
+defn bridge-floor(s x z):
+  over =:
+    fn(p):
+      u v =: in-piece(p x z)
+      k =: u / p.len
+      =>: when(((-0.02 <= k <= 1.02) && (abs((v - bridge-z(p clamp(k 0 1)))) < 1.25)) (p.at.1 + bridge-y(p clamp(k 0 1))))
+  =>: first(keep(over mapcat(val s.bridges)))
+
+# Where along a piece its passage is, or nil.
+defn opening(p): when(((p.mid || 0) > 0) p.mid)
+
+# The arcade that x, z is under: the height of its floor, or nil.
+defn arcade-floor(s x z):
+  arcade =: ours(s "arcade")
+  under =:
+    fn(e):
+      u v =: in-piece(e.p x z)
+      =>: when((of-kind(e.p "street") && not(opening(e.p)) && (0 < u < e.p.len) && ((0 - arcade.0) < v < 0.3)) (e.p.at.1 + arcade.1))
+  =>: when(arcade first(keep(under vals(s.stand))))
+
+# On a slope a path has stairs, which are asked at the nearest place along it.
+defn path-floor(s x z):
+  ids =: distinct(map(\(_.5) laid-near(s.grid "path" x z 1.2)))
+  at =:
+    fn(id):
+      pts =: get(s.lines id).pts
+      far =: \(p-dist(vector(x z) nth(pts _)))
+      i =: first(sort-by(far range(count(pts))))
+      # Between the nearest point and the nearer of the two beside it.
+      j =: first(sort-by(far filter(\(-1 < _ < count(pts)) vector((i - 1) (i + 1)))))
+      k =: if(j (far(i) / max(0.01 (far(i) + far(j)))) 0)
+      =>: when((far(i) < 1.6) path-y(s id (i + (k * ((j || i) - i))) vector(x z)))
+  =>: when((get(s.grid "hills") && seq(ids)) first(keep(at ids)))
+
+defn floor-at(s x z): bridge-floor(s x z) || arcade-floor(s x z) || path-floor(s x z) || land-y(s.grid x z)
+
+# ---- what is in the way
+
+# Whether the piece p stops a walker at x, z whose feet are at y. Flat things don't, nor does what
+# is over their head; a gate has its opening at "mid".
+defn stops?(p x z y):
+  if (of-kind(p "way") || p.ends || of-kind(p "anywhere") || (p-dist(vector(x z) vector(p.at.0 p.at.2)) > (p.len + 14))):
+    then: false
+    else:
+      half low top fall mid =: block-of(p)
+      half =: of-kind(p "wall") || half
+      u v =: in-piece(p x z)
+      =>: ((0 - BODY) < u < (p.len + BODY)) && (abs((v - (mid || 0))) < (half + BODY)) && ((p.at.1 + top) > (y + 0.7)) && ((p.at.1 + low) < (y + 1.7)) && not((opening(p) && (abs((u - opening(p))) < 1.15)))
+
+# Water is as wide as it looks, but a path along it can be walked to its edge.
+defn blocked?(s x z):
+  y =: floor-at(s x z)
+  on-path =: laid-dist(s.grid "path" x z 1) < 0.5
+  cond:
+    (max(abs(x) abs(z)) > EDGE): true
+    ((laid-dist(s.grid "river" x z 3) < if(on-path 1.4 2.4)) && nil?(bridge-floor(s x z))): true
+    some(\(p-dist(vector(x z) vector(_.x _.z)) < (BODY + 0.15)) s.trees): true
+    # Paths are planned so that they can be walked, through gates and between houses.
+    (on-path || arcade-floor(s x z)): false
+    else: boolean(some(\(stops?(_.p x z y)) vals(s.stand)))
+
+# ---- the view
+
+defn look-way(yaw pitch): vector((0 - (sin(yaw) * cos(pitch))) (0 - sin(pitch)) (0 - (cos(yaw) * cos(pitch))))
+defn eyes-cam(w):
+  eye =: vector(w.x w.y w.z)
+  =>: merge(cam3(eye v3-add(eye look-way(w.yaw w.pitch))) {"fov" WIDE "near" 0.12 "far" 400})
+
+# Whoever comes this near to the eyes isn't drawn, else one looks through their clothes.
+defn in-eyes?(s at): boolean((s.stroll && (p-dist(vector(at.0 at.2) vector(s.stroll.x s.stroll.z)) < 0.75)))
+
+# While the view comes down or goes up it is between the two.
+defn swooped(s):
+  k =: when(s.swoop ((s.t - s.swoop.t) / SWOOP))
+  cond:
+    nil?(k): s
+    (k >= 1): assoc(s "swoop" nil)
+    else:
+      from =: s.swoop.cam
+      e =: k * k * (3 - (2 * k))
+      # Both look at something as far away.
+      ahead =: \(v3-add(cam3-pos(_) v3-scale(cam3-forward(_) 20)))
+      mix =: fn([key] (get(from key) + ((get(s.cam key) - get(from key)) * e)))
+      =>: assoc(s "cam" merge(cam3(v3-lerp(cam3-pos(from) cam3-pos(s.cam) e) v3-lerp(ahead(from) ahead(s.cam) e)) hash-map("fov" mix("fov") "near" mix("near") "far" 400)))
+
+# What the sky behind the town is told of the view: which way it looks and how much it takes in.
+defn sky-view(s):
+  if (s.stroll || s.swoop):
+    then:
+      d =: cam3-forward(s.cam)
+      =>: hash-map("yaw" clojure::math/atan2((0 - d.0) (0 - d.2)) "pitch" (0 - clojure::math/asin(clamp(d.1 -1 1))) "wide" (clojure::math/tan((s.cam.fov * 0.0087266)) / 0.26795))
+    else: hash-map("yaw" s.at.yaw "pitch" s.at.pitch "wide" 1)
+
+# ---- setting out and coming back
+
+# The nearest place to c where somebody can stand: on a path if there is one.
+defn way-in(s c):
+  spots =: for([line ways(s "path") i range(count(line.pts))] vector(p-dist(c nth(line.pts i)) nth(line.pts i) nth(line.pts min((i + 2) (count(line.pts) - 1))) nth(line.pts max(0 (i - 2)))))
+  round =: \(vector((c.0 + (_ * 0.8 * cos(_))) (c.1 + (_ * 0.8 * sin(_)))))
+  ok =: first(filter(\(not(blocked?(s _.1.0 _.1.1))) sort-by(first spots)))
+  =>: if(ok rest(ok) vector((first(filter(\(not(blocked?(s _.0 _.1))) map(round range(40)))) || c)))
+
+defn walk-out(s):
+  p ahead behind =: way-in(s vector(s.at.x s.at.z))
+  # Along the path, the way that is nearer to how the view looks now.
+  yaws =: when(ahead map(\(let([d way(behind ahead)] near-turn(s.at.yaw clojure::math/atan2((0 - (d.0 * _)) (0 - (d.1 * _)))))) [1 -1]))
+  yaw =: first(sort-by(\(abs((_ - s.at.yaw))) (yaws || vector(s.at.yaw))))
+  =>: merge(s NO-PEEK hash-map("follow" nil "album" nil "note" nil "point" nil "aim" nil "mark" nil "over" nil
+    "swoop" hash-map("cam" s.cam "t" s.t)
+    "stroll" hash-map("x" p.0 "z" p.1 "y" (floor-at(s p.0 p.1) + EYES) "yaw" yaw "pitch" -0.02 "goal" nil "drag" nil "t" s.t "back" s.want)))
+
+# The view goes up from where the walk ended.
+defn walk-home(s):
+  w =: s.stroll
+  up =: merge(w.back hash-map("x" clamp(w.x -48 48) "z" clamp(w.z -48 48) "yaw" w.yaw))
+  =>: merge(s hash-map("stroll" nil "swoop" hash-map("cam" s.cam "t" s.t) "want" up "at" up "cam" cam-of(s.grid up)))
+
+# ---- walking
+
+# From a to a step (dx dz) on: past a corner they slide along the wall. Who stands in something that
+# has just grown there may walk out of it.
+defn step-to(s w dx dz):
+  free =: \(not(blocked?(s _1 _2)))
+  x =: w.x + dx
+  z =: w.z + dz
+  =>: cond(
+    free(x z) vector(x z)
+    free(x w.z) vector(x w.z)
+    free(w.x z) vector(w.x z)
+    free(w.x w.z) vector(w.x w.z)
+    true vector(clamp(x (0 - EDGE) EDGE) clamp(z (0 - EDGE) EDGE)))
+
+# Where a click sends them: to the ground there, or as near as what stands there lets them.
+defn sent-to(s m):
+  ray =: cam3-ray(s.cam m.x m.y W H)
+  hit =: aim-at(s ray)
+  spot =: land-hit(s.grid ray)
+  o =: ray.origin
+  far =: if(spot p-dist(vector(o.0 o.2) spot) 999)
+  near =: when(hit max(0.1 (p-dist(vector(o.0 o.2) vector(hit.hit.0 hit.hit.2)) - 0.9)))
+  =>: if((near && (near < far)) let([d v3-norm(vector(ray.dir.0 0 ray.dir.2))] vector((o.0 + (d.0 * near)) (o.2 + (d.2 * near)))) spot)
+
+defn stroll-step(s in):
+  w =: s.stroll
+  k =: in.keys
+  m =: in.mouse
+  dt =: min(0.1 in.dt)
+  held =: (m.down || k.mouse-right || k.mouse-middle) && nil?(s.over)
+  drag =: when((held || m.released) (if(m.pressed 0 (w.drag || 0)) + abs(m.dx) + abs(m.dy)))
+  on =: \(if(some(\(get(k _)) _) 1 0))
+  turn =: (on(["q" "left"]) - on(["e" "right"])) * dt * 1.7
+  yaw =: (w.yaw - if(held (m.dx * 0.0042) 0)) + turn
+  pitch =: clamp((w.pitch + if(held (m.dy * 0.0036) 0)) -0.9 0.9)
+  az =: on(["w" "up"]) - on(["s" "down"])
+  ax =: on(["d"]) - on(["a"])
+  goal =:
+    cond:
+      ((ax != 0) || (az != 0)): nil
+      (m.released && nil?(s.over) && w.drag && (w.drag < 8)): sent-to(s m) || w.goal
+      else: w.goal
+  to =: when(goal vector((goal.0 - w.x) (goal.1 - w.z)))
+  left =: if(to p-dist([0 0] to) 0)
+  push =: if(((ax != 0) && (az != 0)) 0.7071 1)
+  step =: dt * if(k.shift HURRY STRIDE)
+  go =: cond(
+    to vector((to.0 * (min(step left) / max(0.001 left))) (to.1 * (min(step left) / max(0.001 left))))
+    ((ax == 0) && (az == 0)) [0 0]
+    true vector((step * push * ((cos(yaw) * ax) - (sin(yaw) * az))) (step * push * (0 - ((sin(yaw) * ax) + (cos(yaw) * az))))))
+  x z =: if((go == [0 0]) vector(w.x w.z) step-to(s w go.0 go.1))
+  moved =: p-dist(vector(w.x w.z) vector(x z))
+  high =: floor-at(s x z) + EYES
+  # The goal goes when they are there, or stopped by something.
+  w =: merge(w hash-map("x" x "z" z "yaw" yaw "pitch" pitch "drag" when(m.down drag)
+    "y" (w.y + ((high - w.y) * (1 - clojure::math/exp((-11 * dt)))))
+    "goal" when((goal && (left > 0.15) && (moved > (step * 0.2))) goal)))
+  at =: hash-map("x" x "z" z "yaw" yaw "pitch" pitch "dist" 19)
+  =>: merge(s hash-map("stroll" w "at" at "cam" eyes-cam(w) "point" nil "aim" nil "fingers" nil "drag" nil))
+
+# The keys that do something on a walk: how it looks stays in the player's hands, the town as it is.
+defn stroll-keys(s in):
+  p =: in.pressed
+  ctrl =: in.keys.ctrl || in.keys.meta
+  # With Ctrl a C copies the town, as from above, and the walk goes on.
+  mine =: if(ctrl ["c"] ["n" "t" "r" "g" "h" "f3"])
+  =>: if((p.escape || (p.c && not(ctrl)) || (in.mouse.pressed && s.over)) walk-home(s) keys-step(s assoc(in "paste" nil "keys" select-keys(in.keys ["ctrl" "meta"]) "pressed" select-keys(p mine))))
