@@ -80,8 +80,9 @@ def glaze(sheets):
     sheet = Image.open(sheets / "tiles.jpg").convert("RGB")
     for i, (middle, eighth) in enumerate(QUARTERS):
         out.paste(quarter(sheet, middle, eighth), (i * 256, 0))
-    small(out).save(OUT.parent / "glaze.png", optimize=True)
-    regions = {f"p{i}": [i * 256 + 1, 1, 254, 254] for i in range(4)}
+    # On the board a tile is 108 pixels wide, on the wall less.
+    small(out.resize((512, 128), Image.LANCZOS)).save(OUT.parent / "glaze.png", optimize=True)
+    regions = {f"p{i}": [i * 128 + 1, 1, 126, 126] for i in range(4)}
     (OUT.parent / "glaze.atlas.json").write_text(json.dumps({"regions": regions}) + "\n")
 
 
