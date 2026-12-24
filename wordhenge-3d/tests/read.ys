@@ -1,0 +1,72 @@
+!ys-0
+
+# Going up to a stone and away again by a key: what E, Space, Escape and the others do, in a room where you move
+# the tiles yourself (Astir), in a rite (Clash), and before two stones at once.
+
+u0 =: test-init(1)
+defn tap7(s k): test-step(s {"pressed" vector(k)})
+defn wait7(s n): test-run(s vec(repeat(n {})))
+defn hold7(s k n): test-run(s vec(repeat(n {"keys" vector(k)})))
+defn all7(s ins): vec(reductions(\(test-step(_1 _2)) s ins))
+defn put7(s p): merge(s hash-map("pos" p "at" middle(p)))
+defn ruled7(s): dissoc(s "look" "pic" "t" "t0" "cost" "out-at" "used" "rubs" "lines")
+
+astir =: room-called(u0 "Astir")
+before-it =: wait7(hold7(astir "right" 14) 60)
+up-to-it =: tap7(before-it "e")
+read7 =: wait7(up-to-it 60)
+took =: tap7(read7 "2")
+clash7 =: room-called(u0 "Clash")
+at-first =: hold7(clash7 "right" 14)
+at-order =: hold7(hold7(clash7 "right" 50) "up" 20)
+reading-first =: wait7(tap7(at-first "e") 60)
+reading-order =: wait7(tap7(at-order "e") 60)
+said7 =: tap7(reading-first "enter")
+defn see7(s): if(s.tour see7(test-step(s {})) s)
+
+# Up and down in rooms, keys held for a while each.
+defn roam(name): mapcat(identity rest(reductions(\(all7(last(_1) repeat(23 {"keys" vector(_2)}))) vector(room-called(u0 name)) take(40 cycle(["right" "up" "down" "left" "down" "up"])))))
+roamed =: mapv(\(vec(roam(_))) ["Astir" "Clash" "Tread" "Rite"])
+defn at-stones(states): count(set(mapcat(\(stones-at(_.room _.pos)) states)))
+
+# The ticks until the camera has come to rest.
+defn ticks-to(s goal): count(take-while(\(_.look.shot != goal(_)) take(200 iterate(\(test-step(_ {})) s))))
+
+# Two steles that look at one cell from its two sides, and the cells of the real rooms where that is so.
+two-room =: placed(prepare({"name" "Two" "rows" ["#####" "#1.2#" "#@.E#" "#####"] "things" [] "steles" [{"mark" "1" "slots" ["SOL" "PA"] "fixed" [0]} {"mark" "2" "slots" ["MIR" "TI"] "fixed" [0]}] "hand" nil "lay" {"yaw" [1.2 -1.2]}}))
+two =: put7(enter(assoc(u0 "rooms" vector(two-room)) 0) [2 1])
+defn facing7(s yaw): assoc-in(s ["look" "face"] yaw)
+two-left =: tap7(facing7(two -1.5) "e")
+two-right =: tap7(facing7(two 1.5) "e")
+defn shared-in(room): cells-where(room \(ground?(room _1 _2) && not(standing-in?(room _1 _2)) && (count(stones-at(room vector(_1 _2))) > 1)))
+
+caught7 =: wait7(tap7(put7(assoc(clash7 "line" 4) [13 1]) "enter") 400)
+
+=>: check(
+  expect("walking about, over cells a stone is read from, never changes what the camera shows" [set(mapcat(\(mapv(\(_.look.aim) _)) roamed)) every?(\(at-stones(_) > 0) roamed) set(mapcat(\(mapv(\(_.reading) _)) roamed))] [hash-set(["you"]) true hash-set(nil)])
+  expect("nor does standing there" [before-it.pos before-it.look.aim before-it.rubs] [[2 2] ["you"] {}])
+  expect("but its stone shows that it can be read, and no other" [before-it.look.invite test-step(astir {}).look.invite] [[1 0 0 0] [0 0 0 0]])
+  expect("the sign fades as you go on, and as you read" [wait7(hold7(before-it "down" 20) 30).look.invite read7.look.invite] [[0 0 0 0] [0 0 0 0]])
+  expect("E and Space go up to it" mapv(\(wait7(tap7(before-it _) 40).look.aim) ["e" "space"]) [["stele" 0] ["stele" 0]])
+  expect("and E, Space and Escape away" mapv(\(vector(tap7(read7 _).reading tap7(read7 _).look.aim)) ["e" "space" "escape"]) vec(repeat(3 [nil ["you"]])))
+  expect("in half a second, and back in 0.4" [(abs((ticks-to(up-to-it \(stele-shot(_.room 0))) - READ-IN)) <= 1) every?(\(_.look.shot.near == [0 0 0 0]) drop((READ-OUT + 1) all7(tap7(read7 "e") repeat(40 {})))) READ-IN READ-OUT] [true true 30 24])
+  expect("E where there is nothing to read does nothing" (ruled7(tap7(astir "e")) == ruled7(astir)) true)
+  expect("nor does Space speak a line, only Enter" mapv(\(tap7(clash7 _).line) ["space" "enter"]) [0 1])
+  expect("while you read, no arrow and no letter moves you" mapv(\(vector((hold7(read7 _ 60).at == read7.at) hold7(read7 _ 60).look.aim)) ["left" "right" "up" "down" "w" "a" "s" "d"]) vec(repeat(8 [true ["stele" 0]])))
+  expect("and once you have left you walk again" (hold7(tap7(read7 "e") "left" 20).at.0 < read7.at.0) true)
+  expect("a number moves a tile only while you read" [tap7(before-it "2").slots took.hand took.swaps tap7(tap7(read7 "e") "2").swaps] [before-it.slots "PA" 1 0])
+  expect("a stele that is read by the order stone's side, or none, is not touched" tap7(reading-order "2").slots reading-order.slots)
+  expect("Tab holds up the rubbings and leaves you reading" [wait7(tap7(read7 "tab") 20).look.sheet wait7(tap7(read7 "tab") 20).look.aim] [1 ["stele" 0]])
+  expect("V, N, P and R leave and act" [tap7(read7 "v").look.aim tap7(read7 "n").room.name tap7(read7 "p").room.name tap7(took "r").slots mapv(\(tap7(read7 _).reading) ["v" "n" "p" "r"])] [["over"] "Not" "Ballast" before-it.slots [nil nil nil nil]])
+  expect("E from the overview goes up to the stone, and back to you" [tap7(tap7(before-it "v") "e").look.aim tap7(tap7(tap7(before-it "v") "e") "e").look.aim] [["stele" 0] ["you"]])
+  expect("Enter while reading speaks and ends the reading" [said7.line said7.reading said7.tour.n see7(said7).look.aim] [1 nil 1 ["you"]])
+  expect("the order stone in the same way" [reading-order.look.aim reading-order.look.invite at-order.reading tap7(reading-order "enter").line see7(tap7(reading-order "enter")).look.aim] [["order"] [0 0 0 0] nil 1 ["you"]])
+  expect("and it says so too" wait7(at-order 30).look.invite [0 0 0 1])
+  expect("R ends the reading, also when nothing else is changed" [tap7(reading-first "r").reading wait7(tap7(reading-first "r") 60).look.aim] [nil ["you"]])
+  expect("being caught never leaves you reading, and you can start again" [some?(caught7.held) caught7.reading tap7(caught7 "e").reading tap7(caught7 "r").held tap7(caught7 "r").reading] [true nil nil nil nil])
+  expect("in no room can two stones be read from one cell" mapcat(shared-in u0.rooms) [])
+  expect("where they can, E takes the one you face" [two-left.reading two-right.reading] [[["stele" 0] ["stele" 1]] [["stele" 1] ["stele" 0]]])
+  expect("E again the other, and then lets you go" [tap7(two-left "e").look.aim tap7(tap7(two-left "e") "e").reading tap7(two-left "escape").reading] [["stele" 1] nil nil])
+  expect("and the number keys are for the one before you" [tap7(two-left "2").slots tap7(tap7(two-left "e") "2").slots] [[["SOL" nil] ["MIR" "TI"]] [["SOL" "PA"] ["MIR" nil]]])
+  expect("the keys are told of where they work" mapv(hint [before-it read7 wait7(took 200) tap7(wait7(took 200) "e")]) [["read" "rooms" "over" "again" "fine"] ["slot" "back" "tab"] ["back" "tab"] ["tab" "rooms" "over" "again" "fine"]])
+  expect("every moment can be drawn" every?(\(some?(seq(view(_)))) concat(all7(before-it [{"pressed" ["e"]} {} {} {} {}]) all7(read7 [{"pressed" ["e"]} {} {}]) [wait7(at-order 30) reading-order two-left said7])) true))

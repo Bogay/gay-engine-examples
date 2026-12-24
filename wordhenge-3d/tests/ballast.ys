@@ -1,0 +1,138 @@
+!ys-0
+
+# Ballast: a slab that moves the lift. What a step from the one to the other does, and a search through every place
+# each line can be spoken from. The search walks with `region` and speaks with `speak`, the game's own.
+
+y0 =: test-step(room-called(test-init(1) "Ballast") {})
+q6 =: y0.room
+
+defn tap6(s k): test-run(s vector({"pressed" vector(k)}))
+defn wait6(s n): test-run(s vec(repeat(n {})))
+defn hold6(s k n): test-run(s vec(repeat(n {"keys" vector(k)})))
+defn put6(s p):
+  s =: merge(s hash-map("pos" p "at" middle(p)))
+  =>: reworded(s s.slots)
+
+# ---- the levels ----
+
+slots6 =: vec(reductions(written first-slots(q6) q6.rite))
+defn levels6(slots on):
+  st =: world(q6 slots on).state
+  =>: vector(st.lift st.lamp st.water)
+
+# ---- the search ----
+
+defn way6(s): region(s.room s.worlds s.pos)
+defn stands6(s): disj(way6(s) q6.exit)
+defn out6?(s): contains?(way6(s) q6.exit)
+defn say-from6(s p): speak(put6(s p))
+defn one-each(ss): vec(vals(reduce(\(assoc(_1 _2.pos _2)) {} ss)))
+defn next-layer6(ss): one-each(mapcat(\(filterv(\(not(_.held)) mapv(partial(say-from6 _) stands6(_)))) ss))
+layers6 =: vec(take(5 iterate(next-layer6 vector(y0))))
+defn wins6(s later): filterv(\(contains?(later _) && not(say-from6(s _).held)) stands6(s))
+defn before6(later layer): set(mapv(\(_.pos) filter(\(out6?(_) || seq(wins6(_ later))) layer)))
+goods6 =: vec(reverse(reductions(before6 set(mapv(\(_.pos) filter(out6? peek(layers6)))) reverse(pop(layers6)))))
+defn cells6(i): set(mapcat(\(wins6(_ nth(goods6 (i + 1)))) filterv(\(contains?(nth(goods6 i) _.pos)) nth(layers6 i))))
+open6 =: filterv(\(boolean(some(out6? nth(layers6 _)))) range(5))
+
+# ---- habits ----
+
+defn plays6?(habit ss):
+  cond:
+    empty?(ss): false
+    some(out6? ss): true
+    not(next-line(q6 first(ss).line)): false
+    else: plays6?(habit one-each(filterv(\(not(_.held)) mapcat(\(mapv(partial(say-from6 _) habit(_))) ss))))
+defn habit6?(habit s=y0): plays6?(habit vector(s))
+defn slab?(p): trod(q6 p) != ""
+defn off-slabs6(s): filterv(\(not(slab?(_))) stands6(s))
+defn on-slabs6(s): if(slab?(s.pos) vector(s.pos) filterv(slab? stands6(s)))
+defn still6(s): vector(s.pos)
+defn aboard6(s): if(contains?(way6(s) [13 2]) vector([13 2]) vector(s.pos))
+defn steps6(p): abs((p.0 - q6.exit.0)) + abs((p.1 - q6.exit.1))
+defn crow6(p): ((p.0 - q6.exit.0) * (p.0 - q6.exit.0)) + ((p.1 - q6.exit.1) * (p.1 - q6.exit.1))
+defn nearest6(far s):
+  cells =: vec(way6(s))
+  least =: reduce(min map(far cells))
+  =>: filterv(\(far(_) == least) cells)
+# The room with the lift, or the slabs, walled off.
+defn without(mark): assoc-in(y0 ["room" "cells"] mapv(\(mapv(\(if((_ == mark) "#" _)) _)) q6.cells))
+# And with plain ground in place of a slab.
+defn plain-at(x): assoc-in(y0 ["room" "cells" 2 x] ".")
+
+# ---- played with the keys ----
+
+defn near6?(s i to): abs((nth(s.at i) - (to + 0.5))) < 0.1
+defn walk-on6(s k i to left): if((near6?(s i to) || (left <= 0) || s.won) s walk-on6(test-step(s {"keys" vector(k)}) k i to (left - 1)))
+defn go-to6(s p):
+  i =: if((s.pos.0 != p.0) 0 1)
+  k =: if((i == 0) if((p.0 > s.pos.0) "right" "left") if((p.1 > s.pos.1) "down" "up"))
+  =>: if((s.pos == p) s walk-on6(s k i nth(p i) (90 + (30 * abs((nth(p i) - nth(s.pos i)))))))
+defn see6(s): if(s.tour see6(test-step(s {})) s)
+defn say6(s): tap6(tap6(s "enter") "enter")
+defn say-seen6(s): see6(tap6(s "enter"))
+defn play6(s steps saying=say6): reduce(\(if((_2 == "say") saying(_1) go-to6(_1 _2))) s steps)
+
+on-one =: play6(y0 [[9 2]])
+held-down =: play6(on-one ["say"])
+on-two =: play6(held-down [[12 2]])
+up-three =: play6(on-two [[13 2]])
+at-two6 =: play6(up-three ["say"])
+on-b6 =: play6(at-two6 [[14 2]])
+ditch-dry =: play6(on-b6 ["say"])
+past6 =: play6(ditch-dry [[19 2]])
+lit6 =: play6(past6 ["say"])
+gone6 =: play6(lit6 [[22 2]])
+seen6 =: play6(y0 [[9 2] "say" [12 2] [13 2] "say" [14 2] "say" [19 2] "say" [22 2]] say-seen6)
+defn ruled6(s): dissoc(s "look" "pic" "t" "t0" "out-at" "cost" "used" "borne" "at")
+defn end6(s): vector(s.pos s.line s.fell s.held)
+
+# From the second slab on to the lift, tick by tick, with the key held all the time.
+calling =: vec(reductions(\(test-step(_1 _2)) play6(held-down [[11 2]]) repeat(230 {"keys" ["right"]})))
+defn ordered?(xs): every?(\(_.0 <= (_.1 + 0.001)) partition(2 1 xs))
+rode6 =: filterv(\(_.pos == [13 2]) calling)
+
+defn eye6(s): get(cam3-orbit(s.look.shot.at s.look.shot.yaw s.look.shot.pitch s.look.shot.dist) "camera3d")
+defn eye-clear6?(s):
+  e =: eye6(s)
+  far-from =: \(v3-len(vector((e.0 - _1) 0 (e.2 - _2))) > _3)
+  crag? =: \((e.1 > (_.1 + (10 * _.5))) || far-from(_.0 _.2 (2.3 * _.4)))
+  stone? =: \((e.1 > (_.1 + 5.4)) || far-from(_.0 _.2 0.9))
+  =>: (e.1 > ((rock-y(q6 int(floor(e.0)) int(floor(e.2))) || -9) + 0.5)) && every?(crag? lay(q6).crags) && every?(stone? mapv(\(stele-spot(q6 _)) range(2)))
+defn films6(s): reductions(\(test-step(_1 _2)) tap6(s "enter") repeat(240 {}))
+defn visit6(p): reductions(\(test-step(_1 _2)) put6(y0 p) concat([{"pressed" ["e"]}] repeat(60 {}) [{"pressed" ["e"]}] repeat(40 {})))
+defn reads6(n): filterv(\(open?(q6 y0.world.state _.0 _.1) && (stele-read-from(q6 _) == n)) steps(nth(q6.at n)))
+
+=>: check(
+  expect("lift, lamp and water after each line, off the slabs" mapv(\(levels6(_ "")) slots6) [[0 0 0] [3 3 3] [2 2 2] [0 0 0] [3 3 3]])
+  expect("and on one" mapv(\(levels6(_ "plate")) slots6) [[3 3 3] [0 0 0] [0 0 0] [0 0 0] [0 0 0]])
+  expect("no stele is ever broken or at odds" set(mapcat(\(concat(world(q6 _ "").status world(q6 _ "plate").status)) slots6)) hash-set("on" "waiting"))
+
+  expect("Ballast can be won, and the way out is open only after the last line" [contains?(first(goods6) y0.pos) open6] [true [4]])
+  expect("line one from the first slab, line two from the second or the lift, three on the terrace, four beyond the ditch" mapv(cells6 range(4)) [hash-set([9 2]) hash-set([12 2] [13 2]) hash-set([14 2]) hash-set([18 2] [19 2])])
+  expect("whoever plays every way wins, so the search can tell" habit6?(stands6) true)
+  expect("speaking never from a slab fails" habit6?(off-slabs6) false)
+  expect("and always from one" habit6?(on-slabs6) false)
+  expect("without the lift, or without the slabs, there is no way" [habit6?(stands6 without("^")) habit6?(stands6 without("o"))] [false false])
+  expect("nor with plain ground for the second slab" habit6?(stands6 plain-at(12)) false)
+  expect("whoever stays by the lift fails" habit6?(aboard6) false)
+  expect("and never moving" habit6?(still6) false)
+  expect("and going to the cell nearest the way out, however near is meant" [habit6?(partial(nearest6 steps6)) habit6?(partial(nearest6 crow6))] [false false])
+
+  expect("at first a slab sends the lift up, and the ground beyond it stays shut" [on-one.world.state.lift hold6(on-one "right" 60).pos] [3 [9 2]])
+  expect("turned round, it holds it down" [held-down.world.state.lift hold6(held-down "right" 20).world.state.lift] [0 3])
+  expect("the ground before the slab is drowned then" [hold6(held-down "left" 60).pos say6(play6(y0 [[8 2]])).held] [[9 2] "shut"])
+  expect("a step from a slab to the lift is judged by where the slab holds it" [step-to?(q6 on-two.worlds [12 2] [13 2]) step-to?(q6 on-one.worlds [12 2] [13 2]) step-to?(q6 on-two.worlds [13 2] [12 2])] [true false false])
+  expect("and it takes you up" [on-two.world.state.lift up-three.pos up-three.world.state.lift round((10 * wait6(up-three 90).look.y))] [0 [13 2] 3 55])
+  expect("with the key held, you wait until the lift has come, and then until it stands" [(level(first(rode6) "lift") < 0.001) last(calling).pos] [true [13 2]])
+  expect("and rise with it" [ordered?(mapv(\(_.look.y) drop(12 rode6))) every?(\(abs((_.look.y - lift-y(_ lift-of(q6)))) < 0.01) drop(12 rode6))] [true true])
+  expect("the ditch is dry only while nothing is up" [hold6(on-b6 "right" 60).pos past6.pos] [[14 2] [19 2]])
+  expect("in the ditch the last line drowns you, before it it leaves you" [say6(play6(ditch-dry [[16 2]])).held say6(ditch-dry).held] ["shut" "left"])
+  expect("played with the keys it is won" [gone6.won gone6.line gone6.caught] [true 4 0])
+  expect("and with every film seen" (ruled6(seen6) == ruled6(gone6)) true)
+  expect("it is the last room, and starts again with Enter alone" [wait6(gone6 200).won tap6(gone6 "enter").room.name tap6(gone6 "enter").won] [true "Ballast" false])
+  expect("water on a terrace lies as high as that" ((water-top(q6 15 2 2) > floor-y(q6 15 2)) && (floor-y(q6 15 2) > 4)) true)
+
+  expect("each stone is read from the cells before it" [reads6(0) reads6(1) wait6(tap6(put6(y0 [4 1]) "e") 70).look.aim] [[[3 1] [2 2]] [[3 3]] ["order"]])
+  expect("the camera touches no rock and no stone, at the stones or in a film" mapv(\(every?(eye-clear6? _)) concat(mapv(visit6 [[3 1] [2 2] [3 3] [4 1] [5 1]]) mapv(films6 [y0 on-one on-two up-three on-b6 past6]))) vec(repeat(11 true)))
+  expect("every moment can be drawn" every?(\(some?(seq(view(_)))) concat(keep-indexed(\(when((mod(_1 9) == 0) _2)) concat(calling films6(on-one) films6(up-three) films6(on-b6))) [y0 on-one lit6 gone6 say6(ditch-dry)])) true))

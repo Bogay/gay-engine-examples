@@ -1,0 +1,180 @@
+!ys-0
+
+# Ascent: the word RU, heights, riding the lift, and a search through every place each line
+# can be spoken from. The search walks with `region` and speaks with `speak`, the game's own.
+
+b0 =: room-called(test-init(1) "Burden")
+a0 =: test-step(b0 {"pressed" ["n"]})
+
+defn tap2(s k): test-run(s vector({"pressed" vector(k)}))
+defn wait2(s n): test-run(s vec(repeat(n {})))
+defn hold2(s k n): test-run(s vec(repeat(n {"keys" vector(k)})))
+defn see2(s): if(s.tour see2(test-step(s {})) s)
+defn put(s p): merge(s hash-map("pos" p "at" middle(p)))
+
+# ---- the language ----
+
+LIFT =:: {id: lift, kind: lift, rest: 0, top: 3}
+LAMP =:: {id: lamp, kind: lamp, rest: 0, top: 3}
+defn lift-at(words): settle(vector(LIFT LAMP) vector(words)).state.lift
+defn levels-in(s): vector(s.world.state.lift s.world.state.lamp)
+# The room as the rite leaves it after each line, whoever stands where.
+slots-after =: vec(reductions(written first-slots(a0.room) a0.room.rite))
+worlds =: mapv(\(world(a0.room _)) slots-after)
+
+# ---- the search ----
+
+defn whole-way(s): region(s.room s.worlds s.pos)
+# In the way out you are through, and speak no more.
+defn stands(s): disj(whole-way(s) s.room.exit)
+defn out?(s): contains?(whole-way(s) s.room.exit)
+# Where you can stand and speak the next line without being caught by it.
+defn safe-cells(s): filterv(\(not(speak(put(s _)).held)) stands(s))
+# Every [line pos] that can be come to, as states: a layer for each line spoken.
+defn next-layer(ss): mapv(\(speak(put(first(ss) _))) distinct(mapcat(safe-cells ss)))
+layers =: vec(take(6 iterate(next-layer vector(a0))))
+
+# From the last line back: {cell true} for where you may be left by line i and still win.
+defn speak-from(s later): filterv(\(not(speak(put(s _)).held) && contains?(later _)) stands(s))
+defn before-it(later layer): set(mapv(\(_.pos) filter(\(out?(_) || seq(speak-from(_ later))) layer)))
+goods =: vec(reverse(reductions(before-it set(mapv(\(_.pos) filter(out? peek(layers)))) reverse(pop(layers)))))
+# The cells to speak line i from (0 to 4) on a way that wins; and after which lines the
+# way out can be walked to at all.
+defn cells-for(i):
+  later =: nth(goods (i + 1))
+  =>: set(mapcat(\(speak-from(_ later)) nth(layers i)))
+speaking-cells =: mapv(cells-for range(5))
+open-after =: filterv(\(boolean(some(out? nth(layers _)))) range(count(layers)))
+
+# ---- habits ----
+
+# A habit gives the cells it might speak from; it is played with every one of them, and
+# wins if any play of it comes to the way out.
+# Plays that stand in one cell after the same line go on alike, so one of them is kept.
+defn go-by(habit ss):
+  =>: filterv(\(not(_.held)) mapv(\(speak(put(first(ss) _))) distinct(mapcat(habit ss))))
+defn plays-win?(habit ss):
+  cond:
+    empty?(ss): false
+    some(out? ss): true
+    not(next-line(a0.room first(ss).line)): false
+    else: plays-win?(habit go-by(habit ss))
+defn habit-wins?(habit s): plays-win?(habit vector(s))
+lift-cell =: find-mark(a0.room.cells "^")
+defn never-aboard(s): filterv(\(_ != lift-cell) whole-way(s))
+defn always-aboard(s): vector(lift-cell)
+# Onto the lift, and off it on to the first terrace it comes to above the ground: any cell there.
+defn first-stop(s):
+  here =: height(s.room s.world.state s.pos.0 s.pos.1)
+  aloft =: filterv(\((_ != lift-cell) && (here > 0)) whole-way(s))
+  cond:
+    ((s.pos != lift-cell) && (here > 0)): vector(s.pos)
+    seq(aloft): aloft
+    else: vector(lift-cell)
+# To the reachable cell nearest the way out, by steps on the plan or as the crow flies.
+defn steps-off(room p): abs((p.0 - room.exit.0)) + abs((p.1 - room.exit.1))
+defn crow-off(room p): ((p.0 - room.exit.0) * (p.0 - room.exit.0)) + ((p.1 - room.exit.1) * (p.1 - room.exit.1))
+defn nearest-by(far s):
+  cells =: vec(whole-way(s))
+  least =: reduce(min map(\(far(s.room _)) cells))
+  =>: filterv(\(far(s.room _) == least) cells)
+defn stay-put(s): vector(s.pos)
+defn anywhere(s): stands(s)
+
+# ---- played with the keys ----
+
+defn near?(s i to): abs((nth(s.at i) - (to + 0.5))) < 0.1
+defn walk-on(s k i to left):
+  =>: if((near?(s i to) || (left <= 0) || s.won) s walk-on(test-step(s {"keys" vector(k)}) k i to (left - 1)))
+defn go-to(s p):
+  i =: if((s.pos.0 != p.0) 0 1)
+  k =: if((i == 0) if((p.0 > s.pos.0) "right" "left") if((p.1 > s.pos.1) "down" "up"))
+  =>: if((s.pos == p) s walk-on(s k i nth(p i) (90 * max(1 abs((nth(p i) - nth(s.pos i)))))))
+defn say2(s): tap2(tap2(s "enter") "enter")
+defn say-seen(s): see2(tap2(s "enter"))
+defn play2(s steps saying=say2): reduce(\(if((_2 == "say") saying(_1) go-to(_1 _2))) s steps)
+
+aboard =: play2(a0 [[6 2] [6 3] "say" [7 3]])
+at-three =: play2(aboard ["say"])
+at-two =: play2(at-three ["say"])
+on-b =: play2(at-two [[9 3]])
+lit-b =: play2(on-b ["say"])
+through-b =: play2(lit-b [[19 3]])
+seen-through =: play2(a0 [[6 2] [6 3] "say" [7 3] "say" "say" [9 3] "say" [19 3]] say-seen)
+on-c =: play2(at-three [[7 1] [19 1]])
+fallen =: play2(at-two ["say" "say"])
+
+# The film of the second line, with you on the lift.
+rising =: tap2(aboard "enter")
+ride =: vec(reductions(\(test-step(_1 _2)) rising repeat(195 {})))
+defn seen-level(s): level(s "lift")
+defn on-slab(s): abs((s.look.y - lift-y(s thing-of(s.room "lift"))))
+
+defn joins-lit(s):
+  draw =: assoc(s "still" still-of(s.room))
+  =>: into({} mapv(\(vector(_.h round(flush(level(s "lift") _.h)))) draw.still.joins))
+
+# The camera beside each stone, and clear of the rock, as in tests/clash.ys.
+defn eye-of(s): get(cam3-orbit(s.look.shot.at s.look.shot.yaw s.look.shot.pitch s.look.shot.dist) "camera3d")
+defn eye-clear?(s):
+  e =: eye-of(s)
+  far-from =: \(v3-len(vector((e.0 - _1) 0 (e.2 - _2))) > _3)
+  crag? =: \((e.1 > (_.1 + (10 * _.5))) || far-from(_.0 _.2 (2.3 * _.4)))
+  stone? =: \((e.1 > (_.1 + 3.7)) || far-from(_.0 _.2 0.9))
+  =>: (e.1 > ((rock-y(s.room int(floor(e.0)) int(floor(e.2))) || -9) + 0.5)) && every?(crag? lay(s.room).crags) && every?(stone? mapv(\(stele-spot(s.room _)) range(count(s.room.steles))))
+defn film-of(s): reductions(\(test-step(_1 _2)) tap2(s "enter") repeat(200 {}))
+defn visit(p): reductions(\(test-step(_1 _2)) put(a0 p) concat([{"pressed" ["e"]}] repeat(60 {}) [{"pressed" ["e"]}] repeat(40 {})))
+defn stand-at(p): wait2(tap2(put(a0 p) "e") 70)
+defn reads-from(n): filterv(\(open?(a0.room a0.world.state _.0 _.1) && (stele-read-from(a0.room _) == n)) steps(nth(a0.room.at n)))
+
+won-clash =: test-step(merge(put(room-called(b0 "Clash") [27 8]) {"line" 5}) {})
+won-burden =: test-step(merge(put(b0 [27 1]) {"line" 4}) {})
+defn at2(t): nth(ride (t - rising.t))
+
+defn steps-at(ws): vector(step-to?(a0.room ws [6 3] [7 3]) step-to?(a0.room ws [7 3] [8 3]) step-to?(a0.room ws [7 3] [7 2]))
+
+=>: check(
+  expect("RU with no number is no sentence, and lets the lift fall" [settle(vector(LIFT) [["RU"]]).status lift-at(["RU"])] [["broken"] 0])
+  expect("a lift takes numbers as the others do" mapv(lift-at [["RU" "TI"] ["RU" "PA" "TI"] ["RU" "PA"] ["RU" "TI" "PA"] ["RU" "NU" "TI"]]) [3 2 1 3 0])
+  expect("the lamp goes with the lift, and a lift can go with a lamp" [settle(vector(LIFT LAMP) [["RU" "PA" "TI"] ["SOL" "KA" "RU"]]).state settle(vector(LIFT LAMP) [["SOL" "TI"] ["RU" "KA" "SOL"]]).state] [{"lift" 2 "lamp" 2} {"lift" 3 "lamp" 3}])
+  expect("the lines of Ascent are nothing, up, down one, up, down" mapv(\(vector(_.state.lift _.state.lamp)) worlds) [[0 0] [0 0] [3 3] [2 2] [3 3] [0 0]])
+  expect("and no stele is ever at odds with the other" mapv(\(_.status) worlds) [["on" "on"] ["on" "on"] ["on" "on"] ["on" "on"] ["on" "on"] ["broken" "on"]])
+  expect("so high are the ground, the terraces, the lift by its level" [height(a0.room {"lift" 2} 6 3) height(a0.room {"lift" 2} 8 3) height(a0.room {"lift" 2} 7 2) height(a0.room {"lift" 2} 7 3) height(a0.room {"lift" 0} 7 3)] [0 2 3 2 0])
+  expect("a step needs the very same height" mapv(\(steps-at(hash-map("" hash-map("state" {"lift" _ "lamp" 0})))) range(4)) [[true false false] [false false false] [false true false] [false false true]])
+  expect("in a room without a lift all is of one height" [b0.room.heights height(b0.room b0.world.state 5 1)] [{} 0])
+
+  expect("Ascent can be won" [boolean(seq(nth(speaking-cells 0))) contains?(first(goods) a0.pos)] [true true])
+  expect("only once the fourth line is spoken can the way out be walked to" open-after [4])
+  expect("lines two and three have to be spoken on the lift" [nth(speaking-cells 1) nth(speaking-cells 2)] [hash-set([7 3]) hash-set([7 3])])
+  expect("and line four from the plain floor of b" nth(speaking-cells 3) hash-set([8 3] [9 3] [10 3] [8 4] [9 4]))
+  expect("the first line can be spoken anywhere, and the fifth is never needed" [(nth(speaking-cells 0) == set(whole-way(a0))) nth(speaking-cells 4)] [true hash-set()])
+  expect("whoever plays every way wins, so the search can tell" habit-wins?(anywhere a0) true)
+  expect("never boarding the lift fails" habit-wins?(never-aboard a0) false)
+  expect("staying on it fails" habit-wins?(always-aboard a0) false)
+  expect("getting off at the first terrace and staying there fails" habit-wins?(first-stop a0) false)
+  expect("so does going to the cell nearest the way out, however near is meant" [habit-wins?(partial(nearest-by steps-off) a0) habit-wins?(partial(nearest-by crow-off) a0)] [false false])
+  expect("and never moving" habit-wins?(stay-put a0) false)
+
+  expect("played with the keys it is won" [through-b.won through-b.pos through-b.line through-b.caught] [true [19 3] 4 0])
+  expect("and with every film seen" (dissoc(through-b "look" "pic" "t" "t0" "out-at" "cost" "used" "borne") == dissoc(seen-through "look" "pic" "t" "t0" "out-at" "cost" "used" "borne")) true)
+  expect("the lift takes you along" [aboard.look.y at-three.pos round((10 * wait2(at-three 90).look.y)) round((10 * wait2(at-two 90).look.y))] [1.6 [7 3] 55 42])
+  expect("from the ground it cannot be stepped on while it is up" hold2(play2(a0 [[6 2] [6 3] "say" "say"]) "right" 60).pos [6 3])
+  expect("nor off it where nothing is at its height" [hold2(at-three "right" 60).pos hold2(at-three "left" 60).pos hold2(at-two "up" 60).pos] [[7 3] [7 3] [7 3]])
+  expect("b is dark at two, and lit when the lift has gone up again" [hold2(on-b "right" 90).pos (hold2(lit-b "right" 90).pos.0 > 11)] [[10 3] true])
+  expect("the gate on c leads nowhere" [on-c.pos on-c.won] [[19 1] false])
+  expect("on the lift no line shuts the floor, and at the end there is only no way out" [fallen.held fallen.fell fallen.pos] ["left" 5 [7 3]])
+  expect("on the lit floor the last line shuts it" play2(lit-b [[14 3] "say"]).held "shut")
+
+  expect("in the film the lift moves when the camera is there, and stands before it leaves" [seen-level(at2(rising.tour.fx)) seen-level(at2(rising.tour.home)) (0 < seen-level(at2((rising.tour.fx + TO-EFFECT + 10))) < 3)] [0 3 true])
+  expect("and you are on the slab all the way" every?(\(on-slab(_) < 0.001) ride) true)
+  expect("sockets are alight only where the lift is level" mapv(\(joins-lit(wait2(_ 100))) [a0 at-three at-two]) [{0 1 2 0 3 0} {0 0 2 0 3 1} {0 0 2 1 3 0}])
+  expect("a terrace has its height in sockets" mapv(\(vector(_.h (count(get(nth(join-3d(0 _ "#fff" "#fff") 1) "meshes")) / 3))) filter(\(_.h > 0) lift-joins(a0.room))) [[2 2] [3 3]])
+  expect("each stele is read from the cells before it" mapv(reads-from range(2)) [[[3 1] [2 2]] [[6 3] [5 4]]])
+  expect("and so is the order stone" [stand-at([3 1]).look.aim stand-at([6 3]).look.aim stand-at([4 1]).look.aim] [["stele" 0] ["stele" 1] ["order"]])
+  expect("the camera touches no rock and no stone, at the stones or in a film" mapv(\(every?(eye-clear? _)) concat(mapv(visit [[3 1] [2 2] [6 3] [5 4] [4 1] [5 1]]) mapv(film-of [a0 aboard at-three at-two on-b lit-b on-c]))) vec(repeat(13 true)))
+  expect("nor when there is no way out" mapv(\(vector(tap2(_ "enter").held every?(eye-clear? take(320 iterate(\(test-step(_ {})) tap2(_ "enter")))))) [play2(a0 ["say" "say" "say" "say"]) play2(at-two ["say"])]) [["left" true] ["left" true]])
+  expect("every moment of the rite can be drawn" every?(\(some?(seq(view(_)))) concat(keep-indexed(\(when((mod(_1 5) == 0) _2)) ride) [a0 on-b lit-b on-c fallen through-b hold2(stand-at([6 3]) "tab" 20)])) true)
+
+  expect("N and P go from room to room and round" [a0.room.name tap2(a0 "p").room.name tap2(a0 "n").room.name tap2(b0 "p").room.name] ["Ascent" "Burden" "Tread" "Clash"])
+  expect("the way out of Clash leads to Burden, and of that here, by itself or with Enter" [wait2(won-clash 151).room.name wait2(won-burden 149).room.name wait2(won-burden 151).room.name tap2(won-burden "enter").room.name] ["Burden" "Burden" "Ascent" "Ascent"])
+  expect("and out of this one to Tread" [wait2(through-b 200).room.name tap2(through-b "enter").room.name tap2(through-b "enter").won] ["Tread" "Tread" false]))

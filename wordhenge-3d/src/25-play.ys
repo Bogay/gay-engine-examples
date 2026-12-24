@@ -1,0 +1,87 @@
+!ys-0
+
+# What the keys do to a room, as in wordhenge/main.ys. The notebook is in src/36-notes.ys.
+
+defn enter(s n):
+  room =: nth(s.rooms n)
+  slots =: first-slots(room)
+  worlds =: worlds-of(room slots)
+  =>: merge(s hash-map("n" n "room" room "slots" slots "hand" room.hand "pos" room.start "seen" signs-met(s.seen room)
+      "at" middle(room.start)
+      "borne" 0 "line" 0 "caught" 0 "fell" nil "held" nil
+      "worlds" worlds "world" get(worlds trod(room room.start)) "swaps" 0 "t0" s.t "won" false "done" false "rubs" {} "lines" [] "tour" nil "reading" nil))
+
+# R sets the room back as it was, its rite too, but the clock and the counts of
+# swaps and of being caught run on. A stele that has been read stays read, with the words
+# it has again now, and so do the lines read on the order stone.
+defn again(s):
+  rubs =: into({} mapv(\(vector(_ nth(first-slots(s.room) _))) keys(s.rubs)))
+  =>: merge(enter(s s.n) hash-map("t0" s.t0 "swaps" s.swaps "caught" s.caught "rubs" rubs "lines" s.lines))
+
+defn blank(rooms): vec(repeat(count(rooms) nil))
+
+defn through(s):
+  cost =: hash-map("ticks" (s.t - s.t0) "swaps" s.swaps "caught" s.caught)
+  =>: merge(s hash-map("won" true "out-at" s.t "cost" assoc(s.cost s.n cost)))
+
+# Through the way out you come to the next room, when the light of the gate has been seen or at
+# once with Enter. After the last room Enter starts it again.
+THROUGH =: 150
+defn last-room?(s): s.n >= (count(s.rooms) - 1)
+defn onward(s in):
+  cond:
+    last-room?(s): if(go-on?(in) again(s) s)
+    (go-on?(in) || ((s.t - s.out-at) >= THROUGH)): enter(s (s.n + 1))
+    else: s
+
+# N and P: to the next room and the one before, solved or not.
+# Held, they run through the rooms: after half a second one every quarter.
+LEAF-AT =: 30
+LEAF-EVERY =: 15
+defn leafing?(s in k):
+  u =: get(s "leaf" 0) - LEAF-AT
+  =>: boolean((get(in.pressed k) || (get(in.keys k) && (u >= 0) && (mod(u LEAF-EVERY) == 0))))
+defn other-room(s d): enter(s mod((s.n + d) count(s.rooms)))
+
+# The slot asked for by a number key.
+defn asked(s in):
+  k =: first(filter(\(get(in.pressed str(_))) range(1 10)))
+  =>: when(k (k - 1))
+
+# Other words in the steles, and what the room is by them, with you where you are, or where the span you
+# stand on has come to.
+defn reworded(s slots):
+  worlds =: worlds-of(s.room slots)
+  world =: get(worlds trod(s.room s.pos))
+  at =: swung-to(s.room world.state s.pos s.at)
+  =>: merge(s hash-map("slots" slots "worlds" worlds "world" world "at" at "pos" cell-of(at)))
+
+# A tile is moved on the stele that is being read, and on no other.
+defn handle(s i):
+  n =: read-stele(s)
+  r =: when((n && i) swap(s.room s.slots s.hand n i))
+  =>: if(r merge(reworded(s r.0) hash-map("hand" r.1 "swaps" (s.swaps + 1))) s)
+
+# The next line of the rite is spoken. Whoever stands where the room then shuts,
+# or is still inside with no way out after the last line, is caught. The room
+# then stays as the line left it, so that what went wrong can be seen, until Enter
+# or R starts the rite again. `fell` is the line that did it, `held` says how:
+# "shut" for the floor underfoot, "left" for no way out.
+defn speak(s):
+  new =: reworded(s written(s.slots next-line(s.room s.line)))
+  state =: new.world.state
+  i =: s.line + 1
+  new =: assoc(new "reading" nil)
+  firm =: open?(s.room state new.pos.0 new.pos.1) || hung?(s.room state new.pos)
+  safe =: firm && not(stranded?(s.room i region(s.room new.worlds new.pos)))
+  =>:
+    if safe:
+      then: merge(new hash-map("line" i "fell" nil))
+      else: merge(new hash-map("line" i "caught" (s.caught + 1) "fell" i
+          "held" if(firm "left" "shut")))
+
+# What ends a film, starts again and goes on to the next room. A line is spoken with Enter alone.
+defn go-on?(in): in.pressed.enter || in.pressed.space
+
+# As if you had come to the room of this name, for the tests.
+defn room-called(s name): enter(s place-of(mapv(\(_.name) s.rooms) name))

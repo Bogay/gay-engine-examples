@@ -1,0 +1,221 @@
+!ys-0
+
+# How a room stands in space, worked out from its plan, so that a new room in data/henge.yaml needs
+# nothing more. `lay` of a room there overrules any of it:
+#
+#   base    how high its ground is; the rest lies LEVEL higher for each height the rules give it.
+#           Clash has none (~): it is laid out by hand, a terrace to a row (`clash-y`)
+#   over    the point looked at and the distance when V shows all of it
+#   cam     how far left and right the camera goes with you, and
+#   dist    how far off it stays
+#   yaw off      how the steles stand, a bearing and a place in the cell for each (src/50-place.ys)
+#   order   the order stone (src/55-order.ys): its middle [x z], the wall it stands on, the floor
+#           it is read from. Only a room with a rite has one
+#   threshold  the middle [x z] of the stone with the room's name (src/63-threshold.ys), at the front edge
+#   spring gauge     where these stand, if the water has a bed in the floor
+#   fill    where a soft light stands over ground that lies in the shade of what is higher
+#   crags   the great slabs behind, [x y z yaw sx sy sz], 10 units tall at 1
+
+BASE =: 1.6
+
+defn plain-floor?(room x y): contains?(hash-set("." "@") cell(room x y))
+defn wall-at?(room x y): cell(room x y) == "#"
+
+# Water has a bed in the floor, that you cross while it is dry, unless its one cell is let
+# into the rock.
+defn bed-cells(room):
+  w =: first(filter(\(_.kind == "water") room.things))
+  cells =: when(w vec(mapcat(\(row-hits(room.cells w.mark _)) range(room.h))))
+  one =: first(cells)
+  rock? =: (count(cells) == 1) && wall-at?(room (one.0 - 1) one.1) && wall-at?(room (one.0 + 1) one.1)
+  =>: if(rock? [] (cells || []))
+
+defn kind-at(room x y): get-in(room.marks [cell(room x y) "is"])
+
+# ---- the steles ----
+#
+# A stele looks into a cell beside it that is plain floor, best down the plan, where you
+# mostly come by, else to the left, whence you come, else to the right; up the plan only if there is no
+# other. The bearing varies along the room, so that they do not stand in rank, never straight at the
+# camera (YAW), and such that nothing stands between the face and whoever reads it.
+
+LOOKS =::
+- {to: [0, 1], yaw: ~, cost: 0, off: [0.05, -0.16]}
+- {to: [-1, 0], yaw: -1.13, cost: 1, off: [0.2, 0.1]}
+- {to: [0, 1], yaw: -0.85, cost: 0.7, off: [0.05, -0.16]}
+- {to: [1, 0], yaw: 0.72, cost: 1.6, off: [-0.2, 0.08]}
+- {to: [0, -1], yaw: 2.6, cost: 9, off: [0, 0.16]}
+TURNS =:: [[0, 0], [-0.22, 0.4], [0.22, 0.4], [-0.44, 0.9], [0.44, 0.9]]    # to try, and what each costs
+SHY =: 0.42             # it looks past the camera by this much at the least,
+SHOWN-TO =: 0.95        # and from this much on too little of its face is seen from afar
+
+defn down-yaw(room p):
+  yaw =: (0.42 - (1.35 * (p.0 / (room.w * 1.0)))) + (0.24 * (jag(p.0 room.w) - 0.5))
+  d =: yaw - YAW
+  =>: if((abs(d) < SHY) (YAW + if((d < 0) (0 - SHY) SHY)) yaw)
+
+# What stands before a face at p that looks along yaw: within a stone's breadth of the line to the camera.
+defn in-sight?(p yaw deep q):
+  dx =: q.0 - p.0
+  dz =: q.1 - p.1
+  =>: (0.4 < ((dx * clojure::math/sin(yaw)) + (dz * clojure::math/cos(yaw))) < deep) && (abs(((dx * clojure::math/cos(yaw)) - (dz * clojure::math/sin(yaw)))) < 1.05)
+defn stood-cells(room): cells-where(room \(contains?(hash-set("stele" "lamp") kind-at(room _1 _2))))
+
+defn stele-looks(room n):
+  p =: nth(room.at n)
+  deep =: 1.8 * ((count(get(nth(room.steles n) "slots")) * PITCH) + 0.72)
+  others =: remove(\(_ == p) stood-cells(room))
+  one =:
+    fn(look turn):
+      yaw =: (look.yaw || down-yaw(room p)) + turn.0
+      # Out of the way of a door behind it, which is seen from the left.
+      off =: if((kind-at(room (p.0 + 1) (p.1 - 1)) == "door") [0.56 0.3] look.off)
+      blocked =: count(filter(\(in-sight?(p yaw deep _)) others))
+      stare =: if((abs((yaw - YAW)) < (SHY - 0.01)) 4 0)
+      away =: 4 * max(0 (abs((yaw - YAW)) - SHOWN-TO))
+      =>: hash-map("yaw" yaw "off" off "cost" (look.cost + turn.1 + stare + away + (2 * blocked)))
+  ways =: filterv(\(plain-floor?(room (p.0 + _.to.0) (p.1 + _.to.1))) LOOKS)
+  =>: vec(mapcat(\(mapv(partial(one _) TURNS)) ways))
+defn stele-look(room n): first(sort-by(\(_.cost) stele-looks(room n)))
+
+# ---- what stands before what ----
+#
+# The camera sees the room from low down and from afar, so that a stone at the front edge can hide what stands
+# two rows behind it. What counts is where the camera is as you come to a place: at the start for all near the
+# way in, later going along with you (`camera-goal`, src/50-place.ys).
+
+# How far off the camera goes with you, and how far left and right: in a long room it stands further back and
+# to the right, so that the way out, or at least its light, is in the picture sooner.
+defn follow-lay(room): clamp((17.5 + (0.7 * (room.w - 17))) 17.5 20.6)
+defn cam-lay(room): vector((5.8 + clamp((0.35 * (room.w - 17)) 0 1.7)) max(5.8 (room.w - 7.0)))
+defn eye-for(room x):
+  cam =: cam-lay(room)
+  dist =: follow-lay(room) * 0.94
+  =>: vector((clamp((1.6 + (0.74 * (x - 4))) cam.0 cam.1) - (dist * 0.352)) (3.1 + (dist * 0.936)))
+
+# How far to the right of `front` what is at `back` is seen, both [x z], in cells at the place of `front`.
+defn beside(room back front):
+  eye =: eye-for(room back.0)
+  =>: (back.0 - ((back.0 - eye.0) * ((front.1 - back.1) / (eye.1 - back.1)))) - front.0
+
+defn stele-at(room looks n):
+  p =: nth(room.at n)
+  off =: get(nth(looks n) "off")
+  =>: vector((p.0 + 0.5 + off.0) (p.1 + 0.5 + off.1))
+defn lamp-ats(room): mapv(\(vector((_.0 + 0.5) (_.1 + 0.5))) cells-where(room \(kind-at(room _1 _2) == "lamp")))
+
+# Steles that would hide one another, a lamp or you on the way in move apart in their cells, as far as those allow.
+CLEAR =: 1.2
+MOST-OFF =: 0.36
+defn moved-off(room looks n):
+  me =: stele-at(room looks n)
+  others =: mapv(\(vector(stele-at(room looks _) 0.5)) remove(\(_ == n) range(count(looks))))
+  fixed =: mapv(\(vector(_ 1)) conj(lamp-ats(room) middle(room.start)))
+  push =:
+    fn(o):
+      q =: o.0
+      d =: if((q.1 > me.1) beside(room me q) (0 - beside(room q me)))
+      =>: if(((abs(d) < CLEAR) && (abs((q.1 - me.1)) > 0.6)) (o.1 * (CLEAR - abs(d)) * if((d < 0) -1 1)) 0)
+  look =: nth(looks n)
+  by =: reduce(+ 0 mapv(push concat(others fixed)))
+  # Further where there is only air or rock beside it.
+  most =: \(if(wall-at?(room (nth(room.at n).0 + _) nth(room.at n).1) 0.62 max(MOST-OFF abs(look.off.0))))
+  =>: assoc(look "off" vector(clamp((look.off.0 + by) (0 - most(-1)) most(1)) look.off.1))
+defn moved-apart(room looks): mapv(\(moved-off(room looks _)) range(count(looks)))
+
+# How much of what is `half` wide to each side at [x z] is behind steles and lamps, in cells.
+defn hidden-by(room looks x z half):
+  front =: filterv(\(_.1 > (z + 0.3)) concat(mapv(\(stele-at(room looks _)) range(count(looks))) lamp-ats(room)))
+  =>: reduce(+ 0 mapv(\(max(0 ((half + 0.42) - abs(beside(room vector(x z) _))))) front))
+
+# ---- the order stone ----
+#
+# On the wall behind two free cells side by side, near the start, moved along the wall to where the least
+# of it is behind a stele: there it is seen as you come in.
+ORDER-HALF =: 0.95
+defn wall-over?(room y x): wall-at?(room x (y - 1))
+defn order-lay(room looks):
+  read =: set(mapcat(steps room.at))
+  top? =: \(plain-floor?(room _1 _2) && wall-at?(room _1 (_2 - 1)))
+  good =: filterv(\(top?(_.0 _.1) && top?((_.0 + 1) _.1)) cells-where(room top?))
+  rock? =: \((_1 > 1.6) && every?(partial(wall-over? room _2) mapv(partial(+ int(floor(_1))) [-1 0 1])))
+  one =:
+    fn(p shift):
+      x =: p.0 + 0.5 + shift
+      cost =: (5 * hidden-by(room looks x (p.1 - 0.58) ORDER-HALF)) + abs((p.0 - (room.start.0 + 2))) + (2 * abs((p.1 - room.start.1))) + (0.8 * abs(shift)) + if(contains?(read p) 1 0)
+      =>: when(rock?(x p.1) hash-map("p" p "x" x "cost" cost))
+  best =: first(sort-by(\(_.cost) filter(some? mapcat(\(mapv(partial(one _) [-0.4 0 0.4 0.8 1.2 1.6 2])) good))))
+  =>:
+    when best:
+      p =: best.p
+      k =: int(floor(best.x))
+      # By a stele you read that.
+      by =: vec(remove(partial(contains? read) vector(p vector((p.0 + 1) p.1))))
+      by =: if(seq(by) by vector(p))
+      =>: hash-map("at" vector(best.x (p.1 - 0.58)) "cells" mapv(\(vector((k + _) (p.1 - 1))) [-1 0 1]) "by" by)
+
+# ---- the spring and the gauge ----
+#
+# A bed that comes from the wall has its spring in that wall, else a low stone at the upper edge of
+# the bed. The gauge stands on the wall near it, where no stele is before it.
+# Not under the feet of whoever comes in.
+defn spring-lay(room bed):
+  above =: \(cell(room _.0 (_.1 - 1)))
+  p =: first(sort-by(\(if((above(_) == "@") 1 0)) bed))
+  =>: when(p if(wall-at?(room p.0 (p.1 - 1)) vector((p.0 + 0.5) (BASE - 0.4) (p.1 - 0.5)) vector((p.0 + 0.5) (BASE - 0.85) (p.1 + 0.16))))
+defn gauge-lay(room looks bed):
+  p =: first(bed)
+  stele? =: \(kind-at(room _ 1) == "stele")
+  free? =: \(wall-at?(room _ 0) && plain-floor?(room _ 1) && not(stele?((_ - 1))) && not(stele?((_ + 1))))
+  spots =: when(p filterv(free? remove(\(_ == p.0) range(1 (room.w - 1)))))
+  x =: first(sort-by(\(abs((_ - (p.0 - 1.4))) + (6 * hidden-by(room looks (_ + 0.5) 0.55 0.35)) + if((abs((_ - room.start.0)) < 2) 6 0)) spots))
+  =>: when(x vector((x + 0.5) (BASE - 0.4) 0.55))
+
+# ---- the camera and the rock behind ----
+
+# The great slabs, left to right, lower towards the evening; none in the way of a camera before a stele.
+defn crags-lay(room looks):
+  row =:
+    fn(k):
+      a =: jag((k + 3) room.w)
+      b =: jag(room.w (k + 5))
+      =>: vector((-2.8 + (k * 3.35)) (-4 - (0.25 * k)) if((k == 0) -0.1 (-2 - (0.6 * b))) (a * 3) (1.1 + (0.1 * b)) max(0.98 ((1.3 + (0.42 * a)) - (0.035 * k))) (0.9 + (0.15 * a)))
+  all =: concat(mapv(row range((quot((room.w * 10) 34) + 1))) vector(
+    vector(-4.8 -5 3.7 0.8 1.2 1 1.2)
+    vector((room.w + 8) -8 -9.5 1.2 1.2 1.05 1.2)
+    vector((room.w + 13) -9 -13.5 2.1 1.4 1.2 1.2)))
+  # Three places on the way from each face to the camera before it.
+  eyes =:
+    fn(n):
+      p =: nth(room.at n)
+      l =: nth(looks n)
+      deep =: 1.75 * ((count(get(nth(room.steles n) "slots")) * PITCH) + 0.72)
+      =>: mapv(\(vector((p.0 + 0.5 + (_ * deep * clojure::math/sin(l.yaw))) (p.1 + 0.5 + (_ * deep * clojure::math/cos(l.yaw))))) [0.5 0.8 1.05])
+  seen =: vec(mapcat(eyes range(count(room.at))))
+  far? =:
+    fn(c): not(some(\((((_.0 - c.0) * (_.0 - c.0)) + ((_.1 - c.2) * (_.1 - c.2))) < (7.3 * c.4 * c.4)) seen))
+  =>: filterv(far? all)
+
+# The room with all this as its `lay`. `loose` is whether any slot can be changed by hand, `stands` what
+# needs rock under it.
+defn placed(room):
+  looks =: moved-apart(room moved-apart(room mapv(\(stele-look(room _)) range(count(room.steles)))))
+  bed =: bed-cells(room)
+  spring =: spring-lay(room bed)
+  gauge =: gauge-lay(room looks bed)
+  auto =: hash-map(
+    "base" BASE
+    "over" hash-map("at" vector((room.w * 0.48) (BASE + 1) (room.h * 0.5)) "dist" (3 + (0.95 * room.w) + (0.3 * max(0 (room.h - 6)))))
+    "cam" cam-lay(room)
+    "dist" follow-lay(room)
+    "yaw" mapv(\(_.yaw) looks)
+    "off" mapv(\(_.off) looks)
+    "crags" crags-lay(room looks)
+    "order" when(room.rite order-lay(room looks))
+    "bed" boolean(seq(bed))
+    "spring" spring
+    "threshold" threshold-lay(room)
+    "gauge" gauge
+    "stands" vec(remove(nil? vector(gauge when((spring && (spring.1 > (BASE - 0.5))) spring))))
+    "loose" boolean(some(\(count(_.fixed) < count(_.slots)) room.steles)))
+  =>: assoc(room "lay" merge(auto room.lay))

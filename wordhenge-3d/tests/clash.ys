@@ -1,0 +1,230 @@
+!ys-0
+
+# The room played by walking about in it. What becomes of you must be what becomes of
+# you in the 2D game (wordhenge/tests/play.ys, room 24) with the same cells and lines.
+
+s0 =: room-called(test-init(1) "Clash")
+defn hold(s k n): test-run(s vec(repeat(n {"keys" vector(k)})))
+defn tap(s k): test-run(s vector({"pressed" vector(k)}))
+
+# Walks along one axis, at most a second and a half a cell, until the cell is
+# reached and you stand near its middle.
+defn there?(s i to): abs((nth(s.at i) - (to + 0.5))) < 0.1
+defn walk-to(s k i to left):
+  =>: if((there?(s i to) || (left <= 0) || s.won) s walk-to(test-step(s {"keys" vector(k)}) k i to (left - 1)))
+defn go(s p):
+  i =: if((s.pos.0 != p.0) 0 1)
+  k =: if((i == 0) if((p.0 > s.pos.0) "right" "left") if((p.1 > s.pos.1) "down" "up"))
+  =>: if((s.pos == p) s walk-to(s k i nth(p i) (90 * max(1 abs((nth(p i) - nth(s.pos i)))))))
+
+# A play is cells to walk to in a straight line, and "say" for the next line. Its film is
+# skipped by a second Enter, or left to run out.
+defn wait(s n): test-run(s vec(repeat(n {})))
+defn see(s): if(s.tour see(test-step(s {})) s)
+defn say(s): tap(tap(s "enter") "enter")
+defn say-and-see(s): see(tap(s "enter"))
+defn play(s steps saying=say): reduce(\(if((_2 == "say") saying(_1) go(_1 _2))) s steps)
+
+at-bank =: play(s0 ["say" [5 2] [5 3] [10 3] "say"])
+at-rest =: play(at-bank ["say"])
+at-four =: play(at-rest [[10 4] [10 5] [5 5] "say"])
+at-foot =: play(at-four ["say" [3 5] [3 8]])
+at-gate =: play(at-foot [[27 8]])
+on-lit =: play(at-bank [[13 3] "say"])
+cut-off =: play(at-bank [[20 3] "say" "say" "say"])
+far-bank =: play(at-rest [[10 4] [10 5] [21 5] "say" "say"])
+staying =: play(s0 ["say" "say" "say" "say"])
+
+# Against what shuts you in: floor gone dark, the rock, a stele.
+by-dark =: hold(play(s0 ["say" [6 2] [6 1]]) "right" 60)
+by-wall =: hold(s0 "left" 60)
+by-stele =: hold(s0 "up" 40)
+slanting =: test-run(s0 vec(repeat(60 {"keys" ["down" "right"]})))
+# Down a stair one cell wide, from off its middle.
+rounded =: hold(assoc(at-foot "at" [3.2 6.5] "pos" [3 6]) "down" 30)
+
+# Every place a long mash of keys leads to is open floor.
+KEYS =:: [right, down, left, up, right, down]
+mash =: reductions(\(hold(_1 _2 7)) s0 take(90 cycle(KEYS)))
+defn inside?(s): open?(s.room s.world.state s.pos.0 s.pos.1) && (s.pos == cell-of(s.at))
+
+defn end(s): vector(s.pos s.line s.caught s.fell s.held s.won)
+
+# The whole way through, with every film seen, and with every film skipped.
+ROUTE =:: [say, [5, 2], [5, 3], [10, 3], say, say, [10, 4], [10, 5], [5, 5], say, say, [3, 5], [3, 8], [27, 8]]
+skipped-all =: play(s0 ROUTE)
+seen-all =: play(s0 ROUTE say-and-see)
+# All that is not picture or clock.
+defn ruled(s): dissoc(s "look" "pic" "t" "t0" "cost" "out-at" "styled" "fine" "used")
+defn alike?(a b): ruled(a) == ruled(b)
+
+# What is read. The first stele is beside [2 2], the second beside the start.
+walking-by =: hold(s0 "right" 14)
+by-one =: wait(tap(walking-by "e") 60)
+walked-past =: hold(s0 "right" 60)
+spoken =: tap(by-one "enter")
+landed =: say-and-see(by-one)
+both =: wait(tap(hold(hold(landed "left" 14) "left" 2) "e") 60)
+restarted =: tap(both "r")
+
+# While a film runs the keys do nothing but end it.
+running =: tap(at-bank "enter")
+pushed =: test-run(running vec(repeat(70 {"keys" ["left" "down"] "pressed" ["2"]})))
+defn after-both(s): vector(alike?(see(tap(s "enter")) say(s)) nil?(see(tap(s "enter")).tour))
+
+# The camera in the film: near the stele when the tile lands, and back with you at the end.
+defn at-tick(s n): test-run(s vec(repeat(max(0 (n - s.t)) {})))
+in-film =: at-tick(running running.tour.land)
+defn films(s): vec(take(175 iterate(\(test-step(_ {})) tap(s "enter"))))
+
+# The order stone, read from [5 1]: up from the way along the terrace.
+to-order =: hold(hold(s0 "right" 50) "up" 20)
+by-order =: wait(tap(to-order "e") 60)
+order-said =: say-and-see(by-order)
+order-later =: wait(order-said 40)
+order-again =: tap(order-later "r")
+defn quiet(s): assoc-in(s ["room" "ahead"] false)
+one-line =: wait(tap(quiet(to-order) "e") 60)
+# How bright each row is once the picture has come to rest.
+defn rows-of(s): mapv(\(row-lit(s.look.row _)) range(5))
+defn mesh-names(s): set(keep(\(_.mesh) order-rows(s)))
+
+# K changes how large the room is drawn and nothing else.
+defn sizes(s): take(5 iterate(\(tap(_ "k")) s))
+defn drawn?(s): some?(seq(view(s)))
+
+# The hints: each key goes for good once it has been used, by any play.
+defn telling(s): filterv(\(contains?(set(hint(s)) _)) ["read" "back" "walk" "line" "tab" "over" "again" "fine"])
+after-all =: tap(tap(tap(tap(tap(tap(tap(order-later "tab") "tab") "v") "r") "k") "n") "p")
+second-film =: tap(see(running) "enter")
+defn unread(s): merge(s {"used" {}})
+
+# Caught, and the films of it.
+caught-now =: tap(play(at-bank [[13 3]]) "enter")
+staying-now =: tap(staying "enter")
+staying-caught =: see(staying-now)
+defn missing?(s):
+  cells =: s.pic.gap.cells
+  can =: region(s.room s.worlds s.pos)
+  =>: seq(cells) && (peek(cells) == s.room.exit) && not(some(\(contains?(can _)) cells))
+
+# A room whose lamp and water rest at two and have seven levels.
+defn raised(thing): merge(thing {"rest" 2 "top" 7})
+defn deep(s): update-in(s ["room" "things"] \(mapv(raised _)))
+defn meshes-of(draws name): count(filter(\(_.mesh == name) draws))
+
+# How the steles stand: the open cells beside each from which its face is seen.
+defn cells-before(n): filterv(\(open?(s0.room s0.world.state _.0 _.1) && (stele-read-from(s0.room _) == n)) steps(nth(s0.room.at n)))
+# The way a face looks, as the picture has it, to the cell's middle.
+defn face-to(n pos):
+  m =: middle(pos)
+  out =: v3-sub(on-stele(s0.room n [0 0 1]) on-stele(s0.room n [0 0 0]))
+  spot =: stele-spot(s0.room n)
+  =>: (out.0 * (m.0 - spot.0)) + (out.2 * (m.1 - spot.2))
+defn off-camera(n): abs((yaw-of(s0.room n) - YAW))
+
+# Where the camera is, and that it is clear of the rock, of the great slabs (10 tall at 1, and
+# no wider than 2.3 from the middle) and of the steles.
+defn eye(s): get(cam3-orbit(s.look.shot.at s.look.shot.yaw s.look.shot.pitch s.look.shot.dist) "camera3d")
+defn clear?(s):
+  e =: eye(s)
+  far-from =: \(v3-len(vector((e.0 - _1) 0 (e.2 - _2))) > _3)
+  crag? =: \((e.1 > (_.1 + (10 * _.5))) || far-from(_.0 _.2 (2.3 * _.4)))
+  stele? =: \((e.1 > (_.1 + 3.7)) || far-from(_.0 _.2 0.9))
+  =>: (e.1 > ((rock-y(s.room int(floor(e.0)) int(floor(e.2))) || -9) + 0.5)) && every?(crag? lay(s.room).crags) && every?(stele? mapv(\(stele-spot(s.room _)) range(count(s.room.steles))))
+defn walks-up(s keys): reductions(\(test-step(_1 _2)) s keys)
+# Up to each stele, and away again.
+defn there-and-back(n steps away): walks-up(s0 concat(steps [{"pressed" ["e"]}] repeat(80 {}) [{"pressed" ["e"]}] repeat(70 {"keys" vector(away)}) repeat(60 {})))
+to-first =: there-and-back(0 repeat(14 {"keys" ["right"]}) "right")
+to-second =: there-and-back(1 concat(repeat(14 {"keys" ["right"]}) repeat(14 {"keys" ["down"]})) "up")
+to-third =: there-and-back(2 concat(repeat(28 {"keys" ["right"]}) repeat(16 {"keys" ["down"]})) "up")
+defn seen-in(states): set(keep(\(when((_.look.aim.0 == "stele") _.look.aim.1)) states))
+
+# Every text drawn, in groups and canvases too.
+defn text-in(xs):
+  =>: vec(mapcat(\(concat(when(_.text vector(_.text)) text-in(_.group) text-in(_.draw))) filter(map? xs)))
+
+# The paper up, its one side and its other; and with notes on it.
+defn paper-of(s): wait(tap(s "tab") 20)
+defn notes-of(s): wait(tap(paper-of(s) "left") 20)
+defn scribbled(s): assoc(s "notes" {"NU" "not?" "SOL" "水" "KA" ""})
+
+=>: check(
+  expect("at the start only what can be used is told" telling(s0) ["walk" "line" "over" "again" "fine"])
+  expect("walking takes the keys for walking away" [telling(walked-past) telling(wait(walked-past 90))] vec(repeat(2 ["line" "over" "again" "fine"])))
+  expect("the rubbings are told of once something has been read, and Tab before that does not count" [telling(by-one) telling(tap(tap(by-one "tab") "tab")) telling(tap(tap(s0 "tab") "tab"))] [["back" "line" "tab"] ["back" "line"] ["walk" "line" "over" "again" "fine"]])
+  expect("with every key used nothing is told, and R does not bring it back" [hint(after-all) hint(tap(after-all "r")) count(hint-view(after-all))] [[] [] 0])
+  expect("the first two films say that they can be skipped, unless one was" [hint(spoken) hint(tap(see(spoken) "enter")) hint(tap(see(tap(see(spoken) "enter")) "enter")) hint(running)] [["skip"] ["skip"] [] []])
+  expect("all that can be told of at once fits in the picture" mapv(\((row-wide(_) < (W - (2 * FOOT-X)))) vector(remove(hash-set("back" "slot" "skip" "restart" "turn" "choose" "write" "shut") keys(TOLD)) ["choose" "write" "turn" "shut"])) [true true])
+  expect("through the gate only the last room tells of a key, and its count is kept" [hint(at-gate) hint(assoc(at-gate "n" (count(at-gate.rooms) - 1))) some?(nth(at-gate.cost at-gate.n))] [[] ["restart"] true])
+  expect("the rubbings are blank but for the name before anything is read" count(on-sheet(s0 SHEET)) (2 + count(s0.room.title)))
+  expect("nothing in the picture is text, on neither side of the paper, before you have written any" text-in(vec(mapcat(view vector(s0 by-one running by-order caught-now see(caught-now) at-gate tap(s0 "k") paper-of(by-one) notes-of(by-one))))) [])
+  expect("and then nothing but your notes" [set(text-in(vec(mapcat(view vector(scribbled(by-one) paper-of(scribbled(by-one)) notes-of(scribbled(by-one)) scribbled(by-order)))))) text-in(view(notes-of(scribbled(by-one))))] [hash-set("not?" "水") ["not?" "水" "水" "not?"]])
+  expect("a play goes the same with its hints forgotten" alike?(say(unread(at-bank)) say(at-bank)) true)
+  expect("the name of the room comes and goes, and again after R" mapv(\(round((10 * name-part(_)))) [s0 wait(s0 90) wait(s0 200) wait(tap(wait(s0 200) "r") 90)]) [0 10 0 10])
+  expect("strokes are as many as the number, with a gap after the fourth" [count(tally-steps(4)) tally-steps(1) (tally-steps(6).3 - tally-steps(6).4)] [4 [0.0] 1.5])
+  expect("the lantern has a storey for each level it can have" [meshes-of(lamp-3d(assoc(s0 "still" still-of(s0.room))) "tier") meshes-of(lamp-3d(assoc(deep(s0) "still" still-of(s0.room))) "tier")] [5 7])
+  expect("the way of the 2D game wins, films seen or skipped" [end(seen-all) end(skipped-all)] vec(repeat(2 [[27 8] 5 0 nil nil true])))
+  expect("and both leave the same room" alike?(seen-all skipped-all) true)
+  expect("so does every single line, and being caught by one" mapcat(after-both [s0 at-bank at-rest at-four play(at-bank [[13 3]])]) vec(repeat(10 true)))
+  expect("a skipped film has the tile in its slot at once" ((peek(get-in(say(s0) ["pic" "drops"])).at + DROP) <= say(s0).t) true)
+  expect("no key moves you while a film runs" [pushed.at pushed.line boolean(pushed.tour) pushed.slots] [running.at 3 true running.slots])
+  expect("but R starts again, and ends it" [tap(running "r").line tap(running "r").tour] [0 nil])
+  expect("the camera is at the stele when the tile lands" [in-film.look.aim close-to(in-film 1)] [["stele" 1] 1])
+  expect("and with you when the film is over" [see(running).look.aim closeness(wait(see(running) 40))] [["you"] 0])
+  expect("nothing is read at the start, nor in walking past" [s0.rubs wait(s0 90).rubs walked-past.rubs] [{} {} {}])
+  expect("a stele is read when you go up to it with E" [walking-by.rubs by-one.rubs by-one.look.aim] [{} {0 ["SOL" "NU" "TI" "PA"]} ["stele" 0]])
+  expect("the camera leaves with E" tap(by-one "e").look.aim ["you"])
+  expect("a cut shows its stele when the tile lands, not before" [keys(spoken.rubs) keys(at-tick(spoken (spoken.tour.land - 1)).rubs) get(landed.rubs 1)] [[0] [0] ["SOL" "PA" "TI" nil]])
+  expect("and a rubbing is made new by the next one" get(say-and-see(landed).rubs 1) ["SOL" "PA" "TI" "PA"])
+  expect("R keeps what was read, with the words of the start" restarted.rubs {0 ["SOL" "NU" "TI" "PA"] 1 ["SOL" nil "TI" nil]})
+  expect("the order stone is read with E, and only then" [to-order.pos s0.lines walked-past.lines by-one.lines to-order.lines by-order.lines by-order.look.aim] [[5 1] [] [] [] [] [0 1 2 3 4] ["order"]])
+  expect("no stele is read by that" by-order.rubs {})
+  expect("the sheet has the rite only after it, and always the name, here of three words" [count(on-sheet(to-order SHEET)) (count(on-sheet(by-order SHEET)) > 20)] [5 true])
+  expect("its lit row is the line to be spoken" mapv(\(rows-of(wait(_ 90))) [s0 order-said at-bank at-rest at-four seen-all]) [[1 0 0 0 0] [0 1 0 0 0] [0 0 1 0 0] [0 0 0 1 0] [0 0 0 0 1] [0 0 0 0 0]])
+  expect("it changes when the film brings the camera home" [rows-of(at-tick(running running.tour.home)) (rows-of(at-tick(running running.tour.end)).3 > 0.9)] [[0 0 1 0 0] true])
+  expect("R keeps the lines read and lights the first" [order-again.lines rows-of(wait(order-again 40))] [[0 1 2 3 4] [1 0 0 0 0]])
+  expect("where the rite is not shown ahead it has the next line alone" [carved-lines(quiet(s0)) carved-lines(quiet(at-bank)) carved-lines(quiet(seen-all)) one-line.lines] [[0] [2] [] [0]])
+  expect("and a line is read only when it is seen there" say-and-see(one-line).lines [0])
+  expect("it is made of its line's mark and word, or the empty frame" [mesh-names(quiet(s0)) mesh-names(quiet(at-bank))] [hash-set("mark-1" "tablet-PA" "notch") hash-set("mark-1" "tablet-none" "notch")])
+  expect("it stands where nobody can walk" mapv(\(open?(s0.room s0.world.state _.0 _.1)) lay(s0.room).order.cells) [false false false])
+  expect("K goes through the sizes and back" mapv(fine-of sizes(s0)) [2 3 1 0 2])
+  expect("and changes nothing else" every?(\(alike?(_ s0)) sizes(s0)) true)
+  expect("every size can be drawn" every?(drawn? sizes(at-bank)) true)
+  expect("every moment of a film can be drawn, seen or caught" every?(drawn? concat(films(by-one) films(play(at-bank [[13 3]])))) true)
+  expect("the stone was cut with the outlines of the sheet" s0.cut true)
+  expect("you begin in the middle of the way in" [s0.pos s0.at] [[1 2] [1.5 2.5]])
+  expect("after two lines the bank is reached, water and lamp at three" [at-bank.pos at-bank.line at-bank.world.state] [[10 3] 2 {"water" 3 "lamp" 3}])
+  expect("the third line is a clash and all falls to rest" [at-rest.world.state at-rest.world.status at-rest.caught] [{"water" 0 "lamp" 0} ["clash" "clash" "on"] 0])
+  expect("four on both steles, and the clash is over" [at-four.world.state at-four.world.status at-four.caught] [{"water" 4 "lamp" 4} ["on" "on" "on"] 0])
+  expect("the way through still leads through" [at-gate.won at-gate.caught at-gate.pos at-gate.world.state] [true 0 [27 8] {"water" 3 "lamp" 3}])
+  expect("standing on floor that goes dark you are caught" end(on-lit) [[13 3] 3 1 3 "shut" false])
+  expect("or cut off behind it" [cut-off.pos cut-off.fell cut-off.held] [[20 3] 5 "left"])
+  expect("the bank nearer the gate has no way out at three" [far-bank.pos far-bank.fell far-bank.held] [[21 5] 5 "left"])
+  expect("who stays is caught by the last line" [staying.line staying.caught get(tap(staying "enter") "caught")] [4 0 1])
+  expect("being caught is told with nothing but how to start again, until that is known" [hint(on-lit) hint(merge(on-lit {"used" {"again" true}})) tap(on-lit "enter").used.again] [["again"] [] true])
+  expect("each way of being caught is staged its own way" mapv(caught-how [on-lit cut-off at-bank]) ["dark" "left" nil])
+  expect("the drain is whole in the end, and none in any other room" mapv(\(int(drained(wait(_ 400)))) [caught-now cut-off at-bank]) [1 1 0])
+  expect("the way out that is missing begins beyond where you can go and ends in the gate" [missing?(cut-off) missing?(far-bank) missing?(staying-caught)] [true true true])
+  expect("the camera goes up to it through no rock and no stone, seen or skipped" mapv(\(every?(clear? take(320 iterate(\(test-step(_ {})) _)))) [caught-now staying-now tap(staying-now "enter")]) [true true true])
+  expect("and all of it can be drawn" every?(drawn? keep-indexed(\(when((mod(_1 11) == 0) _2)) take(320 iterate(\(test-step(_ {})) staying-now)))) true)
+  expect("the staff is up and down again before the camera leaves, in 0.4 s" [(staff-up(at-tick(running (running.tour.at + 7))) > 0.3) staff-up(at-tick(running (running.tour.at + HIT))) at-tick(running (running.tour.leave - 1)).look.aim (STRIKE <= 24)] [true 0 running.tour.aim true])
+  expect("caught, you cannot walk" get(hold(on-lit "left" 30) "at") on-lit.at)
+  expect("Enter then starts the rite again, and keeps the count" end(tap(on-lit "enter")) [[1 2] 0 1 nil nil false])
+  expect("floor that is shut is a wall" [by-dark.pos (by-dark.at.0 < 7)] [[6 1] true])
+  expect("so is the rock, and a stele" [by-wall.pos by-stele.pos (by-wall.at.0 > 1.2)] [[1 2] [1 1] true])
+  expect("down and right at once slides past one stele, up to the next" slanting.pos [3 3])
+  expect("a corner lets you round" [rounded.pos.0 (rounded.pos.1 > 6)] [3 true])
+  expect("no keys lead off the open floor" every?(inside? mash) true)
+  expect("nor while the picture is still on its way" inside?(hold(at-bank "right" 90)) true)
+  expect("by a stele all its slots are carved, so a number key moves nothing" get(tap(s0 "2") "slots") s0.slots)
+  expect("V looks over the room and changes nothing else" [hold(tap(s0 "v") "x" 60).look.shot.dist end(tap(s0 "v"))] [lay(s0.room).over.dist end(s0)])
+  expect("each stele has a cell you can stand in before its face, and is read from there alone" mapv(cells-before range(3)) [[[3 1] [2 2]] [[2 3]] [[3 3]]])
+  expect("the face looks towards it" every?(\(face-to(_ first(cells-before(_))) > 0) range(3)) true)
+  expect("none looks at the camera, nor quite away from it" every?(\(0.43 < off-camera(_) < 1.23) range(3)) true)
+  expect("from behind none is read" [hold(landed "left" 16).pos tap(hold(landed "left" 16) "e").reading] [[1 2] nil])
+  expect("going up to one reads that one alone" mapv(\(seen-in(_)) [to-first to-second to-third]) [hash-set(0) hash-set(1) hash-set(2)])
+  expect("a camera within a stele would be found out" clear?(assoc-in(s0 ["look" "shot"] shot(on-stele(s0.room 1 [0 1 0]) 0 0 0.1 []))) false)
+  expect("there and back it touches no rock and no stone" mapv(\(every?(clear? _)) [to-first to-second to-third]) [true true true])
+  expect("nor in a film, wherever it begins" mapv(\(every?(clear? films(_))) [s0 by-one by-order at-bank at-rest at-four far-bank]) vec(repeat(7 true)))
+  expect("the picture can be drawn all along" every?(\(some?(seq(view(_)))) [s0 at-bank at-rest at-four at-gate on-lit tap(on-lit "r") paper-of(both) paper-of(by-order) one-line quiet(seen-all)]) true))

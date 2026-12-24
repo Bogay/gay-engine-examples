@@ -1,0 +1,566 @@
+!ys-0
+
+# The picture of the room: stone terraces on a cliff over mist, at dusk. The models
+# are cut offline (tools/wordhenge3d_assets.py); here they are put in place, and
+# light, water and tablets follow the levels that src/42-moves.ys eases.
+
+SUN =:: [-0.8, -0.5, -0.36]
+HAZE-Y =: 0.7
+
+# ---- shaders ----
+
+# Stone: a tiling grain over the colour given, from above on flat tops and from the
+# side on faces, so no model needs uvs. Low down it goes under in the haze.
+defshader stone(uv color):
+  n =: abs(world-normal)
+  flat =: image-repeat("stone" (world-pos.xz * 0.31))
+  face =: image-repeat("rock" (if((n.x > n.z) world-pos.zy world-pos.xy) * vec2(0.3 -0.3)))
+  g =: mix(face.rgb flat.rgb step(0.75 n.y)) * 2
+  c =: color.rgb * mix(vec3(1) g grain)
+  deep =: smoothstep((haze + 1.6) (haze - 2.2) world-pos.y)
+  =>: vec4(mix(c vec3(0.4 0.3 0.42) deep) 1)
+
+# How far light from (x z) has come here when it is `k` of the way: what is near
+# changes first, as in the 2D picture.
+defshader-fn reach3(k x z p): clamp(((k * 1.6) - (0.6 * clamp((distance(p vec2(x z)) / 20) 0 1))) 0 1)
+
+# Floor a lamp lights: dark and violet, or warm, and warmer near the lamp.
+defshader lampfloor(uv color):
+  g =: image-repeat("stone" (world-pos.xz * 0.31)).rgb * 2
+  r =: reach3(k lx lz world-pos.xz)
+  near =: smoothstep(15 1 distance(world-pos.xz vec2(lx lz)))
+  warm =: mix(vec3(1.05 0.5 0.21) vec3(1.7 0.86 0.36) near)
+  top =: step(0.6 world-normal.y)
+  =>: vec4((mix(color.rgb warm (r * mix(0.35 1 top))) * mix(vec3(1) g 0.6)) 1)
+
+# A layer of the haze below, seen from above.
+defshader haze(uv color):
+  p =: world-pos.xz
+  n =: (noise2(((p * 0.16) + vec2((time * 0.05) 0))) * 0.6) + (noise2(((p * 0.43) - vec2((time * 0.04) (time * 0.02)))) * 0.4)
+  edge =: smoothstep(0.5 0.3 distance(uv vec2(0.5 0.5)))
+  =>: vec4(color.rgb (color.a * edge * smoothstep(0.2 0.72 n)))
+
+# The far hills as shapes alone, paler towards their foot, without the facets.
+defshader far-hill(uv color):
+  tint =: param(vec3)
+  =>: vec4(mix(tint vec3(0.29 0.19 0.3) smoothstep(-2 -16 world-pos.y)) 1)
+
+# You: a dark shape with the evening round its edge.
+defshader rim(uv color):
+  k =: pow((1 - clamp(dot(world-normal view-dir) 0 1)) 3)
+  =>: vec4(mix(color.rgb vec3(1 0.6 0.2) (k * 0.8 * glow)) 1)
+
+# The line round you, from a picture of you alone (`you`): where that is clear but not
+# far from it. It is drawn over all else, so that you are never lost behind a stone,
+# and a stone before you (`hid`) is darkened a little where you stand.
+defshader-fn you-there(p): image("you" p).a
+defshader outline(uv color):
+  p =: xy / size
+  d =: vec2(wide wide) / size
+  e =: d * 0.7071
+  a =: max(max(you-there((p + vec2(d.x 0))) you-there((p - vec2(d.x 0)))) max(you-there((p + vec2(0 d.y))) you-there((p - vec2(0 d.y)))))
+  b =: max(max(you-there((p + e)) you-there((p - e))) max(you-there((p + vec2(e.x (0 - e.y)))) you-there((p + vec2((0 - e.x) e.y)))))
+  in =: you-there(p)
+  line =: clamp((max(a b) - in) 0 1)
+  =>: vec4(mix(vec3(0.02 0.014 0.03) color.rgb line) max((line * color.a) (in * hid * 0.72)))
+
+# ---- small helpers ----
+
+# A number from 0 to 1 that is always the same for the same two.
+defn jag(a b):
+  v =: clojure::math/sin((a * 12.9898) + (b * 78.233)) * 43758.5453
+  =>: v - floor(v)
+
+defn cells-where(room ok?): filterv(\(ok?(_.0 _.1)) for([y range(room.h) x range(room.w)] vector(x y)))
+defn batch(name at more):
+  =>: when(seq(at) merge(hash-map("mesh" name "meshes" vec(mapcat(identity at))) more))
+defn stony(grain): hash-map("shader" "stone" "params" hash-map("grain" grain "haze" HAZE-Y))
+defn glow3(p size color): hash-map("billboard" "stone" "shader" "halo" "blend" "add" "unlit" true "pos" p "w" size "h" size "color" color)
+
+# ---- the rock, which never changes ----
+
+SUNK =: 0.32       # how far below the terrace the steles at its front edge stand
+defn stele-base(room n):
+  at =: nth(room.at n)
+  =>: floor-y(room at.0 at.1) - if(ground?(room at.0 (at.1 + 1)) 0 SUNK)
+
+defn standing-in?(room x y): contains?(hash-set("stele" "lamp" "water" "lift" "bridge") get(mark-at(room x y) "is")) && not(bed?(room x y))
+
+# Rock between two terraces, where the plan has wall: a rough ledge below both.
+defn ledge-y(room x y):
+  over =: some(\(ground?(room x _)) range(0 y))
+  under =: first(filter(\(ground?(room x _) && not(standing-in?(room x _))) range((y + 1) room.h)))
+  # What stands behind all ground, as the lamp of Tread, has rock of its own too.
+  stood =: lay(room).base && standing-in?(room x y)
+  =>:
+    cond:
+      # Round a bridge there is only air.
+      (((over && not(room.bridge)) || stood) && under): floor-y(room x under) - 0.4
+      # At the lower edge of all ground.
+      stood: lay(room).base - 0.4
+      else: nil
+
+# The top of the rock in a cell, or nil for air.
+defn rock-y(room x y):
+  m =: mark-at(room x y)
+  cond:
+    (m.is == "stele"): stele-base(room m.n)
+    (m.is == "lift"): lay(room).base - PIT
+    (m.is == "bridge"): lay(room).base - 1.3
+    standing-in?(room x y): ledge-y(room x y)
+    stair?(room x y): floor-y(room x y) - 0.75
+    ground?(room x y): floor-y(room x y) - 0.27
+    else: ledge-y(room x y)
+
+# Only rock that something lower stands beside can be seen.
+defn shows?(room x y):
+  h =: rock-y(room x y)
+  low? =: \((rock-y(room (x + _.0) (y + _.1)) || -9) < (h - 0.1))
+  =>: h && some(low? [[0 1] [1 0] [-1 0]])
+
+ROCK =:: ['#8d7078', '#a08088', '#7d6470']
+defn columns(room):
+  mapcat _ range(3):
+    fn(k):
+      at =: cells-where(room \(shows?(room _1 _2) && (int((jag(_1 _2) * 3)) == k)))
+      side =: \(1 + (0.06 * jag(_.1 _.0)))
+      # A column is five units tall, and drawn out where the ground lies higher.
+      tall =: \(max(1 ((rock-y(room _.0 _.1) + 0.05) / 5.0)))
+      =>: vector(batch(str("column-" k) mapv(\(vector((_.0 + 0.5) rock-y(room _.0 _.1) (_.1 + 0.5))) at) merge(stony(0.75) hash-map(
+          "rots" mapv(\(int((jag(_.1 _.0) * 4)) * 1.5707963) at)
+          "scales" vec(mapcat(\(vector(side(_) tall(_) side(_))) at))
+          "colors" mapv(\(nth(ROCK int((jag((_.0 + 9) _.1) * 3)))) at)))))
+
+defn crags(room):
+  one =:
+    fn(k):
+      mine =: keep-indexed(\(when((mod(_1 2) == k) _2)) lay(room).crags)
+      =>: batch(str("crag-" k) mapv(\(subvec(_ 0 3)) mine) merge(stony(0.8) hash-map(
+          "rots" mapv(\(nth(_ 3)) mine) "scales" vec(mapcat(\(subvec(_ 4 7)) mine)) "color" '#75606e')))
+  =>: mapv(one range(2))
+
+HILLS =:: [[20, -13, -130, -0.1, 2.3, '#9a7d8c'], [60, -13, -80, -0.5, 1.5, '#80677f'], [95, -14, -50, -0.95, 1.6, '#6c5873']]
+defn linear(c): clojure::math/pow((c / 255.0) 2.2)
+defn hills(): mapv(\(hash-map("mesh" "hills" "pos" subvec(_ 0 3) "rot" nth(_ 3) "scale" vector((1.4 * nth(_ 4)) nth(_ 4) nth(_ 4)) "fog" false "unlit" true
+  "shader" "far-hill" "params" hash-map("tint" mapv(linear take(3 color-rgba(nth(_ 5))))))) HILLS)
+
+defn boulders(room):
+  # At the foot of walls behind, and by the steles.
+  foot =: cells-where(room \(ground?(room _1 _2) && not(standing-in?(room _1 _2)) && not(stair?(room _1 _2)) && not(ground?(room _1 (_2 - 1))) && not(mark-at(room _1 _2).plate) && not(bed?(room _1 _2)) && (get(mark-at(room _1 _2) "is") != "door") && (jag(_1 (_2 * 3)) > 0.72)))
+  low =: cells-where(room \(not(ground?(room _1 _2)) && ledge-y(room _1 _2) && (jag((_1 + 3) _2) > 0.45)))
+  spot =: \(vector((_1.0 + 0.2 + (0.6 * jag(_1.0 _1.1))) _2 (_1.1 + _3)))
+  at =: vec(concat(mapv(\(spot(_ floor-y(room _.0 _.1) 0.06)) foot) mapv(\(spot(_ ledge-y(room _.0 _.1) 0.5)) low)))
+  =>: batch("boulder" at merge(stony(0.7) hash-map("rots" mapv(\(6 * jag(_.0 _.2)) at) "scales" mapv(\(0.35 + (0.55 * jag(_.2 _.0))) at) "color" '#806670')))
+
+# ---- the floor ----
+
+DRY =:: ['#6d6680', '#77708a', '#837b94', '#8f879e']
+defn floor-key(room x y): if((contains?(hash-set("far" "low" "shade") get(mark-at(room x y) "is")) || bed?(room x y)) cell(room x y) ".")
+defn floor-color(room mark):
+  m =: get(room.marks mark)
+  cond:
+    (m.is == "low"): nth(DRY clamp((m.need - 2) 0 3))
+    (m.is == "water"): '#565f8a'
+    contains?(hash-set("far" "shade") m.is): '#453a63'
+    else: '#a58e90'
+
+# Stairs are four treads a cell; so is a step down from one terrace to the next, two.
+defn treads(room x y):
+  h =: STAIRS.top - ((STAIRS.top - STAIRS.foot) * ((y - STAIRS.from) / 2.0))
+  =>: mapv(\(vector((x + 0.5) (h - ((_ + 0.5) * 0.275)) (y + (_ * 0.25) + 0.125) 1 2.4 0.255)) range(4))
+defn one-height?(room x y nx ny): get(room.heights cell(room x y) 0) == get(room.heights cell(room nx ny) 0)
+defn steps-down(room x y):
+  h =: floor-y(room x y)
+  one =:
+    fn(d):
+      nx =: x + d.0
+      ny =: y + d.1
+      up =: if((ground?(room nx ny) && not(standing-in?(room nx ny)) && not(stair?(room nx ny)) && one-height?(room x y nx ny)) (floor-y(room nx ny) - h) 0)
+      n =: if((up > 0.5) 2 1)
+      tread =:
+        fn(i):
+          out =: 0.5 - (0.17 * (i + 0.5))
+          w =: if((d.0 == 0) [0.98 0.19] [0.19 0.98])
+          =>: vector((x + 0.5 + (d.0 * out)) (h + (up * ((n - i) / (n + 1.0)))) (y + 0.5 + (d.1 * out)) w.0 1 w.1)
+      =>: when((up > 0.28) mapv(tread range(n)))
+  =>: when(not(stair?(room x y)) mapcat(one [[0 -1] [1 0] [-1 0] [0 1]]))
+
+defn slabs-of(room x y): if(stair?(room x y) treads(room x y) vector(vector((x + 0.5) floor-y(room x y) (y + 0.5) 1 1 1)))
+
+defn floor-batch(room mark):
+  mine =: cells-where(room \(ground?(room _1 _2) && not(standing-in?(room _1 _2)) && (floor-key(room _1 _2) == mark)))
+  all =: vec(concat(mapcat(\(slabs-of(room _.0 _.1)) mine) mapcat(\(steps-down(room _.0 _.1)) mine)))
+  =>: hash-map("mark" mark "cmd" batch("slab" mapv(\(subvec(_ 0 3)) all) hash-map("scales" vec(mapcat(\(subvec(_ 3 6)) all)) "color" floor-color(room mark))))
+
+defn floor-view(s f):
+  m =: get(s.room.marks f.mark)
+  at =: when(m.id spot-of(s m.id))
+  =>:
+    if contains?(hash-set("far" "shade") m.is):
+      then: merge(f.cmd hash-map("shader" "lampfloor" "params" hash-map("k" turned(s m) "lx" at.0 "lz" at.2)))
+      else: merge(f.cmd stony(0.65))
+
+# How far ground is from the one state to the other in the picture, 0 to 1.
+defn turned(s m): clamp(((level(s m.id) - (m.need || 1)) + 1) 0 1)
+
+# ---- the level each stretch of floor waits for, as strokes let into its left end ----
+
+defn need-spots(room):
+  need =: \(when((ground?(room _1 _2) && not(standing-in?(room _1 _2))) need-of(mark-at(room _1 _2))))
+  first? =: \(need(_1 _2) && (cell(room (_1 - 1) _2) != cell(room _1 _2)) && not((stair?(room _1 _2) && (_2 == 7))))
+  one =:
+    fn(p):
+      m =: mark-at(room p.0 p.1)
+      steep =: stair?(room p.0 p.1)
+      # Clear of the steps that lead down into the cell from the left.
+      west =: if((ground?(room (p.0 - 1) p.1) && not(steep)) (floor-y(room (p.0 - 1) p.1) - floor-y(room p.0 p.1)) 0)
+      in =: 0.16 + if((west > 0.5) 0.34 if((west > 0.28) 0.2 0)) + if((get(mark-at(room (p.0 - 1) p.1) "is") == "arms") 0.3 0)
+      h =: if(steep (STAIRS.top - 0.96) floor-y(room p.0 p.1))
+      =>: hash-map("m" m "y" h "cell" p "steep" steep "long" if(m.plate 0.09 if(steep 0.2 0.28)) "at" mapv(\(vector((p.0 + in + (_ * 0.165)) (p.1 + if(m.plate 0.925 if(steep 0.875 0.8))))) range(need-of(m))))
+  =>: mapv(one cells-where(room first?))
+
+# Dark sockets with a pale rim until the level is there, then alight in the colour of what
+# brings it. Those of flooded ground shine up through the water: they are drawn at its top.
+defn need-view(s d):
+  on =: turned(s d.m)
+  wet =: wet?(d.m)
+  h =: if((wet && not(d.steep)) max(d.y water-top(s.room d.cell.0 d.cell.1 level(s d.m.id))) (d.y + if(wet (0.09 * on) 0)))
+  long =: d.long
+  bars =:
+    fn(up w l color):
+      =>: batch("cube" mapv(\(vector(_.0 (h + up) _.1)) d.at) hash-map("scale" vector(w 0.02 l) "unlit" true "color" color))
+  =>: vector(
+    bars(0 0.125 (long + 0.05) color-mix('#c3aeb0' if(wet '#22305e' '#45201c') on))
+    bars(0.008 0.075 long color-mix('#150e1c' if(wet WATER-LIT CORE) on)))
+
+# ---- steles ----
+
+# A stele is put together from a heel, a trunk for each slot, and the cap with its mark.
+# As in the asset script.
+FOOT =: 0.42
+PITCH =: 0.53
+DEEP =: 0.3
+defn slot-y(slots i): FOOT + ((slots - (i + 0.5)) * PITCH)
+
+DULL =: '#8d6f6c'
+defn tablet-view(word pos glow scale dull=DULL):
+  =>: merge(stony(0.45) hash-map("mesh" str("tablet-" word) "pos" pos "scale" scale "color" color-mix(dull '#c98a5c' glow)
+      "parts" hash-map("Glow" hash-map("shader" nil "unlit" true "color" color-mix('#f0b95c' CORE glow)))))
+
+# The line to be spoken next hangs over its stele: the tile it will bring, or a bare frame
+# when it empties a slot, with a rod down to the slot it means.
+HOVER =: 1.72       # over the last slot's upper edge
+LARGE =: 1.5        # so many times a tile's size, to be seen from afar
+HOME =: DEEP - 0.035
+defn hover-at(slots): vector(0 (FOOT + (slots * PITCH) + HOVER) 0.1)
+defn bob(s): 0.05 * clojure::math/sin((s.t * 0.05))
+
+defn bar3(pos size color): hash-map("mesh" "cube" "pos" pos "scale" size "color" color "unlit" true)
+defn frame3(pos k color):
+  h =: 0.21 * k
+  t =: 0.045 * k
+  =>: mapv(\(bar3(v3-add(pos _.0) _.1 color)) vector(
+    vector(vector(0 h 0) vector(((2 * h) + t) t t)) vector(vector(0 (0 - h) 0) vector(((2 * h) + t) t t))
+    vector(vector(h 0 0) vector(t (2 * h) t)) vector(vector((0 - h) 0 0) vector(t (2 * h) t))))
+
+# A tile, or the frame that stands for none.
+defn token(word pos k): if(word vector(tablet-view(word pos 0.8 k)) frame3(pos k GLOW))
+
+defn hint-3d(s n):
+  # Out of the way while the camera is close to another stele.
+  k =: soft(s.look.hint) * (1 - (closeness(s) - close-to(s n)))
+  line =: next-line(s.room s.line)
+  slots =: count(nth(s.slots n))
+  =>:
+    when (line && (line.stele == n) && (k > 0) && not(s.tour)):
+      p =: v3-add(hover-at(slots) vector(0 bob(s) 0))
+      y =: slot-y(slots line.slot)
+      high =: p.1 - 0.1
+      breath =: 0.5 + (0.12 * clojure::math/sin((s.t * 0.05)))
+      =>:
+        concat:
+          token: line.word p (LARGE * k)
+          vector:
+            bar3(vector(0.6 ((high + y) / 2) 0.2) vector(0.035 ((high - y) * k) 0.035) GLOW)
+            bar3(vector(0.5 high 0.16) vector(0.23 0.035 0.035) GLOW)
+            hash-map("mesh" "cube" "pos" vector(0.5 y (DEEP + 0.03)) "rot" [0 0 0.7853982] "scale" vector((0.14 * k) (0.14 * k) 0.05) "color" CORE "unlit" true)
+            glow3(p 1.9 color-alpha('#ffc857' (breath * k)))
+            glow3(vector(0 y (HOME + 0.12)) 0.95 color-alpha('#ffc857' (breath * k * 0.8)))
+
+# A tile comes down from where it hung to the front of its slot, and then goes in. One that
+# is taken out leaves the same way, when the frame has come for it.
+defn word-now(s n i):
+  drop =: drop-at(s n i)
+  # A tile you put here is still on its way for a moment (src/59-hand.ys).
+  mine =: move-at(s n i)
+  =>: if(((drop && (s.t < (drop.at + DROP))) || (mine && on-way?(s mine))) nil nth(nth(s.slots n) i))
+defn slot-3d(s n i):
+  slots =: count(nth(s.slots n))
+  loose =: loose?(s.room n i)
+  home =: slot-home(s.room n i)
+  front =: v3-add(home [0 0 0.6])
+  drop =: drop-at(s n i)
+  mine =: move-at(s n i)
+  word =: word-now(s n i)
+  hot =: if((drop && drop.line.word) (1 - along(s (drop.at + DROP) 40)) 0)
+  hot =: if((mine && mine.put) max(hot (0.8 * (1 - along(s (mine.at + CARRY) 40)))) hot)
+  hot =: if(word hot 0)
+  =>:
+    concat:
+      when lay(s.room).loose: slot-edge(slots i loose close-to(s n))
+      when word: vector(if(loose tablet-view(word home hot LOOSE-SIZE LOOSE) tablet-view(word home hot 1)))
+      when (hot > 0): vector(glow3(v3-add(home [0 0 0.2]) 1.3 color-alpha('#ffc857' (hot * 0.6))))
+      when (drop && (s.t < (drop.at + DROP))):
+        come =: along(s (drop.at - FLY) FLY)
+        in =: along(s drop.at DROP)
+        brings =: drop.line.word
+        above =: v3-lerp(v3-add(hover-at(slots) vector(0 bob(s) 0)) front come)
+        size =: mix-num(LARGE 1 come)
+        =>:
+          concat:
+            token: brings if(brings v3-lerp(above home in) v3-add(above vector(0 0 (0.5 * in)))) (size * if(brings 1 max(0.02 (1 - in))))
+            vector: glow3(if(brings v3-lerp(above home in) above) (1.9 * size * 0.6) color-alpha('#ffc857' if(brings 0.5 (0.5 * (1 - in)))))
+            # Before another tile it goes back into the stone, out of its way.
+            when (drop.old && not(brings)): vector(tablet-view(drop.old v3-lerp(home front in) (0.6 * in) max(0.02 (1 - (in * in)))))
+            when (drop.old && brings && (come < 1)): vector(tablet-view(drop.old v3-add(home vector(0 0 (-0.12 * come))) 0 (1 - (0.98 * come))))
+
+defn stele-spot(room n):
+  at =: nth(room.at n)
+  off =: nth(lay(room).off n)
+  =>: vector((at.0 + 0.5 + off.0) stele-base(room n) (at.1 + 0.5 + off.1))
+# The rock under one, where it stands out over the edge of its cell.
+defn stele-rock(room):
+  =>:
+    batch "column-1" mapv(\(v3-sub(stele-spot(room _) [0 0.02 0])) range(count(room.steles))):
+      merge(stony(0.75) hash-map("rots" mapv(\(yaw-of(room _)) range(count(room.steles))) "scale" 1.08 "color" '#8d7078'))
+
+# And under the gauge and a spring on the wall, and behind a threshold that stands out to the left of the ground.
+defn held-up(room):
+  p =: threshold-spot(room)
+  =>: vec(concat(lay(room).stands when((p.0 < 1.4) vector(v3-add(p [-0.72 -0.1 -0.62])))))
+defn stands-rock(room): batch("column-1" held-up(room) merge(stony(0.75) hash-map("rots" mapv(\(4 * jag(_.0 _.2)) held-up(room)) "color" '#8d7078')))
+
+# Whether a tile of stele n moves, or still cools down from it.
+defn tiles-moving?(s n):
+  p =: pic-of(s)
+  =>: boolean((some(\((_.line.stele == n) && ((s.t - _.at) < 80)) get(p "drops")) || some(\((_.n == n) && ((s.t - _.at) < (CARRY + 44))) get(p "moves"))))
+defn stone-trunk(stone): \(stone("trunk" (FOOT + (_ * PITCH)) hash-map("Dark" hash-map("color" '#4a3c4c'))))
+defn stele-3d(s n):
+  slots =: count(nth(s.slots n))
+  light =: band(s n)
+  p =: stele-spot(s.room n)
+  torn =: clash-flash(s n)
+  # The stele's own mark says how it fares: it shines in the colour of its state, and is
+  # dull when the stele is idle. The groove under it is plain stone.
+  idle =: nth(s.world.status n) == "idle"
+  shine =: if(idle 0.25 1)
+  head =: FOOT + (slots * PITCH)
+  front =: \(on-stele(s.room n vector(0 _1 _2)))
+  close =: close-to(s n)
+  sign =: invite(s n)
+  near =: max(sign close)
+  stone =:
+    fn(mesh y parts): merge(stony(0.8) hash-map("mesh" mesh "pos" vector(0 y 0) "color" color-mix('#94756f' '#b08a78' near) "parts" parts))
+  mark =: 0.25 + (0.5 * max(near pulse(s n)))
+  cap =: \(stone(str("cap-" sign-of(s.room n)) head hash-map(
+    "Glow" hash-map("color" '#4a3c4c')
+    "Mark" hash-map("shader" nil "unlit" true "color" color-mix(light CORE _)))))
+  body =: \(vec(cons(stone("heel" 0 {})
+    concat(mapv(stone-trunk(stone) range(slots)) vector(cap(mark)) slot-tallies(_ n close) mapcat(partial(slot-3d _ n) range(slots))))))
+  # Kept for as long as no tile of it is on its way and it looks the same.
+  key =: vector(s.n s.room.rows nth(s.slots n) near close light mark)
+  # Before a stele that is read a light stands to the left and above, for the cuts' walls.
+  lamp =: when((close > 0) hash-map("light3d" true "pos" on-stele(s.room n vector(-1.5 (head + 0.5) 1.5)) "color" '#ffd9b0' "range" 5 "energy" (1.1 * close)))
+  # The rim goes from the lowest slot up to the groove under the mark.
+  =>: remove(nil? vector(
+    lamp
+    hash-map("pos" p "rot" vector(STELE-LEAN yaw-of(s.room n) 0) "group" vec(concat(
+      if(tiles-moving?(s n) body(s) made-for(body s str("stele-" n) key))
+      hint-3d(s n)
+      stele-slips(s n)
+      rim-3d(s vector(0 ((FOOT + head + 0.085) / 2) (DEEP + 0.008)) 0.77 ((head - FOOT) + 0.085) (0.75 * sign * (1 - close))))))
+    glow3(front((head + 0.45) 0.4) (1.2 + (1.2 * torn)) color-alpha(light (((0.3 * shine) + (0.2 * near)) + (0.4 * torn))))
+    hash-map("light3d" true "pos" front((head + 0.45) 0.9) "color" light "range" 2.6 "energy" ((0.5 * shine) + (1.5 * torn)))))
+
+# ---- the gate, and you ----
+
+# Where the lamp or the spring stands; `still` keeps it, as finding it means reading the plan.
+defn spot-in(room thing): if(((thing.kind == "water") && lay(room).bed) lay(room).spring plan-spot(room thing))
+defn plan-spot(room thing):
+  p =: find-mark(room.cells thing.mark)
+  =>: vector((p.0 + 0.5) (rock-y(room p.0 p.1) || 0) (p.1 + 0.5))
+defn spot-of(s id): get-in(s.still ["spots" id])
+
+defn gate-3d(s):
+  e =: s.room.exit
+  p =: vector((e.0 + 0.62) floor-y(s.room e.0 e.1) (e.1 + 0.5))
+  breath =: 1 + (0.05 * clojure::math/sin((s.t * 0.04))) + leaving(s)
+  # Where there is a door the word is on that.
+  =>: concat(if(thing-of(s.room "door") [] gate-word(p leaving(s))) vector(
+    merge(stony(0.6) hash-map("mesh" "gate" "pos" p "rot" -0.75 "color" '#7a626a' "parts" hash-map("Glow" hash-map("shader" nil "unlit" true "color" '#fff0bd'))))
+    glow3(v3-add(p [0 1 0.1]) (4.4 * breath) '#ffb850a0')
+    glow3(v3-add(p [0 1 0.3]) (2.0 * breath) '#ffd98a90')
+    hash-map("light3d" true "pos" v3-add(p [-0.7 1.1 0.9]) "color" '#ffb458' "range" 6.5 "energy" (1.5 * breath))))
+
+# TOR stands over the lintel of a gate, on a block of its own.
+defn gate-word(p k):
+  =>: vector(hash-map("pos" v3-add(p [0 2.62 0]) "rot" [0 -0.75 0] "group" vec(cons(
+    merge(stony(0.6) hash-map("mesh" "cube" "scale" [0.72 0.66 0.3] "color" '#7a626a'))
+    word-3d([0 0 0.15] "TOR" 0 1.2 k)))))
+
+# A door: the same stones, and between them a leaf of red stone that sinks into the floor as far as the
+# door is open, until its upper edge lies there as a sill, alight.
+LEAF =: 1.94
+defn door-3d(s):
+  c =: find-mark(s.room.cells thing-of(s.room "door").mark)
+  k =: level(s "door")
+  p =: vector((c.0 + 0.36) floor-y(s.room c.0 c.1) (c.1 + 0.5))
+  leaf =: \(merge(stony(0.6) hash-map("mesh" "cube" "pos" vector(0 ((_1 * LEAF) - ((LEAF - 0.03) * k)) _2) "scale" _3 "color" _4)))
+  =>: concat(gate-word(p stir(s "door")) vector(hash-map("pos" p "rot" [0 -0.75 0] "group" vector(
+    merge(stony(0.6) hash-map("mesh" "gate" "color" '#7a626a' "parts" hash-map("Glow" hash-map("hide" true))))
+    leaf(0.5 0 vector(0.74 LEAF 0.14) '#a05a48')
+    leaf(0.24 0 [0.76 0.1 0.2] '#5c3a3e')
+    leaf(0.76 0 [0.76 0.1 0.2] '#5c3a3e')
+    leaf(0.5 0 vector(0.05 (LEAF - 0.02) 0.17) '#5c3a3e')
+    hash-map("mesh" "cube" "unlit" true "pos" [0 0.02 0] "scale" [0.74 0.05 0.22] "color" color-mix('#3a2a30' GLOW k))))))
+
+# A gate that leads nowhere (mark G): the same stones with no light in them, on plain floor.
+defn dead-gate(s):
+  p =: find-mark(s.room.cells "G")
+  at =: when(p vector((p.0 + 0.62) floor-y(s.room p.0 p.1) (p.1 + 0.5)))
+  =>: when(p cons(merge(stony(0.6) hash-map("mesh" "gate" "pos" at "rot" -0.75 "color" '#7a626a' "parts" hash-map("Glow" hash-map("color" '#2c2236')))) gate-word(at 0)))
+
+# Where you are drawn. Before a stele that is being read you would hide it, so in the picture
+# you step aside along its face, to the side you are on, as far as the camera has come; the
+# rules know nothing of it. Nearer to the camera less is enough.
+ASIDE =: 1.25
+defn aside(s n):
+  k =: close-to(s n)
+  q =: from-stele(s.room n s.at)
+  yaw =: yaw-of(s.room n)
+  clear =: 0.4 + ((ASIDE - 0.4) * (1 - (q.1 / 5.0)))
+  d =: if(((k > 0) && (-0.2 < q.1 < 4) && (abs(q.0) < clear)) (k * (if((q.0 < 0) (0 - clear) clear) - q.0)) 0)
+  =>: vector((d * clojure::math/cos(yaw)) 0 (0 - (d * clojure::math/sin(yaw))))
+# From the order stone, which is broad, it is further, and to the right: on the left is a stele.
+defn aside-order(s):
+  order =: lay(s.room).order
+  dx =: if(order (s.at.0 - order.at.0) 9)
+  =>: vector(if((-1.75 < dx < 1.75) (close-to-order(s) * (1.75 - dx)) 0) 0 0)
+defn you-at(s): reduce(v3-add vector(s.at.0 s.look.y s.at.1) cons(aside-order(s) mapv(\(aside(s _)) range(count(s.slots)))))
+defn you-3d(s):
+  hop =: abs(clojure::math/sin((s.look.gait * 0.2)))
+  sway =: 0.05 * clojure::math/sin((s.look.gait * 0.2))
+  # The staff is a part of the model, and is drawn by itself to be lifted.
+  knees =: kneeling(s)
+  low =: 1 - ((0.07 * stoop(s)) + (0.3 * knees))
+  wide =: 1.25 * (1 + (0.1 * knees))
+  robe =: \(merge(hash-map("mesh" "robe" "scale" 1.25 "color" '#2c2036' "shader" "rim" "params" hash-map("glow" (1 - (0.8 * max(knees sunk(s)))))) _))
+  =>: hash-map("pos" v3-add(you-at(s) vector(0 ((0.05 * hop) - (UNDER * sunk(s))) 0)) "rot" vector(if((s.look.gait > 0) 0.07 0) s.look.face sway) "group" vector(
+    robe(hash-map("parts" {"Staff" {"hide" true}} "scale" vector(wide (1.25 * low) wide) "rot" vector((0.3 * knees) 0 0)))
+    robe(hash-map("parts" {"Stone" {"hide" true} "Dark" {"hide" true}} "pos" vector(0 staff-up(s) 0) "rot" vector((0.16 * knees) 0 (0.12 * knees))))))
+
+defn outline-view(s):
+  p =: on-screen(s v3-add(you-at(s) [0 0.6 0]))
+  away =: 1 - closeness(s)
+  lost =: max(kneeling(s) sunk(s))
+  color =: color-alpha(color-mix(GLOW '#8f86a8' lost) (away * (1 - (0.75 * lost)) * clamp((1 - (2.5 * sunk(s))) 0 1)))
+  =>: when((p && (away > 0)) vector(hash-map("rect" vector((p.0 - 80) (p.1 - 80) 160 160) "color" color "shader" "outline" "params" hash-map("hid" (away * soft(s.look.hid)) "wide" (2 * max(fine-of(s) 1))))))
+
+# ---- all of it ----
+
+# Working the rock out takes a while and nothing in it changes, so it is kept. It is
+# made from the room alone, and can be lost at any time.
+KEPT =: atom(nil)
+defn still-of(room):
+  old =: deref(KEPT)
+  =>:
+    if (old && (old.key == room.rows)):
+      then: old
+      else:
+        marks =: distinct(map(\(floor-key(room _.0 _.1)) cells-where(room \(ground?(room _1 _2) && not(standing-in?(room _1 _2))))))
+        =>: reset!(KEPT hash-map("key" room.rows
+          "rock" vec(remove(nil? concat(hills() crags(room) columns(room) vector(order-rock(room) stands-rock(room) stele-rock(room) boulders(room)))))
+          "floor" mapv(\(floor-batch(room _)) marks)
+          "needs" need-spots(room)
+          "joins" lift-joins(room)
+          "landings" bridge-joins(room)
+          "slabs" slab-cells(room)
+          "spots" into({} mapv(\(vector(_.id spot-in(room _))) room.things))
+          "low" low-cells(room)))
+
+HAZE =:: [[-2.4, '#8f7690', 1], [-1.1, '#8f7690c0', 1.1], [-0.2, '#957b94a0', 1.0], [0.5, '#a0869a70', 0.9]]
+defn haze-view(): mapv(\(hash-map("mesh" "plane" "pos" vector(16 _.0 6) "scale" vector((90 * _.2) 1 (70 * _.2)) "shader" "haze" "unlit" true "color" _.1)) HAZE)
+
+# Floors, their strokes and water are the same picture for as long as no level moves, and working
+# them out is most of a frame's thought, which a slow machine has little of. So each is kept
+# under the levels it was made for, and made again only while one of them is on its way.
+MADE =: atom({})
+defn made-for(make s name key):
+  old =: get(deref(MADE) name)
+  =>:
+    if (old && (old.key == key)):
+      then: old.value
+      else:
+        value =: make(s)
+        _ =: swap!(MADE assoc name hash-map("key" key "value" value))
+        =>: value
+defn levels-now(s): vector(s.n s.room.rows mapv(\(level(s _.id)) s.room.things))
+defn floors-view(s): mapv(\(floor-view(s _)) s.still.floor)
+defn needs-view(s): vec(mapcat(\(need-view(s _)) s.still.needs))
+
+defn sun(s):
+  fine =: fine-of(s)
+  =>: merge(hash-map("light3d" SUN "color" '#eaa288' "ambient" '#7d709c') when((fine > 0) hash-map("shadows" hash-map("size" if((fine > 1) 2048 1024) "distance" 34 "soft" 2.4))))
+
+defn scene-3d(s you):
+  now =: levels-now(s)
+  concat:
+    vector:
+      camera(s)
+      sun(s)
+    when lay(s.room).fill: vector(hash-map("light3d" true "pos" lay(s.room).fill "color" '#ffc9a4' "range" 7 "energy" 1.1))
+    identity: s.still.rock
+    made-for: floors-view s "floors" now
+    made-for: needs-view s "needs" now
+    mapcat: \(stele-3d(s _)) range(count(s.slots))
+    when lay(s.room).order: order-3d(s)
+    when thing-of(s.room "lamp"): lamp-3d(s)
+    when thing-of(s.room "water"): concat(spring-3d(s) made-for(gauge-3d s "gauge" vector(now stir(s "water"))))
+    when thing-of(s.room "lift"): lift-3d(s)
+    when s.room.bridge: bridge-3d(s)
+    plates-3d: s
+    threshold-3d: s
+    when thing-of(s.room "door"): made-for(door-3d s "door" vector(now stir(s "door")))
+    carried-3d: s
+    dead-gate: s
+    gate-3d: s
+    vector: you
+    call-3d: s
+    when (caught-how(s) == "dark"): dark-3d(s)
+    # The falls go down into the haze, so it is drawn over them.
+    when thing-of(s.room "water"): made-for(waters-view s "water" water-key(s now))
+    haze-view:
+    when (caught-how(s) == "flood"): flood-3d(s)
+    when (caught-how(s) == "left"): gap-3d(s)
+
+# Flat marks over the picture: where you are, and going through.
+defn on-screen(s p): cam3-project(camera(s) p W H)
+defn marks-view(s):
+  p =: on-screen(s v3-add(you-at(s) [0 0.75 0]))
+  k =: max(kneeling(s) sunk(s))
+  out =: leaving(s)
+  =>:
+    concat:
+      when p: vector(halo-at(p.0 p.1 40 color-alpha('#ffb850' (0.22 * (1 - closeness(s)) * (1 - k)))))
+      outline-view: s
+      when (out > 0): vector(hash-map("rect" vector(0 0 W H) "color" color-alpha(WARM (0.5 * out))))
+
+# The room and the marks over it.
+defn place-view(s):
+  s =: merge(s hash-map("still" still-of(s.room) "at" shown-at(s)))
+  # What you hold is a part of you, also in the line round you.
+  you =: hash-map("group" vec(remove(nil? vector(you-3d(s) held-3d(s)))))
+  =>: vector(
+    hash-map("group" vector(hash-map("group" vector(assoc(camera(s) "sky" false) you) "clip" vector(0 0 W H))) "into" "you")
+    hash-map("group" vec(remove(nil? concat(scene-3d(s you)))) "clip" vector(0 0 W H))
+    hash-map("group" vec(remove(nil? marks-view(s))) "clip" vector(0 0 W H)))

@@ -1,0 +1,87 @@
+!ys-0
+
+# WORDHENGE 3D: Wordhenge to walk about in, to judge whether the place is better for having
+# depth. There are 29 rooms: the 25 of Wordhenge, "Ascent", which has what only
+# a place with depth can have, a lift, "Tread", with slabs in the floor that feel you stand on them, "Turn", with a
+# bridge that swings round, and "Ballast", with slabs and a lift. The rules began as Wordhenge's and go on from there: a
+# room is still a grid, and every rule asks which cell you are in.
+#
+#   src/05-signs.ys   the outlines of the signs, for the sheet and for the stone
+#   src/10-words.ys   the language
+#   src/20-room.ys    the room, its heights and its rite
+#   src/25-play.ys    swapping, speaking a line, being caught, going from room to room
+#   src/30-walk.ys    walking freely, held in by the cells that are open
+#   src/35-read.ys    going up to a stone to read it, and away again, by a key
+#   src/36-notes.ys   the paper Tab holds up, and your own notes on the back of it
+#   src/40-sheet.ys   the colours, and the rubbings, on paper
+#   src/41-keys.ys    the keys not used yet, each with a drawing of what it does
+#   src/42-moves.ys   easing between states
+#   src/43-notebook.ys  the side of the paper with your notes
+#   src/45-film.ys    what the camera is to show, and the film of a spoken line
+#   src/48-lay.ys     how a room stands in space, worked out from its plan
+#   src/50-place.ys   where the cells are in space, and the camera's shots
+#   src/52-count.ys   numbers in the scene: strokes, the storeys of the lantern and the gauge
+#   src/53-bridge.ys  the bridge that turns, and the sockets where a landing meets it
+#   src/54-lift.ys    the lift, and the sockets where a terrace meets it
+#   src/55-order.ys   the order stone: the rite in the scene, a line to a row
+#   src/56-plate.ys   the slabs in the floor that feel you on them
+#   src/57-words.ys   the words on the lantern, the gauge, the lift and the gates
+#   src/58-call.ys    speaking a line: the staff, the ring on the ground, the spark
+#   src/59-hand.ys    the tablet you hold, and its way between the hand and a slot
+#   src/60-stone.ys   the picture of the room
+#   src/61-water.ys  the water: the spring, flooded floor, falls and their mist
+#   src/62-caught.ys  being caught: the floor cracks, the water closes, the way out is missing
+#   src/63-threshold.ys   the stone at the way in, with the room's name and which room it is
+#   src/64-slips.ys   your notes in the room, on slips beside the tablets
+#   src/70-frame.ys   the room drawn large and brought down, and its colour drained, with the rest over it
+#
+# The stone itself is made by tools/wordhenge3d_assets.py.
+
+defn config()::
+  title: Wordhenge 3D
+  width:: W
+  height:: H
+  tick-rate: 60
+  fonts: [clean]        # for your notes alone: the game itself writes nothing
+  background: '#1d1928'
+  engine: "0.6"
+
+defn init(env):
+  rooms =: mapv(\(placed(prepare(_))) env.data.henge.rooms)
+  s =: enter(hash-map("rooms" rooms "t" 0 "cost" blank(rooms) "pic" {"n" 0} "used" {} "leaf" 0 "seen" [] "notes" saved-notes(env) "paper" NEW-PAPER) 0)
+  # Whether the stone was cut with the outlines the sheet draws: tests ask.
+  s =: settle-in(assoc(s "cut" (env.data.cut == {"glyphs" GLYPHS "marks" MARKS})))
+  # Notes in Chinese, Japanese or Korean are drawn with a font of the player's own.
+  =>: fx(s {"font-fallback" "auto"})
+
+defn think(s in):
+  s =: merge(s hash-map("t" (s.t + 1) "leaf" if((get(in.keys "n") || get(in.keys "p")) (get(s "leaf" 0) + 1) 0)))
+  cond:
+    in.pressed.r: again(s)
+    leafing?(s in "n"): other-room(s 1)
+    leafing?(s in "p"): other-room(s -1)
+    # The film of a line runs (src/45-film.ys): Enter there only ends it.
+    s.tour: s
+    s.won: onward(s in)
+    s.held: if(go-on?(in) again(s) s)
+    (in.pressed.enter && next-line(s.room s.line)): speak(s)
+    else:
+      s2 =: walk-or-read(s in)
+      =>: if((s2.pos == s2.room.exit) through(s2) s2)
+
+# The rules act at once; the rest only moves the picture after them.
+defn room-goes-on(s in):
+  new =: film(s remember(s think(s in)) in)
+  =>: refine(learn(s follow(s new in) in) in)
+
+# While the paper is up it has all the keys, and the room waits, once the veil of coming into it is gone.
+defn update(s in):
+  paper =: paper-up?(s) || in.pressed.tab
+  new =: if(paper paper-keys(if((veil(s) > 0) room-goes-on(s {}) s) in) room-goes-on(s in))
+  new =: paper-moved(new)
+  asks =: paper-asks(s new)
+  =>: if(seq(asks) apply(fx new asks) new)
+
+defn view(s):
+  k =: veil(s)
+  =>: concat(frame-view(if(before?(s) room-before(s) s)) when((k > 0) vector(box([0 0 W H] color-alpha(s.pic.came.color k)))))

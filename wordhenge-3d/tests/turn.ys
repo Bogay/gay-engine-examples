@@ -1,0 +1,150 @@
+!ys-0
+
+# Turn: the word VEI, riding a span, and a search through every place each line can be spoken from. The
+# search walks with `region` and speaks with `speak`, the game's own.
+
+t5 =: room-called(test-init(1) "Turn")
+r5 =: t5.room
+
+defn tap5(s k): test-run(s vector({"pressed" vector(k)}))
+defn wait5(s n): test-run(s vec(repeat(n {})))
+defn hold5(s k n): test-run(s vec(repeat(n {"keys" vector(k)})))
+defn put5(s p): merge(s hash-map("pos" p "at" middle(p)))
+
+# ---- the language and the levels ----
+
+BRIDGE5 =:: {id: bridge, kind: bridge, rest: 0, top: 4}
+LAMP5T =:: {id: lamp, kind: lamp, rest: 0, top: 4}
+defn bridge-by(words): settle(vector(BRIDGE5 LAMP5T) vector(words)).state.bridge
+slots5 =: vec(reductions(written first-slots(r5) r5.rite))
+after5 =: mapv(\(world(r5 _)) slots5)
+defn levels5(w): vector(w.state.bridge w.state.lamp w.state.water)
+
+# ---- the search ----
+
+defn way5(s): region(s.room s.worlds s.pos)
+defn stands5(s): disj(way5(s) r5.exit)
+defn out5?(s): contains?(way5(s) r5.exit)
+defn say-from5(s p): speak(put5(s p))
+defn next-layer5(ss): vec(vals(reduce(\(assoc(_1 _2.pos _2)) {} mapcat(\(filterv(\(not(_.held)) mapv(partial(say-from5 _) stands5(_)))) ss))))
+layers5 =: vec(take(6 iterate(next-layer5 vector(t5))))
+# From the last line back: the cells you may be left in by line i and still win, and those to speak it from.
+defn wins5(s later): filterv(\(contains?(later say-from5(s _).pos) && not(say-from5(s _).held)) stands5(s))
+defn before5(later layer): set(mapv(\(_.pos) filter(\(out5?(_) || seq(wins5(_ later))) layer)))
+goods5 =: vec(reverse(reductions(before5 set(mapv(\(_.pos) filter(out5? peek(layers5)))) reverse(pop(layers5)))))
+defn cells5(i): set(mapcat(\(wins5(_ nth(goods5 (i + 1)))) filterv(\(contains?(nth(goods5 i) _.pos)) nth(layers5 i))))
+from5 =: mapv(cells5 range(5))
+open5 =: filterv(\(boolean(some(out5? nth(layers5 _)))) range(6))
+
+# ---- habits ----
+
+defn go-by5(habit ss): vec(vals(reduce(\(assoc(_1 _2.pos _2)) {} filterv(\(not(_.held)) mapcat(\(mapv(partial(say-from5 _) habit(_))) ss)))))
+defn plays5?(habit ss):
+  cond:
+    empty?(ss): false
+    some(out5? ss): true
+    not(next-line(r5 first(ss).line)): false
+    else: plays5?(habit go-by5(habit ss))
+defn habit5?(habit): plays5?(habit vector(t5))
+defn on-bridge?(p): contains?(hash-set("arms" "bridge") get(mark-at(r5 p.0 p.1) "is"))
+defn ashore5(s): filterv(\(not(on-bridge?(_))) stands5(s))
+defn on-pivot5(s): vector(r5.bridge.at)
+defn still5(s): vector(s.pos)
+defn aboard5(s): if(on-bridge?(s.pos) vector(s.pos) filterv(on-bridge? stands5(s)))
+defn steps5(p): abs((p.0 - r5.exit.0)) + abs((p.1 - r5.exit.1))
+defn crow5(p): ((p.0 - r5.exit.0) * (p.0 - r5.exit.0)) + ((p.1 - r5.exit.1) * (p.1 - r5.exit.1))
+defn nearest5(far s):
+  cells =: vec(way5(s))
+  least =: reduce(min map(far cells))
+  =>: filterv(\(far(_) == least) cells)
+# Off at the first landing the span comes to, and staying there.
+defn first-off5(s):
+  over =: filterv(\(not(on-bridge?(_)) && (_.0 > 6)) stands5(s))
+  =>: if(seq(over) over aboard5(s))
+
+# ---- played with the keys ----
+
+defn near5?(s i to): abs((nth(s.at i) - (to + 0.5))) < 0.1
+defn walk-on5(s k i to left): if((near5?(s i to) || (left <= 0) || s.won) s walk-on5(test-step(s {"keys" vector(k)}) k i to (left - 1)))
+defn go-to5(s p):
+  i =: if((s.pos.0 != p.0) 0 1)
+  k =: if((i == 0) if((p.0 > s.pos.0) "right" "left") if((p.1 > s.pos.1) "down" "up"))
+  =>: if((s.pos == p) s walk-on5(s k i nth(p i) (90 + (30 * abs((nth(p i) - nth(s.pos i)))))))
+defn see5(s): if(s.tour see5(test-step(s {})) s)
+defn say5(s): tap5(tap5(s "enter") "enter")
+defn say-seen5(s): see5(tap5(s "enter"))
+defn play5(s steps saying=say5): reduce(\(if((_2 == "say") saying(_1) go-to5(_1 _2))) s steps)
+
+aboard =: play5(t5 ["say" [7 5]])
+at-north =: play5(aboard ["say"])
+at-east =: play5(at-north ["say"])
+hanging =: play5(at-east ["say"])
+in-bay5 =: play5(hanging [[17 5]])
+let-go =: play5(in-bay5 ["say"])
+gone5 =: play5(let-go [[22 5]])
+seen5 =: play5(t5 ["say" [7 5] "say" "say" "say" [17 5] "say" [22 5]] say-seen5)
+on-post =: play5(at-east [[9 5] "say"])
+defn ruled5(s): dissoc(s "look" "pic" "t" "t0" "out-at" "cost" "used" "borne" "at")
+defn end5(s): vector(s.pos s.line s.fell s.held)
+decoyed =: play5(at-north [[9 1] [18 1] "say" "say" "say"])
+
+# The film of the second line, with you on the span: the bearing of the span and where you are drawn.
+turning =: tap5(aboard "enter")
+film5 =: vec(reductions(\(test-step(_1 _2)) turning repeat(230 {})))
+defn off-pivot(s): vector((shown-at(s).0 - 9.5) (shown-at(s).1 - 5.5))
+defn far-out(s): v3-len(vector(off-pivot(s).0 0 off-pivot(s).1))
+defn on-span?(s): abs(((off-pivot(s).0 * clojure::math/sin(pose(s).0)) + (off-pivot(s).1 * clojure::math/cos(pose(s).0)))) < 0.12
+defn at5(t): nth(film5 (t - turning.t))
+defn lit5(s): into({} mapv(\(vector(_.h round((1.0 * meets(r5 pose(wait5(s 100)) _.h))))) bridge-joins(r5)))
+
+defn eye5(s): get(cam3-orbit(s.look.shot.at s.look.shot.yaw s.look.shot.pitch s.look.shot.dist) "camera3d")
+defn eye-clear5?(s):
+  e =: eye5(s)
+  far-from =: \(v3-len(vector((e.0 - _1) 0 (e.2 - _2))) > _3)
+  crag? =: \((e.1 > (_.1 + (10 * _.5))) || far-from(_.0 _.2 (2.3 * _.4)))
+  stone? =: \((e.1 > (_.1 + 4.8)) || far-from(_.0 _.2 0.9))
+  =>: (e.1 > ((rock-y(r5 int(floor(e.0)) int(floor(e.2))) || -9) + 0.5)) && every?(crag? lay(r5).crags) && every?(stone? mapv(\(stele-spot(r5 _)) range(3)))
+defn films5(s): reductions(\(test-step(_1 _2)) tap5(s "enter") repeat(240 {}))
+defn visit5(p): reductions(\(test-step(_1 _2)) put5(t5 p) concat([{"pressed" ["e"]}] repeat(60 {}) [{"pressed" ["e"]}] repeat(40 {})))
+defn reads5(n): filterv(\(open?(r5 t5.world.state _.0 _.1) && (stele-read-from(r5 _) == n)) steps(nth(r5.at n)))
+defn drawn5?(s): some?(seq(view(s)))
+
+=>: check(
+  expect("a bridge takes numbers as the others do" mapv(bridge-by [["VEI" "PA"] ["VEI" "TI"] ["VEI" "PA" "TI"] ["VEI" "TI" "PA"] ["VEI" "NU" "TI"]]) [1 3 2 4 0])
+  expect("the first of them moves nothing, then it turns to one, to two, is drawn up at four, and turns to one" mapv(levels5 after5) [[0 0 0] [0 0 0] [1 1 1] [2 2 2] [4 4 4] [1 1 1]])
+  expect("every stele speaks all the time" set(mapcat(\(_.status) after5)) hash-set("on"))
+  expect("its span is three cells, and points left, up and right" [r5.bridge.long r5.bridge.ways] [3 {0 [-1 0] 1 [0 -1] 2 [1 0]}])
+  expect("only the span of the present level is there, and the post always" mapv(\(mapv(partial(apply partial(open? r5 {"bridge" _})) [[7 5] [9 3] [11 5] [9 5]])) range(5)) [[true false false true] [false true false true] [false false true true] [false false false true] [false false false true]])
+
+  expect("Turn can be won, and the way out is open only after the last line" [contains?(first(goods5) t5.pos) open5] [true [5]])
+  expect("line one can be spoken anywhere, line two on the bridge" [(nth(from5 0) == set(stands5(t5))) nth(from5 1)] [true hash-set([6 5] [7 5] [8 5] [9 5])])
+  expect("line three on the bridge too, line four on the span and not on the post, line five in the bay" [nth(from5 2) nth(from5 3) nth(from5 4)] [hash-set([9 2] [9 3] [9 4] [9 5]) hash-set([10 5] [11 5] [12 5]) hash-set([16 5] [17 5])])
+  expect("whoever plays every way wins, so the search can tell" habit5?(stands5) true)
+  expect("never on the bridge fails" habit5?(ashore5) false)
+  expect("on the post throughout fails" habit5?(on-pivot5) false)
+  expect("and on the bridge throughout, wherever on it" habit5?(aboard5) false)
+  expect("and off at the first landing it comes to" habit5?(first-off5) false)
+  expect("and never moving" habit5?(still5) false)
+  expect("and going to the cell nearest the way out, however near is meant" [habit5?(partial(nearest5 steps5)) habit5?(partial(nearest5 crow5))] [false false])
+
+  expect("on a span you go with it, as far from the post as you were" [aboard.pos at-north.pos at-east.pos] [[7 5] [9 3] [11 5]])
+  expect("and to the side you stood on" swung-to(r5 {"bridge" 1} [7 5] [7.2 5.4]) [9.6 3.2])
+  expect("on the post you stay" play5(aboard [[9 5] "say" "say"]).pos [9 5])
+  expect("at four the span stays under you, and you can step off it" [hanging.pos hanging.world.state.bridge stands-at(hanging) in-bay5.pos stands-at(in-bay5)] [[11 5] 4 2 [17 5] 4])
+  expect("but not on to it from the post, nor back once you are off" [end5(on-post) hold5(on-post "right" 60).pos hold5(play5(hanging [[13 5]]) "left" 60).pos] [[[9 5] 4 nil nil] [9 5] [13 5]])
+  expect("the floor by the second landing is dark until then" hold5(at-east "right" 90).pos [12 5])
+  expect("no line shuts a span under you" mapv(\(say5(_).held) [aboard at-north at-east]) [nil nil nil])
+  expect("played with the keys it is won" [gone5.won gone5.line gone5.caught] [true 5 0])
+  expect("and with every film seen" (ruled5(seen5) == ruled5(gone5)) true)
+  expect("the landing at one leads nowhere" end5(decoyed) [[18 1] 5 5 "left"])
+  expect("who stays on the span is carried away from the bay" end5(play5(hanging ["say"])) [[9 3] 5 5 "left"])
+
+  expect("in the film the span moves when the camera is there, and stands before it leaves" [pose(at5(turning.tour.fx)) meets(r5 pose(at5(turning.tour.home)) 1)] [pose(turning) 1.0])
+  expect("you are on it all the way, at the same place" [every?(on-span? film5) every?(\(abs((far-out(_) - far-out(turning))) < 0.001) film5)] [true true])
+  expect("it takes about a second" (50 <= turning.pic.swing.ticks <= 75) true)
+  expect("sockets are alight only where the span lies" mapv(lit5 [t5 at-north at-east in-bay5]) [{0 1 1 0 2 0} {0 0 1 1 2 0} {0 0 1 0 2 1} {0 0 1 0 2 0}])
+  expect("with no landing for its level it is drawn up" int(pose(wait5(in-bay5 100)).1) 1)
+  expect("skipped, you wait until it stands" [hold5(tap5(turning "enter") "down" 30).pos hold5(tap5(turning "enter") "down" 140).pos] [[9 3] [9 5]])
+  expect("each stele is read from the cells before it" mapv(reads5 range(3)) [[[3 4] [2 5]] [[2 6]] [[3 6]]])
+  expect("the camera touches no rock and no stone, at the stones or in a film" mapv(\(every?(eye-clear5? _)) concat(mapv(visit5 [[3 4] [2 5] [2 6] [3 6] [4 4] [5 4]]) mapv(films5 [t5 aboard at-north at-east hanging in-bay5]))) vec(repeat(12 true)))
+  expect("every moment can be drawn" every?(drawn5? concat(keep-indexed(\(when((mod(_1 9) == 0) _2)) concat(film5 films5(at-east) films5(hanging))) [t5 at-north hanging in-bay5 on-post gone5 decoyed])) true))

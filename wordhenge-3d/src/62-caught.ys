@@ -1,0 +1,149 @@
+!ys-0
+
+# Being caught, told by the scene and not in words. The film of the line has shown what it did;
+# then the camera comes back and this begins (`CAUGHT`), in one of three ways:
+#
+#   dark    the floor under you went dark. The slab you stand on is one of the last lit; cracks run
+#           out through it and the two beside it, its light goes, and you sink to your knees by your staff.
+#   flood   the floor under you was flooded. You go under, with rings going out where you were.
+#   left    after the last line no way leads out. The camera goes up until it sees you and the way out,
+#           and what cannot be crossed between glows red once, from you to the gate.
+#
+# In all three the colour then drains out of the picture (`resolve`, src/70-frame.ys), and so it
+# stays until Enter or R.
+
+CAUGHT =: 44                # ticks from `fell` (src/42-moves.ys) to the beginning
+DRAIN-AT =:: {dark: 34, flood: 40, left: 66}
+DRAIN-RUN =: 60
+
+defn caught-how(s):
+  m =: mark-at(s.room s.pos.0 s.pos.1)
+  cond:
+    not(s.held): nil
+    (s.held == "left"): "left"
+    wet?(m): "flood"
+    else: "dark"
+
+# Ticks since it began: below nothing while the film still runs.
+defn caught-for(s):
+  at =: get(pic-of(s) "fell")
+  =>: if(at (s.t - (at + CAUGHT)) 1000)
+# How far a part of it is that begins at `from` and takes `ticks`; 0 if you are caught another way.
+defn caught-by(s how from ticks): if((caught-how(s) == how) soft(((caught-for(s) - from) / (ticks * 1.0))) 0)
+defn drained(s): if(s.held soft(((caught-for(s) - get(DRAIN-AT caught-how(s))) / (DRAIN-RUN * 1.0))) 0)
+
+# How far you are down on your knees, and under water.
+defn kneeling(s): caught-by(s "dark" 26 26)
+defn sunk(s): caught-by(s "flood" 0 56)
+# The camera comes nearer to you when it is about you.
+defn drawn-in(s): max(caught-by(s "dark" -20 70) caught-by(s "flood" -20 70))
+
+# ---- the way that is not there ----
+
+# The shortest way over the plan from you to the way out, whether its floor is open or not. From
+# one height to another it goes only by the lift, and over air by the bridge.
+defn could-step?(room a b):
+  up =: \(get(room.heights cell(room _.0 _.1) 0))
+  lift? =: \(lift-at?(room _))
+  span? =: \(contains?(hash-set("arms" "bridge") get(mark-at(room _.0 _.1) "is")))
+  =>: (ground?(room b.0 b.1) || span?(b)) && (lift?(b) || span?(b) || not(standing-in?(room b.0 b.1))) && (lift?(a) || lift?(b) || (up(a) == up(b)))
+defn way-out(room paths seen):
+  there =: first(filter(\(peek(_) == room.exit) paths))
+  on =:
+    fn(path): mapv(\(conj(path _)) filterv(\(not(contains?(seen _)) && could-step?(room peek(path) _)) steps(peek(path))))
+  more =: vals(reduce(\(assoc(_1 peek(_2) _2)) {} mapcat(on paths)))
+  =>:
+    cond:
+      there: there
+      empty?(more): vector()
+      else: way-out(room more into(seen mapv(peek more)))
+
+# What is kept of it when you are caught (`gap` in `pic`): the cells of that way you cannot come to,
+# in their order from you, and the shot that has them, you and the gate in it.
+defn gap-of(s):
+  can =: region(s.room s.worlds s.pos)
+  cells =: filterv(\(not(contains?(can _))) way-out(s.room vector(vector(s.pos)) hash-set(s.pos)))
+  =>: hash-map("cells" cells "shot" gap-shot(s cells))
+defn gap-shot(s cells):
+  spots =: mapv(middle conj(cells s.pos s.room.exit))
+  low =: \(reduce(min mapv(_ spots)))
+  high =: \(reduce(max mapv(_ spots)))
+  wide =: high(first) - low(first)
+  # What is nearer looks larger, so the left has more room.
+  x =: ((low(first) + high(first)) / 2) - (0.05 * wide)
+  z =: (low(second) + high(second)) / 2
+  y =: (feet-y(s.room s.at) + floor-y(s.room s.room.exit.0 s.room.exit.1)) / 2
+  =>: shot(vector(x (y + 0.6) z) -0.3 0.6 clamp(((wide + 7) / (HALF-TALL * 3)) 16 34) far-off(s.room))
+
+# A slab of it glows as the light comes by, most at its edges.
+defshader ember(uv color):
+  p =: abs((uv - vec2(0.5 0.5))) * 2
+  edge =: smoothstep(1 0.55 max(p.x p.y))
+  rim =: smoothstep(0.7 0.92 max(p.x p.y))
+  =>: vec4(color.rgb (color.a * ((0.45 * edge) + (0.7 * rim))))
+defn gap-3d(s):
+  cells =: get-in(s.pic ["gap" "cells"])
+  u =: caught-for(s)
+  n =: count(cells)
+  glow =:
+    fn(i):
+      at =: u - (6 + (30 * (i / (n * 1.0))))
+      =>: soft((at / 14.0)) * (1 - soft(((at - 34) / 30.0)))
+  lift? =: \(get(mark-at(s.room _.0 _.1) "is") == "lift")
+  up =: \(if(lift?(_) lift-y(s lift-of(s.room)) max(floor-y(s.room _.0 _.1) if((get(mark-at(s.room _.0 _.1) "is") == "low") water-top(s.room _.0 _.1 level(s "water")) -99))))
+  =>:
+    when ((n > 0) && (0 < u < 110)):
+      map _ range(n):
+        fn(i):
+          p =: nth(cells i)
+          =>: hash-map("mesh" "plane" "pos" vector((p.0 + 0.5) (up(p) + 0.09) (p.1 + 0.5)) "scale" 0.98 "shader" "ember" "unlit" true "blend" "add" "fog" false "color" color-alpha('#ff3a28' (0.6 * glow(i))))
+
+# ---- the floor under you ----
+
+# Cracks that run out from the middle, as far as `far`, over floor that is dark or still lit.
+# They are the seams between the nearest and the second nearest of points strewn over the floor.
+defshader cracks(uv color):
+  p =: world-pos.xz - vec2(x z)
+  q =: vec2((p.x * 2.3) (p.y * 2.9)) + vec2(0.37 0.61)
+  near =:
+    reduce _ vec2(9 9) range(9):
+      fn(acc i):
+        id =: floor(q) + vec2((mod(i 3) - 1) (floor((i / 3)) - 1))
+        d =: distance(q (id + vec2(hash2(id) hash2((id + vec2(17.3 5.1))))))
+        =>: if((d < acc.x) vec2(d acc.x) vec2(acc.x min(acc.y d)))
+  reach =: smoothstep(far (far * 0.45) (length(p) + (0.4 * (hash2(floor(q)) - 0.5))))
+  seam =: near.y - near.x
+  =>: vec4(color.rgb (color.a * step(0.02 reach) * smoothstep((0.16 * reach) (0.07 * reach) seam)))
+
+# The slab you stand on, and its neighbours in a row, stay lit when all the other floor of the lamp has gone dark.
+defn dark-3d(s):
+  p =: s.pos
+  y =: floor-y(s.room p.0 p.1)
+  m =: mark-at(s.room p.0 p.1)
+  lamp =: if(m.id spot-of(s m.id) [0 0 0])
+  k =: 1 - caught-by(s "dark" 20 34)
+  far =: 2.1 * caught-by(s "dark" 0 46)
+  near =: cells-where(s.room \((abs((_1 - p.0)) <= 1) && (abs((_2 - p.1)) <= 1) && ground?(s.room _1 _2) && not(standing-in?(s.room _1 _2)) && not(stair?(s.room _1 _2)) && (abs((floor-y(s.room _1 _2) - y)) < 0.03)))
+  last-lit =: filterv(\((get(mark-at(s.room _.0 _.1) "id") == m.id) && ((_.0 == p.0) || (_.1 == p.1))) near)
+  =>:
+    concat:
+      when (k > 0):
+        vector:
+          batch("slab" mapv(\(vector((_.0 + 0.5) (y + 0.006) (_.1 + 0.5))) last-lit) hash-map("scale" [1.004 1 1.004] "color" floor-color(s.room floor-key(s.room p.0 p.1)) "shader" "lampfloor" "params" hash-map("k" k "lx" lamp.0 "lz" lamp.2)))
+          hash-map("light3d" true "pos" vector((p.0 + 0.5) (y + 0.6) (p.1 + 0.9)) "color" '#ff9a48' "range" 3 "energy" (0.9 * k))
+      when (far > 0): vector(batch("plane" mapv(\(vector((_.0 + 0.5) (y + 0.03) (_.1 + 0.5))) near) hash-map("shader" "cracks" "unlit" true "color" '#07040c' "params" hash-map("x" (p.0 + 0.5) "z" (p.1 + 0.55) "far" far))))
+
+# ---- the water over you ----
+
+RINGS =: 3
+defn flood-3d(s):
+  u =: caught-for(s)
+  y =: water-top(s.room s.pos.0 s.pos.1 level(s "water"))
+  ring =:
+    fn(i):
+      r =: mod(((u / 46.0) + (i / (RINGS * 1.0))) 1)
+      fade =: soft((u / 12.0)) * (1 - (0.75 * soft(((u - 60) / 50.0))))
+      =>: hash-map("mesh" "plane" "pos" vector(s.at.0 (y + 0.02 + (0.004 * i)) s.at.1) "scale" [2.6 1 2.6] "shader" "ring" "params" hash-map("r" r) "unlit" true "blend" "add" "color" color-alpha('#cfe0ff' (0.8 * fade)))
+  =>: when(((u > 0) && (level(s "water") > 1)) mapv(ring range(RINGS)))
+# So far you go down in it: to over your head.
+UNDER =: 1.5

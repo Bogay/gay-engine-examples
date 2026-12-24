@@ -1,0 +1,64 @@
+!ys-0
+
+# Speaking a line, before the camera leaves: you lift your staff and strike the ground with it, a
+# ring of light and dust goes out from its foot, and a spark flies from there to the slot the line
+# writes on. It is there as the tablet goes in. The clock is that of the film (src/45-film.ys).
+
+RAISE =: 7                  # ticks in which the staff goes up,
+FALL-IN =: 4                # and comes down
+HIT =: RAISE + FALL-IN
+RING-RUN =: 36
+STAFF-AT =:: [0.675, 0.03, 0.15]    # the staff's foot, from yours
+
+defn since-call(s): when(s.tour (s.t - s.tour.at))
+
+# How high the staff is off the ground, and how far you go down behind the stroke.
+defn staff-up(s):
+  u =: since-call(s)
+  cond:
+    not(u): 0
+    (u < RAISE): 0.34 * soft((u / (RAISE * 1.0)))
+    (u < HIT): 0.34 * (1 - pow(((u - RAISE) / (FALL-IN * 1.0)) 2))
+    else: 0
+defn stoop(s): if(s.tour swell(s (s.tour.at + RAISE) 16) 0)
+
+defn staff-foot(s): m4-apply(m4-compose(you-at(s) vector(0 s.look.face 0) 1) STAFF-AT)
+
+# A ring on the ground, `r` of the way to its edge, broken up like dust.
+defshader ring(uv color):
+  p =: (uv - vec2(0.5 0.5)) * 2
+  d =: length(p)
+  n =: noise2((world-pos.xz * 5))
+  line =: smoothstep((0.05 + (0.1 * r)) 0 abs((d - (r * 0.86))))
+  dust =: smoothstep(0.34 0 abs((d - (r * 0.74)))) * smoothstep(0.35 0.75 n) * 0.5
+  =>: vec4(color.rgb (color.a * (line + dust) * (1 - r)))
+
+# Where the spark is, `k` of the way from a to b: in a low arc.
+defn arc-at(a b k):
+  high =: 0.5 + (0.05 * v3-len(v3-sub(b a)))
+  =>: v3-add(v3-lerp(a b k) vector(0 (4 * high * k * (1 - k)) 0))
+
+SPARK =: '#ffd070'
+defn call-3d(s):
+  u =: since-call(s)
+  =>:
+    when (u && (u >= HIT) && (s.t <= (s.tour.land + 4))):
+      tour =: s.tour
+      from =: staff-foot(s)
+      r =: (u - HIT) / (RING-RUN * 1.0)
+      line =: peek(s.pic.drops).line
+      to =: on-stele(s.room tour.n vector(0 slot-y(count(nth(s.slots tour.n)) line.slot) (DEEP + 0.16)))
+      long =: tour.land - (tour.at + HIT)
+      part =: \(soft(clamp(((u - (HIT + _)) / (long * 1.0)) 0 1)))
+      head =: arc-at(from to part(0))
+      out =: 1 - clamp(((s.t - tour.land) / 4.0) 0 1)
+      trail =: mapv(\(arc-at(from to part((_ * 1.4)))) range(9))
+      =>:
+        concat:
+          when (r < 1): vector(hash-map("mesh" "plane" "pos" v3-add(from [0 0.03 0]) "scale" [3.8 1 3.8] "shader" "ring" "params" hash-map("r" r) "unlit" true "blend" "add" "color" '#ffcf80'))
+          when (r < 0.4): vector(glow3(v3-add(from [0 0.1 0.1]) 1.5 color-alpha(SPARK (0.9 * (1 - (r * 2.5))))))
+          vector:
+            hash-map("ribbon" vec(mapcat(identity trail)) "widths" mapv(\(0.17 * (1 - (_ / 8.0))) range(9)) "colors" mapv(\(color-alpha(SPARK (1 - (_ / 8.0)))) range(9)) "blend" "add" "unlit" true)
+            glow3(head 0.95 color-alpha(SPARK (0.95 * out)))
+            glow3(head 0.4 color-alpha(CORE out))
+            hash-map("light3d" true "pos" v3-add(head [0 0.2 0.2]) "color" '#ffc070' "range" 3 "energy" (1.3 * out))

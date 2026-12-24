@@ -1,0 +1,215 @@
+!ys-0
+
+# The colours, and the paper that Tab holds up (src/36-notes.ys), on this side with rubbings. The signs are drawn from
+# the outlines in src/05-signs.ys.
+
+W =: 960
+H =: 640
+
+INK =: '#e9e2d0'
+SOFT =: '#c4b1ac'
+LIGHTS =:: {on: '#5fd3bc', waiting: '#f0a93c', broken: '#e8574f', clash: '#a779e0', idle: '#6a5a68'}
+GLOW =: '#ffc857'
+CORE =: '#fff1c1'
+SHADOW =: '#1d1928'
+
+# A box with round corners, filled or as a line, smooth at its edges.
+defshader rounded(uv color):
+  half =: vec2(w h) * 0.5
+  q =: (abs(((uv - vec2(0.5 0.5)) * vec2(w h))) - half) + vec2(r r)
+  d =: (length(max(q vec2(0 0))) + min(max(q.x q.y) 0)) - r
+  px =: fwidth(uv.x) * w
+  out =: smoothstep(0.5 -0.5 (d / px))
+  in =: smoothstep(0.5 -0.5 ((d + line) / px))
+  =>: vec4(color.rgb (color.a * (out - (in * step(0.01 line)))))
+defn round-box(rect r line color):
+  =>: hash-map("rect" rect "shader" "rounded" "color" color "params" hash-map("w" rect.2 "h" rect.3 "r" r "line" line))
+
+
+defn box(r color): round-box(r if((r.3 < 8) 2 5) 0 color)
+# Which of MARKS stele n of a room has cut in its head.
+defn sign-of(room n): get(nth(room.steles n) "sign" n)
+
+# A round light, brightest in the middle.
+defshader halo(uv color):
+  d =: distance(uv vec2(0.5 0.5)) * 2
+  a =: pow(clamp((1 - d) 0 1) 2)
+  =>: vec4(color.rgb (color.a * a))
+
+defn halo-at(x y r color):
+  =>: hash-map("circle" [x y r] "color" color "shader" "halo" "blend" "add")
+
+# The last line written into this slot, while its tile is on its way or cooling (src/42-moves.ys).
+defn drop-at(s n i): last(filter(\((_.line.stele == n) && (_.line.slot == i) && ((s.t - _.at) < 40)) get(pic-of(s) "drops")))
+
+# ---- the rubbings ----
+#
+# A sheet of rice paper held up before you, with what charcoal took off the stones: the mark of
+# each stele in the tint of its state, as on the stone, its slots as grey patches with the words dark
+# in them, and strokes for the number of a slot. The rite is under them once the order stone has been read.
+
+SHEET =:: [130, 54, 700, 530]
+BROAD =:: [96, 54, 768, 530]   # for a room where a stele has six slots
+SLOT =: 64
+GAP =: 34            # with the strokes of the slot before it in it
+ROW =: 116
+ROWS-X =: 290
+ROWS-Y =: 112
+SHEET-RUN =: 12      # ticks in which it comes up from below, and goes down
+
+COAL =: '#2b2624'    # what is rubbed hardest, 12 to 1 against the paper
+COAL-SOFT =: '#59514c'      # lines still to come, 6 to 1
+COAL-FAINT =: '#8d8276'     # lines spoken
+CINNABAR =: '#a8321f'       # under the next line, as a seal is
+
+# The paper: its edge torn a little, long fibres and flecks in it, a shade darker towards the edge.
+defshader paper(uv color):
+  p =: vec2(mix(uv.x (1 - uv.x) back) uv.y) * vec2(w h)
+  torn =: (noise2((p * 0.045)) * 5) + (noise2((p * 0.24)) * 2.5)
+  d =: min(min(p.x (w - p.x)) min(p.y (h - p.y))) - torn
+  px =: fwidth(p.x)
+  slant =: vec2(((p.x * 0.9) + (p.y * 0.3)) ((p.y * 0.95) - (p.x * 0.3)))
+  fibre =: smoothstep(0.66 0.86 noise2((slant * vec2(0.03 0.55)))) + (0.4 * smoothstep(0.76 0.92 noise2((slant.yx * vec2(0.035 0.6)))))
+  grain =: noise2((p * 0.9)) - 0.5
+  cloud =: noise2((p * 0.012)) - 0.5
+  tone =: (1 + (0.05 * grain) + (0.1 * cloud)) - ((0.05 * fibre) + (0.16 * smoothstep(40 0 d)))
+  =>: vec4((color.rgb * tone) (color.a * smoothstep((0 - px) px d)))
+# Its shadow on the air behind it.
+defshader shade(uv color):
+  p =: abs((uv - vec2(0.5 0.5))) * 2
+  =>: vec4(color.rgb (color.a * smoothstep(1 0.86 p.x) * smoothstep(1 0.82 p.y)))
+
+# How much charcoal the paper took at p: it skips over the hollows of the grain.
+defshader-fn rubbed-at(p): smoothstep(0.16 0.5 ((noise2((p * 0.75)) * 0.6) + (noise2((p * 0.21)) * 0.55)))
+
+# A sign in charcoal, with ragged edges and grain in it: how far a pixel is from the nearest of
+# its lines (`segs`) says what is stroke.
+defshader coal(uv color):
+  segs =: param(vec4 10)
+  p =: mix(vec2(-0.1) vec2(1.1) uv)
+  d =:
+    reduce _ 9 range-max(n 10):
+      fn(acc i):
+        g =: segs.$i
+        way =: g.zw - g.xy
+        t =: clamp((dot((p - g.xy) way) / max(dot(way way) 0.00001)) 0 1)
+        =>: min(acc distance(p (g.xy + (way * t))))
+  q =: vec2(x y) + (p / px)
+  ragged =: (noise2((q * 0.55)) - 0.5) * 1.5
+  body =: smoothstep(0.9 -0.9 (((d - (wide * 0.5)) / px) + ragged))
+  =>: vec4(color.rgb (color.a * body * mix(0.72 1 rubbed-at(q))))
+# In a square at (x y).
+defn coal-sign(lines x y size color):
+  segs =: vec(mapcat(\(map(vec partition(4 2 _))) lines))
+  =>: hash-map("rect" vector((x - (size * 0.1)) (y - (size * 0.1)) (size * 1.2) (size * 1.2)) "shader" "coal" "color" color
+      "params" hash-map("segs" segs "n" count(segs) "wide" 0.115 "px" (1.0 / size) "x" x "y" y))
+
+# A patch rubbed over, or with `line` only its rim.
+defshader patch(uv color):
+  p =: uv * vec2(w h)
+  q =: p + vec2(x y)
+  d =: min(min(p.x (w - p.x)) min(p.y (h - p.y))) - ((noise2((q * 0.3)) * min(3 (h * 0.07))) + (noise2((q * 0.8)) * min(1.5 (h * 0.05))))
+  in =: smoothstep(-0.7 0.7 d)
+  rim =: in * smoothstep((line + 1) line d)
+  a =: mix(in rim step(0.01 line))
+  =>: vec4(color.rgb (color.a * a * mix(0.55 1 rubbed-at(q))))
+defn coal-patch(r line color): hash-map("rect" r "shader" "patch" "color" color "params" hash-map("x" r.0 "y" r.1 "w" r.2 "h" r.3 "line" line))
+defn coal-tally(n x y wide tall color):
+  step =: tally-step(n tall)
+  half =: 0.37 * step
+  =>: mapv(\(coal-patch(vector((x - half) ((y - (_ * step)) - half) (2 * half) (2 * half)) 0 color)) tally-steps(n))
+
+defn slot-view(word x y k):
+  size =: SLOT * k
+  =>:
+    concat:
+      vector:
+        coal-patch([x y size size] 0 color-alpha(COAL if(word 0.2 0.1)))
+        coal-patch([x y size size] 2 color-alpha(COAL 0.5))
+      when word: vector(coal-sign(get(GLYPHS word) (x + (11 * k)) (y + (11 * k)) (size - (22 * k)) COAL))
+
+defn broad?(room): boolean(some(\(count(_.slots) > 5) room.steles))
+# A stele's state as a tint of the charcoal, dark enough to read; none for one that is idle.
+defn tinted(s n): if((nth(s.world.status n) == "idle") COAL color-mix(COAL band(s n) 0.42))
+# Smaller where a room has many steles, or one of seven slots, so that all fit on.
+defn sheet-size(room):
+  most =: reduce(max 1 map(\(count(_.slots)) room.steles))
+  =>: min(1 (586.0 / ((most * (SLOT + GAP)) - 18)) (if(room.rite 374.0 462.0) / ((count(room.steles) * ROW) - 40)))
+defn rubbing(s n):
+  k =: sheet-size(s.room)
+  words =: get(s.rubs n)
+  y =: ROWS-Y + (n * ROW * k)
+  left =: ROWS-X - if(broad?(s.room) 28 0)
+  x =: \(left + (_ * (SLOT + GAP) * k))
+  =>:
+    concat:
+      vector: coal-sign(nth(MARKS sign-of(s.room n)) (left - 88) (y + (6 * k)) (52 * k) tinted(s n))
+      mapcat: \(slot-view(nth(words _) x(_) y k)) range(count(words))
+      mapcat: \(coal-tally((_ + 1) (x(_) + ((SLOT + 13) * k)) (y + ((SLOT * k) / 2)) (14 * k) (52 * k) COAL)) range(count(words))
+
+# The rubbing of the order stone: the lines read on it, as they are cut there, the mark of
+# the stele, as many strokes as the number of the slot, and the word, or an empty frame. The
+# next line is the darkest and has a red stroke under it, those spoken are faint.
+QUEUE-Y =: 508
+defn queue-item(s i):
+  line =: nth(s.room.rite i)
+  pitch =: 132 * min(1 (5.0 / count(s.room.rite)))
+  x =: 168 + (i * pitch)
+  now =: i == s.line
+  color =: if(now COAL if((i < s.line) COAL-FAINT COAL-SOFT))
+  =>:
+    concat:
+      vector:
+        coal-sign(nth(MARKS sign-of(s.room line.stele)) x (QUEUE-Y + 4) 32 color)
+        coal-patch([(x + 56) QUEUE-Y 40 40] 1.6 color)
+      coal-tally: (line.slot + 1) (x + 44) (QUEUE-Y + 20) 12 36 color
+      when line.word: vector(coal-sign(get(GLYPHS line.word) (x + 61) (QUEUE-Y + 5) 30 color))
+      when now: vector(coal-patch([x (QUEUE-Y + 45) 96 6] 0 CINNABAR))
+
+# Over all of it the room's name, as it is cut in the threshold (src/63-threshold.ys): alone, before
+# anything has been read.
+TITLE-SIZE =: 34
+TITLE-STEP =: 50
+defn title-rubbing(room r):
+  n =: count(room.title)
+  left =: (r.0 + (r.2 / 2.0)) - (((TITLE-STEP * (n - 1)) + TITLE-SIZE) / 2.0)
+  =>: mapv(\(coal-sign(get(GLYPHS nth(room.title _)) (left + (_ * TITLE-STEP)) (r.1 + 15) TITLE-SIZE COAL)) range(n))
+defn on-sheet(s r): if((s.paper.turn < 0.5) concat(blank-sheet(r 0 '#eee5d2') rubbings-side(s r)) concat(blank-sheet(r 1 '#e8dfcd') notes-side(s)))
+defn blank-sheet(r back color):
+  =>: vector(
+    hash-map("rect" vector((r.0 - 34) (r.1 - 18) (r.2 + 76) (r.3 + 62)) "shader" "shade" "color" '#0d0a1499')
+    hash-map("rect" r "shader" "paper" "color" color "params" hash-map("w" r.2 "h" r.3 "back" back)))
+defn rubbings-side(s r):
+  concat:
+    title-rubbing: s.room r
+    mapcat: \(rubbing(s _)) sort(keys(s.rubs))
+    when seq(s.lines): vector(coal-patch([160 486 640 3] 0 color-alpha(COAL 0.6)))
+    mapcat: \(queue-item(s _)) s.lines
+defn sheet-view(s):
+  k =: soft(s.look.sheet)
+  r =: if(broad?(s.room) BROAD SHEET)
+  by =: (1 - k) * (H - r.1)
+  dim =: hash-map("rect" vector(0 0 W H) "color" color-alpha('#0d0a14' (0.4 * k)))
+  # Turning over it is narrow in the middle of the way, and a little lifted.
+  over =: clojure::math/cos((PI * soft(s.paper.turn)))
+  wide =: max(0.015 abs(over))
+  lift =: 14 * (1 - wide)
+  =>: when((k > 0) vector(dim hash-map("x" ((W / 2) * (1 - wide)) "y" (by - lift) "scale" vector(wide 1) "group" vec(on-sheet(s r)))))
+
+# ---- how far things have come, from wordhenge/src/45-cliff.ys ----
+
+# The last line spoken to stele n, and how it warms the stone once it has landed.
+defn last-drop(s n): last(filter(\(_.line.stele == n) get(pic-of(s) "drops")))
+defn pulse(s n):
+  d =: last-drop(s n)
+  =>: if(d swell(s ((d.at + DROP) - 2) 26) 0)
+
+# A stone that has just fallen into a clash flashes, once.
+defn clash-flash(s n):
+  b =: get-in(pic-of(s) ["bands" n])
+  =>: if((b && (b.to == "clash")) swell(s (b.at - 2) 30) 0)
+
+# How far the light of the gate has taken over since you walked into it.
+defn leaving(s):
+  at =: get(pic-of(s) "won")
+  =>: if((s.won && at) along(s at WARM-RUN) 0)

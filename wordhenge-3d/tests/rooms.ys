@@ -1,0 +1,132 @@
+!ys-0
+
+# The rooms where you change the sentences yourself. A search through every way of moving the
+# tiles (`swap`, `worlds-of` and `region`, the game's own) finds the fewest moves, which must be
+# as many as in the 2D game (wordhenge/README.md), and each way it finds is then walked with the keys.
+
+r0 =: test-init(1)
+mine =: filterv(\(not(_.rite)) r0.rooms)
+rites =: filterv(\(_.rite) r0.rooms)
+defn in-room(name): room-called(r0 name)
+
+# ---- the search ----
+
+defn node-of(room slots hand p way): hash-map("slots" slots "hand" hand "reg" region(room worlds-of(room slots) p) "way" way)
+defn key-of4(node): vector(node.slots node.hand first(sort(node.reg)))
+# A move is [cell slot]: from the first cell before the stele's face that can be come to, for tiles are moved only
+# while the stele is read.
+defn moves-from(room node):
+  mapcat _ range(count(room.steles)):
+    fn(n):
+      p =: first(filter(\(contains?(node.reg _) && (stele-read-from(room _) == n)) steps(nth(room.at n))))
+      =>: when(p keep(\(when-let([r swap(room node.slots node.hand n _)] node-of(room r.0 r.1 p conj(node.way vector(p _))))) range(count(nth(node.slots n)))))
+defn fewest(room front seen):
+  out =: first(filter(\(contains?(_.reg room.exit)) front))
+  more =: when(not(out) vals(reduce(\(assoc(_1 key-of4(_2) _2)) {} remove(\(contains?(seen key-of4(_))) mapcat(\(moves-from(room _)) front)))))
+  =>:
+    cond:
+      out: out.way
+      empty?(more): nil
+      else: fewest(room more into(seen mapv(key-of4 more)))
+defn solved(room):
+  start =: node-of(room first-slots(room) room.hand room.start [])
+  =>: fewest(room vector(start) hash-set(key-of4(start)))
+ways =: mapv(solved mine)
+
+# ---- walked with the keys ----
+
+defn tick(s k): test-step(s {"keys" vector(k)})
+defn press(s k): test-step(s {"pressed" vector(k)})
+defn idle4(s n): test-run(s vec(repeat(n {})))
+defn near4?(s i to): abs((nth(s.at i) - (to + 0.5))) < 0.12
+defn walk4(s k i to left): if((near4?(s i to) || (left <= 0) || s.won) s walk4(tick(s k) k i to (left - 1)))
+# To the next cell: first to its middle one way, then the other.
+defn cell-to(s p):
+  across =: walk4(s if(((p.0 + 0.5) > s.at.0) "right" "left") 0 p.0 60)
+  =>: walk4(across if(((p.1 + 0.5) > s.at.1) "down" "up") 1 p.1 60)
+# The cells from here to p.
+defn route(s paths seen p):
+  there =: first(filter(\(peek(_) == p) paths))
+  on =:
+    fn(path): mapv(\(conj(path _)) filterv(\(not(contains?(seen _)) && step-to?(s.room s.worlds peek(path) _)) steps(peek(path))))
+  more =: when(not(there) vals(reduce(\(assoc(_1 peek(_2) _2)) {} mapcat(on paths))))
+  =>: if((there || empty?(more)) (there || []) route(s more into(seen mapv(peek more)) p))
+defn walk-to4(s p): reduce(cell-to s route(s vector(vector(s.pos)) hash-set(s.pos) p))
+# E at the stele, the number, and E again.
+defn change(s k): press(press(press(s "e") k) "e")
+defn played(room way):
+  done =: reduce(\(change(walk-to4(_1 _2.0) str((_2.1 + 1)))) in-room(room.name) way)
+  =>: walk-to4(done room.exit)
+ends =: mapv(\(played(nth(mine _) nth(ways _))) range(count(mine)))
+
+# ---- its name (tests/names.ys) ----
+
+defn stands-in-row?(row title): boolean(some(\(_ == title) partition(count(title) 1 row)))
+# A name of more than one word that stands on a stele once the room is solved must have stood there before.
+defn told-too-much?(end):
+  title =: end.room.title
+  on? =: \(some(\(stands-in-row?(remove(nil? _) title)) _))
+  =>: boolean(((count(title) > 1) && on?(end.slots) && not(on?(first-slots(end.room)))))
+
+# ---- how a room sets itself up ----
+
+# Rooms as they come from the data, with nothing said of how they lie.
+defn bare-of(room): placed(dissoc(room "lay"))
+bares =: mapv(bare-of r0.rooms)
+defn readable?(room n): some(\(plain-floor?(room _.0 _.1) && (stele-read-from(room _) == n)) steps(nth(room.at n)))
+defn all-readable?(room): every?(\(boolean(readable?(room _))) range(count(room.steles)))
+defn past-camera?(room): every?(\(abs((_ - YAW)) > 0.3) lay(room).yaw)
+
+# The camera before each stele, and on its way there and back.
+defn eye4(l): get(cam3-orbit(l.at l.yaw l.pitch l.dist) "camera3d")
+defn free4?(room l):
+  e =: eye4(l)
+  off =: \(v3-len(vector((e.0 - _1) 0 (e.2 - _2))) > _3)
+  =>: (e.1 > ((rock-y(room int(floor(e.0)) int(floor(e.2))) || -9) + 0.5)) && every?(\((e.1 > (_.1 + (10 * _.5))) || off(_.0 _.2 (2.3 * _.4))) lay(room).crags) && every?(\((e.1 > (_.1 + 4.6)) || off(_.0 _.2 0.9)) mapv(\(stele-spot(room _)) range(count(room.steles))))
+defn clear-way?(room n):
+  p =: first(filter(\(stele-read-from(room _) == n) steps(nth(room.at n))))
+  goal =: stele-shot(room n)
+  you =: you-shot(room v3-add(vector(clamp((1.6 + (p.0 * 0.74)) lay(room).cam.0 lay(room).cam.1) floor-y(room p.0 p.1) clamp((p.1 + 1.1) 2.6 7.4)) [0 0.3 0]))
+  =>: every?(\(free4?(room mix-shot(you goal (_ / 12.0)))) range(13))
+
+defn blocked-ways(room): keep(\(when(not(clear-way?(room _)) vector(room.name _))) range(count(room.steles)))
+defn fits-sheet?(room):
+  k =: sheet-size(room)
+  most =: reduce(max 1 map(\(count(_.slots)) room.steles))
+  =>: (((ROWS-X - 28) + (k * ((most * 98) - 18))) <= 850) && ((ROWS-Y + (k * ((count(room.steles) * ROW) - 40))) <= 576)
+
+# ---- the hand ----
+
+a1 =: press(walk-to4(in-room("Astir") [2 2]) "e")
+taken =: press(a1 "2")
+back-in =: press(idle4(taken 40) "2")
+fixed-key =: press(a1 "1")
+read1 =: idle4(taken 200)
+defn tiles(s): count(filter(\(clojure::string/starts-with?(str(_.mesh) "tablet-")) tree-seq(\(_.group) \(_.group) hash-map("group" vec(concat(slot-3d(s 0 0) slot-3d(s 0 1) keep(identity vector(held-3d(s))) carried-3d(s)))))))
+door-open =: idle4(change(walk-to4(press(taken "e") [12 2]) "2") 120)
+quick =: test-run(a1 vec(repeat(7 {"pressed" ["2"]})))
+defn run-of-n(ticks): test-run(r0 vec(cons({"pressed" ["n"] "keys" ["n"]} repeat(ticks {"keys" ["n"]}))))
+
+=>: check(
+  expect("each room is won with the fewest moves of the 2D game" mapv(count ways) vec(take(count(mine) [2 2 1 1 3 2 1 1 3 5 5 5 4 5 2 2 1 2 6 8 7])))
+  expect("and walked so with the keys, the count of swaps is the same" mapv(\(vector(_.won _.swaps _.caught)) ends) mapv(\(vector(true count(_) 0)) ways))
+  expect("no name stands on a stele only once the room is solved" mapv(\(_.room.name) filterv(told-too-much? ends)) [])
+  expect("none is open as you come in" some(empty? ways) nil)
+  expect("the rites come after them" mapv(\(_.name) r0.rooms) mapv(\(_.name) concat(mine rites)))
+  expect("with nothing said of how a room lies, every stele can be read from plain floor before it" filterv(\(not(all-readable?(_))) bares) [])
+  expect("none looks straight at the camera" filterv(\(not(past-camera?(_))) bares) [])
+  expect("every rite has an order stone and a place to read it from" filterv(\(_.rite && empty?(lay(_).order.by)) bares) [])
+  expect("the camera goes up to every stele through no rock and no stone" vec(mapcat(blocked-ways mine)) [])
+  expect("a tile goes from its slot into the hand" [taken.hand taken.slots.0 taken.swaps] ["PA" ["MIR" nil] 1])
+  expect("and back" [back-in.hand back-in.slots.0 back-in.swaps] [nil ["MIR" "PA"] 2])
+  expect("a slot that is carved in cannot be changed" [fixed-key.slots fixed-key.swaps] [a1.slots 0])
+  expect("wherever it is, a tile is drawn once" mapv(tiles [a1 taken idle4(taken 8) idle4(taken 20) back-in idle4(back-in 8) idle4(back-in 30)]) [2 2 2 2 2 2 2])
+  expect("the room answers at once, the water stops" [a1.world.state.water taken.world.state.water] [1 0])
+  expect("then the camera shows what has changed, and comes back to the stele" [idle4(taken 60).look.aim.0 idle4(taken 200).look.aim] ["answer" ["stele" 0]])
+  expect("the door has gone down when it is open" [door-open.world.state.door level(door-open "door")] [1 1])
+  expect("keys on every tick give what they say" [quick.swaps quick.hand] [7 "PA"])
+  expect("R puts the tiles back" [press(taken "r").hand press(taken "r").slots] [nil a1.slots])
+  expect("the number keys are told of while a stele with a loose slot is read, until one is used" [boolean(can-swap?(r0)) boolean(can-swap?(a1)) taken.used.slot] [false true true])
+  expect("N held runs through the rooms" [run-of-n(20).room.name (run-of-n(120).n > 5)] ["Not" true])
+  expect("the rubbings of every room fit on the sheet" filterv(\(not(fits-sheet?(_))) r0.rooms) [])
+  expect("every room can be drawn at each stage of a move" every?(\(some?(seq(view(_)))) concat(ends [taken idle4(taken 8) idle4(taken 60) door-open quick test-run(read1 vec(repeat(15 {"keys" ["tab"]})))])) true))
