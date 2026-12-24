@@ -1,0 +1,131 @@
+!ys-0
+
+# Vehicles on the roads: carts, chairs that are carried and animals with a load. They are boats of
+# the land: s.boats has them after the boats, each with "ride", an entry of the culture's `carts`:
+#
+#   mesh    what it looks like from the ground up, on its way to +x
+#   v       metres a second
+#   long    metres from its middle to its front
+#   wheels  [mesh, radius, [x z] of each], where it has some
+#   seat    as a culture's own, for one that takes along who walks (src/59-aboard.ys); its eyes
+#           are over the ground. One without is loaded.
+#   word    what the sheet calls it
+#
+#   They keep to one side of the way ("lane" metres from its middle) and to its middle where it is
+#   narrow, turn at the ends of a stretch without stairs and bridges ("turn", from 1 down to 0),
+#   and wait for each other and for who stands before them ("held").
+
+LANE =: 0.7
+MOST-CARTS =: 6
+CART-ROAD =: 16        # metres of free road that one needs
+CART-EACH =: 38        # and metres for each more
+TURN-T =: 2.6          # seconds to turn round
+
+defn rideable?(boat): boolean((nil?(boat.ride) || boat.ride.seat))
+
+# The longest part of a path without stairs and bridges, [from to] in its points.
+defn free-road(s line):
+  end =: count(line.pts) - 1.01
+  stops =: sort-by(first map(\(vector(_.from _.to)) filter(\(contains?(hash-set("stairs" "bridge") _.kind)) get(s.plan line.id []))))
+  edges =: concat([0] mapcat(identity stops) vector(end))
+  =>: last(sort-by(\(_.1 - _.0) partition(2 edges)))
+
+defn carts-of(s):
+  kinds =: ours(s "carts")
+  one =:
+    fn([line [from to]]):
+      long =: (to - from) * STEP
+      n =: if((long < CART-ROAD) 0 clamp((1 + int(((long - CART-ROAD) / CART-EACH))) 1 3))
+      =>: map(\(hash-map("line" line.id "from" (from + 3) "to" (to - 3) "i" (from + 3 + (((_ + 0.4) * (to - from - 6)) / n)) "way" if(even?(_) 1 -1) "side" LANE "lane" 0 "turn" 0 "look" 0)) range(n))
+  when seq(kinds):
+    roads =: sort-by(\(vector((0 - count(_.0.pts)) _.0.id)) map(\(vector(_ free-road(s _))) filter(\((_.kind == "path") && (count(_.pts) > 7)) vals(s.lines))))
+    =>: vec(map-indexed(fn([k c] let([ride nth(kinds rem(k count(kinds)))] merge(c hash-map("ride" ride "v" (c.way * ride.v))))) take(MOST-CARTS mapcat(one roads))))
+
+# ---- on their way
+
+defn sign-of(v): if((v < 0) -1 1)
+
+# Whether a house, an arcade, a gate or a stall leaves no room for the lane, where it is or a
+# little ahead.
+defn narrow?(s c): boolean(some(\(narrow-at?(s c _)) [4 0]))
+defn narrow-at?(s c ahead):
+  line =: get(s.lines c.line)
+  n =: count(line.pts)
+  j =: int(clamp((c.i + (c.way * ahead)) 0 (n - 2)))
+  a =: nth(line.pts j)
+  t =: way(a nth(line.pts (j + 1)))
+  y =: path-y(s c.line j a)
+  =>:
+    boolean:
+      some _ [1.6 -1.6]:
+        fn(off):
+          x =: a.0 - (t.1 * off)
+          z =: a.1 + (t.0 * off)
+          =>: arcade-floor(s x z) || some(\(stops?(_.p x z y)) vals(s.stand))
+
+defn before?(s c):
+  w =: s.stroll
+  other =: some(\(_.ride && (_.line == c.line) && ((_.way == c.way) || (_.turn > 0)) && (0 < ((_.i - c.i) * STEP * c.way) < (c.ride.long + 3.2))) s.boats)
+  =>: boolean((other || (w && nil?(w.boat) && in-way?(ride-spot(s c) c w))))
+defn in-way?(at c w):
+  dx =: w.x - at.0
+  dz =: w.z - at.2
+  far =: (dx * sin(at.3)) + (dz * cos(at.3))
+  =>: (0 < far < (c.ride.long + 1)) && (abs(((dx * cos(at.3)) - (dz * sin(at.3)))) < 0.9)
+
+# One step, or nil once its road is gone.
+defn drive(s dt c):
+  line =: get(s.lines c.line)
+  way =: sign-of(c.v)
+  =>: cond(
+    (nil?(line) || (count(line.pts) < 4)) nil
+    (way != c.way) merge(c {"way" way "turn" 1})
+    (c.turn > 0) assoc(c "turn" max(0 (c.turn - (dt / TURN-T))))
+    before?(s c) assoc(c "held" true)
+    true driven(s dt c))
+defn driven(s dt c):
+  went =: stroll(s.lines dt c)
+  tight =: if(((int(went.i) == int(c.i)) && not(nil?(c.tight))) c.tight narrow?(s went))
+  =>: merge(went hash-map("held" false "tight" tight "lane" toward(c.lane if(tight 0 LANE) (dt * 0.5))))
+
+# Where it is, as spot-of says it of somebody who never goes under an arcade. While it turns it
+# swings round and crosses to its other lane.
+defn ride-spot(s c):
+  k =: smooth-k(c.turn)
+  at =: spot-of(assoc(s "cover" nil) assoc(c "v" c.way "side" (c.lane * (1 - (2 * k)))))
+  =>: vector(at.0 at.1 at.2 (at.3 + (3.14159 * k)))
+
+# Who walks the same way goes round it on the inner side.
+defn room-for(s w):
+  near =: \((_.ride && (_.line == w.line) && ((w.v * _.way) > 0)))
+  gap =: reduce(min 9 map(\(abs(((_.i - w.i) * STEP))) filter(near s.boats)))
+  =>: if((gap < 4.5) assoc(w "side" (w.side + ((-0.25 - w.side) * smooth-k(((4.5 - gap) / 1.8))))) w)
+
+# ---- how they are drawn
+
+# How steep the road is under it.
+defn pitch-of(s c):
+  line =: get(s.lines c.line)
+  y =: \(let([i clamp(_ 0 (count(line.pts) - 1.01)) j int(i)] path-y(s c.line i p-lerp(nth(line.pts j) nth(line.pts (j + 1)) (i - j)))))
+  =>: clojure::math/atan2((c.way * (1 - (2 * smooth-k(c.turn))) * (y((c.i + 1.5)) - y((c.i - 1.5)))) (3 * STEP))
+
+defn carts-view(s look):
+  all =: filter(\(_.ride) s.boats)
+  rolls =: \((_.i * STEP * _.way))
+  set-on =:
+    fn(c):
+      at =: ride-spot(s c)
+      yaw =: at.3 - 1.5708
+      up =: pitch-of(s c)
+      # Whoever carries or pulls bobs a little, wheels don't.
+      still =: c.held || (c.turn > 0) || (abs(c.v) < 0.1)
+      bob =: if((c.ride.wheels || still) 0 (0.03 * abs(sin((s.t * 7) + (c.from * 2)))))
+      body =: vector(c.ride.mesh vector(at.0 (at.1 + bob) at.2) rolled(yaw up))
+      wheel =:
+        fn([x z]):
+          mesh r =: c.ride.wheels
+          ax =: (x * cos(up)) - (r * sin(up))
+          ay =: (x * sin(up)) + (r * cos(up))
+          =>: vector(mesh vector((at.0 + (ax * cos(yaw)) + (z * sin(yaw))) (at.1 + ay) ((at.2 - (ax * sin(yaw))) + (z * cos(yaw)))) rolled(yaw (0 - (rolls(c) / r))))
+      =>: cons(body map(wheel when(c.ride.wheels nth(c.ride.wheels 2))))
+  =>: when(seq(all) map(fn([[mesh those]] styled(hash-map("mesh" mesh-of(look mesh) "meshes" vec(mapcat(second those)) "rots" vec(mapcat(\(nth(_ 2)) those))) "town" look)) group-by(first mapcat(set-on all))))

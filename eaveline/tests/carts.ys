@@ -1,0 +1,72 @@
+!ys-0
+
+# What goes on the roads: carts, chairs and animals that keep their lane, turn, wait and take along
+# who walks.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn step(s n more={}): test-idle(test-step(s merge(hash-map("mouse" {"x" 640 "y" 400}) more)) n)
+defn space(s): step(s 1 {"pressed" ["space"]})
+defn line-of(s kind pts):
+  begun =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  =>: end-stroke(reduce(\(drag-stroke(_1 _2 true)) begun rest(pts)))
+defn athwart(z half=24): mapv(\(vector((_ * 2) z)) range((0 - half) (half + 1)))
+defn upright(half): mapv(\(vector(0 (_ * 2))) range((0 - half) (half + 1)))
+
+defn road(culture): stood(settled(line-of(into-culture(s0 culture) "path" athwart(0))))
+defn carts(s): filterv(\(_.ride) s.boats)
+edo =: road("edo")
+one =: assoc(edo "boats" vector(first(carts(edo))))
+defn with-cart(s more): assoc(s "boats" vector(merge(first(s.boats) more)))
+defn cart(s): first(s.boats)
+
+# Along the road, to its end and back.
+went =: vec(take(1600 iterate(\(life-step(_ 0.05)) one)))
+spots =: mapv(\(ride-spot(_ cart(_))) went)
+jumps =: mapv(fn([[a b]] p-dist(vector(a.0 a.2) vector(b.0 b.2))) partition(2 1 spots))
+swings =: mapv(fn([[a b]] abs((near-turn(a.3 b.3) - a.3))) partition(2 1 spots))
+
+# On foot by the road, the cart far off, then called.
+walk =: test-idle(walk-out(one) 90)
+off =: with-cart(walk {"i" 4 "v" 1.6 "way" 1})
+aside =: assoc(off "stroll" merge(off.stroll {"x" 10 "z" 2.6}))
+calls =: space(aside)
+comes =: step(calls 1150)
+sits =: space(comes)
+rides =: step(sits 200)
+lands =: step(space(rides) 90)
+
+# Somebody stands before it, and two follow each other.
+at0 =: ride-spot(one with-cart(one {"i" 20 "way" 1 "v" 1.6}).boats.0)
+before =: with-cart(assoc(walk "stroll" merge(walk.stroll hash-map("x" (at0.0 + 2.4) "z" at0.2))) {"i" 20 "way" 1 "v" 1.6 "lane" LANE "turn" 0})
+queue =: assoc(one "boats" vector(merge(cart(one) {"i" 20 "way" 1 "v" 1.6}) merge(cart(one) {"i" 24 "way" 1 "v" 0.4})))
+queued =: nth(iterate(\(life-step(_ 0.05)) queue) 200)
+
+# A river over the road: they stay on their side of the bridge.
+bridged =: stood(settled(line-of(road("edo") "river" upright(20))))
+hours =: vec(take(100 iterate(fn([s] nth(iterate(\(life-step(_ 0.05)) s) 25)) bridged)))
+
+# Past a house that stands close to the road, in a sample town: in nothing that the middle of the road is free of.
+street =: stood(settled(unpack(s0 nth(s0.samples.taiwan 0))))
+passing =: vec(take(300 iterate(\(life-step(_ 0.05)) assoc(street "boats" vector(merge(nth(carts(street) 3) {"i" 34 "way" 1 "v" 1.9}))))))
+defn inside?(s at): boolean(some(\(stops?(_.p at.0 at.2 (at.1 + 0.2))) vals(s.stand)))
+middle-of =: \(spot-of(assoc(_ "cover" nil) assoc(cart(_) "side" 0)))
+
+=>: check(
+  expect("every place has something on its roads but the one whose streets are water"
+    keep(\(when(empty?(carts(road(_))) _)) keys(CULTURES)) ["venice"])
+  expect("each has a kind that takes somebody along and one with a load"
+    keep(\(let([k ours({"culture" _} "carts")] when((k && not((some(fn([c] c.seat) k) && some(fn([c] nil?(c.seat)) k)))) _))) keys(CULTURES)) [])
+  expect("a short path has none" carts(settled(line-of(s0 "path" athwart(0 3)))) [])
+  expect("it goes to the end of the road and back" count(distinct(map(\(cart(_).way) went))) 2)
+  expect("and never jumps" (apply(max jumps) < 0.2) true)
+  expect("nor turns at once" (apply(max swings) < 0.25) true)
+  expect("Space calls one that is far off" vector(boolean(calls.stroll.boat) boolean(cart(calls).call) calls.note) [false true "A palanquin is on its way to you."])
+  expect("it comes and waits" vector(boolean(boat-near(comes)) boolean(cart(comes).stay)) [true true])
+  expect("they sit in it and are carried on" vector(boolean(sits.stroll.boat) (p-dist(vector(rides.stroll.x rides.stroll.z) vector(sits.stroll.x sits.stroll.z)) > 2)) [true true])
+  expect("Space lets them off beside it" vector(lands.stroll.boat blocked?(lands lands.stroll.x lands.stroll.z)) [nil false])
+  expect("it waits for who stands before it" cart(life-step(before 0.05)).held true)
+  expect("and behind a slower one" (((nth(queued.boats 1).i - cart(queued).i) * STEP) > 4) true)
+  expect("nor do they cut a corner of a house" count(filter(\((inside?(_ ride-spot(_ cart(_))) && not(inside?(_ middle-of(_))))) passing)) 0)
+  expect("no cart goes over a bridge"
+    let([b first(get(bridged.bridges first(carts(bridged)).line))] vector(boolean(b) some(fn([s] some(\((b.from <= _.i) && (_.i <= b.to)) carts(s))) hours))) [true nil]))
