@@ -32,7 +32,8 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Drawing style | G or the seals on the right; each place remembers its own |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | Walk through the town | C or the seal 歩: the view comes down to the street. W A S D walk, Shift hurries, a drag looks round, a click on the ground goes there; C or Esc goes back up |
-| The painted tablet at a shrine | a click opens it: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
+| Go by boat | on that walk, near a river: a click on a boat, or Space, which calls one; Space or a click on the bank puts you ashore |
+| The painted tablet at a shrine | a click opens it, from above or standing before it on the walk: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
 | Hide the sheet's seals | H |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |

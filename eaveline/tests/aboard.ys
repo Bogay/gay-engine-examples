@@ -1,0 +1,50 @@
+!ys-0
+
+# A ride in a boat on the walk: calling one, going aboard, sitting in it and getting off.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 640 "y" 400}) more))
+defn space(s): tick(s {"pressed" ["space"]})
+defn line-of(s kind pts):
+  begun =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  =>: end-stroke(reduce(\(drag-stroke(_1 _2 true)) begun rest(pts)))
+defn athwart(z): mapv(\(vector((_ * 2) z)) range(-20 21))
+
+# A river along x, and a path beside it where the walk begins.
+defn by-river(culture): stood(settled(line-of(line-of(into-culture(s0 culture) "river" athwart(0)) "path" athwart(5.2))))
+defn on-foot(s): test-idle(walk-out(s) 90)
+defn off(a b): p-dist(vector(a.x a.z) vector(b.x b.z))
+defn boat-at(s): let([at boat-spot(s nth(s.boats s.stroll.boat.n))] {"x" at.0 "z" at.2})
+
+edo =: on-foot(by-river("edo"))
+far =: assoc(edo "boats" mapv(\(merge(_ {"i" 4 "v" -0.7})) edo.boats))
+calls =: space(far)
+waits =: test-idle(calls 900)
+sits =: space(waits)
+rides =: test-idle(sits 300)
+lands =: test-idle(space(rides) 90)
+free =: test-idle(calls 3000)
+home =: tick(rides {"pressed" ["escape"]})
+cut =: test-idle(assoc(rides "boats" []) 2)
+
+# Every bridge of the sample towns, at three places along it.
+laid-out =: fn([p u] vector((p.at.0 + (cos(p.yaw) * p.len * u)) (p.at.2 - (sin(p.yaw) * p.len * u))))
+crossings =:
+  for [c keys(CULTURES) town get(s0.samples c) :let [s settled(unpack(s0 town))] p mapcat(val s.bridges) u [0.3 0.5 0.7]]:
+    =>: vector(c s p u)
+
+=>: check(
+  expect("no boat is near" boat-near(far) nil)
+  expect("Space calls one, which comes" vector(boolean(calls.stroll.boat) boolean(first(calls.boats).call) boolean(boat-near(waits)) boolean(first(waits.boats).stay)) [false true true true])
+  expect("one that nobody boards goes its way at its own speed" vector(first(free.boats).call abs(first(free.boats).v)) [nil 0.7])
+  expect("Space again goes aboard" boolean(sits.stroll.boat) true)
+  expect("the boat goes on with them in it" vector((off(sits.stroll rides.stroll) > 2) (off(rides.stroll boat-at(rides)) < 2.5)) [true true])
+  expect("the eyes are over the water and under a bridge" (0.3 < (rides.stroll.y - land-y(rides.grid rides.stroll.x rides.stroll.z)) < 1.2) true)
+  expect("under every bridge there is room for the head" keep(\(let([[c s p u] _ at laid-out(p u) f (p.at.1 + bridge-y(p u))] when(((f - ducked(s at.0 at.1 (f + 0.5))) < 0.6) c))) crossings) [])
+  expect("and none beside it" ducked(rides 0 14 0.6) 0.6)
+  expect("Space puts them on the bank" vector(lands.stroll.boat blocked?(lands lands.stroll.x lands.stroll.z)) [nil false])
+  expect("Escape goes back up" vector(home.stroll abs(first(home.boats).v)) [nil 0.7])
+  expect("who loses the boat stands on the bank" vector(cut.stroll.boat blocked?(cut cut.stroll.x cut.stroll.z)) [nil false])
+  expect("the town is as it was" [rides.lines rides.trees rides.undo] [edo.lines edo.trees edo.undo])
+  expect("a boat waits in every place that has some" keep(\(let([s on-foot(by-river(_)) c test-idle(space(s) 900)] when((seq(s.boats) && nil?(c.stroll.boat) && nil?(boat-near(c))) _))) keys(CULTURES)) []))

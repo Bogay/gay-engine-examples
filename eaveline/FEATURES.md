@@ -57,8 +57,10 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Residents eat windfalls | the castle town's first sample, `"1 t"` twice for autumn, then some 1500 ticks | red apples lie under the apple trees; in the state one of `folk` has `ate` |
 | Fish | a river of 20 points or more (key 3), or a closed one | slim silver fish side by side in Edo and Taiwan; in a pond dark carp, in Edo one red, in Yazd all |
+| By boat | a river with a path beside it, `"1 c"` on that path, Space, some 420 ticks, Space | the view sits at the bow and goes along the river; Space again puts it on the bank |
 | Walk in first person, C, back with C or Esc | any town, `"260" "1 c" "80" "60 w"` | the view from the street, no seals but the one that leads back; `stroll` holds where and which way |
 | Shrine tablet | second town, `"260" "35 w" "20 a" "30" "1 @636,190" "2 mouse-left" "90"` | a board with circles fills the view |
+| A small game on the walk | stand on the walk before a shrine's tablet or a wall of tiles; `tests/walkplay.ys` does it in both | its seal shows from 9 m, a click opens the board, Esc leads back to the same place on the walk |
 | Turn a row's front round, F over it | row, `"1 @600,370" "1 f" "90"` | the plain backs face the view |
 | Copy a town, Ctrl+C; paste one, Ctrl+V | `"1 ctrl+c"`; pasting only in a test, `paste-town(s text)` | the hint says it is copied |
 

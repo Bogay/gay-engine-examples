@@ -143,6 +143,7 @@ defn walk-out(s):
 
 # The view goes up from where the walk ended.
 defn walk-home(s):
+  s =: assoc(s "boats" mapv(freed s.boats))
   w =: s.stroll
   up =: merge(w.back hash-map("x" clamp(w.x -48 48) "z" clamp(w.z -48 48) "yaw" w.yaw))
   =>: merge(s hash-map("stroll" nil "swoop" hash-map("cam" s.cam "t" s.t) "want" up "at" up "cam" cam-of(s.grid up)))
@@ -162,6 +163,9 @@ defn step-to(s w dx dz):
     free(w.x w.z) vector(w.x w.z)
     true vector(clamp(x (0 - EDGE) EDGE) clamp(z (0 - EDGE) EDGE)))
 
+# 1 while one of these keys is down, else 0.
+defn on-of(k names): if(some(\(get(k _)) names) 1 0)
+
 # Where a click sends them: to the ground there, or as near as what stands there lets them.
 defn sent-to(s m):
   ray =: cam3-ray(s.cam m.x m.y W H)
@@ -172,23 +176,48 @@ defn sent-to(s m):
   near =: when(hit max(0.1 (p-dist(vector(o.0 o.2) vector(hit.hit.0 hit.hit.2)) - 0.9)))
   =>: if((near && (near < far)) let([d v3-norm(vector(ray.dir.0 0 ray.dir.2))] vector((o.0 + (d.0 * near)) (o.2 + (d.2 * near)))) spot)
 
-defn stroll-step(s in):
+# How the hand turns the head: [yaw pitch], how far it has gone, and whether that was only a click.
+defn looked-round(s in):
   w =: s.stroll
   k =: in.keys
   m =: in.mouse
   dt =: min(0.1 in.dt)
   held =: (m.down || k.mouse-right || k.mouse-middle) && nil?(s.over)
   drag =: when((held || m.released) (if(m.pressed 0 (w.drag || 0)) + abs(m.dx) + abs(m.dy)))
-  on =: \(if(some(\(get(k _)) _) 1 0))
-  turn =: (on(["q" "left"]) - on(["e" "right"])) * dt * 1.7
+  turn =: (on-of(k ["q" "left"]) - on-of(k ["e" "right"])) * dt * 1.7
   yaw =: (w.yaw - if(held (m.dx * 0.0042) 0)) + turn
   pitch =: clamp((w.pitch + if(held (m.dy * 0.0036) 0)) -0.9 0.9)
-  az =: on(["w" "up"]) - on(["s" "down"])
-  ax =: on(["d"]) - on(["a"])
+  =>: hash-map("yaw" yaw "pitch" pitch "drag" drag "click" (m.released && nil?(s.over) && w.drag && (w.drag < 8)))
+
+# One update, on foot or in a boat (src/59-aboard.ys). A click on a small game opens it
+# (src/47-games.ys), and the walk goes on where it was.
+defn stroll-step(s in):
+  s =: boats-heed(s)
+  =>: if(s.stroll.boat ride-step(s in) foot-step(bank-step(s in) in))
+defn foot-step(s in):
+  if s.stroll.boat:
+    then: s
+    else:
+      click =: looked-round(s in).click
+      hit =: when((click && seq(s.boats)) boat-under(s in.mouse))
+      =>: cond(
+        (click && s.mark && s.mark.on) open-game(s s.mark.id s.mark.key)
+        hit aboard(s hit)
+        true walk-step(s in))
+
+defn walk-step(s in):
+  w =: s.stroll
+  k =: in.keys
+  m =: in.mouse
+  dt =: min(0.1 in.dt)
+  look =: looked-round(s in)
+  yaw =: look.yaw
+  az =: on-of(k ["w" "up"]) - on-of(k ["s" "down"])
+  ax =: on-of(k ["d"]) - on-of(k ["a"])
   goal =:
     cond:
       ((ax != 0) || (az != 0)): nil
-      (m.released && nil?(s.over) && w.drag && (w.drag < 8)): sent-to(s m) || w.goal
+      look.click: sent-to(s m) || w.goal
       else: w.goal
   to =: when(goal vector((goal.0 - w.x) (goal.1 - w.z)))
   left =: if(to p-dist([0 0] to) 0)
@@ -202,10 +231,10 @@ defn stroll-step(s in):
   moved =: p-dist(vector(w.x w.z) vector(x z))
   high =: floor-at(s x z) + EYES
   # The goal goes when they are there, or stopped by something.
-  w =: merge(w hash-map("x" x "z" z "yaw" yaw "pitch" pitch "drag" when(m.down drag)
+  w =: merge(w hash-map("x" x "z" z "yaw" yaw "pitch" look.pitch "drag" when(m.down look.drag)
     "y" (w.y + ((high - w.y) * (1 - clojure::math/exp((-11 * dt)))))
     "goal" when((goal && (left > 0.15) && (moved > (step * 0.2))) goal)))
-  at =: hash-map("x" x "z" z "yaw" yaw "pitch" pitch "dist" 19)
+  at =: hash-map("x" x "z" z "yaw" yaw "pitch" look.pitch "dist" 19)
   =>: merge(s hash-map("stroll" w "at" at "cam" eyes-cam(w) "point" nil "aim" nil "fingers" nil "drag" nil))
 
 # The keys that do something on a walk: how it looks stays in the player's hands, the town as it is.

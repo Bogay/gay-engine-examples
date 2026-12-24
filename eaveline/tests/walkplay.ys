@@ -1,0 +1,52 @@
+!ys-0
+
+# The small games on a walk: who stands before one sees its seal, a click opens it, and when it is
+# left the walk goes on where it was.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn towns(culture): mapv(\(stood(settled(unpack(s0 _)))) get(s0.samples culture))
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 640 "y" 700}) more))
+defn click(s x y):
+  down =: tick(s hash-map("mouse" hash-map("x" x "y" y "down" true "pressed" true)))
+  =>: tick(down hash-map("mouse" hash-map("x" x "y" y "released" true)))
+
+# On a walk `far` metres before the first game of a town, with the eyes on it.
+defn before(s far):
+  _ p at =: first(game-spots(s))
+  f =: front-of(p)
+  walk =: test-idle(walk-out(s) 80)
+  x =: at.0 + (f.0 * far)
+  z =: at.2 + (f.1 * far)
+  =>: test-idle(assoc(walk "stroll" merge(walk.stroll hash-map("x" x "z" z "yaw" clojure::math/atan2(f.0 f.1) "pitch" 0 "y" (floor-at(s x z) + EYES)))) 2)
+defn mark-at(s): cam3-project(s.cam nth(first(game-spots(s)) 2) W H)
+defn pointed(s): let([at mark-at(s)] tick(s hash-map("mouse" hash-map("x" at.0 "y" at.1))))
+
+defn tried(culture):
+  town =: first(filter(\(seq(game-spots(_))) towns(culture)))
+  near =: before(town 4)
+  at =: mark-at(near)
+  opened =: test-idle(click(near at.0 at.1) 90)
+  left =: tick(opened {"pressed" ["escape"]})
+  after =: test-idle(left 90)
+  =>: hash-map(
+    "town" town "near" near "opened" opened "left" left "after" after
+    "far" pointed(before(town 14)) "on it" pointed(near) "erasing" pointed(assoc(near "tool" "erase"))
+    "beside" click(near 100 600)
+    "up" test-idle(tick(after {"pressed" ["escape"]}) 90))
+
+with-games =: filterv(\(seq(get(CULTURES _).games)) keys(CULTURES))
+tries =: mapv(tried with-games)
+defn each(f): mapv(f tries)
+defn all(v): mapv(\(do(_ v)) with-games)
+defn place(s): vector(s.stroll.x s.stroll.z s.stroll.yaw)
+
+=>: check(
+  expect("two cultures have a game" count(with-games) 2)
+  expect("its seal shows from some metres away, wherever the pointer is" each(\(boolean(_.near.mark))) all(true))
+  expect("but not from far" each(\(_.far.mark)) all(nil))
+  expect("the pointer on it, and also with a tool that erases" each(\(vector(get(_ "on it").mark.on _.erasing.mark.on))) all([true true]))
+  expect("a click opens it, seen from before it" each(\(vector(boolean(_.opened.play) _.opened.swoop board-down?(_.opened)))) all([true nil true]))
+  expect("a click beside it doesn't" each(\(_.beside.play)) all(nil))
+  expect("Escape leaves it and the walk goes on there" each(\(vector(_.left.play boolean(_.left.swoop) (place(_.after) == place(_.near)) (_.after.cam == _.near.cam)))) all([nil true true true]))
+  expect("and once more goes up" each(\(vector(_.up.stroll (abs((_.up.want.dist - _.town.want.dist)) < 0.001)))) all([nil true])))
