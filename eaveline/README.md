@@ -1,6 +1,6 @@
 # Eaveline
 
-A building toy made with GAY Engine, in Edo Japan or in the old arcade streets of Taiwan around 1910, drawn like
+A building toy made with GAY Engine, in Edo Japan, in the old arcade streets of Taiwan around 1910 or in a castle town of Germany around 1500, drawn like
 a coloured woodblock print, a film poster or in four other ways. Draw a line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
 bridge with a lantern at each end, a path that ends among trees a shrine. Heap up a
@@ -11,7 +11,8 @@ hint only when asked.
 It was inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_Glade/) by Pounce Light:
 drawing walls that build themselves, and a path that opens a way through them. It is not connected with
 that game or its makers. All of its code, shapes, texts and sounds were made for this example; the
-fonts are Yuji Syuku (`assets/yuji-OFL.txt`) and LXGW WenKai TC (`assets/kai-OFL.txt`).
+fonts are Yuji Syuku (`assets/yuji-OFL.txt`), LXGW WenKai TC (`assets/kai-OFL.txt`) and, cut down with signs added
+and so under another name, Almendra (`assets/burg-OFL.txt`).
 
 | | |
 |---|---|
@@ -34,7 +35,7 @@ fonts are Yuji Syuku (`assets/yuji-OFL.txt`) and LXGW WenKai TC (`assets/kai-OFL
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
-The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The town is saved by itself.
+The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town has two as well, and signs that are small pictures. The town is saved by itself.
 
 [FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
 
@@ -44,7 +45,7 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
   maps, the pieces, and only pieces that differ from what stands are made again
   (`src/40-stand.ys`). Undo is the old list.
-- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910), and the rules in `src/` are for any culture. What a kind of piece is
+- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910, and `plugins/europe/` for the castle town), and the rules in `src/` are for any culture. What a kind of piece is
   stands in one of the plugin's tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
   lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`). Its trees, residents,
   signs and words are there too, and `90-culture.ys` hands all of it to the rules as one map.
@@ -105,7 +106,7 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 The town can be drawn in six ways: as a woodblock print, a film poster painted by hand, a lithograph, gouache, transparent
 watercolour, or ink and dots. Each is one post shader over the whole picture and one line in `STYLES`
 (`src/56-styles.ys`), and only the chosen one runs. The buildings know nothing of it, except that the lithograph
-asks walls and roofs for no joints. A culture names the style it begins with, Edo the woodblock print and Taiwan the film
+asks walls and roofs for no joints. A culture names the style it begins with, Edo the woodblock print, the castle town the watercolour and Taiwan the film
 poster (such posters belong to its cinemas of the 1950s and 60s, later than the town itself).
 
 What is new in a town has to read well in all of them. `python3 tools/eaveline_styles.py` puts every style, in each
@@ -122,12 +123,23 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - It is a toy with the air of a time, not a model of a place. The electric light and the brick and stucco fronts belong to the
   years after 1905, glazed tiles came from about 1915. The boards over the shops name goods, not real shops.
 
+## The castle town
+
+- **A house is narrow and deep**, 4.4 to 6.2 m by up to 10, with its gable to the street, and each floor stands a little out over
+  the one below (`plugins/europe/20-house.ys`). The beams are laid out anew for each house: posts, rails, and braces at the corners.
+- **The lots are so wide that a river can miss their middle**, so its line has the key `"broad"`: a house with water under any part stands on an arch.
+- **The castle** (`plugins/europe/22-castle.ys`) follows the same rules as Edo's, with round towers. A garden wall of stones takes the place of the fence.
+- **One house alone** becomes a farm, a church, a market hall or a windmill (`plugins/europe/28-lone.ys`), by its floors, its neighbours
+  and how high it stands.
+- It is a toy too: a mixture of towns in the south of Germany, with things from about 1450 to 1600 side by side. The flags and signs are made up.
+
 ## Files
 
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
-`data/taiwan.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
+`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
 Taiwan's signs are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
+`tools/eaveline_burg.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it.
 Its boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
 
@@ -135,7 +147,7 @@ The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys` the same for Taiwan. `tests/land.ys` makes towns at random,
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys` and `tests/europe.ys` the same for the other two. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to

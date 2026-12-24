@@ -1,0 +1,124 @@
+!ys-0
+
+# The castle: a curtain wall with merlons, a round tower on every corner, a gate between
+# two towers, and the keep. src/22-walls.ys cuts its line into walls, corners and gates.
+
+europe/WALL-HIGH =: 4.4
+europe/WALL-DEEP =: 0.95      # half of it
+europe/MERLON =: 0.75         # how high they stand over the walk
+
+# Merlons along x from a to b on a wall's edge at z, half as thick as d.
+defn europe/merlons(a b y z d):
+  n =: max(1 int(floor((((b - a) / 1.5) + 0.5))))
+  one =: (b - a) / n
+  =>: mapcat(\(let([x (a + ((_ + 0.5) * one))] concat(box(europe/ASHLAR (x - (one * 0.29)) (x + (one * 0.29)) y (y + europe/MERLON) (z - d) (z + d)) box(STONE (x - (one * 0.32)) (x + (one * 0.32)) (y + europe/MERLON) (y + europe/MERLON + 0.09) (z - (d + 0.05)) (z + d + 0.05))))) range(n))
+
+defn europe/slit(x y z): vector(panel(DARK (x - 0.07) (x + 0.07) y (y + 0.95) z) panel(DARK (x - 0.2) (x + 0.2) (y + 0.42) (y + 0.54) z))
+
+# The end of a wall that nothing goes on from, x outwards.
+defn europe/rampart-shape(p):
+  y =: europe/WALL-HIGH
+  d =: europe/WALL-DEEP
+  foot =: d + 0.55
+  a =: left-at(p 0)
+  b =: right-at(p 0)
+  side =: \(strip(europe/ASHLAR p vector(0 0 _1) (_1 * _2) _3 (_1 * _4) _5))
+  end =: fn([side] vector(side-wall(europe/ASHLAR p side d (0 - d) -1.6 y)))
+  =>: hash-map(
+    "body" concat(
+      vector(side(1 foot -1.6 d 1.5) side(1 d 1.5 d (y - 0.3)) side(-1 foot -1.6 d 1.5) side(-1 d 1.5 d y) strip(STONE p [0 1 0] d y (0 - d) y))
+      vector(strip(europe/ASHLAR p [0 0 1] (d + 0.16) (y - 0.3) (d + 0.16) (y + 0.42)) strip(DARK p [0 -1 0] (d + 0.16) (y - 0.3) d (y - 0.3)) strip(STONE p [0 1 0] (d + 0.16) (y + 0.42) (d - 0.26) (y + 0.42)) strip(europe/ASHLAR p [0 0 -1] (d - 0.26) y (d - 0.26) (y + 0.42)))
+      both-sides(end) europe/merlons(a b (y + 0.42) (d - 0.05) 0.21)
+      mapcat(\(europe/slit((a + ((_ + 0.5) * 3)) 2.1 (d + 0.03))) range(int(((b - a) / 3)))))
+    "roof" [] "props" [])
+
+# ---- towers, round the middle at 0, 0
+
+# A ring of merlons on a round tower's top.
+defn europe/crown(r y n): mapcat(\(turned-by(box(europe/ASHLAR (r * (-1.7 / n)) (r * (1.7 / n)) y (y + europe/MERLON) (r - 0.36) r) (_ * (6.28319 / n)))) range(n))
+
+# A pointed roof with a ball or a flag of tin on it.
+defn europe/spire(mat x z sides r y high flag):
+  top =: y + high
+  =>: concat(
+    turned(mat x z sides vector(vector((y - 0.1) (r + 0.32)) vector((y + (high * 0.12)) (r * 0.96)) vector(top 0.03)))
+    turned(DARK x z sides vector(vector((y + 0.05) (r * 0.7)) vector((y - 0.1) (r + 0.32))))
+    turned(europe/GOLD x z 5 vector(vector((top - 0.1) 0.05) vector((top + 0.16) 0.13) vector((top + 0.36) 0.02)))
+    when(flag concat(box(DARK (x - 0.025) (x + 0.025) (top + 0.2) (top + 1.5) (z - 0.025) (z + 0.025)) box(flag x (x + 1.1) (top + 0.85) (top + 1.45) (z - 0.012) (z + 0.012)))))
+
+# A round tower of radius r up to y, its head a little wider: [walls roof].
+defn europe/round-tower(x z r y roofed flag):
+  sides =: 14
+  walls =: turned(europe/ASHLAR x z sides vector(vector(-1.7 (r + 0.55)) vector(1.4 (r + 0.06)) vector((y - 1.7) r) vector((y - 1.25) (r + 0.26)) vector(y (r + 0.26))))
+  slits =: mapcat(\(moved(turned-by(europe/slit(0 (1.9 + (0.9 * rem(_ 3))) (r + 0.05)) (_ * 1.2566)) x 0 z)) range(5))
+  hatches =: mapcat(\(moved(turned-by(vector(panel(DARK -0.24 0.24 (y - 0.95) (y - 0.35) (r + 0.28))) (_ * 0.8976)) x 0 z)) range(7))
+  =>: if(roofed vector(concat(walls slits hatches) europe/spire(europe/SLATE x z sides (r + 0.26) y (r * 1.9) flag))
+    vector(concat(walls slits turned(STONE x z sides vector(vector(y (r + 0.26)) vector(y 0))) moved(europe/crown((r + 0.26) y 9) x 0 z)) []))
+
+defn europe/flag-of(seed k): pick-by(seed k vector(CLOTH-RED CLOTH-BLUE CLOTH-OCHRE))
+
+defn europe/turret-shape(p):
+  walls roof =: europe/round-tower((p.len / 2) 0 2.05 (6.9 + (0.8 * luck(p.seed 3))) (luck(p.seed 4) < 0.75) when((luck(p.seed 5) < 0.6) europe/flag-of(p.seed 6)))
+  =>: hash-map("body" walls "roof" roof "props" [])
+
+# The gate: two towers, a way through under an arch, the teeth of its portcullis, and
+# leaves that stand open.
+defn europe/castle-gate-shape(p):
+  m =: clamp(p.mid 1.6 (p.len - 1.6))
+  l =: m - 1.3
+  r =: m + 1.3
+  y =: 6.1
+  tower =: \(europe/round-tower(_ 0.35 1.35 6.7 true nil))
+  w0 r0 =: tower((l - 1.15))
+  w1 r1 =: tower((r + 1.15))
+  jamb =: \(when(((_2 - _1) > 0.05) box(europe/ASHLAR _1 _2 -1.6 y -1.1 1.1)))
+  bars =: mapcat(\(box(DARK (_ - 0.05) (_ + 0.05) 2.05 3.4 0.62 0.7)) map(\(l + 0.2 + (_ * 0.44)) range(6)))
+  leaf =: fn([x] concat(box(BOARDS (x - 0.06) (x + 0.06) 0.1 2.7 -2.3 -1.05) box(DARK (x - 0.08) (x + 0.08) 0.6 0.72 -2.3 -1.05) box(DARK (x - 0.08) (x + 0.08) 2 2.12 -2.3 -1.05)))
+  shield =: fn([x mat] vector(panel(mat (x - 0.3) (x + 0.3) 4.35 5 1.14) quad(mat [(x - 0.3) 4.35 1.14] [x 3.95 1.14] [x 3.95 1.14] [(x + 0.3) 4.35 1.14] 0 0.6 0 0.4)))
+  =>: hash-map(
+    "body" concat(w0 w1 jamb(min(0 l) l) jamb(r max(p.len r)) arch-wall(europe/ASHLAR l r 2.1 1.1 y 1.1 2.2) vector(quad(STONE [l y 1.1] [r y 1.1] [r y -1.1] [l y -1.1] 0 2.6 0 2.2)) europe/merlons(l r y 0.95 0.2) europe/merlons(l r y -0.95 0.2)
+      bars box(DARK l r 2.6 2.7 0.6 0.72) leaf((l + 0.1)) leaf((r - 0.1)) shield((m - 0.45) CLOTH-RED) shield((m + 0.45) europe/GOLD))
+    "roof" concat(r0 r1) "props" when(p.front vector(vector("lamp" (l + 0.1) 2.6 1.35 0 1) vector("lamp" (r - 0.1) 2.6 1.35 0 1))))
+
+# ---- the keep
+
+# Half the length of a keep by its floors, and how high its walls are.
+defn europe/keep-half(n): 1.2 + (n * 0.72)
+defn europe/keep-high(n): 3.4 + (n * 2.5)
+
+# A side of a tower, made for each of the four.
+defn europe/four(f): mapcat(\(turned-by(f() (_ * 1.5708))) range(4))
+
+# Windows in twos under a round arch, a row a floor.
+defn europe/keep-windows(half y n):
+  one =: fn([x y] concat(vector(panel(STONE (x - 0.46) (x + 0.46) (y - 0.12) (y + 1.45) (half + 0.03)) panel(europe/GLASS (x - 0.34) (x - 0.04) y (y + 1.2) (half + 0.06)) panel(europe/GLASS (x + 0.04) (x + 0.34) y (y + 1.2) (half + 0.06)))))
+  =>: mapcat(\(concat(one((half * -0.45) (y + (_ * 2.5))) one((half * 0.45) (y + (_ * 2.5))))) range(n))
+
+defn europe/keep-shape(p):
+  n =: p.floors
+  h =: europe/keep-half(n) - 0.35
+  y =: europe/keep-high(n)
+  # Its four corners carry round turrets once it is large.
+  big =: n > 3
+  corner =: \(europe/round-tower((_.0 * h) (_.1 * h) 0.95 (y + 1.9) true when((_.2 == 1) europe/flag-of(p.seed 6))))
+  corners =: when(big map(corner [[1 1 0] [-1 1 1] [1 -1 0] [-1 -1 0]]))
+  wall =: \(concat(vector(quad(europe/ASHLAR vector((0 - (h + 0.5)) -1.7 (h + 0.5)) vector((h + 0.5) -1.7 (h + 0.5)) [h 1.8 h] [(0 - h) 1.8 h] 0 (h * 2) 0 3.5) panel(europe/ASHLAR (0 - h) h 1.8 (y - 0.5) h) panel(europe/ASHLAR (0 - (h + 0.2)) (h + 0.2) (y - 0.5) y (h + 0.2)) quad(DARK [(0 - h) (y - 0.5) h] [h (y - 0.5) h] vector((h + 0.2) (y - 0.5) (h + 0.2)) vector((0 - (h + 0.2)) (y - 0.5) (h + 0.2)) 0 1 0 0.2)) europe/merlons((0 - (h + 0.1)) (h + 0.1) y h 0.2) europe/keep-windows(h 4 (n - 1))))
+  # The way in is up a stair, as high as a man can't reach.
+  stair =: mapcat(\(box(FITTED ((_ * 0.42) - 1.6) (((_ + 1) * 0.42) - 1.6) -1.2 (0.3 * (_ + 1)) h (h + 1.1))) range(6))
+  door =: concat(box(FITTED 0.9 2 -1.2 1.8 h (h + 1.1)) vector(panel(STONE 0.85 2.05 1.8 3.7 (h + 0.03)) panel(BOARDS 1 1.9 1.8 3.55 (h + 0.06))))
+  roof =: turned-by(concat(turned(if(big europe/SLATE europe/CLAY) 0 0 4 vector(vector((y + 0.3) ((h - 0.55) * 1.4142)) vector((y + 0.3 + (h * 1.5)) 0.05)))) 0.7854)
+  cx =: p.len / 2
+  =>: hash-map(
+    "body" moved(concat(europe/four(wall) vector(quad(STONE [(0 - h) y h] [h y h] [h y (0 - h)] [(0 - h) y (0 - h)] 0 (h * 2) 0 (h * 2))) stair door mapcat(first corners)) cx 0 0)
+    "roof" moved(concat(roof mapcat(second corners) when(not(big) europe/spire(europe/SLATE 0 0 6 0.12 (y + (h * 1.5)) 0.5 europe/flag-of(p.seed 6)))) cx 0 0)
+    "props" vector(vector("lamp" (cx + 2.2) 3.1 (h + 0.2) 0 1)))
+
+# What a keep leaves when it is rubbed out: walls that end in broken stones, and ivy.
+defn europe/ruin-shape(p):
+  h =: europe/keep-half(p.floors) - 0.35
+  bit =:
+    fn(i):
+      x =: (((i + 0.5) / 6) - 0.5) * 2 * h
+      high =: 0.7 + (3.2 * luck(p.seed (i + 80)) * abs((x / h)))
+      =>: concat(box(europe/ASHLAR (x - (h / 6)) (x + (h / 6)) -1.6 high (h - 0.8) h) when((luck(p.seed (i + 90)) < 0.35) box(LEAF (x - 0.4) (x + 0.3) -0.3 (high + 0.08) (h - 0.86) (h + 0.08))))
+  =>: hash-map("body" moved(concat(europe/four(\(mapcat(bit range(6)))) box(FITTED -0.6 0.5 -0.5 0.5 (h + 0.5) (h + 1.3)) box(FITTED 1.2 1.9 -0.5 0.3 (h + 0.9) (h + 1.5))) (p.len / 2) 0 0) "roof" [] "props" [])

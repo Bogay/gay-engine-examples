@@ -1,0 +1,315 @@
+!ys-0
+
+# A townhouse of the time about 1500, in its own space: x along the row from 0 to len, y up
+# from its floor, z to the street. The line that was drawn is its front (z 0), and it goes
+# back to z = -deep. Every upper floor of a timber house stands a little out over the one below.
+#
+#   gable   narrow, its pointed gable to the street, as most were
+#   eaves   the newer kind, its ridge along the street, with dormers
+#   steps   a rich one of brick or stone, its gable in steps
+
+europe/GROUND =: 2.9
+europe/STOREY =: 2.6
+europe/FOOTING =: -1.88       # how far down its walls go: the land under a deep house rolls
+europe/JETTY =: 0.3           # how far each floor stands out over the one below
+europe/STEEP =: 1.25          # up for each metre in, of a gable
+europe/FLAT =: 0.88           # the same of a roof with its eaves to the street
+
+defn europe/top-of(floors): europe/GROUND + ((floors - 1) * europe/STOREY)
+
+# How one is made.
+defn europe/look-of(p):
+  k =: luck(p.seed 12)
+  farm =: p.kind == "farm"
+  form =: cond(farm "eaves" ((p.floors > 1) && (k > 0.86)) "steps" (k < 0.6) "gable" true "eaves")
+  rich =: form == "steps"
+  =>: hash-map(
+    "form" form
+    "wall" cond(farm europe/LIME rich pick-by(p.seed 14 vector(europe/BRICK europe/BRICK europe/ASHLAR)) true pick-by(p.seed 14 vector(europe/LIME europe/OCHRE europe/LIME europe/ROSE europe/LIME europe/SAGE)))
+    "low" cond((rich || farm) nil (luck(p.seed 13) < 0.45) europe/ASHLAR true nil)
+    "roof" cond(farm THATCH (luck(p.seed 15) < 0.8) europe/CLAY true europe/SLATE)
+    "jetty" if(rich 0 europe/JETTY)
+    "foot" europe/FOOTING)
+
+# How far the front of a floor stands out over the line, 0 for the ground's.
+defn europe/out-of(look i): i * look.jetty
+
+defn europe/peak-of(p):
+  look =: europe/look-of(p)
+  =>: europe/top-of(p.floors) + if((look.form == "eaves") ((p.deep + europe/out-of(look (p.floors - 1))) * 0.5 * europe/FLAT) (p.len * 0.5 * europe/STEEP))
+
+# ---- a floor of a timber frame
+
+# Into how many panels its posts cut a wall, and which of them have a window.
+defn europe/panels(len): max(1 int(floor(((len / 1.15) + 0.5))))
+defn europe/lit?(n j): cond((n < 3) (j == 0) (n < 5) (0 < j < (n - 1)) true odd?(j))
+
+defn europe/window(f u y shut):
+  leaf =: fn([k] europe/patch(f europe/SHUTTER ((u + (k * 0.39)) - 0.11) (u + (k * 0.39) + 0.11) y (y + 1.05) 0.07))
+  =>: concat(
+    vector(europe/patch(f europe/TIMBER (u - 0.34) (u + 0.34) (y - 0.07) (y + 1.12) 0.04) europe/patch(f europe/GLASS (u - 0.27) (u + 0.27) y (y + 1.05) 0.06))
+    when(shut vector(leaf(1) leaf(-1))))
+
+# A wall of the frame from y0 to y1: plaster between posts, windows, and braces where there
+# is none. `plain` leaves the windows out.
+defn europe/framed(f mat y0 y1 seed plain):
+  n =: europe/panels(f.len)
+  one =: f.len / n
+  shut =: luck(seed 51) < 0.6
+  posts =: map(\(let([u clamp((_ * one) 0.08 (f.len - 0.08))] europe/beam(f [u y0] [u y1] 0.16 0.03))) range((n + 1)))
+  panel =:
+    fn(j):
+      a =: (j * one) + 0.08
+      b =: ((j + 1) * one) - 0.08
+      left =: ((j * 2) + 1) <= n
+      =>: cond(
+        (one < 0.7) vector()
+        (europe/lit?(n j) && not(plain)) europe/window(f ((a + b) / 2) (y0 + 0.92) (shut && (one > 1.02)))
+        true vector(europe/beam(f vector(if(left a b) (y0 + 0.12)) vector(if(left b a) (y1 - 0.12)) 0.13 0.03) europe/beam(f vector(a (y0 + 0.85)) vector(b (y0 + 0.85)) 0.12 0.032)))
+  =>: concat(
+    vector(europe/patch(f mat 0 f.len y0 y1 0) europe/beam(f vector(0 (y0 + 0.09)) vector(f.len (y0 + 0.09)) 0.18 0.034) europe/beam(f vector(0 (y1 - 0.09)) vector(f.len (y1 - 0.09)) 0.18 0.034))
+    posts mapcat(panel range(n)))
+
+# The pointed part over such a wall, u from 0 to its length: a collar, a post and braces.
+defn europe/gable-frame(f mat y peak):
+  m =: f.len / 2
+  high =: peak - y
+  half =: \(m * (1 - ((_ - y) / high)))
+  y1 =: y + (high * 0.42)
+  y2 =: y + (high * 0.72)
+  across =: fn([h] europe/beam(f vector((m - half(h)) h) vector((m + half(h)) h) 0.15 0.034))
+  =>: concat(
+    vector(quad(mat europe/on(f 0 y 0) europe/on(f f.len y 0) europe/on(f m peak 0) europe/on(f m peak 0) 0 f.len 0 high)
+      across(y1) europe/beam(f vector(0.06 y) vector(m (peak - 0.05)) 0.17 0.036) europe/beam(f vector((f.len - 0.06) y) vector(m (peak - 0.05)) 0.17 0.036))
+    if((f.len > 3)
+      concat(vector(across(y2) europe/beam(f [m y1] [m (peak - 0.1)] 0.14 0.032) europe/beam(f vector((m - (m * 0.42)) y) vector((m - (m * 0.42)) y1) 0.14 0.032) europe/beam(f vector((m + (m * 0.42)) y) vector((m + (m * 0.42)) y1) 0.14 0.032)) when((y1 > (y + 1)) europe/window(f m (y + 0.18) false)))
+      vector(europe/beam(f [m y] [m (peak - 0.1)] 0.14 0.032))))
+
+# ---- a house's sides
+
+defn europe/front-face(h z): europe/face(vector(left-at(h z) z) vector(right-at(h z) z))
+defn europe/back-face(h z): europe/face(vector(right-at(h z) z) vector(left-at(h z) z))
+# Its side 0 or 1, from zf in front to zb behind.
+defn europe/side-face(h side zf zb):
+  fore =: vector(side-x(h side zf) zf)
+  aft =: vector(side-x(h side zb) zb)
+  =>: if((side == 0) europe/face(aft fore) europe/face(fore aft))
+
+# The ground floor's front: a door, and beside it windows or a shop's open hatches.
+defn europe/ground-bays(p):
+  n =: if((p.len < 4.2) 2 3)
+  a =: 0.22
+  one =: (p.len - (a * 2)) / n
+  way-in =: int((luck(p.seed 5) * n * 0.999))
+  =>: mapv(\(vector((a + ((_ + 0.5) * one)) one if((_ == way-in) "door" "bay"))) range(n))
+
+defn europe/ground-front(p look f):
+  wall =: look.low || look.wall
+  stone =: boolean(look.low) || (look.form == "steps")
+  frame =: \(if(stone europe/ASHLAR europe/TIMBER))
+  bay =:
+    fn([u w what]):
+      half =: min(0.62 ((w / 2) - 0.12))
+      cond:
+        (what == "door"):
+          =>: concat(
+            vector(europe/patch(f frame() (u - 0.56) (u + 0.56) 0 2.25 0.05) europe/patch(f BOARDS (u - 0.43) (u + 0.43) 0.05 2.1 0.08) europe/patch(f DARK (u + 0.24) (u + 0.32) 1 1.12 0.1))
+            europe/ledge(f STONE (u - 0.62) (u + 0.62) -0.5 0.12 0 0.45))
+        # An open hatch with a board to sell from and a little roof.
+        p.front:
+          =>: concat(
+            vector(europe/patch(f frame() (u - (half + 0.09)) (u + half + 0.09) 0.86 2.3 0.04) europe/patch(f DARK (u - half) (u + half) 0.95 2.2 0.06))
+            europe/ledge(f BOARDS (u - half) (u + half) 0.86 0.94 0 0.5)
+            vector(faced(europe/CLAY vector(f.n.0 1 f.n.1) europe/on(f (u - (half + 0.15)) 2.32 0.62) europe/on(f (u + half + 0.15) 2.32 0.62) europe/on(f (u + half + 0.15) 2.62 0) europe/on(f (u - (half + 0.15)) 2.62 0) 0 (half * 2) 0 0.7)))
+        else: europe/window(f u 1 true)
+  =>: concat(
+    vector(europe/patch(f wall 0 f.len look.foot europe/GROUND 0) europe/patch(f europe/ASHLAR 0 f.len look.foot 0.3 0.05))
+    when(not(stone) vector(europe/beam(f [0 2.78] vector(f.len 2.78) 0.22 0.034) europe/beam(f [0.09 0.3] [0.09 2.9] 0.18 0.034) europe/beam(f vector((f.len - 0.09) 0.3) vector((f.len - 0.09) 2.9) 0.18 0.034)))
+    mapcat(bay europe/ground-bays(p)))
+
+# The floors over it, each on the ends of the beams of the one below.
+defn europe/upper-front(p look i):
+  z =: europe/out-of(look i)
+  f =: europe/front-face(p z)
+  y0 =: europe/top-of(i)
+  y1 =: europe/top-of((i + 1))
+  if (look.form == "steps"):
+    then: europe/arched-row(f look y0)
+    else:
+      under =: strip(DARK p [0 -1 0] (z - look.jetty) y0 z y0)
+      n =: max(2 int((f.len / 0.7)))
+      joist =: fn([k] let([u (((k + 0.5) * f.len) / n)] europe/ledge(f europe/TIMBER (u - 0.08) (u + 0.08) (y0 - 0.2) (y0 - 0.01) (0 - look.jetty) 0.03)))
+      # Some have flowers on the sill.
+      boxes =: when((luck((p.seed + i) 16) < 0.4) mapcat(\(let([u ((_ + 0.5) * (f.len / europe/panels(f.len)))] concat(europe/ledge(f BOARDS (u - 0.36) (u + 0.36) (y0 + 0.66) (y0 + 0.82) 0.04 0.3) europe/ledge(f BLOOM (u - 0.33) (u + 0.33) (y0 + 0.82) (y0 + 1.02) 0.08 0.32)))) filter(\(europe/lit?(europe/panels(f.len) _)) range(europe/panels(f.len)))))
+      =>: concat(vector(under) mapcat(joist range(n)) europe/framed(f look.wall y0 y1 (p.seed + i) false) boxes)
+
+# A row of windows with round heads in a wall of brick or stone.
+defn europe/arched-row(f look y0):
+  n =: if((f.len < 4.4) 2 3)
+  one =: f.len / n
+  hole =: fn([i] let([u ((i + 0.5) * one)] vector(europe/patch(f europe/LIME (u - 0.44) (u + 0.44) (y0 + 0.7) (y0 + 2.1) 0.03) europe/patch(f europe/GLASS (u - 0.33) (u - 0.03) (y0 + 0.82) (y0 + 1.98) 0.05) europe/patch(f europe/GLASS (u + 0.03) (u + 0.33) (y0 + 0.82) (y0 + 1.98) 0.05))))
+  =>: concat(vector(europe/patch(f look.wall 0 f.len y0 (y0 + europe/STOREY) 0)) europe/ledge(f europe/LIME 0 f.len (y0 - 0.08) (y0 + 0.08) 0 0.1) mapcat(hole range(n)))
+
+defn europe/side-of(p look side):
+  end =: if((side == 0) p.end0 p.end1)
+  back =: 0 - p.deep
+  over =: p.kind == "bridge-house"
+  low =: side-wall(if(end (look.low || look.wall) europe/LIME) p side 0 back look.foot europe/GROUND)
+  floor =:
+    fn(i):
+      f =: europe/side-face(p side europe/out-of(look i) back)
+      y =: europe/top-of(i)
+      =>: cond(
+        not(end) vector(europe/patch(f europe/LIME 0 f.len y europe/top-of((i + 1)) 0))
+        (look.form == "steps") europe/arched-row(f look y)
+        true europe/framed(f look.wall y europe/top-of((i + 1)) (p.seed + i + (side * 7)) false))
+  =>: concat(when(not(over) vector(low)) when((end && not(over) && (look.form != "steps") && nil?(look.low)) europe/framed(europe/side-face(p side 0 back) look.wall 0.2 europe/GROUND (p.seed + side) false)) mapcat(floor range(1 p.floors)))
+
+defn europe/back-of(p look):
+  f =: europe/back-face(p (0 - p.deep))
+  over =: p.kind == "bridge-house"
+  m =: f.len / 2
+  door =: when((f.len > 2.4) vector(europe/patch(f europe/TIMBER (m - 0.5) (m + 0.5) 0 2.15 0.05) europe/patch(f BOARDS (m - 0.4) (m + 0.4) 0.05 2.05 0.07)))
+  =>: concat(
+    when(not(over) vector(europe/patch(f (look.low || look.wall) 0 f.len look.foot europe/GROUND 0)))
+    when(not(over) door) when(((f.len > 4.2) && not(over)) concat(europe/window(f 0.9 1 false) europe/window(f (f.len - 0.9) 1 false)))
+    mapcat(\(if((look.form == "steps") europe/arched-row(f look europe/top-of(_)) europe/framed(f look.wall europe/top-of(_) europe/top-of((_ + 1)) (p.seed + _ + 3) false))) range(1 p.floors)))
+
+# ---- roofs
+
+# A roof with its ridge from the street backwards, over eaves at y. Boards lie along its
+# gables and over the eaves.
+defn europe/gable-roof(p mat y peak zf zb):
+  slope =: (peak - y) / (p.len / 2)
+  mid =: \((left-at(p _) + right-at(p _)) / 2)
+  half =:
+    fn(side):
+      over =: if(if((side == 0) p.end0 p.end1) 0.36 0)
+      k =: if((side == 0) -1 1)
+      low =: fn([z up] vector((side-x(p side z) + (k * over)) ((y - (over * slope)) + up) z))
+      top =: fn([z up] vector(mid(z) (peak + up) z))
+      long =: clojure::math/hypot(((p.len / 2) + over) (peak - y))
+      =>: vector(
+        faced(mat vector(k 1 0) low(zf 0.1) low(zb 0.1) top(zb 0.1) top(zf 0.1) zf zb 0 long)
+        faced(europe/TIMBER [0 0 1] low(zf -0.16) low(zf 0.1) top(zf 0.1) top(zf -0.16) 0 0.26 0 long)
+        faced(europe/TIMBER [0 0 -1] low(zb -0.16) low(zb 0.1) top(zb 0.1) top(zb -0.16) 0 0.26 0 long)
+        faced(DARK vector(k 0 0) low(zf -0.06) low(zb -0.06) low(zb 0.1) low(zf 0.1) zf zb 0 0.16)
+        faced(RIDGE vector(k 1 0) v3-add(top(zf 0.06) vector((k * 0.16) 0 0)) v3-add(top(zb 0.06) vector((k * 0.16) 0 0)) top(zb 0.24) top(zf 0.24) zf zb 0 0.2))
+  =>: concat(half(0) half(1))
+
+# One with its eaves to the street, z0 and z1 its walls, over them at y.
+defn europe/eaves-roof(p mat y peak z0 z1):
+  mid =: (z0 + z1) / 2
+  o =: 0.4
+  yl =: y - (o * europe/FLAT)
+  end =:
+    fn(side):
+      k =: if((side == 0) -1 1)
+      dir =: vector(k 0 0)
+      at =: fn([z y] vector(side-x(p side z) y z))
+      edge =: fn([za ya] faced(europe/TIMBER dir at(za (ya - 0.14)) at(mid (peak - 0.14)) at(mid (peak + 0.13)) at(za (ya + 0.13)) 0 2 0 0.26))
+      =>: vector(edge((z0 + o) yl) edge((z1 - o) yl))
+  =>: concat(
+    vector(
+      strip(mat p [0 1 0.5] (z0 + o) (yl + 0.1) mid (peak + 0.1)) strip(mat p [0 1 -0.5] (z1 - o) (yl + 0.1) mid (peak + 0.1))
+      strip(europe/TIMBER p [0 0 1] (z0 + o) (yl - 0.08) (z0 + o) (yl + 0.1)) strip(europe/TIMBER p [0 0 -1] (z1 - o) (yl - 0.08) (z1 - o) (yl + 0.1))
+      strip(DARK p [0 -1 0] (z0 + o) (yl - 0.08) z0 (yl - 0.08))
+      strip(RIDGE p [0 1 1] (mid + 0.17) (peak + 0.03) mid (peak + 0.24)) strip(RIDGE p [0 1 -1] (mid - 0.17) (peak + 0.03) mid (peak + 0.24)))
+    both-sides(end))
+
+# A dormer on such a roof: its front at z, its sill at y, w wide, its little gable to the street.
+defn europe/dormer(look x z y w seed):
+  f =: europe/face(vector((x - (w / 2)) z) vector((x + (w / 2)) z))
+  top =: y + 1.35
+  peak =: top + (w * 0.6)
+  # Where its walls and its ridge run into the roof behind it.
+  in =: \(z - ((_ - y) / europe/FLAT))
+  side =: fn([k] let([xs (x + (k * w * 0.5))] vector(faced(look.wall vector(k 0 0) [xs y z] [xs top z] vector(xs top in(top)) vector(xs top in(top)) 0 1 0 1) faced(look.roof vector(k 1 0) vector((xs + (k * 0.16)) (top - 0.16) (z + 0.2)) vector((xs + (k * 0.16)) (top - 0.16) in((top - 0.16))) vector(x peak in(peak)) vector(x peak (z + 0.2)) 0 1.6 0 1.1)
+    faced(europe/TIMBER [0 0 1] vector((xs + (k * 0.16)) (top - 0.32) (z + 0.2)) vector((xs + (k * 0.16)) (top - 0.16) (z + 0.2)) vector(x peak (z + 0.2)) vector(x (peak - 0.2) (z + 0.2)) 0 0.2 0 1))))
+  =>: concat(vector(europe/patch(f look.wall 0 w y top 0) quad(look.wall europe/on(f 0 top 0) europe/on(f w top 0) europe/on(f (w / 2) peak 0) europe/on(f (w / 2) peak 0) 0 w 0 0.6)) europe/window(f (w / 2) (y + 0.2) false) side(1) side(-1))
+
+# The gable in steps over a front at z 0: the wall goes up beside the roof, a step at a time.
+defn europe/stepped(p look y peak):
+  n =: 4
+  m =: p.len / 2
+  one =: m / (n + 0.4)
+  high =: (peak - y) / n
+  block =:
+    fn(i):
+      half =: m - (i * one)
+      y0 =: y + (i * high)
+      =>: concat(box(look.wall (m - half) (m + half) y0 (y0 + high) -0.34 0.02) mapcat(\(box(europe/LIME ((m + (_ * half)) - if((_ > 0) (one + 0.02) 0.05)) (m + (_ * half) + if((_ > 0) 0.05 (one + 0.02))) (y0 + high) (y0 + high + 0.13) -0.4 0.08)) [1 -1]))
+  f =: europe/face([0 0] [p.len 0])
+  =>: concat(mapcat(block range((n + 1))) vector(europe/patch(f europe/LIME (m - 0.4) (m + 0.4) (y + 0.5) (y + 1.75) 0.04) europe/patch(f europe/GLASS (m - 0.3) (m + 0.3) (y + 0.6) (y + 1.65) 0.06) europe/patch(f europe/GLASS (m - 0.16) (m + 0.16) (y + 2.2) (y + 2.75) 0.05)))
+
+# A chimney of brick at x, z, from inside the roof up to y.
+defn europe/chimney(x z y): concat(box(europe/BRICK (x - 0.3) (x + 0.3) (y - 2.6) y (z - 0.3) (z + 0.3)) box(STONE (x - 0.37) (x + 0.37) y (y + 0.12) (z - 0.37) (z + 0.37)) box(DARK (x - 0.18) (x + 0.18) (y + 0.12) (y + 0.2) (z - 0.18) (z + 0.18)))
+
+defn europe/house-roof(p look):
+  top =: europe/top-of(p.floors)
+  peak =: europe/peak-of(p)
+  z =: europe/out-of(look (p.floors - 1))
+  back =: 0 - p.deep
+  at =: back * 0.68
+  mx =: (left-at(p at) + right-at(p at)) / 2
+  if (look.form == "eaves"):
+    then:
+      n =: cond((look.roof == THATCH) 0 (p.len > 5) 2 true 1)
+      zd =: z - 0.5
+      dormers =: mapcat(\(europe/dormer(look ((p.len * (_ + 0.5)) / n) zd (top + 0.5) 1.35 p.seed)) range(n))
+      =>: concat(europe/eaves-roof(p look.roof top peak z back) dormers europe/chimney((p.len * between(p.seed 18 0.3 0.7)) (((z + back) / 2) - 0.7) (peak + 0.7)))
+    else: concat(europe/gable-roof(p look.roof top peak if((look.form == "steps") -0.3 (z + 0.34)) (back - 0.3)) europe/chimney((mx + (p.len * 0.2)) at (peak + 0.4)))
+
+# The pointed walls under it: at the front and back, or at the sides.
+defn europe/gables(p look):
+  top =: europe/top-of(p.floors)
+  peak =: europe/peak-of(p)
+  z =: europe/out-of(look (p.floors - 1))
+  back =: 0 - p.deep
+  plain =: fn([f] vector(quad(look.wall europe/on(f 0 top 0) europe/on(f f.len top 0) europe/on(f (f.len / 2) peak 0) europe/on(f (f.len / 2) peak 0) 0 f.len 0 (peak - top))))
+  =>: cond(
+    (look.form == "steps") concat(europe/stepped(p look top peak) plain(europe/back-face(p back)))
+    (look.form == "gable") concat(europe/gable-frame(europe/front-face(p z) look.wall top peak) europe/gable-frame(europe/back-face(p back) look.wall top peak))
+    true both-sides(fn([side] let([f europe/side-face(p side z back)] if(if((side == 0) p.end0 p.end1) europe/gable-frame(f look.wall top peak) plain(f))))))
+
+# A house over a river has no ground floor: it stands on an arch from bank to bank of its lot.
+defn europe/under-house(p):
+  y =: europe/GROUND
+  =>: concat(
+    arch-wall(europe/ASHLAR 0.45 (p.len - 0.45) 0.2 1.9 y 0 p.deep)
+    mapcat(\(box(europe/ASHLAR (_ - 0.45) (_ + 0.45) -3 y (0 - p.deep) 0)) vector(0 p.len))
+    vector(strip(STONE p [0 1 0] 0 y (0 - p.deep) y)))
+
+defn europe/house-shape(p):
+  over =: p.kind == "bridge-house"
+  p =: if(over assoc(p "floors" max(2 p.floors)) p)
+  look =: europe/look-of(p)
+  low =: if(over europe/under-house(p) europe/ground-front(p look europe/front-face(p 0)))
+  =>: hash-map(
+    "body" concat(low mapcat(\(europe/upper-front(p look _)) range(1 p.floors)) both-sides(\(europe/side-of(p look _))) europe/back-of(p look) europe/gables(p look))
+    "roof" europe/house-roof(p look)
+    "props" when(not(over) concat(when(p.front europe/shop-props(p look)) europe/yard-props(p))))
+
+# ---- what stands and hangs about: [kind x y z turn size]
+
+europe/TRADES =: 5
+defn europe/shop-props(p look):
+  bays =: europe/ground-bays(p)
+  door =: first(filter(\(_.2 == "door") bays))
+  goods =:
+    fn(i [u w what]):
+      =>: when((what != "door") vector(
+        vector("shutter" u 0.95 0.09 0 min(1 (w / 1.4)))
+        vector(pick-by(p.seed (30 + i) ["loaves" "apples" "wares" "loaves" "apples"]) u 0.95 0.28 0 min(1 (w / 1.3)))
+        vector(pick-by(p.seed (40 + i) ["none" "barrel" "sack" "none" "barrel"]) (u + 0.2) -0.05 1.05 0 0.9)))
+  =>: concat(
+    remove(\(_.0 == "none") mapcat(identity map-indexed(goods bays)))
+    vector(vector("lamp" (door.0 + 0.72) 2.15 0.3 0 0.8))
+    vector(vector(str("sign-" int((luck(p.seed 17) * (europe/TRADES - 0.001)))) if((door.0 > (p.len / 2)) 0.35 (p.len - 0.35)) (europe/GROUND + 0.25) europe/out-of(look min(1 (p.floors - 1))) 0 1)))
+
+defn europe/yard-props(p):
+  z =: 0 - (p.deep + 0.7)
+  a =: left-at(p z)
+  w =: right-at(p z) - a
+  what =: \(pick-by(p.seed _ ["none" "logs" "shrub" "none" "barrel" "bloom" "none" "washing"]))
+  =>: when((w > 3) remove(\(_.0 == "none") vector(vector(what(70) (a + (w * 0.18)) -0.1 z 0 1) vector(what(71) (a + (w * 0.82)) -0.1 z 0 0.9))))

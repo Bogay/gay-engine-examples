@@ -14,7 +14,8 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 ```
 
 - **A game without a save starts with the page of places.** Begin with `"2" "1 escape"` for bare land in Edo, or with
-  `"2" "1 @850,320" "1 mouse-left"` for Taiwan, whose seals along the bottom stand one place further left from the third on.
+  `"2" "1 @640,320" "1 mouse-left"` for Taiwan, whose seals along the bottom stand one place further left from the third on,
+  or `@1044,320` for the castle town, whose seals stand as Edo's do.
 - **A shot starts on empty land.** The seal 町 at 334,654 puts down a town: one click for the small one (a street,
   a shrine), a second for the larger one (a river, a shrine with a tablet), a third for the castle.
   Leave 20 ticks between clicks.
@@ -44,7 +45,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Hill, -: hold to heap, Shift digs | `"1 -" "1 @640,300" "90 mouse-left" "20"` | the land rises, with dabs of the brush round it |
 | A row, a path over a hill | that hill, then the row through 300,420, or a path up it as above | a wall of stones under the houses, stairs on the path; at the top a shrine with a torii below, if there is room |
 | A waterfall | `"1 3"`, a river from 150,420 to 1100,330, `"1 -" "1 @560,330" "130 mouse-left" "60"` | the river lies higher by the hill, with a fall at each end; a boat stays on one stretch |
-| A new town, the seal 白: the page of places | row, `"1 @390,654" "2 mouse-left" "5"`, then `"1 @850,320" "2 mouse-left" "30"` | two pictures, then bare land with Taiwan's seals |
+| A new town, the seal 白: the page of places | row, `"1 @390,654" "2 mouse-left" "5"`, then `"1 @640,320" "2 mouse-left" "30"` | three pictures, then bare land with Taiwan's seals |
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
 | Drawing style, G or the seals on the right | the first town, `"1 g"` | the seal 影 is red, thick strokes and hot light |
@@ -71,6 +72,7 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 `tests/choose.ys` is about the page that begins a new town.
 
 `tests/taiwan.ys` does for `plugins/taiwan/` what `tests/eaveline.ys` does for Edo. It begins with `into-culture(test-init(1) "taiwan")`.
+`tests/europe.ys` does it for `plugins/europe/`, and checks that every page of its album can be come upon.
 
 `tests/cultures.ys` has a stand-in for another culture, and checks that a town, its pieces, its save, undo and the album go by
 the culture that the town is of. `s.culture` is its name, `s.found` holds `{culture ids}`, and `into-culture` changes it.
@@ -93,8 +95,8 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   needs is one in `edo/LINES` (`src/41-kinds.ys` explains them). A rule never names a new building.
 - A piece needn't stand with its middle on its line: ask `span-of(p key other)`, not `half-of`, for what lies behind
   and before it. Houses of a line with `depth` differ in depth (`"deep"` in the piece, `depth-of` in `src/20-plan.ys`).
-  Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, and so has the stand-in "south" in `tests/cultures.ys`.
-- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`. A plugin loads before `src/`: its functions may
+  Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, the castle town the first two, and so has the stand-in "south" in `tests/cultures.ys`.
+- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`, the castle town's in `plugins/europe/` with `europe/`. A plugin loads before `src/`: its functions may
   call the rules and the building kit, its values at the top of a file may not. `python3 tools/eaveline_names.py`
   finds a culture's name in `src/`. What the rules ask of a culture is listed in `src/05-culture.ys`; a new key goes
   there, in `90-culture.ys` and in `ASKED` in `tests/eaveline.ys`.

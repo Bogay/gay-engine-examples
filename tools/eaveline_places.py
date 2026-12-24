@@ -14,7 +14,8 @@ import town_shots
 from PIL import Image
 
 # {picture: (the play, the piece of it)}
-PLACES = {"edo": ("close", (60, 70, 1100, 655)), "taiwan": ("taiwan-close", (40, 90, 1080, 675))}
+PLACES = {"edo": ("close", (60, 70, 1100, 655)), "taiwan": ("taiwan-close", (40, 90, 1080, 675)),
+          "europe": ("europe-close", (100, 60, 1140, 645))}
 SIZE = (400, 225)
 
 args = argparse.ArgumentParser()

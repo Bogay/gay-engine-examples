@@ -1,0 +1,58 @@
+!ys-0
+
+# Walls of a house in its own space: x along the row from 0 to len, y up and z to the front.
+# Its ends may be slanted (k0, k1) to meet the next house at a corner, so a side wall runs
+# along the slant. For the shapes of cultures (plugins/), whose houses stand behind their line.
+
+defn left-at(h z): z * h.k0
+defn right-at(h z): h.len + (z * h.k1)
+
+# ---- pieces whose sides find out by themselves which way round they go
+
+defn faced(mat dir a b c d u0 u1 v0 v1):
+  p =: v3-sub(b a)
+  q =: v3-sub(d a)
+  out =: ((((p.1 * q.2) - (p.2 * q.1)) * dir.0) + (((p.2 * q.0) - (p.0 * q.2)) * dir.1) + (((p.0 * q.1) - (p.1 * q.0)) * dir.2))
+  =>: if((out < 0) quad(mat b a d c u1 u0 v0 v1) quad(mat a b c d u0 u1 v0 v1))
+
+# The width of the house from [za ya] to [zb yb], facing dir.
+defn strip(mat h dir za ya zb yb):
+  a =: left-at(h za)
+  b =: right-at(h za)
+  high =: if((za == zb) abs((yb - ya)) clojure::math/hypot((zb - za) (yb - ya)))
+  =>: faced(mat dir [a ya za] [b ya za] vector(right-at(h zb) yb zb) vector(left-at(h zb) yb zb) a b 0 high)
+
+# One of its two side walls from za to zb. `side` is 0 at the start, 1 at the end.
+defn side-x(h side z): if((side == 0) left-at(h z) right-at(h z))
+defn out-of-side(side): if((side == 0) [-1 0 0] [1 0 0])
+defn side-wall(mat h side za zb y0 y1):
+  a =: side-x(h side za)
+  b =: side-x(h side zb)
+  =>: faced(mat out-of-side(side) [a y0 za] [b y0 zb] [b y1 zb] [a y1 za] za zb 0 (y1 - y0))
+
+defn both-sides(f): concat(f(0) f(1))
+
+# ---- arches
+
+# An opening w wide under a flat curve that rises from `spring` by `rise`, cut out
+# of a wall from x0 to x1 up to y1, d thick from z back.
+defn arch-wall(mat x0 x1 spring rise y1 z d):
+  n =: 10
+  cx =: (x0 + x1) / 2
+  r =: (x1 - x0) / 2
+  at =: mapv(\(let([a (3.14159 * (1 - (_ / n)))] vector((cx + (r * cos(a))) (spring + (rise * sin(a)))))) range((n + 1)))
+  bit =:
+    fn([a b]):
+      =>: vector(
+        quad(mat [a.0 a.1 z] [b.0 b.1 z] [b.0 y1 z] [a.0 y1 z] a.0 b.0 a.1 y1)
+        quad(mat [b.0 b.1 (z - d)] [a.0 a.1 (z - d)] [a.0 y1 (z - d)] [b.0 y1 (z - d)] a.0 b.0 a.1 y1)
+        faced(mat [0 -1 0] [a.0 a.1 z] [b.0 b.1 z] vector(b.0 b.1 (z - d)) vector(a.0 a.1 (z - d)) a.0 b.0 0 d))
+  =>: mapcat(bit partition(2 1 at))
+
+# A flat piece with a round head, from y0 up to spring and half a circle over it.
+# The uvs run from 0 to 1 across and are metres up.
+defn arched(mat cx w y0 spring z):
+  n =: 6
+  r =: w / 2
+  at =: mapv(\(let([a (3.14159 * (1 - (_ / n)))] vector((cx + (r * cos(a))) (spring + (r * sin(a)))))) range((n + 1)))
+  =>: mapv(fn([[a b]] quad(mat [a.0 y0 z] [b.0 y0 z] [b.0 b.1 z] [a.0 a.1 z] ((a.0 - (cx - r)) / w) ((b.0 - (cx - r)) / w) 0 (max(a.1 b.1) - y0))) partition(2 1 at))

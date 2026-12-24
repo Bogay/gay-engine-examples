@@ -68,6 +68,8 @@ MORE = {
         "winter": ("first", [("key", "t"), ("key", "t"), ("key", "t"), ("wait", 600)]),
         "tablet": ("second", [("key", "h"), ("wait", 260), ("hold", "w", 35), ("hold", "a", 20), ("wait", 30), ("click", 636, 190), ("wait", 90)]),
         **{f"taiwan-{name}": (f"taiwan/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "night", "close", "street", "ring", "water", "fence", "follow", "sheet")},
+        **{f"europe-{name}": (f"europe/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "second", "night", "close", "street", "ring", "water", "fence", "sheet")},
+        "europe-castle": ("europe/", [("draw", "0", RING), ("draw", "2", [(640, 620), (640, 420)]), ("wait", 400)]),
         **{style: ("first", [("key", "g")] * n + [("wait", 300)]) for n, style in enumerate(("poster", "litho", "gouache", "watercolour", "comic"), 1)},
         "taiwan-litho": ("taiwan/first", [("key", "g"), ("wait", 300)]),
         "taiwan-tiles": ("taiwan/first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),

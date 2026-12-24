@@ -21,59 +21,6 @@ taiwan/STOREY =: 2.7          # and an upper one's
 taiwan/ROOF-PITCH =: 0.42
 
 defn taiwan/top-of(floors): taiwan/GROUND + ((floors - 1) * taiwan/STOREY)
-defn taiwan/x0-at(h z): z * h.k0
-defn taiwan/x1-at(h z): h.len + (z * h.k1)
-
-# ---- pieces whose sides find out by themselves which way round they go
-
-defn taiwan/faced(mat dir a b c d u0 u1 v0 v1):
-  p =: v3-sub(b a)
-  q =: v3-sub(d a)
-  out =: ((((p.1 * q.2) - (p.2 * q.1)) * dir.0) + (((p.2 * q.0) - (p.0 * q.2)) * dir.1) + (((p.0 * q.1) - (p.1 * q.0)) * dir.2))
-  =>: if((out < 0) quad(mat b a d c u1 u0 v0 v1) quad(mat a b c d u0 u1 v0 v1))
-
-# The width of the house from [za ya] to [zb yb], facing dir.
-defn taiwan/strip(mat h dir za ya zb yb):
-  a =: taiwan/x0-at(h za)
-  b =: taiwan/x1-at(h za)
-  high =: if((za == zb) abs((yb - ya)) clojure::math/hypot((zb - za) (yb - ya)))
-  =>: taiwan/faced(mat dir [a ya za] [b ya za] vector(taiwan/x1-at(h zb) yb zb) vector(taiwan/x0-at(h zb) yb zb) a b 0 high)
-
-# One of its two side walls from za to zb. `side` is 0 at the start, 1 at the end.
-defn taiwan/side-x(h side z): if((side == 0) taiwan/x0-at(h z) taiwan/x1-at(h z))
-defn taiwan/out-of-side(side): if((side == 0) [-1 0 0] [1 0 0])
-defn taiwan/side-wall(mat h side za zb y0 y1):
-  a =: taiwan/side-x(h side za)
-  b =: taiwan/side-x(h side zb)
-  =>: taiwan/faced(mat taiwan/out-of-side(side) [a y0 za] [b y0 zb] [b y1 zb] [a y1 za] za zb 0 (y1 - y0))
-
-defn taiwan/both(f): concat(f(0) f(1))
-
-# ---- arches
-
-# An opening w wide under a flat curve that rises from `spring` by `rise`, cut out
-# of a wall from x0 to x1 up to y1, d thick from z back.
-defn taiwan/arch-wall(mat x0 x1 spring rise y1 z d):
-  n =: 10
-  cx =: (x0 + x1) / 2
-  r =: (x1 - x0) / 2
-  at =: mapv(\(let([a (3.14159 * (1 - (_ / n)))] vector((cx + (r * cos(a))) (spring + (rise * sin(a)))))) range((n + 1)))
-  bit =:
-    fn([a b]):
-      =>: vector(
-        quad(mat [a.0 a.1 z] [b.0 b.1 z] [b.0 y1 z] [a.0 y1 z] a.0 b.0 a.1 y1)
-        quad(mat [b.0 b.1 (z - d)] [a.0 a.1 (z - d)] [a.0 y1 (z - d)] [b.0 y1 (z - d)] a.0 b.0 a.1 y1)
-        taiwan/faced(mat [0 -1 0] [a.0 a.1 z] [b.0 b.1 z] vector(b.0 b.1 (z - d)) vector(a.0 a.1 (z - d)) a.0 b.0 0 d))
-  =>: mapcat(bit partition(2 1 at))
-
-# A flat piece with a round head, from y0 up to spring and half a circle over it.
-# The uvs run from 0 to 1 across and are metres up.
-defn taiwan/arched(mat cx w y0 spring z):
-  n =: 6
-  r =: w / 2
-  at =: mapv(\(let([a (3.14159 * (1 - (_ / n)))] vector((cx + (r * cos(a))) (spring + (r * sin(a)))))) range((n + 1)))
-  =>: mapv(fn([[a b]] quad(mat [a.0 y0 z] [b.0 y0 z] [b.0 b.1 z] [a.0 a.1 z] ((a.0 - (cx - r)) / w) ((b.0 - (cx - r)) / w) 0 (max(a.1 b.1) - y0))) partition(2 1 at))
-
 # ---- the ground floor: pillars, the arch, and the shop behind them
 
 taiwan/PILLAR =: 0.34
@@ -86,21 +33,21 @@ defn taiwan/arcade(h look):
   beam =: concat(box(WOOD taiwan/PILLAR (len - taiwan/PILLAR) 2.72 3 -0.3 -0.1) box(look.wall taiwan/PILLAR (len - taiwan/PILLAR) 3 taiwan/GROUND -0.36 -0.04))
   # Over the neighbour's side the arcade goes on under a beam, at the row's end
   # under an arch.
-  across =: fn([side] vector(taiwan/side-wall(look.wall h side 0 (0 - taiwan/ARC) 2.8 taiwan/GROUND) taiwan/side-wall(look.wall h (1 - side) 0 (0 - taiwan/ARC) 2.8 taiwan/GROUND)))
+  across =: fn([side] vector(side-wall(look.wall h side 0 (0 - taiwan/ARC) 2.8 taiwan/GROUND) side-wall(look.wall h (1 - side) 0 (0 - taiwan/ARC) 2.8 taiwan/GROUND)))
   =>: concat(
     pillar(0 taiwan/PILLAR) pillar((len - taiwan/PILLAR) len)
-    if(look.arch taiwan/arch-wall(look.wall taiwan/PILLAR (len - taiwan/PILLAR) 2.14 0.72 taiwan/GROUND 0 0.4) beam)
-    taiwan/both(across)
+    if(look.arch arch-wall(look.wall taiwan/PILLAR (len - taiwan/PILLAR) 2.14 0.72 taiwan/GROUND 0 0.4) beam)
+    both-sides(across)
     vector(
-      taiwan/strip(taiwan/PAVE h [0 1 0] 0.3 taiwan/FLOOR (0 - taiwan/ARC) taiwan/FLOOR)
-      taiwan/strip(STONE h [0 0 1] 0.3 -1.4 0.3 taiwan/FLOOR)
-      taiwan/strip(WOOD h [0 -1 0] 0 (taiwan/GROUND - 0.03) (0 - taiwan/ARC) (taiwan/GROUND - 0.03))))
+      strip(taiwan/PAVE h [0 1 0] 0.3 taiwan/FLOOR (0 - taiwan/ARC) taiwan/FLOOR)
+      strip(STONE h [0 0 1] 0.3 -1.4 0.3 taiwan/FLOOR)
+      strip(WOOD h [0 -1 0] 0 (taiwan/GROUND - 0.03) (0 - taiwan/ARC) (taiwan/GROUND - 0.03))))
 
 # The bays of the shop's wall: [x width what] from left to right.
 defn taiwan/shop-bays(h):
   z =: 0 - taiwan/ARC
-  a =: taiwan/x0-at(h z) + 0.1
-  w =: (taiwan/x1-at(h z) - 0.1) - a
+  a =: left-at(h z) + 0.1
+  w =: (right-at(h z) - 0.1) - a
   n =: if((w < 3.4) 2 3)
   one =: w / n
   door =: if((n == 3) 1 int((luck(h.seed 5) * 1.999)))
@@ -117,7 +64,7 @@ defn taiwan/shop-wall(h street):
         (what == "door"): vector(panel(DARK a b taiwan/FLOOR 2.3 (z + 0.02)))
         else: concat(box(BOARDS a b taiwan/FLOOR 0.85 z (z + 0.12)) vector(panel(DARK a b 0.85 2.3 (z + 0.02))))
   post =: fn([[x w _]] box(WOOD (x - 0.06) (x + 0.06) taiwan/FLOOR 2.4 z (z + 0.08)))
-  =>: concat(vector(taiwan/strip(PLASTER h [0 0 1] z taiwan/FLOOR z taiwan/GROUND)) mapcat(bay taiwan/shop-bays(h)) mapcat(post taiwan/shop-bays(h)))
+  =>: concat(vector(strip(PLASTER h [0 0 1] z taiwan/FLOOR z taiwan/GROUND)) mapcat(bay taiwan/shop-bays(h)) mapcat(post taiwan/shop-bays(h)))
 
 # What a house trades in, one of the eight that the painted boards name.
 defn taiwan/trade-of(seed): int((luck(seed 23) * 7.999))
@@ -146,8 +93,8 @@ defn taiwan/bills(h side seed):
       y =: 0.95 + (0.12 * luck(seed (42 + i)))
       uv =: taiwan/picture-uv("poster" rem((int((luck(seed 45) * 7.999)) + (i * 3)) 8))
       out =: if((side == 0) -0.03 0.03)
-      a =: vector((taiwan/side-x(h side za) + out) y za)
-      b =: vector((taiwan/side-x(h side zb) + out) y zb)
+      a =: vector((side-x(h side za) + out) y za)
+      b =: vector((side-x(h side zb) + out) y zb)
       up =: \(vector(_.0 (_.1 + 1.25) _.2))
       # The picture's left is on the left of whoever looks at the wall.
       =>: if((side == 0) quad(taiwan/PICTURE b a up(a) up(b) uv.0 uv.1 uv.2 uv.3) quad(taiwan/PICTURE a b up(b) up(a) uv.0 uv.1 uv.2 uv.3))
@@ -175,7 +122,7 @@ defn taiwan/window-row(h look y):
     fn(i):
       x =: 0.25 + ((i + 0.5) * one)
       if round:
-        then: concat(taiwan/arched(look.trim x 1.02 (y + 0.6) (y + 1.62) 0.03) taiwan/arched(taiwan/WINDOW x 0.74 (y + 0.7) (y + 1.62) 0.05) box(look.trim (x - 0.6) (x + 0.6) (y + 0.5) (y + 0.62) 0 0.12))
+        then: concat(arched(look.trim x 1.02 (y + 0.6) (y + 1.62) 0.03) arched(taiwan/WINDOW x 0.74 (y + 0.7) (y + 1.62) 0.05) box(look.trim (x - 0.6) (x + 0.6) (y + 0.5) (y + 0.62) 0 0.12))
         else: concat(vector(panel(taiwan/WINDOW (x - 0.45) (x + 0.45) (y + 0.6) (y + 1.9) 0.04)) box(WOOD (x - 0.52) (x + 0.52) (y + 0.5) (y + 0.6) 0 0.12) box(WOOD (x - 0.52) (x + 0.52) (y + 1.9) (y + 2) 0 0.1))
   # Between the windows of a stucco house stand flat columns.
   column =: fn([i] let([x (0.25 + (i * one))] box(look.trim (x - 0.09) (x + 0.09) y (y + taiwan/STOREY) 0 0.07)))
@@ -199,7 +146,7 @@ defn taiwan/outline(mat cap cx half y pts):
         quad(mat [b.0 y -0.16] [a.0 y -0.16] [a.0 a.1 -0.16] [b.0 b.1 -0.16] a.0 b.0 0 max(p.1 q.1))))
       # A moulding follows the edge.
       up =: vector((a.1 - b.1) (b.0 - a.0) 0)
-      =>: concat(face vector(taiwan/faced(cap up [a.0 a.1 0.16] [b.0 b.1 0.16] [b.0 b.1 -0.2] [a.0 a.1 -0.2] 0 1 0 0.36)))
+      =>: concat(face vector(faced(cap up [a.0 a.1 0.16] [b.0 b.1 0.16] [b.0 b.1 -0.2] [a.0 a.1 -0.2] 0 1 0 0.36)))
   =>: mapcat(bit partition(2 1 pts))
 
 taiwan/RAIL =: 0.72           # the parapet's height
@@ -210,7 +157,7 @@ defn taiwan/parapet(h look y):
   wall =:
     if (look.gable == "rail"):
       # Glazed vases between two rails.
-      then: concat(box(look.wall 0 len y (y + 0.2) -0.16 0.08) box(look.trim 0 len (y + 0.6) (y + taiwan/RAIL) -0.18 0.12) vector(panel(taiwan/VASE 0.15 (len - 0.15) (y + 0.2) (y + 0.6) 0.02) taiwan/faced(taiwan/VASE [0 0 -1] [0.15 (y + 0.2) -0.1] [(len - 0.15) (y + 0.2) -0.1] [(len - 0.15) (y + 0.6) -0.1] [0.15 (y + 0.6) -0.1] 0 len 0 0.4)))
+      then: concat(box(look.wall 0 len y (y + 0.2) -0.16 0.08) box(look.trim 0 len (y + 0.6) (y + taiwan/RAIL) -0.18 0.12) vector(panel(taiwan/VASE 0.15 (len - 0.15) (y + 0.2) (y + 0.6) 0.02) faced(taiwan/VASE [0 0 -1] [0.15 (y + 0.2) -0.1] [(len - 0.15) (y + 0.2) -0.1] [(len - 0.15) (y + 0.6) -0.1] [0.15 (y + 0.6) -0.1] 0 len 0 0.4)))
       else: concat(box(look.wall 0 len y (y + 0.62) -0.16 0.08) box(look.trim 0 len (y + 0.62) (y + taiwan/RAIL) -0.2 0.14) taiwan/outline(look.wall look.trim mid (len * 0.34) (y + taiwan/RAIL) get(taiwan/GABLES look.gable)) taiwan/roundel(look mid (y + taiwan/RAIL + 0.42)))
   =>: concat(wall post(0.15) post((len - 0.15)))
 
@@ -223,7 +170,7 @@ defn taiwan/upper-front(h look):
   top =: taiwan/top-of(h.floors)
   band =: fn([y d] box(look.trim 0 h.len (y - 0.1) (y + 0.1) 0 d))
   =>: concat(
-    vector(taiwan/strip(look.wall h [0 0 1] 0 taiwan/GROUND 0 top))
+    vector(strip(look.wall h [0 0 1] 0 taiwan/GROUND 0 top))
     mapcat(\(concat(band(taiwan/top-of(_) 0.13) taiwan/window-row(h look taiwan/top-of(_)))) range(1 h.floors))
     when(not(look.eaved) concat(band(top 0.24) taiwan/parapet(h look top) taiwan/name-board((h.len * 0.28) (h.len * 0.72) (top - 0.62) (top - 0.16) 0.05 h.seed))))
 
@@ -241,49 +188,49 @@ defn taiwan/tiled-roof(h z0 z1 y over0 over1):
   # The party wall rises over the tiles as a low curb.
   curb =:
     fn(side):
-      dir =: taiwan/out-of-side(side)
+      dir =: out-of-side(side)
       in =: if((side == 0) 0.2 -0.2)
       run =:
         fn(za ya zb yb):
-          a =: taiwan/side-x(h side za)
-          b =: taiwan/side-x(h side zb)
+          a =: side-x(h side za)
+          b =: side-x(h side zb)
           =>: vector(
-            taiwan/faced(taiwan/COPE dir [a (ya - 0.1) za] [b (yb - 0.1) zb] [b (yb + 0.16) zb] [a (ya + 0.16) za] za zb 0 0.26)
-            taiwan/faced(taiwan/COPE [0 1 0] [a (ya + 0.16) za] [b (yb + 0.16) zb] [(b + in) (yb + 0.16) zb] [(a + in) (ya + 0.16) za] za zb 0 0.2)
-            taiwan/faced(taiwan/COPE v3-scale(dir -1) [(a + in) (ya - 0.02) za] [(b + in) (yb - 0.02) zb] [(b + in) (yb + 0.16) zb] [(a + in) (ya + 0.16) za] za zb 0 0.2))
+            faced(taiwan/COPE dir [a (ya - 0.1) za] [b (yb - 0.1) zb] [b (yb + 0.16) zb] [a (ya + 0.16) za] za zb 0 0.26)
+            faced(taiwan/COPE [0 1 0] [a (ya + 0.16) za] [b (yb + 0.16) zb] [(b + in) (yb + 0.16) zb] [(a + in) (ya + 0.16) za] za zb 0 0.2)
+            faced(taiwan/COPE v3-scale(dir -1) [(a + in) (ya - 0.02) za] [(b + in) (yb - 0.02) zb] [(b + in) (yb + 0.16) zb] [(a + in) (ya + 0.16) za] za zb 0 0.2))
       =>: concat(run(zf yf mid peak) run(zb yb mid peak))
-  ra =: taiwan/x0-at(h mid)
-  rb =: taiwan/x1-at(h mid)
+  ra =: left-at(h mid)
+  rb =: right-at(h mid)
   =>: concat(
     vector(
-      taiwan/strip(taiwan/RED-TILE h [0 1 0.4] zf yf mid peak)
-      taiwan/strip(taiwan/RED-TILE h [0 1 -0.4] zb yb mid peak)
-      taiwan/strip(WOOD h [0 0 1] zf (yf - 0.13) zf yf)
-      taiwan/strip(WOOD h [0 0 -1] zb (yb - 0.13) zb yb))
-    when((over0 > 0) vector(taiwan/strip(DARK h [0 -1 0] zf (yf - 0.13) z0 (y - 0.13))))
-    taiwan/both(curb)
+      strip(taiwan/RED-TILE h [0 1 0.4] zf yf mid peak)
+      strip(taiwan/RED-TILE h [0 1 -0.4] zb yb mid peak)
+      strip(WOOD h [0 0 1] zf (yf - 0.13) zf yf)
+      strip(WOOD h [0 0 -1] zb (yb - 0.13) zb yb))
+    when((over0 > 0) vector(strip(DARK h [0 -1 0] zf (yf - 0.13) z0 (y - 0.13))))
+    both-sides(curb)
     box(taiwan/COPE ra rb (peak - 0.08) (peak + 0.2) (mid - 0.13) (mid + 0.13)))
 
 defn taiwan/gable-end(mat h side z0 z1 y):
   mid =: (z0 + z1) / 2
   peak =: y + (((z0 - z1) / 2) * taiwan/ROOF-PITCH)
-  a =: taiwan/side-x(h side z0)
-  b =: taiwan/side-x(h side z1)
-  tip =: vector(taiwan/side-x(h side mid) peak mid)
+  a =: side-x(h side z0)
+  b =: side-x(h side z1)
+  tip =: vector(side-x(h side mid) peak mid)
   # Two halves, so that no side of a quad has no length twice.
-  =>: vector(taiwan/faced(mat taiwan/out-of-side(side) [a y z0] [b y z1] tip tip z0 z1 y peak))
+  =>: vector(faced(mat out-of-side(side) [a y z0] [b y z1] tip tip z0 z1 y peak))
 
 defn taiwan/back-wall(h z top):
-  a =: taiwan/x1-at(h z)
-  b =: taiwan/x0-at(h z)
+  a =: right-at(h z)
+  b =: left-at(h z)
   mid =: (a + b) / 2
-  one =: fn([mat x0 x1 y0 y1] taiwan/faced(mat [0 0 -1] [x0 y0 (z - 0.03)] [x1 y0 (z - 0.03)] [x1 y1 (z - 0.03)] [x0 y1 (z - 0.03)] 0 (x1 - x0) 0 (y1 - y0)))
+  one =: fn([mat x0 x1 y0 y1] faced(mat [0 0 -1] [x0 y0 (z - 0.03)] [x1 y0 (z - 0.03)] [x1 y1 (z - 0.03)] [x0 y1 (z - 0.03)] 0 (x1 - x0) 0 (y1 - y0)))
   =>: concat(
-    vector(taiwan/strip(taiwan/BRICK h [0 0 -1] z taiwan/FOOTING z top))
+    vector(strip(taiwan/BRICK h [0 0 -1] z taiwan/FOOTING z top))
     when(((a - b) > 2.2) vector(one(BOARDS (mid - 1) (mid - 0.1) 0.1 2.1) one(LATTICE (mid + 0.25) (mid + 0.95) 1.1 1.9)))
     when(((top > 4.5) && ((a - b) > 2.2)) vector(one(LATTICE (mid - 0.9) (mid - 0.2) (taiwan/GROUND + 0.9) (taiwan/GROUND + 1.8)) one(LATTICE (mid + 0.2) (mid + 0.9) (taiwan/GROUND + 0.9) (taiwan/GROUND + 1.8)))))
 
-defn taiwan/sides-of(h z0 z1 top): taiwan/both(fn([side] concat(vector(taiwan/side-wall(taiwan/BRICK h side z0 z1 taiwan/FOOTING top)) taiwan/gable-end(taiwan/BRICK h side z0 z1 top))))
+defn taiwan/sides-of(h z0 z1 top): both-sides(fn([side] concat(vector(side-wall(taiwan/BRICK h side z0 z1 taiwan/FOOTING top)) taiwan/gable-end(taiwan/BRICK h side z0 z1 top))))
 
 defn taiwan/well?(p): p.deep > (taiwan/FORE + taiwan/WELL + 2.6)
 
@@ -301,7 +248,7 @@ defn taiwan/shop-shape(p):
       when(p.front taiwan/name-board(0.7 (p.len - 0.7) 2.46 2.92 (0.03 - taiwan/ARC) p.seed))
       when((p.floors > 1) taiwan/upper-front(h look))
       when((p.front && not(look.eaved)) taiwan/tile-row(0.2 (p.len - 0.2) (taiwan/GROUND + 0.12) 0.34 0.03 p.seed)) if((p.end0 && (p.tiled != 0)) taiwan/bills(h 0 p.seed) []) if((p.end1 && (p.tiled != 1)) taiwan/bills(h 1 (p.seed + 7)) [])
-      taiwan/both(fn([side] concat(vector(taiwan/side-wall(taiwan/BRICK h side (0 - taiwan/ARC) z1 taiwan/FOOTING taiwan/GROUND)) when((p.floors > 1) vector(taiwan/side-wall(taiwan/BRICK h side 0 z1 taiwan/GROUND top))) taiwan/gable-end(taiwan/BRICK h side 0 z1 top))))
+      both-sides(fn([side] concat(vector(side-wall(taiwan/BRICK h side (0 - taiwan/ARC) z1 taiwan/FOOTING taiwan/GROUND)) when((p.floors > 1) vector(side-wall(taiwan/BRICK h side 0 z1 taiwan/GROUND top))) taiwan/gable-end(taiwan/BRICK h side 0 z1 top))))
   z2 =: 0 - (taiwan/FORE + taiwan/WELL)
   low =: if((p.floors == 1) 2.9 taiwan/top-of((p.floors - 1)))
   z3 =: 0 - p.deep
@@ -309,9 +256,9 @@ defn taiwan/shop-shape(p):
     when open:
       concat:
         taiwan/back-wall(h z1 top)
-        vector(taiwan/strip(taiwan/PAVE h [0 1 0] z1 0.04 z2 0.04))
-        taiwan/both(fn([side] vector(taiwan/side-wall(taiwan/BRICK h side z1 z2 taiwan/FOOTING 2.5) taiwan/side-wall(taiwan/BRICK h side z1 z2 taiwan/FOOTING 2.5) taiwan/faced(taiwan/COPE [0 1 0] vector(taiwan/side-x(h side z1) 2.5 z1) vector(taiwan/side-x(h side z2) 2.5 z2) vector((taiwan/side-x(h side z2) + if((side == 0) 0.18 -0.18)) 2.5 z2) vector((taiwan/side-x(h side z1) + if((side == 0) 0.18 -0.18)) 2.5 z1) 0 taiwan/WELL 0 0.18) taiwan/faced(taiwan/BRICK v3-scale(taiwan/out-of-side(side) -1) vector((taiwan/side-x(h side z1) + if((side == 0) 0.18 -0.18)) 0 z1) vector((taiwan/side-x(h side z2) + if((side == 0) 0.18 -0.18)) 0 z2) vector((taiwan/side-x(h side z2) + if((side == 0) 0.18 -0.18)) 2.5 z2) vector((taiwan/side-x(h side z1) + if((side == 0) 0.18 -0.18)) 2.5 z1) 0 taiwan/WELL 0 2.5))))
-        vector(taiwan/strip(PLASTER h [0 0 1] z2 0 z2 low) panel(BOARDS ((p.len / 2) - 0.55) ((p.len / 2) + 0.55) 0.1 2.1 (z2 + 0.03)))
+        vector(strip(taiwan/PAVE h [0 1 0] z1 0.04 z2 0.04))
+        both-sides(fn([side] vector(side-wall(taiwan/BRICK h side z1 z2 taiwan/FOOTING 2.5) side-wall(taiwan/BRICK h side z1 z2 taiwan/FOOTING 2.5) faced(taiwan/COPE [0 1 0] vector(side-x(h side z1) 2.5 z1) vector(side-x(h side z2) 2.5 z2) vector((side-x(h side z2) + if((side == 0) 0.18 -0.18)) 2.5 z2) vector((side-x(h side z1) + if((side == 0) 0.18 -0.18)) 2.5 z1) 0 taiwan/WELL 0 0.18) faced(taiwan/BRICK v3-scale(out-of-side(side) -1) vector((side-x(h side z1) + if((side == 0) 0.18 -0.18)) 0 z1) vector((side-x(h side z2) + if((side == 0) 0.18 -0.18)) 0 z2) vector((side-x(h side z2) + if((side == 0) 0.18 -0.18)) 2.5 z2) vector((side-x(h side z1) + if((side == 0) 0.18 -0.18)) 2.5 z1) 0 taiwan/WELL 0 2.5))))
+        vector(strip(PLASTER h [0 0 1] z2 0 z2 low) panel(BOARDS ((p.len / 2) - 0.55) ((p.len / 2) + 0.55) 0.1 2.1 (z2 + 0.03)))
         taiwan/sides-of(h z2 z3 low)
         taiwan/back-wall(h z3 low)
   =>: hash-map(
@@ -337,6 +284,6 @@ defn taiwan/shop-props(p look open):
   yard =:
     when open:
       zm =: 0 - (taiwan/FORE + (taiwan/WELL / 2))
-      xm =: (taiwan/x0-at(p zm) + taiwan/x1-at(p zm)) / 2
+      xm =: (left-at(p zm) + right-at(p zm)) / 2
       =>: vector(vector("jar" (xm - 1) 0 zm 0 1) vector(pick-by(p.seed 24 ["shrub" "bloom" "pots"]) (xm + 0.8) 0.2 zm luck(p.seed 25) 0.8))
   =>: concat(street yard)

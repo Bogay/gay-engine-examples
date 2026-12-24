@@ -1,0 +1,142 @@
+!ys-0
+
+# One house set down alone looks at what is round it and may become something else: a
+# church, a market hall beside it, a windmill on a hill, or a farmhouse.
+
+defn europe/nearest-of(old kinds m): reduce(min 99 map(\(p-near(m.0 m.1 _.0 _.1 _.2 _.3)) filter(\(contains?(kinds _.4)) old)))
+
+# What a row of only one house p is. `old` are the older houses near it, each [ax az bx bz
+# kind]. A line in hand is a row that has only begun, so what a neighbour or the land makes
+# of a house waits until it was set down with a click ("lone").
+defn europe/as-lone(grid line p old):
+  m =: middle(p)
+  kind =:
+    cond:
+      (p.kind != "house"): p.kind
+      (line.floors == 3): "church"
+      (line.lone && (europe/nearest-of(old set(["church"]) m) < 17)): "hall"
+      (line.lone && (land-y(grid m.0 m.1) > 2.2)): "windmill"
+      (line.floors == 1): "farm"
+      else: "house"
+  =>: cond(
+    (kind == "windmill") merge(p {"kind" kind "deep" 5})
+    (kind == p.kind) p
+    true assoc(p "kind" kind))
+
+# ---- the church: a tower to the street, the nave behind it and a round choir
+
+# A pointed window on a face, u its middle.
+defn europe/lancet(f u y w high):
+  one =: \(vector(europe/patch(f _1 (u - (w * _2)) (u + (w * _2)) y (y + high) _3) quad(_1 europe/on(f (u - (w * _2)) (y + high) _3) europe/on(f (u + (w * _2)) (y + high) _3) europe/on(f u (y + high + (w * 1.7 * _2)) _3) europe/on(f u (y + high + (w * 1.7 * _2)) _3) 0 (w * 2 * _2) 0 (w * 1.7 * _2))))
+  =>: concat(one(STONE 0.68 0.03) one(europe/GLASS 0.5 0.06))
+
+defn europe/church-size(p): hash-map("half" clamp((p.len / 2) 2.1 3.1) "back" (0 - max(6.5 p.deep)) "tower" 1.65 "high" (8.6 + luck(p.seed 3)) "eaves" 4.3)
+
+# One side of its tower, half of it t wide; the bells hang behind the windows at the top.
+defn europe/church-side(t y):
+  f =: europe/face(vector((0 - t) t) vector(t t))
+  =>: concat(vector(europe/patch(f europe/LIME 0 f.len -1.88 y 0) europe/patch(f europe/ASHLAR 0 0.3 -1.88 y 0.04) europe/patch(f europe/ASHLAR (f.len - 0.3) f.len -1.88 y 0.04))
+    europe/ledge(f STONE 0 f.len (y - 2.6) (y - 2.45) 0 0.1) europe/ledge(f STONE 0 f.len (y - 0.12) y 0 0.14)
+    europe/lancet(f (t - 0.55) (y - 2.1) 0.6 0.9) europe/lancet(f (t + 0.55) (y - 2.1) 0.6 0.9))
+
+defn europe/church-shape(p):
+  size =: europe/church-size(p)
+  half =: size.half
+  t =: size.tower
+  y =: size.high
+  eaves =: size.eaves
+  choir =: 1.7
+  back =: size.back + choir
+  front =: 0 - (t * 2)
+  peak =: eaves + (half * 1.35)
+  # The nave, its middle at x 0.
+  h =: hash-map("k0" 0 "k1" 0 "len" (half * 2) "end0" true "end1" true)
+  long =: front - back
+  n =: max(1 int((long / 1.7)))
+  side =:
+    fn(k):
+      f =: europe/side-face(h k front back)
+      buttress =: \(let([u ((_ * f.len) / n)] concat(europe/ledge(f europe/ASHLAR (u - 0.17) (u + 0.17) -1.8 2.6 0 0.6) europe/ledge(f europe/ASHLAR (u - 0.17) (u + 0.17) 2.6 3.5 0 0.32))))
+      =>: concat(vector(europe/patch(f europe/LIME 0 f.len -1.88 eaves 0) europe/patch(f europe/ASHLAR 0 f.len -1.88 0.5 0.05)) mapcat(\(europe/lancet(f (((_ + 0.5) * f.len) / n) 1.4 0.7 1.4)) range(n)) mapcat(buttress range((n + 1))))
+  walls =: \(let([f europe/face(_1 _2)] vector(europe/patch(f europe/LIME 0 f.len -1.88 eaves 0) quad(europe/LIME europe/on(f 0 eaves 0) europe/on(f f.len eaves 0) europe/on(f half peak 0) europe/on(f half peak 0) 0 f.len 0 2))))
+  nave =: moved(concat(both-sides(side) walls([0 front] vector((half * 2) front)) walls(vector((half * 2) back) vector(0 back))) (0 - half) 0 0)
+  apse =: concat(turned(europe/LIME 0 back 10 vector(vector(-1.88 choir) vector((eaves - 0.5) choir))) turned(europe/ASHLAR 0 back 10 vector(vector(-1.88 (choir + 0.08)) vector(0.5 (choir + 0.06)))))
+  door =: europe/face(vector((0 - t) 0) vector(t 0))
+  porch =: concat(vector(europe/patch(door STONE (t - 0.85) (t + 0.85) 0 2.3 0.06) europe/patch(door BOARDS (t - 0.6) (t + 0.6) 0.05 2.2 0.09)) europe/ledge(door STONE (t - 1.2) (t + 1.2) -1 0.12 0 0.9) europe/lancet(door t 2.3 1.2 0.05) europe/rose-window(door t 4.6))
+  =>: hash-map(
+    "body" moved(concat(nave apse moved(europe/four(\(europe/church-side(t y))) 0 0 (0 - t)) porch) (p.len / 2) 0 0)
+    "roof" moved(concat(
+      moved(europe/gable-roof(h europe/CLAY eaves peak (front + 0.05) (back - 0.25)) (0 - half) 0 0)
+      turned(europe/CLAY 0 back 10 vector(vector((eaves - 0.55) (choir + 0.3)) vector((eaves + 1.5) 0.03)))
+      europe/steeple(y (0 - t) t)) (p.len / 2) 0 0)
+    "props" vector(vector("lamp" ((p.len / 2) + 1.15) 2.2 0.3 0 1)))
+
+defn europe/rose-window(f u y):
+  at =: fn([i r out] let([a (i * 0.7854)] europe/on(f (u + (r * cos(a))) (y + (r * sin(a))) out)))
+  round =: fn([mat r out] mapv(\(quad(mat europe/on(f u y out) at((_ * 2) r out) at(((_ * 2) + 1) r out) at(((_ * 2) + 2) r out) 0 r 0 r)) range(4)))
+  =>: concat(round(STONE 0.72 0.05) round(europe/GLASS 0.55 0.08))
+
+# The spire: four sides that turn into eight, and a cock of gold.
+defn europe/steeple(y z t):
+  top =: y + 6.2
+  low =: turned-by(turned(europe/SLATE 0 0 4 vector(vector((y - 0.05) ((t + 0.3) * 1.4142)) vector((y + 1.1) ((t * 0.62) * 1.4142)))) 0.7854)
+  =>: moved(concat(low turned(europe/SLATE 0 0 8 vector(vector((y + 0.75) (t * 0.86)) vector(top 0.03))) turned(europe/GOLD 0 0 6 vector(vector((top - 0.1) 0.05) vector((top + 0.16) 0.17) vector((top + 0.36) 0.03)))
+    box(DARK -0.03 0.03 (top + 0.3) (top + 1.2) -0.03 0.03) box(DARK -0.3 0.3 (top + 0.65) (top + 0.72) -0.03 0.03) box(europe/GOLD -0.3 0.2 (top + 1.15) (top + 1.45) -0.02 0.02) box(europe/GOLD 0.12 0.3 (top + 1.4) (top + 1.66) -0.02 0.02)) 0 0 z)
+
+# ---- the market hall: open below, on posts, a room of timber above, and two turrets
+
+defn europe/hall-shape(p):
+  half =: clamp((p.len / 2) 2.2 3)
+  back =: 0 - max(6 min(8 p.deep))
+  h =: hash-map("k0" 0 "k1" 0 "len" (half * 2) "end0" true "end1" true "seed" p.seed)
+  y =: 2.9
+  top =: 5.8
+  peak =: top + (half * 1.5)
+  n =: 4
+  posts =: mapcat(\(let([z (((back + 0.5) * (_.1 / n)) - 0.25) x if((_.0 == 0) 0.25 ((half * 2) - 0.25))] concat(box(europe/TIMBER (x - 0.16) (x + 0.16) 0.3 y (z - 0.16) (z + 0.16)) box(STONE (x - 0.24) (x + 0.24) -1.4 0.35 (z - 0.24) (z + 0.24))))) for([i [0 1] j range((n + 1))] vector(i j)))
+  # Bows between the posts at the front and the back.
+  bows =: concat(arch-wall(europe/TIMBER 0.4 (half - 0.12) 2.3 0.4 y -0.1 0.3) arch-wall(europe/TIMBER (half + 0.12) ((half * 2) - 0.4) 2.3 0.4 y -0.1 0.3) box(europe/TIMBER (half - 0.14) (half + 0.14) -0.4 y -0.4 -0.1))
+  room =: concat(
+    europe/framed(europe/front-face(h 0.3) europe/OCHRE y top p.seed false) europe/framed(europe/back-face(h back) europe/OCHRE y top (p.seed + 1) false)
+    both-sides(\(europe/framed(europe/side-face(h _ 0.3 back) europe/OCHRE y top (p.seed + _) false)))
+    vector(strip(DARK h [0 -1 0] 0.3 y back y))
+    europe/gable-frame(europe/front-face(h 0.3) europe/OCHRE top peak) europe/gable-frame(europe/back-face(h back) europe/OCHRE top peak))
+  bay =: \(concat(turned(europe/OCHRE _ 0.3 8 vector(vector((y + 0.1) 0.35) vector((y + 0.8) 0.72) vector((top + 0.5) 0.72))) turned(europe/TIMBER _ 0.3 8 vector(vector((y + 0.75) 0.76) vector((y + 0.95) 0.76))) turned(europe/GLASS _ 0.3 8 vector(vector((y + 1.4) 0.74) vector((y + 2.5) 0.74)))))
+  tip =: \(europe/spire(europe/SLATE _ 0.3 8 0.72 (top + 0.5) 3.6 nil))
+  at =: (p.len / 2) - half
+  =>: hash-map(
+    "body" moved(concat(posts bows room box(europe/COBBLE 0 (half * 2) -1.4 0.08 back 0) bay(0.1) bay(((half * 2) - 0.1))) at 0 0)
+    "roof" moved(concat(europe/gable-roof(h europe/CLAY top peak 0.65 (back - 0.35)) tip(0.1) tip(((half * 2) - 0.1)) turned(europe/LIME half (back * 0.5) 6 vector(vector((peak - 0.5) 0.4) vector((peak + 0.7) 0.4))) europe/spire(europe/SLATE half (back * 0.5) 6 0.42 (peak + 0.7) 1.7 CLOTH-RED)) at 0 0)
+    "props" vector(vector("barrel" (at + 0.9) 0.08 -1.6 0 1) vector("sack" (at + 1.6) 0.08 -1.3 0.4 1) vector("apples" ((at + (half * 2)) - 1.1) 0.5 -1.2 0 1) vector("bench" ((at + (half * 2)) - 1.1) 0.08 -1.2 0 0.9) vector("loaves" (at + half) 0.5 -2.6 0 1) vector("bench" (at + half) 0.08 -2.6 0 0.9)))
+
+# ---- the windmill: a box of boards that turns on a post, so that its sails face the wind
+
+europe/HUB =: 5.2             # how high the sails turn, and
+europe/SAIL-OUT =: 0.45       # how far before the line
+defn europe/windmill-shape(p):
+  cx =: p.len / 2
+  h =: hash-map("k0" 0 "k1" 0 "len" 2.6 "end0" true "end1" true)
+  leg =: fn([a] turned-by(vector(quad(WOOD [0.1 -0.6 2] [-0.1 -0.6 2] [-0.1 2 0.25] [0.1 2 0.25] 0 0.2 0 2.6) quad(WOOD [-0.12 -0.6 1.95] [0.12 -0.6 1.95] [0.12 2 0.2] [-0.12 2 0.2] 0 0.2 0 2.6)) a))
+  walls =: concat(box(BOARDS 0 2.6 2 6 -3 0) europe/gables-of(h BOARDS 6 7.6 0 -3) box(WOOD -0.05 2.65 1.9 2.1 -3.05 0.05))
+  =>: hash-map(
+    "body" moved(concat(moved(concat(mapcat(leg range(0 6.2 1.5708)) box(WOOD -0.2 0.2 -0.6 2.2 -0.2 0.2) box(FITTED -2.2 2.2 -1.2 0.12 -0.3 0.3) box(FITTED -0.3 0.3 -1.2 0.12 -2.2 2.2)) 1.3 0 -1.5)
+      walls vector(panel(BOARDS 1 1.6 0 0.01 0)) box(WOOD 1.2 1.4 (europe/HUB - 0.1) (europe/HUB + 0.1) 0 (europe/SAIL-OUT + 0.1))
+      box(DARK 0.5 0.9 4 4.5 0 0.03) box(WOOD 1.25 1.35 1.6 1.8 -5 -3) mapcat(\(box(WOOD 0.9 1.7 (_ * 0.35) ((_ * 0.35) + 0.08) (-4.9 + (_ * 0.3)) (-4.6 + (_ * 0.3)))) range(6))) (cx - 1.3) 0 0)
+    "roof" moved(europe/gable-roof(h BOARDS 6 7.6 0.2 -3.2) (cx - 1.3) 0 0)
+    "props" vector(vector("sack" (cx + 1.4) 0 0.7 0 1) vector("sack" (cx + 1.9) 0 0.4 1 0.9)))
+
+# The plain triangles under a roof whose ridge goes backwards.
+defn europe/gables-of(h mat y peak z0 z1):
+  one =: \(quad(mat europe/on(_ 0 y 0) europe/on(_ _.len y 0) europe/on(_ (_.len / 2) peak 0) europe/on(_ (_.len / 2) peak 0) 0 _.len 0 (peak - y)))
+  =>: vector(one(europe/front-face(h z0)) one(europe/back-face(h z1)))
+
+# Four sails round z: a beam, a frame of laths, and canvas over half of it.
+defn europe/sails():
+  one =:
+    concat:
+      box(WOOD -0.07 0.07 0.1 3.6 -0.05 0.05)
+      mapcat(\(box(WOOD 0.05 0.85 (0.7 + (_ * 0.47)) (0.75 + (_ * 0.47)) -0.02 0.02)) range(7))
+      box(WOOD 0.82 0.87 0.7 3.56 -0.02 0.02)
+      vector(panel(europe/LIME 0.1 0.82 0.75 2.6 0.03) quad(europe/LIME [0.82 0.75 -0.03] [0.1 0.75 -0.03] [0.1 2.6 -0.03] [0.82 2.6 -0.03] 0 0.7 0 1.9))
+  spun =: fn([q a] vector(vec(mapcat(\(vector(((_.0 * cos(a)) - (_.1 * sin(a))) ((_.0 * sin(a)) + (_.1 * cos(a))) _.2)) partition(3 q.0))) q.1))
+  =>: mapcat(fn([i] map(\(spun(_ (i * 1.5708))) one)) range(4))

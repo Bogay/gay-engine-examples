@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Eaveline's font for the castle town, eaveline/assets/burg.ttf.
+
+    python3 tools/eaveline_burg.py Almendra-Bold.ttf
+
+The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra). The signs of the seals are
+pictures drawn here, like small woodcuts, and put where Unicode has a sign for the same thing. Needs fontTools.
+"""
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
+
+# What the font calls itself: family, id, full name, PostScript name.
+NAMES = {1: "Eaveline Burg", 3: "Eaveline Burg Bold", 4: "Eaveline Burg Bold", 6: "EavelineBurg-Bold"}
+OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
+
+
+# A sign is a list of outlines on a field of 100 by 100, y up. What is filled goes one way
+# round and a hole the other, whichever way it was written down.
+def turned(points, way):
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))
+    return points if (area < 0) == (way > 0) else points[::-1]
+
+
+def fill(*points):
+    return turned(list(points), 1)
+
+
+def hole(*points):
+    return turned(list(points), -1)
+
+
+def ring(x, y, r, n=20, a0=0, a1=360, squash=1):
+    return [(x + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), y + squash * r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + (a1 - a0 < 360))]
+
+
+def disc(x, y, r, **k):
+    return fill(*ring(x, y, r, **k))
+
+
+def box(x0, y0, x1, y1):
+    return fill((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+def gap(x0, y0, x1, y1):
+    return hole((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+def line(points, w, thin=None):
+    """A stroke of a broad pen, w wide at its start and `thin` at its end."""
+    thin = w if thin is None else thin
+    left, right = [], []
+    for i, p in enumerate(points):
+        a, b = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        d = math.hypot(b[0] - a[0], b[1] - a[1])
+        half = (w + (thin - w) * i / (len(points) - 1)) / 2
+        n = (-(b[1] - a[1]) / d * half, (b[0] - a[0]) / d * half)
+        left.append((p[0] + n[0], p[1] + n[1]))
+        right.append((p[0] - n[0], p[1] - n[1]))
+    return fill(*left, *right[::-1])
+
+
+def wave(y, high=7, x0=6, x1=94, turns=2):
+    return [(x0 + (x1 - x0) * i / 24, y + high * math.sin(i / 24 * turns * math.tau)) for i in range(25)]
+
+
+def spun(outline, a, x=50, y=50):
+    c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+    return [(x + (px - x) * c - (py - y) * s, y + (px - x) * s + (py - y) * c) for px, py in outline]
+
+
+def mirror(outline):
+    return turned([(100 - x, y) for x, y in outline], 1)
+
+
+def leaf(x, y, long, wide):
+    return fill((x, y), (x + long * .3, y + wide), (x + long * .7, y + wide * .8), (x + long, y), (x + long * .7, y - wide * .8), (x + long * .3, y - wide))
+
+
+BACK = [line(ring(52, 44, 27, a0=-100, a1=130), 11), fill((8, 62), (44, 88), (40, 40))]
+SIGNS = {
+    # a gabled house with its beams
+    "⌂": [fill((50, 97), (6, 47), (16, 47), (16, 5), (84, 5), (84, 47), (94, 47)), hole((50, 78), (30, 54), (70, 54)), gap(26, 28, 40, 45), gap(60, 28, 74, 45), gap(42, 5, 58, 33)],
+    # a way that winds off into the distance
+    "⌇": [fill((10, 4), (52, 4), (62, 30), (44, 50), (46, 66), (66, 80), (64, 96), (54, 96), (52, 84), (30, 68), (26, 46), (38, 28))] + [disc(78, 22, 9), disc(18, 66, 7), disc(80, 54, 6)],
+    "≈": [line(wave(y), 11) for y in (22, 50, 78)],
+    # an ear of grain
+    "⚘": [line([(50, 2), (50, 90)], 6)] + [f(spun(leaf(50, y, 30, 8), 52, 50, y)) for y in (30, 46, 62) for f in (lambda o: turned(o, 1), mirror)] + [turned(spun(leaf(50, 74, 24, 8), 90, 50, 74), 1)],
+    # stones laid in a wall
+    "⌗": [box(4, 6, 46, 26), box(52, 6, 96, 26), box(4, 32, 24, 52), box(30, 32, 70, 52), box(76, 32, 96, 52), box(4, 58, 46, 78), box(52, 58, 96, 78), box(12, 84, 30, 96), box(42, 84, 60, 96), box(72, 84, 90, 96)],
+    "♣": [disc(50, 72, 24), disc(29, 50, 21), disc(71, 50, 21), disc(50, 48, 18), fill((44, 48), (56, 48), (58, 14), (68, 4), (32, 4), (42, 14))],
+    # a floor put on a floor
+    "⇑": [box(18, 4, 82, 24), box(18, 30, 82, 50), fill((50, 98), (16, 66), (38, 66), (38, 56), (62, 56), (62, 66), (84, 66)), gap(28, 10, 38, 18), gap(45, 10, 55, 18), gap(62, 10, 72, 18), gap(28, 36, 38, 44), gap(45, 36, 55, 44), gap(62, 36, 72, 44)],
+    "✗": [line([(12, 88), (50, 50), (90, 8)], 20, 11), line([(86, 92), (50, 50), (12, 10)], 11, 20)],
+    # a cord drawn aside
+    "↭": [line([(18, 14), (30, 14), (44, 24), (54, 48), (64, 74), (80, 84)], 11), fill((98, 86), (74, 100), (78, 66)), disc(16, 14, 13), hole(*ring(16, 14, 5))],
+    "♜": [fill((10, 96), (24, 96), (24, 82), (36, 82), (36, 96), (50, 96), (64, 96), (64, 82), (76, 82), (76, 96), (90, 96), (90, 66), (78, 58), (80, 18), (92, 14), (92, 4), (8, 4), (8, 14), (20, 18), (22, 58), (10, 66)),
+          hole((42, 96), (58, 96), (58, 84), (42, 84)), hole((40, 4), (40, 24), (50, 34), (60, 24), (60, 4)), gap(45, 44, 55, 62)],
+    "▲": [fill((2, 8), (38, 82), (54, 52), (64, 66), (98, 8)), hole((38, 66), (28, 46), (36, 50), (41, 42), (46, 50))],
+    "↶": BACK,
+    "↷": [mirror(o) for o in BACK],
+    # a flower, a sun, a leaf that falls, a flake
+    "✿": [turned(spun(ring(50, 76, 18, squash=1.15), a), 1) for a in range(0, 360, 72)] + [disc(50, 50, 14), hole(*ring(50, 50, 9))],
+    "☀": [disc(50, 50, 21)] + [turned(spun(fill((42, 76), (58, 76), (50, 99)), a), 1) for a in range(0, 360, 45)],
+    "❧": [fill((86, 92), (52, 90), (24, 74), (14, 48), (24, 26), (46, 20), (70, 30), (84, 56)), line([(8, 4), (30, 34), (74, 80)], 7), hole((36, 36), (60, 38), (52, 48)), hole((30, 42), (32, 66), (42, 56)), hole((54, 56), (72, 58), (64, 66))],
+    "❄": [turned(spun(o, a), 1) for a in range(0, 360, 60) for o in (line([(50, 50), (50, 97)], 8), line([(50, 72), (36, 86)], 7), line([(50, 72), (64, 86)], 7))],
+    "⧗": [box(14, 88, 86, 97), box(14, 3, 86, 12), fill((22, 86), (78, 86), (74, 66), (56, 50), (74, 34), (78, 14), (22, 14), (26, 34), (44, 50), (26, 66)), hole((32, 80), (68, 80), (66, 70), (34, 70)), hole((50, 44), (64, 30), (36, 30))],
+    "☾": [fill(*ring(48, 50, 44, a0=50, a1=310), *ring(66, 50, 35, a0=290, a1=70)[1:-1])],
+    "☼": [disc(50, 50, 30), hole(*ring(50, 50, 21)), disc(50, 50, 9)] + [turned(spun(box(46, 84, 54, 99), a), 1) for a in range(0, 360, 45)],
+    # drops
+    "☂": [fill((x, y + 30), (x + 11, y + 6), (x + 8, y - 5), (x, y - 9), (x - 8, y - 5), (x - 11, y + 6)) for x, y in ((24, 60), (62, 66), (44, 16), (82, 24))],
+    "☁": [disc(30, 46, 21), disc(54, 58, 27), disc(76, 44, 18), box(28, 25, 78, 44)],
+    # a church
+    "⛪": [box(47, 78, 53, 99), box(42, 88, 58, 93), fill((50, 82), (32, 56), (32, 4), (68, 4), (68, 56)), fill((68, 4), (68, 40), (82, 40), (96, 24), (96, 4)), fill((32, 4), (32, 40), (18, 40), (4, 24), (4, 4)), hole((42, 4), (42, 20), (50, 28), (58, 20), (58, 4)), hole(*ring(50, 48, 7))],
+    # a bare field, with a corner turned
+    "❏": [fill((12, 4), (88, 4), (88, 68), (62, 96), (12, 96)), hole((22, 14), (78, 14), (78, 60), (54, 60), (54, 86), (22, 86))],
+    # a quill
+    "✎": [fill((94, 97), (60, 88), (34, 62), (26, 34), (40, 36), (72, 54), (88, 76)), line([(6, 3), (28, 34), (76, 82)], 7, 5), hole((34, 38), (62, 52), (70, 66))],
+    # somebody in a hood
+    "♟": [disc(50, 76, 19), fill((50, 62), (28, 46), (16, 4), (84, 4), (72, 46)), hole(*ring(50, 74, 9))],
+}
+
+
+def main():
+    source = sys.argv[1]
+    out = OUT / "burg.ttf"
+    letters = "".join(map(chr, range(32, 127)))
+    subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
+    font = TTFont(out)
+    em = font["head"].unitsPerEm
+    # Its small letters are smaller than those of the other fonts.
+    font["head"].unitsPerEm = em = round(em * 0.88)
+    # The field stands on the line as a capital does and is a little higher.
+    size, low = em * 0.88, em * -0.1
+    names = {}
+    for sign, outlines in SIGNS.items():
+        pen = TTGlyphPen(None)
+        for outline in outlines:
+            points = [(round(em * 0.03 + x / 100 * size), round(low + y / 100 * size)) for x, y in outline]
+            pen.moveTo(points[0])
+            for p in points[1:]:
+                pen.lineTo(p)
+            pen.closePath()
+        name = names[ord(sign)] = f"sign{ord(sign):04x}"
+        glyph = font["glyf"][name] = pen.glyph()
+        glyph.recalcBounds(font["glyf"])
+        font["hmtx"][name] = (round(em * 0.94), glyph.xMin)
+    for table in font["cmap"].tables:
+        if table.isUnicode():
+            table.cmap.update(names)
+    font["maxp"].numGlyphs = len(font.getGlyphOrder())
+    # "Almendra" is a reserved name: a font made from it must have another (assets/burg-OFL.txt, 3).
+    for record in font["name"].names:
+        if record.nameID in NAMES:
+            record.string = NAMES[record.nameID]
+    font["name"].names = [record for record in font["name"].names if record.nameID != 7]
+    font.save(out)
+    print(out, out.stat().st_size)
+
+
+if __name__ == "__main__":
+    main()
