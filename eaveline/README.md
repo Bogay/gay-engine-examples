@@ -75,7 +75,7 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **The tablet at a shrine** (`plugins/edo/50-sangaku.ys`) is a small game: a problem in geometry from a real
   sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
-  and puts its page in the album. A second game is a file like the first and a line in `GAMES`.
+  and puts its page in the album. A second game is a file like the first and an entry in `"games"` of the culture (`60-tables.ys`).
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `plugins/edo/20-house.ys`), 150 to 300 each, their ends
