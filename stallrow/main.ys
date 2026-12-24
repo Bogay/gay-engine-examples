@@ -22,10 +22,9 @@ NIGHT =: 0.12
 # What the Lampcove booth's owner put out: models made in the editor's
 # Model tool (models/, by tools/*.yaml), each with where it stands.
 DECOR =::
-- [lamp, [-3.1, 0, -7.7]]
-- [lamp, [-3.1, 0, -12.9]]
-- [crates, [-3.4, 0, -12.2]]
-MODELS =: vector("lamp" "crates")
+- [lamp, [-3.1, 0, -7.7], 0]
+- [lamp, [-3.1, 0, -12.9], 0]
+- [crates, [-3.4, 0, -12.2], 0]
 
 SPEED =: 3.4
 EYE =: 1.6
@@ -37,13 +36,16 @@ defn config()::
   tick-rate: 60
   background: '#f3d9c4'
   requires: [model, town]
+  fonts: [riva]
   engine: '0.6'
 
 defn playable(): filter(\(get(_ "dir")) BOOTHS)
 
 defn init(env):
-  s =: hash-map("pos" [0 2.5] "yaw" 0 "pitch" 0 "in" nil "t" 0 "seen" hash-map() "models" hash-map())
-  =>: apply(fx s concat(mapv(\(host-open(_.id _.dir)) playable()) mapv(\(model-read(str("model/" _) _)) MODELS)
+  kept =: get-in(env ["saves" "main" "decor"])
+  s =: hash-map("pos" [0 2.5] "yaw" 0 "pitch" 0 "in" nil "t" 0 "seen" hash-map() "models" hash-map()
+    "names" vector() "decor" (kept || DECOR) "arrange" false "pick" 0 "turn" 0)
+  =>: apply(fx s concat(mapv(\(host-open(_.id _.dir)) playable()) vector(fs-list("models-dir" "models"))
     vector(quads-mesh("fair" street-quads()) quads-mesh("fair-booths" mapcat(booth-quads BOOTHS range(count(BOOTHS)))))))
 
 defn held?(in k): boolean(get(in.keys k))
@@ -71,10 +73,20 @@ defn walk(s in):
 
 defn update(s in):
   seen =: into(hash-map() map(\(vector(_.id hash-map("error" host-error(in _.id) "busy" host-busy?(in _.id)))) playable()))
-  got =: into(s.models keep(\(when-let([m fs-data(in str("model/" _))] vector(_ m))) MODELS))
-  s =: assoc(s "t" (s.t + in.dt) "seen" seen "models" got)
+  # The models in models/ are found when the street opens, then read one by one.
+  found =: fs-entries(in "models-dir")
+  names =: if(found vec(sort(keep(\(second(re-matches(re-pattern("(.+)[.]yaml") _.name))) found))) s.names)
+  asks =: if(found mapv(\(model-read(str("model/" _) _)) names) vector())
+  got =: into(s.models keep(\(when-let([m fs-data(in str("model/" _))] vector(_ m))) names))
+  s =: assoc(s "t" (s.t + in.dt) "seen" seen "models" got "names" names)
   b =: near(s)
+  r =: step(s in b)
+  =>: if(empty?(asks) r apply(fx r asks))
+
+defn step(s in b):
   cond:
+    (not(s.in) && get(in.pressed "tab")): assoc(s "arrange" not(s.arrange))
+    (s.arrange && not(s.in)): arrange(s in)
     (s.in && get(in.pressed "f10")): fx(assoc(s "in" nil) host-pause(s.in))
     s.in: s
     (b && get(b "dir") && get(in.pressed "e") && not(host-error(in b.id))):
@@ -98,7 +110,7 @@ defn screen(b):
 defn sign-img(b):
   =>: hash-map("group" vector(
       hash-map("rect" [0 0 W H] "color" "#fbf3e2")
-      hash-map("group" vector(hash-map("text" b.name "x" (W / 2) "y" 48 "size" 13 "align" "center" "color" "#3a2c40")) "scale" [1 3.6]))
+      hash-map("group" vector(hash-map("text" b.name "x" (W / 2) "y" 70 "size" 190 "font" "riva" "align" "center" "color" "#3a2c40")) "scale" [1 2]))
     "into" hash-map("name" str("sign-" b.id) "size" 0.5))
 
 # What stands at a booth beside its tent: the screen at the back and the sign over
@@ -110,10 +122,51 @@ defn booth(b):
     hash-map("mesh" "cube" "pos" vector((x + (b.face * 1.56)) 3.02 z) "scale" [0.05 0.5 3.2] "color" "#ffffff" "texture" str("sign-" b.id) "unlit" true)
     hash-map("mesh" "cube" "pos" vector((x - (b.face * 1.0)) 1.78 z) "scale" [0.05 1.62 2.88] "color" "#ffffff" "texture" str("screen-" b.id) "unlit" true))
 
+# --- Arranging: Tab puts a model of models/ in your hand, to set down where you look.
+
+# Where the model in hand would stand: where the look meets the ground, not far off.
+defn hand-at(s):
+  down =: 0 - clojure::math/sin(s.pitch)
+  far =: if((down > 0.2) min(7 (EYE / down)) 7)
+  flat =: far * clojure::math/cos(s.pitch)
+  snap =: \(round((_ * 10)) / 10.0)
+  =>: vector(snap((s.pos.0 + (clojure::math/sin(s.yaw) * flat))) 0 snap((s.pos.1 - (clojure::math/cos(s.yaw) * flat))))
+
+defn hand-name(s): nth(s.names mod(s.pick max(1 count(s.names))) nil)
+
+# The placed thing nearest the hand, as its index, within a step of it.
+defn hand-near(s):
+  at =: hand-at(s)
+  d =: \(v-len(vector((nth(s.decor _).1.0 - at.0) (nth(s.decor _).1.2 - at.2))))
+  i =: first(sort-by(d range(count(s.decor))))
+  =>: when((i && (d(i) < 1.2)) i)
+
+defn kept(s): fx(s hash-map("save" hash-map("decor" s.decor)))
+
+defn arrange(s in):
+  s =: walk(s in)
+  n =: hand-name(s)
+  gone =: hand-near(s)
+  cond:
+    get(in.pressed "]"): assoc(s "pick" (s.pick + 1))
+    get(in.pressed "["): assoc(s "pick" ((s.pick + max(1 count(s.names))) - 1))
+    get(in.pressed "r"): assoc(s "turn" mod((s.turn + 15) 360))
+    (n && (get(in.pressed "enter") || get(in.pressed "space"))): kept(assoc(s "decor" conj(vec(s.decor) vector(n hand-at(s) s.turn))))
+    (gone && get(in.pressed "x")): kept(assoc(s "decor" vec(concat(take(gone s.decor) drop((gone + 1) s.decor)))))
+    get(in.pressed "0"): kept(assoc(s "decor" DECOR))
+    (get-in(in ["mouse" "pressed"]) && not(get-in(in ["mouse" "locked"]))): fx(s hash-map("cursor" "lock"))
+    else: s
+
+defn stood(s name at turn opts):
+  m =: get(s.models name)
+  =>: if(m vector(hash-map("group" vec(model-draw(m opts)) "pos" at "rot" vector(0 turn 0))) vector())
+
 defn decor(s p):
-  m =: get(s.models first(p))
   lit =: when((first(p) == "lamp") hash-map("light3d" true "pos" v3-add(second(p) [0.3 2.4 0.3]) "color" "#ffd76a" "range" 5 "energy" 0.6))
-  =>: if(m concat(model-draw(m hash-map("pos" second(p))) if(lit vector(lit) vector())) vector())
+  =>: concat(stood(s first(p) second(p) nth(p 2 0) hash-map()) if(lit vector(lit) vector()))
+
+defn hand-view(s):
+  =>: if((s.arrange && hand-name(s)) stood(s hand-name(s) hand-at(s) s.turn hash-map("color" [1 1 1 0.6])) vector())
 
 defn street(s):
   dir =: vector((clojure::math/sin(s.yaw) * clojure::math/cos(s.pitch)) clojure::math/sin(s.pitch) (0 - (clojure::math/cos(s.yaw) * clojure::math/cos(s.pitch))))
@@ -126,19 +179,21 @@ defn street(s):
       hash-map("mesh" "fair" "unlit" true "shader" "fair/built" "params" hash-map("night" NIGHT "season" 1 "snow" 0))
       hash-map("mesh" "fair-booths" "unlit" true "shader" "fair/built" "params" hash-map("night" NIGHT "season" 1 "snow" 0)))
     mapcat(booth BOOTHS)
-    mapcat(\(decor(s _)) DECOR))
+    mapcat(\(decor(s _)) s.decor)
+    hand-view(s))
 
 defn hud(s):
   b =: near(s)
   line =: cond(
-    not(b) "W A S D walk   arrows or mouse look (click first)"
+    s.arrange str("IN HAND " (hand-name(s) || "no models") "   [ ] other  R turn  Space set down  X take away  0 start over  Tab done")
+    not(b) "W A S D walk   arrows or mouse look   Tab arrange"
     not(get(b "dir")) str(b.name ", " get(b "note" ""))
     get-in(s ["seen" b.id "error"]) str(b.name " could not open, " get-in(s ["seen" b.id "error"]))
     get-in(s ["seen" b.id "busy"]) str(b.name " is opening...")
     :else str("E  play " b.name))
   =>: vector(
     hash-map("rect" [0 (H - 64) W 64] "color" "#00000090")
-    hash-map("text" line "x" (W / 2) "y" (H - 46) "size" 3 "align" "center" "color" "#f0ecff"))
+    hash-map("text" line "x" (W / 2) "y" (H - if(s.arrange 40 46)) "size" if(s.arrange 2 3) "align" "center" "color" "#f0ecff"))
 
 defn view(s):
   if s.in:
@@ -147,4 +202,4 @@ defn view(s):
       hash-map("rect" [0 0 300 30] "color" "#00000090")
       hash-map("text" "F10  back to the street" "x" 12 "y" 7 "size" 2 "color" "#f0ecff"))
     vec(concat(mapcat(\(vector(screen(_) sign-img(_))) BOOTHS)
-      vector(hash-map("group" conj(vec(street(s)) hash-map("post" STYLE "params" hash-map("night" NIGHT "rain" 0))))) hud(s)))
+      vector(hash-map("group" conj(vec(street(s)) hash-map("post" STYLE "params" hash-map("night" NIGHT "rain" 0 "screen-x" 5.2 "screen-z1" -3 "screen-z2" -10))))) hud(s)))
