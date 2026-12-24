@@ -44,7 +44,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   (`src/40-stand.ys`). Undo is the old list.
 - **Edo is a plugin** (`plugins/edo/`), and the rules in `src/` are for any culture. What a kind of piece is stands in
   one of its tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
-  lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`).
+  lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`). Its trees, residents,
+  signs and words are there too, and `90-culture.ys` hands all of it to the rules as one map.
 - **The start of a row never changes.** Lots are laid from its first point on with widths from its
   seed, so drawing on stretches the last house until it splits in two and leaves the others alone.
 - **Lines look for each other on a grid** of 4 m squares (`src/10-land.ys`) with every piece of path,
@@ -82,9 +83,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   slanted so that roofs meet at a corner. There is no model and no texture: the uvs say what a side
   is made of and where on it a pixel is, in metres, and one shader draws tiles, boards, paper,
   lattice and cloth from that.
-- **The print** (`src/55-look.ys`, every shader is there): two tones a colour with a watery grain, and
+- **The print** (`src/55-look.ys`): two tones a colour with a watery grain, and
   an ink line from a `post` that finds where `depth` bends. The sky fades as a wiped block does,
-  and rain is ruled across the sheet in thin lines.
+  and rain is ruled across the sheet in thin lines. What is built, the leaves and the sky are drawn by shaders of
+  Edo's own (`plugins/edo/80-look.ys`), from parts that any culture's can use (`plugins/town/`).
 - **The ground reads two pictures** drawn from above each time a line changes (`canvas`): paths,
   rivers and yards in one, fields and gardens in the other. The river's bed is lowered by the
   vertex shader. Rice fields come in whole paddies, because a pixel asks whether the
@@ -105,6 +107,6 @@ tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 `tests/eaveline.ys` tests what grows from which lines. `tests/land.ys` makes towns at random, with hills, and asks of each
 whether everything stands on the ground, stairs lie where a path is steep, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
-the steps that do it.
+the steps that do it. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs.
 
 `FRICTION.md` has the numbers and what the engine lacked.
