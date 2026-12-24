@@ -1,0 +1,143 @@
+!ys-0
+
+# Help with whom the walker hasn't met yet, for those who ask: a click on a blank page of the book of
+# the walk opens it, and each click on its button tells more. First stands only the riddle, then whom
+# to look for, where and when, and last what this town still lacks for it, with the numbers.
+#
+#   s.stroll.clue  the id of the tale or the guest that is open
+#   s.clues        {culture {id 1 or 2}}: how much was told, for as long as the game runs
+
+MOST-CLUE =: 2
+
+defn clue-told(s): get-in(s ["clues" s.culture s.stroll.clue] 0)
+defn clue-of(s): when((s.stroll && s.stroll.book && s.stroll.clue) tale-of(s s.stroll.clue))
+
+defn hour-words(h):
+  n =: int((0.5 + (h * 60)))
+  two =: \(if((_ < 10) str("0" _) str(_)))
+  =>: str(two(rem(quot(n 60) 24)) ":" two(rem(n 60)))
+defn season-words(k): spoken(nth(["Spring" "Summer" "Autumn" "Winter"] k))
+
+# The kinds of places by name, each once: "the bridge, the landing".
+defn place-words(s kinds):
+  names =: distinct(keep(\(first(get(ours(s "folk").doings _))) map(\(if((_ == "own") "shop" _)) kinds)))
+  =>: join(spoken(", ") map(\(voiced(s _)) names))
+# "a shopkeeper, the night watch"
+defn job-words(s jobs): join(spoken(", ") map(\(let([text voiced(s get(ours(s "folk").words _))] str(clojure::string/lower-case(subs(text 0 1)) subs(text 1)))) jobs))
+
+# Whom to look for, where and when.
+defn clue-lines(s tale):
+  when-lines =:
+    vector:
+      when(tale.season spoken("Only in {season}." {"season" season-words(tale.season)}))
+      when(tale.hours spoken("Between {from} and {to}." {"from" hour-words(tale.hours.0) "to" hour-words(tale.hours.1)}))
+  =>:
+    keep identity:
+      if tale.who:
+        then: concat(vector(spoken("Look for {who}." {"who" job-words(s tale.who)}) when(tale.at spoken("They have to stand at {places}." {"places" place-words(s tale.at)}))) when-lines)
+        else: concat(vector(spoken("Somewhere at {places}." {"places" place-words(s tale.at)})) when-lines vector(spoken("Strangers come one at a time, while you walk, and never where you are looking.")))
+
+# ---- what the town lacks: [whether it has it, words]
+
+defn works?(s job): let([[kind least] get(ours(s "folk").work job)] (nil?(kind) || (count(get(s.places kind)) >= least)))
+
+# How many houses at a path it takes until one with this work moves in, if there is work for them.
+defn houses-for(s job):
+  jobs =: filterv(\((_ == job) || works?(s _)) ours(s "folk").jobs)
+  =>: 1 + first(filter(\(nth(jobs _) == job) range(count(jobs))))
+
+defn job-checks(s job):
+  words =: job-words(s vector(job))
+  # Whoever is at home can't be met.
+  out? =: boolean(some(\((_.job == job) && (_.state != "in")) s.folk))
+  out =: vector(out? spoken(if(out? "Out of doors just now, {who}." "At home just now, {who}.") {"who" words}))
+  if some(\(_.job == job) s.folk):
+    then: vector(vector(true spoken("In this town lives {who}." {"who" words})) out)
+    else:
+      kind =: first(get(ours(s "folk").work job))
+      n =: count(get(s.places "shop"))
+      most =: houses-for(s job)
+      where =: when(kind place-words(s vector(kind)))
+      # It may be there and too far from a path for anybody to go.
+      there =: when(kind boolean(some(\((_.kind == kind) && of-kind(_ "visit")) mapcat(val s.plan))))
+      work =: cond(
+        nil?(kind) nil
+        works?(s job) vector(true spoken("There is work at {place}." {"place" where}))
+        there vector(false spoken("No path goes near {place}." {"place" where}))
+        true vector(false spoken("For work there must be {place}." {"place" where})))
+      =>: keep(identity vector(
+        vector(false spoken("Not in this town yet, {who}." {"who" words}))
+        work
+        vector((n >= most) spoken("{n} houses face a path, and it takes {all}." {"n" n "all" most}))))
+
+# Of several who would do, those of the one who is nearest to moving in.
+defn jobs-checks(s jobs): first(sort-by(\(count(remove(first _))) map(\(vec(job-checks(s _))) jobs)))
+
+defn clue-checks(s tale):
+  hour =:
+    when tale.hours:
+      ok =: in-hours?(s.hour tale.hours)
+      =>: vector(vector(ok spoken("It is {now} now." {"now" hour-words(s.hour)})) when((not(ok) && not(s.passing)) vector(false spoken("Time stands still. From above, the seal for the light lets it pass."))))
+  season =: when(tale.season vector((s.season == tale.season) spoken("It has to be {season}." {"season" season-words(s.season)})))
+  places =: \(when(_ vector(boolean(some(fn([kind] seq(get(s.places if((kind == "own") "shop" kind)))) _)) spoken("A path goes to one of these, {places}." {"places" place-words(s _)}))))
+  =>:
+    vec:
+      keep identity:
+        concat:
+          when(tale.who jobs-checks(s tale.who))
+          when(tale.to jobs-checks(s tale.to))
+          vector(places(tale.at) places(tale.leads) season)
+          hour
+          when(((tale.gives || tale.tells) && owed?(s)) vector(vector(false spoken("You still carry something that somebody waits for."))))
+
+# ---- the page
+
+CLUE-ROW =: 27
+defn clue-box(): vector(BOOK-BOX.0 78 BOOK-BOX.2 510)
+defn clue-button(i): let([[x y w h] clue-box()] vector((x + 42 + (i * 212)) ((y + h) - 56) 196 34))
+
+# What of the open book is under the pointer: a blank page, or a button of an open one.
+defn book-under(s m):
+  tale =: clue-of(s)
+  row =: \(let([[x y w high] book-row(s _)] vector((x + 30) (y - 8) (w - 60) (high - 6))))
+  cond:
+    tale: cond(within?(clue-button(0) m) ["clue" nil] ((clue-told(s) < MOST-CLUE) && within?(clue-button(1) m)) ["clue" "more"] within?(clue-box() m) ["paper"] true nil)
+    else:
+      tales =: nth(book-pages(s) s.stroll.book)
+      i =: first(filter(\(within?(row(_) m) && not(contains?(met-in(s) nth(tales _).id))) range(count(tales))))
+      =>: when(i vector("clue" nth(tales i).id))
+
+defn clue-chosen(s what):
+  =>: if((what == "more") assoc-in(s ["clues" s.culture s.stroll.clue] (clue-told(s) + 1)) assoc(s "stroll" assoc(s.stroll "clue" what)))
+
+defn clue-view(s):
+  tale =: clue-of(s)
+  told =: clue-told(s)
+  x y w h =: clue-box()
+  font =: words-font(s)
+  wrapped =: fn([text] split(text-wrap(text (w - 118) hash-map("font" font "size" 17)) "\n"))
+  row =:
+    fn([out y] [ok text]):
+      lines =: wrapped(text)
+      mark =:
+        when some?(ok):
+          r =: vector((x + 44) (y + 4) 13 13)
+          =>: if(ok vector(hash-map("rect" r "color" SEAL "radius" 3)) vector(hash-map("rect" r "color" SEAL "fill" false "line" 2 "radius" 3)))
+      =>: vector(into(out concat(mark map-indexed(\(word(_2 (x + if(some?(ok) 70 42)) (y + (_1 * 23)) 17)) lines))) (y + (23 * (count(lines) - 1)) + CLUE-ROW))
+  rows =: fn([y all] first(reduce(row vector([] y) all)))
+  lines =: when((told > 0) clue-lines(s tale))
+  checks =: when((told > 1) clue-checks(s tale))
+  high =: \((23 * (count(wrapped(_)) - 1)) + CLUE-ROW)
+  y1 =: y + 76 + high(voiced(s tale.hint)) + 14
+  y2 =: y1 + apply(+ 0 map(high lines)) + 14
+  =>: concat(
+    vector(
+      hash-map("rect" vector(x y w h) "color" "#f3e9d0" "radius" 4)
+      hash-map("rect" vector(x y w h) "color" INK "fill" false "line" 2 "radius" 4)
+      word(spoken("Not met yet") (x + 42) (y + 26) 28))
+    rows((y + 76) vector(vector(nil voiced(s tale.hint))))
+    rows(y1 map(\(vector(nil _)) lines))
+    when(checks vector(hash-map("rect" vector((x + 42) (y2 - 8) (w - 84) 1) "color" "#8a7660")))
+    rows((y2 + 4) checks)
+    button-view(clue-button(0) spoken("Back to the book") (s.over == ["clue" nil]))
+    when((told < MOST-CLUE) button-view(clue-button(1) spoken(if((told == 0) "Tell me more" "What is missing?")) (s.over == ["clue" "more"]))))

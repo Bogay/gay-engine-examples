@@ -32,7 +32,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Drawing style | G or the seals on the right; each place remembers its own |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | Walk through the town | C or the seal 歩: the view comes down to the street. W A S D walk, Shift hurries, a drag looks round, a click on the ground goes there; C or Esc goes back up |
-| Talk to somebody | on that walk: a click on who stands or walks nearby, and one more for what they say next. Most make small talk, some want something or know something. B opens the book of whom you have met, the arrows turn its pages |
+| Talk to somebody | on that walk: a click on who stands or walks nearby, and one more for what they say next. Most make small talk, some want something or know something. B opens the book of whom you have met, the arrows turn its pages; a click on somebody you haven't met opens help, a little more with each click |
 | Burn incense | on that walk in Taiwan: a click on the burner before the earth god's shrine |
 | Go by boat | on that walk, near a river: a click on a boat, or Space, which calls one; Space or a click on the bank puts you ashore |
 | Ride along | on that walk, near a road: a click on a rickshaw, a palanquin, a cart, a donkey or a horse that is free, or Space, which calls one; Space or a click beside the road lets you off |
@@ -79,7 +79,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
   a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
 - **A bridge's style** comes from what is round it (`plugins/edo/30-bridges.ys`), and changes with that. Which
-  and when is for the player to find out; the album has a hint for each.
+  and when is for the player to find out; the album has a hint for each, and a second click on a blank seal says
+  what it takes, in numbers (`DETAILS` beside the album in a culture's `40-finds.ys`).
 - **What grows by itself** (`plugins/edo/40-finds.ys`) is looked for when the hand lets go: landings,
   shrines, notice boards, a water wheel, stone lanterns at both ends of a bridge, lanterns over a
   street, a fire bell, and by the season a picnic, a dance, a table for the moon or a snowman. They
