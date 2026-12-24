@@ -104,7 +104,12 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   Edo's own (`plugins/edo/80-look.ys`), from parts that any culture's can use (`plugins/town/`).
 - **The ground reads two pictures** drawn from above each time a line changes (`canvas`): paths,
   rivers and yards in one, fields and gardens in the other. The river's bed is lowered by the
-  vertex shader. Rice fields come in whole paddies, because a pixel asks whether the
+  vertex shader.
+- **Water is a second, see-through mesh** (the `surface` shader): the same squares of land, level at the water's height, drawn
+  after all that is in it. `midstream` says how far out a pixel lies, from eight spots of the picture round it: there the
+  bed is darker and bluer and the water thicker. The post's ink lines and the light leave out the folds of the banks
+  (`by-water`).
+- **Rice fields come in whole paddies**, because a pixel asks whether the
   middle of its paddy was painted.
 - **What stands beside a house stands on the ground.** A house on a slope has its floor above the ground, and its
   barrels and stepping stones went up with it. Now a low thing with no floor of its piece under it (`footed` in
