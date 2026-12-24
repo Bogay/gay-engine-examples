@@ -1,0 +1,108 @@
+!ys-0
+
+# The tablet at a shrine: a sangaku, a problem in geometry painted on wood. Two
+# great circles stand on a line, and a small one between them has to be drawn
+# out until it touches both. It is a small game as src/47-games.ys plays them:
+# maps and functions that know nothing of the town round them.
+#
+# Lengths are those of the problem (a great circle has the radius 4) from the
+# point on the line between the great circles. The small circle always stands on
+# the line, so x, where it stands, and r, its radius, say all about it.
+
+FIGURE-X =: 640
+FIGURE-Y =: 492        # the line, in the picture
+FIGURE-K =: 38         # pixels a length of 1
+GREAT =: 4
+NEAR =: 0.08           # so close counts as touching
+
+defn sangaku-start()::
+  x: 0.7
+  r: 0.55
+  touch: [false, false]
+  won: false
+
+# How far the small circle is from the great one on the side k, less than 0 when
+# it lies over it.
+defn sangaku-gap(x r k): p-dist(vector(x r) vector((k * GREAT) GREAT)) - (GREAT + r)
+
+defn hundredth(v): floor(((v * 100) + 0.5)) / 100.0
+
+# The inner half of the circle moves it along the line, its rim makes it larger.
+defn sangaku-hold(g px py):
+  far =: p-dist(vector(px py) vector(g.x g.r))
+  =>: cond(
+    (far > (g.r + 0.5)) nil
+    (far < (g.r * 0.5)) hash-map("part" "middle" "off" (g.x - px))
+    true hash-map("part" "rim" "off" ((g.r * 2) - py)))
+
+defn sangaku-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  px =: (m.x - FIGURE-X) / FIGURE-K
+  py =: (FIGURE-Y - m.y) / FIGURE-K
+  hold =: cond(m.pressed sangaku-hold(g px py) m.down g.hold true nil)
+  part =: hold && hold.part
+  tap =: fn([more less] (if(more 0.05 0) - if(less 0.05 0)))
+  x =: if((part == "middle") (px + hold.off) (g.x + tap((p.right || p.d) (p.left || p.a))))
+  r =: if((part == "rim") ((py + hold.off) / 2) (g.r + tap((p.up || p.w) (p.down || p.s))))
+  x =: hundredth(clamp(x -3 3))
+  r =: hundredth(clamp(r 0.2 2.6))
+  touch =: mapv(\(abs(sangaku-gap(x r _)) < NEAR) [-1 1])
+  # It is only looked at once the hand has let go.
+  won =: nil?(hold) && every?(identity touch)
+  sound =: when(some(identity map(\(_2 && not(_1)) g.touch touch)) "tok")
+  =>: merge(g hash-map("x" if(won 0 x) "r" if(won 1 r) "hold" hold "touch" touch "won" won "sound" sound))
+
+defn figure-at(x y): vector((FIGURE-X + (x * FIGURE-K)) (FIGURE-Y - (y * FIGURE-K)))
+
+defn figure-disc(x r color):
+  c =: figure-at(x r)
+  at =: vector(c.0 c.1 (r * FIGURE-K))
+  =>: vector(hash-map("circle" at "color" color) hash-map("circle" at "color" INK "fill" false "line" 2))
+
+# `since` is how long ago it was solved, or nil.
+defn sangaku-view(g since):
+  touching =:
+    fn(k):
+      # From the middle of the great circle towards the small one.
+      d =: way(vector((k * GREAT) GREAT) vector(g.x g.r))
+      c =: figure-at(((k * GREAT) + (d.0 * GREAT)) (GREAT + (d.1 * GREAT)))
+      =>: vector(hash-map("circle" vector(c.0 c.1 7) "color" "#f2c14e") hash-map("circle" vector(c.0 c.1 7) "color" INK "fill" false "line" 2))
+  c =: figure-at(g.x g.r)
+  spread =: when((since && (since < 0.8)) hash-map("circle" vector(c.0 c.1 (38 + (since * 260))) "color" vector(0.95 0.76 0.3 (1 - (since / 0.8))) "fill" false "line" 6))
+  top =: figure-at(g.x (g.r * 2))
+  arrow =: \(hash-map("poly" vector((top.0 - 6) (top.1 + (_ * 8)) (top.0 + 6) (top.1 + (_ * 8)) top.0 (top.1 + (_ * 16))) "color" INK))
+  =>: concat(
+    figure-disc(-4 GREAT "#4f7488") figure-disc(4 GREAT "#8a9a5b")
+    vector(hash-map("rect" vector((FIGURE-X - 330) (FIGURE-Y - 1) 660 3) "color" INK))
+    mapcat(\(let([c figure-at(_ GREAT)] vector(hash-map("circle" vector(c.0 c.1 3) "color" INK) hash-map("rect" vector(c.0 (c.1 - 1) (GREAT * FIGURE-K) 2) "color" [0.16 0.13 0.11 0.6]) word("radius 4" (c.0 + 76) (c.1 - 26) 18 {"align" "center"})))) [-4 4])
+    figure-disc(g.x g.r SEAL)
+    mapcat(\(when(nth(g.touch _.0) touching(_.1))) [[0 -1] [1 1]])
+    when(not(g.won) vector(arrow(-1)))
+    keep(identity vector(spread))
+    vector(word(str("radius " g.r) c.0 (FIGURE-Y + 10) 18 {"align" "center"})))
+
+SANGAKU-WORDS =::
+  ask: Two great circles stand side by side on a line. How large is the small one between them that touches both, and the line?
+  help: Drag its middle to move it, its rim to make it larger. Or work it out first.
+  done: It fits. The album has a new page about tablets like this one.
+  how:
+  - Two circles that touch, with radii a and b, stand 2 x root(ab) apart on a line.
+  - 'The great ones: 2 x root(4 x 4) = 8. The small one is halfway, 4 from each.'
+  - So 2 x root(4 x r) = 4, and r = 1.
+  page:
+  - A sangaku is a problem in geometry painted on wood and hung up at a shrine or a temple. The custom spread in the Edo period, when schools of mathematics showed there what they had found. The oldest one left is from 1683, at the Hoshinomiya shrine in Sano. About a thousand still exist.
+  - The one in your town is modelled on a problem from a tablet of 1824, at a shrine in Takasaki. There the great circles are not alike. One is 36 across, the other 9, and the small one comes to 4.
+  - 'Read more: 幸宮神社算額, City of Takasaki, and the National Diet Library, ndl.go.jp/math'
+
+# "piece" is what it hangs on and "spot" where, in metres along it, up and out.
+SANGAKU =: hash-map(
+  "piece" "shrine"
+  "spot" [0.98 1.42 1.12]
+  "sign" "算"
+  "name" "A painted tablet"
+  "title" "算額"
+  "words" SANGAKU-WORDS
+  "start" sangaku-start
+  "step" sangaku-step
+  "view" sangaku-view)
