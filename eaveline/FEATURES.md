@@ -63,6 +63,9 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 
 `tests/hand.ys` checks saving and undo while the hand holds something.
 
+`tests/cultures.ys` has a stand-in for a second culture, and checks that a town, its pieces, its save, undo and the album go by
+the culture that the town is of. `s.culture` is its name, `s.found` holds `{culture ids}`, and `into-culture` changes it.
+
 `tests/land.ys` makes a few towns at random, with hills, and checks rules on all of them. After a change to what
 stands on the ground, run many more: `GAY=path/to/gay python3 tools/eaveline_hunt.py --towns 100 --minutes 5` (about 5 s a town).
 It prints a town that breaks a rule as a few steps; mend the game, then put those steps in `KEPT`. With `--speed` it times
