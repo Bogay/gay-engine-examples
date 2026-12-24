@@ -1,0 +1,79 @@
+!ys-0
+
+# A wall of glazed tiles at the end of a row, laid in a hurry. Every tile holds a
+# quarter of a flower and is turned a quarter at each click, until the pattern
+# joins. Then the album has its page, and the wall keeps the tiles as they were
+# left, solved or not. This file is the wall; src/46-tiles.ys is the game.
+#
+# A tile's corners are the flower's heart, a side, the far corner and a side again. The
+# pattern joins where all tiles that meet at a point have the same corner there. That
+# can be done in four ways: the hearts lie at one point in four.
+
+TILES-X =: 5
+TILES-Y =: 3
+TILES-N =: TILES-X * TILES-Y
+PATTERNS =: 4          # in assets/glaze.png, side by side
+TURN-TIME =: 0.16
+
+# The turns a row's wall has, 0 to 3 to the right for each tile, from the top left.
+# A row keeps them as text once somebody was at it.
+defn tile-turns(line):
+  =>: if(line.tiles mapv(\(int(_) - 48) line.tiles) mapv(\(int((luck((line.seed + 3) _) * 3.999))) range(TILES-N)))
+
+defn turns-text?(v): string?(v) && (count(v) == TILES-N) && every?(\(contains?(set("0123") _)) v)
+
+# What tile i turned by r has at the corner k of 0 top left, 1 top right, 2 bottom
+# right and 3 bottom left: 0 the heart, 1 a side, 2 the far corner.
+defn corner-of(r k): nth([0 1 2 1] mod((k - r) 4))
+
+# Do the tiles i and j beside or below it join?
+defn joins?(turns i j):
+  a =: nth(turns i)
+  b =: nth(turns j)
+  =>: if((j == (i + 1))
+    ((corner-of(a 1) == corner-of(b 0)) && (corner-of(a 2) == corner-of(b 3)))
+    ((corner-of(a 3) == corner-of(b 0)) && (corner-of(a 2) == corner-of(b 1))))
+
+# Every pair of neighbours, [i j].
+SEAMS =:
+  vec:
+    for [i range(TILES-N) j [(i + 1) (i + TILES-X)] :when ((j < TILES-N) && ((j != (i + 1)) || (rem(j TILES-X) != 0)))]:
+      =>: vector(i j)
+
+defn joined?(turns): every?(\(joins?(turns _.0 _.1)) SEAMS)
+
+# ---- the wall
+
+TILE-SIZE =: 0.46
+defn glazed(pattern r x y z):
+  a =: 0.002
+  u0 =: (pattern * 0.25) + a
+  u1 =: ((pattern + 1) * 0.25) - a
+  q =: quad(GLAZE [x (y - TILE-SIZE) z] vector((x + TILE-SIZE) (y - TILE-SIZE) z) vector((x + TILE-SIZE) y z) [x y z] u0 u1 0.99 0.01)
+  uv =: partition(2 q.1)
+  # Turned to the right each corner takes what the one before it had.
+  =>: vector(q.0 vec(mapcat(\(nth(uv mod((_ + r) 4))) range(4))))
+
+# Its own space goes from 0 to 2.5 across, and its back is on the house's wall.
+defn tile-wall-shape(p):
+  w =: TILE-SIZE * TILES-X
+  h =: TILE-SIZE * TILES-Y
+  =>: hash-map("roof" [] "props" [] "body" concat(
+    box(COPE 0 (w + 0.2) 0.78 (h + 0.98) 0 0.05)
+    map-indexed(\(glazed(p.pattern _2 (0.1 + (rem(_1 TILES-X) * TILE-SIZE)) ((0.88 + h) - (quot(_1 TILES-X) * TILE-SIZE)) 0.06)) p.turns)))
+
+# One for each row with an end for it (`tiled` in src/20-plan.ys) and some room before that.
+defn tile-finds(s homes):
+  one =:
+    fn(line):
+      p =: first(filter(\(_.tiled && (_.deep > 5.4)) get(s.plan line.id)))
+      when p:
+        way =: vector(cos(p.yaw) (0 - sin(p.yaw)))
+        out =: if((p.tiled == 1) way vector((0 - way.0) (0 - way.1)))
+        back =: ARC + 1.5
+        f =: front-of(p)
+        along =: if((p.tiled == 1) p.len 0)
+        wall =: vector(((p.at.0 + (way.0 * along)) - (f.0 * back)) ((p.at.2 + (way.1 * along)) - (f.1 * back)))
+        clear =: every?(\(clear-of?(homes vector((wall.0 + (out.0 * _)) (wall.1 + (out.1 * _))) 0.5)) [1.5 4 7])
+        =>: when(clear assoc-in(placed(str("tiles/" line.id) "tile-wall" wall out ((TILE-SIZE * TILES-X) + 0.2) hash-map("row" line.id "pattern" rem(line.seed PATTERNS) "turns" tile-turns(line))) ["at" 1] p.at.1))
+  =>: take(8 keep(one ways(s "house")))

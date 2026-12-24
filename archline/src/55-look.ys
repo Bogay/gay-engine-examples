@@ -158,6 +158,9 @@ defshader town(uv color):
   aa =: length(fwidth(world-pos)) * 0.6
   p =: world-pos
   n =: world-normal
+  # Read here, as a picture's sharpness comes from its neighbours on the screen.
+  painting =: pow(image("pictures" vec2(u v)).rgb vec3(0.4545 0.4545 0.4545))
+  tile =: pow(image("glaze" vec2(u v)).rgb vec3(0.4545 0.4545 0.4545))
   # Only the material at hand is worked out: a cond that ends the function of a
   # reduce is a real branch, one anywhere else works out all of its values.
   base =:
@@ -193,7 +196,19 @@ defshader town(uv color):
           (m < 29.5): vases(u v aa)
           (m < 30.5): sign(p u v aa)
           (m < 31.5): vec3(0.76 0.5 0.38) * (0.92 + (0.12 * noise3((p * 2))))
+          (m > 33.5): tile
+          (m > 32.5): mix(painting mix(vec3(0.62 0.36 0.26) sign(p (p.x + p.z) p.y aa) step(v 0.5)) bare)
           else: vec3(0.68 0.64 0.36) * (0.84 + (0.24 * hash(floor((p.x * 9)))))
+  # A style that prints in flat fields wants walls and roofs without joints.
+  field =:
+    reduce _ base range(1):
+      fn(as-is once):
+        cond:
+          (abs((m - 24)) < 0.5): vec3(0.7 0.35 0.25)
+          (abs((m - 25)) < 0.5): vec3(0.74 0.32 0.21) * (1 - (0.16 * smoothstep(0.75 0.95 abs(((fract((u / 0.34)) * 2) - 1)))))
+          (abs((m - 26)) < 0.5): vec3(0.72 0.45 0.35)
+          else: as-is
+  surface =: mix(base field plain)
   # Snow lies on what faces up, in drifts with an edge.
   drift =:
     reduce _ (snow * 0) range(1):
@@ -201,7 +216,7 @@ defshader town(uv color):
         if ((snow > 0.001) && (n.y > 0.2)):
           then: smoothstep(0.42 0.5 (n.y + ((noise3((p * 1.1)) - 0.5) * 0.35))) * smoothstep(0.02 0.1 ((snow * 1.3) - (noise3((p * 0.9)) * 0.6)))
           else: none
-  white =: mix((base * wash(p) * color.rgb) vec3(0.95 0.96 0.97) (drift * 0.94))
+  white =: mix((surface * wash(p) * color.rgb) vec3(0.95 0.96 0.97) (drift * 0.94))
   # Paper windows and lanterns are their own light at night.
   own =: night * (if((m > 13.5) if((m < 14.5) 1 0) 0) + if((m > 16.5) if((m < 17.5) 1 0) 0) + if((m > 3.5) if((m < 5.5) 0.85 0) 0) + if((m > 27.5) if((m < 28.5) 0.85 0) 0))
   shaded =: lit(white dot(n sun-dir) sunlit night)
@@ -440,9 +455,36 @@ defshader-fn rain-at(p lean gap long speed):
   on =: step(fract(y) (0.25 + (0.5 * hash((col + floor(y)))))) * step(0.35 hash((col + 77)))
   =>: on * smoothstep((0.8 / gap) (0.3 / gap) abs((fract(x) - 0.5)))
 
-# Where the depth bends, at the rim of things and in their corners.
-defshader ink(uv color):
-  c =: sample(uv)
+# ---- the whole picture: a style is one of the posts below
+
+# Printed like an old adventure comic: what is dark is solid ink, what is half
+# dark is a screen of dots, and the colours left are few and flat.
+defshader-fn printed(c xy night):
+  lum =: dot(c vec3(0.3 0.55 0.15))
+  hue =: c / max(lum 0.004)
+  # Only lamps are warm at night: what they reach is lit, the rest sinks away.
+  warm =: smoothstep(0.75 1.7 (hue.r / max(hue.b 0.05))) * smoothstep(0.02 0.09 lum)
+  # How much light there is, from 0 in full shadow to 1 on lit paper.
+  day-tone =: clamp((log2((max(lum 0.0005) / 0.03)) / 3.9) 0 1)
+  night-tone =: clamp((log2((max(lum 0.0005) / 0.0068)) / 4.8) 0 1)
+  tone =: mix(day-tone max((night-tone * 0.86) (warm * smoothstep(0.02 0.16 lum))) night)
+  # Three flat steps of colour; the dots carry what lies between them.
+  step3 =: 0.3 + (0.3 * step(0.4 tone)) + (0.4 * step(0.72 tone))
+  day-flat =: mix((vec3(1.06 0.98 0.8) * 0.86) hue 0.8) * step3 * 0.44
+  # The colours of the night are two: the blue of the dark and the yellow of lamps.
+  dark =: mix(vec3(0.02 0.035 0.075) (hue * 0.075) 0.72) * (0.55 + step3)
+  lit-up =: mix((vec3(1 0.72 0.26) * 0.72) (hue * 0.36) 0.5) * step3
+  night-flat =: mix(dark lit-up smoothstep(0.15 0.7 warm))
+  flat =: mix(day-flat night-flat night)
+  q =: vec2((xy.x + xy.y) (xy.x - xy.y)) * (0.7071 / 4.6)
+  d =: length((fract(q) - 0.5))
+  size =: 0.74 * smoothstep(mix(0.62 0.7 night) mix(0.12 0.1 night) tone)
+  dots =: smoothstep((size + 0.09) (size - 0.09) d) * step(0.02 size)
+  =>: mix(flat mix(vec3(0.02 0.014 0.012) vec3(0.003 0.004 0.011) night) dots)
+
+# Where the depth bends, at the rim of things and in their corners: how much of a
+# pen line there is.
+defshader-fn edge-line(uv xy size):
   wob =: (vec2(noise2((xy / 7)) noise2(((xy / 7) + 70))) - 0.5) * 0.9
   one =: fwidth(uv)
   wide =: max(1 floor(((1 / (one.y * size.y)) + 0.1)))
@@ -457,13 +499,96 @@ defshader ink(uv color):
   bend =: abs(((l + r) - (2 * mid))) + abs(((u + d) - (2 * mid)))
   near =: 1 / max(max(max(l r) max(u d)) mid)
   line =: smoothstep(0.0016 0.0045 ((bend / mid) * clamp((60 / near) 0.3 2.2))) * smoothstep(300 200 near) * smoothstep(55 47 length(min(abs(world-at(at).xz) vec2(90 90))))
-  ink =: mix(vec3(0.023 0.015 0.011) vec3(0.004 0.006 0.02) night)
-  drawn =: mix(c.rgb ink (line * mix(0.9 0.55 smoothstep(45 130 near))))
-  # The sheet's own grain, and a little more ink towards the rim.
-  grain =: 0.95 + (0.06 * noise2((xy * 0.9))) + (0.035 * noise2((xy * vec2(0.05 0.6))))
-  # Rain is ruled across the sheet in long thin lines at two slants.
+  =>: line * mix(0.9 0.55 smoothstep(45 130 near))
+
+defshader-fn pen(night): mix(vec3(0.023 0.015 0.011) vec3(0.004 0.006 0.02) night)
+
+# Rain is ruled across the sheet in long thin lines at two slants.
+defshader-fn rained(c xy rain night):
   fine =: max(rain-at(xy 0.16 7 150 5.2) rain-at((xy + 300) 0.1 11 230 6.4))
-  grey =: dot(drawn vec3(0.3 0.55 0.15))
-  dull =: mix(drawn (mix(drawn vec3(grey grey grey) 0.35) * vec3(0.6 0.66 0.75)) rain)
-  wetted =: mix(dull mix(vec3(0.03 0.035 0.05) vec3(0.3 0.36 0.5) night) (fine * rain * 0.5))
-  =>: vec4((wetted * grain) 1)
+  grey =: dot(c vec3(0.3 0.55 0.15))
+  dull =: mix(c (mix(c vec3(grey grey grey) 0.35) * vec3(0.6 0.66 0.75)) rain)
+  =>: mix(dull mix(vec3(0.03 0.035 0.05) vec3(0.3 0.36 0.5) night) (fine * rain * 0.5))
+
+# The sheet's own grain, and a little more ink towards the rim.
+defshader-fn sheet-grain(xy): 0.95 + (0.06 * noise2((xy * 0.9))) + (0.035 * noise2((xy * vec2(0.05 0.6))))
+
+# A coloured print with a pen line, as the game has it.
+defshader ink(uv color):
+  =>: vec4((rained(mix(sample(uv).rgb pen(night) edge-line(uv xy size)) xy rain night) * sheet-grain(xy)) 1)
+
+# An adventure comic: solid black, dots and few colours.
+defshader comic(uv color):
+  =>: vec4((rained(mix(printed(sample(uv).rgb xy night) pen(night) edge-line(uv xy size)) xy rain night) * sheet-grain(xy)) 1)
+
+# A lithographed travel poster: flat fields of few colours without an outline, and
+# between two tones not a blend but the grain of the stone.
+defshader litho(uv color):
+  c =: sample(uv).rgb
+  lum =: dot(c vec3(0.3 0.55 0.15))
+  hue =: c / max(lum 0.004)
+  # How the eye sees it, from 0 to 1; the night is printed lighter than it is.
+  tone =: pow(max(lum 0) 0.4545) * mix(1.02 1.5 night)
+  stone =: (hash2(floor((xy * 1.6))) * 0.62) + (noise2((xy * 0.8)) * 0.38)
+  steps =: 5
+  held =: (floor(((tone * steps) + 0.3 + (stone * 0.4))) / steps)
+  level =: mix(held tone 0.4)
+  flat =: hue * pow(level 2.2)
+  # Everything leans to the same inks: cream in the light, teal in the dark.
+  inks =: mix(mix(vec3(0.045 0.1 0.11) vec3(0.95 0.78 0.5) level) mix(vec3(0.006 0.045 0.065) vec3(0.1 0.42 0.4) smoothstep(0 0.9 level)) night)
+  warm =: smoothstep(0.9 1.9 (hue.r / max(hue.b 0.05)))
+  # What a lamp reaches is cream, the rest of the night is teal.
+  lamp =: smoothstep(0.045 0.16 lum) * warm
+  toned =: mix(mix((flat * 1.08) inks 0.2) mix(mix(flat inks mix(0.72 0.3 warm)) (vec3(0.8 0.6 0.27) * (0.45 + (0.65 * level))) (lamp * 0.7)) night)
+  soft =: edge-line(uv xy size) * 0.28
+  =>: vec4((rained(mix(toned (toned * 0.3) soft) xy rain night) * (0.95 + (0.09 * stone))) 1)
+
+# The mean of one side of a brush's print, and in w how uneven it is.
+defshader-fn dab(uv a b):
+  c0 =: sample((uv + (a * 0.5))).rgb
+  c1 =: sample((uv + a)).rgb
+  c2 =: sample((uv + b)).rgb
+  c3 =: sample((uv + ((a + b) * 0.7))).rgb
+  m =: (c0 + c1 + c2 + c3) * 0.25
+  e =: abs((c0 - m)) + abs((c1 - m)) + abs((c2 - m)) + abs((c3 - m))
+  =>: vec4(m (e.r + e.g + e.b))
+
+# Gouache in a picture book: dabs with firm edges, a thin pencil line that breaks
+# off, the tooth of the paper, and air that thickens with distance.
+defshader gouache(uv color):
+  drift =: (vec2(noise2((xy / 9)) noise2(((xy / 9) + 40))) - 0.5) * 1.5
+  at =: uv + (drift / size)
+  turn =: noise2((xy / 46)) * 6.3
+  r =: 1.9
+  a =: (vec2(cos(turn) sin(turn)) * r) / size
+  b =: (vec2((0 - sin(turn)) cos(turn)) * r) / size
+  d0 =: dab(at a b)
+  d1 =: dab(at b (0 - a))
+  d2 =: dab(at (0 - a) (0 - b))
+  d3 =: dab(at (0 - b) a)
+  s0 =: 1 / (0.0004 + (d0.w * d0.w))
+  s1 =: 1 / (0.0004 + (d1.w * d1.w))
+  s2 =: 1 / (0.0004 + (d2.w * d2.w))
+  s3 =: 1 / (0.0004 + (d3.w * d3.w))
+  c =: ((d0.rgb * s0) + (d1.rgb * s1) + (d2.rgb * s2) + (d3.rgb * s3)) / (s0 + s1 + s2 + s3)
+  # Dry bristles leave streaks along the stroke.
+  along =: (xy.x * cos((turn * 0.5))) + (xy.y * sin((turn * 0.5)))
+  over =: (xy.y * cos((turn * 0.5))) - (xy.x * sin((turn * 0.5)))
+  bristle =: noise2(vec2((along / 26) (over / 1.7)))
+  tooth =: noise2((xy * 0.75))
+  lum =: dot(c vec3(0.3 0.55 0.15))
+  body =: mix(vec3(lum lum lum) c mix(0.9 1.05 night)) * (0.86 + (0.2 * bristle) + (0.1 * tooth))
+  far =: smoothstep(45 150 (1 / max(depth(uv) 0.0001)))
+  air =: mix(vec3(0.62 0.66 0.62) vec3(0.05 0.085 0.15) night)
+  hazed =: mix(body air (0.06 + (0.3 * far)))
+  # Chalk in the light, blue in the shade.
+  tinted =: hazed + (mix(vec3(0.012 0.012 0.02) vec3(0.004 0.008 0.02) night) * (1 - smoothstep(0 0.2 lum)))
+  pencil =: edge-line(uv xy size) * smoothstep(0.3 0.62 noise2((xy / 5))) * 0.62
+  =>: vec4((rained(mix(tinted (pen(night) + 0.02) pencil) xy rain night) * sheet-grain(xy)) 1)
+
+# The styles the seals on the right offer.
+STYLES =::
+- {name: As before, sign: '原', post: ink, plain: 0}
+- {name: Lithograph, sign: '石', post: litho, plain: 1}
+- {name: Gouache, sign: '粉', post: gouache, plain: 0}
+- {name: Ink and dots, sign: '墨', post: comic, plain: 0}

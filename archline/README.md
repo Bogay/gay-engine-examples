@@ -47,11 +47,18 @@ Eaveline's README tells how lines become pieces and pieces meshes. What is diffe
 - **One table says what a kind of piece is** (`src/39-kinds.ys`): its shape, how far it reaches behind and
   before its line, its height and its sound.
 
+## The wall of tiles
+
+A row of shops with two floors or more has a wall of glazed tiles at one end, if there is room before it. The seal 磚
+shows near it, and a click opens it: every tile holds a quarter of a flower, and a click turns it. When all of it
+joins, the album has a page on such tiles. The wall keeps the tiles as they were left, also in a town that is
+saved or copied (`src/33-tiles.ys`, `src/46-tiles.ys`). There are four ways to lay them.
+
 ## Truth and play
 
 It is a toy with the air of a time, not a model of a place. The first electric light in Taipei and the brick
 and stucco fronts belong to the years after 1905. The boards over the shops carry strokes, not
-words, and nobody in it is a real person.
+words, and nobody in it is a real person. Glazed tiles came a few years later, from about 1915; the album says so.
 
 ## Tests
 
