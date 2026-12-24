@@ -1,0 +1,157 @@
+!ys-0
+
+# On a walk one can go aboard a boat: a click on one near the bank, or Space, which also calls one
+# that is far off. Aboard they sit at the bow and look round while the boat goes its way, through
+# locks and under bridges, and Space or a click on the bank puts them ashore.
+#
+#   s.stroll.boat  {"n" which of s.boats "line" the river it is on "heading" the way it goes, "t" since
+#                   when}, nil on foot
+#   s.stroll.bank  since when a boat's river is near, for the words that tell of it
+#   A boat that was called has "call" the point of its river where somebody waits, "was" its own
+#   speed and, once there, "stay" the time until which it waits.
+
+# How many metres before a boat's middle one sits, how high over the banks the eyes are, and how
+# far to the side one leans.
+SEAT =: vector(1.25 0.62 0)
+NEAR-BOAT =: 7         # metres to a boat that one can board
+NEAR-WATER =: 7        # metres to a river from where one calls
+CALLED =: 6            # metres a second that a called boat makes
+WAITS =: 14            # seconds that it stays
+
+# The boats with their places: [n boat spot].
+defn boats-about(s): map-indexed(\(vector(_1 _2 boat-spot(s _2))) s.boats)
+defn off-from(w at): p-dist(vector(w.x w.z) vector(at.0 at.2))
+
+defn boat-near(s):
+  w =: s.stroll
+  near =: filter(\(off-from(w _.2) < NEAR-BOAT) boats-about(s))
+  =>: first(sort-by(\(off-from(w _.2)) near))
+
+# The boat that the pointer is on: the ray goes past its middle within its size, and no house
+# is before it.
+defn boat-under(s m):
+  ray =: cam3-ray(s.cam m.x m.y W H)
+  past =:
+    fn([_ _ at]):
+      to =: v3-sub(vector(at.0 at.1 at.2) ray.origin)
+      far =: v3-dot(to ray.dir)
+      =>: if((far < 0) 99 v3-len(v3-sub(to v3-scale(ray.dir far))))
+  boat =: first(filter(\((past(_) < 1.7) && (off-from(s.stroll _.2) < (NEAR-BOAT + 4))) boats-about(s)))
+  hit =: when(boat aim-at(s ray))
+  =>: when(not((hit && (hit.t < (p-dist(vector(ray.origin.0 ray.origin.2) vector(boat.2.0 boat.2.2)) - 2)))) boat)
+
+# Where on its river the water is nearest to a walker: [line's id, point, metres], for rivers with boats.
+defn water-near(s):
+  w =: s.stroll
+  ids =: distinct(map(\(_.line) s.boats))
+  at =:
+    fn(id):
+      pts =: get(s.lines id).pts
+      far =: \(p-dist(vector(w.x w.z) nth(pts _)))
+      i =: apply(min-key far range(count(pts)))
+      =>: vector(id i far(i))
+  close =: filter(\(_.2 < NEAR-WATER) map(at filter(\(get(s.lines _)) ids)))
+  =>: first(sort-by(last close))
+
+# ---- going aboard and ashore
+
+defn aboard(s [n boat at]):
+  w =: merge(s.stroll hash-map("boat" hash-map("n" n "line" boat.line "heading" at.3 "t" s.t) "goal" nil "bank" nil "yaw" (at.3 + 3.14159) "pitch" -0.06))
+  =>: merge(s hash-map("stroll" w "swoop" hash-map("cam" s.cam "t" s.t) "boats" vec(map-indexed(\(if((_1 == n) freed(_2) _2)) s.boats))))
+
+# The nearest place to p where they can stand, at most 8 m from the boat.
+defn ashore-at(s p):
+  w =: s.stroll
+  spots =: for([r [2.6 3.4 4.2 5 6 7 8] k range(16)] vector((w.x + (r * cos((k * 0.3927)))) (w.z + (r * sin((k * 0.3927))))))
+  =>: some(\(when(not(blocked?(s _.0 _.1)) _)) sort-by(\(p-dist(p _)) spots))
+
+defn ashore(s p):
+  w =: s.stroll
+  at =: ashore-at(s p)
+  if at:
+    then: merge(s hash-map("stroll" merge(w hash-map("boat" nil "bank" nil "x" at.0 "z" at.1 "y" (floor-at(s at.0 at.1) + EYES))) "swoop" hash-map("cam" s.cam "t" s.t)))
+    else: merge(s hash-map("note" "There is no place to land here." "note-t" s.t))
+
+# ---- a boat that is called
+
+defn freed(boat): if(boat.was merge(boat hash-map("v" (if((boat.v < 0) -1 1) * abs(boat.was)) "call" nil "was" nil "stay" nil)) boat)
+
+# The boat of that river which is nearest to point i sets out for it.
+defn called(s [id i _]):
+  mine =: filter(\(nth(s.boats _).line == id) range(count(s.boats)))
+  n =: first(sort-by(\(abs((nth(s.boats _).i - i))) mine))
+  call =: \(let([b freed(_)] merge(b hash-map("call" clamp(i (b.from || 0) (b.to || i)) "was" b.v "stay" nil))))
+  =>: assoc(s "boats" vec(map-indexed(\(if((_1 == n) call(_2) freed(_2))) s.boats)))
+
+# It goes there faster than it is used to, stays for a while and goes its way again.
+defn heeding(s boat):
+  gap =: when(boat.call (boat.call - boat.i))
+  cond:
+    nil?(gap): boat
+    (boat.stay && (s.t > boat.stay)): freed(boat)
+    boat.stay: boat
+    (abs(gap) < 0.8): merge(boat hash-map("stay" (s.t + WAITS) "v" (if((boat.v < 0) -1 1) * 0.001)))
+    else: assoc(boat "v" (if((gap < 0) -1 1) * clamp((abs(gap) * 0.6) 0.8 CALLED)))
+defn boats-heed(s): if(some(\(_.call) s.boats) assoc(s "boats" mapv(\(heeding(s _)) s.boats)) s)
+
+# ---- a moment aboard
+
+# How high the eyes are at x, z that would be at y: they duck for a bridge, before it is over them.
+LOW =: 0.62            # metres from its floor down to the eyes
+defn ducked(s x z y):
+  under =:
+    fn(y p):
+      u v =: in-piece(p x z)
+      k =: u / p.len
+      near =: smooth-k(((3.6 - abs(v)) / 1.8))
+      =>: if((-0.1 < k < 1.1) (y - (near * max(0 (y - ((p.at.1 + bridge-y(p clamp(k 0 1))) - LOW))))) y)
+  =>: reduce(under y mapcat(val s.bridges))
+
+# The boat that one sits in, or nil when it went with its river.
+defn own-boat(s): let([b s.stroll.boat boat get(s.boats b.n)] when((boat && (boat.line == b.line)) boat))
+
+defn ride-step(s in):
+  w =: s.stroll
+  boat =: own-boat(s)
+  if nil?(boat):
+    then: ashore(s vector(w.x w.z))
+    else:
+      m =: in.mouse
+      dt =: min(0.1 in.dt)
+      at =: boat-spot(s boat)
+      off =: near-turn(w.boat.heading at.3) - w.boat.heading
+      # The view swings round with it, also at the river's end, where a boat turns at once.
+      turned =: off * (1 - clojure::math/exp((-2.5 * dt)))
+      heading =: w.boat.heading + turned
+      look =: looked-round(s in)
+      seat high aside =: ours(s "seat") || SEAT
+      x =: at.0 + (seat * sin(heading)) + (aside * cos(heading))
+      z =: at.2 + ((seat * cos(heading)) - (aside * sin(heading)))
+      w =: merge(w hash-map(
+        "x" x "z" z "y" ducked(s x z (at.1 + high + (0.04 * sin(((s.t * 1.7) + boat.i)))))
+        "yaw" (look.yaw + turned) "pitch" look.pitch "drag" when(m.down look.drag) "goal" nil
+        "boat" assoc(w.boat "heading" heading)))
+      s =: merge(s hash-map("stroll" w "at" hash-map("x" w.x "z" w.z "yaw" w.yaw "pitch" w.pitch "dist" 19) "cam" eyes-cam(w) "point" nil "aim" nil "fingers" nil "drag" nil))
+      =>: cond(
+        in.pressed.space ashore(s vector(w.x w.z))
+        look.click ashore(s (sent-to(s m) || vector(w.x w.z)))
+        true s)
+
+# What Space does on foot, and the time since when a boat could be had.
+defn bank-step(s in):
+  w =: s.stroll
+  water =: when(seq(s.boats) water-near(s))
+  s =: assoc(s "stroll" assoc(w "bank" when(water (w.bank || s.t))))
+  near =: when((water && in.pressed.space) boat-near(s))
+  =>: cond(
+    near aboard(s near)
+    (water && in.pressed.space) merge(called(s water) {"note" "A boat is on its way to you." "note-t" s.t})
+    true s)
+
+# What the sheet says of it, or nil.
+defn bank-words(s):
+  w =: s.stroll
+  =>: cond(
+    (w.boat && ((s.t - w.boat.t) < 9)) "Drag to look round. Space or a click on the bank puts you ashore, C or Esc goes back up."
+    (w.bank && ((s.t - w.bank) < 7)) "Click a boat to go aboard, or press Space and one comes to you."
+    true nil)
