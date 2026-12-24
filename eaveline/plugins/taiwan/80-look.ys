@@ -1,0 +1,131 @@
+!ys-0
+
+# Taiwan's own shaders. `taiwan/town` draws all that is built, `taiwan/leaves` the
+# trees and `taiwan/backdrop` the sky (src/60-view.ys); each takes night (0 to 1), the
+# first two season and snow too, which are always 1 and 0 here.
+
+# Bricks in a running bond, their joints pale, each burnt its own red.
+defshader-fn taiwan/brick(u v aa):
+  row =: floor((v / 0.17))
+  x =: (u / 0.46) + (0.5 * (row - (2 * floor((row / 2)))))
+  tone =: hash2(vec2(floor(x) (row + 9)))
+  near =: smoothstep(0.09 0.03 aa)
+  base =: mix(vec3(0.66 0.31 0.21) (vec3(0.68 0.33 0.22) * (0.78 + (0.42 * tone))) near)
+  joint =: max(town/rule(v 0.17 0.012 aa) town/rule((x * 0.46) 0.46 0.012 aa))
+  =>: mix(base vec3(0.83 0.7 0.56) (joint * 0.75 * near))
+
+# Curved red tiles: a round roll and a flat pan by turns, down the slope.
+defshader-fn taiwan/red-tiles(u v aa):
+  roll =: u / 0.34
+  row =: v / 0.42
+  tone =: hash2(vec2(floor(roll) floor(row)))
+  round =: sin((3.14159 * fract(roll)))
+  base =: vec3(0.71 0.36 0.23) * (0.8 + (0.24 * tone * smoothstep(0.4 0.1 aa)) + (0.2 * round * smoothstep(0.4 0.1 aa)))
+  =>: mix(base vec3(0.33 0.15 0.12) max((town/rule(u 0.34 0.022 aa) * 0.85) (town/rule((v + (0.05 * round)) 0.42 0.012 aa) * 0.5)))
+
+defshader-fn taiwan/paving(u v aa): mix((vec3(0.72 0.46 0.35) * (0.86 + (0.2 * hash2(vec2(floor((u / 0.4)) floor((v / 0.4))))))) vec3(0.42 0.26 0.2) (max(town/rule(u 0.4 0.01 aa) town/rule(v 0.4 0.01 aa)) * 0.7))
+
+# Washed stone: lime with grit in it, streaked by the rain.
+defshader-fn taiwan/stucco(p u v): mix(vec3(0.87 0.82 0.72) vec3(0.66 0.64 0.58) (0.7 * smoothstep(0.45 0.85 noise2(vec2((u * 5) ((v * 0.7) + p.y)))))) * (0.95 + (0.08 * noise3((p * 6))))
+
+# Green shutters of slats that stand half open: u from 0 to 1 across both leaves.
+defshader-fn taiwan/window(u v aa night):
+  off =: abs((u - 0.5))
+  slat =: town/rule(v 0.11 0.02 aa) * step(off 0.44) * step(0.06 off)
+  frame =: max(max(step(0.44 off) step(off 0.045)) (town/rule((v - 0.6) 2.0 0.035 aa) * 1))
+  day =: mix(vec3(0.27 0.42 0.36) vec3(0.12 0.18 0.17) (slat * 0.85))
+  =>: mix(mix(day (vec3(1 0.72 0.36) * (0.5 + (0.5 * slat))) (night * 0.85)) vec3(0.62 0.68 0.55) (frame * 0.85))
+
+# Vases of green glaze in a row, dark between them.
+defshader-fn taiwan/vases(u v aa):
+  x =: abs((fract((u / 0.24)) - 0.5)) * 0.24
+  wide =: 0.045 + (0.05 * sin((3.14159 * clamp((v / 0.4) 0 1))))
+  =>: mix(vec3(0.2 0.16 0.14) (vec3(0.25 0.5 0.42) * (0.85 + (1.6 * (0.1 - x)))) smoothstep((wide + aa) (wide - (aa * 0.5)) x))
+
+# Strokes of gold that look like writing from afar.
+defshader-fn taiwan/sign(p u v aa):
+  q =: vec2(u v) * 13
+  a =: step(0.52 noise2(((q * vec2(0.6 2.2)) + floor((p.x * 0.7)))))
+  b =: step(0.6 noise2(((q * vec2(2.4 0.6)) + 31)))
+  =>: mix(vec3(0.17 0.11 0.1) vec3(0.86 0.66 0.3) (max(a b) * smoothstep(0.16 0.04 aa) * 0.9))
+
+defshader taiwan/town(uv color):
+  m =: floor((uv.y / 16))
+  v =: uv.y - (m * 16) - 0.5
+  u =: uv.x
+  aa =: length(fwidth(world-pos)) * 0.6
+  p =: world-pos
+  n =: world-normal
+  # Read here, as a picture's sharpness comes from its neighbours on the screen.
+  painting =: pow(image("pictures" vec2(u v)).rgb vec3(0.4545 0.4545 0.4545))
+  tile =: pow(image("glaze" vec2(u v)).rgb vec3(0.4545 0.4545 0.4545))
+  # The numbers are those of 10-materials.ys. As in town/material, only one is worked out.
+  base =:
+    reduce _ vec3(0 0 0) range(1):
+      fn(none once):
+        cond:
+          (m < 20.5): town/material(m u v aa p n night season)
+          (m < 23.5): vec3(0.93 0.7 0.27)
+          (m < 24.5): taiwan/brick(u v aa)
+          (m < 25.5): taiwan/red-tiles(u v aa)
+          (m < 26.5): taiwan/paving(u v aa)
+          (m < 27.5): taiwan/stucco(p u v)
+          (m < 28.5): taiwan/window(u v aa night)
+          (m < 29.5): taiwan/vases(u v aa)
+          (m < 30.5): taiwan/sign(p u v aa)
+          (m < 31.5): vec3(0.76 0.5 0.38) * (0.92 + (0.12 * noise3((p * 2))))
+          (m > 33.5): tile
+          (m > 32.5): painting
+          else: vec3(0.68 0.64 0.36) * (0.84 + (0.24 * hash(floor((p.x * 9)))))
+  =>: town/built(base color.rgb m p n night snow sunlit if((m > 27.5) if((m < 28.5) 0.85 0) 0))
+
+defshader taiwan/leaves(uv color):
+  kind =: param(float)     # `look` in 30-trees.ys: 0 banyan, 1 palm, 2 willow
+  p =: world-pos
+  rough =: noise3((p * if((kind > 1.5) vec3(9 1.1 9) vec3(5.5 7 5.5))))
+  low =: if((kind < 0.5) vec3(0.17 0.33 0.22) if((kind < 1.5) vec3(0.28 0.45 0.22) vec3(0.42 0.54 0.28)))
+  # They are green all year, and the season is read as the ground's shader has it too.
+  up =: if((kind < 0.5) vec3(0.33 0.5 0.28) if((kind < 1.5) vec3(0.47 0.63 0.3) vec3(0.62 0.72 0.38))) + (season * 0.0)
+  =>: town/leaves(low up rough p world-normal (length(fwidth(p)) * 0.6) night snow sunlit)
+
+# And round an electric lamp: whiter, further, and too bright to look at.
+defshader taiwan/electric(uv color):
+  d =: distance(uv vec2(0.5 0.5)) * 2
+  a =: clamp((1 - d) 0 1)
+  core =: smoothstep(0.09 0.03 d)
+  =>: vec4((((vec3(1 0.8 0.42) * a * a * 0.42) + (vec3(1 0.95 0.8) * core)) * night) 1)
+
+# One mountain at `at` round the sky.
+defshader-fn taiwan/hump(a at wide high): high * exp((0 - (((a - at) * (a - at)) / (wide * wide))))
+
+defshader taiwan/backdrop(uv color):
+  yaw =: param(float)
+  pitch =: param(float)
+  moon =: param(float)
+  az =: (((uv.x - 0.5) * 0.95) - yaw) + 0.7
+  el =: ((0.5 - uv.y) * 0.56) - pitch
+  paper =: vec3(0.945 0.89 0.76)
+  # Bokashi: the block is wiped at the top, so the blue fades down the sheet.
+  band =: smoothstep(0.34 0.0 (uv.y + ((noise2((uv * vec2(3 9))) - 0.5) * 0.05)))
+  sky =: mix(paper vec3(0.2 0.37 0.55) (band * 0.9))
+  dawn =: smoothstep(0.2 0 abs((uv.y - 0.4))) * 0.4
+  day =: mix(sky vec3(0.94 0.7 0.45) dawn)
+  dark =: mix(vec3(0.2 0.27 0.42) vec3(0.07 0.11 0.24) smoothstep(0.6 0.05 uv.y))
+  star =: step(0.9975 hash2(floor((uv * vec2(420 236))))) * smoothstep(0.5 0.1 uv.y)
+  base =: mix(day (dark + (star * 0.6)) night)
+  # By night the full moon stands beside the mountain.
+  m-az =: (fract((((az - 0.36) / 6.28319) + 0.5)) - 0.5) * 6.28319
+  m-d =: length(vec2(m-az (el - 0.09)))
+  halo =: exp((0 - (m-d * 14))) * 0.45
+  face =: vec3(0.98 0.93 0.76) * (0.9 + (0.12 * noise2((vec2(az el) * 90))))
+  base =: mix((base + (vec3(0.5 0.45 0.3) * halo * moon)) face (smoothstep(0.0345 0.0335 m-d) * moon))
+  # A long mountain with a hump at one end across the river, and the hills in the
+  # mist before it.
+  a =: (fract(((az / 6.28319) + 0.5)) - 0.5) * 6.28319
+  back =: taiwan/hump(a 0.05 0.13 0.075) + taiwan/hump(a 0.3 0.2 0.05) + taiwan/hump(a -0.25 0.2 0.038) + taiwan/hump(a 1.3 0.35 0.07) + taiwan/hump(a 1.9 0.3 0.055) + taiwan/hump(a -1.6 0.4 0.06) + (0.008 * noise((az * 40)))
+  far =: smoothstep(0 0.0025 (back - el)) * smoothstep(-0.05 0.05 el)
+  base =: mix(base mix(vec3(0.42 0.52 0.56) vec3(0.13 0.17 0.31) night) (far * 0.88))
+  ridge =: 0.012 + (0.03 * noise(((az * 5) + 3))) + (0.008 * noise((az * 23)))
+  hill =: smoothstep(0 0.003 (ridge - el)) * smoothstep(-0.05 0.03 el)
+  base =: mix(base mix(vec3(0.56 0.65 0.62) vec3(0.13 0.18 0.3) night) (hill * 0.8))
+  =>: vec4(town/print(base) 1)

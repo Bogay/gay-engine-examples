@@ -63,10 +63,12 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 
 `tests/hand.ys` checks saving and undo while the hand holds something.
 
-`tests/cultures.ys` has a stand-in for a second culture, and checks that a town, its pieces, its save, undo and the album go by
+`tests/taiwan.ys` does for `plugins/taiwan/` what `tests/eaveline.ys` does for Edo. It begins with `into-culture(test-init(1) "taiwan")`.
+
+`tests/cultures.ys` has a stand-in for another culture, and checks that a town, its pieces, its save, undo and the album go by
 the culture that the town is of. `s.culture` is its name, `s.found` holds `{culture ids}`, and `into-culture` changes it.
 
-`tests/land.ys` makes a few towns at random, with hills, and checks rules on all of them. After a change to what
+`tests/land.ys` makes a few towns at random, of each culture in turn, with hills, and checks rules on all of them. After a change to what
 stands on the ground, run many more: `GAY=path/to/gay python3 tools/eaveline_hunt.py --towns 100 --minutes 5` (about 5 s a town).
 It prints a town that breaks a rule as a few steps; mend the game, then put those steps in `KEPT`. With `--speed` it times
 updates while the hand heaps in a town, and fails when they are slow. A new rule is a function that
@@ -82,8 +84,8 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   needs is one in `edo/LINES` (`src/41-kinds.ys` explains them). A rule never names a new building.
 - A piece needn't stand with its middle on its line: ask `span-of(p key other)`, not `half-of`, for what lies behind
   and before it. Houses of a line with `depth` differ in depth (`"deep"` in the piece, `depth-of` in `src/20-plan.ys`).
-  Edo has neither, nor arcades (`src/41-arcade.ys`); `tests/cultures.ys` tries all three with a stand-in, "south".
-- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`. A plugin loads before `src/`: its functions may
+  Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, and so has the stand-in "south" in `tests/cultures.ys`.
+- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`. A plugin loads before `src/`: its functions may
   call the rules and the building kit, its values at the top of a file may not. `python3 tools/eaveline_names.py`
   finds a culture's name in `src/`. What the rules ask of a culture is listed in `src/05-culture.ys`; a new key goes
   there, in `90-culture.ys` and in `ASKED` in `tests/eaveline.ys`.

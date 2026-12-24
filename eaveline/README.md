@@ -11,7 +11,7 @@ hint only when asked.
 It was inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_Glade/) by Pounce Light:
 drawing walls that build themselves, and a path that opens a way through them. It is not connected with
 that game or its makers. All of its code, shapes, texts and sounds were made for this example; the
-font is Yuji Syuku (`assets/yuji-OFL.txt`).
+fonts are Yuji Syuku (`assets/yuji-OFL.txt`) and LXGW WenKai TC (`assets/kai-OFL.txt`).
 
 | | |
 |---|---|
@@ -42,8 +42,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
   maps, the pieces, and only pieces that differ from what stands are made again
   (`src/40-stand.ys`). Undo is the old list.
-- **Edo is a plugin** (`plugins/edo/`), and the rules in `src/` are for any culture. What a kind of piece is stands in
-  one of its tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
+- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910), and the rules in `src/` are for any culture. What a kind of piece is
+  stands in one of the plugin's tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
   lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`). Its trees, residents,
   signs and words are there too, and `90-culture.ys` hands all of it to the rules as one map.
 - **The start of a row never changes.** Lots are laid from its first point on with widths from its
@@ -99,12 +99,15 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_art.py` the
 sounds, the icon and the cut-down font. The font is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
+Taiwan's signs are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
+Its boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
+(Gemini) without any writing, and the words are set with the font.
 
 The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines. `tests/land.ys` makes towns at random, with hills, and asks of each
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys` the same for Taiwan. `tests/land.ys` makes towns at random, with hills, and asks of each
 whether everything stands on the ground, stairs lie where a path is steep, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
 the steps that do it. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs.

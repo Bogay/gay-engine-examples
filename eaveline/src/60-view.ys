@@ -9,6 +9,9 @@ defn look-params(s): hash-map("night" s.dusk "culture" s.culture "params" hash-m
 
 defn styled(cmd shader look): merge(cmd hash-map("unlit" true "shader" (get(look.shaders shader) || shader) "params" look.params))
 
+# The mesh of a thing, a tree's part or a person. Two cultures may each have a willow.
+defn mesh-of(look name): str(look.culture "/" name)
+
 # A piece's own commands. k is nil once it has settled.
 defn piece-view(look e k):
   p =: e.p
@@ -30,7 +33,7 @@ defn prop-batches(look props):
   =>:
     mapv _ group-by(first props):
       fn([kind all]):
-        styled: hash-map("mesh" kind "meshes" vec(mapcat(\(vector(_.1 _.2 _.3)) all)) "rots" mapv(\(nth(_ 4)) all) "scales" mapv(\(nth(_ 5)) all)) "town" look
+        styled: hash-map("mesh" mesh-of(look kind) "meshes" vec(mapcat(\(vector(_.1 _.2 _.3)) all)) "rots" mapv(\(nth(_ 4)) all) "scales" mapv(\(nth(_ 5)) all)) "town" look
 
 defn tree-scale(s tree): tree.size * max(0.01 spring(((s.t - tree.born) / 0.6)))
 
@@ -40,8 +43,8 @@ defn tree-batches(s look trees):
       fn([kind all]):
         cmd =: hash-map("meshes" vec(mapcat(\(vector(_.x (land-y(s.grid _.x _.z) - 0.05) _.z)) all)) "rots" mapv(\(_.turn) all) "scales" mapv(\(tree-scale(s _)) all))
         =>: vector(
-          styled(assoc(cmd "mesh" str(kind "-trunk")) "town" look)
-          styled(assoc(cmd "mesh" str(kind "-leaves")) "leaves" assoc-in(look ["params" "kind"] get-in(ours(s "trees") [kind "look"]))))
+          styled(assoc(cmd "mesh" mesh-of(look str(kind "-trunk"))) "town" look)
+          styled(assoc(cmd "mesh" mesh-of(look str(kind "-leaves"))) "leaves" assoc-in(look ["params" "kind"] get-in(ours(s "trees") [kind "look"]))))
 
 # ---- the picture of the ground from above that its shader reads
 
@@ -94,8 +97,19 @@ defn marks-view(s):
   yard-ponds =: filter(fn([pond] some(\(ringed?(_ first(pond))) forts)) ponds)
   filled =: fn([rings] mapv(\(hash-map("poly" mark-points(_) "color" vector(0 1 0) "blend" "add")) rings))
   of =: \(mapv(fn([l] l.pts) filter(fn([l] ((l.kind == _) && (count(l.pts) > 1))) vals(s.lines))))
+  # The ground of a house is as deep as the house where that has a depth of its own.
+  deep plain =: vector(filter(fn([e] e.p.deep) vals(s.stand)) remove(fn([e] e.p.deep) vals(s.stand)))
+  yards =:
+    mapv _ deep:
+      fn(e):
+        p =: e.p
+        c =: cos(p.yaw)
+        n =: sin(p.yaw)
+        at =: fn([x z] vector((p.at.0 + (c * x) + (n * z)) ((p.at.2 - (n * x)) + (c * z))))
+        back =: 0 - p.deep
+        =>: vector(at(0 0.4) at(p.len 0.4) at((p.len + (back * p.k1)) back) at((back * p.k0) back) at(0 0.4))
   lots =:
-    keep _ vals(s.stand):
+    keep _ plain:
       fn(e):
         p =: e.p
         c =: cos(p.yaw)
@@ -108,7 +122,9 @@ defn marks-view(s):
       filled(yard-ponds)
       mark-lines(of("path") [4.6 4 3.4 2.8 2.2] vector(FIFTH 0 0))
       mark-lines(of("river") [8.4 7.2 6 4.8 3.6] vector(0 FIFTH 0))
-      mark-lines(lots [8.2 7.4 6.6 6 5.6] vector(0 0 FIFTH)))))
+      mark-lines(lots [8.2 7.4 6.6 6 5.6] vector(0 0 FIFTH))
+      mapv(\(hash-map("poly" mark-points(_) "color" vector(0 0 1) "blend" "add")) yards)
+      mark-lines(yards [3.4 2.8 2.2 1.6 1] vector(0 0 FIFTH)))))
 
 # ---- what is kept: all of it is made again when something changes
 
@@ -125,7 +141,8 @@ defn still-view(s):
     "saplings" vec(remove(now s.trees))
     "smoky" filterv(\(of-kind(_.p "smoke")) still)
     "turning" filterv(\(of-kind(_.p "turns")) still)
-    "lamps" lamps-of(still ours(s "glows")))
+    "lamps" lamps-of(still ours(s "glows"))
+    "brights" when(ours(s "brights") lamps-of(still ours(s "brights"))))
 
 # A closed row has a yard, and a yard has a well.
 defn yard-things(s): concat(wells(s) rocks(s))
@@ -190,7 +207,7 @@ defn who-view(s look):
   bob =: fn([w] (0.05 * abs(sin((s.t * 7) + (w.look * 9)))))
   folk =: group-by(\(nth(crowd int(floor((_.1.look * count(crowd)))))) spots)
   boats =: map(\(spot-of(s _)) s.boats)
-  of =: fn([mesh all] styled(hash-map("mesh" mesh "meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) all)) "rots" mapv(\(nth(_ 3)) all)) "town" look))
+  of =: fn([mesh all] styled(hash-map("mesh" mesh-of(look mesh) "meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) all)) "rots" mapv(\(nth(_ 3)) all)) "town" look))
   =>: concat(
     map(\(of(key(_) map(fn([[p w]] vector(p.0 (p.1 + bob(w)) p.2 p.3)) val(_)))) folk)
     when((s.wet > 0.4) map(\(of(if(key(_) "umbrella" "umbrella-b") map(first val(_)))) group-by(\(_.1.look < 0.6) filter(\((get(_.0 4) || 0) < 0.4) spots))))
@@ -260,4 +277,5 @@ defn world-view(s):
     keep(identity vector(flakes-view(s look))))
 
 defn glows-view(s look):
-  =>: when(seq(s.still.lamps) vector(hash-map("billboards" s.still.lamps "billboard" "white" "w" 4.5 "h" 4.5 "blend" "add" "unlit" true "shader" "glow" "params" {"night" look.night})))
+  glow =: fn([at shader size] when(seq(at) vector(hash-map("billboards" at "billboard" "white" "w" size "h" size "blend" "add" "unlit" true "shader" shader "params" {"night" look.night}))))
+  =>: concat(glow(s.still.lamps "glow" 4.5) glow(s.still.brights look.shaders.bright 7))
