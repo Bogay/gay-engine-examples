@@ -1,0 +1,19 @@
+# References for Eaveline
+
+What is known about the real places, and how far the game keeps to it. One file for each place, one for people of history.
+
+| File | What is in it |
+|---|---|
+| [edo.md](edo.md) | houses, gates, vehicles |
+| [taiwan.md](taiwan.md) | shophouses, vehicles, posters |
+| [europe.md](europe.md) | the castle town: houses, vehicles |
+| [venice.md](venice.md) | boats, houses |
+| [yazd.md](yazd.md) | wind towers, animals, water |
+| [dong.md](dong.md) | drum tower, bridge, houses |
+| [people.md](people.md) | who may be met on a walk; it gives finds away |
+
+Every fact says how it is known: **read** (the page, photo or painting itself was looked at), **excerpt** (seen only in the text
+of a search result, so check it before building much on it) or **guess**. A new fact gets a link, the date it was read and one of the three.
+
+Pictures here are in the public domain or under a Creative Commons licence that allows it, with author and licence beside them, and small.
+All others are links. The Encyclopaedia Iranica keeps all rights: facts in one's own words and a link, nothing else.

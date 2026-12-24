@@ -1,0 +1,35 @@
+# The castle town, about 1500: references
+
+What the town in `plugins/europe/` is checked against: southern Germany and its neighbours. All sources were looked up on 2026-12-24.
+Status: **read** (the page or picture itself), **excerpt** (seen only in a search result), **guess**.
+This is the thinnest file here: measured houses were looked for and hardly found.
+
+## Houses (`20-house.ys`)
+
+| What | Real | In the game | Status, source |
+|---|---|---|---|
+| Ground floor, height | 3.5 to 4.5 m where it is a hall (Palatinate, Hesse) | `europe/GROUND` 2.9 | excerpt, [Arbeitskreis für Hausforschung](https://arbeitskreisfuerhausforschung.de) |
+| A floor stands out by | no general figure found | `europe/JETTY` 0.3 on each floor, none on houses with a stepped gable | the game's is a guess |
+
+- Each floor is a frame of its own, set on the ends of the joists below, and so can stand out. That way of building became usual in the
+  15th century (excerpt). At a corner a beam runs out slantwise under both overhangs; brackets hold the corner posts
+  (read, [Wikipedia](https://en.wikipedia.org/wiki/Jettying)).
+- Towns came to forbid overhangs: Rouen did in 1520, for the air and against the plague (read, the same page).
+
+## On the road (`37-roads.ys`)
+
+![A hay wagon](photos/europe-hay-wagon-1515.jpg)
+
+From an early copy of Bosch's
+[Haywain](https://commons.wikimedia.org/wiki/File:The_Haywain_Triptych_after_Jheronimus_Bosch_El_Escorial.jpg), 1510s, public domain,
+cut out. Brabant, not Germany, but the right years.
+
+Seen in the picture: a wagon on four wheels, the front and the back ones of nearly the same size, each with about ten
+thin spokes, a thick hub and a broad wooden rim. A wheel comes up to about the chest of the people beside it.
+
+| What | Size | Status, source |
+|---|---|---|
+| Vehicles in towns | carts on two wheels and wagons on four; teams of two, three or four horses | read, [Wikipedia](https://en.wikipedia.org/wiki/Horses_in_the_Middle_Ages) |
+| Draught horse | 1.32 to 1.42 m at the shoulder, smaller than today's; pulls 230 to 270 kg | read, the same page |
+| Wheel of a cart, about 1500 | 0.9 m across | excerpt, a dealer's page, weak |
+| Pack ponies | trains of 12 to 40, about 110 kg on each, the first with a bell (England) | read, [Wikipedia](https://en.wikipedia.org/wiki/Packhorse) |

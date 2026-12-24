@@ -231,6 +231,9 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 
 ## Files
 
+[`references/`](references/README.md) keeps what is known about the real places and people, with sizes, sources and how sure each fact is
+(its page on people gives finds away).
+
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
 `data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_dong.py` those in `data/dong.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
