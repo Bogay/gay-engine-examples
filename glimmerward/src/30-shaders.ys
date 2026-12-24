@@ -594,3 +594,103 @@ defshader sever-split(uv color):
   c =: sample((uv - ((d / vec2(aspect 1)) * (side * amount))))
   seam =: 1 - smoothstep(0 (0.003 + (amount * 0.2)) abs(across))
   =>: vec4(mix(c.rgb vec3(1 0.97 0.85) seam) c.a)
+
+# The crown of rays round Sunfall's dark sun, on a billboard: long and
+# short spikes in three flat tones of fire, flickering, the sun's disk
+# left clear in the middle (`hole`, as a part of the billboard's half).
+defshader corona(uv color):
+  p =: (uv - [0.5 0.5]) * 2
+  r =: length(p)
+  a =: atan2(p.y p.x)
+  long =: pow(abs(sin((a * 6) + seed)) 6)
+  short =: pow(abs(sin(((a * 17) - seed) + (time * 0.7))) 3)
+  tip =: hole + (open * (0.12 + (0.5 * long) + (0.14 * short)))
+  heat =: 1 - ((r - hole) / max((tip - hole) 0.01))
+  c =: mix(mix(vec3(0.95 0.32 0.05) vec3(1 0.62 0.1) step(0.35 heat)) vec3(1 0.93 0.55) step(0.7 heat))
+  =>: vec4(c (step(r tip) * step((hole * 0.9) r) * fade))
+
+# The crater Sunfall leaves, on its mark: burnt stone with cracks running
+# out, and in the middle a pool of magma, bright veins round dark plates,
+# that dims as `heat` falls.
+defshader crater(uv color):
+  p =: (uv - [0.5 0.5]) * 2
+  r =: length(p)
+  a =: atan2(p.y p.x)
+  edge =: 0.86 + (0.08 * sin((a * 7) + 1)) + (0.04 * sin(a * 13))
+  burnt =: 1 - smoothstep((edge - 0.3) edge r)
+  pool =: 1 - smoothstep(0.36 (0.44 + (0.04 * sin(a * 9))) r)
+  e =: voronoi-edge(((p * 7) + vec2(2.1 5.3)))
+  vein =: 1 - smoothstep(0.03 0.16 e)
+  crack =: (1 - smoothstep(0.02 0.07 voronoi-edge(((p * 3.2) + vec2(7.7 1.9))))) * (1 - pool)
+  hot =: mix(vec3(0.75 0.16 0.03) vec3(1 0.8 0.25) vein)
+  lava =: mix(vec3(0.10 0.04 0.03) hot (heat * (0.35 + (0.65 * vein))))
+  ground =: mix(vec3(0.05 0.03 0.03) vec3(1 0.45 0.1) (crack * heat * 0.7))
+  =>: vec4(mix(ground lava pool) (max(burnt (crack * 0.6)) * fade * 0.9))
+
+# --- Sunfall's mushroom cloud, a solid shape found by marching a ray
+# through its distance field from the camera, on a billboard that covers
+# it. So it has a real front, sides and underside from any angle.
+
+defshader-fn smin(a b k):
+  h =: clamp((0.5 + (0.5 * ((b - a) / k))) 0 1)
+  =>: mix(b a h) - (k * h * (1 - h))
+
+# Round puffs all over the cloud, 0 in the creases between them and 1 on
+# their tops.
+defshader-fn shroom-lump(q):
+  =>: abs(sin((q.x + (0.6 * sin(q.y))))) * abs(sin((q.y + (0.6 * sin(q.z))))) * abs(sin((q.z + (0.6 * sin(q.x)))))
+
+defshader-fn shroom-puff(p g k):
+  q =: (p * (1.25 / g)) + vec3(k (k * 1.7) (k * 0.6))
+  =>: (0.72 * shroom-lump(q)) + (0.28 * shroom-lump(((q.zxy * 2.3) + 1.7)))
+
+# How far p (from the cloud's foot, y up) is from the cloud: a stem that
+# flares at the foot, a collar half way up, and a cap with a roll curling
+# under its edge, all covered in round puffs. top is its height, g its
+# girth, k its seed.
+defshader-fn shroom-d(p top g k):
+  r =: length(p.xz)
+  up =: p.y / top
+  stem =: max((r - (g * (0.5 + (0.9 * smoothstep(0.3 0 up))))) (p.y - top))
+  cap =: (length(vec3(p.x ((p.y - top) * 1.7) p.z)) - (g * 2.3)) * 0.58
+  roll =: length(vec2((r - (g * 1.85)) (p.y - (top - (g * 0.55))))) - (g * 0.85)
+  collar =: length(vec2((r - (g * 0.95)) (p.y - (top * 0.48)))) - (g * 0.36)
+  body =: max(smin(smin(smin(stem cap (g * 0.5)) roll (g * 0.45)) collar (g * 0.4)) (0 - p.y))
+  =>: body - (0.4 * g * shroom-puff(p g k) * smoothstep(0.05 0.3 up))
+
+defshader mushroom(uv color):
+  foot =: param(vec3)
+  ro =: cam-pos - foot
+  rd =: normalize((world-pos - cam-pos))
+  far =: length(ro) + (top * 2)
+  hit =:
+    reduce _ vec3(max((length(ro) - (top * 1.6)) 0) 99 0) range(56):
+      fn(acc i):
+        d =: shroom-d((ro + (rd * acc.x)) top g seed)
+        cond:
+          (d < (0.004 * acc.x)): reduced(vec3(acc.x acc.y 1))
+          (acc.x > far): reduced(acc)
+          else: vec3((acc.x + (d * 0.8)) min(acc.y (d / max(acc.x 1))) 0)
+  p =: ro + (rd * hit.x)
+  e =: 0.03 * g
+  n =: normalize(vec3(
+    (shroom-d((p + vec3(e 0 0)) top g seed) - shroom-d((p - vec3(e 0 0)) top g seed))
+    (shroom-d((p + vec3(0 e 0)) top g seed) - shroom-d((p - vec3(0 e 0)) top g seed))
+    (shroom-d((p + vec3(0 0 e)) top g seed) - shroom-d((p - vec3(0 0 e)) top g seed))))
+  l =: dot(n normalize(vec3(-0.55 0.6 0.45)))
+  up =: p.y / top
+  crease =: 1 - smoothstep(0.03 0.16 (shroom-puff(p g seed) * smoothstep(0.05 0.3 up)))
+  smoke =: mix(mix(vec3(0.20 0.17 0.28) vec3(0.40 0.36 0.48) step(-0.1 l)) vec3(0.62 0.58 0.66) step(0.5 l))
+  fire =: mix(mix(vec3(0.66 0.15 0.07) vec3(0.96 0.44 0.10) step(-0.1 l)) vec3(1.0 0.78 0.36) step(0.5 l))
+  # It cools from the top down and from the puffs' tops inward, so the
+  # creases and the underside of the cap burn longest.
+  under =: smoothstep(0.1 -0.5 n.y)
+  warm =: (heat * 2.2) + (under * heat) + (crease * heat * 0.8)
+  hot =: clamp((warm - (up * 0.9)) 0 1)
+  c =: mix(mix(smoke vec3(0.07 0.055 0.12) (crease * 0.8)) mix(fire vec3(1.0 0.92 0.6) crease) step(0.5 hot))
+  rim =: step(dot(n (0 - rd)) 0.3)
+  inked =: mix(c vec3(0.025 0.015 0.04) rim)
+  front =: screen-pos((p + foot))
+  seen =: step(front.z (depth((xy / size)) + 0.05))
+  edge =: step(hit.y 0.008) * (1 - hit.z)
+  =>: vec4(mix(vec3(0.025 0.015 0.04) inked hit.z) (max(hit.z edge) * seen * fade))
