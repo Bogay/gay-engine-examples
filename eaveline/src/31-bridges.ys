@@ -1,119 +1,13 @@
 !ys-0
 
-# Bridges, where a path goes over a river. What is round one decides its style,
-# looked at when the hand rests, as for what grows by itself:
-#
-#   castle-bridge  weathered wood and bronze caps, nearly flat, by a castle's wall
-#   plank-bridge   planks that go this way and that, low over a pond
-#   town-bridge    plain wood with dark caps, by houses that are open to a path
-#   earth-bridge   earth on round logs with grass along it, by a field
-#   nil            lacquer in a high arch, anywhere else
-#
-# s.styles keeps them, {piece's key style}, so that a path that is planned again
-# has its bridges as they were.
+# Bridges, where a path goes over a river. The culture says what they look like
+# and what decides it; s.styles keeps the styles, {piece's key style}, so that a
+# path that is planned again has its bridges as they were.
 
-# How high the middle of each rises: at most so much, and for each metre of length.
-RISES =:: {castle-bridge: [0.55, 0.07], plank-bridge: [0, 0], town-bridge: [1.1, 0.13], earth-bridge: [0.6, 0.09]}
-LACQUERED =:: [1.5, 0.16]
-
-# How high a bridge stands a part k of the way over.
-defn bridge-y(p k):
-  most each =: get(RISES p.style LACQUERED)
-  =>: (p.tilt * k) + (min(most (p.len * each)) * sin((3.14159 * k))) + 0.1
-
-# How far to its side the way over goes there: a plank bridge jumps from one side
-# to the other, and who walks on it steps over where two planks lie side by side.
-PLANK =: 2.4           # about how long a plank is
-PLANK-ASIDE =: 0.42
-defn plank-count(p): max(2 int(floor(((p.len / PLANK) + 0.5))))
-defn bridge-z(p k):
-  if (p.style == "plank-bridge"):
-    then:
-      n =: plank-count(p)
-      at =: clamp((k * n) 0 (n - 0.001))
-      i =: int(floor(at))
-      side =: \(if(even?(_) PLANK-ASIDE (0 - PLANK-ASIDE)))
-      to-next =: at - i
-      =>: if(((to-next > 0.75) && (i < (n - 1))) (side(i) * (1 - ((to-next - 0.75) * 8))) side(i))
-    else: 0
-
-defn bridge-shape(p):
-  cond:
-    (p.style == "plank-bridge"): plank-bridge(p)
-    (p.style == "earth-bridge"): earth-bridge(p)
-    (p.style == "town-bridge"): railed-bridge(p WOOD fn([a z] box(RIDGE (a.0 - 0.11) (a.0 + 0.11) (a.1 + 1.05) (a.1 + 1.17) (z - 0.11) (z + 0.11))))
-    (p.style == "castle-bridge"): railed-bridge(p WOOD onion-cap)
-    else: railed-bridge(p LACQUER fn([a z] box(RIDGE (a.0 - 0.09) (a.0 + 0.09) (a.1 + 1.05) (a.1 + 1.2) (z - 0.09) (z + 0.09))))
-
-# The points along a bridge, about 1.6 m apart: [x y].
-defn bridge-steps(p):
-  n =: max(10 int((p.len / 1.6)))
-  =>: mapv(\(vector((p.len * (_ / n)) bridge-y(p (_ / n)))) range((n + 1)))
-
-# The bronze cap of a post on the way to a castle.
-defn onion-cap(a z): turned(BRONZE a.0 z 6 mapv(\(vector((a.1 + _.0) _.1)) [[0.95 0.13] [1.12 0.13] [1.16 0.08] [1.3 0.14] [1.42 0.1] [1.56 0.01]]))
-
-# Boards between two rails on posts, each with its cap, and legs in the water.
-defn railed-bridge(p mat cap):
-  xs =: bridge-steps(p)
-  n =: count(xs) - 1
-  bit =:
-    fn(a b):
-      side =: fn([z] vector(quad(mat [a.0 (a.1 - 0.28) z] [b.0 (b.1 - 0.28) z] [b.0 b.1 z] [a.0 a.1 z] 0 1 0 0.3)))
-      rail =: fn([y z] vector(quad(mat [a.0 (a.1 + y) z] [b.0 (b.1 + y) z] [b.0 (b.1 + y + 0.1) z] [a.0 (a.1 + y + 0.1) z] 0 1 0 0.1) quad(mat [a.0 (a.1 + y + 0.1) (z + 0.05)] [b.0 (b.1 + y + 0.1) (z + 0.05)] [b.0 (b.1 + y + 0.1) (z - 0.05)] [a.0 (a.1 + y + 0.1) (z - 0.05)] 0 1 0 0.1)))
-      =>: concat(vector(quad(BOARDS [a.0 a.1 1.1] [b.0 b.1 1.1] [b.0 b.1 -1.1] [a.0 a.1 -1.1] a.0 b.0 0 2.2)) side(1.12) side(-1.12) rail(0.85 1.05) rail(0.45 1.05) rail(0.85 -1.05) rail(0.45 -1.05))
-  post =: fn([a] mapcat(\(concat(box(mat (a.0 - 0.07) (a.0 + 0.07) (a.1 - 0.3) (a.1 + 1.05) (_ - 0.07) (_ + 0.07)) cap(a _))) [1.05 -1.05]))
-  leg =: fn([a] mapcat(\(box(WOOD (a.0 - 0.09) (a.0 + 0.09) (a.1 - 3.2) (a.1 - 0.2) (_ - 0.09) (_ + 0.09))) [0.85 -0.85]))
-  =>: hash-map("body" concat(mapcat(\(apply(bit _)) partition(2 1 xs)) mapcat(post keep-indexed(\(when(even?(_1) _2)) xs)) mapcat(\(leg(nth(xs _))) range(3 (n - 2) 4))) "roof" [] "props" [])
-
-# Earth beaten flat on a row of logs, with grass that has taken root along both
-# sides. There is no rail.
-defn earth-bridge(p):
-  xs =: bridge-steps(p)
-  n =: count(xs) - 1
-  bit =:
-    fn(a b):
-      top =: fn([mat z0 z1 up] quad(mat [a.0 (a.1 + up) z1] [b.0 (b.1 + up) z1] [b.0 (b.1 + up) z0] [a.0 (a.1 + up) z0] a.0 b.0 0 (z1 - z0)))
-      edge =: fn([z out] quad(LEAF [a.0 (a.1 - 0.12) out] [b.0 (b.1 - 0.12) out] [b.0 (b.1 + 0.1) z] [a.0 (a.1 + 0.1) z] a.0 b.0 0 0.3))
-      # The logs lie across, their ends show under the grass.
-      logs =: mapcat(fn([k] let([x (a.0 + ((b.0 - a.0) * k)) y ((a.1 + ((b.1 - a.1) * k)) - 0.2)] box(WOOD (x - 0.1) (x + 0.1) (y - 0.1) (y + 0.1) -1.32 1.32))) [0.25 0.75])
-      =>: concat(vector(top(EARTH -0.85 0.85 0.02) top(LEAF 0.8 1.12 0.1) top(LEAF -1.12 -0.8 0.1) edge(1.12 1.24) back-edge([a b])) logs)
-  beam =: fn([a b z] vector(quad(WOOD [a.0 (a.1 - 0.55) z] [b.0 (b.1 - 0.55) z] [b.0 (b.1 - 0.28) z] [a.0 (a.1 - 0.28) z] 0 1 0 0.27) quad(WOOD [b.0 (b.1 - 0.55) z] [a.0 (a.1 - 0.55) z] [a.0 (a.1 - 0.28) z] [b.0 (b.1 - 0.28) z] 0 1 0 0.27)))
-  leg =: fn([a] mapcat(\(box(WOOD (a.0 - 0.11) (a.0 + 0.11) (a.1 - 3.2) (a.1 - 0.3) (_ - 0.11) (_ + 0.11))) [0.8 -0.8]))
-  =>: hash-map("body" concat(mapcat(\(apply(bit _)) partition(2 1 xs)) mapcat(fn([[a b]] concat(beam(a b 0.8) beam(a b -0.8))) partition(2 1 xs)) mapcat(\(leg(nth(xs _))) range(3 (n - 2) 4))) "roof" [] "props" [])
-
-# The grass that hangs over the far side of an earth bridge.
-defn back-edge([a b]): quad(LEAF [b.0 (b.1 - 0.12) -1.24] [a.0 (a.1 - 0.12) -1.24] [a.0 (a.1 + 0.1) -1.12] [b.0 (b.1 + 0.1) -1.12] b.0 a.0 0 0.3)
-
-# Planks two and two on low posts, each pair to the other side of the one before.
-defn plank-bridge(p):
-  n =: plank-count(p)
-  long =: p.len / n
-  pair =:
-    fn(i):
-      z =: if(even?(i) PLANK-ASIDE (0 - PLANK-ASIDE))
-      x0 =: (i * long) - if((i == 0) 0 0.3)
-      x1 =: ((i + 1) * long) + if((i == (n - 1)) 0 0.3)
-      y =: bridge-y(p ((i + 0.5) / n)) + if(even?(i) 0 0.05)
-      plank =: \(box(BOARDS x0 x1 (y - 0.12) y ((z + _) - 0.32) (z + _ + 0.32)))
-      foot =: fn([x] concat(box(WOOD (x - 0.08) (x + 0.08) (y - 0.26) (y - 0.12) (z - 0.85) (z + 0.85)) mapcat(\(box(WOOD (x - 0.08) (x + 0.08) (y - 2) (y + 0.12) ((z + _) - 0.08) (z + _ + 0.08))) [-0.78 0.78])))
-      =>: concat(plank(-0.34) plank(0.34) foot((x0 + 0.45)) foot((x1 - 0.45)))
-  =>: hash-map("body" mapcat(pair range(n)) "roof" [] "props" [])
-
-# ---- which one it is
-
-defn bridge-style(s p walls open):
-  a =: vector(p.at.0 p.at.2)
-  b =: far-end(p)
-  m =: middle(p)
-  near =: fn([ps r] filter(\(let([o _ c vector(o.at.0 o.at.2) d far-end(o)] ((p-near(a.0 a.1 c.0 c.1 d.0 d.1) < r) || (p-near(b.0 b.1 c.0 c.1 d.0 d.1) < r)))) ps))
-  water =: first(sort-by(\(p-near(m.0 m.1 _.1 _.2 _.3 _.4)) laid-near(s.grid "river" m.0 m.1 4)))
-  cond:
-    seq(near(walls 7)): "castle-bridge"
-    (water && get(s.lines water.5) && get(s.lines water.5).ring): "plank-bridge"
-    (count(take(2 near(open 11))) > 1): "town-bridge"
-    (min(laid-dist(s.grid "field" a.0 a.1 13) laid-dist(s.grid "field" b.0 b.1 13)) < 12): "earth-bridge"
-    else: nil
+# How high a bridge stands a part k of the way over, and how far to its side the
+# way over goes there.
+defn bridge-y(p k): let([height ours(p "bridge").height] height(p k))
+defn bridge-z(p k): let([aside ours(p "bridge").aside] aside(p k))
 
 defn styled-bridges(s ps): mapv(\(if(((_.kind == "bridge") && get(s.styles _.key)) assoc(_ "style" get(s.styles _.key)) _)) ps)
 
@@ -121,9 +15,8 @@ defn styled-bridges(s ps): mapv(\(if(((_.kind == "bridge") && get(s.styles _.key
 defn style-bridges(s):
   ps =: vec(mapcat(val s.plan))
   bridges =: filterv(\(_.kind == "bridge") ps)
-  walls =: filterv(\((_.kind == "rampart") || (_.kind == "castle-gate") || (_.kind == "turret")) ps)
-  open =: filterv(\((_.kind == "house") && (_.front || _.rear)) ps)
-  styles =: into({} keep(\(let([style bridge-style(s _ walls open)] when(style vector(_.key style)))) bridges))
+  choose =: ours(s "bridge").styles
+  styles =: choose(s bridges ps)
   changed =: distinct(map(\(_.line) filter(\(_.style != get(styles _.key)) bridges)))
   s =: assoc(s "styles" styles)
   if empty?(changed):
