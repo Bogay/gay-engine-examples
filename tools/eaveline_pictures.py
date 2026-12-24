@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The painted things of Eaveline's Taiwan in one picture, eaveline/assets/pictures.png: shop boards, cloth signs,
-glazed tiles and posters. And the tiles of the small game, glaze.png.
+and glazed tiles. And the tiles of the small game, glaze.png.
 
     python3 tools/eaveline_pictures.py SHEETS_DIR LXGWWenKaiTC-Bold.ttf
 
-SHEETS_DIR holds boards.jpg, cloths.jpg, tiles.jpg and posters.jpg, eight things each on white, painted by an image
+SHEETS_DIR holds boards.jpg, cloths.jpg and tiles.jpg, eight things each on white, painted by an image
 model without any writing. The words are set here with the font, so that every character is a real one.
 They name goods, not shops, and run from right to left as they did then. Needs Pillow and numpy.
-Where each thing lies is known to `picture` in eaveline/plugins/taiwan/10-materials.ys as well.
+The posters are on a sheet of their own (tools/eaveline_posters.py). Where each thing lies is known to
+`taiwan/picture-at` in eaveline/plugins/taiwan/10-materials.ys as well.
 """
 import json
 import sys
@@ -21,7 +22,6 @@ GOLD, INK, RED, PAPER = "#f0c65a", "#1d1512", "#8e2419", "#f3e6c6"
 # A trade: what its board says, its cloth, and which board of the sheet it has.
 TRADES = [("清香茶行", "清香茶葉", 2), ("綾羅布莊", "各色布料", 1), ("百草藥舖", "草藥丸散", 3), ("應時糕餅", "甜鹹糕餅", 0),
           ("南北雜貨", "南北雜貨", 4), ("上等白米", "上等白米", 7), ("金紙線香", "金紙線香", 5), ("竹籃木桶", "竹籃木桶", 6)]
-POSTERS = ["好茶", "火車", "電燈", "布袋戲", "香皂", "草藥", "輪船", "元宵"]
 
 
 def spans(line, least):
@@ -113,12 +113,6 @@ def main(sheets, source):
         put(im, 1024 + i * 128, 0, 128, 512)
     for i, im in enumerate(tile_cells(sheets / "tiles.jpg")):
         put(im, (i % 4) * 256, 512 + (i // 4) * 256, 256, 256)
-    for i, im in enumerate(cells(sheets / "posters.jpg")):
-        words = POSTERS[i]
-        size = im.width * (0.3 if len(words) == 2 else 0.24)
-        for k, sign in enumerate(reversed(words)):
-            letter(im, sign, im.width * 0.5 + (k - (len(words) - 1) / 2) * size * 1.12, im.height * 0.17, size, RED if i in (0, 1, 4, 5, 6) else GOLD, PAPER if i in (0, 1, 4, 5, 6) else INK, source)
-        put(im, 1024 + (i % 4) * 256, 512 + (i // 4) * 256, 256, 256)
     small(out.resize((1024, 512), Image.LANCZOS)).save(OUT, optimize=True)
 
 

@@ -225,6 +225,8 @@ The signs of Taiwan and the Dong village are in [LXGW WenKai TC](https://github.
 `tools/eaveline_fonts.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it, and does the same with [Cardo](https://github.com/google/fonts/tree/main/ofl/cardo) by David J. Perry for Venice and [Aref Ruqaa](https://github.com/google/fonts/tree/main/ofl/arefruqaa) by the Aref Ruqaa Project Authors for Yazd.
 Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
+The posters on its walls (`assets/posters.png`) were made the same way with `tools/eaveline_posters.py`, after Japanese posters of 1903 to 1913,
+with words in Yuji Syuku. No poster printed for Taiwan in those years was found, so their look is a guess for Taipei. They name no real shop.
 
 The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
