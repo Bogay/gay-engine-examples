@@ -1,0 +1,42 @@
+# Yazd: references
+
+What the town in `plugins/yazd/` is checked against. All sources were looked up on 2026-12-24, unless a line says otherwise.
+Status: **read** (the page or photo itself), **excerpt** (seen only in a search result), **guess**.
+
+## Wind towers (`20-house.ys`)
+
+![Two wind towers](photos/yazd-wind-tower.jpg)
+
+[Wind towers in Yazd](https://commons.wikimedia.org/wiki/File:Yazd_-_Bad_gir_-_Windcatcher_-_panoramio.jpg), photo by Alireza Javaheri, 2011,
+CC BY 3.0, cropped and made smaller.
+
+| What | Size | In the game | Status, source |
+|---|---|---|---|
+| Sides | four or eight in the city, one in Meybod nearby | 4, some 8 | read, [Wikipedia](https://en.wikipedia.org/wiki/Windcatcher) |
+| Height over the roof | mostly 4 to 5 m, from 2.5 to 10.9 | 4.2 to 6.4 | excerpt, [a study of Yazd and Bandar Lengeh](https://www.science-gate.com/IJAAS/Articles/2015-2-8/03%202015-2-8-pp.17-22.pdf) and one more |
+| The tallest, in the Dowlatabad garden | 33.8 m, garden of 1747 | | read, [Wikipedia](https://en.wikipedia.org/wiki/Dowlatabad_Garden) |
+
+Seen in the photo:
+
+- The lower part is a plain shaft of smooth mud plaster. A narrow band with two ledges closes it.
+- Above it stand the slits, four open ones on a side here and blind ones beside them, about four times as high as wide,
+  each closed at the top by two short slants. Thin piers part them.
+- The slits take the upper two fifths of what is seen of the tower. A cornice with a row of small triangles closes the top.
+- Ends of wooden poles stick out of the corners, left there to climb on (guess).
+- Everything has one colour, that of the mud.
+
+## On the road (`37-roads.ys`)
+
+- **No wheels.** Persia's roads were not fit for carriages, and carriage roads came only between 1890 and 1910
+  (read, [Encyclopaedia Iranica](https://www.iranicaonline.org/articles/commerce-vi/)).
+- **Camels**: 1.8 to 2.4 m at the shoulder for a male, 1.7 to 1.9 for a female (read, [Wikipedia](https://en.wikipedia.org/wiki/Dromedary)).
+- **Mules** carried goods too: that page speaks of their drivers. Donkeys in the lanes are a guess.
+- **Kajaveh**: two boxes or baskets, one on either side of a camel or mule, a traveller in each. **Takht-e ravan**: a closed box on poles between
+  two mules, one before and one behind, long enough to lie down in, for the well-off (excerpts of travellers' books). Sizes not found.
+
+## Water and ice (`22-qanat.ys`, `28-lone.ys`)
+
+- **A cistern** has one to six wind towers and in Yazd a round tank; its stair is straight, with one to three landings
+  (read, [Wikipedia](https://en.wikipedia.org/wiki/Ab_anbar)).
+- **An ice house** has a tall cone over its pit, walls at least 2 m thick at the foot, and a shade wall that runs from east to west
+  beside shallow ponds (read, [Wikipedia](https://en.wikipedia.org/wiki/Yakhch%C4%81l)).
