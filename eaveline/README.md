@@ -48,6 +48,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **One house set down alone** looks round before it is built (`src/37-lone.ys`). Its floors, the
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
   a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
+- **A bridge's style** comes from what is round it (`src/31-bridges.ys`), and changes with that. Which
+  and when is for the player to find out; the album has a hint for each.
 - **What grows by itself** (`src/38-finds.ys`) is looked for when the hand lets go: landings,
   shrines, notice boards, a water wheel, stone lanterns at both ends of a bridge, lanterns over a
   street, a fire bell, and by the season a picnic, a dance, a table for the moon or a snowman. They
