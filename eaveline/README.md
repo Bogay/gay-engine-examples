@@ -32,6 +32,8 @@ font is Yuji Syuku (`assets/yuji-OFL.txt`).
 
 The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. The town is saved by itself.
 
+[FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
+
 ## How it is made
 
 - **Only the lines are kept.** A town is a list of lines (points 0.8 m apart, a kind, a seed) and a
