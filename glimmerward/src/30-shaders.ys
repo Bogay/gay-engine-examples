@@ -597,14 +597,19 @@ defshader sever-split(uv color):
 
 # The crown of rays round Sunfall's dark sun, on a billboard: long and
 # short spikes in three flat tones of fire, flickering, the sun's disk
-# left clear in the middle (`hole`, as a part of the billboard's half).
+# left clear in the middle (`hole`). The billboard is 1.9 times the
+# longest still ray across, so no ray reaches its edge.
 defshader corona(uv color):
-  p =: (uv - [0.5 0.5]) * 2
+  p =: (uv - [0.5 0.5]) * 3.8
   r =: length(p)
   a =: atan2(p.y p.x)
   long =: pow(abs(sin((a * 6) + seed)) 6)
   short =: pow(abs(sin(((a * 17) - seed) + (time * 0.7))) 3)
-  tip =: hole + (open * (0.12 + (0.5 * long) + (0.14 * short)))
+  # Falling (`sweep`), the rays above the sun stream out long behind it
+  # and the ones below are pressed short.
+  above =: (0 - p.y) / max(r 0.001)
+  reach =: 1 + (sweep * ((0.75 * smoothstep(-0.2 1 above)) - (0.5 * smoothstep(0.2 -1 above))))
+  tip =: hole + (open * reach * (0.12 + (0.5 * long) + (0.14 * short)))
   heat =: 1 - ((r - hole) / max((tip - hole) 0.01))
   c =: mix(mix(vec3(0.95 0.32 0.05) vec3(1 0.62 0.1) step(0.35 heat)) vec3(1 0.93 0.55) step(0.7 heat))
   =>: vec4(c (step(r tip) * step((hole * 0.9) r) * fade))
@@ -647,8 +652,8 @@ defshader-fn shroom-puff(p g k):
 # How far p (from the cloud's foot, y up) is from the cloud: a stem that
 # flares at the foot, a collar half way up, and a cap with a roll curling
 # under its edge, all covered in round puffs. top is its height, g its
-# girth, k its seed.
-defshader-fn shroom-d(p top g k):
+# girth, k its seed, gone how far it has blown away.
+defshader-fn shroom-d(p top g k gone):
   r =: length(p.xz)
   up =: p.y / top
   stem =: max((r - (g * (0.5 + (0.9 * smoothstep(0.3 0 up))))) (p.y - top))
@@ -656,7 +661,12 @@ defshader-fn shroom-d(p top g k):
   roll =: length(vec2((r - (g * 1.85)) (p.y - (top - (g * 0.55))))) - (g * 0.85)
   collar =: length(vec2((r - (g * 0.95)) (p.y - (top * 0.48)))) - (g * 0.36)
   body =: max(smin(smin(smin(stem cap (g * 0.5)) roll (g * 0.45)) collar (g * 0.4)) (0 - p.y))
-  =>: body - (0.4 * g * shroom-puff(p g k) * smoothstep(0.05 0.3 up))
+  puffed =: body - (0.4 * g * shroom-puff(p g k) * smoothstep(0.05 0.3 up))
+  # As it goes (gone 0 to 1) it breaks up into clumps that drift up and
+  # shrink away.
+  q =: (p * (3.2 / g)) + vec3(k (gone * -4) (k * 1.3))
+  clump =: 0.5 + (0.5 * sin((q.x + sin((q.y * 1.3)))) * sin((q.y + sin((q.z * 1.3)))) * sin((q.z + sin((q.x * 1.3)))))
+  =>: max(puffed (g * 0.9 * ((gone * 1.55) - (clump + 0.3))))
 
 defshader mushroom(uv color):
   foot =: param(vec3)
@@ -666,7 +676,7 @@ defshader mushroom(uv color):
   hit =:
     reduce _ vec3(max((length(ro) - (top * 1.6)) 0) 99 0) range(56):
       fn(acc i):
-        d =: shroom-d((ro + (rd * acc.x)) top g seed)
+        d =: shroom-d((ro + (rd * acc.x)) top g seed gone)
         cond:
           (d < (0.004 * acc.x)): reduced(vec3(acc.x acc.y 1))
           (acc.x > far): reduced(acc)
@@ -674,9 +684,9 @@ defshader mushroom(uv color):
   p =: ro + (rd * hit.x)
   e =: 0.03 * g
   n =: normalize(vec3(
-    (shroom-d((p + vec3(e 0 0)) top g seed) - shroom-d((p - vec3(e 0 0)) top g seed))
-    (shroom-d((p + vec3(0 e 0)) top g seed) - shroom-d((p - vec3(0 e 0)) top g seed))
-    (shroom-d((p + vec3(0 0 e)) top g seed) - shroom-d((p - vec3(0 0 e)) top g seed))))
+    (shroom-d((p + vec3(e 0 0)) top g seed gone) - shroom-d((p - vec3(e 0 0)) top g seed gone))
+    (shroom-d((p + vec3(0 e 0)) top g seed gone) - shroom-d((p - vec3(0 e 0)) top g seed gone))
+    (shroom-d((p + vec3(0 0 e)) top g seed gone) - shroom-d((p - vec3(0 0 e)) top g seed gone))))
   l =: dot(n normalize(vec3(-0.55 0.6 0.45)))
   up =: p.y / top
   crease =: 1 - smoothstep(0.03 0.16 (shroom-puff(p g seed) * smoothstep(0.05 0.3 up)))
