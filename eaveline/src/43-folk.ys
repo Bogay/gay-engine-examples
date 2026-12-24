@@ -141,7 +141,7 @@ defn leg-spots(s [id from to]):
 
 # From where someone is to a place: every point on the way, or nil.
 defn way-to(s who place):
-  from =: road-by(s who.at.0 who.at.2 14)
+  from =: road-of(s who)
   legs =: when(from route(s.roads from place.node))
   # While the player changes a path the net is still that of before. A way over
   # points that have gone is none.
@@ -226,7 +226,7 @@ defn folk-of(s):
 # of the work an update.
 defn gather(s):
   cond:
-    (s.gather == "places"): merge(s hash-map("places" places-of(s) "gather" "folk"))
+    (s.gather == "places"): merge(s hash-map("places" places-of(s) "orchard" nil "gather" "folk"))
     (s.gather == "folk"): merge(s hash-map("folk" folk-of(s) "gather" false))
     ((s.gather == true) && ours(s "arcade")): merge(s hash-map("cover" cover-of(s) "gather" "roads"))
     else: merge(s hash-map("roads" roads-of(s) "gather" "places"))
@@ -257,7 +257,7 @@ defn wish(s who):
 # Someone whose time is up does the next thing.
 defn set-out(s who):
   place stay =: wish(s who)
-  who =: assoc(who "picks" (who.picks + 1) "stay" stay)
+  who =: merge(who hash-map("picks" (who.picks + 1) "stay" stay "ate" nil))
   there =: p-dist([who.at.0 who.at.2] [place.spot.0 place.spot.2]) < 0.3
   way =: when(not(there) way-to(s who place))
   cond:
@@ -296,6 +296,7 @@ defn folk-one(s who dt):
   cond:
     (who.bow && (s.t < (who.bow + BOW))): assoc(who "yaw" turn-to(who.yaw who.face min(1 (dt * 10))))
     (who.state == "walk"): walk-on(s who dt)
+    ((who.state == "stay") && (who.goal.kind == "orchard")): eat-step(s assoc(who "yaw" turn-to(who.yaw who.face min(1 (dt * 6)))))
     ((who.state == "stay") && who.face): assoc(who "yaw" turn-to(who.yaw who.face min(1 (dt * 6))))
     else: who
 
@@ -315,7 +316,9 @@ defn greet(s folk):
     else: folk
 
 defn folk-step(s dt):
-  folk =: mapv(\(folk-one(s _ dt)) s.folk)
+  s =: orchard-step(s)
+  s =: taken(assoc(s "folk" mapv(\(folk-one(s _ dt)) s.folk)))
+  folk =: s.folk
   # One thinks at a time: finding a way is the most work here.
   # Whoever is still on an errand when it gets late turns for home.
   home-late? =: \((_.goal.kind != "home") && (_.job != "watch") && late?((s.hour + _.early)))
@@ -353,13 +356,13 @@ defn folk-view(s look):
   out =: folk-out(s)
   high =:
     fn(who):
-      tall =: if((who.job == "child") 0.66 1)
+      tall =: tall-of(who)
       k =: if(who.bow ((s.t - who.bow) / BOW) 1)
-      =>: vector(tall (tall * if((k < 1) (1 - (0.22 * sin((3.14159 * k)))) 1)) tall)
+      =>: vector(tall (tall * if((k < 1) (1 - (0.22 * sin((3.14159 * k)))) (1 - (0.3 * bent(s who))))) tall)
   bob =: \(if((_.way && not((_.bow && (s.t < (_.bow + BOW))))) (0.05 * abs(sin((s.t * 6 * _.v) + _.n))) 0))
   of =:
     fn([mesh all]):
-      styled: hash-map("mesh" mesh-of(look mesh) "meshes" vec(mapcat(\(vector(_.at.0 (_.at.1 + bob(_)) _.at.2)) all)) "rots" mapv(\(_.yaw) all) "scales" vec(mapcat(high all))) "town" look
+      styled: hash-map("mesh" mesh-of(look mesh) "meshes" vec(mapcat(\(vector(_.at.0 (_.at.1 + bob(_)) _.at.2)) all)) "rots" vec(mapcat(\(leaning(_.yaw (0.6 * bent(s _)))) all)) "scales" vec(mapcat(high all))) "town" look
   dark =: when((s.dusk > 0.3) filter(\(_.job != "child") out))
   hands =: vec(mapcat(hand-of dark))
   =>: concat(
