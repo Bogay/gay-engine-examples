@@ -32,6 +32,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Drawing style | G or the seals on the right; each place remembers its own |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | Walk through the town | C or the seal 歩: the view comes down to the street. W A S D walk, Shift hurries, a drag looks round, a click on the ground goes there; C or Esc goes back up |
+| Talk to somebody | on that walk: a click on who stands or walks nearby, and one more for what they say next. Most make small talk, some want something or know something. B opens the book of whom you have met |
 | Burn incense | on that walk in Taiwan: a click on the burner before the earth god's shrine |
 | Go by boat | on that walk, near a river: a click on a boat, or Space, which calls one; Space or a click on the bank puts you ashore |
 | The painted tablet at a shrine | a click opens it, from above or standing before it on the walk: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
@@ -159,6 +160,9 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   how far its gates are open. A boat stops where it has to wait and asks for the level that it needs, and the water moves towards what is asked.
 - **One house alone** becomes a farm, a church, a market hall or a windmill (`plugins/europe/28-lone.ys`), by its floors, its neighbours
   and how high it stands.
+- **A beekeeper** looks after the hives where a path passes near them (`plugins/europe/36-folk.ys`), in a smock
+  and a round mask of wicker, after [Bruegel's drawing](https://canon.codart.nl/?p=139) of about 1568. The page was
+  read only as a search result, and the town is some decades older than the drawing.
 - **A hill gets a vineyard**: dry stone walls, as on the Mosel, where parts of
   [those at Winningen](https://www.winesofgermany.com/our-regions/highlight-of-wine-culture/403/winninger-vineyard-terraces)
   are probably of the 13th to 15th century, and each vine on a stake of its own.

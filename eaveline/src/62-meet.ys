@@ -1,0 +1,318 @@
+!ys-0
+
+# Whom the walker meets. A click on somebody nearby has them stop, turn and say something. Most of it
+# is small talk; some have a thing to give, one to be carried to somebody else, or a place to show.
+# Whom one has met is kept in a book of its own, which only a walk fills. A culture says it in "meet":
+#   "talk"   {job or kind of place, "night" or "rain" [what is said, one at a time]}
+#   "tales"  [{"id" "sign" "name" "hint" "about" (once it is in the book)
+#             "who" [jobs]  "at" [kinds of place where they stay]  "hours" [from to]  "season"
+#             "words" [one after the other]
+#             "gives" a mesh, or "tells" what is only words, and "called"  "for" seconds until it is used up
+#             "to" [jobs] whom it is for  "thanks" [their words]
+#             "leads" [kinds of place]  "there" [words]  "sight" {"mesh" "size" "ahead"}, or "runner"}]
+#
+#   s.met     {culture set of ids}, kept in the save
+#   s.hand    {"mesh" "called" "tale" when it is for somebody "t" "for"}: what the walker carries
+#   s.sight   {"mesh" "at" "yaw" "size" "t"} or {"roofs" [points] "t"}: what they were shown
+#   s.stroll.talk  {"n" of the resident "t" since when "lines" "k" "tale" "ends" what comes after it}
+#   s.stroll.book  true while the book is open
+#   a resident's "guide"  {"tale" "key" of the place}: they walk ahead and wait for the walker
+
+NEAR-FOLK =: 4.6       # metres from which one can talk to somebody
+LEFT-FOLK =: 6         # and from which they don't hear the walker any more
+WAIT-FOLK =: 8         # a guide waits when the walker is so far behind
+LINE-T =: 7            # seconds until the next line comes by itself
+SIGHT-T =: 70           # and how long what was shown stays there
+RUN-V =: 6.5           # metres a second over the roofs
+
+defn meet-of(s): ours(s "meet")
+defn met-in(s): get(s.met s.culture hash-set())
+defn tale-of(s id): first(filter(\(_.id == id) meet-of(s).tales))
+defn eyes-to(s at): p-dist(vector(s.stroll.x s.stroll.z) vector(at.0 at.2))
+
+# ---- who can be talked to
+
+# The resident nearest to the pointer, in the form of a small game's mark (src/47-games.ys).
+defn folk-near(s m):
+  w =: s.stroll
+  when (w && meet-of(s) && nil?(w.talk) && nil?(w.offer) && nil?(w.boat) && nil?(w.book) && nil?(s.swoop) && not(s.photo)):
+    seen =:
+      fn(who):
+        d =: eyes-to(s who.at)
+        at =: when((d < NEAR-FOLK) cam3-project(s.cam vector(who.at.0 (who.at.1 + (1.2 * tall-of(who))) who.at.2) W H))
+        top =: when(at cam3-project(s.cam vector(who.at.0 (who.at.1 + (1.95 * tall-of(who))) who.at.2) W H))
+        far =: when(top p-dist(vector(at.0 at.1) vector(m.x m.y)))
+        =>: when((far && (-40 < at.0 < (W + 40))) hash-map("id" "talk" "key" who.n "at" vector(clamp(top.0 60 (W - 60)) max(178 top.1)) "spot" at "far" far "on" (far < (460 / max(1 d)))))
+    best =: first(sort-by(\(_.far) keep(seen folk-out(s))))
+    who =: when(best get(s.folk best.key))
+    to =: when(who v3-sub(vector(who.at.0 (who.at.1 + 1.4) who.at.2) vector(w.x w.y w.z)))
+    hit =: when(who aim-at(s hash-map("origin" vector(w.x w.y w.z) "dir" v3-norm(to))))
+    =>: when((who && not((hit && hit.piece && (hit.t < (v3-len(to) - 0.6))))) best)
+
+# Of a game or a burner and of somebody, whatever is nearer to the pointer.
+defn mark-near(s m):
+  all =: keep(identity vector(game-near(s m) folk-near(s m)))
+  =>: first(sort-by(\(vector(if(_.on 0 1) _.far)) all))
+
+# ---- what they have to say
+
+defn in-hours?(h hours): nil?(hours) || if((hours.0 <= hours.1) (hours.0 <= h <= hours.1) ((h >= hours.0) || (h <= hours.1)))
+defn has-job?(jobs who): boolean(some(\(_ == who.job) jobs))
+
+# The way that somebody would show for a tale: {"goal" "way"}, or nil. Not into a house, and not
+# where they stand already.
+defn way-shown(s who tale):
+  far =: \(p-dist([who.at.0 who.at.2] [_.spot.0 _.spot.2]))
+  all =: sort-by(far filter(\(not(_.inside) && (5 < far(_) < FAR)) mapcat(\(get(s.places _ [])) tale.leads)))
+  =>: first(keep(\(let([way way-to(s who _)] when(way hash-map("goal" _ "way" way)))) take(3 all)))
+
+# Whether somebody has this tale for the walker now.
+defn tells?(s who tale):
+  =>:
+    has-job?(tale.who who) && not(contains?(met-in(s) tale.id)) &&
+    (nil?(tale.at) || ((who.state == "stay") && boolean(some(\(_ == who.goal.kind) tale.at)))) &&
+    in-hours?(s.hour tale.hours) && (nil?(tale.season) || (tale.season == s.season)) &&
+    (nil?((tale.gives || tale.tells)) || nil?(s.hand)) &&
+    (nil?(tale.to) || boolean(some(\((_.n != who.n) && has-job?(tale.to _)) s.folk)))
+
+defn small-talk(s who):
+  talk =: meet-of(s).talk
+  n =: s.talks || 0
+  staying =: when((who.state == "stay") get(talk who.goal.kind))
+  # What the hour or the weather gives to say is heard now and then.
+  now =: cond((s.rain && (rem(n 3) == 0)) talk.rain (dark?(s.hour) && (rem(n 2) == 0)) talk.night true nil)
+  lines =: now || when((rem(n 2) == 0) staying) || get(talk who.job) || staying || talk.night
+  =>: vector(nth(lines rem((n + who.n) count(lines))))
+
+# What a click on somebody begins: {"lines" "tale" "ends"}.
+defn speech(s who):
+  brings =: when((s.hand && s.hand.tale) tale-of(s s.hand.tale))
+  if (brings && has-job?(brings.to who) && (s.hand.from != who.n)):
+    then: hash-map("lines" brings.thanks "tale" brings.id "ends" "brought")
+    else:
+      told =: fn([tale] let([shown when(tale.leads way-shown(s who tale))] when((nil?(tale.leads) || shown) vector(tale shown))))
+      tale shown =: first(keep(told filter(\(tells?(s who _)) sort-by(\(if((_.hours || _.season) 0 1)) meet-of(s).tales))))
+      =>: cond(
+        nil?(tale) hash-map("lines" small-talk(s who))
+        shown hash-map("lines" tale.words "tale" tale.id "ends" "leads" "shown" shown)
+        tale.to hash-map("lines" tale.words "tale" tale.id "ends" "given")
+        true hash-map("lines" tale.words "tale" tale.id "ends" "kept"))
+
+defn begin-talk(s n):
+  who =: get(s.folk n)
+  =>: if(who say-to(assoc(s "talks" ((s.talks || 0) + 1)) who speech(s who)) s)
+defn say-to(s who what):
+  s =: assoc(s "folk" assoc(s.folk who.n merge(who hash-map("bow" nil "ate" nil "until" max((who.until || 0) (s.t + 1.5))))))
+  =>: assoc(s "mark" nil "stroll" merge(s.stroll hash-map("goal" nil "drag" nil "talk" merge(what hash-map("n" who.n "t" s.t "at" s.t "k" 0)))))
+
+# ---- what comes of it
+
+defn met(s id):
+  if contains?(met-in(s) id):
+    then: s
+    else:
+      tale =: tale-of(s id)
+      =>: merge(s hash-map("met" assoc(s.met s.culture conj(met-in(s) id)) "chime" true "saved" false "edited" s.t "note" str("New in the book of the walk, " tale.name ". B opens it.") "note-t" s.t))
+
+defn handed(s talk tale more): assoc(s "hand" merge(hash-map("mesh" tale.gives "called" tale.called "t" s.t "for" tale.for "from" talk.n) more))
+
+# A place a little ahead of where somebody stands, for what they show.
+defn sight-at(s who sight):
+  f =: vector(sin(who.goal.yaw) cos(who.goal.yaw))
+  d =: sight.ahead || 1.5
+  x =: who.at.0 + (f.0 * d)
+  z =: who.at.2 + (f.1 * d)
+  # Not in the water before a landing, nor below a bridge.
+  y =: floor-at(s x z)
+  ok =: (abs((y - who.at.1)) < 0.6) && (laid-dist(s.grid "river" x z 3) > 2.4)
+  =>: hash-map("mesh" sight.mesh "size" (sight.size || 1) "at" if(ok vector(x y z) vector((who.at.0 + (f.1 * 0.8)) who.at.1 (who.at.2 - (f.0 * 0.8)))) "yaw" (who.goal.yaw + 2.6) "t" s.t)
+
+# Over the roofs of the row nearest to the walker, from one end to the other.
+defn roofs-near(s):
+  w =: s.stroll
+  far =: \(p-dist(vector(w.x w.z) middle(_)))
+  rows =: filter(\(count(_) > 2) vals(group-by(\(_.line) filter(street? mapcat(val s.plan)))))
+  row =: first(sort-by(\(abs((apply(min map(far _)) - 9))) rows))
+  top =: \(let([m middle(_)] vector(m.0 (_.at.1 + block-of(_).2) m.1)))
+  =>: when(row mapv(top sort-by(\(_.k0) take(9 sort-by(far row)))))
+
+defn talk-ends(s):
+  talk =: s.stroll.talk
+  who =: get(s.folk talk.n)
+  tale =: when(talk.tale tale-of(s talk.tale))
+  s =: assoc(s "stroll" dissoc(s.stroll "talk"))
+  goes =: \(assoc(_ "folk" assoc(_.folk who.n merge(who hash-map("state" "walk" "goal" talk.shown.goal "way" talk.shown.way "k" 0 "stay" 24 "guide" hash-map("tale" tale.id "key" talk.shown.goal.key))))))
+  =>:
+    cond:
+      nil?(tale): s
+      (talk.ends == "brought"): met(assoc(s "hand" nil) tale.id)
+      (talk.ends == "given"): handed(s talk tale hash-map("tale" tale.id))
+      (talk.ends == "leads"): goes(s)
+      (talk.ends == "there"): met(s tale.id)
+      tale.gives: handed(met(s tale.id) talk tale {})
+      else: met(s tale.id)
+
+# ---- step by step
+
+defn next-line(s):
+  talk =: s.stroll.talk
+  k =: talk.k + 1
+  last? =: k == (count(talk.lines) - 1)
+  # While the last thing is said, somebody runs by.
+  roofs =: when((last? && talk.tale && tale-of(s talk.tale).runner) roofs-near(s))
+  s =: if(roofs assoc(s "sight" hash-map("roofs" roofs "t" s.t)) s)
+  =>: if((k < count(talk.lines)) assoc-in(s ["stroll" "talk"] merge(talk hash-map("k" k "at" s.t "free" nil))) talk-ends(s))
+
+# While they talk the walker stands and looks round; walking off ends it.
+defn talk-step(s in):
+  w =: s.stroll
+  talk =: w.talk
+  who =: get(s.folk talk.n)
+  moves =: on-of(in.keys ["w" "up" "s" "down" "a" "d"]) > 0
+  look =: looked-round(s in)
+  cond:
+    (nil?(who) || (who.state == "in") || (eyes-to(s who.at) > LEFT-FOLK) || (moves && ((s.t - talk.t) > 0.3))): walk-step(assoc(s "stroll" dissoc(w "talk")) in)
+    look.click: next-line(s)
+    ((s.t - talk.at) > LINE-T): next-line(s)
+    else:
+      # The eyes go to whoever speaks, or after whoever runs over the roofs, until the hand turns
+      # them elsewhere.
+      runs =: when((s.sight && s.sight.roofs) on-roofs(s))
+      at =: if(runs runs.0 who.at)
+      to =: near-turn(w.yaw clojure::math/atan2((w.x - at.0) (w.z - at.2)))
+      free =: talk.free || (look.drag && (look.drag > 8))
+      k =: if((not(free) && (runs || ((s.t - talk.t) < 0.9))) min(1 (in.dt * 6)) 0)
+      high =: if(runs (0 - clojure::math/atan2(((at.1 + 1) - w.y) eyes-to(s at))) 0.1)
+      yaw =: look.yaw + ((to - look.yaw) * k)
+      pitch =: clamp((look.pitch + ((high - look.pitch) * k)) -0.9 0.9)
+      now =: merge(w hash-map("yaw" yaw "pitch" pitch "drag" when(in.mouse.down look.drag) "talk" assoc(talk "free" free)))
+      =>: merge(s hash-map("stroll" now "at" hash-map("x" w.x "z" w.z "yaw" yaw "pitch" pitch "dist" 19) "cam" eyes-cam(now) "point" nil "aim" nil "fingers" nil "drag" nil))
+
+# Whoever is spoken to stands still and looks at the walker, and so does a guide who waits, or nil.
+defn heeds(s who dt):
+  w =: s.stroll
+  talks =: w && w.talk && (w.talk.n == who.n)
+  waits =: w && who.guide && (who.state == "walk") && (eyes-to(s who.at) > WAIT-FOLK)
+  =>: when((talks || waits) assoc(who "yaw" turn-to(who.yaw clojure::math/atan2((w.x - who.at.0) (w.z - who.at.2)) min(1 (dt * 6)))))
+
+# Whether somebody is not free to think of something else to do.
+defn busy?(s who): boolean((who.guide || (s.stroll && s.stroll.talk && (s.stroll.talk.n == who.n))))
+
+# A guide who has come to the place shows it once the walker is there too. Nobody guides who has
+# lost the way, or whom the walker has left.
+defn guide-step(s who):
+  tale =: tale-of(s who.guide.tale)
+  freed =: \(assoc(_ "folk" assoc(_.folk who.n merge(who hash-map("guide" nil "until" (_.t + 3))))))
+  cond:
+    (nil?(s.stroll) || nil?(tale) || nil?(who.goal) || (who.goal.key != who.guide.key) || (eyes-to(s who.at) > 45)): freed(s)
+    (who.state == "walk"): s
+    (nil?(s.stroll.talk) && nil?(s.stroll.boat) && nil?(s.stroll.offer) && (eyes-to(s who.at) < NEAR-FOLK)):
+      s =: merge(freed(s) hash-map("sight" when(tale.sight sight-at(s who tale.sight))))
+      =>: say-to(s merge(get(s.folk who.n) hash-map("until" (s.t + 25))) hash-map("lines" tale.there "tale" tale.id "ends" "there"))
+    ((s.t > who.until) && (eyes-to(s who.at) > 20)): freed(s)
+    else: s
+
+defn meet-step(s):
+  guide =: when(meet-of(s) first(filter(\(_.guide) s.folk)))
+  s =: if(guide guide-step(s guide) s)
+  s =: if((s.hand && s.hand.for && ((s.t - s.hand.t) > s.hand.for)) assoc(s "hand" nil) s)
+  =>: if((s.sight && ((s.t - s.sight.t) > SIGHT-T)) assoc(s "sight" nil) s)
+
+# ---- the picture
+
+# Where along the roofs somebody runs: [at yaw], or nil once they are gone.
+defn on-roofs(s):
+  pts =: s.sight.roofs
+  way =: (s.t - s.sight.t) * RUN-V
+  loop [i 0 left way]:
+    when ((i + 1) < count(pts)):
+      a =: nth(pts i)
+      b =: nth(pts (i + 1))
+      long =: max(0.01 p-dist([a.0 a.2] [b.0 b.2]))
+      if (left > long):
+        then: recur((i + 1) (left - long))
+        else:
+          k =: left / long
+          # From one roof to the next they jump.
+          hop =: 0.5 * abs(sin((k * 3.14159)))
+          =>: vector(v3-add(v3-lerp(a b k) vector(0 hop 0)) clojure::math/atan2((b.0 - a.0) (b.2 - a.2)))
+
+defn sight-view(s look):
+  sight =: s.sight
+  runs =: when((sight && sight.roofs) on-roofs(s))
+  =>:
+    cond:
+      nil?(sight): nil
+      runs: styled(hash-map("mesh" mesh-of(look "runner") "meshes" runs.0 "rots" leaning(runs.1 0.5)) "town" look)
+      sight.mesh: styled(hash-map("mesh" mesh-of(look sight.mesh) "meshes" sight.at "rots" leaning(sight.yaw 0) "scales" vector(sight.size sight.size sight.size)) "town" look)
+      else: nil
+
+# What the walker carries, low before the eyes on the right.
+defn hand-view(s look):
+  w =: s.stroll
+  if (w && s.hand && s.hand.mesh && nil?(w.offer) && nil?(s.swoop)):
+    then:
+      ahead =: look-way(w.yaw w.pitch)
+      over =: look-way(w.yaw (w.pitch - 1.5708))
+      side =: vector(cos(w.yaw) 0 (0 - sin(w.yaw)))
+      lamp =: s.hand.mesh == "lamp"
+      sway =: 0.008 * sin((s.t * 2.2))
+      at =: v3-add(vector(w.x w.y w.z) v3-add(v3-scale(ahead 0.62) v3-add(v3-scale(side (0.3 + sway)) v3-scale(over if(lamp -0.06 -0.21)))))
+      =>:
+        vector:
+          styled(hash-map("mesh" mesh-of(look s.hand.mesh) "meshes" at "rots" leaning((w.yaw + 0.35) 0) "scales" if(lamp [0.26 0.26 0.26] [0.62 0.62 0.62])) "town" look)
+          when(not(lamp) styled(hash-map("mesh" mesh-of(look "holding") "meshes" at "rots" leaning((w.yaw + 3.14159) 0) "scales" [0.75 0.75 0.75]) "town" look))
+          when((lamp && (look.night > 0.05)) hash-map("billboards" v3-add(at v3-scale(ahead 1.4)) "billboard" "white" "w" 5 "h" 5 "blend" "add" "unlit" true "shader" "glow" "params" {"night" look.night}))
+    else: nil
+
+defn meet-view(s look): keep(identity conj(vec(hand-view(s look)) sight-view(s look)))
+
+# ---- on the sheet
+
+TALK-W =: 380
+defn talk-view(s):
+  talk =: s.stroll.talk
+  who =: get(s.folk talk.n)
+  high =: who.at.1 + (2.05 * tall-of(who))
+  at =: cam3-project(s.cam vector(who.at.0 high who.at.2) W H) || vector((W / 2) 300)
+  font =: ours(s "font")
+  lines =: split(text-wrap(nth(talk.lines talk.k) TALK-W hash-map("font" font "size" 19)) "\n")
+  w =: 36 + max(140 apply(max map(\(text-width(_ hash-map("font" font "size" 19))) lines)))
+  h =: 46 + (26 * count(lines))
+  x =: clamp((at.0 - (w / 2)) 100 (W - (110 + w)))
+  y =: clamp((at.1 - (h + 26)) 78 (H - (h + 150)))
+  tip =: clamp(at.0 (x + 20) ((x + w) - 20))
+  =>: concat(
+    vector(
+      hash-map("rect" vector(x y w h) "color" PAPER-COLOR "radius" 6)
+      hash-map("poly" vector((tip - 9) ((y + h) - 1) (tip + 9) ((y + h) - 1) tip (y + h + 15)) "color" PAPER-COLOR)
+      word(get(ours(s "folk").words who.job) (x + 18) (y + 10) 14 {"color" "#b8402c"}))
+    map-indexed(\(word(_2 (x + 18) (y + 32 + (_1 * 26)) 19)) lines)
+    when((((talk.k + 1) < count(talk.lines)) && ((s.t - talk.at) > 0.6)) vector(hash-map("poly" vector(((x + w) - 26) ((y + h) - 17) ((x + w) - 14) ((y + h) - 17) ((x + w) - 20) ((y + h) - 9)) "color" SEAL))))
+
+defn hand-words(s): when(s.hand str("You carry " s.hand.called "."))
+
+BOOK-BOX =:: [290, 96, 700, 0]
+BOOK-ROW =: 112
+defn book-view(s):
+  x y w _ =: BOOK-BOX
+  tales =: meet-of(s).tales
+  h =: 128 + (BOOK-ROW * count(tales))
+  font =: ours(s "font")
+  row =:
+    fn(i tale):
+      got =: contains?(met-in(s) tale.id)
+      top =: y + 92 + (i * BOOK-ROW)
+      =>: concat(
+        vector(
+          hash-map("rect" vector((x + 42) top 64 64) "color" if(got SEAL [0.55 0.45 0.35 0.12]) "radius" 5)
+          word(if(got tale.sign "?") (x + 74) (top + if(got 8 16)) if(got 42 28) hash-map("align" "center" "color" if(got "#f7ecd2" "#8a7660")))
+          word(if(got tale.name "Not met yet") (x + 132) (top + 2) 21 hash-map("color" if(got INK "#8a7660"))))
+        paragraphs(font vector(if(got tale.about tale.hint)) (x + 132) (top + 34) (w - 180) 17 24 0))
+  =>: concat(
+    vector(
+      hash-map("rect" vector(x y w h) "color" "#f3e9d0" "radius" 4)
+      hash-map("rect" vector(x y w h) "color" INK "fill" false "line" 2 "radius" 4)
+      word("The book of the walk" (x + 42) (y + 26) 28)
+      word(str("Met so far, " count(met-in(s)) " of " count(tales)) ((x + w) - 42) (y + 34) 18 {"align" "right"}))
+    apply(concat map-indexed(row tales)))
