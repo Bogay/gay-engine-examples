@@ -129,6 +129,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   the one below (`plugins/europe/20-house.ys`). The beams are laid out anew for each house: posts, rails, and braces at the corners.
 - **The lots are so wide that a river can miss their middle**, so its line has the key `"broad"`: a house with water under any part stands on an arch.
 - **The castle** (`plugins/europe/22-castle.ys`) follows the same rules as Edo's, with round towers. A garden wall of stones takes the place of the fence.
+- **A waterfall can become a lock** (`src/57-locks.ys`; the album has a hint for when). One number a lock says how high its water lies and
+  how far its gates are open. A boat stops where it has to wait and asks for the level that it needs, and the water moves towards what is asked.
 - **One house alone** becomes a farm, a church, a market hall or a windmill (`plugins/europe/28-lone.ys`), by its floors, its neighbours
   and how high it stands.
 - It is a toy too: a mixture of towns in the south of Germany, with things from about 1450 to 1600 side by side. The flags and signs are made up.
