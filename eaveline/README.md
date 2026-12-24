@@ -1,7 +1,7 @@
 # Eaveline
 
-A building toy in Edo Japan, made with GAY Engine and drawn like a coloured woodblock print. Draw a
-line and a row of townhouses grows along it. There is nothing to win: lines change each other,
+A building toy made with GAY Engine and drawn like a coloured woodblock print, in Edo Japan or in the old
+arcade streets of Taiwan. Draw a line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
 bridge with a lantern at each end, a path that ends among trees a shrine. Heap up a
 hill and a row steps over it on stone walls, and a steep path becomes stairs. A castle wall that closes raises a keep, and a house
@@ -23,6 +23,7 @@ fonts are Yuji Syuku (`assets/yuji-OFL.txt`) and LXGW WenKai TC (`assets/kai-OFL
 | Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near fields and castle walls; a river is lifted and falls in steps |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
+| A new town, and where it is | the seal 白: a page with a picture of each place. A click beside them keeps your town, and Ctrl+Z brings back one that made way |
 | Turn a row's front round | F over it |
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Season, light, rain, album | T, N, R, B. The light goes from a day that passes by itself (about seven minutes) to noon and to evening |
@@ -32,7 +33,7 @@ fonts are Yuji Syuku (`assets/yuji-OFL.txt`) and LXGW WenKai TC (`assets/kai-OFL
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
-The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. The town is saved by itself.
+The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The town is saved by itself.
 
 [FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
 
