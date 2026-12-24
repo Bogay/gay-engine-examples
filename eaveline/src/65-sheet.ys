@@ -12,21 +12,21 @@ SEAL-Y =: 96
 SEAL-W =: 42
 SEAL-GAP =: 56
 TOOL-GAP =: 48
-LOWS =: 9              # seals along the bottom
 
-# The seals along the bottom: [id sign words].
+# The seals along the bottom: [id sign words]. A culture may stay in one season.
 defn low-seals(s):
   sign =: ours(s "signs")
-  =>: vector(
+  all =: vector(
     vector("undo" sign.undo "Undo")
     vector("redo" sign.redo "Redo")
-    vector("season" nth(sign.seasons s.season) nth(["Spring" "Summer" "Autumn" "Winter"] s.season))
+    vector("season" get(sign.seasons s.season) nth(["Spring" "Summer" "Autumn" "Winter"] s.season))
     vector("night" cond(s.passing sign.passing s.night sign.night true sign.day) cond(s.passing "The day goes by" s.night "Evening" true "Day"))
     vector("rain" if(s.rain sign.rain sign.dry) if(s.rain "Rain" "Dry"))
     vector("sample" sign.sample "A town")
     vector("clear" sign.clear if(s.sure "Sure?" "Empty"))
     vector("album" sign.album "Album")
     vector("follow" sign.follow "Follow someone"))
+  =>: if(ours(s "season") filterv(\(_.0 != "season") all) all)
 
 defn low-rect(i): vector((34 + (i * SEAL-GAP)) (H - 86) 40 40)
 defn seal-rect(i): vector(SEAL-X (SEAL-Y + (i * TOOL-GAP)) SEAL-W SEAL-W)
@@ -35,7 +35,7 @@ defn within?(r m): (r.0 <= m.x) && (m.x < (r.0 + r.2)) && (r.1 <= m.y) && (m.y <
 # What is under the pointer on the sheet: ["tool" id], ["low" id] or nil.
 defn sheet-under(s m):
   tool =: first(filter(\(within?(seal-rect(_) m)) range(count(ours(s "seals")))))
-  low =: first(filter(\(within?(low-rect(_) m)) range(LOWS)))
+  low =: first(filter(\(within?(low-rect(_) m)) range(count(low-seals(s)))))
   =>: cond(
     s.play game-under(s m)
     s.photo nil
@@ -46,6 +46,7 @@ defn sheet-under(s m):
     (s.mark && s.mark.on) vector("play" s.mark.id s.mark.key)
     true nil)
 
+# Words are in the first culture's hand here; `in-hand` puts all of a sheet in the town's.
 defn word(text x y size opts={}): merge(hash-map("text" text "x" x "y" y "size" size "font" "yuji" "color" INK) opts)
 
 # A seal; its label shows beside it, or above it for the seals along the bottom.
@@ -86,19 +87,21 @@ defn title-card(s):
 
 defn hint-view(s):
   text =: cond(s.note s.note followed(s) follow-words(s) true get(ours(s "tips") s.tool))
-  w =: 26 + text-width(text {"font" "yuji" "size" 17})
+  w =: 26 + text-width(text hash-map("font" ours(s "font") "size" 17))
   =>: vector(
     hash-map("rect" vector(((W - w) / 2) 34 w 32) "color" [0.94 0.89 0.76 0.88] "radius" 4)
     word(text (W / 2) 41 17 {"align" "center"}))
 
-defn sheet-view(s): if(s.play concat(game-view(s) margin-view()) town-sheet(s))
+defn in-hand(s cmds): let([font ours(s "font")] map(\(if(_.font assoc(_ "font" font) _)) cmds))
+
+defn sheet-view(s): in-hand(s if(s.play concat(game-view(s) margin-view()) town-sheet(s)))
 
 defn town-sheet(s):
   hot =: s.over
   seals =: ours(s "seals")
   tools =: mapcat(\(seal-view(seal-rect(_) nth(seals _).1 (nth(seals _).0 == s.tool) (hot == vector("tool" nth(seals _).0)) nth(seals _).2 false)) range(count(seals)))
   lows =: low-seals(s)
-  low =: mapcat(\(seal-view(low-rect(_) nth(lows _).1 ((nth(lows _).0 == "follow") && boolean(followed(s))) (hot == vector("low" nth(lows _).0)) nth(lows _).2 true)) range(LOWS))
+  low =: mapcat(\(seal-view(low-rect(_) nth(lows _).1 ((nth(lows _).0 == "follow") && boolean(followed(s))) (hot == vector("low" nth(lows _).0)) nth(lows _).2 true)) range(count(lows)))
   =>: concat(
     when(not(s.photo) concat(follow-mark(s) mark-view(s)))
     margin-view()

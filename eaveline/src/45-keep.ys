@@ -18,7 +18,8 @@ defn pack(s)::
   hills:: pack-hills(s.hills)
   trees:: mapv(\(vector(round2(_.x) round2(_.z) _.kind round2(_.turn) round2(_.size))) s.trees)
 
-defn pack-line(l)::
+defn pack-line(l): merge(line-text(l) into({} filter(\(some?(val(_))) select-keys(l keys(of-line(l "keeps"))))))
+defn line-text(l)::
   kind:: l.kind
   seed:: l.seed
   side:: l.side
@@ -41,12 +42,14 @@ defn num?(v lo hi): number?(v) && (lo <= v) && (v <= hi)
 
 defn open-line(culture l):
   ok =: map?(l) && contains?(ours(hash-map("culture" culture) "lines") l.kind) && vector?(l.pts) && (3 < count(l.pts)) && (count(l.pts) < (2 * MOST-LINE)) && even?(count(l.pts)) && every?(\(num?(_ -6400 6400)) l.pts) && num?(l.seed 0 100000) && string?(l.id) && (count(l.id) < 12)
-  =>: when(ok hash-map(
+  # What else a line of this kind may keep, where that is sound.
+  own =: when(ok filter(fn([[name good?]] (some?(get(l name)) && good?(get(l name)))) ours(hash-map("culture" culture) "lines").(l.kind).keeps))
+  =>: when(ok into(hash-map(
     "id" l.id "culture" culture "kind" l.kind "seed" l.seed "side" if((l.side == -1) -1 1) "ring" (l.ring == true) "lone" (l.lone == true)
     "floors" if(num?(l.floors 1 3) int(l.floors) 2)
     "keep" if(contains?(set(["bare" "none"]) l.keep) l.keep nil)
     "gaps" if(vector?(l.gaps) filterv(\(string?(_) && (count(_) < 40)) l.gaps) [])
-    "pts" mapv(\(vector((first(_) / 100.0) (second(_) / 100.0))) partition(2 l.pts))))
+    "pts" mapv(\(vector((first(_) / 100.0) (second(_) / 100.0))) partition(2 l.pts))) map(\(vector(first(_) get(l first(_)))) own)))
 
 # The lines of a town up to what a town may hold. A line costs its points or
 # its metres: points far apart grow as many houses as points close together.
@@ -87,7 +90,7 @@ defn unpack(s town):
       s =: merge(into-culture(s culture) hash-map(
         "next" (s.next + count(lines)) "lines" into({} map(\(vector(_.id _)) named))
         "trees" vec(map-indexed(\(assoc(_2 "born" (s.t + (0.6 + (_1 * 0.03))))) take(400 keep(\(open-tree(culture _)) town.trees))))
-        "season" if(num?(town.season 0 3) int(town.season) 0) "passing" passing "night" if(passing dark?(s.hour) (town.night == true)) "rain" (town.rain == true) "hills" open-hills(town.hills) "stale" true))
+        "season" (ours(hash-map("culture" culture) "season") || if(num?(town.season 0 3) int(town.season) 0)) "passing" passing "night" if(passing dark?(s.hour) (town.night == true)) "rain" (town.rain == true) "hills" open-hills(town.hills) "stale" true))
       =>: replan-all(regrid(s))
 
 # The save has the albums too, which a town sent to a friend has not. An old save
@@ -100,6 +103,10 @@ defn open-found(save):
 
 defn town-text(s): str(MARK json/dump(pack(s)))
 
+# Also texts from a game that has become a culture of this one, by that one's `mark`.
 defn text-town(text):
-  =>: when((string?(text) && (count(text) < 400000) && clojure::string/starts-with?(clojure::string/trim(text) clojure::string/trim(MARK)))
-    try(json/load(subs(clojure::string/trim(text) (count(MARK) - 1))) catch(Exception e nil)))
+  text =: if((string?(text) && (count(text) < 400000)) clojure::string/trim(text) "")
+  marks =: cons([MARK nil] keep(\(when(val(_).mark vector(val(_).mark key(_)))) CULTURES))
+  mark culture =: first(filter(\(clojure::string/starts-with?(text clojure::string/trim(first(_)))) marks))
+  town =: when(mark try(json/load(subs(text (count(mark) - 1))) catch(Exception e nil)))
+  =>: if((culture && map?(town)) assoc(town "culture" culture) town)

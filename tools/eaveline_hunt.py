@@ -63,7 +63,7 @@ def hunt(n, end):
     if time.time() > end:
         return None
     said = run(n, 1)
-    count = re.search(r"town \d+ -- got \[.*?\" (\d+) \[\[", said)
+    count = re.search(r"town \d+ of \w+ -- got \[.*?\" (\d+) \[\[", said)
     if said and not count:
         raise SystemExit(f"the test itself does not run:\n{said}")
     if not said:

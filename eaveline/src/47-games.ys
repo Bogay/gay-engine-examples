@@ -6,12 +6,15 @@
 # What a game itself is lies in a file of its own, as a map of
 #   "piece" "spot" "sign" "name" "title"   where it is and what it is called
 #   "words"   {ask help done how [paragraphs] page [paragraphs]}
-#   "start"   () the state of a new game
+#   "start"   (piece) the state of a new game
 #   "step"    (state in) the next one; "won" ends it, "sound" is heard
 #   "view"    (state since) its commands on the board; since it was won, in seconds
+#   "keep"    (s piece state), if it has one: the town with what was made there, when it is won or left
+#   "buttons" [to its help, back from it, and on its page in the album back to that]
+#   "helped"  true when its help is there from the start, not only once it is solved
 #
 #   s.play  {"id" "t" when it was opened "eye" the view of it "back" the view before
-#            "state" "won-t" "how"}, nil in the town
+#            "piece" "state" "won-t" "how"}, nil in the town
 
 BOARD =:: [236, 58, 808, 572]
 FALL-IN =: 0.8         # seconds until the board begins to come down
@@ -60,10 +63,14 @@ defn open-game(s id key):
       c =: middle(p)
       begin =: game.start
       eye =: hash-map("x" c.0 "z" c.1 "yaw" near-turn(s.at.yaw p.yaw) "pitch" 0.06 "dist" 10)
-      =>: merge(s NO-PEEK hash-map("follow" nil "mark" nil "over" nil "point" nil "play" hash-map("id" id "t" s.t "eye" eye "back" s.want "state" begin() "won-t" nil "how" false)))
+      =>: merge(s NO-PEEK hash-map("follow" nil "mark" nil "over" nil "point" nil "play" hash-map("id" id "t" s.t "eye" eye "back" s.want "piece" p "state" begin(p) "won-t" nil "how" false)))
     else: s
 
-defn leave-game(s): merge(s hash-map("want" s.play.back "play" nil "over" nil))
+defn made-there(s):
+  keep-it =: get(ours(s "games") s.play.id).keep
+  =>: if(keep-it keep-it(s s.play.piece s.play.state) s)
+
+defn leave-game(s): merge(made-there(s) hash-map("want" s.play.back "play" nil "over" nil))
 
 # ---- playing
 
@@ -74,8 +81,9 @@ defn button-rect(i): vector((BOARD.0 + 42 + (i * 206)) ((BOARD.1 + BOARD.3) - 52
 
 # The buttons of an open game: [what words].
 defn game-buttons(s):
-  known =: s.play.won-t || solved?(s s.play.id)
-  =>: vec(concat([["close" "Back to the town"]] when(known vector(vector("how" if(s.play.how "Hide the working" "How it is worked out"))))))
+  game =: get(ours(s "games") s.play.id)
+  known =: game.helped || s.play.won-t || solved?(s s.play.id)
+  =>: vec(concat([["close" "Back to the town"]] when(known vector(vector("how" if(s.play.how game.buttons.1 game.buttons.0))))))
 
 # What is under the pointer while a game is open.
 defn game-under(s m):
@@ -88,7 +96,7 @@ defn game-under(s m):
     true vector("game" "close"))
 
 defn game-won(s id):
-  s =: assoc-in(s ["play" "won-t"] s.t)
+  s =: assoc-in(made-there(s) ["play" "won-t"] s.t)
   =>: if(solved?(s id) assoc(s "chime" true) into-album(s filterv(\(_.0 == id) ours(s "album"))))
 
 defn game-step(s in):
@@ -115,10 +123,10 @@ defn button-view(r words hot):
     word(words (r.0 + (r.2 / 2)) (r.1 + 4) 17 hash-map("align" "center" "color" if(hot "#f7ecd2" INK))))
 
 # Paragraphs in lines `wide` at most, `step` apart, with `gap` after each.
-defn paragraphs(texts x y wide size step gap):
+defn paragraphs(font texts x y wide size step gap):
   one =:
     fn([out y] text):
-      lines =: split(text-wrap(text wide hash-map("font" "yuji" "size" size)) "\n")
+      lines =: split(text-wrap(text wide hash-map("font" font "size" size)) "\n")
       =>: vector(into(out map-indexed(\(word(_2 x (y + (_1 * step)) size)) lines)) (y + (step * count(lines)) + gap))
   =>: first(reduce(one vector([] y) texts))
 
@@ -147,6 +155,7 @@ defn game-view(s):
   play =: s.play
   game =: get(ours(s "games") play.id)
   words =: game.words
+  font =: ours(s "font")
   since =: when(play.won-t (s.t - play.won-t))
   k =: clamp((((s.t - play.t) - FALL-IN) / (DOWN - FALL-IN)) 0 1)
   x y w h =: BOARD
@@ -157,7 +166,7 @@ defn game-view(s):
     board-view(x (y + up) w h)
     when((k == 1) concat(
       vector(word(game.title (x + 42) (y + 24) 34))
-      if(play.how paragraphs(words.how (x + 128) (y + 18) (w - 160) 15 21 0) paragraphs([words.ask] (x + 128) (y + 26) (w - 160) 18 26 0))
+      if(play.how paragraphs(font words.how (x + 128) (y + 18) (w - 160) 15 21 0) paragraphs(font [words.ask] (x + 128) (y + 26) (w - 160) 18 26 0))
       figure(play.state since)
       vector(word(if(play.won-t words.done words.help) (x + (w / 2)) ((y + h) - 88) 17 {"align" "center"}))
       mapcat(\(button-view(button-rect(_) nth(game-buttons(s) _).1 (s.over == vector("game" nth(game-buttons(s) _).0)))) range(count(game-buttons(s))))
@@ -183,8 +192,9 @@ defn page-view(s):
   game =: page-of(s)
   x y w _ =: BOARD
   words =: game.words
+  font =: ours(s "font")
   =>: concat(
     vector(word(game.title (x + 42) (y + 20) 32) word(game.name ((x + w) - 42) (y + 32) 18 {"align" "right"}))
-    if(s.how paragraphs(cons(words.ask words.how) (x + 42) (y + 92) (w - 84) 17 27 14) paragraphs(words.page (x + 42) (y + 92) (w - 84) 17 27 14))
+    if(s.how paragraphs(font cons(words.ask words.how) (x + 42) (y + 92) (w - 84) 17 27 14) paragraphs(font words.page (x + 42) (y + 92) (w - 84) 17 27 14))
     button-view(button-rect(0) "Back to the album" (s.over == ["entry" nil]))
-    button-view(button-rect(1) if(s.how "About the tablets" "How it is worked out") (s.over == ["page" "how"])))
+    button-view(button-rect(1) if(s.how game.buttons.2 game.buttons.0) (s.over == ["page" "how"])))
