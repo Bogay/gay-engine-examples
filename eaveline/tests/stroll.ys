@@ -1,0 +1,73 @@
+!ys-0
+
+# The walk through the town in first person: every path of every sample town can be walked, what is
+# solid holds, and the view from above comes back.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn village(culture n): stood(settled(unpack(s0 nth(get(s0.samples culture) n))))
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 640 "y" 400}) more))
+defn held(s key n): reduce(fn([s _] tick(s hash-map("keys" hash-map(key true)))) s range(n))
+defn press(s key): tick(s hash-map("pressed" vector(key)))
+defn click(s x y):
+  down =: tick(s hash-map("mouse" hash-map("x" x "y" y "down" true "pressed" true)))
+  =>: tick(down hash-map("mouse" hash-map("x" x "y" y "released" true)))
+defn spot(s): vector(s.stroll.x s.stroll.z)
+defn put(s x z yaw): assoc(s "stroll" merge(s.stroll hash-map("x" x "z" z "yaw" yaw "y" (floor-at(s x z) + EYES))))
+
+# ---- the paths
+
+# How many points of paths nobody can stand on. A path that ends in a river has some.
+defn shut(s): count(filter(\(blocked?(s _.0 _.1)) mapcat(\(_.pts) ways(s "path"))))
+towns =: into({} for([c keys(CULTURES)] vector(c mapv(\(village(c _)) range(count(get(s0.samples c)))))))
+shuts =: into({} map(\(vector(_ mapv(shut get(towns _)))) keys(towns)))
+
+# ---- one walk
+
+edo =: get(towns "edo").0
+above =: test-idle(edo 2)
+down =: press(above "c")
+walk =: test-idle(down 90)
+on =: held(walk "w" 60)
+fast =: reduce(fn([s _] tick(s hash-map("keys" {"w" true "shift" true}))) walk range(30))
+drags =: reduce(fn([s i] tick(s hash-map("mouse" hash-map("x" (640 + (i * 10)) "y" 400 "dx" 10 "dy" 0 "down" true "pressed" (i == 0))))) walk range(20))
+looked =: tick(drags hash-map("mouse" {"x" 840 "y" 400 "released" true}))
+sent =: test-idle(click(walk 640 640) 240)
+back =: press(on "escape")
+up =: test-idle(back 90)
+
+# Somebody walks at the back of a house, from outside.
+house =: first(filter(\((_.p.kind == "house") && nil?(opening(_.p))) vals(edo.stand))).p
+defn from-of(p u v): vector((p.at.0 + (u * cos(p.yaw)) + (v * sin(p.yaw))) (p.at.2 + (v * cos(p.yaw)) + (0 - (u * sin(p.yaw)))))
+inside =: from-of(house (house.len / 2) 0)
+
+# On a bridge they stand on it, beside it is the water. A path with a hill has stairs.
+bridge =: first(mapcat(val towns.edo.0.bridges)) || first(mapcat(\(mapcat(val _.bridges)) mapcat(val towns)))
+bridge-town =: first(filter(\(some(\(_ == bridge) mapcat(val _.bridges))) mapcat(val towns)))
+mid =: from-of(bridge (bridge.len / 2) bridge-z(bridge 0.5))
+river-at =: first(filter(\(nil?(bridge-floor(bridge-town _.0 _.1)) && (laid-dist(bridge-town.grid "path" _.0 _.1 6) > 4) && (max(abs(_.0) abs(_.1)) < 50)) mapcat(\(_.pts) ways(bridge-town "river"))))
+
+# An arcade's floor carries whoever walks under it.
+arcades =: get(towns "taiwan").0
+shop =: first(filter(\(of-kind(_.p "street") && nil?(opening(_.p))) vals(arcades.stand))).p
+under =: from-of(shop (shop.len / 2) -1.2)
+
+=>: check(
+  expect("every path can be walked" dissoc(shuts "venice") into({} map(\(vector(_ vec(repeat(count(get(towns _)) 0)))) keys(dissoc(towns "venice")))))
+  expect("in Venice but for the end of one that runs into a canal" (reduce(+ 0 shuts.venice) < 5) true)
+  expect("the walk starts where nobody stands in a wall" for([[_ all] towns s all] let([w walk-out(s)] blocked?(w w.stroll.x w.stroll.z))) repeat(count(mapcat(val towns)) false))
+  expect("the view comes down" vector(boolean(down.swoop) boolean(walk.swoop) walk.cam.fov) [true false WIDE])
+  expect("nothing of the town changes" [on.lines on.trees on.undo] [above.lines above.trees above.undo])
+  expect("W walks ahead" (2 < p-dist(spot(walk) spot(on)) < 2.9) true)
+  expect("and faster in a hurry" (p-dist(spot(walk) spot(fast)) > 2.5) true)
+  expect("a drag turns the head and sends nobody" vector((abs((walk.stroll.yaw - looked.stroll.yaw)) > 0.5) looked.stroll.goal spot(looked)) vector(true nil spot(walk)))
+  expect("a click sends them there" (p-dist(spot(walk) spot(sent)) > 1) true)
+  expect("a house is solid" blocked?(edo inside.0 inside.1) true)
+  expect("no step leads into it" vector(step-to(edo hash-map("x" (inside.0 + 30) "z" inside.1) -30 0)) [[(inside.0 + 30) inside.1]])
+  expect("a bridge carries them" vector(blocked?(bridge-town mid.0 mid.1) (abs((floor-at(bridge-town mid.0 mid.1) - (bridge.at.1 + bridge-y(bridge 0.5)))) < 0.05)) [false true])
+  expect("a river doesn't" blocked?(bridge-town river-at.0 river-at.1) true)
+  expect("an arcade is open and has its floor" vector(blocked?(arcades under.0 under.1) (floor-at(arcades under.0 under.1) == (shop.at.1 + taiwan/FLOOR))) [false true])
+  expect("nobody leaves the land" (spot(held(put(walk (EDGE - 0.1) 40 -1.5708) "w" 60)).0 <= EDGE) true)
+  expect("Escape goes back up" vector(back.stroll boolean(back.swoop) up.swoop up.want.dist up.cam.fov) [nil true nil above.want.dist above.cam.fov])
+  expect("the seal does too" press(walk "c").stroll nil)
+  expect("the season still turns" press(walk "t").season (walk.season + 1)))
