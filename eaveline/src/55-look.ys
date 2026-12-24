@@ -13,9 +13,27 @@
 
 defshader-fn marks-at(p): image("marks" ((p + 64) / 128))
 
+# How far out on the water p is: 0 by the bank, 1 where there is water all round.
+defshader-fn midstream(p):
+  near =: marks-at((p + vec2(1.4 0))).g + marks-at((p - vec2(1.4 0))).g + marks-at((p + vec2(0 1.4))).g + marks-at((p - vec2(0 1.4))).g
+  far =: marks-at((p + vec2(2.1 2.1))).g + marks-at((p - vec2(2.1 2.1))).g + marks-at((p + vec2(2.1 -2.1))).g + marks-at((p - vec2(2.1 -2.1))).g
+  =>: smoothstep(0.42 0.97 ((near + far) / 8))
+
+# Whether p lies on a bank or in the water: the squares of the mesh bend up to a metre from it.
+defshader-fn by-water(p):
+  reach =: max(max(marks-at((p + vec2(0.8 0.8))).g marks-at((p - vec2(0.8 0.8))).g) max(marks-at((p + vec2(0.8 -0.8))).g marks-at((p - vec2(0.8 -0.8))).g))
+  =>: smoothstep(0.08 0.3 max(reach marks-at(p).g))
+
 defshader-vertex ground(pos):
   m =: image("marks" ((pos.xz + 64) / 128))
-  =>: pos - vec3(0 (smoothstep(0.2 0.95 m.g) * 0.6) 0)
+  =>: pos - vec3(0 (water-deep(m.g) + (smoothstep(0.46 0.8 m.g) * midstream(pos.xz) * 0.8)) 0)
+
+# How far the bed of a river or pond lies under the land beside it, by how much river is
+# painted there, and how high the water stands. Its edge is where 0.47 is painted.
+defshader-fn water-deep(river): (smoothstep(0.24 0.46 river) * 0.52) + (smoothstep(0.46 1 river) * 0.3)
+
+# The surface: the same squares as the land's, level at the water's height.
+defshader-vertex surface(pos): pos - vec3(0 0.45 0)
 
 # Rice fields come in whole paddies: a paddy is there when its middle was painted.
 # They lie 0.32 radians round.
@@ -145,12 +163,51 @@ defshader-fn pebbled(dry p aa side):
   laid =: mix(dry (vec3(0.68 0.66 0.6) * (0.85 + (0.25 * luck))) (there * smoothstep(0.01 -0.01 far)))
   =>: mix(laid vec3(0.3 0.24 0.19) (there * (1 - smoothstep(0.015 (0.03 + aa) abs(far))) * 0.75))
 
-# The river: light by the banks, deep blue in the middle, thin lines that run.
+# The bed: silt with ripples and stones on it by the bank, darker the deeper it lies, and thin
+# nets of light that the water throws on it.
+defshader-fn water-bed(p deep aa bank):
+  mottle =: noise2((p * 0.8))
+  cell =: floor((p * 1.9))
+  off =: vec2(hash2(cell) hash2((cell + 17))) * 0.5
+  far =: distance(fract((p * 1.9)) (off + 0.25)) + ((noise2((p * 6)) - 0.5) * 0.12)
+  big =: 0.12 + (0.2 * hash2((cell + 41)))
+  stone =: smoothstep((big + 0.03 + aa) (big - aa) far) * step(0.45 hash2((cell + 63))) * smoothstep(0.5 0.15 aa)
+  silt =: mix((bank * 0.92) (bank * vec3(0.72 0.78 0.7)) smoothstep(0.35 0.65 mottle))
+  weed =: smoothstep(0.62 0.7 noise2(((p * vec2(1.3 1.7)) + 23))) * smoothstep(0.1 0.4 deep)
+  laid =: mix(mix(silt vec3(0.3 0.42 0.27) (weed * 0.7)) (vec3(0.66 0.68 0.66) * (0.7 + (0.4 * hash2((cell + 5))))) (stone * 0.8))
+  net =: noise2(((p * 1.5) + vec2((time * 0.22) (time * 0.13)))) + (noise2(((p * 2.6) - vec2((time * 0.17) (time * 0.2)))) * 0.5)
+  light =: (1 - smoothstep(0.01 (0.05 + aa) abs((net - 0.75)))) * smoothstep(0.4 0.1 aa)
+  =>: (laid + (light * mix(0.16 0.3 deep))) * mix(vec3(0.95 1.04 0.98) vec3(0.17 0.52 0.8) deep)
+
+# The river's colour: light by the banks, deep blue in the middle, thin lines that run.
+defshader-fn water-lines(p aa):
+  flow =: noise2(((p * 0.55) + vec2((time * 0.12) (time * 0.09)))) + (noise2(((p * 1.4) - vec2((time * 0.16) 0))) * 0.35)
+  =>: (1 - smoothstep(0.012 (0.02 + (aa * 0.35)) abs(((fract((flow * 3.4)) - 0.5) * 0.3)))) * smoothstep(0.5 0.12 aa)
 defshader-fn water(p river aa):
   flow =: noise2(((p * 0.55) + vec2((time * 0.12) (time * 0.09)))) + (noise2(((p * 1.4) - vec2((time * 0.16) 0))) * 0.35)
-  ripple =: 1 - smoothstep(0.012 (0.02 + (aa * 0.35)) abs((fract((flow * 5)) - 0.5) * 0.22))
+  ripple =: 1 - smoothstep(0.012 (0.02 + (aa * 0.35)) abs(((fract((flow * 3.4)) - 0.5) * 0.3)))
   deep =: mix(vec3(0.58 0.74 0.74) vec3(0.2 0.41 0.58) smoothstep(0.5 0.95 river))
   =>: mix(mix(deep vec3(0.88 0.93 0.9) (ripple * 0.5 * smoothstep(0.5 0.12 aa))) vec3(0.87 0.9 0.84) (smoothstep(0.62 0.5 river) * 0.75))
+
+# What lies on it: the water itself, clear by the bank and deep blue in the middle, clearer for
+# who looks straight down than for who looks along it, with thin lines that run.
+defshader surface(uv color):
+  paved =: param(float)
+  p =: world-pos.xz
+  aa =: length(fwidth(p)) * 0.6
+  wob =: (noise2((p * 1.7)) - 0.5) + ((noise2((p * 5.3)) - 0.5) * 0.4)
+  river =: marks-at((p + ((vec2(noise2((p * 0.9)) noise2(((p * 0.9) + 40))) - 0.5) * 0.5))).g + (wob * 0.05)
+  steep =: abs(normalize((cam-pos - world-pos)).y)
+  along =: pow((1 - steep) 3)
+  deep =: midstream(p)
+  body =: mix(0.09 0.36 deep)
+  thick =: clamp(((body / mix(1 0.62 (1 - steep))) + (along * 0.3)) 0 0.93)
+  hue =: water(p mix(0.6 1 deep) aa)
+  sheen =: mix(hue mix(vec3(0.72 0.83 0.85) hue 0.45) (along * 0.6))
+  lines =: water-lines(p aa)
+  shaded =: town/lit((sheen * mix(vec3(1 1 1) vec3(0.86 1.03 0.93) paved)) 0.5 sunlit night)
+  r =: length(p) + ((noise2((p / 7)) - 0.5) * 13)
+  =>: vec4(town/print(shaded) (max(thick (lines * mix(0.18 0.45 deep))) * smoothstep(0.46 0.48 river) * (1 - smoothstep(50 61 r))))
 
 # Falling water as the old prints have it: strands of white and blue, side by side,
 # that hardly mix, and gaps that run down with the water.
@@ -305,11 +362,13 @@ defshader ground(uv color):
   wet =: smoothstep(0.46 0.48 river)
   bed =:
     reduce _ snowy range(1):
-      fn(bare once): if((river > 0.28) mix(mix(bare mix(vec3(0.55 0.45 0.33) vec3(0.87 0.84 0.77) paved) (smoothstep(0.3 0.36 river) * 0.85)) (water(p river aa) * mix(vec3(1 1 1) vec3(0.86 1.03 0.93) paved)) wet) bare)
+      fn(bare once): if((river > 0.28) mix(mix(bare mix(vec3(0.55 0.45 0.33) vec3(0.87 0.84 0.77) paved) (smoothstep(0.3 0.36 river) * 0.85)) water-bed(p midstream(p) aa mix(vec3(0.66 0.56 0.42) vec3(0.7 0.68 0.6) paved)) wet) bare)
+  # The bank bends in the squares of its mesh, which are not to be seen in the light.
+  bank =: by-water(p) * 0.9
   rim =: (1 - smoothstep(0 river-w abs((river - 0.47)))) * 0.8
-  sloped =: mix(hilly(bed p world-normal world-pos.y aa wob mix(vec3(0.42 0.5 0.42) vec3(0.72 0.6 0.5) sandy)) bed max(wet (on-path * 0.7)))
+  sloped =: mix(hilly(bed p world-normal world-pos.y aa wob mix(vec3(0.42 0.5 0.42) vec3(0.72 0.6 0.5) sandy)) bed max(max(wet bank) (on-path * 0.7)))
   inked =: mix(sloped vec3(0.2 0.2 0.24) rim)
-  shaded =: town/lit((inked * (0.95 + (0.08 * noise2((p * 0.23))))) mix(dot(world-normal sun-dir) 0.5 wet) sunlit night)
+  shaded =: town/lit((inked * (0.95 + (0.08 * noise2((p * 0.23))))) mix(mix(dot(world-normal sun-dir) sun-dir.y bank) 0.5 wet) sunlit night)
   # The land ends in bare paper.
   r =: length(p) + ((noise2((p / 7)) - 0.5) * 13)
   =>: vec4(town/print(shaded) (1 - smoothstep(50 61 r)))
