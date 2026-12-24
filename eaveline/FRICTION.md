@@ -75,6 +75,8 @@ A player with a real graphics card found the browser version a little rough, mos
   total time, so the rows for `replan` or `still-view` had to be searched for.
 - **`gay fuzz` doesn't try keys that the game reads through data**, here 1 to 8 from a table of tools; they
   have to be named with `--keys`.
+- **A `billboard` with soft edges writes depth, a `mesh` with them doesn't.** Spray by a waterfall got a ring of ink round every
+  puff; `blend: add` takes it out of the depth.
 - **`tools/make_input.ys` writes no mouse `dx` and `dy`**, so a drag that turns a camera does nothing in a
   recording made with it (this repository's own tool).
 - **The engine's web files don't run as a Claude artifact as they are**: it refuses `.ys` and `.yaml`,
@@ -91,3 +93,4 @@ A player with a real graphics card found the browser version a little rough, mos
   Among houses an update also does only one of its jobs at a time (`heap-job`): in the browser 95% went from under 38 ms to under 19. A mesh whose heights alone can be sent again would do it better.
 - **`0.0 == 0` is false**, so a test for "nothing heaped here" with `==` was true nowhere and cost ten times the work until
   a profile showed it. `zero?` is right. `gay lint` could warn about `== 0`.
+  It came back with water: heights that were 0 one time and 0.0 the next made undo plan houses again where nothing had moved.

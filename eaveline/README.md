@@ -20,7 +20,7 @@ fonts are Yuji Syuku (`assets/yuji-OFL.txt`) and LXGW WenKai TC (`assets/kai-OFL
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
-| Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near water, fields and castle walls |
+| Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near fields and castle walls; a river is lifted and falls in steps |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
 | Turn a row's front round | F over it |
@@ -53,8 +53,12 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   makes it a street, and a river's piece under a lot makes that a gallery.
 - **The land is a sheet of heights** 4 m apart (`src/12-hills.ys`), and `land-y` is the one place that says how high it
   is. A house stands on its highest corner, with a wall of stones down to the lowest (`src/39-slopes.ys`); where a
-  path climbs more than 3 in 10 its points become stairs. What is kept is what the hand heaped. Rivers, fields and castles
+  path climbs more than 3 in 10 its points become stairs. What is kept is what the hand heaped. Fields and castles
   take level ground out of that each time, so a hill comes back when they are rubbed out.
+- **Water lies level, so a lifted river falls** (`src/13-water.ys`). A river is cut into beds of about 10 m, each as high as the
+  hills on it and beside it. Beds that hardly differ join, and where two still do there is a waterfall. Beds stay
+  as one where a path goes over or two rivers meet, so a bridge never stands on a fall. All of it comes from the
+  lines and the hills each time, and nothing of it is saved.
 - **One house set down alone** looks round before it is built (`plugins/edo/28-lone.ys`). Its floors, the
   older houses near it, paths and water decide whether it is a storehouse, a bath house, a temple's hall,
   a farmhouse, a pagoda or a house like any other, and it is looked at again when they change.
@@ -107,8 +111,9 @@ The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys` the same for Taiwan. `tests/land.ys` makes towns at random, with hills, and asks of each
-whether everything stands on the ground, stairs lie where a path is steep, nobody walks on air, and undo and a saved town
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys` the same for Taiwan. `tests/land.ys` makes towns at random,
+with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
+level but for its falls, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
 the steps that do it. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs.
 

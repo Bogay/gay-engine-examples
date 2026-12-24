@@ -1,0 +1,52 @@
+!ys-0
+
+# What is seen of a waterfall (src/13-water.ys): a sheet of water that bends over
+# the edge, rocks at its sides, foam and spray where it comes down.
+
+BED-DEEP =: 0.6        # how far the ground's shader sinks a river
+FALL-HALF =: 2.75      # half as wide as the sheet
+
+# The sheet, a metre high and two wide: along x from the edge, falling ever faster.
+SHEET-ROWS =: 8
+defn sheet-mesh():
+  row =:
+    fn(j):
+      k =: j / (SHEET-ROWS + 0.0)
+      =>: vector((-1.0 + (2.5 * k)) (1 - (k * k)) k)
+  pairs =: for([j range((SHEET-ROWS + 1)) z [-1 1]] vector(row(j) z))
+  =>: hash-map("mesh-make" "fall"
+    "positions" vec(mapcat(fn([[r z]] vector(r.0 r.1 z)) pairs))
+    "uvs" vec(mapcat(fn([[r z]] vector((0.5 + (z * 0.5)) r.2)) pairs))
+    "indices" vec(mapcat(\(let([a (_ * 2)] vector(a (a + 1) (a + 2) (a + 1) (a + 3) (a + 2)))) range(SHEET-ROWS))))
+
+defn boulder-mesh(): quads-mesh("boulder" concat(turned(STONE 0 0 7 [[-0.4 0.75] [0.3 0.62] [0.75 0.34] [0.9 0]]) turned(STONE 0.85 0.3 6 [[-0.3 0.42] [0.2 0.36] [0.42 0]])))
+defn foam-mesh(): hash-map("mesh-make" "foam" "positions" [-1 0 -1 1 0 -1 1 0 1 -1 0 1] "uvs" [0 0 1 0 1 1 0 1] "indices" [0 2 1 0 3 2])
+
+# A place by a waterfall: `u` metres on with the water, `v` to its side.
+defn beside-fall(f u v): vector(((nth(f 0) + (nth(f 2) * u)) - (nth(f 3) * v)) (nth(f 1) + (nth(f 3) * u) + (nth(f 2) * v)))
+
+# The rocks at a waterfall as [u v size], more of them the higher it is.
+FALL-ROCKS =: vec([[-0.9 3.1 0.8] [-0.7 -3.2 0.95] [0.2 3.3 1.15] [0.3 -3.4 1] [1.2 3.0 0.9] [1.3 -3.0 1.2] [2.2 2.7 0.7] [2.7 -2.2 0.55] [3.3 1.2 0.4]])
+
+defn fall-view(s look):
+  falls =: get(s.grid "falls")
+  wet =: assoc(look "params" {"night" look.night})
+  when falls:
+    foot =: \((rolling(nth(_ 0) nth(_ 1)) + nth(_ 5)) - BED-DEEP)
+    drop =: \(nth(_ 4) - nth(_ 5))
+    yaws =: mapv(\(yaw-of([nth(_ 2) nth(_ 3)])) falls)
+    pools =: mapv(\(let([p beside-fall(_ 2.1 0)] vector(p.0 (foot(_) + 0.09) p.1))) falls)
+    rocks =:
+      for [f falls [i [u v size]] map-indexed(vector FALL-ROCKS)]:
+        p =: beside-fall(f u v)
+        =>: vector(p.0 (land-y(s.grid p.0 p.1) - 0.2) p.1 (i * 2.1) (size * clamp((0.6 + (0.16 * drop(f))) 0.7 1.4)))
+    spray =:
+      for [f falls i range(5)]:
+        k =: mod(((s.t * 0.45) + (i / 5) + luck(nth(f 7) i)) 1)
+        p =: beside-fall(f (1.4 + (0.9 * k)) ((i - 2) * 0.95))
+        =>: vector(p.0 (foot(f) + 0.25 + (0.35 * drop(f) * k)) p.1 k)
+    =>: vector(
+      styled(hash-map("mesh" "fall" "meshes" vec(mapcat(\(vector(nth(_ 0) (foot(_) + 0.05) nth(_ 1))) falls)) "rots" yaws "scales" vec(mapcat(\(vector(1 drop(_) FALL-HALF)) falls))) "fall" wet)
+      styled(hash-map("mesh" "boulder" "meshes" vec(mapcat(\(take(3 _)) rocks)) "rots" mapv(\(nth(_ 3)) rocks) "scales" mapv(\(nth(_ 4)) rocks)) "town" look)
+      styled(hash-map("mesh" "foam" "color" [1 1 1 0.99] "meshes" vec(mapcat(identity pools)) "rots" yaws "scales" vec(mapcat(\(identity([2.1 1 2.6])) falls))) "foam" wet)
+      hash-map("billboards" vec(mapcat(\(take(3 _)) spray)) "billboard" "white" "w" 2.6 "h" 2.6 "blend" "add" "unlit" true "shader" "spray" "params" {"night" look.night "age" mapv(\(nth(_ 3)) spray)}))

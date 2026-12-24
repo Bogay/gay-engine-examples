@@ -32,6 +32,14 @@ defn path-up(n to):
   way-off =: fn([r] on-land(vector((to.0 + (r * cos(turn))) (to.1 + (r * sin(turn))))))
   =>: vector("line" "path" vector(way-off(16) way-off(dice(n 16 -2 6))))
 
+# A river past where a hill may be.
+defn river-by(n at):
+  turn =: dice(n 15 0 6.28)
+  bend =: dice(n 16 -0.5 0.5)
+  off =: dice(n 18 -7 7)
+  spot =: fn([r t] on-land(vector((at.0 + (r * cos(t)) + (off * sin(turn))) ((at.1 + (r * sin(t))) - (off * cos(turn))))))
+  =>: vector("line" "river" vector(spot(-24 (turn - bend)) spot(0 turn) spot(24 (turn + bend))))
+
 defn rand-step(n):
   what =: dice(n 0 0 1)
   # Half of what happens is round one place, so that it meets.
@@ -39,6 +47,7 @@ defn rand-step(n):
   =>: cond(
     (what < 0.42) vector("heap" at.0 at.1 int(floor(dice(n 10 4 34))) (dice(n 11 0 1) < 0.25))
     (what < 0.52) path-up(n at)
+    (what < 0.68) river-by(n at)
     (what < 0.86) rand-line(n)
     (what < 0.92) vector("trees" at.0 at.1)
     (what < 0.96) vector("rub" at.0 at.1)
@@ -165,13 +174,52 @@ defn walks-off(s line):
 
 SPOTS =: vec(for([i range(12) j range(12)] vector(((i * 9.3) - 51) ((j * 9.3) - 51))))
 defn too-steep(s):
+  falls =: get(s.grid "falls") || []
   h =: 0.4
-  =>: first(keep(fn([[x z]] let([k (p-dist([(land-y(s.grid (x + h) z) - land-y(s.grid (x - h) z)) (land-y(s.grid x (z + h)) - land-y(s.grid x (z - h)))] [0 0]) / (2 * h))] when((k > MOST-SLOPE) str("the land climbs " k " at " [x z])))) SPOTS))
+  =>: first(keep(fn([[x z]] let([k (p-dist([(land-y(s.grid (x + h) z) - land-y(s.grid (x - h) z)) (land-y(s.grid x (z + h)) - land-y(s.grid x (z - h)))] [0 0]) / (2 * h))] when(((k > MOST-SLOPE) && not(some(\(p-dist([x z] _) < (FALL-NEAR + 1)) falls))) str("the land climbs " k " at " [x z])))) SPOTS))
 
-# Where water and fields lie nothing was heaped.
-defn heaped-water(s):
-  h =: get(s.grid "hills")
-  =>: when(h first(keep(fn([line] when(contains?(set(["river" "field"]) line.kind) let([p first(filter(\(not(near-0?(hill-at(h _.0 _.1) 0.02))) line.pts))] when(p str(line.kind " " line.id " lies on a hill at " p))))) vals(s.lines))))
+# Where fields lie nothing was heaped.
+defn hill-y(s p): land-y(s.grid p.0 p.1) - rolling(p.0 p.1)
+defn heaped-field(s): first(keep(fn([line] when((line.kind == "field") let([p first(filter(\(not(near-0?(hill-y(s _) 0.02))) line.pts))] when(p str("field " line.id " lies on a hill at " p))))) vals(s.lines)))
+
+# Water lies level but for its waterfalls: along the river, and from bank to bank.
+# A pond has none. Nothing is said of water whose height ends at a field or at the
+# rim of the land.
+defn sloping-water(s):
+  falls =: get(s.grid "falls") || []
+  by-fall? =: fn([p] some(\(p-dist(p _) < (FALL-NEAR + 1)) falls))
+  =>:
+    first:
+      keep _ filter(\((_.kind == "river") && (count(_.pts) > 1)) vals(s.lines)):
+        fn([line]):
+          spots =: filter(\(not(by-fall?(_))) line.pts)
+          step =: some(fn([[a b]] when(((p-dist(a b) < 1) && not(near-0?((hill-y(s a) - hill-y(s b)) 0.12))) a)) partition(2 1 spots))
+          across =: some(fn([[a b]] let([d way(a b) c vector((a.0 - (d.1 * 2.4)) (a.1 + (d.0 * 2.4)))] when((not(by-fall?(c)) && not(near-0?((hill-y(s a) - hill-y(s c)) 0.25))) a))) partition(2 5 spots))
+          =>: cond(
+            (line.ring && some(\(nth(_ 6) == line.id) falls)) str("pond " line.id " has a waterfall")
+            step str("river " line.id " runs down a slope at " step)
+            across str("river " line.id " is higher at one bank at " across)
+            true nil)
+
+# The ground makes the whole step at a waterfall, and no bridge is in its way.
+defn fall-off(s f):
+  above =: beside-fall(f -1.5 0)
+  below =: beside-fall(f 1.5 0)
+  bridge =:
+    first:
+      for [ps vals(s.bridges) b ps :when (p-dist(f vector((b.at.0 + (cos(b.yaw) * b.len * 0.5)) (b.at.2 - (sin(b.yaw) * b.len * 0.5)))) < 4)]:
+        b
+  =>: cond(
+    not((f.4 > f.5)) str("a waterfall goes up at " f)
+    not((near-0?((hill-y(s above) - f.4) 0.05) && near-0?((hill-y(s below) - f.5) 0.05))) str("the ground at a waterfall is " hill-y(s above) " and " hill-y(s below) " high, not " f)
+    bridge str("bridge " bridge.key " is on a waterfall")
+    true nil)
+
+# A boat has level water under it wherever it goes.
+defn boat-off(s boat):
+  line =: get(s.lines boat.line)
+  ys =: map(\(hill-y(s nth(line.pts _))) range(int(boat.from) (int(min(boat.to (count(line.pts) - 1))) + 1)))
+  =>: when(((apply(max ys) - apply(min ys)) > 0.6) str("the boat on " line.id " goes from " apply(min ys) " m to " apply(max ys) " m"))
 
 # The pointer is on the ground it is seen on: the hit is on the ray, and nothing
 # on the ray before it is under the ground.
@@ -245,8 +293,10 @@ defn wrong-with(steps culture=FIRST-CULTURE):
   paths =: filter(\((_.kind == "path") && (count(_.pts) > 3)) vals(s.lines))
   =>: first(concat(
     keep(\(piece-wrong(s _)) mapcat(val s.plan))
+    keep(\(fall-off(s _)) get(s.grid "falls"))
+    keep(\(boat-off(s _)) s.boats)
     keep(\(bare-climb(s _)) paths) keep(\(walks-off(s _)) paths)
-    keep(identity vector(too-steep(s) heaped-water(s) old-mesh(s) hit-off(s) not-anew(s) undo-wrong(before s) save-wrong(s)))))
+    keep(identity vector(too-steep(s) heaped-field(s) sloping-water(s) old-mesh(s) hit-off(s) not-anew(s) undo-wrong(before s) save-wrong(s)))))
 
 # ---- towns that once broke a rule, and why
 
@@ -258,6 +308,7 @@ KEPT =: hash-map(
   "a row in reach of a hill with the backs of its houses" vec([["line" "house" [[-30.808859223971012 -15.63057256590946] [-20.528645291809653 -16.18534027749288]]] ["heap" -19.02835692741064 -36.29833720086026 26 false]])
   "a wall pulled to a hill, which goes level there" vec([["heap" 24.637913657679746 27.31413820911257 17 false] ["line" "castle" [[20.017024540427883 7.232846353175773] [20.788280726125613 19.577466833418356]]] ["pull" 22.478937338164542 12.019315647157782 29.44203764756068 23.576220786553677]])
   "a row at the foot of a hill" vec([["line" "house" [[5.94 27.2] [3.3 31.13]]] ["heap" 0 14 22 false]])
+  "a hill on a river, and a bridge over it" vec([["line" "river" [[-34 0] [34 4]]] ["line" "path" [[8 -20] [8 20]]] ["heap" 0 0 20 false] ["heap" -6 3 20 false]])
   "a shrine at the top of a hill" SHRINE-HILL)
 
 defn tried(n):
