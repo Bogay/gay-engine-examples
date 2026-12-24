@@ -23,7 +23,8 @@ font is Yuji Syuku (`assets/yuji-OFL.txt`).
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
 | Turn a row's front round | F over it |
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
-| Season, night, rain, album | T, N, R, B |
+| Season, light, rain, album | T, N, R, B. The light goes from a day that passes by itself (about seven minutes) to noon and to evening |
+| Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | Hide the sheet's seals | H |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
@@ -53,6 +54,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   even lengths. The stone base leans in more steeply towards its top, as real ones do
   (`src/33-castle.ys`), and the ink between its stones comes from the shader. The keep looks out over the gate. A ring's own land
   stays dry when a pond is drawn round it, which is what makes the pond a moat.
+- **The residents** (`src/43-folk.ys`) live in the houses beside paths, fourteen at most. The hour gives
+  each a wish by their trade, the town gives the places, and where paths meet gives the way there.
+  One of them thinks in an update, and the others walk along points that are ready. Shops
+  hang out their cloth in the morning and put up shutters at night.
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `src/32-house.ys`), 150 to 300 each, their ends

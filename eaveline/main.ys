@@ -12,7 +12,8 @@
 #   src/35-marks.ys   what stands by itself  src/36-things.ys  trees and small things
 #   src/38-finds.ys   where that is, and the album of it
 #   src/40-stand.ys   makes the pieces that changed, and lets them grow
-#   src/42-life.ys    people and boats       src/44-wild.ys    birds, fish, fire, water wheels
+#   src/42-life.ys    people who pass by, and boats   src/43-folk.ys  the residents and their day
+#        src/44-wild.ys    birds, fish, fire, water wheels
 #   src/45-keep.ys    saving and sharing
 #   src/50-tools.ys   the player's hand and the camera
 #   src/55-look.ys    every shader
@@ -42,6 +43,7 @@ defn init(env):
     "t" 0 "lines" {} "trees" [] "next" 1 "grid" {} "of" {} "bridges" {}
     "stand" {} "queue" {} "dying" [] "made" 0 "walkers" [] "boats" [] "plan" {} "found" hash-set()
     "tool" "house" "stroke" nil "undo" [] "redo" [] "saved" true "edited" 0
+    "hour" 7.2 "passing" true "folk" [] "places" {} "roads" {"links" [] "on" {}} "shut" hash-set() "gather" false
     "season" 0 "night" false "dusk" 0 "white" 0 "rain" false "wet" 0
     "want" VIEW0 "at" VIEW0 "cam" cam-of(VIEW0) "stale" true "still" {"moving" [] "saplings" []}
     "samples" vector(env.data.towns.first env.data.towns.second env.data.towns.third) "shown" 0 "grass" grass-view(look))
@@ -57,7 +59,8 @@ defn choose(s what):
     (what.1 == "undo"): go-back(s "undo" "redo")
     (what.1 == "redo"): go-back(s "redo" "undo")
     (what.1 == "season"): assoc(s "season" rem((s.season + 1) 4) "saved" false "after" true)
-    (what.1 == "night"): assoc(s "night" not(s.night) "saved" false "after" true)
+    (what.1 == "night"): next-light(s)
+    (what.1 == "follow"): follow-next(s)
     (what.1 == "sample"): unpack(assoc(remember(s) "shown" (s.shown + 1)) nth(s.samples rem(s.shown count(s.samples))))
     s.sure: merge(replan-all(regrid(merge(remember(s) {"lines" {} "trees" []}))) {"sure" nil "stale" true})
     else: assoc(s "sure" s.t)
@@ -77,6 +80,7 @@ defn keys-step(s in):
     p.r: choose(s ["low" "rain"])
     (p.tab || p.b || (p.escape && s.album)): choose(s ["low" "album"])
     p.h: assoc(s "photo" not(s.photo))
+    p.v: follow-next(s)
     p.n: choose(s ["low" "night"])
     p.t: choose(s ["low" "season"])
     p.f3: assoc(s "stats" not(s.stats))
@@ -126,6 +130,8 @@ defn update(s in):
   s =: merge(s hash-map("t" (s.t + dt) "leaf" nil "copy" nil "chime" nil "over" sheet-under(s in.mouse)))
   s =: if((s.sure && ((s.t - s.sure) > 3)) assoc(s "sure" nil) s)
   s =: if((s.note && ((s.t - s.note-t) > 5)) assoc(s "note" nil) s)
+  s =: clock-step(s dt)
+  s =: follow-step(s in)
   s =: cam-step(s in s.over)
   s =: aimed(s in)
   s =: keys-step(s in)
@@ -139,13 +145,14 @@ defn update(s in):
       (in.mouse.down || seq(s.due)): s
       s.reborn: new-life(assoc(s "reborn" nil))
       s.after: search-step(s)
+      s.gather: gather(s)
       else: s
   s =: assoc(s "hover" when((s.point && not(s.over) && nil?(s.pull) && contains?(set(["erase" "floors" "pull"]) s.tool)) under(s s.point)))
   s =: assoc(s "dusk" toward(s.dusk if(s.night 1 0) (dt * 0.7)) "white" toward(s.white if((s.season == 3) 1 0) (dt * 0.5)))
   s =: merge(s hash-map("air-was" s.air "air" air-of(s)))
   s =: assoc(s "wet" toward(s.wet if(s.rain 1 0) (dt * 0.6)))
   s fxs =: stand-step(s)
-  s =: life-step(s dt)
+  s =: folk-step(life-step(s dt) dt)
   # Saved a moment after the last change.
   save =: not(s.saved) && nil?(s.stroke) && nil?(s.pull) && ((s.t - s.edited) > 1.5)
   s =: if(save assoc(s "saved" true) s)
@@ -156,7 +163,7 @@ defn update(s in):
     when(s.leaf vector(hash-map("sound" s.leaf "volume" 0.3 "pitch" 1.5)))
     when(s.copy vector(hash-map("copy" town-text(s))))
     when(s.chime mapv(\(hash-map("sound" "pluck" "volume" 0.5 "pitch" _)) [1 1.498]))
-    air-fx(s)
+    air-fx(s) folk-fx(s dt)
     when(save vector(hash-map("save" keep-all(s))))))
 
 defn view(s):

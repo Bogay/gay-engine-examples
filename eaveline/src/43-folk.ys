@@ -1,0 +1,499 @@
+!ys-0
+
+# The residents: a dozen people who live in the houses by the paths. The hour says
+# what each would like to do, the town says where that can be done, and the paths
+# that meet say how to get there. Nobody is in anyone's way and nothing is won or
+# lost by it: they are there to be watched.
+#
+#   s.hour     0 to 24     s.passing  does the day go by itself?
+#   s.roads    {"links" [[a i b j]] "on" {line [[link i]]}}: where paths meet
+#   s.places   {kind [place]}, each {"key" "kind" "spot" [x y z] "node" [line i] "yaw" "inside"}
+#   s.folk     [{"n" "job" "home" place "state" "in" "walk" or "stay" "until" t ...}]
+#   s.shut     keys of the shops whose shutters are up
+
+MOST-FOLK =: 14
+MOST-PLACES =: 16      # of a kind
+
+# ---- the clock
+
+SUNRISE =: 5.5
+SUNSET =: 18.3
+
+# A day takes about seven minutes, and the hours when all are asleep are short.
+defn hours-a-second(h): if(((h < 5) || (h > 21.5)) 0.1 0.05)
+defn dark?(h): (h < SUNRISE) || (h > SUNSET)
+
+defn clock-step(s dt):
+  if s.passing:
+    then:
+      h =: s.hour + (dt * hours-a-second(s.hour))
+      h =: if((h >= 24) (h - 24) h)
+      s =: assoc(s "hour" h)
+      =>: if((dark?(h) == boolean(s.night)) s merge(s hash-map("night" dark?(h) "after" true)))
+    else: assoc(s "hour" if(s.night 19 11))
+
+# The seal goes from a day that passes to noon, to evening and back.
+defn next-light(s):
+  =>:
+    merge s:
+      cond:
+        s.passing: hash-map("passing" false "night" false "saved" false "after" true)
+        s.night: hash-map("passing" true "hour" 19 "saved" false "after" true)
+        else: hash-map("night" true "saved" false "after" true)
+
+# ---- where paths meet
+
+DOT-CELL =: 2.4
+IN-CELL =: 8           # points of one path that count in a cell
+defn dot-key(x z): (int(floor(((x + 200) / DOT-CELL))) * 1000) + int(floor(((z + 200) / DOT-CELL)))
+
+# Of hits in a row, [i j far], the nearest of each run along the first path.
+defn nearest-hits(hits):
+  =>:
+    reduce _ [] sort-by(first hits):
+      fn(out hit):
+        was =: last(out)
+        cond:
+          (nil?(was) || ((hit.0 - was.3) > 4)): conj(out conj(hit hit.0))
+          (hit.2 < was.2): conj(pop(out) conj(hit hit.0))
+          else: conj(pop(out) assoc(was 3 hit.0))
+
+defn roads-of(s):
+  dots =: vec(mapcat(fn([l] map-indexed(fn([i p] vector(l.id i p.0 p.1)) l.pts)) ways(s "path")))
+  # Of a path scribbled over one spot a few points are enough.
+  cells =: into({} map(fn([[k ds]] vector(k vec(take(IN-CELL ds)))) group-by(\(vector(_.0 dot-key(_.2 _.3))) dots)))
+  cells =: into({} map(fn([[k all]] vector(k vec(take((3 * IN-CELL) mapcat(second all))))) group-by(\(_.0.1) cells)))
+  round =: vec(for([i [-1000 0 1000] j [-1 0 1]] (i + j)))
+  near =:
+    fn(d):
+      k =: dot-key(d.2 d.3)
+      =>:
+        for [c round e get(cells (k + c)) :when ((compare(d.0 e.0) < 0) && (p-dist([d.2 d.3] [e.2 e.3]) < 2))]:
+          =>: vector(vector(d.0 e.0) vector(d.1 e.1 p-dist([d.2 d.3] [e.2 e.3])))
+  met =: group-by(first mapcat(near mapcat(val cells)))
+  links =: vec(mapcat(fn([[ab hits]] map(\(vector(ab.0 _.0 ab.1 _.1)) nearest-hits(map(second hits)))) met))
+  ends =: mapcat(fn([n] let([l nth(links n)] vector(vector(l.0 n l.1) vector(l.2 n l.3)))) range(count(links)))
+  =>: hash-map("links" links "on" into({} map(fn([[line all]] vector(line mapv(\(vector(_.1 _.2)) all))) group-by(first ends))))
+
+# Where on a line a link lies.
+defn link-at(link line): if((link.0 == line) link.1 link.3)
+
+MOST-LINKS =: 100      # looked at for one way
+
+# The way from one [line i] to another, as [line from to] legs, or nil. The
+# nearest link is settled first, and the first one on the goal's line ends it.
+defn route(roads from to):
+  if (from.0 == to.0):
+    then: vector(vector(from.0 from.1 to.1))
+    else:
+      start =: into({} map(\(vector(_.0 vector(abs((_.1 - from.1)) nil from.0))) get(roads.on from.0 [])))
+      loop [open start done {}]:
+        n =: when(seq(open) key(first(sort-by(\(val(_).0) open))))
+        link =: when(n nth(roads.links n))
+        cond:
+          # Nobody thinks for long about a way through a maze.
+          (nil?(n) || (count(done) > MOST-LINKS)): nil
+          ((link.0 == to.0) || (link.2 == to.0)): legs-back(roads assoc(done n get(open n)) n from to)
+          else:
+            here =: get(open n)
+            done =: assoc(done n here)
+            next =:
+              for [line vector(link.0 link.2) [m i] get(roads.on line []) :when not(contains?(done m))]:
+                =>: vector(m vector((here.0 + abs((i - link-at(link line)))) n line))
+            =>: recur(reduce(\(if((nil?(get(_1 _2.0)) || (_2.1.0 < get(_1 _2.0).0)) assoc(_1 _2.0 _2.1) _1)) dissoc(open n) next) done)
+
+defn legs-back(roads done n from to):
+  tail =: vector(vector(to.0 link-at(nth(roads.links n) to.0) to.1))
+  loop [n n legs tail]:
+    step =: get(done n)
+    link =: nth(roads.links n)
+    before =: step.1
+    line =: step.2
+    start =: if(before link-at(nth(roads.links before) line) from.1)
+    legs =: into(vector(vector(line start link-at(link line))) legs)
+    =>: if(before recur(before legs) legs)
+
+# ---- a way to walk
+
+# A point of a path as somebody walks it, on the left side, and over a bridge's arch.
+defn step-spot(s line i d):
+  p =: nth(line.pts i)
+  bridge =: first(filter(\((_.from <= i) && (i <= _.to)) get(s.bridges line.id)))
+  off =: if(bridge 0.4 0.6)
+  if bridge:
+    then:
+      k =: (i - bridge.from) / (bridge.to - bridge.from)
+      =>: vector((bridge.at.0 + (cos(bridge.yaw) * bridge.len * k) + (d.1 * off)) (bridge.at.1 + bridge-y(bridge k)) ((bridge.at.2 - (sin(bridge.yaw) * bridge.len * k)) - (d.0 * off)))
+    else: vector((p.0 + (d.1 * off)) land-y(p.0 p.1) (p.1 - (d.0 * off)))
+
+defn leg-spots(s [id from to]):
+  line =: get(s.lines id)
+  n =: count(line.pts)
+  up =: from <= to
+  =>:
+    for [i if(up range(from (to + 1)) range(from (to - 1) -1))]:
+      a =: nth(line.pts if(up max(0 (i - 1)) min((n - 1) (i + 1))))
+      b =: nth(line.pts if(up min((n - 1) (i + 1)) max(0 (i - 1))))
+      =>: step-spot(s line i way(a b))
+
+# From where someone is to a place: every point on the way, or nil.
+defn way-to(s who place):
+  from =: road-by(s who.at.0 who.at.2 14)
+  legs =: when(from route(s.roads from place.node))
+  # While the player changes a path the net is still that of before. A way over
+  # points that have gone is none.
+  there? =: fn([[id a b]] let([line get(s.lines id)] (line && (line.kind == "path") && (max(a b) < count(line.pts)))))
+  =>: when((legs && every?(there? legs)) conj(vec(mapcat(\(leg-spots(s _)) legs)) place.spot))
+
+# The path nearest to x, z, within r: [line i].
+defn road-by(s x z r):
+  # [how far, what] of the nearest, each measured once.
+  nearer =: fn([best d what] if((d < best.0) vector(d what) best))
+  piece =: reduce(\(nearer(_1 p-near(x z _2.1 _2.2 _2.3 _2.4) _2.5)) vector(r nil) laid-near(s.grid "path" x z r)).1
+  line =: when(piece get(s.lines piece))
+  when (line && (count(line.pts) > 4)):
+    # Points lie STEP apart: every fourth first, and then those round the best.
+    n =: count(line.pts)
+    best =: fn([is] reduce(\(nearer(_1 p-dist([x z] nth(line.pts _2)) _2)) vector(9999 0) is).1)
+    i =: best(range(0 n 4))
+    =>: vector(line.id best(range(max(0 (i - 3)) min(n (i + 4)))))
+
+# ---- where there is something to do
+
+# What is said of someone on the way there, and of someone who is there.
+DOINGS =::
+  home: [home, at home]
+  shop: [the shops, looking over the goods]
+  bath: [the bath house, in the bath]
+  hall: [the temple, praying before the hall]
+  shrine: [the shrine, praying at the shrine]
+  board: [the notice board, reading the notices]
+  landing: [the landing, looking out over the water]
+  bridge: [the bridge, looking down at the river]
+  tea: [the tea stall, drinking tea]
+  field: [the field, working in the field]
+  guard: [the castle gate, on guard at the gate]
+  own: [the shop, minding the shop]
+
+defn place(s kind key x z yaw inside r):
+  node =: road-by(s x z r)
+  =>: when(node hash-map("key" key "kind" kind "spot" vector(x land-y(x z) z) "node" node "yaw" yaw "inside" inside))
+
+# Before a piece: `along` from its middle and `out` from it, looking at it.
+defn front-of-piece(s kind p along out inside r):
+  m =: middle(p)
+  f =: front-of(p)
+  =>: place(s kind str(p.key "/" along) (m.0 + (f.0 * out) + (f.1 * along)) ((m.1 + (f.1 * out)) - (f.0 * along)) (p.yaw + if((out < 0) 0 3.14159)) inside r)
+
+defn street?(p): (p.kind == "house") && (p.front || p.rear)
+
+defn places-of(s):
+  ps =: vec(mapcat(val s.plan))
+  few =: \(take(MOST-PLACES sort-by(fn([p] luck(p.seed 60)) _)))
+  door =: DEEP + 1.7
+  of =:
+    fn(p):
+      cond:
+        street?(p): front-of-piece(s "shop" p 0 if(p.front door (0 - door)) false 9)
+        (p.kind == "bath"): front-of-piece(s "bath" p 0 4 true 12)
+        (p.kind == "hall"): front-of-piece(s "hall" p 0.7 7.6 false 16)
+        (p.kind == "shrine"): front-of-piece(s "shrine" p 0.2 4.4 false 12)
+        (p.kind == "board"): front-of-piece(s "board" p 0 1.5 false 12)
+        (p.kind == "tea"): front-of-piece(s "tea" p 1.2 1.6 false 16)
+        (p.kind == "landing"): front-of-piece(s "landing" p 0 0.4 false 12)
+        else: nil
+  ends =: mapcat(fn([p] vector(front-of-piece(s "guard" p 2.1 3.4 false 12) front-of-piece(s "guard" p -2.1 3.4 false 12))) filter(\(_.kind == "castle-gate") ps))
+  # A guard looks the way the gate does.
+  guards =: map(\(when(_ assoc(_ "yaw" (_.yaw + 3.14159)))) ends)
+  bridge =:
+    fn(p):
+      i =: quot((p.from + p.to) 2)
+      line =: get(s.lines p.line)
+      spot =: step-spot(s line i vector((0.5 * cos(p.yaw)) (0 - (0.5 * sin(p.yaw)))))
+      =>: hash-map("key" p.key "kind" "bridge" "spot" spot "node" vector(p.line i) "yaw" (p.yaw + 3.14159) "inside" false)
+  field =:
+    fn(line):
+      for [k [0.2 0.5 0.8]]:
+        p =: nth(line.pts int((k * (count(line.pts) - 1))))
+        =>: place(s "field" str(line.id "/" k) p.0 p.1 (luck(line.seed k) * 6.28) false 16)
+  known =: filter(\(contains?(set(["bath" "hall" "shrine" "board" "tea" "landing"]) _.kind)) ps)
+  all =: keep(identity concat(map(of few(filter(street? ps))) map(of known) guards map(bridge take(6 filter(\(_.kind == "bridge") ps))) mapcat(field take(4 ways(s "field")))))
+  =>: group-by(\(_.kind) all)
+
+# ---- who lives here
+
+JOBS =:: [keeper, neighbour, child, keeper, farmer, neighbour, watch, guard, keeper, child, neighbour, farmer, guard, neighbour]
+JOB-WORDS =:: {keeper: A shopkeeper, neighbour: A neighbour, child: A child, farmer: A farmer, watch: The night watch, guard: A castle guard}
+
+# One to a house, as long as there are houses and work for them.
+defn folk-of(s):
+  shops =: get(s.places "shop" [])
+  work =: \(cond((_ == "farmer") seq(get(s.places "field")) (_ == "guard") seq(get(s.places "guard")) (_ == "watch") (count(shops) > 3) true true))
+  jobs =: take(min(MOST-FOLK count(shops)) filter(work JOBS))
+  was =: into({} map(\(vector(_.n _)) s.folk))
+  one =:
+    fn(n job):
+      door =: nth(shops n)
+      home =: merge(door {"kind" "home" "inside" true})
+      old =: get(was n)
+      if (old && (old.job == job) && (old.home.key == home.key)):
+        # Whoever was on the way thinks again: the way may be gone.
+        then: merge(old hash-map("home" home "way" nil "goal" nil "state" if((old.state == "in") "in" "stay") "until" min(old.until (s.t + 0.5))))
+        else: hash-map("n" n "job" job "home" home "state" "in" "until" (s.t + (n * 0.4)) "at" home.spot "yaw" (home.yaw + 3.14159) "v" (between(n 61 1.15 1.45) * if((job == "child") 1.7 1)) "early" between(n 62 -0.5 0.5) "picks" 0 "met" 0)
+  =>: vec(map-indexed(one jobs))
+
+# Called once the lines are planned and what grows by itself was found: a third
+# of the work an update.
+defn gather(s):
+  cond:
+    (s.gather == "places"): merge(s hash-map("places" places-of(s) "gather" "folk"))
+    (s.gather == "folk"): merge(s hash-map("folk" folk-of(s) "gather" false))
+    else: merge(s hash-map("roads" roads-of(s) "gather" "places"))
+
+# ---- what they would like to do
+
+FAR =: 50
+defn late?(h): (h > 20.7) || (h < 6)
+
+# [place seconds] by the hour. `picks` counts what someone has chosen, so that
+# chance goes on from there.
+defn wish(s who):
+  h =: s.hour + who.early
+  chance =: \(luck(((who.n * 31) + who.picks) _))
+  pick =:
+    fn(kinds):
+      far =: \(p-dist([who.at.0 who.at.2] [_.spot.0 _.spot.2]))
+      other? =: \((_.key != (who.goal && who.goal.key)) && (_.key != who.home.key) && (far(_) < FAR))
+      # One of the nearest few: nobody crosses the town for each errand.
+      all =: vec(take(7 sort-by(far filter(other? mapcat(\(get(s.places _ [])) kinds)))))
+      =>: when(seq(all) nth(all int((chance(1) * count(all) * 0.9999))))
+  stay =: fn([a b] (a + ((b - a) * chance(2))))
+  home =: vector(who.home stay(5 9))
+  go =: fn([kinds a b] let([p pick(kinds)] if(p vector(p stay(a b)) home)))
+  # The gate may have gone a moment ago.
+  posts =: get(s.places "guard" [])
+  cond:
+    (who.job == "watch"): if(((h > 19.8) || (h < 4.8)) go(["shop" "board" "bridge" "shrine"] 1.5 3) home)
+    late?(h): home
+    (who.job == "guard"): if(((6.5 < h) && (h < 19) && seq(posts)) vector(nth(posts rem(who.n count(posts))) stay(10 18)) home)
+    (who.job == "keeper"):
+      cond:
+        (h < 6.8): home
+        (h < 19.3): vector(merge(who.home {"kind" "own" "inside" false}) stay(8 14))
+        else: go(["bath"] 14 22)
+    (who.job == "farmer"):
+      cond:
+        ((h < 17.5) && (chance(3) < 0.85)): go(["field"] 16 30)
+        (h > 17.5): go(["bath" "shrine"] 12 20)
+        else: home
+    (h < 7.2): home
+    (who.job == "child"): if((h < 18) go(["shrine" "landing" "bridge" "tea" "board" "field" "hall"] 3 7) home)
+    ((h > 18) && (chance(3) < 0.5)): go(["bath"] 14 22)
+    (chance(3) < 0.18): vector(who.home stay(12 20))
+    else: go(["shop" "shop" "board" "shrine" "landing" "bridge" "tea" "hall"] 7 14)
+
+# Someone whose time is up does the next thing.
+defn set-out(s who):
+  place stay =: wish(s who)
+  who =: assoc(who "picks" (who.picks + 1) "stay" stay)
+  there =: p-dist([who.at.0 who.at.2] [place.spot.0 place.spot.2]) < 0.3
+  way =: when(not(there) way-to(s who place))
+  cond:
+    there: arrived(s assoc(who "goal" place))
+    way: merge(who hash-map("goal" place "state" "walk" "way" way "k" 0))
+    # Cut off from there: they stay, or are home when the path itself is gone.
+    road-by(s who.at.0 who.at.2 14): merge(who hash-map("until" (s.t + 4) "state" if((who.state == "in") "in" "stay")))
+    else: merge(who hash-map("at" who.home.spot "state" "in" "goal" who.home "until" (s.t + 6)))
+
+defn arrived(s who):
+  =>: merge(who hash-map("state" if(who.goal.inside "in" "stay") "until" (s.t + who.stay) "way" nil "face" who.goal.yaw "at" who.goal.spot))
+
+# ---- step by step
+
+defn turn-to(yaw goal k):
+  d =: mod(((goal - yaw) + 3.14159) 6.28318) - 3.14159
+  =>: yaw + (d * k)
+
+defn walk-on(s who dt):
+  loop [at who.at k who.k left (who.v * dt)]:
+    if (k >= count(who.way)):
+      then: arrived(s who)
+      else:
+        to =: nth(who.way k)
+        far =: p-dist([at.0 at.2] [to.0 to.2])
+        if (far <= left):
+          then: recur(to (k + 1) (left - far))
+          else:
+            j =: left / far
+            now =: vector((at.0 + ((to.0 - at.0) * j)) (at.1 + ((to.1 - at.1) * j)) (at.2 + ((to.2 - at.2) * j)))
+            =>: merge(who hash-map("at" now "k" k "yaw" turn-to(who.yaw clojure::math/atan2((to.0 - at.0) (to.2 - at.2)) min(1 (dt * 9)))))
+
+BOW =: 1.3             # seconds a greeting takes
+
+defn folk-one(s who dt):
+  cond:
+    (who.bow && (s.t < (who.bow + BOW))): assoc(who "yaw" turn-to(who.yaw who.face min(1 (dt * 10))))
+    (who.state == "walk"): walk-on(s who dt)
+    ((who.state == "stay") && who.face): assoc(who "yaw" turn-to(who.yaw who.face min(1 (dt * 6))))
+    else: who
+
+# Two who meet on the way stop and bow, and then not again for a while.
+defn greet(s folk):
+  out =: filterv(\((_.state == "walk") && ((s.t - _.met) > 20)) folk)
+  pair =:
+    first:
+      for [a out b out :when ((a.n < b.n) && (p-dist([a.at.0 a.at.2] [b.at.0 b.at.2]) < 1.5))]:
+        =>: vector(a b)
+  if pair:
+    then:
+      a b =: pair
+      look =: fn([p q] clojure::math/atan2((q.at.0 - p.at.0) (q.at.2 - p.at.2)))
+      bowed =: fn([p q] merge(p hash-map("bow" s.t "met" s.t "face" look(p q))))
+      =>: assoc(folk a.n bowed(a b) b.n bowed(b a))
+    else: folk
+
+defn folk-step(s dt):
+  folk =: mapv(\(folk-one(s _ dt)) s.folk)
+  # One thinks at a time: finding a way is the most work here.
+  # Whoever is still on an errand when it gets late turns for home.
+  home-late? =: \((_.goal.kind != "home") && (_.job != "watch") && late?((s.hour + _.early)))
+  next =: first(filter(\(if((_.state == "walk") home-late?(_) (s.t > _.until))) folk))
+  folk =: if(next assoc(folk next.n set-out(s next)) folk)
+  beat =: int(floor((s.t * 5))) != int(floor(((s.t - dt) * 5)))
+  =>: shop-step(assoc(s "folk" if(beat greet(s folk) folk)) beat)
+
+# ---- the shops
+
+defn open?(s p):
+  h =: s.hour + (luck(p.seed 63) - 0.5)
+  =>: (7 < h) && (h < 19.8)
+
+# Shutters go up and down one shop at a time.
+defn shop-step(s beat):
+  turn =: when(beat first(filter(\(open?(s _) == contains?(s.shut _.key)) filter(street? mapcat(val s.plan)))))
+  =>: if(turn merge(s hash-map("shut" if(contains?(s.shut turn.key) disj(s.shut turn.key) conj(s.shut turn.key)) "stale" true)) s)
+
+# What stands before a shop only while it is open.
+WARES =: set(["noren-6" "noren-7" "noren-8" "drape-6" "drape-7" "drape-8" "bench" "barrel" "sign"])
+defn shown(s e):
+  =>:
+    cond:
+      not(street?(e.p)): e.laid
+      contains?(s.shut e.p.key): remove(\(contains?(WARES _.0)) e.laid)
+      else: remove(\(_.0 == "shutter") e.laid)
+
+# ---- the picture
+
+defn folk-mesh(who):
+  =>: cond(
+    (who.job == "guard") "samurai"
+    (who.job == "farmer") "walker-c"
+    (who.job == "watch") "walker-a"
+    (who.job == "keeper") if((rem(who.n 2) == 0) "towner-a" "towner-b")
+    (rem(who.n 3) == 0) "walker-b"
+    true if((rem(who.n 2) == 0) "towner-b" "towner-c"))
+
+defn folk-out(s): filter(\(_.state != "in") s.folk)
+
+# Where a hand holds a lantern.
+defn hand-of(who): vector((who.at.0 + (0.34 * cos(who.yaw)) + (0.22 * sin(who.yaw))) (who.at.1 + 0.95) ((who.at.2 - (0.34 * sin(who.yaw))) + (0.22 * cos(who.yaw))))
+
+defn folk-view(s look):
+  out =: folk-out(s)
+  high =:
+    fn(who):
+      tall =: if((who.job == "child") 0.66 1)
+      k =: if(who.bow ((s.t - who.bow) / BOW) 1)
+      =>: vector(tall (tall * if((k < 1) (1 - (0.22 * sin((3.14159 * k)))) 1)) tall)
+  bob =: \(if((_.way && not((_.bow && (s.t < (_.bow + BOW))))) (0.05 * abs(sin((s.t * 6 * _.v) + _.n))) 0))
+  of =:
+    fn([mesh all]):
+      styled: hash-map("mesh" mesh "meshes" vec(mapcat(\(vector(_.at.0 (_.at.1 + bob(_)) _.at.2)) all)) "rots" mapv(\(_.yaw) all) "scales" vec(mapcat(high all))) "town" look
+  dark =: when((s.dusk > 0.3) filter(\(_.job != "child") out))
+  hands =: vec(mapcat(hand-of dark))
+  =>: concat(
+    map(of group-by(folk-mesh out))
+    when(seq(hands) vector(
+      styled(hash-map("mesh" "lamp" "meshes" hands "scales" vec(repeat(count(dark) 0.8))) "town" look)
+      hash-map("billboards" hands "billboard" "white" "w" 3.6 "h" 3.6 "blend" "add" "unlit" true "shader" "glow" "params" {"night" look.night}))))
+
+# Twice two sticks on every round: mind the fire.
+defn folk-fx(s dt):
+  watch =: first(filter(\((_.job == "watch") && (_.state == "walk")) s.folk))
+  at =: \((rem(s.t 7) >= _) && (rem((s.t - dt) 7) < _))
+  =>: when((watch && (at(1) || at(1.45))) vector(hash-map("sound" "tok" "volume" 0.16 "pitch" 1.9)))
+
+# ---- following one of them
+
+defn follow-next(s):
+  n =: count(s.folk)
+  from =: if(s.follow (s.follow + 1) 0)
+  # Somebody on the way is the best to watch, then somebody who is out.
+  order =: map(\(rem((from + _) max(1 n))) range(n))
+  next =: first(sort-by(\(get({"walk" 0 "stay" 1 "in" 2} nth(s.folk _).state)) order))
+  =>:
+    if next:
+      then: merge(s NO-PEEK hash-map("follow" next "peek-t" 0 "want" merge(s.want hash-map("dist" min(s.want.dist 34) "pitch" max(s.want.pitch 0.9)))))
+      else: merge(s hash-map("note" "Nobody lives here yet. Draw houses beside a path." "note-t" s.t))
+
+defn followed(s): when(s.follow get(s.folk s.follow))
+
+# Whether something stands between a spot and an eye that circles it at `yaw`.
+defn hidden-from?(s spot yaw):
+  at =: v3-add(spot [0 1 0])
+  eye =: cam3-pos(cam3-orbit(at yaw s.want.pitch s.want.dist))
+  hit =: aim-at(s hash-map("origin" eye "dir" v3-norm(v3-sub(at eye))))
+  =>: boolean((hit && (hit.t < (s.want.dist - 1.5))))
+
+# The ways round to look from, the smallest turn first.
+ASIDE =:: [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6, 3.1]
+
+# The view goes round to where whoever is followed can be seen, one look an
+# update, once they have been hidden for a second and only to where they can
+# still be seen a few steps on. "aside" is which way to try next (nil: only
+# whether they are hidden), "lost" where they were when they went out of sight,
+# "peek-t" when to look again and "turn-to" the way it goes round to. A hand that
+# draws or turns the view has it to itself for a while.
+defn peek-step(s who in):
+  k =: in.keys
+  yaw =: s.want.yaw
+  cond:
+    (s.stroke || k.q || k.e || k.mouse-right || k.mouse-middle || (count(in.touches) > 1)): merge(s NO-PEEK hash-map("peek-t" (s.t + 6)))
+    s.turn-to: if((s.turn-to == yaw) assoc(s "turn-to" nil) assoc(s "want" assoc(s.want "yaw" toward(yaw s.turn-to (in.dt * 1.1)))))
+    ((s.t < (s.peek-t || 0)) || (who.state == "in")): s
+    (nil?(s.aside) && not(hidden-from?(s who.at yaw))): merge(s hash-map("lost" nil "peek-t" (s.t + 0.5)))
+    nil?(s.lost): merge(s hash-map("lost" who.at "peek-t" (s.t + 1)))
+    nil?(s.aside): assoc(s "aside" 0)
+    (s.aside >= count(ASIDE)): merge(s NO-PEEK hash-map("peek-t" (s.t + 3)))
+    else:
+      to =: yaw + nth(ASIDE s.aside)
+      on =: v3-add(who.at v3-scale(v3-sub(who.at s.lost) 4))
+      bad =: hidden-from?(s who.at to) || hidden-from?(s on to)
+      =>: if(bad assoc(s "aside" (s.aside + 1)) merge(s NO-PEEK hash-map("turn-to" to "peek-t" (s.t + 2))))
+
+# Nobody is looked for.
+NO-PEEK =:: {turn-to: null, aside: null, lost: null}
+
+defn follow-step(s in):
+  who =: followed(s)
+  k =: in.keys
+  moved =: some(\(get(k _)) ["w" "a" "s" "d" "up" "down" "left" "right"])
+  cond:
+    nil?(who): if(s.follow assoc(s "follow" nil) s)
+    moved: assoc(merge(s NO-PEEK) "follow" nil)
+    else: peek-step(assoc(s "want" merge(s.want hash-map("x" clamp(who.at.0 -48 48) "z" clamp(who.at.2 -48 48)))) who in)
+
+# A drop of ink over whoever is followed, as roofs often hide them.
+defn follow-mark(s):
+  who =: followed(s)
+  spot =: when((who && (who.state != "in")) cam3-project(s.cam vector(who.at.0 (who.at.1 + 2.2) who.at.2) W H))
+  =>: when(spot vector(hash-map("poly" vector((spot.0 - 9) (spot.1 - 13) (spot.0 + 9) (spot.1 - 13) spot.0 spot.1) "color" SEAL)))
+
+defn follow-words(s):
+  who =: followed(s)
+  words =: when(who.goal get(DOINGS who.goal.kind))
+  =>: str(get(JOB-WORDS who.job) ", " cond(
+    (who.bow && (s.t < (who.bow + BOW))) "greeting a neighbour"
+    nil?(words) if((who.state == "in") "at home" "looking round")
+    (who.state == "walk") if((who.goal.kind == "home") "on the way home" str("on the way to " words.0))
+    true words.1) ".")
