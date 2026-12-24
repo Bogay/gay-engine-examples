@@ -38,6 +38,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Ride along | on that walk, near a road: a click on a rickshaw, a palanquin, a cart, a donkey or a horse that is free, or Space, which calls one; Space or a click beside the road lets you off |
 | The painted tablet at a shrine | a click opens it, from above or standing before it on the walk: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
 | Hide the sheet's seals | H |
+| Save a picture, open one | P or the seal 写 saves what you see as a PNG, on the walk too. The town is in the file: O opens it, here or at a friend's, seen from the same spot |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
@@ -243,6 +244,10 @@ Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/gl
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
 The posters on its walls (`assets/posters.png`) were made the same way with `tools/eaveline_posters.py`, after Japanese posters of 1903 to 1913,
 with words in Yuji Syuku. No poster printed for Taiwan in those years was found, so their look is a guess for Taipei. They name no real shop.
+
+A saved picture carries the text of the town in a chunk of its own, `eaVe`, before the PNG's last one (`src/67-picture.ys`).
+Viewers pass over it, but a site that shrinks or converts pictures takes it out, so send the file itself. What comes out of a picture is
+checked just as a pasted text is, and nothing in it is run.
 
 Some of those who pass through on a walk are people of history (`src/63-guests.ys`; a culture lists them under
 `"guests"` in its `75-meet.ys`). Nobody on the street says who they are: the book of the walk does, with their dates, what is

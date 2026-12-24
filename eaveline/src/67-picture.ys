@@ -1,0 +1,140 @@
+!ys-0
+
+# A picture of the town that has the town in it. P saves what is seen, without the seals, as a PNG,
+# with the text of the town (src/45-keep.ys) in a chunk of its own, which every viewer passes over. O opens
+# such a picture and puts the town down, seen from where the picture was taken. A site that makes a
+# picture anew throws the chunk away.
+#
+#   s.card  {"t" since when "n" updates since then "was" s.photo before it "text" the town "step"}
+#           while a picture is being made
+#   s.asks  true in the update in which the player wants to open a picture
+#
+# The engine hands over a file's bytes as base64, three bytes in four letters. A picture has millions of
+# them, so only the letters of what is needed are ever turned into numbers.
+
+PICTURE =: "user://pictures/town.png"
+OPENED =: "user://pictures/opened.png"
+MOST-PICTURE =: 40000000     # bytes of a file that is looked into
+TOWN-CHUNK =: "eaVe"         # small letters: it may be left out, it is ours, it may be copied
+MOST-TOWN =: 200000          # bytes of a town's text that are read
+MOST-CHUNKS =: 20000
+PNG-HEAD =:: [137, 80, 78, 71, 13, 10, 26, 10]
+PNG-END =:: [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+
+# ---- a PNG's bytes
+
+# A number as four bytes, and four bytes as a number.
+defn four(n): mapv(\(bit-and(bit-shift-right(n _) 255)) [24 16 8 0])
+defn of-four(b): reduce(\((_1 * 256) + _2) 0 b)
+
+CRC-TABLE =: mapv(\(nth(iterate(fn([c] if(odd?(c) bit-xor(3988292384 bit-shift-right(c 1)) bit-shift-right(c 1))) _) 8)) range(256))
+defn crc(bytes): bit-xor(4294967295 reduce(\(bit-xor(nth(CRC-TABLE bit-and(bit-xor(_1 _2) 255)) bit-shift-right(_1 8))) 4294967295 bytes))
+
+defn bytes-of(text): mapv(\(int(_)) seq(text))
+defn chunk(name data):
+  named =: concat(bytes-of(name) data)
+  =>: concat(four(count(data)) named four(crc(named)))
+
+# `n` bytes from `off` on of a file in base64, fewer where it ends.
+defn some-bytes(b64 off n):
+  from =: 4 * quot(off 3)
+  to =: min(count(b64) (4 * quot((off + n + 2) 3)))
+  =>: when((from < to) vec(take(n drop(rem(off 3) fs-base64-bytes(subs(b64 from to))))))
+
+# The picture with the text in it, before its last chunk; `size` is how many bytes it has.
+defn with-town(b64 size text):
+  cut =: size - 12
+  whole =: 3 * quot(cut 3)
+  if (some-bytes(b64 cut 12) == PNG-END):
+    then: str(subs(b64 0 (4 * quot(cut 3))) fs-bytes-base64(vec(concat(some-bytes(b64 whole (cut - whole)) chunk(TOWN-CHUNK bytes-of(text)) PNG-END))))
+    else: nil
+
+# The text in a picture, or nil. The file may be anyone's: nothing past its end is looked at.
+defn town-in(b64):
+  size =: 3 * quot(count(b64) 4)
+  when (string?(b64) && (some-bytes(b64 0 8) == PNG-HEAD)):
+    loop off 8, k 0:
+      head =: some-bytes(b64 off 8)
+      long =: when((count(head) == 8) of-four(take(4 head)))
+      cond:
+        (nil?(long) || (k > MOST-CHUNKS) || ((off + 8 + long) > size)): nil
+        (drop(4 head) == bytes-of(TOWN-CHUNK)):
+          data =: when((long <= MOST-TOWN) some-bytes(b64 (off + 8) long))
+          =>: when((data && every?(\(31 < _ < 127) data)) apply(str map(char data)))
+        else: recur((off + long + 12) (k + 1))
+
+# ---- taking one
+
+SEEN =:: [x, z, yaw, pitch, dist]
+defn card-text(s): str(MARK json/dump(assoc(pack(s) "seen" mapv(\(round2(get(s.at _))) SEEN))))
+
+defn take-picture(s):
+  if s.card:
+    then: s
+    else: merge(s hash-map("photo" true "note" nil "over" nil "card" hash-map("t" s.t "n" 0 "was" boolean(s.photo) "text" card-text(s) "step" "shot")))
+
+defn told(s text): merge(s hash-map("note" text "note-t" s.t))
+defn put-away(s): merge(s hash-map("photo" s.card.was "card" nil))
+defn no-picture(s): told(put-away(s) "The picture could not be saved.")
+
+# One update of it: [s effects]. The seals are gone from the picture that the first update draws, which the
+# second one saves; from then on they may come back.
+defn picture-step(s in):
+  c =: s.card
+  answer =: when(c fs-answer(in "picture"))
+  next =: fn([step fx] vector(merge(s hash-map("photo" c.was "card" merge(c {"step" step}))) vector(fx)))
+  cond:
+    nil?(c): vector(s [])
+    fs-error(in "picture"): vector(no-picture(s) [])
+    ((s.t - c.t) > 12): vector(no-picture(s) [])
+    ((c.step == "shot") && (c.n == 1)): vector(assoc(s "card" merge(c {"step" "read" "n" 2})) vector(fs-write-screen("picture" PICTURE)))
+    (c.step == "shot"): vector(assoc-in(s ["card" "n"] (c.n + 1)) [])
+    nil?(answer): vector(s [])
+    (c.step == "read"): next("fill" fs-read-bytes("picture" PICTURE))
+    (c.step == "fill"):
+      full =: with-town(answer.bytes answer.size c.text)
+      =>: if(full next("offer" fs-write-bytes("picture" PICTURE full)) vector(no-picture(s) []))
+    # The rest is between the player and the dialog, which may stay open for long.
+    else: vector(told(put-away(s) "The town is in the picture. O opens it again, here or at a friend's.") vector(fs-offer("offered" PICTURE str("eaveline-" s.culture ".png"))))
+
+# ---- opening one
+
+# The view that a picture was taken from, as far as one may stand there from above.
+defn seen-of(town):
+  v =: town.seen
+  when (vector?(v) && (count(v) == 5) && every?(\(num?(_ -100000 100000)) v)):
+    x z yaw pitch dist =: map(\(_ / 100.0) v)
+    =>: hash-map("x" clamp(x -48 48) "z" clamp(z -48 48) "yaw" yaw "pitch" clamp(pitch 0.2 1.35) "dist" clamp(dist 24 130))
+
+defn open-picture(s b64):
+  text =: town-in(b64)
+  town =: when(text text-town(text))
+  if (nil?(town) || refusal(town)):
+    then: told(s "There is no town in that picture. A site that shrinks pictures takes it out, so ask for the file itself.")
+    else:
+      s =: assoc(paste-town(s text) "choosing" nil)
+      seen =: seen-of(town)
+      =>: if(seen merge(s hash-map("want" seen "at" seen "cam" cam-of(s.grid seen))) s)
+
+# A browser shows its dialog only from the update that has the key or the click.
+defn ask-fx(s): when(s.asks vector(fs-open-file("opened" [".png"] "file")))
+
+# What the player chose. It comes first in an update, as a pasted town does: who was on the old town's
+# lines is sent home before anything looks for them there.
+# The dialog gives a handle to the file, not its bytes, so it is copied to where it can be read.
+defn opening-step(s in):
+  file =: fs-file(in "opened")
+  large? =: file && ((fs-answer(in "opened").size || 0) > MOST-PICTURE)
+  fx =: cond(
+    (file && not(large?)) vector(fs-delete("gone" OPENED) fs-copy-picked("copied" file OPENED))
+    fs-ok?(in "copied") vector(fs-read-bytes("bytes" OPENED))
+    fs-answer(in "bytes") vector(fs-delete("gone" OPENED))
+    true [])
+  bytes =: when(fs-answer(in "bytes") fs-answer(in "bytes").bytes)
+  s =: assoc(s "asks" nil)
+  s =: cond(
+    (bytes && nil?(s.stroll) && nil?(s.play)) open-picture(s bytes)
+    (large? || some(\(fs-error(in _)) ["opened" "copied" "bytes"])) told(s "The picture could not be opened.")
+    fs-error(in "offered") told(s "The picture could not be handed over.")
+    true s)
+  =>: vector(s fx)
