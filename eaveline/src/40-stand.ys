@@ -147,7 +147,8 @@ defn growth(s e):
 
 # Each prop at its place in the world: [kind x y z turn size]. Kept with the
 # piece ("laid"), as the picture asks for them far more often than they move.
-# One that stands on the ground beside it (its last value) goes down with the ground.
+# One that stands on the ground beside it (its last value) goes down with the ground, but
+# not through a slope of the piece, whose height is that value then.
 defn laid-props(grid p props):
   c =: cos(p.yaw)
   n =: sin(p.yaw)
@@ -156,18 +157,50 @@ defn laid-props(grid p props):
       fn(it):
         x =: p.at.0 + (it.1 * c) + (it.3 * n)
         z =: (p.at.2 - (it.1 * n)) + (it.3 * c)
-        lower =: if(it.6 min(0 (low-ground(grid x z) - p.at.1)) 0)
+        ground =: if(it.6 (low-ground(grid x z) - p.at.1) 0)
+        lower =: min(0 if(number?(it.6) max(ground (it.6 - it.2)) ground))
         =>: vector(it.0 x (p.at.1 + it.2 + lower) z (p.yaw + it.4) it.5)
 
 # The lowest ground under a thing about half a metre wide.
 defn low-ground(grid x z): apply(min map(\(land-y(grid (x + _.0) (z + _.1))) [[0.25 0.25] [-0.25 0.25] [0.25 -0.25] [-0.25 -0.25]]))
 
 # Whether each thing of a piece stands on the ground: it is low, and no floor of the piece
-# is under it. What is lower still floats on water or sits on something.
+# is under it. What is lower still floats on water or sits on something. For one over a slope
+# of the piece, as a slip or a heap of earth, it is how high the slope is there.
 defn footed(props body):
   low? =: fn([it] (-0.2 < it.2 < 0.25))
-  =>: if(not-any?(low? props) vec(props)
-    let([floors filterv(\((abs((_.0.1 - _.0.7)) < 0.03) && (abs((_.0.1 - _.0.4)) < 0.03) && (-0.4 < _.0.1 < 0.4)) body)]
-      mapv(fn([it] conj(vec(it) (low?(it) && not(some(\(under?(it _.0)) floors))))) props)))
-defn under?(it q):
-  =>: (min(q.0 q.3 q.6 q.9) <= it.1 <= max(q.0 q.3 q.6 q.9)) && (min(q.2 q.5 q.8 q.11) <= it.3 <= max(q.2 q.5 q.8 q.11)) && (abs((q.1 - it.2)) < 0.2)
+  if not-any?(low? props):
+    then: vec(props)
+    else:
+      floors =: filterv(\((abs((_.0.1 - _.0.7)) < 0.03) && (abs((_.0.1 - _.0.4)) < 0.03) && (-0.4 < _.0.1 < 0.4)) body)
+      lows =: filterv(\((min(_.0.1 _.0.4 _.0.7 _.0.10) < 0.45) && not(wall?(_.0))) body)
+      mapv _ props:
+        fn(it): conj(vec(it) if((low?(it) && not(some(\(under?(it _.0)) floors))) (slope-under(it lows) || true) false))
+
+defn under?(it q): over-box?(it q) && (abs((q.1 - it.2)) < 0.2)
+
+# A face straight up along x or z, as most of a body's are.
+defn wall?(q): (q.0 == q.3 == q.6 == q.9) || (q.2 == q.5 == q.8 == q.11)
+
+# Whether a thing is within the ends of a face, seen from above.
+defn over-box?(it q):
+  =>: (min(q.0 q.3 q.6 q.9) <= it.1 <= max(q.0 q.3 q.6 q.9)) && (min(q.2 q.5 q.8 q.11) <= it.3 <= max(q.2 q.5 q.8 q.11))
+
+# The height of the highest slope of a body under a thing, or nil. A face as steep as a wall is none.
+defn slope-under(it body):
+  high =:
+    fn([q]):
+      a b c d =: map(vec partition(3 q))
+      # How far round the thing is from each side, all to one hand when it is inside.
+      side =: fn([u v] (((v.0 - u.0) * (it.3 - u.2)) - ((v.2 - u.2) * (it.1 - u.0))))
+      sides =: vector(side(a b) side(b c) side(c d) side(d a))
+      ux uy uz =: map(- c a)
+      vx vy vz =: map(- d b)
+      nx =: (uy * vz) - (uz * vy)
+      ny =: (uz * vx) - (ux * vz)
+      nz =: (ux * vy) - (uy * vx)
+      inside =: every?(\(_ >= 0) sides) || every?(\(_ <= 0) sides)
+      y =: when((inside && (abs(ny) > (0.4 * sqrt(((nx * nx) + (ny * ny) + (nz * nz)))))) (a.1 - (((nx * (it.1 - a.0)) + (nz * (it.3 - a.2))) / ny)))
+      =>: when((y && (y <= (it.2 + 0.2))) y)
+  ys =: keep(high filterv(\(over-box?(it _.0)) body))
+  =>: when(seq(ys) apply(max ys))
