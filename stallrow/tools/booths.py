@@ -13,16 +13,7 @@ The list of those is kept here by hand, from hosting each game for a few seconds
 import colorsys, glob, os, re, shutil
 from collections import Counter
 
-CLOSED = {
-    'celmere': 'draws into an image', 'wordhenge-3d': 'draws into an image',
-    'shader-moebius': 'draws into an image', 'hollowpane': 'draws into an image',
-    'dustline': 'makes meshes as it runs', 'eaveline': 'makes meshes as it runs',
-    'glimmerward': 'makes meshes as it runs', 'halcyard': 'makes meshes as it runs',
-    'lanternfold': 'makes meshes as it runs', 'skerrywind': 'makes meshes as it runs',
-    'tidecairn': 'makes meshes as it runs', 'gaugeloft': 'asks for what a booth has not',
-    'siftglass': 'does not start in a booth', 'wayglass': 'does not start in a booth',
-    'weftwork': 'does not start in a booth',
-}
+CLOSED = {'gaugeloft': 'needs an engine built with its own plugin'}
 COLOURS = {
     'celmere': '#c17e66',
     'fernreach': '#998544',
