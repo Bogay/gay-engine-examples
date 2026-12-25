@@ -1,0 +1,61 @@
+!ys-0
+
+# The page that makes a postcard: its keys and clicks, what is saved, and that every front of every place can be
+# drawn, with short and long words in either script.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+town =: unpack(s0 nth(get(s0.samples "edo") 0))
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 20 "y" 20}) more))
+defn at-mid(r): hash-map("x" (r.0 + (r.2 / 2)) "y" (r.1 + (r.3 / 2)))
+defn click-at(s r): tick(tick(s hash-map("mouse" merge(at-mid(r) {"down" true "pressed" true}))) hash-map("mouse" at-mid(r)))
+defn answered(s answer): picture-step(s hash-map("fs" hash-map("picture" answer)))
+defn typed(s text): tick(s hash-map("text" text))
+
+page =: tick(town {"pressed" ["p"] "keys" ["shift"]})
+written =: typed(click-at(page WORDS-AT) "Dear Ann, p and o")
+upright =: click-at(written front-rect(1))
+alone =: click-at(upright both-rect(1))
+
+# The steps of a save, with the engine's answers put in by hand.
+saving =: tick(written hash-map("mouse" merge(at-mid(SAVE-AT) {"down" true "pressed" true})))
+shot =: picture-step(saving {})
+alone-shot =: picture-step(tick(alone hash-map("mouse" merge(at-mid(SAVE-AT) {"down" true "pressed" true}))) {})
+read =: answered(shot.0 {"ok" true})
+offered =: fn([plain] opening-step(merge(read.0 hash-map("card" nil "plain" plain)) hash-map("fs" hash-map("offered" {"ok" true "name" "a.png"}))).note)
+
+closed =: tick(written {"pressed" ["escape"]})
+again =: tick(closed {"pressed" ["p"] "keys" ["shift"]})
+turned =: tick(tick(page hash-map("mouse" merge(at-mid(show-rects(page).0) {"down" true "pressed" true}))) hash-map("mouse" merge(at-mid(show-rects(page).0) {"down" true "dx" 60})))
+
+# Every front of every place with every kind of words, as commands.
+LONG =: apply(str repeat(12 "今天沿著河畫了三條街，「第四條」長出 1 座橋。"))
+WORDS =: vector("" "Your turn!" "給 Ann：\n下次換你。" subs(LONG 0 MOST-WORDS) subs(apply(str repeat(40 "a bridge grew ")) 0 MOST-WORDS))
+drawn-cards =:
+  for [id PLACES i range(count(fronts-of(hash-map("culture" id)))) words WORDS]:
+    s =: into-culture(s0 id)
+    s =: assoc(s "post" merge(page.post hash-map("front" nth(fronts-of(s) i).id "words" words "stamp" if((words == "") nil page.post.stamp))))
+    =>: vector(id i count(postcard-canvases(s)) (count(postcard-page(s)) > 20))
+# The texts on a side of the card reach from left to right, and end at the bottom.
+defn texts-in(cmds): mapcat(\(if(_.group map(fn([c] merge(c hash-map("x" (_.x + if(_.rot 0 c.x)) "y" (_.y + if(_.rot 0 c.y))))) filter(\(_.text) _.group)) if(_.text vector(_) []))) cmds)
+defn outside(cmds w h): filterv(\((_.x < 0) || (_.x > w) || (_.y < 0) || ((_.y + _.size) > h) || (nil?(_.align) && ((_.x + if((_.x > 0) wide-of(_.text _.size _.font) 0)) > (w + 1)) && (_.color != "#2b2320"))) texts-in(cmds))
+long-page =: assoc(written "post" merge(page.post hash-map("words" nth(WORDS 3))))
+
+=>: check(
+  expect("Shift+P opens the page and P saves the picture" vector(map?(page.post) page.card map?(tick(town {"pressed" ["p"]}).card) tick(town {"pressed" ["p"]}).post) [true nil true nil])
+  expect("letters are words there, no keys" vector(written.post.words written.asks written.card) ["Dear Ann, p and o" nil nil])
+  expect("a click chooses the front" vector(page.post.front upright.post.front upright.post.words) ["full" "print" "Dear Ann, p and o"])
+  expect("the picture of the town has the front's own shape" mapv(\(first(postcard-canvases(_)).size) [page upright]) [[1232 672] [812 1192]])
+  expect("both sides are saved as one picture" vector(card-size(page) card-size(upright) mapv(\(_.canvas) shot.1)) [[1280 1440] [1280 2000] ["postcard"]])
+  expect("or the front alone" vector(mapv(\(_.canvas) alone-shot.1) mapv(\(_.canvas) postcard-canvases(alone))) [["post-front"] ["face" "post-front"]])
+  expect("the canvases stay while they are written" vector(map?(shot.0.post) some?(shot.0.card) mapv(\(_.as) read.1)) [true true ["bytes"]])
+  expect("the player is told how safe the town is in it" vector(shot.0.plain alone-shot.0.plain offered("front") offered("large") offered(nil)) [nil "front" "The town is in this file. For a chat that makes pictures smaller, save it with its back." "This town is too large for a stamp, so it is a picture without one." "The town is in the picture. O opens it again, here or at a friend's."])
+  expect("Esc closes it, and the words are there again" vector(closed.post again.post.words) [nil "Dear Ann, p and o"])
+  expect("then the field lets go of the keys" post-fx(closed written) [{"ime" false} {"screen-keyboard" false} {"cursor" "default"}])
+  expect("dragging the picture turns the town" (turned.want.yaw != page.want.yaw) true)
+  expect("the seals' keys do nothing meanwhile" vector(tick(page {"pressed" ["h" "n" "2"]}).photo tick(page {"pressed" ["2"]}).tool) vector(town.photo town.tool))
+  expect("no more words than fit" count(typed(click-at(page WORDS-AT) apply(str repeat(400 "x"))).post.words) MOST-WORDS)
+  expect("every front of every place is drawn" vector(count(drawn-cards) every?(\((_.2 == 4) && _.3) drawn-cards)) vector((5 * (2 + (3 * count(PLACES)))) true))
+  expect("long words stay on the back" outside(back-view(long-page) 1280 720) [])
+  expect("words downwards break at the same height, but for a mark that hangs" every?(\(long-down(_ 31 HAND) <= (237 + (2 * 33))) columns-of(nth(WORDS 3) 31 HAND 236)) true)
+  expect("no column begins with such a mark" filterv(\(contains?(HANGS str(first(_)))) columns-of(nth(WORDS 3) 31 HAND 236)) [])
+  expect("and lose nothing" apply(str columns-of(nth(WORDS 3) 31 HAND 236)) nth(WORDS 3)))

@@ -1,0 +1,172 @@
+!ys-0
+
+# The fronts of a postcard (src/70-postcard.ys). Each is a map of
+#   "id" "name"
+#   "size"   [w h] of the card's front in pixels
+#   "face"   [w h] of the picture of the town in it, which is drawn anew in that shape and not cut out:
+#            the canvas "face", which `draw` puts where it belongs
+#   "paper"  what lies beside a front that is narrower than the back
+#   "says"   true when the player's words stand on this side
+#   "draw"   fn(s words): its commands from 0 0
+# These here are for every place. A culture may have more, as "fronts", after what its people sent each
+# other, and "card" for the colours and the window of its travel poster.
+
+# ---- writing
+
+# Whether a text has Chinese or Japanese letters, which can also stand below each other.
+defn stands?(text): some?(re-find(/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/ text))
+
+# The font for what the player writes. A letter that the cut font lacks is drawn with one that is installed
+# (the effect "font-fallback"): then all of them are, so that no word is in two hands.
+HAND =: "kai"
+defn pen-of(s text):
+  m =: get(engine-fonts HAND)
+  own? =: fn([c] (blank?(str(c)) || some?(text-impl-own-adv(m c))))
+  =>: cond(every?(own? text) HAND (words-font(s) == HAND) "riva" true words-font(s))
+
+defn line-at(text x y size font opts={}): merge(hash-map("text" text "x" x "y" y "size" size "font" font "color" INK) opts)
+defn wide-of(text size font): text-width(text hash-map("font" font "size" size))
+# The size at which a text is no wider than `most`.
+defn fitting(text size font most): min(size (size * (most / max(1 wide-of(text size font)))))
+defn typed-in(text x y size font most opts={}): line-at(text x y fitting(text size font most) font opts)
+
+# The first of [size line-height lines] in which the text has room, and its lines there.
+defn set-in(text font wide sizes):
+  lines =: fn([[size _ _]] clojure::string/split(text-wrap(text wide hash-map("font" font "size" size)) /\n/ -1))
+  fits =: first(filter(\(count(lines(_)) <= _.2) sizes)) || last(sizes)
+  =>: hash-map("size" fits.0 "high" fits.1 "lines" vec(take(fits.2 lines(fits))))
+defn lines-view(s text x y wide sizes color):
+  font =: pen-of(s text)
+  set =: set-in(text font wide sizes)
+  =>: map-indexed(\(line-at(_2 x (y + (_1 * set.high)) set.size font {"color" color})) set.lines)
+
+# ---- writing downwards
+#
+# Chinese letters stand below each other, and what is written with our letters lies on its side, as do
+# brackets and dashes.
+
+defn pieces-down(text): re-seq(/[!-~\u00c0-\u024f]+ ?| |[^ -~\u00c0-\u024f]/ text)
+defn lies?(piece): some?(re-find(/^[!-~\u00c0-\u024f「」『』（）〈〉《》—…～〜ー]/ piece))
+defn piece-down(piece size font): cond((piece == " ") (size * 0.5) lies?(piece) (wide-of(piece size font) + if(re-find(/^[!-~]/ piece) (size * 0.12) 0)) true (size * 1.06))
+defn long-down(text size font): reduce(\(_1 + piece-down(_2 size font)) 0 pieces-down(text))
+
+# A column with its middle at x, from y on down.
+defn down-view(text x y size font color):
+  put =:
+    fn([at out] piece):
+      next =: at + piece-down(piece size font)
+      cmd =:
+        cond:
+          (piece == " "): nil
+          lies?(piece): hash-map("group" vector(line-at(piece 0 (-0.5 * text-line-height(hash-map("font" font "size" size))) size font {"color" color})) "x" x "y" at "rot" 1.5708)
+          else: line-at(piece x ((at + (0.53 * size)) - (0.5 * text-line-height(hash-map("font" font "size" size)))) size font {"align" "center" "color" color})
+      =>: vector(next if(cmd conj(out cmd) out))
+  =>: second(reduce(put vector(y []) pieces-down(text)))
+
+# The columns of a text that are no longer than `high`, but for a mark that may not begin one and hangs below.
+HANGS =: set(map(str "。，、；：！？」』）》…"))
+defn columns-of(text size font high):
+  split-line =:
+    fn(line):
+      step =: fn([[out now long] piece] let([n piece-down(piece size font)] if((((long + n) > high) && not(contains?(HANGS piece))) vector(conj(out now) piece n) vector(out str(now piece) (long + n)))))
+      out now _ =: reduce(step vector([] "" 0) pieces-down(line))
+      =>: conj(out now)
+  =>: vec(mapcat(split-line clojure::string/split(text /\n/)))
+
+# ---- what the words are
+
+defn place-of(s): ours(s "place")
+defn place-name(s): voiced(s place-of(s).name)
+defn season-word(s): spoken(nth(["Spring" "Summer" "Autumn" "Winter"] s.season))
+defn place-line(s): spoken("{words}, {season}" {"words" voiced(s place-of(s).words) "season" season-word(s)})
+defn view-word(s): spoken(nth(["A view in spring" "A view in summer" "A view in autumn" "A view in winter"] s.season))
+# A place's words in the parts that a comma makes of them.
+defn place-parts(s): mapv(clojure::string/trim clojure::string/split(voiced(s place-of(s).words) /[,，]/))
+
+# The red square with the town's sign.
+defn place-seal(s x y w): vector(
+  hash-map("rect" vector(x y w w) "color" SEAL "radius" 4)
+  line-at(ours(s "signs").stamp (x + (w / 2)) (y + (0.5 * (w - text-line-height(hash-map("font" ours(s "font") "size" (w * 0.7)))))) (w * 0.7) ours(s "font") {"align" "center" "color" "#f7ecd2"}))
+
+# ---- the picture, and its name in a corner
+
+# Darker towards the corner where the words are.
+defshader dusk-corner(uv color):
+  =>: vec4(color.rgb (color.a * smoothstep(0.55 1.05 (uv.y + (0.16 * (1 - uv.x))))))
+
+defn full-front(s _):
+  =>: vector(
+      hash-map("rect" [0 0 1280 720] "color" "#fdfaf2")
+      hash-map("sprite" "face" "x" 24 "y" 24)
+      hash-map("rect" [24 24 1232 672] "shader" "dusk-corner" "color" "#0a1420b8")
+      typed-in(place-name(s) 58 534 92 words-font(s) 1100 {"color" "#fff8e6" "shadow" [0 3 "#00000070"]})
+      typed-in(place-line(s) 62 646 24 words-font(s) 1100 {"color" "#fff8e6" "shadow" [0 2 "#00000070"]}))
+
+# ---- upright, as a colour print with its title on a red slip
+
+defn print-front(s _):
+  font =: words-font(s)
+  name =: place-name(s)
+  size =: if(stands?(name) 60 46)
+  high =: long-down(name size font) + 34
+  view =: view-word(s)
+  low =: if(stands?(view) 26 22)
+  # The slips hang from the frame of the picture, the seal below the title.
+  =>: concat(
+    vector(
+      hash-map("rect" [0 0 900 1280] "color" "#f3e6c8")
+      hash-map("sprite" "face" "x" 44 "y" 44)
+      hash-map("rect" [44 44 812 1192] "color" INK "fill" false "line" 3)
+      hash-map("rect" [36 36 828 1208] "color" [0.17 0.14 0.13 0.45] "fill" false "line" 1.5)
+      hash-map("rect" vector(732 76 92 high) "color" "#c33d26")
+      hash-map("rect" vector(732 76 92 high) "color" INK "fill" false "line" 3)
+      hash-map("rect" vector(676 76 44 (long-down(view low font) + 20)) "color" "#f3e6c8")
+      hash-map("rect" vector(676 76 44 (long-down(view low font) + 20)) "color" INK "fill" false "line" 2.5))
+    down-view(name 778 93 size font "#fdf3da")
+    down-view(view 698 86 low font INK)
+    place-seal(s 756 (76 + high + 14) 44))
+
+# ---- a travel poster: the place's own colours, and a window of the shape its houses have
+
+# The picture seen through a window with a frame. `kind` is 0 for an arch, round when `bend` is 1 and the more
+# pointed the larger it is, 1 for a flat arch of the radius `bend`, 2 for a gable `bend` high, 3 for a circle.
+# Of the picture a little stays hidden all round, since some of the drawing styles leave their edges bare. How
+# far inside a point lies says whether it is outside, on the frame or in the picture.
+defshader windowed(uv color):
+  kind =: param(float)
+  bend =: param(float)
+  wide =: param(float)
+  high =: param(float)
+  half =: wide * 0.5
+  x =: abs((uv.x - 0.5)) * wide
+  y =: uv.y * high
+  box =: min(min((half - x) (high - y)) y)
+  r =: bend * half
+  rise =: sqrt(max(((r * r) - ((r - half) * (r - half))) 0))
+  arch =: if((y < rise) (r - length(vec2(((x + r) - half) (y - rise)))) box)
+  flat =: if((y < bend) (bend - length(vec2(x (y - bend)))) box)
+  gable =: (y - (bend * (x / half))) * (half / sqrt(((half * half) + (bend * bend))))
+  disc =: half - length(vec2(x (y - (high * 0.5))))
+  d =: if((kind < 0.5) min(box arch) if((kind < 1.5) min(box flat) if((kind < 2.5) min(box gable) disc)))
+  =>: vec4(mix(color.rgb image("face" (((uv - 0.5) * 0.88) + 0.5)).rgb smoothstep(13.3 14.7 d)) smoothstep(0 1.4 d))
+
+defn poster-front(s _):
+  card =: ours(s "card")
+  font =: words-font(s)
+  =>: concat(
+    vector(
+      hash-map("rect" [0 0 1280 720] "color" card.paper)
+      hash-map("rect" [0 570 1280 150] "color" card.band)
+      hash-map("rect" [616 44 600 632] "shader" "windowed" "color" "#f6e7c6" "params" hash-map("kind" card.window.0 "bend" card.window.1 "wide" 600 "high" 632))
+      typed-in(spoken("Greetings from") 62 62 30 font 500 {"color" "#f6e7c6"})
+      typed-in(place-name(s) 58 108 116 font 520 {"color" "#f6e7c6"}))
+    map-indexed(\(typed-in(_2 62 (262 + (_1 * 50)) 33 font 520 {"color" card.words})) place-parts(s))
+    vector(
+      typed-in(spoken("Draw a line, and a street grows.") 62 624 34 font 520 {"color" card.ink})))
+
+FRONTS =: vector(
+  hash-map("id" "full" "name" "Full picture" "size" [1280 720] "face" [1232 672] "paper" "#fdfaf2" "draw" full-front)
+  hash-map("id" "print" "name" "Upright print" "size" [900 1280] "face" [812 1192] "paper" "#f3e6c8" "draw" print-front)
+  hash-map("id" "poster" "name" "Travel poster" "size" [1280 720] "face" [682 718] "paper" "#efe0bd" "draw" poster-front))
+
+defn fronts-of(s): vec(concat(FRONTS ours(s "fronts")))

@@ -114,3 +114,10 @@ Looked up on 2026-12-25.
 
 - **No rickshaw**: it was invented in 1869 or 1870 (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/人力車)).
 - **Carts were restricted** to a few places, Edo among them (read, the page on the cart). Other loads went on horses, shoulders and boats (guess).
+
+## A print for friends (`85-surimono.ys`)
+
+- **Surimono** were ordered privately, most by poetry clubs, for occasions such as the new year, with short poems on them. They were liked
+  best from the 1790s to the 1830s, often about 205 x 185 mm, on special paper with blind embossing and imitation gold and silver (read,
+  [en.wikipedia](https://en.wikipedia.org/wiki/Surimono)).
+- **A guess**: how the town fades into the paper, and that a view of a town would be on one. The player's words stand where the poems were.
