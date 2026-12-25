@@ -14,12 +14,29 @@ For people see [people.md](people.md).
 | Gatekeeper's hut | 1.8 x 2.7 m, eave at 3.0 m (6 x 9 shaku, 1 jo), by rule | read, [ja.wikipedia](https://ja.wikipedia.org/wiki/木戸番) |
 | Fire tower of the shogun's brigade | about 9 m | excerpt, [kotobank](https://kotobank.jp/word/%E7%81%AB%E3%81%AE%E8%A6%8B%E6%AB%93-120594) |
 
-- **Town gates** closed at about ten at night. Two keepers, mostly old men, let people through small doors at either side
+- **Town gates** stood at both ends of each ward, a ward being both sides of one street, and closed at about ten at night. Two keepers, mostly old men, let people through small doors at either side
   and struck wooden clappers once for each of them, so that the next gate knew. The fire ladder with its bell stood beside the gate (read, the same page).
 - **The well** of a row house gave water from the city's supply, not from the ground, and one waited for the bucket to fill
   (read, the page on row houses).
 - **A merchant's house** is narrow and long and fills the whole width of its plot. An earth floor runs from the front to the back
   (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/町屋_(商家))).
+
+## Street and road (`27-wards.ys`, `39-wards.ys`)
+
+Looked up on 2026-12-25.
+
+- **The gatekeeper** also sold sweets, candles, brooms, paper and straw sandals, goldfish in summer and baked sweet potatoes in
+  winter (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/木戸番)). The page gives no size for a gate; the game's is 2.6 m
+  between the posts, 2.75 m to the top of its beam, with side doors 0.75 m wide (guess).
+- **The ground before Ryogoku bridge** was cleared after the fire of 1657 so that a fire would stop there, and nothing lasting could
+  be built on it. Show huts of straw mats, booths, tea stalls, barbers and peddlers filled it, and all went when the shogun passed to
+  hunt (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/両国広小路)). That the tea stalls had screens of reeds is an excerpt.
+- **Milestone mounds** (一里塚) stood in pairs, one on each side of a road, one pair for each ri of 3.927 km, by an order of 1604. They
+  were 5 ken (about 9 m) square and about 1.7 m high; on 55 in 100 grew a hackberry, on 27 a pine (read,
+  [ja.wikipedia](https://ja.wikipedia.org/wiki/一里塚)). The game's are round, 4.6 m wide and 1.5 m high, so that they fit beside a path.
+- **The carp** for a child was a single black one of paper, a custom of townspeople from the middle of the Edo period. The red one
+  came in the late Meiji period (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/こいのぼり)). A print by Hiroshige shows a
+  single large black one (the same page).
 
 ## On the road (`37-roads.ys`)
 

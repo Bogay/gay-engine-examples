@@ -1,0 +1,127 @@
+!ys-0
+
+# Where a street is shut off as a ward, where there is open ground before a bridge, and
+# where a road is long enough to be measured. 40-finds.ys calls these searches.
+
+# How far from the point p along n, to the side k, a house's front is met; or nil.
+defn edo/front-at(near p n k):
+  hit? =: fn([d] let([x (p.0 + (n.0 * k * d)) z (p.1 + (n.1 * k * d))] some(\(p-near(x z _.1 _.2 _.3 _.4) < 3.3) near)))
+  =>: first(filter(hit? [1.5 2 2.5 3 3.5 4 4.5 5 5.5]))
+
+# The street at point i of a path when houses look at each other there over it:
+# {p d n a b}, a and b how far off they are on each side.
+defn edo/street-at(homes line i):
+  pts =: line.pts
+  p =: nth(pts i)
+  d =: way(nth(pts max(0 (i - 1))) nth(pts min((count(pts) - 1) (i + 1))))
+  n =: vector((0 - d.1) d.0)
+  near =: laid-near(homes "house" p.0 p.1 8)
+  a =: when(seq(near) edo/front-at(near p n 1))
+  b =: when(a edo/front-at(near p n -1))
+  =>: when(b hash-map("i" i "p" p "d" d "n" n "a" a "b" b))
+
+# Lanterns that hang from eave to eave where houses look at each other over a path.
+edo/STRING-EVERY =: 7      # points between two of them
+defn edo/street-spots(s homes line): keep(\(edo/street-at(homes line _)) range(4 (count(line.pts) - 4) edo/STRING-EVERY))
+defn edo/string-of(line at):
+  c =: vector((at.p.0 + (at.n.0 * (at.a - at.b) * 0.5)) (at.p.1 + (at.n.1 * (at.a - at.b) * 0.5)))
+  =>: placed(str("string/" line.id "/" at.i) "string" c at.d (at.a + at.b) {"half" 0})
+
+# Runs of those places with no gap but a single one: the wards of a street.
+defn edo/wards-of(spots):
+  next =: fn([out at] let([before last(last(out))] if((before && ((at.i - before.i) <= (2 * edo/STRING-EVERY))) conj(pop(out) conj(peek(out) at)) conj(out vector(at)))))
+  =>: reduce(next [] spots)
+
+# The gate at one end of a ward, where the houses begin; k is 1 when the path goes on outwards. It
+# needs a level piece of open street, no row across it and no other path or water near.
+defn edo/ward-gate(s homes line at k):
+  ok? =: fn([g] (clear-of?(homes g.p 3.5) && (laid-dist(s.grid "river" g.p.0 g.p.1 6) > 5) && not(some(\(_.5 != line.id) laid-near(s.grid "path" g.p.0 g.p.1 3))) && (4 < (g.a + g.b) < 9.5)))
+  at-off =: \(let([i (at.i + (_ * k))] when((3 < i < (count(line.pts) - 4)) edo/street-at(homes line i))))
+  # As far out as houses stand on both sides, or else a little way in.
+  =>: last(filter(ok? concat(keep(at-off range((1 - edo/STRING-EVERY) 0)) take-while(identity map(at-off range(edo/STRING-EVERY))))))
+
+# Its width takes it from wall to wall, under the eaves.
+defn edo/kido-of(line g k ladder):
+  f =: vector((g.d.0 * k) (g.d.1 * k))
+  side =: 0.5 * k * (g.b - g.a)
+  len =: g.a + g.b + 1.5
+  c =: vector((g.p.0 + (g.n.0 * (g.a - g.b) * 0.5)) (g.p.1 + (g.n.1 * (g.a - g.b) * 0.5)))
+  =>: placed(str("kido/" line.id "/" g.i) "kido" c f len hash-map("half" 0.6 "mid" ((len / 2) - side) "floors" if(ladder 2 1)))
+
+# A place beside point i of a path, `aside` from its middle: [place the way it looks at the path].
+defn edo/beside(line i aside):
+  pts =: line.pts
+  when (1 < i < (count(pts) - 2)):
+    p =: nth(pts i)
+    d =: way(nth(pts (i - 2)) nth(pts (i + 2)))
+    k =: if((aside < 0) 1 -1)
+    =>: vector(vector((p.0 - (d.1 * aside)) (p.1 + (d.0 * aside))) vector((0 - (d.1 * k)) (d.0 * k)))
+
+# Is there free, dry land for r metres round c, `path` from any path's middle?
+defn edo/open-land?(s homes c house path r):
+  =>:
+    clear-of?(homes c house) && (laid-dist(s.grid "path" c.0 c.1 (path + 0.5)) >= path) && (laid-dist(s.grid "river" c.0 c.1 (r + 3.5)) > (r + 2.6)) && (laid-dist(s.grid "field" c.0 c.1 (r + 4)) > (r + 3.2)) && every?(\(p-dist(c [_.x _.z]) > (r + 0.7)) s.trees)
+
+# The keeper lives outside, right beside the gate.
+defn edo/keeper-of(s homes line g k):
+  spots =: keep(identity for([on [3 4 5 6 7] aside [3.1 -3.1]] edo/beside(line (g.i + (k * on)) aside)))
+  spot =: first(filter(\(edo/open-land?(s homes _.0 3.4 2.9 1.4)) spots))
+  =>: when(spot placed(str("keeper/" line.id "/" g.i) "keeper" spot.0 spot.1 2.7 {"half" 0.9}))
+
+# All of a town's lantern streets and wards. A ward is at least eleven metres long.
+edo/MOST-GATES =: 8
+defn edo/ward-finds(s homes):
+  one =:
+    fn(line):
+      spots =: vec(edo/street-spots(s homes line))
+      gates =:
+        vec:
+          mapcat _ edo/wards-of(spots):
+            fn(ward):
+              a =: when((count(ward) > 1) edo/ward-gate(s homes line first(ward) -1))
+              b =: when(a edo/ward-gate(s homes line peek(ward) 1))
+              =>: when((b && ((b.i - a.i) >= 14)) vector(vector(a -1) vector(b 1)))
+      hung =: remove(fn([at] some(\(p-dist(at.p _.0.p) < 2) gates)) spots)
+      =>: hash-map("strings" map(\(edo/string-of(line _)) hung) "gates" mapv(fn([[g k]] vector(line g k)) gates))
+  all =: mapv(one ways(s "path"))
+  gates =: take(edo/MOST-GATES mapcat(\(_.gates) all))
+  =>: concat(take(12 mapcat(\(_.strings) all)) map(fn([[line g k]] edo/kido-of(line g k (k < 0))) gates) keep(fn([[line g k]] edo/keeper-of(s homes line g k)) gates))
+
+# Open ground at a bridge's end, kept free against fire: stalls that can be cleared in a day
+# stand along the path there, where four houses or more are near. `taken` holds what else
+# was found by the bridges.
+edo/PLAZA-BACK =:: [6, 11, 16]      # points from the bridge's end
+defn edo/plaza-finds(s homes taken):
+  houses =: mapv(middle houses-of(s))
+  end-of =:
+    fn(p k):
+      line =: get(s.lines p.line)
+      i =: if((k > 0) p.to p.from)
+      tip =: nth(line.pts i)
+      busy =: count(filter(\(p-dist(tip _) < 35) houses)) > 3
+      free =: \(edo/open-land?(s homes _.0 4.6 3.6 1.9) && every?(fn([q] (p-dist(_.0 middle(q)) > 2.7)) taken))
+      spots =: when(busy filterv(free keep(identity for([on edo/PLAZA-BACK aside [4.6 -4.6]] edo/beside(line (i + (k * on)) aside)))))
+      =>: when((count(spots) > 2) hash-map("key" str(p.key "/" k) "tip" tip "spots" spots "near" count(filter(\(p-dist(tip _) < 22) houses))))
+  # The end with the most room, and of two with the same the one where more people live.
+  ends =: sort-by(\(0 - ((100 * count(_.spots)) + _.near)) keep(identity for([p mapcat(val s.plan) :when (p.kind == "bridge") k [1 -1]] end-of(p k))))
+  # One bridge has one, and a town no more than two.
+  apart =: take(2 reduce(\(if(some(fn([e] (p-dist(e.tip _2.tip) < 26)) _1) _1 conj(_1 _2))) [] ends))
+  =>: mapcat(fn([e] map-indexed(\(placed(str("plaza/" e.key "/" _1) "plaza" _2.0 _2.1 3 {"half" 1.2 "floors" (1 + rem(_1 3))})) take(5 e.spots))) apart)
+
+# A pair of mounds with a tree on each, where a road runs through open land.
+edo/ROAD-LONG =: 56        # points, about 45 metres
+defn edo/milestone-finds(s homes):
+  pair =:
+    fn(line):
+      n =: count(line.pts)
+      both =:
+        fn(i):
+          sides =: vector(edo/beside(line i 4.7) edo/beside(line i -4.7))
+          p =: nth(line.pts i)
+          alone =: not(some(\(_.5 != line.id) laid-near(s.grid "path" p.0 p.1 10))) && (laid-dist(s.grid "river" p.0 p.1 19) > 18)
+          =>: when((alone && every?(\(edo/open-land?(s homes _.0 8 4.4 2.6)) sides)) vector(i sides))
+      # The one nearest to a third of the way.
+      is =: when((n >= edo/ROAD-LONG) sort-by(\(abs((_ - (n / 3)))) range(10 (n - 10) 4)))
+      found =: first(keep(both is))
+      =>: when(found map-indexed(\(placed(str("milestone/" line.id "/" _1) "milestone" _2.0 _2.1 4.6 {"half" 2.3})) found.1))
+  =>: mapcat(identity take(2 keep(pair ways(s "path"))))

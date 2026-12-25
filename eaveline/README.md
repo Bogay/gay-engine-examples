@@ -82,6 +82,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **A bridge's style** comes from what is round it (`plugins/edo/30-bridges.ys`), and changes with that. Which
   and when is for the player to find out; the album has a hint for each, and a second click on a blank seal says
   what it takes, in numbers (`DETAILS` beside the album in a culture's `40-finds.ys`).
+- **A street of Edo is a ward** (`plugins/edo/27-wards.ys`, `39-wards.ys`): gates at both ends of it, a keeper's hut, stalls on the
+  open ground before a bridge, and mounds beside a long road. A gate keeps no state: how far its leaves stand open comes from the
+  hour and from who is near (`edo/gate-open` in `38-wild.ys`).
 - **What grows by itself** (`plugins/edo/40-finds.ys`) is looked for when the hand lets go: landings,
   shrines, notice boards, a water wheel, stone lanterns at both ends of a bridge, lanterns over a
   street, a fire bell, and by the season a picnic, a dance, a table for the moon or a snowman. They
