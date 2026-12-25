@@ -11,6 +11,7 @@ What is known about the real places, and how far the game keeps to it. One file 
 | [yazd.md](yazd.md) | wind towers, animals, water, pools |
 | [dong.md](dong.md) | drum tower, bridge, houses, fish ponds |
 | [iceland.md](iceland.md) | a turf farm at Christmas: houses, clothes, the Yule Lads, lakes |
+| [west.md](west.md) | the American West, an idea kept for later, not planned: Tucson to Benson in the 1880s: town, railway, ranch, who lived there, and how to speak of Native peoples |
 | [santa.md](santa.md) | Santa's village, invented: log houses, sleigh and reindeer, where Santa comes from, what is free to use |
 | [base.md](base.md) | a base on an invented planet: silicon life as an idea, cabins, sky and weight, true stories, what to stay away from |
 | [reef.md](reef.md) | the invented shell town: what is true of the sea in it, and what is made up |
