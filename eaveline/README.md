@@ -128,6 +128,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   made bit by bit, 40 quads an update, once somebody walks with one within 58 metres of the eye; farther off nobody is drawn with them. A culture turns
   it on with `"gaits"` in its `"folk"`, and says there who goes otherwise than on two legs:
   hermit crabs, merfolk by their tails, a dog, or somebody smaller.
+- **Animals and those who go with a cart step too** (`src/42-team.ys`). A cart with its horse and its driver is one mesh, so a culture says in
+  `"paces"` where in a mesh somebody has legs. A horse sets its feet down one by one, a camel moves both of one side together. `"herd"` gives the
+  animals that walk without a cart. Their poses are made in the same small share an update as those of people.
 - **The tablet at a shrine** (`plugins/edo/50-sangaku.ys`) is a small game: a problem in geometry from a real
   sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
