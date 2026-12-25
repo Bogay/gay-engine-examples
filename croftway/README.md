@@ -10,6 +10,7 @@ yet; the four plots are files in this game.
 | Look | the mouse (click to hold the pointer), or the left and right arrows |
 | Look at a picture | E |
 | Change how moods show | M: on each plot, or over the whole picture |
+| Spend less on the moods | P: full, near only (what is far off stays plain, in haze), or off |
 | Arrange the plot you stand on | Tab, then `[` `]` pick a model, R turns it, `-` `=` size it, Space sets it down, X takes the nearest away |
 
 Run it with `gay run croftway`. What you arrange is written to `user://plots/<id>/plot.yaml`,

@@ -40,9 +40,8 @@ defn mood-mix(a b t):
 
 # --- The post shader.
 
-defshader-fn mood/edge(uv xy size):
+defshader-fn mood/edge(uv xy size one):
   wob =: (vec2(noise2((xy / 7)) noise2(((xy / 7) + 70))) - 0.5) * 0.9
-  one =: fwidth(uv)
   wide =: max(1 floor(((1 / (one.y * size.y)) + 0.1)))
   at =: (floor(((uv / one) + (wob * wide))) + 0.5) * one
   px =: vec2((one.x * wide) 0)
@@ -74,47 +73,20 @@ defshader-fn mood/on(mid half p):
   out =: max(abs((p.x - mid.x)) abs((p.z - mid.y))) - half
   =>: smoothstep(1 -1 out) * step(0.5 half)
 
-defshader moods(uv color):
-  spots =: param(vec4 2)      # two plots' middles each: x z x z
-  dials =: param(vec4 4)
-  tints =: param(vec4 4)
-  open-dials =: param(vec4)
-  open-tint =: param(vec4)
-  clear =: param(vec4)
-  p =: world-at(uv)
-  far =: depth(uv)
-  # The sky belongs to nobody's plot.
-  land =: step(far 280)
-  w0 =: mood/on(spots.0.xy half p) * land
-  w1 =: mood/on(spots.0.zw half p) * land
-  w2 =: mood/on(spots.1.xy half p) * land
-  w3 =: mood/on(spots.1.zw half p) * land
-  rest =: max(0 (1 - (w0 + w1 + w2 + w3)))
-  k =: (open-dials * rest) + (dials.0 * w0) + (dials.1 * w1) + (dials.2 * w2) + (dials.3 * w3)
-  k =: k * (1 - (0.9 * smoothstep(clear.w (clear.w * 0.8) length((p - clear.xyz))) * step(0.1 clear.w)))
-  tint =: (open-tint * rest) + (tints.0 * w0) + (tints.1 * w1) + (tints.2 * w2) + (tints.3 * w3)
-  # The sky takes a thinner wash.
-  wash =: k.x * mix(0.6 1 land)
-  # Brush dabs: the evenest of four sides of a brush wins.
-  wander =: (vec2(noise2((xy / 17)) noise2(((xy / 17) + 40))) - 0.5) + ((vec2(noise2((xy / 5)) noise2(((xy / 5) + 90))) - 0.5) * 0.5)
-  at =: uv + ((wander * 3.2 * wash) / size)
-  a =: vec2(2.3 0) / size
-  b =: vec2(0 2.3) / size
-  d0 =: mood/dab(at a b)
-  d1 =: mood/dab(at b (0 - a))
-  d2 =: mood/dab(at (0 - a) (0 - b))
-  d3 =: mood/dab(at (0 - b) a)
-  s0 =: 1 / (0.0009 + (d0.w * d0.w))
-  s1 =: 1 / (0.0009 + (d1.w * d1.w))
-  s2 =: 1 / (0.0009 + (d2.w * d2.w))
-  s3 =: 1 / (0.0009 + (d3.w * d3.w))
-  brushed =: mood/seen((((d0.rgb * s0) + (d1.rgb * s1) + (d2.rgb * s2) + (d3.rgb * s3)) / (s0 + s1 + s2 + s3)))
-  sharp =: mood/seen(sample(uv).rgb)
+# How strong the colours are and what they lean to.
+defshader-fn mood/leaned(c tint):
+  grey =: dot(c vec3(0.3 0.55 0.15))
+  =>: max((vec3(grey grey grey) + ((c - grey) * tint.w)) vec3(0 0 0)) * tint.rgb
+
+# How far a wash strays from its line here.
+defshader-fn mood/wander(xy):
+  =>: (vec2(noise2((xy / 17)) noise2(((xy / 17) + 40))) - 0.5) + ((vec2(noise2((xy / 5)) noise2(((xy / 5) + 90))) - 0.5) * 0.5)
+
+# One pixel in its style: c as it was drawn, k the dials (x wash, y line, z dots, w steps),
+# `one` a pixel in uv; `brushed` and `round` are the brush's dabs and what lies about them.
+defshader-fn mood/styled(sharp brushed round uv xy size one k wash tint):
   c =: mix(sharp brushed clamp((max(wash k.w) * 1.6) 0 1))
   # Watercolour: pigment pools at the rim of a wash and settles in the paper.
-  w =: vec2(6.5 0) / size
-  h =: vec2(0 6.5) / size
-  round =: mood/seen(((sample((at + w)).rgb + sample((at - w)).rgb + sample((at + h)).rgb + sample((at - h)).rgb) * 0.25))
   soft =: mix(c round 0.15)
   lum =: dot(soft vec3(0.3 0.55 0.15))
   pool =: smoothstep(0.015 0.16 dot((round - c) vec3(0.3 0.55 0.15)))
@@ -137,10 +109,72 @@ defshader moods(uv color):
   dotted =: smoothstep((dot-size + 0.09) (dot-size - 0.09) length((fract(q) - 0.5))) * step(0.03 dot-size)
   c =: mix(c (c * vec3(0.24 0.22 0.36)) (dotted * k.z * 0.8))
   # The colour's strength and lean, then the pen.
-  grey =: dot(c vec3(0.3 0.55 0.15))
-  c =: max((vec3(grey grey grey) + ((c - grey) * tint.w)) vec3(0 0 0)) * tint.rgb
+  c =: mood/leaned(c tint)
   pen =: mix(vec3(0.2 0.16 0.19) (c * 0.25) 0.4)
   loose =: mix(1 smoothstep(0.25 0.6 noise2((xy / 6))) wash)
-  c =: mix(c pen (mood/edge(uv xy size) * loose * k.y))
+  c =: mix(c pen (mood/edge(uv xy size one) * loose * k.y))
   c =: c * mix(1 (0.96 + (0.07 * noise2((xy * 0.9)))) max(max(wash k.w) k.z))
+  =>: c
+
+defshader moods(uv color):
+  spots =: param(vec4 2)      # two plots' middles each: x z x z
+  dials =: param(vec4 4)
+  tints =: param(vec4 4)
+  open-dials =: param(vec4)
+  open-tint =: param(vec4)
+  clear =: param(vec4)
+  side =: abs(half)
+  one =: fwidth(uv)
+  p =: world-at(uv)
+  far =: depth(uv)
+  # The sky belongs to nobody's plot.
+  land =: step(far 280)
+  w0 =: mood/on(spots.0.xy side p) * land
+  w1 =: mood/on(spots.0.zw side p) * land
+  w2 =: mood/on(spots.1.xy side p) * land
+  w3 =: mood/on(spots.1.zw side p) * land
+  rest =: max(0 (1 - (w0 + w1 + w2 + w3)))
+  k =: (open-dials * rest) + (dials.0 * w0) + (dials.1 * w1) + (dials.2 * w2) + (dials.3 * w3)
+  k =: k * (1 - (0.9 * smoothstep(clear.w (clear.w * 0.8) length((p - clear.xyz))) * step(0.1 clear.w)))
+  tint =: (open-tint * rest) + (tints.0 * w0) + (tints.1 * w1) + (tints.2 * w2) + (tints.3 * w3)
+  # `half` below 0 asks for the light way: what is far off, on another plot or in the sky
+  # keeps its plain colours, and the haze (the camera's fog) covers for it.
+  lite =: step(half -0.05)
+  mine =: (mood/on(spots.0.xy side cam-pos) * w0) + (mood/on(spots.0.zw side cam-pos) * w1) + (mood/on(spots.1.xy side cam-pos) * w2) + (mood/on(spots.1.zw side cam-pos) * w3)
+  k =: k * mix(1 max(mine (smoothstep(24 16 far) * land)) lite)
+  # The sky takes a thinner wash.
+  wash =: k.x * mix(0.6 1 land)
+  sharp =: mood/seen(sample(uv).rgb)
+  # A pixel with no dial up is left plain. A cond that ends a reduce's function is a real
+  # branch, so the noise and the lines are not worked out there; the reads of the picture
+  # stay outside (WebGPU allows them nowhere else) and all fall on the pixel itself.
+  up =: step(0.02 dot(k vec4(1 1 1 1)))
+  wander =:
+    reduce _ vec2(0 0) range(1):
+      fn(none once):
+        if (up < 0.5):
+          none
+          mood/wander(xy)
+  # The evenest of four sides of a brush wins.
+  at =: uv + ((wander * 3.2 * wash) / size)
+  a =: vec2((2.3 * up) 0) / size
+  b =: vec2(0 (2.3 * up)) / size
+  d0 =: mood/dab(at a b)
+  d1 =: mood/dab(at b (0 - a))
+  d2 =: mood/dab(at (0 - a) (0 - b))
+  d3 =: mood/dab(at (0 - b) a)
+  s0 =: 1 / (0.0009 + (d0.w * d0.w))
+  s1 =: 1 / (0.0009 + (d1.w * d1.w))
+  s2 =: 1 / (0.0009 + (d2.w * d2.w))
+  s3 =: 1 / (0.0009 + (d3.w * d3.w))
+  brushed =: mood/seen((((d0.rgb * s0) + (d1.rgb * s1) + (d2.rgb * s2) + (d3.rgb * s3)) / (s0 + s1 + s2 + s3)))
+  w =: vec2((6.5 * up) 0) / size
+  h =: vec2(0 (6.5 * up)) / size
+  round =: mood/seen(((sample((at + w)).rgb + sample((at - w)).rgb + sample((at + h)).rgb + sample((at - h)).rgb) * 0.25))
+  c =:
+    reduce _ sharp range(1):
+      fn(plain once):
+        if (up < 0.5):
+          mood/leaned(plain tint)
+          mood/styled(plain brushed round uv xy size one k wash tint)
   =>: vec4(pow(c vec3(2.2 2.2 2.2)) 1)

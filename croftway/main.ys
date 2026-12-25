@@ -28,7 +28,7 @@ defn mine-path(id): str("user://plots/" id "/plot.yaml")
 
 defn init(env):
   s =: hash-map("pos" [0 5] "yaw" 0 "pitch" 0 "t" 0 "plots" hash-map() "street" hash-map("data" hash-map("place" STREET-PLACE) "models" hash-map())
-    "todo" [] "ways" "each" "close" nil "arrange" false "pick" 0 "turn" 0 "size" 100 "making" [])
+    "todo" [] "ways" "each" "effects" 0 "close" nil "arrange" false "pick" 0 "turn" 0 "size" 100 "making" [])
   =>: apply(fx s concat(
     mapv(\(fs-read(str("plot " _) plot-path(_))) PLOTS)
     mapv(\(fs-read(str("mine " _) mine-path(_))) PLOTS)
@@ -146,6 +146,7 @@ defn update(s in):
     (get(in.pressed "tab") && (s.arrange || here(s))) assoc(s "arrange" not(s.arrange) "pick" 0)
     s.arrange arrange(s in)
     get(in.pressed "m") assoc(s "ways" if((s.ways == "each") "whole" "each"))
+    get(in.pressed "p") assoc(s "effects" mod((s.effects + 1) 3))
     (b && get(in.pressed "e")) assoc(s "close" b)
     (get-in(in ["mouse" "pressed"]) && not(get-in(in ["mouse" "locked"]))) fx(walk(s in) hash-map("cursor" "lock"))
     :else walk(s in))
@@ -190,6 +191,10 @@ defn arrange(s in):
 
 # --- Drawing.
 
+# How much is spent on the moods: all of them, the plot you stand on and what is near with
+# haze over the rest, or no paper at all (the time of day stays).
+EFFECTS =:: [full, near only, "off"]
+
 NOTHING =: vec(repeat(4 [0 0 0 0]))
 MOODS-OPEN =: dialled(OPEN)
 
@@ -228,6 +233,7 @@ defn street-things(s name items):
   m =: get-in(s ["street" "models" name])
   =>: if((m && not(empty?(items))) batched(mapv(\(hash-map("draws" drawn(m) "pos" first(_) "yaw" second(_) "scale" 1.0)) items)) [])
 
+# A sign has its picture once the plot's yaml is read (cards).
 defn plot-draws(s site night):
   plot =: get(s.plots site.id)
   g =: get(GROUNDS get-in(plot ["data" "ground"] "grass") GROUNDS.grass)
@@ -240,7 +246,7 @@ defn plot-draws(s site night):
       get(plot "batches")
       street-things(s "sign" vector(vector(sign.p sign.yaw)))
       street-things(s "stand" stand-at)) night lamps-of(s site))
-    vector(image-slab(site sign.p sign.yaw 2.35 4.4 1.04 str("sign-" site.id) 0.06))
+    if(plot vector(image-slab(site sign.p sign.yaw 2.35 4.4 1.04 str("sign-" site.id) 0.06)) [])
     mapcat(fn([x at] vector(
       image-slab(site at.0 at.1 1.8 2.72 1.53 picture-of(site x) 0.05)
       image-slab(site at.0 at.1 0.68 1.86 0.32 str("label-" site.id "-" x.title) 0.04))) shows stand-at))
@@ -262,22 +268,23 @@ defn world(s):
   eye =: vector(s.pos.0 EYE s.pos.1)
   # What is on no plot follows the player in both ways.
   open =: m
+  half =: if(each (SIDE / 2.0) 0.1)
   moods =: mapv(\(mood-of(s _)) SITES)
   h =: when(s.arrange hand(s))
   held =: when(h batched(stand(h.site get-in(s ["plots" h.site.id "models"]) h.place)))
   =>: concat(
     vector(
-      hash-map("camera3d" eye "target" v3-add(eye dir) "fov" 68 "far" 300 "fog" hash-map("color" m.fog "near" 60 "far" 130)
+      hash-map("camera3d" eye "target" v3-add(eye dir) "fov" 68 "far" 300 "fog" hash-map("color" m.fog "near" if((s.effects == 0) 60 14) "far" if((s.effects == 0) 130 62))
         "sky" hash-map("top" m.top "horizon" m.low))
       hash-map("light3d" [-0.5 -0.75 -0.45] "color" "#fff0d8" "ambient" [0.5 0.5 0.55] "shadows" hash-map("distance" 60 "size" 2048 "soft" 1)))
     lit(concat(
       vector(slab(0 -40 260 260 -0.02 "#a9c48a" "grass") slab(0 ((FAR-END / 2.0) + 6) (PATH-HALF * 2) (24 - FAR-END) 0.03 "#cfc4b0" "cobble"))
       get(s.street "batches") held) open.night NOTHING)
     mapcat(\(plot-draws(s _1 if(each _2.night m.night))) SITES moods)
-    vector(hash-map("post" "moods" "params" hash-map(
-      "spots" mapv(\(into(_.0.at _.1.at)) mapv(vec partition(2 SITES))) "half" if(each (SIDE / 2.0) 0)
+    if((s.effects == 2) [] vector(hash-map("post" "moods" "params" hash-map(
+      "spots" mapv(\(into(_.0.at _.1.at)) mapv(vec partition(2 SITES))) "half" if((s.effects == 1) (0 - half) half)
       "dials" mapv(\(_.dials) moods) "tints" mapv(\(_.tint) moods)
-      "clear" clearest(s) "open-dials" open.dials "open-tint" open.tint))))
+      "clear" clearest(s) "open-dials" open.dials "open-tint" open.tint)))))
 
 defn letters(t x y size color align="center"): hash-map("text" t "x" x "y" y "size" size "font" "dela" "align" align "color" color)
 
@@ -306,7 +313,7 @@ defn hud(s):
   =>: vector(
     hash-map("rect" [0 (H - 40) W 40] "color" "#241c2ab0")
     letters(line 20 (H - 31) 18 "#fbf3e2" "left")
-    letters(str("M  mood " if((s.ways == "each") "on each plot" "over the whole picture")) (W - 20) (H - 31) 18 "#fbf3e2" "right"))
+    letters(str("M  mood " if((s.ways == "each") "on each plot" "over the whole picture") "   P  effects " nth(EFFECTS s.effects)) (W - 20) (H - 31) 18 "#fbf3e2" "right"))
 
 # A picture held close, as it is.
 defn closer(s):
