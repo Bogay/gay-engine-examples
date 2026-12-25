@@ -15,8 +15,13 @@ and put where Unicode has a sign for the same thing. Needs fontTools.
 
 kai.ttf is LXGW WenKai TC (OFL, https://github.com/lxgw/LxgwWenKaiTC) with the letters that it has already and those
 of the translations in eaveline/lang and eaveline/plugins/*/lang. Run it again after a change to those texts.
+
+    python3 tools/eaveline_fonts.py check
+
+says which seals of an album or a tool have no sign in their culture's font, and would stay empty.
 """
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -187,7 +192,21 @@ def chinese(source):
     print(out, len(letters), "letters,", out.stat().st_size)
 
 
+def check():
+    empty = []
+    for culture in sorted((OUT.parent / "plugins").glob("*/90-culture.ys")):
+        font = re.search(r'"font" "(\w+)"', culture.read_text()).group(1)
+        has = TTFont(OUT / f"{font}.ttf").getBestCmap()
+        for name in ("40-finds.ys", "70-words.ys"):
+            rows = re.findall(r"^ *- \[([\w-]+), '?([^',]+)'?, ", (culture.parent / name).read_text(), re.M)
+            empty += [f"{culture.parent.name}: {sign} of {what} is not in {font}.ttf" for what, sign in rows if any(ord(c) not in has for c in sign)]
+    print("\n".join(empty) or "every seal has its sign")
+    sys.exit(bool(empty))
+
+
 def main():
+    if sys.argv[1:] == ["check"]:
+        check()
     name, source = sys.argv[1:]
     if name == "kai":
         return chinese(source)
