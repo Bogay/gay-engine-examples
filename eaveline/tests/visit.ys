@@ -1,0 +1,58 @@
+!ys-0
+
+# A town that the page's address names (src/74-visit.ys): it is asked for once, and what the player had is still in
+# the save until they say otherwise.
+
+CODE =: "K7QX2M9A"
+s0 =: test-init(1)
+town-of =: fn([i] unpack(assoc(s0 "choosing" nil) nth(get(s0.samples "edo") i)))
+mine =: town-of(0)
+theirs =: town-text(town-of(1))
+defn start(params save): first(fx-split(init(hash-map("data" {} "servers" {"eaveline-post" "https://post.example.org"} "params" params "saves" hash-map("main" save)))))
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 20 "y" 300}) more))
+defn at-mid(r): hash-map("x" (r.0 + (r.2 / 2)) "y" (r.1 + (r.3 / 2)))
+defn click-at(s r): tick(tick(s hash-map("mouse" merge(at-mid(r) {"down" true "pressed" true}))) hash-map("mouse" at-mid(r)))
+defn answer(status body): hash-map("http" hash-map(fetch-id(CODE) hash-map("ok" (status == 200) "status" status "body" body)))
+defn came(s): tick(tick(s) answer(200 hash-map("code" CODE "town" theirs)))
+defn urls(s): mapv(\(_.url) link-fx(tick(s) s))
+defn town-in-save(s): short-text(select-keys(keep-all(s) keys(pack(s))))
+
+link =: hash-map("town" CODE)
+save =: keep-all(mine)
+own =: town-text(start(nil save))
+called =: start(link save)
+visit =: came(called)
+button =: fn([i] visit-buttons(visit).(i).3)
+home =: click-at(visit button(0))
+kept =: click-at(visit button(1))
+fresh =: came(start(link nil))
+same =: came(start(link keep-all(town-of(1))))
+# Two towns without a street, that differ in their trees only.
+grove =: fn([n] assoc(mine "lines" {} "trees" vec(take(n mine.trees))))
+glade =: tick(tick(start(link keep-all(grove(3)))) answer(200 hash-map("code" CODE "town" town-text(grove(1)))))
+gone =: tick(tick(called) answer(404 {}))
+strange =: mapv(\(tick(start(hash-map("town" _) save))) ["" "K7QX" "<script>" "K7QX2M9A/../x" "K7QX2M9A K7QX2M9A"])
+
+# A town of each place, saved and started again, and played for an update.
+again =:
+  fn(culture):
+    all =: get(s0.samples culture)
+    town =: unpack(assoc(s0 "choosing" nil) first(all))
+    back =: start(nil json/load(json/dump(keep-all(town))))
+    =>: vector(culture (seq(all) != nil) (town-text(tick(back)) == town-text(town)) tick(back).choosing)
+
+=>: check(
+  expect("a saved town is there again at the next start" mapv(again PLACES) mapv(\(vector(_ true true nil)) PLACES))
+  expect("nothing is asked without a code" vector(start(nil save).called urls(start(nil save))) [nil []])
+  expect("the server is asked for the code, once" vector(urls(called) urls(tick(called)) urls(start({"town" "k7qx2m9a"} save))) vector(vector(str("https://post.example.org/v1/towns/" CODE)) [] vector(str("https://post.example.org/v1/towns/" CODE))))
+  expect("the town of the link is there" vector((town-text(visit) == theirs) visit.choosing some?(visit.visit)) [true nil true])
+  expect("and the save has the player's own" (town-in-save(visit) == own) true)
+  expect("also after they drew in the other one" (town-in-save(remember(visit)) == own) true)
+  expect("the way back" vector((town-text(home) == own) home.visit (town-in-save(home) == own)) [true nil true])
+  expect("and Ctrl+Z brings the other one again" (town-text(go-back(home "undo" "redo")) == theirs) true)
+  expect("or it is kept" vector(kept.visit (town-in-save(kept) == theirs)) [nil true])
+  expect("who has no town yet just has it" vector((town-text(fresh) == theirs) fresh.visit fresh.choosing (town-in-save(fresh) == theirs)) [true nil nil true])
+  expect("the same town again asks nothing" vector((town-text(same) == theirs) same.visit) [true nil])
+  expect("a town of trees alone is kept too" vector(count(glade.trees) count(glade.visit.own.trees)) [1 3])
+  expect("a code that nothing has leaves all as it was" vector((town-text(gone) == own) gone.visit gone.fetch gone.note) vector(true nil nil NO-SUCH-TOWN))
+  expect("what is no code starts the game as usual, and is never sent" mapv(\(vector((town-text(_) == own) _.fetch _.note)) strange) vec(repeat(5 vector(true nil NO-SUCH-TOWN)))))

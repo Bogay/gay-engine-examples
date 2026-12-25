@@ -68,6 +68,7 @@ for (place, season), code in codes.items():
     expect(f"{place} comes back as it was", (status, json.loads(body).get("town")), (200, TOWNS[place, season]))
     _, page, headers = call("GET", f"/T/{code}", headers={"accept-language": "en-GB,en;q=0.9"})
     expect("its page says where and when", (PLACES[place] in page, SEASONS[season] in page, TOWNS[place, season] in page), (True, True, True))
+    expect("and its button starts the game with that code", f"?param.town={code}\"" in page, True)
     _, page, _ = call("GET", f"/T/{code}", headers={"accept-language": "zh-TW,zh;q=0.9,en;q=0.8"})
     expect("and in Chinese", (ZH[place] in page, 'lang="zh-Hant"' in page), (True, True))
 expect("the page lets nothing from outside in", "default-src 'none'" in headers["content-security-policy"], True)
