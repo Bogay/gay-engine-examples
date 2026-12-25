@@ -69,6 +69,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | A small game on the walk | stand on the walk before a shrine's tablet or a wall of tiles; `tests/walkplay.ys` does it in both | its seal shows from 9 m, a click opens the board, Esc leads back to the same place on the walk |
 | Turn a row's front round, F over it | row, `"1 @600,370" "1 f" "90"` | the plain backs face the view |
 | A picture with the town in it, P; open one, O | `tests/picture.ys`; for the whole way run in a window with `GAY_ENGINE_DIALOG=/tmp/a.png`, which answers both dialogs | the PNG has no seals and a chunk `eaVe`; O puts the town down as it was |
+| A postcard with the town in a stamp, Shift+P | `tests/short.ys`, `tests/picture.ys`; a recording that ends with `"keys": {"shift": true, "p": true}` in its last line shows the postcard in `gay shot` | the stamp is beside the picture; O opens the PNG, and a small JPEG of it |
 | Copy a town, Ctrl+C; paste one, Ctrl+V | `"1 ctrl+c"`; pasting only in a test, `paste-town(s text)` | the hint says it is copied |
 
 ## Testing it

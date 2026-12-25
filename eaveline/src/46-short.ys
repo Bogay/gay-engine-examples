@@ -1,0 +1,181 @@
+!ys-0
+
+# A town as a short text: letters that a QR code packs tightly and that no chat changes, about an eighth
+# of the length of its JSON (src/45-keep.ys). Nothing is lost on the way but the lines' own names, which
+# are given anew when a town is put down.
+#
+# The town becomes bits, a string of 0 and 1. Of a drawn line only the turns are written: each point
+# as how far it lies from where the last two would have led, most often a few centimetres. Small numbers
+# take few bits (Rice codes). Sixteen bits are three letters, and the last three are a checksum.
+
+SHORT-MARK =: "EAVELINE-1:"
+LETTERS =: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./:"     # 41, as 41 * 41 * 41 is just over 65536
+LETTER-AT =: into({} map-indexed(\(vector(_2 _1)) LETTERS))
+MOST-SHORT =: 30000       # letters that are read at all
+KEEPS =: vector(nil "bare" "none")
+
+# ---- numbers as bits
+
+defn bits(n w): apply(str map(\(bit-and(bit-shift-right(n _) 1)) reverse(range(w))))
+# A number with its sign, as one without: 0 -1 1 -2 2 is 0 1 2 3 4.
+defn folded(n): if((n < 0) ((-2 * n) - 1) (2 * n))
+defn unfolded(u): if(odd?(u) (0 - quot((u + 1) 2)) quot(u 2))
+defn signed-bits(n w): bits(folded(n) w)
+# A count: three bits at a time, each group after a 1 while more follow.
+defn count-bits(n):
+  loop n n, out "":
+    if (n < 8):
+      then: str(out "0" bits(n 3))
+      else: recur(quot(n 8) str(out "1" bits(rem(n 8) 3)))
+# Many small numbers with signs, with the k that makes them shortest. One far larger than the others is
+# written out after MOST-ONES ones.
+MOST-ONES =: 12
+LARGE =: 20
+defn rice-size(us k): reduce(\(_1 + let([q bit-shift-right(_2 k)] if((q < MOST-ONES) (q + 1 + k) (MOST-ONES + LARGE)))) 0 us)
+defn rice-one(u k):
+  q =: bit-shift-right(u k)
+  =>: if((q < MOST-ONES) str(subs("111111111111" 0 q) "0" bits(u k)) str("111111111111" bits(u LARGE)))
+defn rice-bits(ns):
+  us =: mapv(folded ns)
+  k =: apply(min-key \(rice-size(us _)) range(15))
+  =>: str(bits(k 4) apply(str map(\(rice-one(_ k)) us)))
+defn text-bits(text): str(count-bits(count(text)) apply(str map(\(bits(int(_) 7)) text)))
+
+# ---- the same, read back
+#
+# `b` is {"bits" a vector of 0 and 1 "at" an atom with how many are read}. Past its end there are only
+# zeros, so that every count is 0 there and a damaged text ends soon.
+
+defn read-bit(b): nth(b.bits (swap!(b.at inc) - 1) 0)
+defn read-bits(b w): reduce(fn([n _] ((2 * n) + read-bit(b))) 0 range(w))
+defn read-signed(b w): unfolded(read-bits(b w))
+defn read-count(b):
+  loop out 0, by 1:
+    more =: read-bit(b)
+    out =: out + (by * read-bits(b 3))
+    =>: if(((more == 1) && (by < 1000000)) recur(out (by * 8)) out)
+defn read-rice(b n):
+  k =: read-bits(b 4)
+  ones =: fn([] loop([q 0] if(((q < MOST-ONES) && (read-bit(b) == 1)) recur((q + 1)) q)))
+  =>: mapv(fn([_] let([q ones()] unfolded(if((q < MOST-ONES) ((q * bit-shift-left(1 k)) + read-bits(b k)) read-bits(b LARGE))))) range(n))
+defn read-text(b): apply(str mapv(fn([_] char(max(32 read-bits(b 7)))) range(min(400 read-count(b)))))
+defn read-many(b most one): mapv(fn([_] one()) range(min(most read-count(b))))
+
+# ---- a line's points
+
+defn evens(ns): map(first partition-all(2 ns))
+defn odds(ns): map(second partition(2 ns))
+defn mingled(a b): mapcat(vector a b)
+
+# What is left of a row of numbers when each is guessed from the two before it, and the row again.
+defn turns(ns): mapv(\(_3 - ((2 * _2) - _1)) cons(first(ns) ns) ns rest(ns))
+defn unturned(a ds):
+  step =: fn([[p q out] d] let([n (((2 * q) - p) + d)] vector(q n conj(out n))))
+  =>: last(reduce(step vector(a a [a]) ds))
+
+defn point-bits(pts):
+  xs =: evens(pts)
+  zs =: odds(pts)
+  =>: str(count-bits(count(xs)) signed-bits(first(xs) 14) signed-bits(first(zs) 14) rice-bits(vec(mingled(turns(xs) turns(zs)))))
+defn read-points(b):
+  n =: min(MOST-LINE read-count(b))
+  x =: read-signed(b 14)
+  z =: read-signed(b 14)
+  ds =: read-rice(b max(0 (2 * (n - 1))))
+  =>: if((n == 0) [] vec(mingled(unturned(x evens(ds)) unturned(z odds(ds)))))
+
+# ---- a town
+
+PLAIN =: set(vector("kind" "seed" "side" "floors" "ring" "lone" "keep" "gaps" "pts" "id"))
+FLAGS =:: [passing, night, rain]
+
+defn line-bits(l kinds):
+  # A gap is the name of the line and of the piece that was taken out of it.
+  gaps =: map(\(subs(_ min(count(_) count(l.id)))) l.gaps)
+  own =: into({} remove(\(contains?(PLAIN key(_))) l))
+  =>: str(bits(get(kinds l.kind) 5) bits(l.seed 17) if((l.side == -1) 1 0) bits(l.floors 2) if(l.ring 1 0) if(l.lone 1 0) bits(case(l.keep "bare" 1 "none" 2 0) 2)
+    count-bits(count(gaps)) apply(str map(text-bits gaps)) if(seq(own) str("1" text-bits(json/dump(own))) "0") point-bits(l.pts))
+defn read-line(b kinds):
+  kind =: nth(kinds read-bits(b 5) nil)
+  seed =: read-bits(b 17)
+  side =: if((read-bit(b) == 1) -1 1)
+  floors =: read-bits(b 2)
+  ring =: read-bit(b) == 1
+  lone =: read-bit(b) == 1
+  keep =: nth(KEEPS read-bits(b 2) nil)
+  gaps =: read-many(b 1000 fn([] str("l" read-text(b))))
+  own =: when((read-bit(b) == 1) try(json/load(read-text(b)) catch(Exception e nil)))
+  =>: merge(if(map?(own) own {}) hash-map("kind" kind "seed" seed "side" side "floors" floors "ring" ring "lone" lone "keep" keep "id" "l" "gaps" gaps "pts" read-points(b)))
+
+defn tree-bits(t kinds): str(bits(get(kinds nth(t 2)) 5) signed-bits(nth(t 0) 14) signed-bits(nth(t 1) 14) signed-bits(nth(t 3) 14) bits(nth(t 4) 8))
+defn read-tree(b kinds):
+  kind =: nth(kinds read-bits(b 5) nil)
+  x =: read-signed(b 14)
+  z =: read-signed(b 14)
+  turn =: read-signed(b 14)
+  =>: vector(x z kind turn read-bits(b 8))
+
+# The land a row at a time, each height guessed from its neighbours: as much above the one before it
+# as in the last row. A row that is guessed right altogether is one bit.
+FLAT-ROW =: vec(repeat(HILL-W 0))
+defn guess(last left n): (left + nth(last n)) - if((n > 0) nth(last (n - 1)) 0)
+defn row-rest([last row]): mapv(\(nth(row _) - guess(last if((_ > 0) nth(row (_ - 1)) 0) _)) range(HILL-W))
+defn row-of(last ds): reduce(fn([out d] conj(out (guess(last (peek(out) || 0) count(out)) + d))) [] ds)
+
+defn hill-bits(hills):
+  if empty?(hills):
+    then: "0"
+    else:
+      all =: reduce(fn([out [n v]] assoc(out n v)) NO-HILLS partition(2 hills))
+      rows =: partition(HILL-W all)
+      =>: str("1" apply(str map(\(let([ds row-rest(_)] if(every?(zero? ds) "0" str("1" rice-bits(ds))))) map(vector cons(FLAT-ROW rows) rows))))
+defn read-hills(b):
+  row =: fn([[out last] _] let([now row-of(last if((read-bit(b) == 1) read-rice(b HILL-W) FLAT-ROW))] vector(into(out now) now)))
+  all =: if((read-bit(b) == 1) first(reduce(row vector([] FLAT-ROW) range(HILL-W))) [])
+  =>: vec(apply(concat keep-indexed(\(when((_2 != 0) vector(_1 _2))) all)))
+
+defn names-of(kinds): into({} map-indexed(\(vector(_2 _1)) kinds))
+defn names-bits(kinds): str(count-bits(count(kinds)) apply(str map(text-bits kinds)))
+
+defn town-bits(town):
+  line-kinds =: vec(distinct(map(\(_.kind) town.lines)))
+  tree-kinds =: vec(distinct(map(\(nth(_ 2)) town.trees)))
+  =>: str(text-bits(town.culture) bits((town.season || 0) 2) apply(str map(\(if(get(town _) 1 0)) FLAGS))
+    if(town.seen str("1" apply(str map(\(signed-bits(clamp(_ -100000 100000) 18)) town.seen))) "0")
+    names-bits(line-kinds) names-bits(tree-kinds)
+    count-bits(count(town.lines)) apply(str map(\(line-bits(_ names-of(line-kinds))) town.lines))
+    count-bits(count(town.trees)) apply(str map(\(tree-bits(_ names-of(tree-kinds))) town.trees))
+    hill-bits(town.hills))
+
+defn read-town(b):
+  culture =: read-text(b)
+  season =: read-bits(b 2)
+  flags =: into({} mapv(\(vector(_ (read-bit(b) == 1))) FLAGS))
+  seen =: when((read-bit(b) == 1) mapv(fn([_] read-signed(b 18)) SEEN))
+  line-kinds =: read-many(b 32 \(read-text(b)))
+  tree-kinds =: read-many(b 32 \(read-text(b)))
+  lines =: read-many(b 2000 \(read-line(b line-kinds)))
+  trees =: read-many(b 400 \(read-tree(b tree-kinds)))
+  =>: merge(flags if(seen hash-map("seen" seen) {}) hash-map("v" 1 "culture" culture "season" season "lines" lines "trees" trees "hills" read-hills(b)))
+
+# ---- bits as letters
+
+defn word-letters(w): str(nth(LETTERS quot(w 1681)) nth(LETTERS rem(quot(w 41) 41)) nth(LETTERS rem(w 41)))
+defn words-of(all): mapv(\(reduce(fn([n c] ((2 * n) + if((c == "1") 1 0))) 0 map(str _))) partition(16 str(all apply(str repeat(15 "0")))))
+defn sum-of(words): bit-and(crc(mapcat(\(vector(quot(_ 256) rem(_ 256))) words)) 65535)
+
+defn short-text(town):
+  words =: words-of(town-bits(town))
+  =>: str(SHORT-MARK apply(str map(word-letters conj(words sum-of(words)))))
+
+# The town of a short text, or nil. A chat may have broken it into lines.
+defn short-town(text):
+  letters =: when((string?(text) && (count(text) < MOST-SHORT)) remove(\(clojure::string/blank?(str(_))) text))
+  ns =: when(letters mapv(\(get(LETTER-AT _)) drop(count(SHORT-MARK) letters)))
+  when (ns && (apply(str take(count(SHORT-MARK) letters)) == SHORT-MARK) && every?(some? ns) && zero?(rem(count(ns) 3)) && (count(ns) > 5)):
+    words =: mapv(fn([[a b c]] ((1681 * a) + (41 * b) + c)) partition(3 ns))
+    all =: pop(words)
+    when (every?(\(_ < 65536) words) && (peek(words) == sum-of(all))):
+      b =: hash-map("bits" vec(mapcat(fn([w] map(\(bit-and(bit-shift-right(w _) 1)) reverse(range(16)))) all)) "at" atom(0))
+      town =: read-town(b)
+      =>: when((deref(b.at) <= count(b.bits)) town)

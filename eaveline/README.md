@@ -40,6 +40,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Language | L, or the seal below the drawing styles: English or Traditional Chinese. The game begins in the browser's or the system's language and keeps your choice |
 | Hide the sheet's seals | H |
 | Save a picture, open one | P or the seal 写 saves what you see as a PNG, on the walk too. The town is in the file: O opens it, here or at a friend's, seen from the same spot |
+| Save a postcard | Shift+P, or the seal 写 with Shift: the same picture with a stamp that is a QR code of the town. O opens it also after a chat has made it smaller. A phone that reads a code this fine gets the town as text to paste |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
@@ -271,8 +272,13 @@ The posters on its walls (`assets/posters.png`) were made the same way with `too
 with words in Yuji Syuku. No poster printed for Taiwan in those years was found, so their look is a guess for Taipei. They name no real shop.
 
 A saved picture carries the text of the town in a chunk of its own, `eaVe`, before the PNG's last one (`src/67-picture.ys`).
-Viewers pass over it, but a site that shrinks or converts pictures takes it out, so send the file itself. What comes out of a picture is
-checked just as a pasted text is, and nothing in it is run.
+Viewers pass over it, but a site that shrinks or converts pictures takes it out. A postcard has the town once more as a QR code
+(`src/68-stamp.ys`, with the engine's `qr` plugin), which outlasts that: the towns that come with the game were read again after
+JPEG at quality 30, and most of them at 0.6 of the size. What comes out of a picture is checked just as a pasted text is, and
+nothing in it is run.
+
+The text of a town (`src/46-short.ys`) is 1,000 to 2,200 letters for those towns, about a tenth of its JSON, and nothing is lost:
+of a drawn line it has only how far each point lies from where the last two led. The older, long texts can still be pasted.
 
 Some of those who pass through on a walk are people of history (`src/63-guests.ys`; a culture lists them under
 `"guests"` in its `75-meet.ys`). Nobody on the street says who they are: the book of the walk does, with their dates, what is
@@ -282,7 +288,7 @@ The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys`, `tests/dong.ys` and `tests/iceland.ys` the same for the others. `tests/room.ys` tests how people pass each other. `tests/land.ys` makes towns at random,
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys`, `tests/dong.ys` and `tests/iceland.ys` the same for the others. `tests/room.ys` tests how people pass each other, and `tests/short.ys` that every town comes back out of its text and its stamp. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
