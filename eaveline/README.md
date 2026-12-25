@@ -126,7 +126,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **Who walks near by moves arms and legs** (`src/42-gait.ys`). A person is one mesh, and has eight more, one for each step of
   a stride: the same quads, bent. So shadows follow, and a picture costs as much as with people who stand. The meshes are
   made bit by bit, 120 quads an update, once somebody walks with one within 58 metres of the eye; farther off nobody is drawn with them. A culture turns
-  it on with `"gaits"` in its `"folk"`; so far the base on Silica does.
+  it on with `"gaits"` in its `"folk"`, and says there who goes otherwise than on two legs:
+  hermit crabs, merfolk by their tails, a dog, or somebody smaller.
 - **The tablet at a shrine** (`plugins/edo/50-sangaku.ys`) is a small game: a problem in geometry from a real
   sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
