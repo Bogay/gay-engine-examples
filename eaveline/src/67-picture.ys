@@ -3,12 +3,13 @@
 # A picture of the town that has the town in it. P saves what is seen, without the seals, as a PNG,
 # with the text of the town (src/45-keep.ys) in a chunk of its own, which every viewer passes over. O opens
 # such a picture and puts the town down, seen from where the picture was taken. A site that makes a
-# picture anew throws the chunk away, so with Shift it is a postcard: the same town as a QR code, dressed as a
-# stamp (src/68-stamp.ys), which is still there when the picture was made smaller or photographed.
+# picture anew throws the chunk away, so with Shift it is a postcard (src/70-postcard.ys): that has the town as a
+# QR code too, which is still there when the picture was made smaller or photographed.
 #
 #   s.card  {"t" since when "n" updates since then "was" s.photo before it "text" the town "step"
-#            "stamp" what is drawn beside the picture on a postcard}
+#            "canvas" what is saved when it isn't the screen}
 #           while a picture is being made
+#   s.plain why the town may be lost from it: it is "large" for a stamp, or on a "front" alone
 #   s.asks  true in the update in which the player wants to open a picture
 #
 # The engine hands over a file's bytes as base64, three bytes in four letters. A picture has millions of
@@ -76,14 +77,12 @@ defn town-in(b64):
 SEEN =:: [x, z, yaw, pitch, dist]
 defn card-text(s): short-text(assoc(pack(s) "seen" mapv(\(round2(get(s.at _))) SEEN)))
 
+defn picture-or-card(s): if(s.shift open-postcard(s) take-picture(s))
 defn take-picture(s):
   if s.card:
     then: s
     else:
-      text =: card-text(s)
-      stamp =: when(s.shift stamp-of(text))
-      # A town too large for a stamp is still in the file; they are told once it is saved.
-      =>: merge(s hash-map("photo" true "note" nil "plain" (s.shift && nil?(stamp)) "over" nil "card" hash-map("t" s.t "n" 0 "was" boolean(s.photo) "text" text "stamp" stamp "step" "shot")))
+      =>: merge(s hash-map("photo" true "note" nil "plain" nil "over" nil "card" hash-map("t" s.t "n" 0 "was" boolean(s.photo) "text" card-text(s) "step" "shot")))
 
 defn told(s text): merge(s hash-map("note" text "note-t" s.t))
 defn put-away(s): merge(s hash-map("photo" s.card.was "card" nil))
@@ -99,7 +98,7 @@ defn picture-step(s in):
     nil?(c): vector(s [])
     fs-error(in "picture"): vector(no-picture(s) [])
     ((s.t - c.t) > 12): vector(no-picture(s) [])
-    ((c.step == "shot") && (c.n == 1)): vector(assoc(s "card" merge(c {"step" "read" "n" 2})) vector(fs-write-screen("picture" PICTURE)))
+    ((c.step == "shot") && (c.n == 1)): vector(assoc(s "card" merge(c {"step" "read" "n" 2})) vector(if(c.canvas fs-write-canvas("picture" PICTURE c.canvas) fs-write-screen("picture" PICTURE))))
     (c.step == "shot"): vector(assoc-in(s ["card" "n"] (c.n + 1)) [])
     nil?(answer): vector(s [])
     (c.step == "read"): next("fill" fs-read-bytes("picture" PICTURE))
@@ -119,14 +118,14 @@ defn seen-of(town):
     =>: hash-map("x" clamp(x -48 48) "z" clamp(z -48 48) "yaw" yaw "pitch" clamp(pitch 0.2 1.35) "dist" clamp(dist 24 130))
 
 # The chunk is looked for first: a stamp takes longer to find.
-defn text-in(b64): town-in(b64) || first(filter(short-town (qr-read((b64 || "")) || [])))
+defn text-in(b64): town-in(b64) || first(filter(\(newer-text?(_) || short-town(_)) (qr-read((b64 || "")) || [])))
 defn open-picture(s b64):
   text =: text-in(b64)
   town =: when(text text-town(text))
   if (nil?(town) || refusal(town)):
-    then: told(s "There is no town in that picture. If it was made smaller, ask for the file itself or for a postcard.")
+    then: told(s if((town && (refusal(town) == NEWER)) NEWER "There is no town in that picture. If it was made smaller, ask for the file itself or for a postcard."))
     else:
-      s =: assoc(paste-town(s text) "choosing" nil)
+      s =: assoc(paste-town(s text) "choosing" nil "post" nil)
       seen =: seen-of(town)
       =>: if(seen merge(s hash-map("want" seen "at" seen "cam" cam-of(s.grid seen))) s)
 
@@ -140,8 +139,8 @@ defn opening-step(s in):
   bytes =: when((file && ((file.size || 0) <= MOST-PICTURE)) file.bytes)
   s =: assoc(s "asks" nil)
   =>: cond(
-    (bytes && nil?(s.stroll) && nil?(s.play)) open-picture(s bytes)
+    (bytes && nil?(s.stroll) && nil?(s.play) && nil?(s.post)) open-picture(s bytes)
     ((file && nil?(bytes) && not(fs-cancelled?(in "opened"))) || fs-error(in "opened")) told(s "The picture could not be opened.")
-    (fs-ok?(in "offered") && not(fs-cancelled?(in "offered"))) told(s if(s.plain "This town is too large for a stamp, so it is a picture without one." "The town is in the picture. O opens it again, here or at a friend's."))
+    (fs-ok?(in "offered") && not(fs-cancelled?(in "offered"))) told(s case(s.plain "large" "This town is too large for a stamp, so it is a picture without one." "front" "The town is in this file. For a chat that makes pictures smaller, save it with its back." "The town is in the picture. O opens it again, here or at a friend's."))
     fs-error(in "offered") told(s "The picture could not be handed over.")
     true s)

@@ -83,3 +83,11 @@ Looked up on 2026-12-25.
   [Taiwan Power Company](https://service.taipower.com.tw/Collection/2009/2025/9602/) and [Lin Ping-yen](https://pylin.kaishao.idv.tw/?p=121)).
 - **The earth god**: belief in him comes from the worship of the land; "an earth god at the head and the foot of the field" (read,
   [National Cultural Memory Bank](https://tcmb.culture.tw/zh-tw/detail?indexCode=MOCCOLLECTIONS&id=20000017332)).
+## A picture postcard (`85-ehagaki.ys`)
+
+- **Hand-coloured cards** are photographs printed in black and white and coloured by hand, often at home; in Japan they were
+  made until the war (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/手彩色絵葉書)). The page says nothing of Taiwan.
+- **Private cards** were allowed in 1900. From 1907 the lower third of the address side could have a message, from 1918 the half
+  (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/絵葉書)). Before that what one had to say went on the picture's side.
+- **A guess**: the faded colours, the margin and the caption in two languages. No card of a street in Taipei was looked at yet, and the
+  caption is made up. Lafayette College has many ([East Asia Image Collection](https://ldr.lafayette.edu/)); its pages couldn't be opened from here.

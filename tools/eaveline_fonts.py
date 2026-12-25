@@ -16,6 +16,10 @@ and put where Unicode has a sign for the same thing. Needs fontTools.
 kai.ttf is LXGW WenKai TC (OFL, https://github.com/lxgw/LxgwWenKaiTC) with the letters that it has already and those
 of the translations in eaveline/lang and eaveline/plugins/*/lang. Run it again after a change to those texts.
 
+    python3 tools/eaveline_fonts.py yuji YujiSyuku-Regular.ttf 江
+
+yuji.ttf is Yuji Syuku (OFL, ofl/yujisyuku) with the letters that it has already and those that are named.
+
     python3 tools/eaveline_fonts.py check
 
 says which seals of an album or a tool have no sign in their culture's font, and would stay empty.
@@ -181,9 +185,13 @@ def cut(source, letters, out):
 
 
 def chinese(source):
-    out = OUT / "kai.ttf"
     game = OUT.parent
     texts = [f.read_text() for f in [*game.glob("lang/*.yaml"), *game.glob("plugins/*/lang/*.yaml")]]
+    more_letters("kai", source, texts)
+
+
+def more_letters(name, source, texts):
+    out = OUT / f"{name}.ttf"
     letters = {chr(c) for c in TTFont(out).getBestCmap()} | {c for text in texts for c in text if c > " "}
     lacks = letters - {chr(c) for c in TTFont(source).getBestCmap()}
     if lacks:
@@ -207,9 +215,11 @@ def check():
 def main():
     if sys.argv[1:] == ["check"]:
         check()
-    name, source = sys.argv[1:]
+    name, source, *texts = sys.argv[1:]
     if name == "kai":
         return chinese(source)
+    if name == "yuji":
+        return more_letters(name, source, texts)
     signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM}.get(name, {})
     # What the font calls itself: family, id, full name, PostScript name.
     title = f"Eaveline {name.capitalize()}"
