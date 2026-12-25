@@ -1,0 +1,80 @@
+!ys-0
+
+# What moves by the clock in the village alone: the sleigh that sets out over the roofs, elves who dance round the great
+# fir, those who skate, snow from the mill's horn, steam over a warm pool. As in src/44-wild.ys, none of it is kept.
+
+defn santa/pools(s): lakes(s)
+defn santa/found-of(s kind): filter(\(_.kind == kind) get(s.plan "+" []))
+
+# Puffs that rise, drift and grow thin: spots are [x y z], `up` how high they get.
+defn santa/puffs(s look spots n up size):
+  puffs =:
+    for [c spots i range(n)]:
+      k =: mod(((s.t * 0.11) + (i / n)) 1)
+      a =: i * 2.4
+      =>: vector((c.0 + (0.7 * k * cos(a)) + (1.6 * k)) (c.1 + (up * sin((k * 2.4)))) (c.2 + (0.9 * k * sin(a))) (k * 0.92))
+  =>: when(seq(puffs) vector(hash-map("billboards" vec(mapcat(\(take(3 _)) puffs)) "billboard" "white" "w" size "h" size "color" [1 1 1 0.99] "unlit" true "shader" "puff" "params" {"night" (look.night * 0.7) "age" mapv(\(nth(_ 3)) puffs)})))
+defn santa/steam-view(s look): santa/puffs(s look map(\(let([m ring-middle(_)] vector(m.0 land-y(s.grid m.0 m.1) m.1))) take(4 santa/pools(s))) 7 3.2 3.4)
+
+# Out of the horn come flakes, all day.
+defn santa/mills(s): filter(\(_.kind == "mill") mapcat(val s.plan))
+defn santa/mill-view(s look): santa/puffs(s look map(\(let([m (_.len / 2) c cos(_.yaw) n sin(_.yaw) x (m + 2.2) z -2.3] vector((_.at.0 + (c * x) + (n * z)) (_.at.1 + santa/HORN) ((_.at.2 - (n * x)) + (c * z))))) take(3 santa/mills(s))) 8 0.9 2.2)
+
+# Hand in hand round the great fir, once it is dark.
+defn santa/dance?(s): s.dusk > 0.5
+defn santa/dance-view(s look):
+  elves =:
+    for [p take(2 santa/found-of(s "fir")) i range(10)]:
+      c =: middle(p)
+      a =: (i * 0.62832) + (s.t * 0.22)
+      r =: 3.55
+      x =: c.0 + (r * cos(a))
+      z =: c.1 + (r * sin(a))
+      =>: vector(nth(["elf" "elf-b" "elf-c"] rem(i 3)) x (land-y(s.grid x z) + 0.03 + (0.13 * abs(sin(((s.t * 3.2) + (i * 1.5708)))))) z (-1.5708 - a))
+  =>: map(\(batch(key(_) map(rest val(_)) look)) group-by(first elves))
+
+# Round the ice, each at a pace and a distance of their own, and now and then in a turn on the spot.
+defn santa/skate-view(s look):
+  elves =:
+    for [p take(3 santa/found-of(s "rink")) i range(5)]:
+      c =: middle(p)
+      r =: p.half * (0.3 + (0.13 * i))
+      a =: (i * 2.1) + ((s.t * (1.5 - (0.12 * i))) / r)
+      spin =: if((i == 0) (s.t * 4) 0)
+      =>: vector(nth(["elf" "elf-b" "elf-c"] rem(i 3)) (c.0 + (r * cos(a))) (p.at.1 + 0.06) (c.1 + (r * sin(a))) ((0 - a) + 3.14159 + spin))
+  =>: map(\(batch(key(_) map(rest val(_)) look)) group-by(first elves))
+
+# ---- the sleigh
+
+santa/EVERY =: 78         # seconds from one flight to the next
+santa/ALOFT =: 34         # how many of them it is away
+santa/WIDE =: 24          # half as wide as its way over the roofs is
+
+# Where the sleigh of the ground p is: [x y z yaw], and whether it flies. By day it stands.
+defn santa/sleigh-at(s p):
+  c =: middle(p)
+  t =: rem((s.t + (luck(p.seed 2) * 20)) santa/EVERY)
+  f =: front-of(p)
+  # It stands across, and sets out to its right.
+  d =: vector(f.1 (0 - f.0))
+  yaw =: \(clojure::math/atan2((0 - _.1) _.0))
+  up =: t - (santa/EVERY - santa/ALOFT)
+  if ((s.dusk > 0.7) && (up > 0)):
+    then:
+      # Slow at both ends.
+      k =: up / santa/ALOFT
+      e =: k * k * (3 - (2 * k))
+      a =: 6.28319 * e
+      side =: vector((0 - f.0) (0 - f.1))
+      at =: \(vector((c.0 + (santa/WIDE * ((d.0 * sin(_)) + (side.0 * (1 - cos(_)))))) (c.1 + (santa/WIDE * ((d.1 * sin(_)) + (side.1 * (1 - cos(_))))))))
+      q =: at(a)
+      h =: vector(((d.0 * cos(a)) + (side.0 * sin(a))) ((d.1 * cos(a)) + (side.1 * sin(a))))
+      high =: 15 * sin((3.14159 * e))
+      =>: hash-map("spot" vector(q.0 (p.at.1 + 0.08 + high + (0.25 * sin((s.t * 2)) * min(1 (high / 4)))) q.1 yaw(h)) "flies" true)
+    else: hash-map("spot" vector(c.0 (p.at.1 + 0.08) c.1 yaw(d)) "flies" false)
+
+defn santa/sleigh-view(s look):
+  ats =: map(\(santa/sleigh-at(s _)) take(1 santa/found-of(s "square")))
+  =>: concat(when(seq(ats) vector(batch("sleigh" map(\(_.spot) ats) look))) let([up filter(\(_.flies) ats)] when(seq(up) vector(batch("santa-seated" map(\(_.spot) up) look)))))
+
+defn santa/wild-view(s look): concat(santa/steam-view(s look) santa/mill-view(s look) when(santa/dance?(s) santa/dance-view(s look)) santa/skate-view(s look) santa/sleigh-view(s look))

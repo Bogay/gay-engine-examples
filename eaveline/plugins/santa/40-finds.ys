@@ -1,0 +1,139 @@
+!ys-0
+
+# What grows by itself in the village, and the album of it. How that is looked for and kept:
+# src/38-finds.ys, and src/39-spots.ys for what other cultures have too.
+
+defn santa/trees-clear?(s c r): every?(\(p-dist(c [_.x _.z]) > r) s.trees)
+
+santa/POLE-UP =: 3        # how much higher than the way to it the pole stands, for the land itself goes up and down by two
+
+# A path ends at the water at planks, on a hill at the pole, among trees at a letter box.
+defn santa/end-finds(s homes line):
+  =>:
+    keep _ path-ends(line):
+      fn([end p dir pts]):
+        key =: str(line.id end)
+        wet =: laid-dist(s.grid "river" p.0 p.1 5.5)
+        # Behind a bridge, or out on a pier, is no place for a landing.
+        crossed =: on-pier?(get(s.bridges line.id) end) || ((wet > 3) && some(\(laid-dist(s.grid "river" _.0 _.1 3) < 2.3) take(12 pts)))
+        trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
+        c =: vector((p.0 + (dir.0 * 3.2)) (p.1 + (dir.1 * 3.2)))
+        back =: vector((0 - dir.0) (0 - dir.1))
+        # The bed of a river is low too, and no reason to call its banks a hill.
+        high =: filterv(\(laid-dist(s.grid "river" _.0 _.1 6) > 5) pts)
+        highs =: mapv(\(land-y(s.grid _.0 _.1)) high)
+        up =: seq(high) && get(s.grid "hills") && ((land-y(s.grid p.0 p.1) - apply(min highs)) > santa/POLE-UP)
+        free =: clear?(homes c 2.6) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)
+        cond:
+          crossed: nil
+          (wet < 5.4):
+            from =: first(filter(\(laid-dist(s.grid "river" _.0 _.1 6) > 3) pts))
+            near =: when(from laid-point(s.grid "river" from.0 from.1 9))
+            =>: when((near && not(by-fall?(s.grid near.1 5))) placed(str("landing/" key) "landing" from way(from near.1) 1.7 {"reach" min(5 (near.0 + 0.4))}))
+          (free && up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1))): placed(str("pole/" key) "pole" c back 4 hash-map("half" 1.9 "front-at" p))
+          (free && (trees > 2) && santa/trees-clear?(s c 1.7)): placed(str("letters/" key) "letters" c back 3 hash-map("half" 1.5 "front-at" p))
+          else: nil
+
+# Where two paths meet a signpost stands in one of the corners.
+defn santa/sign-finds(s homes):
+  meet =:
+    for [line ways(s "path") p line.pts hit laid-near(s.grid "path" p.0 p.1 1.7) :when ((hit.5 != line.id) && (p-near(p.0 p.1 hit.1 hit.2 hit.3 hit.4) < 1.7))]:
+      =>: vector(sort([line.id hit.5]) p)
+  # Not on the ground before a workshop.
+  grounds =: mapv(\(behind-front(_ -7)) filter(\(_.kind == "workshop") homes))
+  firsts =: vals(reduce(\(if(contains?(_1 _2.0) _1 assoc(_1 _2.0 _2))) {} meet))
+  =>:
+    keep _ take(8 firsts):
+      fn([ids c]):
+        spots =: map(\(let([a (_ * 0.7854)] vector((c.0 + (3.7 * cos(a))) (c.1 + (3.7 * sin(a)))))) range(8))
+        ok =: first(filter(fn([q] (dry?(s q 2.5 6) && clear?(homes q 1.6) && santa/trees-clear?(s q 1.8) && every?(\(p-dist(q _) > 8) grounds))) spots))
+        =>: when(ok placed(str("sign/" join("-" ids)) "sign" ok way(ok c) 2.2 {"half" 1.1}))
+
+# In a ring of paths stands the great fir, in a closed fence the reindeer are, in a ring of lights is ice.
+defn santa/inside-finds(s homes kind of sizes):
+  =>:
+    keep _ filter(\((_.kind == of) && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        inside =: fn([r] (ringed?(line.pts m) && every?(\(p-dist(m _) > r) line.pts)))
+        half =: first(filter(\(inside((_ + 1)) && clear?(homes m _) && dry?(s m (_ + 0.8) (_ + 1.8)) && santa/trees-clear?(s m _)) sizes))
+        =>: when(half placed(str(kind "/" line.id) kind m [0 1] (half * 2) {"half" half}))
+
+# The ground before a workshop, for the sleigh.
+defn santa/ground-finds(s homes): square-finds(s homes santa/FIELDS "workshop")
+
+# On a white field somebody has built a family.
+defn santa/snowmen-finds(s homes):
+  =>:
+    keep _ ways(s "field"):
+      fn(line):
+        free? =: fn([p] (clear?(homes p 2.6) && (laid-dist(s.grid "path" p.0 p.1 4) > 3.2) && (laid-dist(s.grid "river" p.0 p.1 6) > 5)))
+        n =: count(line.pts)
+        c =: first(filter(free? map(\(nth(line.pts int((_ * (n - 1))))) [0.5 0.3 0.7 0.1 0.9])))
+        =>: when(c placed(str("snowmen/" line.id) "snowmen" c [0 1] 4.4 {"half" 1.9}))
+
+# Every search for things that grow by themselves, over the town s.
+santa/SEARCHES =:
+  vector:
+    fn([s _] let([homes vec(houses-of(s))] concat(vec(mapcat(\(santa/end-finds(s homes _)) ways(s "path"))) santa/sign-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(santa/ground-finds(s homes) santa/inside-finds(s homes "fir" "path" [3 2.6]))))
+    fn([s _] let([homes vec(houses-of(s))] concat(santa/inside-finds(s homes "paddock" "fence" [5.4 4.2 3.2 2.4]) santa/inside-finds(s homes "rink" "lights" [5.6 4.6 3.6 2.8]) santa/snowmen-finds(s homes))))
+
+# The signs are letters of the names.
+santa/ALBUM =::
+- [houses, H, Houses of logs, 'Draw a row of houses.']
+- [huts, E, "Elves' huts", 'Fewer floors.']
+- [gate, W, Way through, 'Draw a path through a row of houses.']
+- [fir, F, The great fir, 'Close a path into a ring.']
+- [dance, D, Round the fir, 'Look there when it is dark.']
+- [workshop, T, Toy workshop, 'One house alone, three floors.']
+- [square, S, The sleigh, 'Leave room before the workshop.']
+- [flight, O, Over the roofs, 'The sleigh does not always stand still.']
+- [post, P, Post office, 'Set one house down close to others.']
+- [stable, R, Reindeer stable, 'One house alone, one floor.']
+- [mill, M, Snow mill, 'Set one house down by a river.']
+- [arch, G, Gate of sugar, 'Draw a path through a fence.']
+- [paddock, P, Paddock, 'Close a fence into a ring.']
+- [lights, L, Strings of lights, 'Draw with the seal of the lamp.']
+- [lights-gate, A, Arch of lights, 'Draw a path through the lights.']
+- [rink, I, On the ice, 'Close the lights into a wide ring.']
+- [snowmen, S, A family of snow, 'Paint a white field.']
+- [bridge, B, Bridge with lights, 'Draw a path over a river.']
+- [landing, F, Fishing place, 'Let a path end at the water.']
+- [pool, W, Warm pool, 'Close a river into a ring.']
+- [sign, S, Signpost, 'Let two paths meet.']
+- [letters, L, Letter box in the wood, 'Let a path end among three trees.']
+- [pole, N, The pole, 'Let a path end on a hill.']
+- [waterfall, W, Waterfall, 'Heap a hill by a river.']
+- [aurora, N, Northern lights, 'Wait for the night.']
+
+# What it takes, for those who ask twice: {id text}.
+santa/DETAILS =::
+  fir: "Nearly three metres round the middle must be free, without a house, water or a tree."
+  dance: "They dance round the great fir at night."
+  square: "Seven to ten metres of free, dry ground before its door, with no tree, field or path on it."
+  flight: "At night, about once in a minute and a half, from the ground before the workshop."
+  post: "Set it down with one click, two floors, within thirteen metres of a row of houses and away from a river."
+  mill: "Set it down with one click, two floors, the river within eleven metres."
+  paddock: "At least seven metres wide, with nothing else inside."
+  rink: "At least eight metres wide, with nothing else inside."
+  snowmen: "Free ground on the field, three metres from a path and five from the middle of a river."
+  landing: "The path must end within five metres of the middle of the water, and not right behind a bridge."
+  sign: "One corner where they meet must be free of houses, water and trees."
+  letters: "Three trees within nine metres of the path's end, and free ground behind it."
+  pole: "The path must end at least three metres higher than it begins, with free ground behind it."
+  aurora: "At night, over any town that has something in it."
+
+# What the album has besides the kinds of pieces.
+defn santa/present(s ps kinds):
+  floors? =: fn([ok] some(\((_.kind == "house") && ok(_.floors)) ps))
+  night =: s.dusk > 0.7
+  =>:
+    concat:
+      when(floors?(\(_ > 1)) ["houses"])
+      when(floors?(\(_ < 2)) ["huts"])
+      when((contains?(kinds "fir") && night) ["dance"])
+      when((contains?(kinds "square") && night && some(\(get(santa/sleigh-at(s _) "flies")) santa/found-of(s "square"))) ["flight"])
+      when(seq(santa/pools(s)) ["pool"])
+      when(get(s.grid "falls") ["waterfall"])
+      when((seq(ps) && night) ["aurora"])

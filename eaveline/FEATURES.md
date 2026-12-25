@@ -97,7 +97,7 @@ has towns and helpers at the top, then checks. Use its helpers for a new check:
 `tests/choose.ys` is about the page that begins a new town.
 
 `tests/taiwan.ys` does for `plugins/taiwan/` what `tests/eaveline.ys` does for Edo. It begins with `into-culture(test-init(1) "taiwan")`.
-`tests/europe.ys` does it for `plugins/europe/`, `tests/venice.ys` for `plugins/venice/`, `tests/yazd.ys` for `plugins/yazd/`, `tests/dong.ys` for `plugins/dong/`, `tests/iceland.ys` for `plugins/iceland/` and `tests/reef.ys` for `plugins/reef/`, and all check that every page of the album can be come upon.
+`tests/europe.ys` does it for `plugins/europe/`, `tests/venice.ys` for `plugins/venice/`, `tests/yazd.ys` for `plugins/yazd/`, `tests/dong.ys` for `plugins/dong/`, `tests/iceland.ys` for `plugins/iceland/`, `tests/reef.ys` for `plugins/reef/` and `tests/santa.ys` for `plugins/santa/`, and all check that every page of the album can be come upon.
 A name at the top of a test file replaces the game's function of that name without a word: don't call a town `gated`, `across` or `crossing`.
 
 `tests/cultures.ys` has a stand-in for another culture, and checks that a town, its pieces, its save, undo and the album go by
@@ -121,8 +121,8 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
   needs is one in `edo/LINES` (`src/41-kinds.ys` explains them). A rule never names a new building.
 - A piece needn't stand with its middle on its line: ask `span-of(p key other)`, not `half-of`, for what lies behind
   and before it. Houses of a line with `depth` differ in depth (`"deep"` in the piece, `depth-of` in `src/20-plan.ys`).
-  Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, the castle town, Venice, Yazd, the Dong village, the turf farm and the shell town the first two, and so has the stand-in "south" in `tests/cultures.ys`.
-- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`, the castle town's in `plugins/europe/` with `europe/`, Venice's in `plugins/venice/` with `venice/`, Yazd's in `plugins/yazd/` with `yazd/`, the Dong village's in `plugins/dong/` with `dong/`, the turf farm's in `plugins/iceland/` with `iceland/`, the shell town's in `plugins/reef/` with `reef/`. A plugin loads before `src/`: its functions may
+  Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, the castle town, Venice, Yazd, the Dong village, the turf farm, the shell town and Santa's village the first two, and so has the stand-in "south" in `tests/cultures.ys`.
+- What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`, the castle town's in `plugins/europe/` with `europe/`, Venice's in `plugins/venice/` with `venice/`, Yazd's in `plugins/yazd/` with `yazd/`, the Dong village's in `plugins/dong/` with `dong/`, the turf farm's in `plugins/iceland/` with `iceland/`, the shell town's in `plugins/reef/` with `reef/`, Santa's village's in `plugins/santa/` with `santa/`. A plugin loads before `src/`: its functions may
   call the rules and the building kit, its values at the top of a file may not. `python3 tools/eaveline_names.py`
   finds a culture's name in `src/`. What the rules ask of a culture is listed in `src/05-culture.ys`; a new key goes
   there, in `90-culture.ys` and in `ASKED` in `tests/eaveline.ys`.

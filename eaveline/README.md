@@ -1,6 +1,6 @@
 # Eaveline
 
-A building toy made with GAY Engine, in Edo Japan, in the old arcade streets of Taiwan around 1910, in a castle town of Germany or on the canals of Venice around 1500, among the wind towers of Yazd in the Persian desert around 1750, in a Dong village in the south of China around 1920, on a turf farm in Iceland at Christmas around 1880, or in an invented town of shells on the sea bed, drawn like
+A building toy made with GAY Engine, in Edo Japan, in the old arcade streets of Taiwan around 1910, in a castle town of Germany or on the canals of Venice around 1500, among the wind towers of Yazd in the Persian desert around 1750, in a Dong village in the south of China around 1920, on a turf farm in Iceland at Christmas around 1880, in an invented town of shells on the sea bed, or in Santa's village, which is invented too, drawn like
 a coloured woodblock print, a film poster or in four other ways. Draw a line and a row of townhouses grows along it. There is nothing to win: lines change each other,
 and the fun is in finding out how. A path through a row opens a gate, a river under it a
 bridge with a lantern at each end, a path that ends among trees a shrine. Heap up a
@@ -12,7 +12,7 @@ It was inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_
 drawing walls that build themselves, and a path that opens a way through them. It is not connected with
 that game or its makers. All of its code, shapes, texts and sounds were made for this example; the
 fonts are Yuji Syuku (`assets/yuji-OFL.txt`), LXGW WenKai TC (`assets/kai-OFL.txt`) and, cut down with signs added
-and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-OFL.txt` and `assets/farm-OFL.txt`), Aref Ruqaa (`assets/yazd-OFL.txt`) and Averia Serif Libre (`assets/reef-OFL.txt`).
+and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-OFL.txt` and `assets/farm-OFL.txt`), Aref Ruqaa (`assets/yazd-OFL.txt`), Averia Serif Libre (`assets/reef-OFL.txt`) and Berkshire Swash (`assets/santa-OFL.txt`).
 
 | | |
 |---|---|
@@ -21,7 +21,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
-| Drying racks | tool 0 in the Dong village, which has no castle: racks for rice on the stalk, with a gate where a path goes through. On the turf farm they are racks for fish |
+| Drying racks | tool 0 in the Dong village, which has no castle: racks for rice on the stalk, with a gate where a path goes through. On the turf farm they are racks for fish, in Santa's village strings of lights |
 | Hill | tool -: hold the button to heap, with Shift to dig. The land stays level near castle walls; a river is lifted and falls in steps, and a field on it is laid out as the place does it: rice terraces, rows of tea, a vineyard, olive or almond trees |
 | Straight line | hold Shift |
 | Camera | right button turns, wheel nears, W A S D or arrows move, Q and E turn; on a phone two fingers |
@@ -45,7 +45,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
-The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town, Venice and Yazd have two as well, and signs that are small pictures. The Dong village has two by the seal 寨, and the turf farm and the shell town two as well. The town is saved by itself.
+The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town, Venice and Yazd have two as well, and signs that are small pictures. The Dong village has two by the seal 寨, and the turf farm, the shell town and Santa's village two as well. The town is saved by itself.
 
 [FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
 
@@ -55,7 +55,7 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   list of trees. Everything that stands is worked out from them (`src/20-plan.ys`) as small
   maps, the pieces, and only pieces that differ from what stands are made again
   (`src/40-stand.ys`). Undo is the old list.
-- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910, `plugins/europe/` for the castle town, `plugins/venice/` for Venice, `plugins/yazd/` for Yazd, `plugins/dong/` for the Dong village, `plugins/iceland/` for the turf farm and `plugins/reef/` for the shell town), and the rules in `src/` are for any culture. What a kind of piece is
+- **A culture is a plugin** (`plugins/edo/`, and `plugins/taiwan/` for the streets of about 1910, `plugins/europe/` for the castle town, `plugins/venice/` for Venice, `plugins/yazd/` for Yazd, `plugins/dong/` for the Dong village, `plugins/iceland/` for the turf farm, `plugins/reef/` for the shell town and `plugins/santa/` for Santa's village), and the rules in `src/` are for any culture. What a kind of piece is
   stands in one of the plugin's tables (`60-tables.ys`): its shape, the room it takes, its sound, who visits it. A second table has the
   lines that can be drawn. The rules ask the tables (`src/05-culture.ys`, `src/41-kinds.ys`). Its trees, residents,
   signs and words are there too, and `90-culture.ys` hands all of it to the rules as one map.
@@ -305,16 +305,29 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   [`references/reef.md`](references/reef.md) keeps what was looked up about them, a page that gives finds away.
 - Sizes are a toy's: a hermit crab is as tall as a person, and chimneys of black smoke stand far deeper than any coral that needs light.
 
+## Santa's village
+
+- **This place is made up**, more a fairy tale than a village: steep roofs, painted doors and residents three quarters as tall as elsewhere.
+  Only the houses' walls follow real ones, round logs that lie across each other at the corners (`santa/log-walls` in `plugins/santa/10-materials.ys`).
+- **It begins by night** (`"night"`), always in winter, and it never rains. The seal for the time of day brings the day back.
+- **Its light costs next to nothing.** No lamp is a light of the engine. Windows, strings and the stars glow by their material, and the warm light
+  before doors is painted into the picture of the ground that is drawn anew only when a line changes (`"pools"`, `src/55-look.ys`, `fronts` in `src/60-view.ys`).
+- **The land is deep snow** by the key `"land"`: paths are trodden hard into it, and nothing green shows.
+- **A path closes into a ring** here, as rows do elsewhere: the line of paths has the key `"close"`.
+- **There is no castle.** Its seal draws strings of lights from post to post (`plugins/santa/24-yard.ys`), a line kind of its own.
+- What is told of real customs, inventions and reindeer was looked up, in [`references/santa.md`](references/santa.md), a page that gives finds away. It
+  borrows nothing from the Sámi, whose land the north of Finland is, and nothing from the characters that books, songs and brands have made of all this.
+
 ## Files
 
 [`references/`](references/README.md) keeps what is known about the real places and people, with sizes, sources and how sure each fact is
 (its page on people gives finds away).
 
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
-`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_dong.py` those in `data/dong.yaml`, `tools/eaveline_iceland.py` those in `data/iceland.yaml`, `tools/eaveline_reef.py` those in `data/reef.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
+`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_dong.py` those in `data/dong.yaml`, `tools/eaveline_iceland.py` those in `data/iceland.yaml`, `tools/eaveline_reef.py` those in `data/reef.yaml`, `tools/eaveline_santa.py` those in `data/santa.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
 The signs of Taiwan and the Dong village and all Chinese texts are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
-`tools/eaveline_fonts.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it, and does the same with [Cardo](https://github.com/google/fonts/tree/main/ofl/cardo) by David J. Perry for Venice and the turf farm, [Aref Ruqaa](https://github.com/google/fonts/tree/main/ofl/arefruqaa) by the Aref Ruqaa Project Authors for Yazd and [Averia Serif Libre](https://github.com/google/fonts/tree/main/ofl/averiaseriflibre) by Dan Sayers for the shell town.
+`tools/eaveline_fonts.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it, and does the same with [Cardo](https://github.com/google/fonts/tree/main/ofl/cardo) by David J. Perry for Venice and the turf farm, [Aref Ruqaa](https://github.com/google/fonts/tree/main/ofl/arefruqaa) by the Aref Ruqaa Project Authors for Yazd, [Averia Serif Libre](https://github.com/google/fonts/tree/main/ofl/averiaseriflibre) by Dan Sayers for the shell town and [Berkshire Swash](https://github.com/google/fonts/tree/main/ofl/berkshireswash) by Astigmatic for Santa's village.
 Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/glaze.png`) come from sheets painted by an image model
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
 The posters on its walls (`assets/posters.png`) were made the same way with `tools/eaveline_posters.py`, after Japanese posters of 1903 to 1913,
@@ -350,7 +363,7 @@ The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys`, `tests/dong.ys`, `tests/iceland.ys` and `tests/reef.ys` the same for the others. `tests/room.ys` tests how people pass each other, and `tests/short.ys` that every town comes back out of its text and its stamp, and `tests/postcard.ys` the page that makes a postcard, with every front of every place. `tests/land.ys` makes towns at random,
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys`, `tests/dong.ys`, `tests/iceland.ys`, `tests/reef.ys` and `tests/santa.ys` the same for the others. `tests/room.ys` tests how people pass each other, and `tests/short.ys` that every town comes back out of its text and its stamp, and `tests/postcard.ys` the page that makes a postcard, with every front of every place. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to

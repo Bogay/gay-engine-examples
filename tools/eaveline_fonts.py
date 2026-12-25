@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Eaveline's fonts for the castle town, Venice, Yazd, the turf farm and the shell town,
-eaveline/assets/burg.ttf, riva.ttf, yazd.ttf, farm.ttf and reef.ttf.
+"""Eaveline's fonts for the castle town, Venice, Yazd, the turf farm, the shell town and Santa's village,
+eaveline/assets/burg.ttf, riva.ttf, yazd.ttf, farm.ttf, reef.ttf and santa.ttf.
 
     python3 tools/eaveline_fonts.py burg Almendra-Bold.ttf
     python3 tools/eaveline_fonts.py riva Cardo-Bold.ttf
     python3 tools/eaveline_fonts.py yazd ArefRuqaa-Bold.ttf
     python3 tools/eaveline_fonts.py farm Cardo-Bold.ttf
     python3 tools/eaveline_fonts.py reef AveriaSerifLibre-Bold.ttf
+    python3 tools/eaveline_fonts.py santa BerkshireSwash-Regular.ttf
     python3 tools/eaveline_fonts.py kai LXGWWenKaiTC-Bold.ttf
 
 The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra), Cardo's (OFL, ofl/cardo), which
@@ -36,7 +37,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 # How much smaller the small letters of each are than those of the other fonts.
-SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98, "farm": 0.98, "reef": 1.08}
+SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98, "farm": 0.98, "reef": 1.08, "santa": 1.0}
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 
 
@@ -200,6 +201,18 @@ REEF = {
 }
 
 
+# What Santa's village has instead: a hut under a cap of snow, a snowman, a fence of poles, a fir with a star, a string of
+# lights between two posts and a present.
+SANTA = {
+    "⌂": [fill((50, 97), (2, 48), (4, 36), (14, 33), (50, 69), (86, 33), (96, 36), (98, 48)), box(68, 66, 82, 92), fill((18, 4), (18, 30), (50, 61), (82, 30), (82, 4)), hole((40, 4), (40, 24), (44, 31), (50, 34), (56, 31), (60, 24), (60, 4))],
+    "⚘": [disc(50, 25, 24), disc(50, 58, 17), disc(50, 82, 12), box(34, 88, 66, 92), box(41, 90, 59, 99), line([(34, 60), (10, 76)], 4, 3), line([(66, 60), (90, 76)], 4, 3), hole(*ring(50, 62, 2.6)), hole(*ring(50, 52, 2.6)), hole(*ring(50, 30, 3))],
+    "⌗": [box(x, 4, x + 11, 74) for x in (6, 44, 83)] + [fill((x - 3, 74), (x - 1, 84), (x + 5, 88), (x + 12, 84), (x + 14, 74)) for x in (6, 44, 83)] + [box(1, 22, 99, 31), box(1, 50, 99, 59)],
+    "♣": [box(44, 2, 56, 16), fill((50, 46), (12, 14), (88, 14)), fill((50, 66), (18, 36), (82, 36)), fill((50, 86), (26, 58), (74, 58)), fill(*[(50 + r * math.sin(math.radians(a)), 87 + r * math.cos(math.radians(a))) for i in range(10) for r, a in [(12 if i % 2 == 0 else 5, i * 36)]])],
+    "♜": [box(6, 2, 13, 92), box(87, 2, 94, 92), line([(9, 88), (30, 70), (50, 64), (70, 70), (91, 88)], 5)] + [f for x, y in ((28, 58), (50, 50), (72, 58)) for f in (box(x - 3, y, x + 3, y + 12), disc(x, y - 6, 9))],
+    "⛪": [box(10, 4, 46, 50), box(54, 4, 90, 50), box(5, 54, 46, 70), box(54, 54, 95, 70), line([(50, 70), (30, 92), (18, 84), (26, 74), (50, 70)], 7), line([(50, 70), (70, 92), (82, 84), (74, 74), (50, 70)], 7)],
+}
+
+
 def cut(source, letters, out):
     subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
 
@@ -240,7 +253,7 @@ def main():
         return chinese(source)
     if name == "yuji":
         return more_letters(name, source, texts)
-    signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM, "reef": REEF}.get(name, {})
+    signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM, "reef": REEF, "santa": SANTA}.get(name, {})
     # What the font calls itself: family, id, full name, PostScript name.
     title = f"Eaveline {name.capitalize()}"
     called = {1: title, 3: f"{title} Bold", 4: f"{title} Bold", 6: f"{title.replace(' ', '')}-Bold"}
