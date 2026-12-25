@@ -331,14 +331,19 @@ defn bank-by(grid p t):
   =>: min(LAND-FROM at(BRIDGE-HALF) at((0 - BRIDGE-HALF)))
 
 # Of the points of a path from i on, `step` by step, the first where a bridge from `other`
-# ends on dry land, or else the one that comes nearest to that.
+# ends on dry land, or else, before `last`, the one that comes nearest to that. nil where the path
+# goes on beside the water for too long.
 defn landfall(grid pts i step last other):
   loop [k i best i most -1]:
     p =: nth(pts k)
     dry =: bank-by(grid p way(other p))
     now =: dry > (most + 0.01)
     best =: if(now k best)
-    =>: if(((dry >= LAND-FROM) || (k == last) || (abs((k - i)) >= FARTHER)) best recur((k + step) best if(now dry most)))
+    =>:
+      cond:
+        ((dry >= LAND-FROM) || (k == last)): best
+        (abs((k - i)) >= FARTHER): nil
+        else: recur((k + step) best if(now dry most))
 
 # A path may stop as soon as it is over: then its bridge goes straight on from p, away from
 # `other`, up to 4 m, as far as the land needs.
@@ -348,7 +353,10 @@ defn past-end(grid p other):
   =>: first(filter(\(bank-by(grid _ t) >= LAND-FROM) map(on range(11)))) || p
 
 # The runs of a path's points that are over water, each as the bridge [from to] between points
-# on dry land. Where there is no such land between two rivers one bridge goes over both.
+# on dry land. Where there is no such land between two rivers one bridge goes over both. A path
+# that comes to the water at a very flat slant, or goes along it, would need a bridge longer than
+# BRIDGE-LONGEST or one beside the bank: it gets one that `grazes`, from right before the water to right behind.
+BRIDGE-LONGEST =: 44
 defn bridge-pieces(grid line):
   pts =: line.pts
   end =: count(pts) - 1
@@ -367,14 +375,21 @@ defn bridge-pieces(grid line):
           # Two bridges share the land between them.
           low =: if((n > 0) (quot((nth(nth(runs (n - 1)) 1) + run.0) 2) + 1) 0)
           high =: if((n < (count(runs) - 1)) quot((run.1 + nth(nth(runs (n + 1)) 0)) 2) end)
-          from0 =: landfall(grid pts (run.0 - 1) -1 min(low (run.0 - 1)) nth(pts (run.1 + 1)))
-          to =: landfall(grid pts (run.1 + 1) 1 max(high (run.1 + 1)) nth(pts from0))
+          near0 =: run.0 - 1
+          near1 =: run.1 + 1
+          ends =:
+            fn(from to):
+              b =: if((to == end) past-end(grid nth(pts to) nth(pts from)) nth(pts to))
+              a =: if((from == 0) past-end(grid nth(pts 0) b) nth(pts from))
+              =>: vector(a b p-dist(a b) from to)
+          from0 =: landfall(grid pts near0 -1 min(low near0) nth(pts near1))
+          to =: landfall(grid pts near1 1 max(high near1) nth(pts (from0 || near0)))
           # The other end has turned it a little.
-          from =: landfall(grid pts (run.0 - 1) -1 min(low (run.0 - 1)) nth(pts to))
-          b =: if((to == end) past-end(grid nth(pts to) nth(pts from)) nth(pts to))
-          a =: if((from == 0) past-end(grid nth(pts 0) b) nth(pts from))
-          len =: p-dist(a b)
-          =>: when((2 < len < 44) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(grid a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" from "to" to "seed" line.seed "tilt" (land-y(grid b.0 b.1) - land-y(grid a.0 a.1))))
+          from =: when((from0 && to) landfall(grid pts near0 -1 min(low near0) nth(pts to)))
+          dry =: when(from ends(from to))
+          grazes =: nil?(dry) || (dry.2 >= BRIDGE-LONGEST)
+          a b len from to =: if(grazes ends(near0 near1) dry)
+          =>: when((2 < len < BRIDGE-LONGEST) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(grid a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" from "to" to "seed" line.seed "grazes" grazes "tilt" (land-y(grid b.0 b.1) - land-y(grid a.0 a.1))))
 
 # ---- stairs: where a path climbs
 
