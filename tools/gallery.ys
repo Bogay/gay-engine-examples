@@ -207,7 +207,28 @@ defn build-game(a st out meta):
     # its own binary: run another engine from a folder with no web/, so it
     # takes its own wasm module, not the one of the engine checkout we're in.
     r =: run-shown([ge "bundle" "$CWD/$name" "--web" "--out" export] if(own-ge {"cwd" work} {}))
-    =>: if(r.ok build-card(a st out meta ge dest work export) nil)
+    packed =: if(r.ok pack-games(meta export) true)
+    =>: if((r.ok && packed) build-card(a st out meta ge dest work export) nil)
+
+# gallery.yaml `packs: {to: game/booths, games: [..]}`: each of those games as one package
+# (`gay bundle <game> --out`) in the export, for a game that hosts the others from packages
+# it fetches beside its page (Stallrow). They are not in files.json, so the page loads none
+# of them until the game asks. True when all were made.
+defn pack-games(meta export):
+  spec =: get(meta "packs") || {}
+  to =: get(spec "to" "game/packs")
+  asks:
+    when seq(get(spec "games")):
+      ask: make-dir("$export/$to")
+    done =:
+      map-asks get(spec "games" []):
+        fn(g):
+          asks:
+            r =: ask(capture([GE "bundle" "$CWD/$g" "--out" "$export/$to/$g.gay"]))
+            when not(r.ok):
+              warn: str("  " meta.name " -- " g " was not packed\n" clojure::string/join(take-last(600 r.err)))
+            =>: r.ok
+    =>: every?(true? done)
 
 defn build-card(a st out meta ge dest work export):
   name =: meta.name
