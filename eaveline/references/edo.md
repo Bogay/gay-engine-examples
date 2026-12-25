@@ -145,9 +145,13 @@ National Diet Library, public domain, cut out and made smaller. Seen in it:
 - **The island is made by hand**, by Mizutani Katsutaka, a lord, and stands for Chikubushima in Lake Biwa. On it is a hall of Benzaiten. The hall
   of the Edo period had a hip-and-gable roof (入母屋造) and burned in 1945; the eight-sided one of today is of concrete, 1958 (read,
   [ja.wikipedia on Kan'ei-ji](https://ja.wikipedia.org/wiki/寛永寺)). So the game's hall is not eight-sided.
+- **What it stands for.** Tenkai laid Kan'ei-ji out after Mount Hiei by Kyoto, with the pond for Lake Biwa. The temple counts 1625 as its first year; no year is given for the hall (read,
+  [ja.wikipedia on Kan'ei-ji](https://ja.wikipedia.org/wiki/寛永寺)).
 - **One way across.** At first people came by boat only. In 1672 a stone bridge was built from the island to the east; the bridge to the
   west is of 1907 (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/不忍池)). So an island has a boat landing or one bridge, not a path right across.
 - **Boats for hire** came in 1931 by the Japanese page, in 1939 by [the English one](https://en.wikipedia.org/wiki/Shinobazu_Pond) (read). What
   the small boat in the print was for is not known.
 - **Lotus** nearly fills the southern part in summer. Young roots were a gift to the shogun, and tea houses round the pond sold rice with
   lotus (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/不忍池)).
+- **In the game** (`29-isle.ys`): the hall is the temple's hall of `28-lone.ys` in the colours of the print, 6.6 x 5.8 m without its veranda, a guess. The boat landing, the ring
+  of tea houses and the second island are not there. Lotus grows in groups within 3 m of the shore; how far out it stood was not found.

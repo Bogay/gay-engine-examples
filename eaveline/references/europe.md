@@ -76,3 +76,4 @@ Looked up on 2026-12-25. Castles and churches stood on islands.
   lasted into our time (excerpt, [Salzkammergut](https://www.salzkammergut.at/en/oesterreich-poi/detail/430014626/mondseer-einbaum.html)).
 - For southern Germany about 1500 a small castle in the water with a wooden bridge, a chapel with a boat landing, and dugouts and flat boats fit
   best. That is a guess: of these examples only Frauenchiemsee lies there.
+- **In the game** (`29-isle.ys`): the tower has five sides and the wall six, as at the Pfalzgrafenstein, but the tower is 15 m high and the wall 9 m across. The wall's roofed walk is a guess.

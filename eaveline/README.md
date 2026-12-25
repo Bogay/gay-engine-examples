@@ -91,6 +91,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   water: a lake drawn round a pond takes it in. The lines say all of it, so a save needs nothing more.
 - **Boats go on lakes**: round one, 5.6 m from the shore, or to and fro where land is in the way, and a river's boat goes on into a
   lake that the river ends in. That way is the river's `course`; a pond too small for one has no boat.
+- **One house set down on an island** becomes what stood on such islands (`29-isle.ys` of a culture): in Edo a hall of Benzaiten, in the
+  castle town a toll tower, in Venice a house of friars. For Taiwan, the Dong village, the farm and Yazd no such building was found, so there it stays a house.
 - **True stories** (`src/64-stories.ys`, a culture's own in `41-stories.ys`). A seal of the album with a turned-down corner opens, on
   a second click, what is known of the real thing: when it was, what it was for, where that is written, and what this town only
   guesses. A new one takes an entry there, its lines in `lang/` and its source in `references/`.
