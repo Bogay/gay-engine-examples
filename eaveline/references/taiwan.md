@@ -69,3 +69,17 @@ All seven looked at are Japanese. No poster printed for Taiwan before 1915 was f
   (read, [National Diet Library](https://www.ndl.go.jp/kaleido/entry/29/3.html)).
 - **Words**: soap is 石鹸 or 石鹼, as in an advertisement of 1894 for 花王石鹸 (read, the same page). 香皂 was not found in a source of the
   time. 汽車 and 鐵道 are the Japanese words for train and railway; no railway poster of Taiwan from these years was found.
+
+## For the stories in the album (`41-stories.ys`)
+
+Looked up on 2026-12-25.
+
+- **The light well**: neighbours share their side walls, so there are no windows in them, and light and air come through a yard or a
+  skylight in the middle of the house; the kitchen often lay beside it (excerpts,
+  [a page on Dihua Street](https://dihua112.wordpress.com/2007/12/28/%E8%BF%AA%E5%8C%96%E8%A1%97%E7%9A%84%E5%BB%BA%E7%AF%89%E7%89%B9%E8%89%B2/) and
+  [Taipei Pictorial](https://www.travel.taipei/zh-tw/pictorial/article/18490)).
+- **Electric light**: the Kueishan water power station was finished in July 1905 and the three towns of Taipei were lit between August and
+  October; the pages give 17 and 25 August, 11 September and 15 October (excerpts,
+  [Taiwan Power Company](https://service.taipower.com.tw/Collection/2009/2025/9602/) and [Lin Ping-yen](https://pylin.kaishao.idv.tw/?p=121)).
+- **The earth god**: belief in him comes from the worship of the land; "an earth god at the head and the foot of the field" (read,
+  [National Cultural Memory Bank](https://tcmb.culture.tw/zh-tw/detail?indexCode=MOCCOLLECTIONS&id=20000017332)).

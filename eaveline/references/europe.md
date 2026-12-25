@@ -38,3 +38,16 @@ thin spokes, a thick hub and a broad wooden rim. A wheel comes up to about the c
   In the painting somebody plays the lute on top of the hay, before a bush (excerpts,
   [Eclectic Light](https://eclecticlight.co/2016/08/03/hieronymus-bosch-the-haywain-prado/), 2026-12-25), and so on the game's.
 - The string of ponies in the game has four, to fit its roads. As they turn round where they stand, the first and the last have a bell.
+
+## For the stories in the album (`41-stories.ys`)
+
+Looked up on 2026-12-25.
+
+- **Post mills** were the earliest common windmills of Europe, the whole house balanced on one post and turned into the wind. The oldest sure
+  record is a rent of 1185 at Weedley in Yorkshire (excerpts, [History of Windmills](https://www.historyofwindmills.com/windmill-history/post-mills/)
+  and [a timeline](https://www.preceden.com/timeline/history-of-windmills)). Some look for them earlier.
+- **Locks**: most pages name Vreeswijk, 1373, as the first pound lock of Europe, with gates that lift; others Damme, 1180 or 1396. Gates that
+  close in a V are in Leonardo's notebooks of the end of the 15th century; whether he invented them is not agreed (excerpts,
+  [encyclopedia.com](https://www.encyclopedia.com/science/encyclopedias-almanacs-transcripts-and-maps/development-canal-locks) and others).
+- **Skeps**: baskets set down with the opening below, first of wicker with mud and dung, after the Middle Ages nearly all of straw. Nothing is
+  inside, and hives were often destroyed for the honey (read, [Wikipedia](https://en.wikipedia.org/wiki/Beehive)).

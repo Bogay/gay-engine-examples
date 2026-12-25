@@ -47,5 +47,5 @@ Seen in the painting:
 - **The Rialto bridge** is of wood: two ramps closed at the sides with boards, and a middle part that lifts to let masts through.
   The stone one was built from 1588 to 1591 (read, [Wikipedia](https://en.wikipedia.org/wiki/Rialto_Bridge)).
 
-From a text (read, [Wikipedia](https://en.wikipedia.org/wiki/Venetian_Gothic_architecture)): the ground floor of a palace was for business and
-storage and has few rooms; the main hall lies over it, in the middle, and gets its light from the large windows of the front.
+From a text (read, [Wikipedia](https://en.wikipedia.org/wiki/Venetian_Gothic_architecture)): a palace had a portico on its canal, where goods were
+loaded and unloaded. The ground floor was for business and storage and has few rooms; the main hall lies over it, in the middle, and gets its light from the large windows of the front.
