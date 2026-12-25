@@ -81,3 +81,12 @@ A second photo, [Dong-minority-bridge-1](https://commons.wikimedia.org/wiki/File
 
 - 200 to 300 homes, houses of fir (read, Wikipedia, 2026-12-24).
 - Vehicles: nothing found. Shoulder poles, led oxen and boats are a guess.
+
+## For the stories in the album (`41-stories.ys`)
+
+Looked up on 2026-12-25.
+
+- **Rice, fish and ducks** in one field: they eat weeds and pests and dung the soil, and the ducks come once the fish are about 5 cm long.
+  Written records go back to the Ming dynasty. On the FAO's list since 2011 (excerpts,
+  [FAO](https://www.fao.org/giahs/giahs-around-the-world/china-dong-rice-fish-duck-system/en) and
+  [a review of 2023](https://www.mdpi.com/2071-1050/15/3/1910)).

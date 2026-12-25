@@ -82,6 +82,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **A bridge's style** comes from what is round it (`plugins/edo/30-bridges.ys`), and changes with that. Which
   and when is for the player to find out; the album has a hint for each, and a second click on a blank seal says
   what it takes, in numbers (`DETAILS` beside the album in a culture's `40-finds.ys`).
+- **True stories** (`src/64-stories.ys`, a culture's own in `41-stories.ys`). A seal of the album with a turned-down corner opens, on
+  a second click, what is known of the real thing: when it was, what it was for, where that is written, and what this town only
+  guesses. A new one takes an entry there, its lines in `lang/` and its source in `references/`.
 - **A street of Edo is a ward** (`plugins/edo/27-wards.ys`, `39-wards.ys`): gates at both ends of it, a keeper's hut, stalls on the
   open ground before a bridge, and mounds beside a long road. A gate keeps no state: how far its leaves stand open comes from the
   hour and from who is near (`edo/gate-open` in `38-wild.ys`).
@@ -108,7 +111,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **The tablet at a shrine** (`plugins/edo/50-sangaku.ys`) is a small game: a problem in geometry from a real
   sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
-  and puts its page in the album. A second game is a file like the first and an entry in `"games"` of the culture (`60-tables.ys`).
+  and puts its page in the album. A second game is a file like the first and an entry in `"games"` of the culture (`90-culture.ys`).
+  It opens at something that stands in the town, brings no seal of its own, and changes the town only by its `"keep"`, so that taking
+  it out again is that file and that entry.
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `plugins/edo/20-house.ys`), 150 to 300 each, their ends
@@ -305,7 +310,7 @@ with hills and rivers, and asks of each whether everything stands on the ground,
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
 the steps that do it. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/closed.ys` whether
-boats and bridges are in one piece, and `python3 tools/eaveline_loose.py` asks the same of every small model and lists what isn't. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_fonts.py check` looks for seals
+boats and bridges are in one piece, and `python3 tools/eaveline_loose.py` asks the same of every small model and lists what isn't. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_core.py` looks whether the files that build a town know of the games, the walk or the album, which they shouldn't. `python3 tools/eaveline_fonts.py check` looks for seals
   that their font has no sign for.
 
 `FRICTION.md` has the numbers and what the engine lacked.
