@@ -38,6 +38,33 @@ Looked up on 2026-12-25.
   came in the late Meiji period (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/こいのぼり)). A print by Hiroshige shows a
   single large black one (the same page).
 
+## Sights of a larger town (`29-sights.ys`, `39-sights.ys`)
+
+Looked up on 2026-12-25.
+
+- **Fire towers.** The shogun's fire brigade had one of 3 jo (about 9.1 m) in its grounds, with a drum and a bell (read,
+  [ja.wikipedia](https://ja.wikipedia.org/wiki/火消)). Only it could be open on all four sides at the top. Those of the wards had to be
+  lower and black and could not be boarded up below; they had no lookout and might ring only after the brigade's drum. There was about
+  one for ten wards, and a ladder on the ward's office where there was none (excerpt,
+  [Tokyo fire department](https://www.tfd.metro.tokyo.lg.jp/learning/elib/qa/qa_71.html), [kotobank](https://kotobank.jp/word/%E7%81%AB%E3%81%AE%E8%A6%8B%E6%AB%93-120594)).
+- **Wells** were filled from the city's supply: wooden or bamboo pipes led from the main under the street to a sunk tub on each plot (read,
+  [ja.wikipedia](https://ja.wikipedia.org/wiki/神田上水)). The staves above the ground are a guess. That a whole row of houses cleaned its well on
+  the day of Tanabata is an excerpt ([serai.jp](https://serai.jp/hobby/1031065)).
+- **A bath house** could hang out a bow with an arrow on it, or a board in that shape: "to shoot a bow" sounds like "to step into hot
+  water" (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/銭湯)). It went out of use, for a cloth from about 1830 (excerpt).
+- **A small Mount Fuji** (富士塚): a mound at a shrine, some of them covered in lava from the real one, with stones that count the stages and
+  a little shrine on top. The one at Takada, of 1780, is said to be the oldest (read,
+  [ja.wikipedia](https://ja.wikipedia.org/wiki/富士塚)). Its size here, 3.4 m high and 6.6 m wide, is a guess.
+- **The bell of the hours** at Hongokucho is said to be the first in the city (excerpt,
+  [Chuo City](https://www.city.chuo.lg.jp/a0052/bunkakankou/rekishi/tokyobunkazai/dosyokokutyotokinokane.html)), of 1626 by one travel guide
+  alone (excerpt, [tabi-mag.jp](https://tabi-mag.jp/tk1293/)). No size
+  was found; the tower here is a guess after bell towers that still stand.
+- **Dyers** had a quarter of their own in Kanda. Hiroshige's print of 1857 shows long cloths, blue and white, that hang from high frames,
+  with Mount Fuji behind (excerpt of the British Museum's description,
+  [ukiyo-e.org](https://ukiyo-e.org/image/bm/AN00517828_001_l)). The height of 5.6 m is a guess.
+- **Cherries on the bank** of the Sumida: 100 planted in 1717 by order of Yoshimune, and 150 peaches, willows and cherries in 1726 (read,
+  [National Diet Library](https://www.ndl.go.jp/landmarks/sights/sumidazutsumi)).
+
 ## On the road (`37-roads.ys`)
 
 | Vehicle | Size | Who | Status, source |
