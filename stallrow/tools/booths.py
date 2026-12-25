@@ -13,7 +13,7 @@ The list of those is kept here by hand, from hosting each game for a few seconds
 import colorsys, glob, os, re, shutil
 from collections import Counter
 
-CLOSED = {'gaugeloft': 'needs an engine built with its own plugin', 'wordhenge-3d': 'is not out yet'}
+CLOSED = {'gaugeloft': 'needs an engine built with its own plugin'}
 # Booths with wares of their own keep the counter clear: the names in src/06-decor.ys.
 OWN = set(re.findall(r'^  ([a-z0-9-]+):$', open('stallrow/src/06-decor.ys').read(), re.M))
 COLOURS = {
