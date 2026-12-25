@@ -75,3 +75,4 @@ Looked up on 2026-12-25.
   [Regata Storica](https://www.regatastoricavenezia.it/en/historical-regatta-boats/)). Hopkinson Smith wrote in 1897 that the sandolo's form is modern
   (read, the page on the sandolo), so for 1500 its exact shape is a guess.
 - Water between the islands is shallow, with marks along the deep channels (guess: not looked up).
+- **In the game** (`29-isle.ys`): a church of 3.8 x 7.3 m, a tower 1.5 m wide and 12.8 m high with its cross, and a row of cells, all guesses after the view of 1500. The walled garden is not there.
