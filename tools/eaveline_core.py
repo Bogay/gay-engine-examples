@@ -16,8 +16,8 @@ SRC = Path(__file__).parent.parent / "eaveline" / "src"
 CORE = """10-land 12-hills 13-water 15-chance 20-plan 22-walls 30-kit 31-bridges 32-walls 34-faces 36-things 37-yards
 39-slopes 39-spots 40-stand 41-kinds 46-falls 48-crops 50-tools 51-aim 52-pull""".split()
 PLAY = """46-short 47-games 58-stroll 59-aboard 59-offer 62-meet 63-guests 64-clues 64-stories 65-sheet 66-choose 67-picture
-68-stamp 69-fronts 70-postcard""".split()
-KEPT = "play stroll met album photo post"
+68-stamp 69-fronts 70-postcard 71-link""".split()
+KEPT = "play stroll met album photo post links fetch"
 
 
 def code(name):

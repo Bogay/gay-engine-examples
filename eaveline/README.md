@@ -40,7 +40,8 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Language | L, or the seal below the drawing styles: English or Traditional Chinese. The game begins in the browser's or the system's language and keeps your choice |
 | Hide the sheet's seals | H |
 | Save a picture, open one | P or the seal 写 saves what you see as a PNG, on the walk too. The town is in the file: O opens it, here or at a friend's, seen from the same spot |
-| Make a postcard | Shift+P, or the seal 写 with Shift: a page to choose the front on (the whole picture, an upright print, a travel poster in the place's colours, and in Edo and Taiwan one after what people sent each other there), to write a few words, and to turn the town by dragging its picture. Saved are the front and the back as one long picture, or the front alone. The back's stamp is a QR code of the town: O opens it also after a chat has made it smaller, and a phone that reads a code this fine gets the town as text to paste. The words are only drawn on the card |
+| Make a postcard | Shift+P, or the seal 写 with Shift: a page to choose the front on (the whole picture, an upright print, a travel poster in the place's colours, and in Edo and Taiwan one after what people sent each other there), to write a few words, and to turn the town by dragging its picture. Saved are the front and the back as one long picture, or the front alone. The back's stamp is a QR code of the town: O opens it also after a chat has made it smaller, and a phone that reads a code this fine gets the town as text to paste. The words are only drawn on the card. A switch, off at first, puts a small stamp with a short link on the front too: it sends the town, without the words, to a server |
+| Open a short link | O with a picture of the front, or Ctrl+V with the link |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
@@ -299,6 +300,17 @@ sizes and two qualities, and 41 of the 48 were read again. The upright front mak
 The fronts are in `src/69-fronts.ys`, and a culture can add its own (`"fronts"`): each draws the town anew into a canvas of its
 own shape. A letter that the game's fonts lack is drawn with a font of the player's computer. A town written by a newer version of the game says so when it is opened. What comes out of a picture is checked just as a pasted text is, and
 nothing in it is run.
+
+A short link (`src/71-link.ys`) is the address of a code of eight letters, under which the server in `eaveline-post/` keeps the town.
+The game sends the town only when the player has turned it on, and waits five seconds at most; without an answer the card is saved without the small stamp.
+Of a stamp on a picture only the code is used, never its address: the game asks the server that `servers` in `main.ys` names. To try it with your own:
+
+```bash
+gay-server run eaveline-post &       # http://127.0.0.1:8791
+gay run eaveline --server eaveline-post=http://127.0.0.1:8791
+```
+
+The fronts of three saved cards were read again as JPEGs down to 480 pixels. A page that may not reach other hosts, such as an artifact on claude.ai, gets no short links.
 
 The text of a town (`src/46-short.ys`) is 1,000 to 2,200 letters for those towns, about a tenth of its JSON, and nothing is lost:
 of a drawn line it has only how far each point lies from where the last two led. The older, long texts can still be pasted.
