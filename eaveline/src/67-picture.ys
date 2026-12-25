@@ -3,9 +3,11 @@
 # A picture of the town that has the town in it. P saves what is seen, without the seals, as a PNG,
 # with the text of the town (src/45-keep.ys) in a chunk of its own, which every viewer passes over. O opens
 # such a picture and puts the town down, seen from where the picture was taken. A site that makes a
-# picture anew throws the chunk away.
+# picture anew throws the chunk away, so with Shift it is a postcard: the same town as a QR code, dressed as a
+# stamp (src/68-stamp.ys), which is still there when the picture was made smaller or photographed.
 #
-#   s.card  {"t" since when "n" updates since then "was" s.photo before it "text" the town "step"}
+#   s.card  {"t" since when "n" updates since then "was" s.photo before it "text" the town "step"
+#            "stamp" what is drawn beside the picture on a postcard}
 #           while a picture is being made
 #   s.asks  true in the update in which the player wants to open a picture
 #
@@ -73,12 +75,17 @@ defn town-in(b64):
 # ---- taking one
 
 SEEN =:: [x, z, yaw, pitch, dist]
-defn card-text(s): str(MARK json/dump(assoc(pack(s) "seen" mapv(\(round2(get(s.at _))) SEEN))))
+defn card-text(s): short-text(assoc(pack(s) "seen" mapv(\(round2(get(s.at _))) SEEN)))
 
 defn take-picture(s):
   if s.card:
     then: s
-    else: merge(s hash-map("photo" true "note" nil "over" nil "card" hash-map("t" s.t "n" 0 "was" boolean(s.photo) "text" card-text(s) "step" "shot")))
+    else:
+      text =: card-text(s)
+      stamp =: when(s.shift stamp-of(text))
+      # A town too large for a stamp is still in the file.
+      s =: if((s.shift && nil?(stamp)) told(s "This town is too large for a stamp, so it is a picture without one.") assoc(s "note" nil))
+      =>: merge(s hash-map("photo" true "over" nil "card" hash-map("t" s.t "n" 0 "was" boolean(s.photo) "text" text "stamp" stamp "step" "shot")))
 
 defn told(s text): merge(s hash-map("note" text "note-t" s.t))
 defn put-away(s): merge(s hash-map("photo" s.card.was "card" nil))
@@ -113,18 +120,20 @@ defn seen-of(town):
     x z yaw pitch dist =: map(\(_ / 100.0) v)
     =>: hash-map("x" clamp(x -48 48) "z" clamp(z -48 48) "yaw" yaw "pitch" clamp(pitch 0.2 1.35) "dist" clamp(dist 24 130))
 
+# The chunk is looked for first: a stamp takes longer to find.
+defn text-in(b64): town-in(b64) || first(filter(short-town (qr-read((b64 || "")) || [])))
 defn open-picture(s b64):
-  text =: town-in(b64)
+  text =: text-in(b64)
   town =: when(text text-town(text))
   if (nil?(town) || refusal(town)):
-    then: told(s "There is no town in that picture. A site that shrinks pictures takes it out, so ask for the file itself.")
+    then: told(s "There is no town in that picture. If it was made smaller, ask for the file itself or for a postcard.")
     else:
       s =: assoc(paste-town(s text) "choosing" nil)
       seen =: seen-of(town)
       =>: if(seen merge(s hash-map("want" seen "at" seen "cam" cam-of(s.grid seen))) s)
 
 # A browser shows its dialog only from the update that has the key or the click.
-defn ask-fx(s): when(s.asks vector(fs-open-file("opened" [".png"] "file")))
+defn ask-fx(s): when(s.asks vector(fs-open-file("opened" [".png" ".jpg" ".jpeg"] "file")))
 
 # What the player chose. It comes first in an update, as a pasted town does: who was on the old town's
 # lines is sent home before anything looks for them there.

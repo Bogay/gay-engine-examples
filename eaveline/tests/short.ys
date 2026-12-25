@@ -1,0 +1,55 @@
+!ys-0
+
+# Every town that comes with the game as a short text and back, and as a stamp that is read again. Then
+# texts that are no such town.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+towns =: mapv(\(pack(unpack(s0 _))) mapcat(\(val(_)) s0.samples))
+# A line's own name isn't in the text; the gaps' first part goes with it.
+defn nameless(town): assoc(town "lines" mapv(fn([l] merge(l hash-map("id" "l" "gaps" mapv(\(str("l" subs(_ count(l.id)))) l.gaps)))) town.lines))
+texts =: mapv(short-text towns)
+
+# What only some towns have.
+odd =: merge(first(towns) hash-map("season" 3 "night" true "passing" false "rain" true "seen" [-4800 4800 -90000 125 13000]))
+one =: merge(first(odd.lines) hash-map("id" "l123" "gaps" ["l123/4" "l123/12t"] "keep" "bare" "lone" true "ring" true "side" -1 "floors" 3 "seed" 100000 "tiles" "0123" "pts" [-6400 6400 6400 -6400 0 0 0 0]))
+odd =: assoc(odd "lines" vector(one))
+
+# A stamp as a grey PNG, two pixels a square, without packing its bytes.
+defn stamp-png(text):
+  code =: qr-encode(text "low")
+  n =: 2 * (code.size + 8)
+  cell =: fn([j i] (str(nth(nth(code.rows j "") i ".")) == "#"))
+  line =: fn([j] cons(0 mapcat(\(if(cell((j - 4) (_ - 4)) [90 90] [240 240])) range((code.size + 8)))))
+  data =: vec(mapcat(\(let([l line(_)] concat(l l))) range((code.size + 8))))
+  low =: \(vector(bit-and(_ 255) bit-shift-right(_ 8)))
+  a b =: reduce(fn([[a b] v] let([a rem((a + v) 65521)] vector(a rem((b + a) 65521)))) [1 0] data)
+  =>: fs-bytes-base64(vec(concat(PNG-HEAD chunk("IHDR" concat(four(n) four(n) [8 0 0 0 0])) chunk("IDAT" concat([120 1 1] low(count(data)) low((65535 - count(data))) data reverse(low(b)) reverse(low(a)))) PNG-END)))
+small =: apply(min-key count texts)
+stamped =: stamp-png(small)
+opened =: open-picture(s0 stamped)
+
+# Damaged texts whose sum is right: bits turned round, cut off, or all ones.
+all =: town-bits(first(towns))
+defn sealed(all):
+  words =: words-of(all)
+  =>: str(SHORT-MARK apply(str map(word-letters conj(words sum-of(words)))))
+defn turned-at(all i): str(subs(all 0 i) if((str(nth(all i)) == "1") "0" "1") subs(all (i + 1)))
+damaged =: concat(
+  map(\(turned-at(all ((_ * 37) + (_ * _)))) range(40))
+  map(\(subs(all 0 (_ * 301))) range(1 20))
+  vector(apply(str repeat(4000 "1")) apply(str repeat(4000 "0")) apply(str repeat(2000 "10"))))
+put-down =: mapv(\(let([town text-town(sealed(_))] if(town let([s unpack(s0 town)] vector(map?(s.lines) (count(view(s)) > 0))) nil))) damaged)
+
+wrong =: vector("" "EAVELINE-1:" "EAVELINE-1:000" "EAVELINE-1:ZZZZZZ" vector(first(texts)) str(first(texts) "A") subs(first(texts) 0 600) clojure::string/lower-case(first(texts)) clojure::string/replace(first(texts) "7" "8") apply(str repeat(40000 "A")) nil 7)
+
+=>: check(
+  expect("a tenth of the long text or so" every?(\(count(_) < 2300) texts) true)
+  expect("every town comes back as it was" (mapv(short-town texts) == mapv(nameless towns)) true)
+  expect("also what only some have" short-town(short-text(odd)) nameless(odd))
+  expect("a chat may break it into lines" (short-town(apply(str mapcat(\(concat(_ "\n")) partition-all(70 small)))) == short-town(small)) true)
+  expect("every town fits on a stamp" mapv(\(boolean(stamp-of(_))) texts) mapv(\(true) texts))
+  expect("the stamps leave the picture most of its place" every?(\(stamp-wide(stamp-of(_)) < (W * 0.51)) texts) true)
+  expect("a text too long has none" stamp-of(apply(str repeat(5000 "A"))) nil)
+  expect("a stamp is read" vector((text-in(stamped) == small) (count(opened.lines) > 0) opened.note) [true true nil])
+  expect("a damaged one is put down as far as it goes, or not at all" every?(\(nil?(_) || (_ == [true true])) put-down) true)
+  expect("other text is none" mapv(short-town wrong) mapv(\(nil) wrong)))
