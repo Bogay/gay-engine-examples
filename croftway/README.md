@@ -9,6 +9,7 @@ yet; the four plots are files in this game.
 | Walk, run | W A S D, Shift |
 | Look | the mouse (click to hold the pointer), or the left and right arrows |
 | Look at a picture | E |
+| The first page again, change language | H, L (it starts in Traditional Chinese) |
 | Change how moods show | M: on each plot, or over the whole picture |
 | Spend less on the moods | P: full, near only (what is far off stays plain, in haze), or off |
 | Arrange the plot you stand on | Tab, then `[` `]` pick a model, R turns it, `-` `=` size it, Space sets it down, X takes the nearest away |
@@ -36,6 +37,9 @@ exhibits:
 - {title: Gearyard, text: 'Bring six gears back', picture: gearyard.png, at: [-700, 0, 420], turn: 35}
 lamps:                         # up to 4, lit when the plot is dark
 - {at: [-120, 255, 480], reach: 900}
+words:                         # the plot's texts in other languages, by the text above
+  zh-TW:
+    'The Clockhouse': '鐘樓工坊'
 ```
 
 - `models/<name>.yaml` are models as the editor's Model tool writes them. A material's
@@ -49,5 +53,7 @@ lamps:                         # up to 4, lit when the plot is dark
 
 - The models come when the player is within 30 m of a plot and go when it is 36 m behind. They
   are made from their source as the game runs, some solids a tick (`job-step`).
+- The street's own texts are in `lang/`. `tools/font.py` cuts Noto Sans TC (OFL) down to the
+  Chinese letters in use; run it again when a text changes.
 - `tools/plots.py` writes the models. The pictures are the games' gallery shots at 640 by 360.
 - `plugins/town/` is Stallrow's copy of Eaveline's.

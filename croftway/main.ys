@@ -20,7 +20,8 @@ defn config()::
   tick-rate: 60
   background: '#efe0c8'
   requires: [model, town]
-  fonts: [dela]
+  fonts: [dela, noto]
+  default-locale: en
   engine: '0.7'
 
 defn plot-path(id): str("assets/plots/" id "/plot.yaml")
@@ -28,8 +29,9 @@ defn mine-path(id): str("user://plots/" id "/plot.yaml")
 
 defn init(env):
   s =: hash-map("pos" [0 5] "yaw" 0 "pitch" 0 "t" 0 "plots" hash-map() "street" hash-map("data" hash-map("place" STREET-PLACE) "models" hash-map())
-    "todo" [] "ways" "each" "effects" 0 "close" nil "arrange" false "pick" 0 "turn" 0 "size" 100 "making" [])
+    "todo" [] "ways" "each" "effects" 0 "close" nil "arrange" false "pick" 0 "turn" 0 "size" 100 "making" [] "help" true)
   =>: apply(fx s concat(
+    vector(set-locale("zh-TW"))
     mapv(\(fs-read(str("plot " _) plot-path(_))) PLOTS)
     mapv(\(fs-read(str("mine " _) mine-path(_))) PLOTS)
     mapv(\(fs-read(str("street " _) str("assets/street/" _ ".yaml"))) STREET-MODELS)))
@@ -143,6 +145,11 @@ defn update(s in):
   r =: cond(
     (s.close && (get(in.pressed "e") || get(in.pressed "escape"))) assoc(s "close" nil)
     s.close s
+    get(in.pressed "l") fx(s set-locale(if((locale() == "en") "zh-TW" "en")))
+    (s.help && get-in(in ["mouse" "pressed"])) fx(assoc(s "help" false) hash-map("cursor" "lock"))
+    (s.help && (get(in.pressed "enter") || get(in.pressed "space") || get(in.pressed "escape") || get(in.pressed "h"))) assoc(s "help" false)
+    s.help s
+    get(in.pressed "h") assoc(s "help" true)
     (get(in.pressed "tab") && (s.arrange || here(s))) assoc(s "arrange" not(s.arrange) "pick" 0)
     s.arrange arrange(s in)
     get(in.pressed "m") assoc(s "ways" if((s.ways == "each") "whole" "each"))
@@ -191,9 +198,8 @@ defn arrange(s in):
 
 # --- Drawing.
 
-# How much is spent on the moods: all of them, the plot you stand on and what is near with
-# haze over the rest, or no paper at all (the time of day stays).
-EFFECTS =:: [full, near only, "off"]
+# `effects` is how much is spent on the moods: 0 all of them, 1 the plot you stand on and what
+# is near with haze over the rest, 2 no paper at all (the time of day stays).
 
 NOTHING =: vec(repeat(4 [0 0 0 0]))
 MOODS-OPEN =: dialled(OPEN)
@@ -286,7 +292,15 @@ defn world(s):
       "dials" mapv(\(_.dials) moods) "tints" mapv(\(_.tint) moods)
       "clear" clearest(s) "open-dials" open.dials "open-tint" open.tint)))))
 
-defn letters(t x y size color align="center"): hash-map("text" t "x" x "y" y "size" size "font" "dela" "align" align "color" color)
+# Dela has no Traditional Chinese, so that is set in Noto Sans TC (tools/font.py), whose
+# letters sit lower in their line.
+defn letters(t x y size color align="center"):
+  zh =: locale() == "zh-TW"
+  =>: hash-map("text" t "x" x "y" if(zh (y - (size * 0.12)) y) "size" size "font" if(zh "noto" "dela") "align" align "color" color)
+
+# A text of a plot's in the player's language, when the plot's `words` have it.
+defn said(d text): get-in(d ["words" locale() text] text)
+defn maker(d): said(d get(d "by" tr("someone")))
 
 # Signs and labels are canvases: drawn once and kept.
 defn cards(s):
@@ -295,9 +309,11 @@ defn cards(s):
       concat(
         vector(hash-map("canvas" str("sign-" site.id) "size" [880 208] "background" "#fbf3e2" "draw" vector(
           hash-map("rect" [0 0 26 208] "color" ink) hash-map("rect" [854 0 26 208] "color" ink)
-          letters(d.title 440 26 82 "#33283a") letters(str("by " get(d "by" "someone")) 440 142 34 ink))))
+          letters(said(d d.title) 440 26 82 "#33283a") letters(tr("by" "by" maker(d)) 440 142 34 ink))))
         map(\(hash-map("canvas" str("label-" site.id "-" _.title) "size" [560 96] "background" "#fbf3e2" "draw" vector(letters(_.title 280 18 50 "#33283a")))) get(d "exhibits" [])))
       []))) SITES)
+
+defn model-said(name): if(tr?(str("model." name)) tr(str("model." name)) name)
 
 defn hud(s):
   site =: here(s)
@@ -305,15 +321,15 @@ defn hud(s):
   b =: before(s)
   h =: when(s.arrange hand(s))
   line =: cond(
-    h str("HOLD " h.place.model "   [ ] other  R turn " s.turn "  - = size " s.size "  Space set down  X take away  Tab done")
-    b str("E  look at " b.1.title)
-    (plot && not(empty?(plot.bad))) str("This plot can't be shown, " first(plot.bad))
-    plot str(plot.data.title "  by " get(plot.data "by" "someone"))
-    :else "W A S D walk   Shift run   arrows or mouse look")
+    h tr("hud.hold" "model" model-said(h.place.model) "turn" s.turn "size" s.size)
+    b tr("hud.look" "title" b.1.title)
+    (plot && not(empty?(plot.bad))) tr("hud.bad" "why" first(plot.bad))
+    plot tr("hud.plot" "title" said(plot.data plot.data.title) "by" maker(plot.data))
+    :else tr("hud.walk"))
   =>: vector(
     hash-map("rect" [0 (H - 40) W 40] "color" "#241c2ab0")
     letters(line 20 (H - 31) 18 "#fbf3e2" "left")
-    letters(str("M  mood " if((s.ways == "each") "on each plot" "over the whole picture") "   P  effects " nth(EFFECTS s.effects)) (W - 20) (H - 31) 18 "#fbf3e2" "right"))
+    letters(tr("hud.keys" "mood" tr(str("mood." s.ways)) "effects" tr(str("effects." s.effects))) (W - 20) (H - 31) 18 "#fbf3e2" "right"))
 
 # A picture held close, as it is.
 defn closer(s):
@@ -322,8 +338,25 @@ defn closer(s):
   =>: vector(
     hash-map("rect" [0 0 W H] "color" "#241c2ad0") hash-map("rect" [192 36 896 600] "color" "#fbf3e2")
     hash-map("sprite" picture-of(site x) "x" 208 "y" 52 "w" 864 "h" 486)
-    letters(x.title 640 548 34 "#33283a") letters(get(x "text" "") 640 598 18 "#7a6a70")
-    letters("E  back" 640 664 18 "#fbf3e2"))
+    letters(x.title 640 548 34 "#33283a") letters(said(get-in(s ["plots" s.close.0.id "data"]) get(x "text" "")) 640 598 18 "#7a6a70")
+    letters(tr("hud.back") 640 664 18 "#fbf3e2"))
+
+# What this is and its keys, over the street until the player starts.
+HELP =:: [walk, look, show, tab, mood, effects, help]
+defn intro():
+  rows =: mapcat(fn([i k] (let [y (326 + (i * 36))] vector(
+    letters(tr(str("intro." k ".key")) 366 y 20 "#c0584a" "right")
+    letters(tr(str("intro." k ".does")) 392 y 20 "#33283a" "left")))) range(count(HELP)) HELP)
+  =>: vec(concat(
+    vector(
+      hash-map("rect" [0 0 W H] "color" "#241c2a90") hash-map("rect" [150 44 980 632] "color" "#fbf3e2")
+      hash-map("rect" [150 44 980 10] "color" "#c0584a")
+      letters(tr("intro.title") 640 84 52 "#33283a")
+      letters(tr("intro.about1") 640 170 23 "#4a3d50") letters(tr("intro.about2") 640 206 23 "#4a3d50")
+      letters(tr("intro.about3") 640 242 23 "#4a3d50")
+      hash-map("rect" [230 294 820 2] "color" "#d9c9ae"))
+    rows
+    vector(hash-map("rect" [400 598 480 54] "color" "#c0584a") letters(tr("intro.start") 640 611 24 "#fbf3e2"))))
 
 defn view(s):
-  =>: vec(concat(cards(s) vector(hash-map("group" vec(world(s)))) if(s.close closer(s) hud(s))))
+  =>: vec(concat(cards(s) vector(hash-map("group" vec(world(s)))) cond(s.help intro() s.close closer(s) :else hud(s))))
