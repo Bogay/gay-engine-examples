@@ -51,13 +51,15 @@ defn config()::
   requires: [model, town]
   fonts: [dela]
   engine: '0.6'
+  servers: {booths: null}
 
 defn playable(): filter(\(get(_ "dir")) BOOTHS)
 
 defn init(env):
   kept =: get-in(env ["saves" "main" "decor"])
   s =: hash-map("pos" [0 2.5] "yaw" 0 "pitch" 0 "in" nil "t" 0 "seen" hash-map() "models" hash-map()
-    "web" (get(env "platform") == "web") "names" vector() "decor" (kept || DECOR) "arrange" false "pick" 0 "turn" 0 "live" hash-set())
+    "web" (get(env "platform") == "web") "names" vector() "decor" (kept || DECOR) "arrange" false "pick" 0 "turn" 0 "live" hash-set()
+    "packs" hash-map() "asked" hash-set() "shelf" get-in(env ["servers" "booths"]))
   =>: apply(fx s concat(vector(fs-list("models-dir" "models") quads-mesh("fair" street-quads(FAR)))
     mapv(\(quads-mesh(str("booth-" _.i) booth-quads(_))) BOOTHS)
     mapv(\(quads-mesh(str("row-" _) row-quads(_ (Z0 - (STEP * _)) STEP))) range(ROWS))))
@@ -96,17 +98,24 @@ defn update(s in):
   shut-at =: if(s.web WEB-SHUT-AT SHUT-AT)
   room =: not(s.web) || (count(s.live) < WEB-LIVE)
   near-by =: sort-by(off filterv(\(room && not(contains?(s.live _.id)) && (off(_) < open-at)) playable()))
-  come =: if(starting vector() vec(take(1 near-by)))
+  # In the browser a booth's game is one file, booths/<id>.gay beside the page, fetched the
+  # first time you come near and kept: the page starts with the street alone.
+  packs =: into(s.packs keep(\(when(http-ok?(in str("booth/" _)) vector(_ get(http-answer(in str("booth/" _)) "hash")))) s.asked))
+  want =: if(starting vector() vec(take(1 near-by)))
+  fetch =: filterv(\(s.web && s.shelf && not(contains?(s.asked _.id))) want)
+  come =: filterv(\(not(s.web) || get(packs _.id)) want)
   gone =: filterv(\(contains?(s.live _.id) && (off(_) > shut-at) && (_.id != s.in)) playable())
   live =: reduce(disj into(s.live map(\(_.id) come)) map(\(_.id) gone))
-  doors =: concat(mapv(\(host-open(_.id _.dir)) come) mapv(\(host-close(_.id)) gone))
+  asks-for =: mapv(\(hash-map("http" "get" "id" str("booth/" _.id) "url" str(s.shelf _.id ".gay") "as" "pack" "name" _.id "game" true)) fetch)
+  opens =: mapv(\(if(s.web host-open-pack(_.id get(packs _.id)) host-open(_.id _.dir))) come)
+  doors =: concat(asks-for opens mapv(\(host-close(_.id)) gone))
   seen =: into(hash-map() map(\(vector(_.id hash-map("error" host-error(in _.id) "busy" host-busy?(in _.id) "up" boolean(host-status(in _.id))))) filter(\(contains?(live _.id)) BOOTHS)))
   # The models in models/ are found when the street opens, then read one by one.
   found =: fs-entries(in "models-dir")
   names =: if(found vec(sort(keep(\(second(re-matches(re-pattern("(.+)[.]yaml") _.name))) found))) s.names)
   asks =: if(found mapv(\(model-read(str("model/" _) _)) names) vector())
   got =: into(s.models keep(\(when-let([m fs-data(in str("model/" _))] vector(_ m))) names))
-  s =: assoc(s "t" (s.t + in.dt) "seen" seen "models" got "names" names "live" live)
+  s =: assoc(s "t" (s.t + in.dt) "seen" seen "models" got "names" names "live" live "packs" packs "asked" into(s.asked map(\(_.id) fetch)))
   b =: near(s)
   r =: step(s in b)
   more =: concat(asks doors)
