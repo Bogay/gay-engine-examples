@@ -181,7 +181,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - One with a `rail` has the second longest road to itself, on a track down its middle (`rail-road`), which is made with the rest
   of what is kept (`still-view`).
 - One with a `train` is a string of animals, each at its own place along the road, so that they follow its bends.
-- Edo has a palanquin and a handcart, Taiwan a rickshaw, a sedan chair, two kinds of ox cart and a push car, the castle town a horse cart, a hay wagon and pack ponies, Yazd donkeys beside its caravan.
+- Edo has a palanquin and a handcart, Taiwan a rickshaw, a sedan chair, two kinds of ox cart and a push car, the castle town a horse cart, a hay wagon and pack ponies, Yazd donkeys, a camel with
+  two boxes and a litter between two mules beside its caravan.
   Venice has none, as streets with steps want none. The horses of the Dong village are a guess, for which no source was found yet.
 
 ## The castle town

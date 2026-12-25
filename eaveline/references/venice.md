@@ -31,14 +31,17 @@ painted about 1494 to 1496, public domain, made smaller. It is the best single s
 
 - **No carts.** A law of 1392 ended riding in the Merceria because of the crowd, and horses and mules had to wear bells
   (excerpt, Encyclopaedia Britannica of 1911). They went as bridges got steps, in the 15th century (excerpt).
-- Goods went by boat, and by porters with baskets and yokes (guess).
+- Goods went by boat, and by porters. The town's own yoke, the bigolo, carried buckets and other heavy things, and coal went about in
+  large baskets (corbe). Both are in Zompini's prints of the 1700s, so for 1500 they are a guess (excerpts,
+  [History Walks Venice](https://historywalksvenice.com/?p=9796) and
+  [Venecisima](https://www.venecisima.com/post/zompini-and-the-jobs-practiced-in-the-streets-second-part), 2026-12-25).
 
 ## Houses (`20-house.ys`)
 
 Seen in the painting:
 
 - **Chimneys** are tall shafts that open into a wide cone at the top, the cone about as high as it is wide at its rim, some painted with
-  patterns. There are many: a house has three to six.
+  patterns. There are many: a house has three to six. So in the game, but two or three on a house less than 4.4 m wide.
 - **Roofs** are low, of half-round tiles. Wooden frames stand on some and hold washing on poles.
 - **Fronts** are plain plaster, ochre and red, with pointed windows in groups.
 - **The Rialto bridge** is of wood: two ramps closed at the sides with boards, and a middle part that lifts to let masts through.

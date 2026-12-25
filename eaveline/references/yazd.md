@@ -33,6 +33,9 @@ Seen in the photo:
 - **Mules** carried goods too: that page speaks of their drivers. Donkeys in the lanes are a guess.
 - **Kajaveh**: two boxes or baskets, one on either side of a camel or mule, a traveller in each. **Takht-e ravan**: a closed box on poles between
   two mules, one before and one behind, long enough to lie down in, for the well-off (excerpts of travellers' books). Sizes not found.
+  One of 1901 was painted blue, with a door on each side and round windows (excerpt, *Through Persia on a Side-Saddle*,
+  [Qatar Digital Library](https://www.qdl.qa/en/archive/81055/vdc_100023828976.0x000041), 2026-12-25). In the game its box is
+  2 x 0.94 x 1 m and a kajaveh's 1 x 0.58 m, both guesses.
 
 ## Water and ice (`22-qanat.ys`, `28-lone.ys`)
 

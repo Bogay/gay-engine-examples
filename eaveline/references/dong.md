@@ -32,7 +32,8 @@ so they are good to about 10 per cent; a second reader got the hall at 3.8 to 4.
   Pointed tops exist too: Zengchong and Xintuan have them (excerpt).
 - Every corner turns up in a thin horn, and animals stand on the corners of the lowest two roofs.
 - Four posts stand in front, about 2.4 m, 3.4 m and 2.4 m apart. The hall is open on all sides,
-  with benches between the posts. Dragons in relief stand over the middle bay, on the second roof.
+  with benches between the posts. Dragons in relief stand over the middle bay, on the second roof. In the game two
+  look at a pearl between them, at the front and the back; what they do is a guess, as the photo is too small to tell.
 
 Sizes from texts:
 
