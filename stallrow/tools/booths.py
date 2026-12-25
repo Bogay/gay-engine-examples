@@ -14,6 +14,7 @@ import colorsys, glob, os, re, shutil
 from collections import Counter
 
 CLOSED = {'gaugeloft': 'needs an engine built with its own plugin'}
+OWN = {'sprout', 'skerrywind', 'gearyard'}  # booths with wares of their own (src/06-decor.ys)
 COLOURS = {
     'celmere': '#c17e66',
     'fernreach': '#998544',
@@ -94,7 +95,7 @@ out = ['!ys-0', '', '# The booths, one a game: written by tools/booths.py, not b
 for _, name, title, genre, kind, ink, icon in games:
     why = CLOSED.get(name)
     row = "- {id: %s, name: '%s', genre: '%s', kind: %s" % (name, title.replace("'", "''"), genre.replace("'", "''"), kind)
-    prop = next((p for p, r in PROPS if r.search(genre)), 'cup')
+    prop = 'own' if name in OWN else next((p for p, r in PROPS if r.search(genre)), 'cup')
     row += ', prop: %s' % prop
     row += ", ink: '%s'%s" % (ink, ', icon: true' if icon else '')
     row += ", why: '%s'}" % why if why else ', dir: ../%s}' % name
