@@ -92,3 +92,20 @@ Looked up on 2026-12-25.
   (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/絵葉書)). Before that what one had to say went on the picture's side.
 - **A guess**: the faded colours, the margin and the caption in two languages. No card of a street in Taipei was looked at yet, and the
   caption is made up. Lafayette College has many ([East Asia Image Collection](https://ldr.lafayette.edu/)); its pages couldn't be opened from here.
+
+## Ponds (埤塘)
+
+Looked up on 2026-12-25. Nothing was read in full here: all of it is excerpts, and no old photograph was found.
+
+- **Ponds for rice fields**, not lakes. The plateau of Taoyuan had more than 8,800 at one time
+  ([Taiwan's national parks, wetlands report](https://www.nps.gov.tw/uploads/files/c0463b1aa38ca8259d4c59248abb189d.pdf) and pages like it); in the
+  early 20th century they covered over 8,000 ha beside 27,000 ha of fields. That makes about 1 ha on average, 100 x 100 m, if both numbers are of the same time; how much ponds differed was not found.
+- **What stood in them**: no source names an island or a building in such a pond. An island in the game is a guess, and a small bare one with bamboo or
+  a tree fits best. Banks of earth are a guess too.
+- **Water chestnuts** grew in deep ponds round Guantian in the south and were picked from small boats that tipped easily, until fields took over about 1980
+  ([Smile Taiwan](https://smiletaiwan.cw.com.tw/article/6932)). The size of the boat was not found.
+- **Bamboo rafts** for the sea had 6 to 14 thick poles, mostly 9 to 11, and were 3.7 to 12.2 m long, one 7 x 1.2 m; those on rivers and lakes were
+  smaller and simpler ([a forum that quotes a dictionary of boats](https://shipstamps.co.uk/forum/viewtopic.php?p=21104), weak). Moved with a pole
+  on a pond: a guess.
+- **Not to use as a pattern**: Lalu, the island in Sun Moon Lake. It is the place of the ancestral spirits of the Thao people, and visitors may not land there (excerpt,
+  a travel page).

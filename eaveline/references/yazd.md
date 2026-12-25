@@ -43,3 +43,15 @@ Seen in the photo:
   (read, [Wikipedia](https://en.wikipedia.org/wiki/Ab_anbar)).
 - **An ice house** has a tall cone over its pit, walls at least 2 m thick at the foot, and a shade wall that runs from east to west
   beside shallow ponds (read, [Wikipedia](https://en.wikipedia.org/wiki/Yakhch%C4%81l)).
+
+## Pools
+
+Looked up on 2026-12-25.
+
+- **No lake.** None was found in or near the town. The garden of Dowlatabad had a qanat of its own, 65 km long (read,
+  [Wikipedia](https://en.wikipedia.org/wiki/Dowlatabad_Garden)). That there is no lake at all is a guess from finding none.
+- **A pool** (howz) lies in the middle of a courtyard, symmetrical and usually about 30 cm deep (read,
+  [Wikipedia](https://en.wikipedia.org/wiki/Howz)). Its length and width were not found.
+- **The garden of Dowlatabad**, 1747, has a long narrow pool between rows of trees that leads to an eight-sided pavilion with a wind tower of 33.8 m (tower read, the page on
+  the garden; pool and pavilion excerpts, [IMNA](https://en.imna.ir/news/410657/IMNA)). Another pool of eight sides lies inside.
+- So still water here has straight edges, a rim and no island. What stands by it is a pavilion at the end, and there is no boat (guess).
