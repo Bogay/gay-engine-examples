@@ -1,0 +1,62 @@
+!ys-0
+
+# The stall of colour prints and its game: choose a block, lay the sheet into its marks, rub.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+defn draw(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+defn stalls(s): filterv(\(_.kind == "print-stall") mapcat(val s.plan))
+bridge =: draw(draw(s0 "river" [[-30 0] [30 0]]) "path" [[0 -26] [0 26]])
+busy =: draw(bridge "house" [[9 -19] [30 -19]])
+
+# The game by itself, as src/47-games.ys steps it.
+defn put(g x y more={}): edo/print-step(g hash-map("dt" 0.016 "pressed" (more.pressed || {}) "mouse" merge({"down" false "pressed" false "released" false} hash-map("x" x "y" y) dissoc(more "pressed-keys" "pressed"))))
+defn press(g x y): edo/print-step(g hash-map("dt" 0.016 "pressed" {} "mouse" hash-map("x" x "y" y "down" true "pressed" true)))
+defn move(g x y): edo/print-step(g hash-map("dt" 0.016 "pressed" {} "mouse" hash-map("x" x "y" y "down" true)))
+defn let-go(g x y): edo/print-step(g hash-map("dt" 0.016 "pressed" {} "mouse" hash-map("x" x "y" y "released" true)))
+defn take(g i): let([r edo/block-rect(i)] let-go(press(g (r.0 + 9) (r.1 + 9)) (r.0 + 9) (r.1 + 9)))
+# Drags the sheet so that it lies (dx dy) from its marks.
+defn lay(g dx dy): let([x 600 y 300 a (600 + (dx - g.at.0)) b (300 + (dy - g.at.1))] let-go(move(press(g x y) a b) a b))
+defn rub(g): reduce(\(if(_1.laid move(_1 _2.0 _2.1) _1)) g for([row range(6) x [350 870]] vector(x (166 + (row * 64)))))
+defn printed(g i dx dy): rub(lay(take(g i) dx dy))
+
+g0 =: edo/print-start(nil)
+taken =: take(g0 0)
+near =: lay(taken 3 2)
+askew =: lay(taken 10 -4)
+away =: lay(taken -40 0)
+key-done =: rub(near)
+colours =: printed(printed(printed(key-done 1 0 0) 2 10 -4) 3 0 0)
+half =: move(near 600 300)
+
+# Within the town.
+one =: first(stalls(busy))
+opened =: open-game(busy "print" one.key)
+won =: game-won(assoc-in(opened ["play" "state"] colours) "print")
+facing =: merge(busy hash-map("cam" cam-of(busy.grid opened.play.eye)))
+there =: first(filter(\(_.0 == "print") game-spots(busy)))
+at =: cam3-project(facing.cam nth(there 2) W H)
+on-it =: game-near(facing hash-map("x" at.0 "y" at.1))
+
+=>: check(
+  expect("a stall of prints stands by a busy bridge, and none by a lonely one" vector(count(stalls(busy)) count(stalls(bridge))) [1 0])
+  expect("nothing can be printed before the lines" mapv(\(boolean(edo/can-take?(g0 _))) range(4)) [true false false false])
+  expect("the sheet comes in beside its marks" vector(taken.now taken.laid (p-dist(taken.at [0 0]) > 30)) [0 false true])
+  expect("near its marks it slides into them" vector(near.laid near.at) [true [0 0]])
+  expect("a little farther it lies askew" vector(askew.laid askew.at) [true [10 -4]])
+  expect("and too far off it isn't laid" vector(away.laid away.at) [false [-40 0]])
+  expect("what is said at the end leaves room for the stamp" (text-width(edo/PRINT-WORDS.done hash-map("font" edo/CULTURE.font "size" 17)) < 578) true)
+  expect("rubbing covers a part at a time" (0 < count(half.rubbed) < 60) true)
+  expect("and prints once the back is rubbed" vector(key-done.done key-done.now key-done.won) [[[0 [0 0]]] nil false])
+  expect("then every colour can be had, but not the lines again" mapv(\(boolean(edo/can-take?(key-done _))) range(4)) [false true true true])
+  expect("a block that lay askew printed askew" colours.done [[0 [0 0]] [1 [0 0]] [2 [-10 4]] [3 [0 0]]])
+  expect("four blocks make a print" mapv(\(boolean(_.won)) vector(colours printed(printed(key-done 1 0 0) 2 0 0))) [true false])
+  expect("another block can be had until the sheet lies" vector(take(taken 0).now take(lay(take(key-done 1) -60 0) 2).now take(lay(take(key-done 1) 0 0) 2).now) [0 2 1])
+  expect("a fresh sheet has nothing on it" dissoc(press(key-done 900 480) "sound") edo/PRINT-START)
+  expect("a click on the stall opens it" vector(on-it.id on-it.on) ["print" true])
+  expect("the town's album has it when it is done" contains?(found-in(won) "print") true)
+  expect("and the town itself is as it was" vector(won.lines won.trees) vector(busy.lines busy.trees))
+  expect("all it says is translated" for([text concat(edo/BLOCKS ["A fresh sheet"] map(\(edo/prompt(_ nil)) [g0 taken near half key-done]) [edo/prompt(colours 1)]) :when nil?(get-in(engine-lang ["tables" "zh-TW" str("edo." text)]))] text) []))

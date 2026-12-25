@@ -1,0 +1,201 @@
+!ys-0
+
+# The game at a stall that sells prints: a colour print, made from its four blocks. One is chosen,
+# the sheet is laid into its marks and its back is rubbed, and then the next. A sheet laid a little
+# askew prints a little askew. As src/47-games.ys plays it, it knows nothing of the town.
+#
+#   {"done" [[block [x y]] ...] what is printed, and how far off its place it came out
+#    "now" the block under the sheet, "at" [x y] how far the sheet lies from its marks, "laid" whether it
+#    was let go there, "hold" [x y] from the hand to it, "rubbed" set of cells, "was" [x y] of the hand}
+
+edo/SHEET =:: [360, 146, 500, 360]
+edo/BLOCKS =:: [Lines, Yellow, Red, Blue]
+edo/CELL =: 20                       # pixels a side
+edo/CELLS-X =: 25
+edo/CELLS-Y =: 18
+edo/BAREN =: 46                      # how far round the hand it rubs
+edo/RUBBED-ENOUGH =: 0.93            # of the cells
+edo/IN-MARKS =: 5                    # pixels: so near it slides into its marks
+edo/NEAR-MARKS =: 16                 # so near it can be left lying
+
+edo/PRINT-START =:: {done: [], now: null, at: [0, 0], laid: false, hold: null, rubbed: null, was: null, won: false}
+defn edo/print-start(_): edo/PRINT-START
+
+defn edo/block-rect(i): vector(258 (146 + (i * 92)) 80 58)
+edo/FRESH =:: [892, 472, 130, 34]
+defn edo/printed?(g i): some(\(_.0 == i) g.done)
+# The lines come first, as they show where each colour belongs.
+defn edo/can-take?(g i): not(g.laid) && not(edo/printed?(g i)) && ((i == 0) || edo/printed?(g 0))
+
+defn edo/sheet-rect(g): let([[x y w h] edo/SHEET] vector((x + g.at.0) (y + g.at.1) w h))
+
+# The cells round a point of the sheet.
+defn edo/cells-round(x y):
+  a =: (x - edo/SHEET.0) / edo/CELL
+  b =: (y - edo/SHEET.1) / edo/CELL
+  r =: edo/BAREN / edo/CELL
+  =>:
+    for [i range(max(0 int(floor((a - r)))) min(edo/CELLS-X (int(floor((a + r))) + 1))) j range(max(0 int(floor((b - r)))) min(edo/CELLS-Y (int(floor((b + r))) + 1))) :when (p-dist(vector((i + 0.5) (j + 0.5)) vector(a b)) < r)]:
+      i + (j * edo/CELLS-X)
+
+defn edo/take-block(g i): merge(g hash-map("now" i "at" [20 -36] "laid" false "hold" nil "rubbed" hash-set() "was" nil "sound" "tok"))
+
+# The sheet before it lies: it goes with the hand, and by the arrow keys.
+defn edo/lay-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  tap =: fn([more less] (if(more 2 0) - if(less 2 0)))
+  hold =: cond((m.pressed && within?(edo/sheet-rect(g) m)) vector((g.at.0 - m.x) (g.at.1 - m.y)) (m.down || m.released) g.hold true nil)
+  at =: if(hold vector((m.x + hold.0) (m.y + hold.1)) vector((g.at.0 + tap(p.right p.left)) (g.at.1 + tap(p.down p.up))))
+  at =: vector(clamp(at.0 -90 24) clamp(at.1 -90 60))
+  off =: p-dist(at [0 0])
+  let-go =: (hold && not(m.down)) || p.enter || p.space
+  =>: cond(
+    not((let-go && (off < edo/NEAR-MARKS))) merge(g hash-map("at" at "hold" when(m.down hold)))
+    true merge(g hash-map("at" if((off < edo/IN-MARKS) [0 0] at) "hold" nil "laid" true "sound" "tok")))
+
+defn edo/rub-step(g in):
+  m =: in.mouse
+  here =: vector((m.x - g.at.0) (m.y - g.at.1))
+  # A quick hand leaves no gaps.
+  from =: g.was || here
+  n =: 1 + int(floor((p-dist(from here) / 30)))
+  rubbed =: if(m.down into(g.rubbed mapcat(\(let([q p-lerp(from here (_ / n))] edo/cells-round(q.0 q.1))) range(1 (n + 1)))) g.rubbed)
+  =>: if((count(rubbed) < (edo/RUBBED-ENOUGH * edo/CELLS-X * edo/CELLS-Y))
+    merge(g hash-map("rubbed" rubbed "was" when(m.down here)))
+    let([done conj(g.done vector(g.now vector((0 - g.at.0) (0 - g.at.1))))] merge(g hash-map("done" done "now" nil "at" [0 0] "laid" false "rubbed" nil "was" nil "sound" "pluck" "won" (count(done) == count(edo/BLOCKS))))))
+
+defn edo/print-step(g in):
+  g =: assoc(g "sound" nil)
+  m =: in.mouse
+  i =: when(m.pressed first(filter(\(within?(edo/block-rect(_) m) && edo/can-take?(g _)) range(count(edo/BLOCKS)))))
+  cond:
+    (m.pressed && within?(edo/FRESH m)): assoc(edo/PRINT-START "sound" "tok")
+    (i && (i != g.now)): edo/take-block(g i)
+    nil?(g.now): g
+    g.laid: edo/rub-step(g in)
+    else: edo/lay-step(g in)
+
+# ---- the picture
+
+# assets/print.png has the four blocks (tools/eaveline_print.py), white where each prints.
+defshader-fn edo/pressed(uv off k):
+  p =: uv - off
+  q =: clamp(p vec2(0.003 0.004) vec2(0.997 0.996))
+  in =: step(0 p.x) * step(p.x 1) * step(0 p.y) * step(p.y 1)
+  # Water colour on damp paper: never quite even.
+  grain =: 0.93 + (0.07 * noise2((uv * 160)))
+  =>: in * grain * pow(image("print" ((q + vec2(mod(k 2) floor((k / 2)))) / 2)).r 0.4545)
+
+# Inks lie over each other like coloured glass, so blue over yellow comes out green.
+defshader edo/print(uv color):
+  ink =: param(vec4)
+  now =: param(vec4)
+  lines =: param(vec2)
+  yellow =: param(vec2)
+  red =: param(vec2)
+  blue =: param(vec2)
+  rub =: smoothstep(0.1 0.9 image("rubbed" uv).r)
+  k =: clamp((ink + (now * rub)) 0 1)
+  c =: color.rgb
+  c =: c * mix(vec3(1 1 1) vec3(0.87 0.48 0.06) (k.y * edo/pressed(uv yellow 1)))
+  c =: c * mix(vec3(1 1 1) vec3(0.76 0.08 0.045) (k.z * edo/pressed(uv red 2)))
+  c =: c * mix(vec3(1 1 1) vec3(0.045 0.2 0.42) (k.w * edo/pressed(uv blue 3)))
+  c =: c * mix(vec3(1 1 1) vec3(0.012 0.01 0.012) (k.x * edo/pressed(uv lines 0)))
+  # What waits to be rubbed is a little darker, or it wouldn't show where a block prints nothing.
+  c =: c * mix(vec3(1 1 1) vec3(0.9 0.88 0.84) ((now.x + now.y + now.z + now.w) * (1 - rub)))
+  =>: vec4(c color.a)
+
+# How far block i came out off its place, as parts of the sheet.
+defn edo/askew(done i):
+  d =: first(filter(\(_.0 == i) done))
+  =>: if(d vector((first(d.1) / edo/SHEET.2) (second(d.1) / edo/SHEET.3)) [0 0])
+
+# A sheet with the blocks `done` printed on it, and `now` as far as it is rubbed.
+defn edo/print-view(rect done now color):
+  part =: \(edo/askew(done _))
+  =>: hash-map("rect" rect "color" color "shader" "edo/print" "params" hash-map(
+    "ink" mapv(\(if(some(fn([d] (d.0 == _)) done) 1 0)) range(4))
+    "now" mapv(\(if((_ == now) 1 0)) range(4))
+    "lines" part(0) "yellow" part(1) "red" part(2) "blue" part(3)))
+
+defn edo/says(text): voiced({"culture" "edo"} text)
+
+# What the hand has rubbed, a pixel a cell; the shader reads it smoothly.
+defn edo/rubbed-view(g):
+  =>: hash-map("canvas" "rubbed" "size" vector(edo/CELLS-X edo/CELLS-Y) "background" "#000000"
+    "draw" if(seq(g.rubbed) vector(hash-map("rects" vec(mapcat(\(vector(rem(_ edo/CELLS-X) quot(_ edo/CELLS-X) 1 1)) sort(g.rubbed))) "color" "#ffffff")) []))
+
+# A block of cherry wood, with the two marks that the sheet goes into: a corner and a straight edge.
+defn edo/block-view(g):
+  x y w h =: edo/SHEET
+  r =: x + w
+  b =: y + h
+  mark =: \(hash-map("rects" _ "color" _2))
+  =>: vector(
+    hash-map("rect" vector((x - 14) (y - 10) (w + 34) (h + 28)) "color" "#b98352" "radius" 3)
+    hash-map("rects" vec(mapcat(\(vector((x - 14) (y + 6 + (_ * 27) + (8 * luck(_ 3))) (w + 34) 1.5)) range(14))) "color" [0.42 0.25 0.12 0.35])
+    edo/print-view(edo/SHEET vector(vector(g.now [0 0])) nil "#c99a68")
+    mark(vector(r (b - 44) 9 53 (r - 44) b 53 9 (x + 96) b 90 9) "#7a4a28")
+    hash-map("rect" vector((x - 14) (y - 10) (w + 34) (h + 28)) "color" INK "fill" false "line" 2 "radius" 3))
+
+defn edo/prompt(g since):
+  =>: cond(
+    since "Every sheet comes out a little different."
+    (g.laid && empty?(g.rubbed)) "Now rub the back of the sheet, all over."
+    g.laid "Rub on, until the colour is everywhere."
+    g.now "Drag the sheet until its corner sits in the mark."
+    empty?(g.done) "Take the block with the lines."
+    true "Take a colour. The lightest usually came first.")
+
+defn edo/block-choice(g i):
+  r =: edo/block-rect(i)
+  on =: g.now == i
+  =>: vector(
+    edo/print-view(r vector(vector(i [0 0])) nil if((on || edo/can-take?(g i)) "#c99a68" "#a5947d"))
+    hash-map("rect" r "color" if(on SEAL INK) "fill" false "line" if(on 4 2))
+    word(edo/says(nth(edo/BLOCKS i)) (r.0 + 40) (r.1 + 61) 15 {"align" "center"})
+    when(edo/printed?(g i) hash-map("circle" vector((r.0 + 80) r.1 9) "color" SEAL)))
+
+defn edo/print-game-view(g since):
+  sheet =: edo/sheet-rect(g)
+  lies =: some?(g.now)
+  paper =: if((lies && not(g.laid)) [0.965 0.93 0.85 0.86] "#f6edd9")
+  =>: concat(
+    vector(edo/rubbed-view(g))
+    when(lies edo/block-view(g))
+    vector(
+      hash-map("rect" vector((sheet.0 + 5) (sheet.1 + 6) sheet.2 sheet.3) "color" [0.1 0.06 0.03 0.3])
+      edo/print-view(sheet g.done g.now paper))
+    mapcat(\(keep(identity edo/block-choice(g _))) range(count(edo/BLOCKS)))
+    when((g.laid && g.was) vector(
+      hash-map("circle" vector((g.was.0 + g.at.0) (g.was.1 + g.at.1) 32) "color" "#3a2a20")
+      hash-map("circle" vector((g.was.0 + g.at.0) (g.was.1 + g.at.1) 27) "color" "#6b5138")))
+    paragraphs({"culture" "edo"} vector(edo/prompt(g since)) 892 150 134 17 25 0)
+    when(not(since) button-view(edo/FRESH edo/says("A fresh sheet") false)))
+
+edo/PRINT-WORDS =::
+  ask: One block prints one colour. Lay the sheet into the marks of each, rub its back, and see the picture come together.
+  help: A sheet that lies askew prints askew. You can always take a fresh one.
+  done: Your print is dry. The album says how such prints were made.
+  how:
+  - The lines come first, as they show the carver and the printer where each colour belongs.
+  - Then the light colours before the dark ones. Where blue falls on yellow you get green, without a block of its own.
+  page:
+  - Four trades made a colour print. A publisher had the idea and paid, an artist drew the lines, a carver cut one block for them and one for each colour, and a printer laid every sheet on all of them in turn. Two marks cut into each block, the kento, kept the colours in their places.
+  - 'Prints in many colours came up about 1765, when rich lovers of poetry in Edo had calendars made to give to each other. They were no treasure later: about 1800 a large one cost some 20 mon. A first run was about 200 sheets.'
+  - 'A real block is cut the other way round, and the printer sees the back of the sheet; here you look through it. That the lightest colour came first is known only from search results. This picture was painted for the game by an image model, and the cat is ours.'
+  - 'Read more: Japanese Wikipedia on ukiyo-e and nishiki-e, and the British Museum on how to make a woodblock print.'
+
+# "piece" is what it hangs on and "spot" where, in metres along it, up and out.
+edo/PRINT =: hash-map(
+  "piece" "print-stall"
+  "spot" [1.5 1.62 0.9]
+  "sign" "絵"
+  "name" "A stall of colour prints"
+  "title" "錦絵"
+  "words" edo/PRINT-WORDS
+  "start" edo/print-start
+  "step" edo/print-step
+  "view" edo/print-game-view
+  "buttons" ["In what order" "Hide the order" "About colour prints"])
