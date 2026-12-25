@@ -111,3 +111,16 @@ Each comes on his night and leaves in the same order, one a day, from 25 Decembe
   Icelandic clothes of wool; the red and white suit is recent (read, the page on Christmas in Iceland).
 - **Copyright**: the poet Jóhannes úr Kötlum died in 1972, so his poems of 1932 on the Lads and on the cat are probably protected until the end of 2042. The translation
   and the pictures have rights of their own, not looked up. Names and legend are free. Don't quote the poems or draw after their pictures.
+
+## Lakes
+
+Looked up on 2026-12-25.
+
+- **Mývatn**, in the north: 37 km², on average 2.5 m deep and at most 4.5 m. Some of its islands are craters without a volcano below them, made by
+  steam when lava ran over wet ground. That they are low round cones with a hollow top is a guess. In summer fifteen kinds of duck breed there, and farms gather their eggs and leave at least four in a nest (read,
+  [Wikipedia](https://en.wikipedia.org/wiki/M%C3%BDvatn)). No building on an island was found, so an island is bare (guess): grass and birds in
+  summer, snow in the ice in winter, when this place is set.
+- **Winter fishing through the ice** grew from the late 18th century. The holes were made with a spiked tool, and in spring people
+  also fished from boats anchored at the edge of the ice (excerpt, [timarit.is](https://timarit.is/page/2236666)). So some farms on a lake had a boat (guess).
+- **The boat**: open and rowed, like those at sea (guess). Its size was not found.
+- **Ice in the game**: people and sledges on a frozen lake, and floes only in spring at the edge, are a guess. Riding over ice was looked for and not found.

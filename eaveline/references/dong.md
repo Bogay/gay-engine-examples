@@ -90,3 +90,15 @@ Looked up on 2026-12-25.
   Written records go back to the Ming dynasty. On the FAO's list since 2011 (excerpts,
   [FAO](https://www.fao.org/giahs/giahs-around-the-world/china-dong-rice-fish-duck-system/en) and
   [a review of 2023](https://www.mdpi.com/2071-1050/15/3/1910)).
+
+## Fish ponds
+
+Looked up on 2026-12-25.
+
+- Many villages have ponds dug before and behind the houses, and beside them granaries of two floors on posts. The ponds hold fish and
+  water against fire (excerpt, [UNESCO](https://whc.unesco.org/document/206785)).
+- At the ponds also stand racks of fir like ladders, on which the ears of rice dry for 20 to 30 days before they go into the granary (excerpts,
+  [ihchina.cn](https://www.ihchina.cn/news_1_details/11438.html),
+  [University of Hong Kong](https://mmea.hku.hk/?p=1677)).
+- **Over the water or beside it?** Both sources say beside. A granary on posts right over the water is a guess. No size was found.
+- No lake, no island and no boat were found. What belongs at the water here is a rack or a granary at the edge of the pond.

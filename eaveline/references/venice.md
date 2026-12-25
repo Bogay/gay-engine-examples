@@ -51,3 +51,27 @@ Seen in the painting:
 
 From a text (read, [Wikipedia](https://en.wikipedia.org/wiki/Venetian_Gothic_architecture)): a palace had a portico on its canal, where goods were
 loaded and unloaded. The ground floor was for business and storage and has few rooms; the main hall lies over it, in the middle, and gets its light from the large windows of the front.
+
+## Lagoon and island
+
+Looked up on 2026-12-25.
+
+| Island | Size | What stood there; that it still did about 1500 is a guess | Status, source |
+|---|---|---|---|
+| San Francesco del Deserto | about 4 ha | a hermitage of 1220, founded by Francis, then a house of Franciscans | read, [Wikipedia](https://en.wikipedia.org/wiki/San_Francesco_del_Deserto) |
+| San Michele | 17.6 ha today; about 1500 not found | a monastery; its church by Codussi, 1469, was the first of the Renaissance in Venice; travellers and fishermen landed here | read, [Wikipedia](https://en.wikipedia.org/wiki/Isola_di_San_Michele) |
+| San Giorgio in Alga | not found | a monastery since about 1000, canons since 1404 | read, [Wikipedia](https://en.wikipedia.org/wiki/San_Giorgio_in_Alga) |
+| San Giorgio Maggiore | not found | Benedictines since 982; the church of today was begun in 1566. A bell tower of 1467 (excerpt, [Images of Venice](https://imagesofvenice.com/san-giorgio-maggiore/)) | read, [Wikipedia](https://en.wikipedia.org/wiki/San_Giorgio_Maggiore) |
+
+- **How such an island looks**: San Giorgio Maggiore in de' Barbari's
+  [view of 1500](https://commons.wikimedia.org/wiki/File:Jacopo_de%27_Barbari_-_View_of_Venice_-_alternative.jpg) (looked at in a small
+  copy, so no fine detail). The buildings crowd at one end round a slim bell tower with a pointed top. The larger part is
+  garden, in walled plots with long straight beds. The edge runs straight, with sharp corners; on the near side a strip of bare bank lies outside the wall.
+- **How one gets there**: by boat only. That view shows no bridge, and small boats off the island. Whether they landed at steps, at a jetty or
+  under a roof was not found.
+- **Boats**: the sandolo is flat-bottomed, lighter and simpler than a gondola, rowed by one standing at the stern (read,
+  [Wikipedia](https://en.wikipedia.org/wiki/Sandolo)); 7 to 9 m long, its name known since 1292. The caorlina
+  carried fruit and vegetables from the islands to the market and looks the same in prints of the 16th century (excerpts,
+  [Regata Storica](https://www.regatastoricavenezia.it/en/historical-regatta-boats/)). Hopkinson Smith wrote in 1897 that the sandolo's form is modern
+  (read, the page on the sandolo), so for 1500 its exact shape is a guess.
+- Water between the islands is shallow, with marks along the deep channels (guess: not looked up).

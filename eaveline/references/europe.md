@@ -51,3 +51,28 @@ Looked up on 2026-12-25.
   [encyclopedia.com](https://www.encyclopedia.com/science/encyclopedias-almanacs-transcripts-and-maps/development-canal-locks) and others).
 - **Skeps**: baskets set down with the opening below, first of wicker with mud and dung, after the Middle Ages nearly all of straw. Nothing is
   inside, and hives were often destroyed for the honey (read, [Wikipedia](https://en.wikipedia.org/wiki/Beehive)).
+
+## Lake and island
+
+Looked up on 2026-12-25. Castles and churches stood on islands.
+
+| What | Size | Status, source |
+|---|---|---|
+| **A castle in a lake**: Trakai, Lithuania, done about 1409 | keep of six floors, 35 m; walls 2.5 m thick; hall 10 x 21 m; three corner towers; red brick on stone. What stands is rebuilt, mostly from 1946 to 1961 | read, [Wikipedia](https://en.wikipedia.org/wiki/Trakai_Island_Castle) |
+| **A toll castle in a river**: Pfalzgrafenstein on the Rhine | the island's castle covers 51 x 21 m; a five-sided tower of 1327, 36 m; a six-sided wall round it since about 1340; its outer works are of 1607 and its cap of 1714 | read, [Wikipedia](https://en.wikipedia.org/wiki/Pfalzgrafenstein_Castle) |
+| **A house in a small lake**: Egeskov, Denmark, 1554 | two long houses joined by a wall over 1 m thick, on oak piles in water up to 5 m deep | read, [Wikipedia](https://en.wikipedia.org/wiki/Egeskov_Castle) |
+| **A church on an island**: Bled, Slovenia | the lake 2.1 x 1.4 km; tower 52 m; 99 steps up to the church. All later than 1500: the church as it is now is of the late 17th century, the steps of 1655 | read, [Wikipedia](https://en.wikipedia.org/wiki/Lake_Bled) |
+| **A convent on an island**: Frauenchiemsee, Bavaria | 15.5 ha; a bell tower that stands by itself, probably 12th century, its onion top only of 1626 | read, [Wikipedia](https://en.wikipedia.org/wiki/Frauenchiemsee) |
+
+- **How one gets there.** Boringholm in Denmark, 1368, a wooden castle on a mound, had two bridges of up to 50 m (excerpt,
+  [VisitDenmark](https://www.visitdenmark.com/denmark/plan-your-trip/boringholm-medieval-castle-ruins-gdk1087425)); Alūksne in Latvia, 1342, one of 120 m
+  that could be drawn up (excerpt, [celotajs.lv](https://www.celotajs.lv/en/e/aluksnes_viduslaiku_pils)). Egeskov had a drawbridge and nothing else (read). The Pfalzgrafenstein had
+  no bridge: a boat from Kaub on the bank (read). For Trakai nothing was found. That a church or a convent on an island had only boats is a
+  guess from Bled and Frauenchiemsee.
+- **Boats.** The pletna of Bled is flat-bottomed, about 7 x 2 m (excerpt, [RTV SLO](https://www.rtvslo.si/news-in-english/slovenia-revealed/lake-bled-is-the-home-of-a-unique-boat/351783)),
+  one rower standing with two oars; most historians date the first to 1590 (read, [Lake Bled](https://en.wikipedia.org/wiki/Lake_Bled)). Cargo on Lake Constance went in flat boats without a keel, with one square sail: the wreck of
+  Immenstaad, 14th century (excerpt, Hakelberg 1996, no length found). Fishermen used dugouts: one from Lower Saxony, cut about 931, is 7 x 1.15 m
+  (excerpt, [Kulturerbe Niedersachsen](https://kulturerbe.niedersachsen.de/objekt/record_kuniweb_675994/3/-/)), and on the Mondsee in Austria they
+  lasted into our time (excerpt, [Salzkammergut](https://www.salzkammergut.at/en/oesterreich-poi/detail/430014626/mondseer-einbaum.html)).
+- For southern Germany about 1500 a small castle in the water with a wooden bridge, a chapel with a boat landing, and dugouts and flat boats fit
+  best. That is a guess: of these examples only Frauenchiemsee lies there.

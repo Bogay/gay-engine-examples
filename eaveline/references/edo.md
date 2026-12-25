@@ -121,3 +121,33 @@ Looked up on 2026-12-25.
   best from the 1790s to the 1830s, often about 205 x 185 mm, on special paper with blind embossing and imitation gold and silver (read,
   [en.wikipedia](https://en.wikipedia.org/wiki/Surimono)).
 - **A guess**: how the town fades into the paper, and that a view of a town would be on one. The player's words stand where the poems were.
+
+## Lake and island
+
+Looked up on 2026-12-25. The pattern is Shinobazu, the pond below the temple hill of Ueno.
+
+![The island in Shinobazu pond](photos/edo-shinobazu-island.jpg)
+
+From Hiroshige's print
+[the whole of Shinobazu pond](https://commons.wikimedia.org/wiki/File:東都名所_不忍之池全図_中島弁財天社.jpeg), no date given (he died in 1858),
+National Diet Library, public domain, cut out and made smaller. Seen in it:
+
+- **Tea houses ring the island**: one row of low houses with brown-red roofs, side by side along the shore. Their fronts face the water, open, with
+  a veranda on posts in the pond and guests on it.
+- **The hall** stands free in the yard inside the ring: red posts and rail, a veranda all round, a blue-green hip-and-gable roof. Beside it are stone
+  lanterns, dark pines and a second, smaller red hall.
+- **A second, tiny island** with a rough stone wall round it has steps and a small shrine under a tree; a pine leans out over the water on props. A
+  short wooden bridge with a slight arch joins it to the large one, where a torii stands before it.
+- **The shore** is a broad bare path with walkers and a row of cherries, no wall. Lotus leaves lie scattered on open water.
+- **One small boat**, narrow and flat, with one or two people. The bridge to the bank lies outside the picture.
+
+- **The pond** is about 2 km round and 11 ha today (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/不忍池)). No size was found for the Edo period, nor for the island or its hall.
+- **The island is made by hand**, by Mizutani Katsutaka, a lord, and stands for Chikubushima in Lake Biwa. On it is a hall of Benzaiten. The hall
+  of the Edo period had a hip-and-gable roof (入母屋造) and burned in 1945; the eight-sided one of today is of concrete, 1958 (read,
+  [ja.wikipedia on Kan'ei-ji](https://ja.wikipedia.org/wiki/寛永寺)). So the game's hall is not eight-sided.
+- **One way across.** At first people came by boat only. In 1672 a stone bridge was built from the island to the east; the bridge to the
+  west is of 1907 (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/不忍池)). So an island has a boat landing or one bridge, not a path right across.
+- **Boats for hire** came in 1931 by the Japanese page, in 1939 by [the English one](https://en.wikipedia.org/wiki/Shinobazu_Pond) (read). What
+  the small boat in the print was for is not known.
+- **Lotus** nearly fills the southern part in summer. Young roots were a gift to the shogun, and tea houses round the pond sold rice with
+  lotus (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/不忍池)).
