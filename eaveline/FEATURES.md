@@ -77,6 +77,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Turn a row's front round, F over it | row, `"1 @600,370" "1 f" "90"` | the plain backs face the view |
 | A picture with the town in it, P; open one, O | `tests/picture.ys`; for the whole way run in a window with `GAY_ENGINE_DIALOG=/tmp/a.png`, which answers both dialogs | the PNG has no seals and a chunk `eaVe`; O puts the town down as it was |
 | A postcard with a front, words and the town in a stamp, Shift+P | `tests/postcard.ys`, `tests/short.ys`; a recording with `"keys": {"shift": true, "p": true}` and `"pressed": {"p": true}` in a line opens the page in `gay shot`; for the saved picture run in a window with `GAY_ENGINE_DIALOG=/tmp/a.png` | the page with both sides; the PNG is the front above the back, and O opens it, and a small JPEG of it |
+| The sum on a postcard's back (`src/73-riddles.ys`) | `tests/riddles.ys` works out each answer. A new sum goes at the end of `RIDDLES`, as a town's text keeps its place in that list, with a figure in `FIGURES` |
 | A short link and its small stamp on the front, off at first | `tests/link.ys`, with the server's answers put in by hand; `eaveline-post/` run beside the game and `--server eaveline-post=http://127.0.0.1:8791` for the real thing |
 | Copy a town, Ctrl+C; paste one, Ctrl+V | `"1 ctrl+c"`; pasting only in a test, `paste-town(s text)` | the hint says it is copied |
 

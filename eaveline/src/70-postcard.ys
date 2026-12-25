@@ -5,7 +5,7 @@
 # the back, so that both sides stay together, or as the front alone. The words are drawn on the card and are
 # sent nowhere; the town is sent only for a short link (src/71-link.ys). The town goes on living while the page is open, and can be turned by dragging its picture.
 #
-#   s.post    {"front" its id  "both" with the back  "ui" of the text field  "words" "stamp" "drag"}, or nil
+#   s.post    {"front" its id  "both" with the back  "ui" of the text field  "words" "riddle" "stamp" "drag"}, or nil
 #   s.penned  what was last written and chosen, for the next card
 #
 # Its canvases: "face" is the town, "post-front" and "post-back" the two sides, and "postcard" both together.
@@ -13,8 +13,9 @@
 BACK =:: [1280, 720]
 BACK-PAPER =: "#efe0bd"
 MOST-WORDS =: 240
-WORDS-AT =:: [830, 200, 402, 140]
-LINK-AT =:: [830, 400, 402, 34]
+WORDS-AT =:: [830, 200, 402, 104]
+RIDDLE-AT =:: [830, 356, 402, 34]     # a click takes the next sum
+LINK-AT =:: [830, 398, 402, 34]
 SHOW =:: [44, 44, 756, 632]           # where the card is shown
 SAVE-AT =:: [830, 622, 196, 34]
 CLOSE-AT =:: [1036, 622, 196, 34]
@@ -31,9 +32,11 @@ defn open-postcard(s):
     then: s
     else:
       last =: s.penned || {}
-      =>: merge(s hash-map("mark" nil "point" nil "over" nil "note" nil "post" hash-map("front" (last.front || "full") "both" true "words" (last.words || "") "ui" ui-new() "stamp" stamp-of(card-text(s)))))
+      s =: merge(s hash-map("mark" nil "point" nil "over" nil "note" nil "post" hash-map("front" (last.front || "full") "both" true "words" (last.words || "") "riddle" last.riddle "ui" ui-new())))
+      # The text has the sum too, so the card has to be there first.
+      =>: assoc-in(s ["post" "stamp"] stamp-of(card-text(s)))
 
-defn close-postcard(s): merge(s hash-map("post" nil "over" nil "note" nil "penned" select-keys(s.post ["front" "words"])))
+defn close-postcard(s): merge(s hash-map("post" nil "over" nil "note" nil "penned" select-keys(s.post ["front" "words" "riddle"])))
 
 # The town may have been turned since the page was opened, and the stamp says how it is seen.
 defn save-postcard(s):
@@ -48,7 +51,7 @@ defn save-card(s text):
 # ---- the page
 
 defn front-rect(i): vector((830 + (206 * rem(i 2))) (92 + (42 * quot(i 2))) 196 34)
-defn both-rect(i): vector((830 + (206 * i)) 358 196 34)
+defn both-rect(i): vector((830 + (206 * i)) 314 196 34)
 
 # Where the sides are shown, each as large as it can be: below each other, or beside for an upright front.
 defn show-rects(s):
@@ -76,6 +79,7 @@ defn post-under(s m):
     front vector("post" "front" front)
     within?(both-rect(0) m) ["post" "both" true]
     within?(both-rect(1) m) ["post" "both" false]
+    within?(RIDDLE-AT m) ["post" "riddle"]
     (s.server && within?(LINK-AT m)) ["post" "link"]
     within?(SAVE-AT m) ["post" "save"]
     within?(CLOSE-AT m) ["post" "close"]
@@ -86,6 +90,10 @@ defn post-chosen(s [_ what more]):
   cond:
     (what == "front"): assoc-in(s ["post" "front"] nth(fronts-of(s) more).id)
     (what == "both"): assoc-in(s ["post" "both"] more)
+    (what == "riddle"):
+      # It stands on the back, and in the stamp.
+      s =: assoc(s "post" merge(s.post hash-map("both" true "riddle" next-riddle(when(s.post.both s.post.riddle)))))
+      =>: assoc-in(s ["post" "stamp"] stamp-of(card-text(s)))
     (what == "link"): switch-link(s)
     (what == "save"): save-postcard(s)
     (what == "close"): close-postcard(s)
@@ -126,17 +134,20 @@ defn back-view(s):
   title =: spoken("Post card")
   wide =: if(p.stamp (BACK.0 - (106 + stamp-wide(p.stamp))) 1168)
   y =: BACK.1 - 102
+  # A sum takes the lower half, and what stands above it gets smaller.
+  sum =: p.riddle
   =>: concat(
     vector(
       line-at(title 56 40 40 font)
       line-at("EAVELINE" (56 + wide-of(title 40 font) + 20) 62 17 font {"color" "#7c3a2a"}))
     if(front.says
       concat(
-        vector(typed-in(place-name(s) 56 200 104 font wide))
-        map-indexed(\(typed-in(_2 60 (344 + (_1 * 44)) 29 font wide)) concat(place-parts(s) keep(identity [season-word(s)]))))
+        vector(typed-in(place-name(s) 56 if(sum 118 200) if(sum 64 104) font wide))
+        map-indexed(\(typed-in(_2 60 if(sum (204 + (_1 * 32)) (344 + (_1 * 44))) if(sum 22 29) font wide)) concat(place-parts(s) keep(identity [season-word(s)]))))
       concat(
-        map(\(hash-map("rect" vector(56 (152 + (_ * 52)) wide 1) "color" [0.17 0.14 0.13 0.22])) range(8))
-        lines-view(s p.words 60 114 (wide - 8) [[27 52 8] [22 34.7 12] [18 26 16]] INK)))
+        map(\(hash-map("rect" vector(56 (152 + (_ * 52)) wide 1) "color" [0.17 0.14 0.13 0.22])) range(if(sum 4 8)))
+        lines-view(s p.words 60 114 (wide - 8) if(sum [[27 52 4] [22 34.7 6] [18 26 8] [15 20.8 10]] [[27 52 8] [22 34.7 12] [18 26 16]]) INK)))
+    when(sum riddle-view(s sum 56 330 wide 274))
     place-seal(s 56 y 58)
     vector(
       typed-in(place-line(s) 130 (y + 2) 18 font (wide - 74)))
@@ -195,6 +206,7 @@ defn postcard-page(s):
     ui-view(p.ui)
     chosen-view(both-rect(0) spoken("Front and back") p.both (s.over == ["post" "both" true]))
     chosen-view(both-rect(1) spoken("Front only") not(p.both) (s.over == ["post" "both" false]))
+    chosen-view(RIDDLE-AT if((p.both && p.riddle) spoken("On the back, {name}" {"name" spoken(riddle-by(p.riddle).name)}) spoken("No sum on the back")) (p.both && p.riddle) (s.over == ["post" "riddle"]))
     when(s.server chosen-view(LINK-AT spoken(if(s.links "Short link on the front, yes" "Short link on the front, no")) s.links (s.over == ["post" "link"])))
     map-indexed(\(line-at(_2 830 (446 + (_1 * 21)) 16 font)) told)
     button-view(SAVE-AT spoken("Save") (s.over == ["post" "save"]))

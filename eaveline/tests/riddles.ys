@@ -1,0 +1,62 @@
+!ys-0
+
+# The sums on a postcard's back: each answer worked out another way, that a town's text says which one it
+# is, and the page that asks it in the game.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+town =: unpack(s0 nth(get(s0.samples "edo") 1))
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 20 "y" 20}) more))
+defn click-at(s r): tick(s hash-map("mouse" {"x" (r.0 + 9) "y" (r.1 + 9) "down" true "pressed" true}))
+defn click(s r): click-at(tick(s hash-map("mouse" {"x" (r.0 + 9) "y" (r.1 + 9)})) r)
+defn near(a b): abs((a - b)) < 0.0005
+
+# Twelve days: every gift counted, and the dots of the figure.
+gifts =: count(for([day range(1 13) kind range(1 (day + 1)) i range(kind)] i))
+dots =: reduce(+ 0 map(\(count(_.circles) / 3) gifts-figure(0 0 1)))
+
+# The flake: the area and the edge of what the figure draws, step by step.
+defn area(pts): abs((reduce(+ 0 map(fn([[a b] [c d]] ((a * d) - (c * b))) pts concat(rest(pts) [first(pts)]))) / 2))
+defn edge(pts): reduce(+ 0 map(fn([a b] p-dist(a b)) pts concat(rest(pts) [first(pts)])))
+part =: \(area(flake(_)) / area(flake(0)))
+sum-to =: fn([n] reduce(\(_1 + (pow((4 / 9.0) _2) / 3)) 1 range(n)))
+
+# Names in a cap: every way to draw them for up to six, and the count for twelve from the two before.
+defn draws(left): if(empty?(left) [[]] mapcat(fn([a] map(\(cons(a _)) draws(remove(\(_ == a) left)))) left))
+defn own-none(n): count(filter(fn([way] every?(identity map(\(_1 != _2) way range(n)))) draws(range(n))))
+defn none(n): cond((n == 0) 1 (n == 1) 0 true ((n - 1) * (none((n - 1)) + none((n - 2)))))
+ways =: \(reduce(* 1 range(1 (_ + 1))))
+
+balls =: baubles(12)
+tilt =: 0.8660254
+card =: \(assoc-in(open-postcard(town) ["post" "riddle"] _))
+sent =: \(text-town(card-text(card(_))))
+opened =: put-down(s0 card-text(card("flake")))
+shown =: click(opened RIDDLE-SHOW)
+page =: open-postcard(town)
+turned =: vec(take(6 iterate(\(tick(click(_ RIDDLE-AT))) page)))
+plain =: short-text(pack(town))
+
+=>: check(
+  expect("twelve days bring 364 gifts, the last of them 78" [gifts dots] [364 78])
+  expect("each step makes the flake's edge 4/3 as long" every?(\(near((edge(flake((_ + 1))) / edge(flake(_))) (4 / 3.0))) range(4)) true)
+  expect("and adds 4/9 of what the last one added" every?(\(near(part(_) sum-to(_))) range(5)) true)
+  expect("which comes to 8/5" near(sum-to(60) 1.6) true)
+  expect("counted out, six draws in a hundred are 36.8" [own-none(6) none(6) int((((none(6) * 1000.0) / ways(6)) + 0.5))] [265 265 368])
+  expect("and so are twelve, near 1/e" [int((((none(12) * 1000.0) / ways(12)) + 0.5)) near((none(12) / (ways(12) + 0.0)) (1 / 2.718281828))] [368 true])
+  expect("in the figure nobody has drawn the own name" [sort(DRAWN-NAMES) some(identity map(\(_1 == _2) DRAWN-NAMES range(12)))] vector(range(12) nil))
+  expect("each bauble touches both sides, and the first the foot" [every?(fn([[_ y r]] near(((y - FIR-TOP) * 0.5) r)) balls) near((balls.0.1 + balls.0.2) FIR-FOOT)] [true true])
+  expect("and the next one, three times as small" every?(fn([[a b]] (near((a.1 - b.1) (a.2 + b.2)) && near(a.2 (3 * b.2)))) partition(2 1 balls)) true)
+  expect("those above the largest have an eighth of its area" near((reduce(+ 0 map(\(_.2 * _.2) rest(balls))) / (balls.0.2 * balls.0.2)) 0.125) true)
+  expect("the town's text says which one is on the card" map(\(sent(_.id).riddle) RIDDLES) map(\(_.id) RIDDLES))
+  expect("also on a card that begins with the last one's" let([s open-postcard(assoc(town "penned" {"riddle" "names"}))] (s.post.stamp == stamp-of(card-text(s)))) true)
+  expect("and nothing where there is none" [contains?(sent(nil) "riddle") contains?(text-town(plain) "riddle")] [false false])
+  expect("the town in it is the same" dissoc(sent("names") "riddle") sent(nil))
+  expect("nor is one told that is not there" [put-down(s0 long-text(town)).riddle open-riddle(s0 "nothing").riddle] [nil nil])
+  expect("opened from the card the town asks it, without the answer" [opened.riddle (count(opened.lines) == count(town.lines))] [{"id" "flake" "shown" false} true])
+  expect("a click shows the answer, another goes to the town" [shown.riddle.shown click(shown RIDDLE-CLOSE).riddle tick(shown {"pressed" ["escape"]}).riddle] [true nil nil])
+  expect("a click beside the page does nothing" let([s click(opened [30 200])] [some?(s.riddle) (count(s.lines) == count(opened.lines))]) [true true])
+  expect("on the page of the card a click takes the next one" map(\(_.post.riddle) turned) [nil "gifts" "flake" "names" "baubles" nil])
+  expect("a front alone has none" contains?(text-town(card-text(assoc-in(card("gifts") ["post" "both"] false))) "riddle") false)
+  expect("each is drawn on the card and on its page, with the words of every place" every?(\(count(_) > 12) for([r RIDDLES id PLACES] concat(riddle-view(hash-map("culture" id) r.id 56 330 516 274) riddle-page(hash-map("culture" id "riddle" hash-map("id" r.id "shown" true)))))) true)
+  expect("its words end above the seal" remove(nil? for([r RIDDLES id PLACES] let([low apply(max keep(\(when(_.text (_.y + _.size))) riddle-view(hash-map("culture" id) r.id 56 330 516 274)))] when((low > 612) [r.id id low])))) [])
+  expect("and on its page above the buttons" remove(nil? for([r RIDDLES id PLACES] let([low apply(max keep(\(when((_.text && (_.y < 575)) (_.y + _.size))) riddle-page(hash-map("culture" id "riddle" hash-map("id" r.id "shown" true)))))] when((low > 574) [r.id id low])))) []))
