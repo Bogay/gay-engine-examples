@@ -354,6 +354,17 @@ def street():
     write(p, 'hedge', m, h)
     tree(p); lamp(p)
 
+    # Who walks there when it is seen from above, facing +z. An arm hangs from its shoulder
+    # and a leg from its hip, at 0, so that the game can swing them.
+    m = {'coat': '#d2503f', 'scarf': '#f0c860', 'skin': '#f0c8a0', 'hair': '#4a3a34', 'hat': '#fbf3e2', 'ink': '#33283a', 'pack': '#3f7f8c', 'roll': '#e6d6a8', 'legs': '#4b5273', 'boot': '#4a3a34'}
+    w = turned(0, 0, 10, 'coat', [(0.44, 0.33), (0.72, 0.29), (1.0, 0.22), (1.1, 0.14)]) + turned(0, 0, 10, 'scarf', [(1.04, 0.2), (1.15, 0.2), (1.2, 0.14)])
+    w += turned(0, 0, 10, 'skin', [(1.15, 0.12), (1.22, 0.23), (1.42, 0.26), (1.56, 0.22)]) + turned(0, -0.05, 10, 'hair', [(1.2, 0.18), (1.32, 0.27), (1.54, 0.26)])
+    w += turned(0, 0, 14, 'hat', [(1.5, 0.44), (1.54, 0.42)]) + turned(0, 0, 10, 'hat', [(1.54, 0.27), (1.74, 0.21), (1.8, 0.1)]) + turned(0, 0, 10, 'coat', [(1.54, 0.285), (1.6, 0.27)])
+    w += [box([x - 0.025, 1.34, 0.23], [x + 0.025, 1.42, 0.265], 'ink') for x in (-0.09, 0.09)] + [box([-0.2, 0.62, -0.46], [0.2, 1.06, -0.2], 'pack'), box([-0.26, 1.06, -0.42], [0.26, 1.2, -0.24], 'roll')]
+    write(p, 'walker', m, w)
+    write(p, 'walker-arm', m, turned(0, 0, 7, 'coat', [(-0.38, 0.085), (0, 0.075), (0.04, 0.03)]) + turned(0, 0, 7, 'skin', [(-0.48, 0.05), (-0.42, 0.075), (-0.37, 0.05)]))
+    write(p, 'walker-leg', m, turned(0, 0, 7, 'legs', [(-0.44, 0.09), (0.04, 0.12)]) + [box([-0.095, -0.5, -0.1], [0.095, -0.34, 0.19], 'boot')])
+
 
 if __name__ == '__main__':
     street(); clockhouse(); cove(); moonkeep(); empty()

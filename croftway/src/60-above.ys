@@ -1,0 +1,77 @@
+!ys-0
+
+# The street seen from above: a camera that keeps its slant and follows a small figure. V goes
+# there and back, and `lift` is how far on the way it is, from 0 (the player's eyes) to 1.
+
+SLANT =: 0.73          # radians the camera looks down
+ABOVE-FOV =: 34
+EIGHTH =: 0.78539816   # the arrows turn the camera by this much
+
+# Down again it is to eyes that look the way the camera did.
+defn swap-view(s):
+  =>: if(s.above
+    assoc(s "above" false "yaw" s.cam "pitch" 0)
+    fx(assoc(s "above" true "aim" (round((s.yaw / EIGHTH)) * EIGHTH) "cam" s.yaw) hash-map("cursor" "default")))
+
+# The camera's own movements, which go on whatever the player does.
+defn ease-view(s in):
+  ease =: 1 - clojure::math/exp((-7 * in.dt))
+  =>: assoc(s
+    "lift" clamp((s.lift + (if(s.above 1.6 -1.6) * in.dt)) 0 1)
+    "cam" (s.cam + ((s.aim - s.cam) * ease)))
+
+# The way to go, as [x z] no longer than 1: the keys as the camera sees them, or toward the
+# pointer while its button is down (the figure stands in the middle of the picture).
+defn way-above(s in):
+  px =: in.mouse.x - (W / 2)
+  py =: (in.mouse.y - (H / 2)) / clojure::math/sin(SLANT)
+  held =: in.mouse.down && (v-len(vector(px py)) > 40)
+  r =: if(held px axis(in "a" "d"))
+  f =: if(held (0 - py) (axis(in "s" "w") + axis(in "down" "up")))
+  long =: max(0.001 v-len(vector(r f)))
+  sn =: clojure::math/sin(s.cam)
+  cs =: clojure::math/cos(s.cam)
+  =>: if((long < 0.5) nil vector((((f * sn) + (r * cs)) / long) (((r * sn) - (f * cs)) / long)))
+
+defn turn-toward(yaw to by):
+  off =: mod(((to - yaw) + 3.14159265) 6.2831853) - 3.14159265
+  =>: yaw + (off * by)
+
+defn walk-above(s in):
+  way =: way-above(s in)
+  pace =: SPEED * if(get(in.keys "shift") 2 1) * in.dt
+  s =: assoc(s "aim" (s.aim + (EIGHTH * (if(get(in.pressed "right") 1 0) - if(get(in.pressed "left") 1 0))))
+    "away" clamp((s.away + (get(in.mouse "wheel" 0) * 1.5)) 14 34))
+  =>: if(way
+    (let [to stepped(s (s.pos.0 + (way.0 * pace)) (s.pos.1 + (way.1 * pace)))]
+      assoc(s "pos" to "yaw" turn-toward(s.yaw clojure::math/atan2(way.0 (0 - way.1)) min(1 (12 * in.dt)))
+        "stride" (s.stride + (pace * 4.2)) "going" min(1 (s.going + (8 * in.dt)))))
+    assoc(s "going" max(0 (s.going - (8 * in.dt)))))
+
+# Where the camera is and what it looks at, on the way between the two views.
+defn camera-of(s):
+  t =: smooth-in(s.lift)
+  look =: \(vector((clojure::math/sin(_1) * clojure::math/cos(_2)) clojure::math/sin(_2) (0 - (clojure::math/cos(_1) * clojure::math/cos(_2)))))
+  eye =: vector(s.pos.0 EYE s.pos.1)
+  mid =: vector(s.pos.0 1 s.pos.1)
+  over =: mapv(\(_1 - (_2 * s.away)) mid look(s.cam (0 - SLANT)))
+  mix =: fn([a b] mapv(\(_1 + ((_2 - _1) * t)) a b))
+  =>: hash-map("at" mix(eye over) "to" mix(v3-add(eye mapv(\(_ * 8) look(if(s.above s.cam s.yaw) s.pitch))) mid)
+    "fov" (68 + ((ABOVE-FOV - 68) * t)) "back" (s.away * t))
+
+# The figure: a body, and arms and legs that swing from where they hang.
+defn figure(s night lamps):
+  part =: fn([name at swing]
+    (let [m get-in(s ["street" "models" name])]
+      hash-map("group" vec(when(m lit(drawn(m) night lamps))) "pos" at "rot" vector(swing 0 0))))
+  a =: clojure::math/sin(s.stride) * 0.65 * s.going
+  hop =: abs(clojure::math/cos(s.stride)) * 0.05 * s.going
+  =>: hash-map("pos" vector(s.pos.0 hop s.pos.1) "rot" vector(0 (3.14159265 - s.yaw) 0) "group" vector(
+    part("walker" [0 0 0] 0)
+    part("walker-arm" [-0.29 1.0 0] a) part("walker-arm" [0.29 1.0 0] (0 - a))
+    part("walker-leg" [-0.13 0.5 0] (0 - a)) part("walker-leg" [0.13 0.5 0] a)))
+
+# Every draw is told where the figure is, to keep it in sight (croft/open).
+defn seen-through(s draws):
+  walker =: vector(s.pos.0 1 s.pos.1 if((s.lift > 0.5) 1 0))
+  =>: mapv(fn([d] (if (get d "shader") (assoc-in d ["params" "walker"] walker) (if (get d "group") (assoc d "group" (seen-through s (get d "group"))) d))) draws)

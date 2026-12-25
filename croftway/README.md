@@ -8,6 +8,7 @@ yet; the four plots are files in this game.
 |---|---|
 | Walk, run | W A S D, Shift |
 | Look | the mouse (click to hold the pointer), or the left and right arrows |
+| See it from above, and back | V: a figure walks (W A S D, or hold the mouse button), the left and right arrows turn the camera, the wheel brings it nearer |
 | Look at a picture | E |
 | The first page again, change language | H, L (it starts in Traditional Chinese) |
 | Change how moods show | M: on each plot, or over the whole picture |
@@ -55,5 +56,7 @@ words:                         # the plot's texts in other languages, by the tex
   are made from their source as the game runs, some solids a tick (`job-step`).
 - The street's own texts are in `lang/`. `tools/font.py` cuts Noto Sans TC (OFL) down to the
   Chinese letters in use; run it again when a text changes.
+- `src/60-above.ys` is the view from above: a camera with a fixed slant behind a figure. What
+  stands between the two has a round hole (`croft/open` in `src/20-made.ys`).
 - `tools/plots.py` writes the models. The pictures are the games' gallery shots at 640 by 360.
 - `plugins/town/` is Stallrow's copy of Eaveline's.

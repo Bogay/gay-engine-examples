@@ -29,7 +29,8 @@ defn mine-path(id): str("user://plots/" id "/plot.yaml")
 
 defn init(env):
   s =: hash-map("pos" [0 5] "yaw" 0 "pitch" 0 "t" 0 "plots" hash-map() "street" hash-map("data" hash-map("place" STREET-PLACE) "models" hash-map())
-    "todo" [] "ways" "each" "effects" 0 "close" nil "arrange" false "pick" 0 "turn" 0 "size" 100 "making" [] "help" true)
+    "todo" [] "ways" "each" "effects" 0 "close" nil "arrange" false "pick" 0 "turn" 0 "size" 100 "making" [] "help" true
+    "above" false "lift" 0 "aim" 0 "cam" 0 "away" 24 "stride" 0 "going" 0)
   =>: apply(fx s concat(
     vector(set-locale("zh-TW"))
     mapv(\(fs-read(str("plot " _) plot-path(_))) PLOTS)
@@ -103,7 +104,19 @@ defn blocked?(s x z):
   all =: concat(get-in(s ["street" "stands"]) mapcat(\(get(_ "stands")) vals(s.plots)))
   =>: some(\((abs((_.pos.0 - x)) < 12) && (abs((_.pos.2 - z)) < 12) && hit(_)) all)
 
-defn walk(s in):
+# Where a step from s.pos to x, z ends, along a wall when there is one.
+defn stepped(s x z):
+  x =: clamp(x (0 - (WIDE + 4)) (WIDE + 4))
+  z =: clamp(z (FAR-END - 5) 12)
+  =>: cond(
+    (blocked?(s s.pos.0 s.pos.1) || not(blocked?(s x z))) vector(x z)
+    not(blocked?(s x s.pos.1)) vector(x s.pos.1)
+    not(blocked?(s s.pos.0 z)) vector(s.pos.0 z)
+    :else s.pos)
+
+defn walk(s in): if(s.above walk-above(s in) walk-inside(s in))
+
+defn walk-inside(s in):
   locked =: get-in(in ["mouse" "locked"])
   yaw =: s.yaw + if(locked (get-in(in ["mouse" "dx"] 0) * 0.0035) 0) + (axis(in "left" "right") * 1.8 * in.dt)
   pitch =: clamp((s.pitch - if(locked (get-in(in ["mouse" "dy"] 0) * 0.003) 0)) -1.1 1.2)
@@ -112,33 +125,27 @@ defn walk(s in):
   pace =: SPEED * if(get(in.keys "shift") 2 1) * in.dt
   sn =: clojure::math/sin(yaw)
   cs =: clojure::math/cos(yaw)
-  x =: clamp((s.pos.0 + (((f * sn) + (r * cs)) * pace)) (0 - (WIDE + 4)) (WIDE + 4))
-  z =: clamp((s.pos.1 + (((r * sn) - (f * cs)) * pace)) (FAR-END - 5) 12)
-  still =: (f == 0) && (r == 0)
-  stuck =: blocked?(s s.pos.0 s.pos.1)
-  to =: cond(
-    still s.pos
-    (stuck || not(blocked?(s x z))) vector(x z)
-    not(blocked?(s x s.pos.1)) vector(x s.pos.1)
-    not(blocked?(s s.pos.0 z)) vector(s.pos.0 z)
-    :else s.pos)
+  to =: if(((f == 0) && (r == 0)) s.pos
+    stepped(s (s.pos.0 + (((f * sn) + (r * cs)) * pace)) (s.pos.1 + (((r * sn) - (f * cs)) * pace))))
   =>: assoc(s "pos" to "yaw" yaw "pitch" pitch)
 
 # The plot the player stands on.
 defn here(s): first(filter(\(outside(_ s.pos.0 s.pos.1) < 0) SITES))
 
-# The picture the player stands before and looks toward, as [site exhibit].
+# The picture the player stands before and looks toward, as [site exhibit]. From above, the
+# nearest will do.
 defn before(s):
   look =: vector(clojure::math/sin(s.yaw) (0 - clojure::math/cos(s.yaw)))
   site =: here(s)
   shows =: if(site get-in(s ["plots" site.id "data" "exhibits"] []) [])
   seen =: keep(fn([x] (let [p out-of(site cm(x.at)) to vector((p.0 - s.pos.0) (p.2 - s.pos.1)) d v-len(to)]
-    when(((d < 5) && ((v-dot(look to) / max(0.01 d)) > 0.75)) vector(d x)))) shows)
+    when(if(s.above (d < 3.2) ((d < 5) && ((v-dot(look to) / max(0.01 d)) > 0.75))) vector(d x)))) shows)
   best =: first(sort-by(first seen))
   =>: when(best vector(site second(best)))
 
 defn update(s in):
   s =: assoc(s "t" (s.t + in.dt))
+  s =: ease-view(s in)
   loaded =: load-step(s in)
   s =: loaded.0
   b =: before(s)
@@ -146,16 +153,17 @@ defn update(s in):
     (s.close && (get(in.pressed "e") || get(in.pressed "escape"))) assoc(s "close" nil)
     s.close s
     get(in.pressed "l") fx(s set-locale(if((locale() == "en") "zh-TW" "en")))
-    (s.help && get-in(in ["mouse" "pressed"])) fx(assoc(s "help" false) hash-map("cursor" "lock"))
+    (s.help && get-in(in ["mouse" "pressed"])) if(s.above assoc(s "help" false) fx(assoc(s "help" false) hash-map("cursor" "lock")))
     (s.help && (get(in.pressed "enter") || get(in.pressed "space") || get(in.pressed "escape") || get(in.pressed "h"))) assoc(s "help" false)
     s.help s
     get(in.pressed "h") assoc(s "help" true)
+    get(in.pressed "v") swap-view(s)
     (get(in.pressed "tab") && (s.arrange || here(s))) assoc(s "arrange" not(s.arrange) "pick" 0)
     s.arrange arrange(s in)
     get(in.pressed "m") assoc(s "ways" if((s.ways == "each") "whole" "each"))
     get(in.pressed "p") assoc(s "effects" mod((s.effects + 1) 3))
     (b && get(in.pressed "e")) assoc(s "close" b)
-    (get-in(in ["mouse" "pressed"]) && not(get-in(in ["mouse" "locked"]))) fx(walk(s in) hash-map("cursor" "lock"))
+    (not(s.above) && get-in(in ["mouse" "pressed"]) && not(get-in(in ["mouse" "locked"]))) fx(walk(s in) hash-map("cursor" "lock"))
     :else walk(s in))
   =>: if(empty?(loaded.1) r apply(fx r loaded.1))
 
@@ -165,7 +173,7 @@ defn update(s in):
 defn hand(s):
   site =: here(s)
   down =: 0 - clojure::math/sin(s.pitch)
-  far =: if((down > 0.15) min(9 (EYE / down)) 9)
+  far =: cond(s.above 5 (down > 0.15) min(9 (EYE / down)) :else 9)
   at =: when(site on-to(site (s.pos.0 + (clojure::math/sin(s.yaw) * far)) (s.pos.1 - (clojure::math/cos(s.yaw) * far))))
   tens =: \(int(round((_ * 10))) * 10)
   names =: when(site names-of(get(s.plots site.id)))
@@ -270,27 +278,30 @@ defn clearest(s):
 defn world(s):
   each =: s.ways == "each"
   m =: mood-here(s)
-  dir =: vector((clojure::math/sin(s.yaw) * clojure::math/cos(s.pitch)) clojure::math/sin(s.pitch) (0 - (clojure::math/cos(s.yaw) * clojure::math/cos(s.pitch))))
-  eye =: vector(s.pos.0 EYE s.pos.1)
+  cam =: camera-of(s)
   # What is on no plot follows the player in both ways.
-  open =: m
+  # From above nothing is far off, so "near only" is the ground stood on: the rest is left plain.
+  spare =: (s.effects == 1) && s.above
+  mine =: here(s)
+  open =: if((spare && mine) assoc(m "dials" [0 0 0 0]) m)
   half =: if(each (SIDE / 2.0) 0.1)
   moods =: mapv(\(mood-of(s _)) SITES)
   h =: when(s.arrange hand(s))
   held =: when(h batched(stand(h.site get-in(s ["plots" h.site.id "models"]) h.place)))
-  =>: concat(
+  =>: seen-through(s concat(
     vector(
-      hash-map("camera3d" eye "target" v3-add(eye dir) "fov" 68 "far" 300 "fog" hash-map("color" m.fog "near" if((s.effects == 0) 60 14) "far" if((s.effects == 0) 130 62))
+      hash-map("camera3d" cam.at "target" cam.to "fov" cam.fov "far" 300 "fog" hash-map("color" m.fog "near" (cam.back + if((s.effects == 0) 60 14)) "far" (cam.back + if((s.effects == 0) 130 62)))
         "sky" hash-map("top" m.top "horizon" m.low))
       hash-map("light3d" [-0.5 -0.75 -0.45] "color" "#fff0d8" "ambient" [0.5 0.5 0.55] "shadows" hash-map("distance" 60 "size" 2048 "soft" 1)))
     lit(concat(
       vector(slab(0 -40 260 260 -0.02 "#a9c48a" "grass") slab(0 ((FAR-END / 2.0) + 6) (PATH-HALF * 2) (24 - FAR-END) 0.03 "#cfc4b0" "cobble"))
       get(s.street "batches") held) open.night NOTHING)
+    when((s.lift > 0.35) vector(figure(s m.night if(mine lamps-of(s mine) NOTHING))))
     mapcat(\(plot-draws(s _1 if(each _2.night m.night))) SITES moods)
     if((s.effects == 2) [] vector(hash-map("post" "moods" "params" hash-map(
-      "spots" mapv(\(into(_.0.at _.1.at)) mapv(vec partition(2 SITES))) "half" if((s.effects == 1) (0 - half) half)
-      "dials" mapv(\(_.dials) moods) "tints" mapv(\(_.tint) moods)
-      "clear" clearest(s) "open-dials" open.dials "open-tint" open.tint)))))
+      "spots" mapv(\(into(_.0.at _.1.at)) mapv(vec partition(2 SITES))) "half" if(((s.effects == 1) && not(s.above)) (0 - half) half)
+      "dials" mapv(\(if((spare && (_1 != mine)) [0 0 0 0] _2.dials)) SITES moods) "tints" mapv(\(_.tint) moods)
+      "clear" clearest(s) "open-dials" open.dials "open-tint" open.tint))))))
 
 # Dela has no Traditional Chinese, so that is set in Noto Sans TC (tools/font.py), whose
 # letters sit lower in their line.
@@ -325,6 +336,7 @@ defn hud(s):
     b tr("hud.look" "title" b.1.title)
     (plot && not(empty?(plot.bad))) tr("hud.bad" "why" first(plot.bad))
     plot tr("hud.plot" "title" said(plot.data plot.data.title) "by" maker(plot.data))
+    s.above tr("hud.above")
     :else tr("hud.walk"))
   =>: vector(
     hash-map("rect" [0 (H - 40) W 40] "color" "#241c2ab0")
@@ -342,9 +354,9 @@ defn closer(s):
     letters(tr("hud.back") 640 664 18 "#fbf3e2"))
 
 # What this is and its keys, over the street until the player starts.
-HELP =:: [walk, look, show, tab, mood, effects, help]
+HELP =:: [walk, look, view, show, tab, mood, effects, help]
 defn intro():
-  rows =: mapcat(fn([i k] (let [y (326 + (i * 36))] vector(
+  rows =: mapcat(fn([i k] (let [y (318 + (i * 34))] vector(
     letters(tr(str("intro." k ".key")) 366 y 20 "#c0584a" "right")
     letters(tr(str("intro." k ".does")) 392 y 20 "#33283a" "left")))) range(count(HELP)) HELP)
   =>: vec(concat(
