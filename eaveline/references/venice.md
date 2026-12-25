@@ -13,17 +13,17 @@ painted about 1494 to 1496, public domain, made smaller. It is the best single s
 
 | What | In the painting, looked at | In the game |
 |---|---|---|
-| Who rows | on the small boats one, standing at the stern with one long oar; on the long boat in front one stands before the cabin, and the picture cuts off the rest, so a second one astern is possible | one at the stern |
+| Who rows | on the small boats one, standing at the stern with one long oar; on the long boat in front one stands before the cabin, and the picture cuts off the rest, so a second one astern is possible | one at the stern; two on the long boat, one of them before the cabin |
 | Hull | black or very dark, pale tips; long, low, ends rising a little | dark with pale tips on the gondolas, plain wood on the goods boats |
 | Irons at the ends | none tall: a small spike or a pale wedge | a pale tip with a small spike at both ends, its top at about 1.1 m |
 | Cabin | thin hoops with a mat over them, open at the sides; one a striped box; many boats have none | cloth over hoops |
-| Length | the small ones about two men long; the one in front is cut off after three and a half, so about 6 m or more | 5.3 m |
+| Length | the small ones about two men long; the one in front is cut off after three and a half, so about 6 m or more | 5.3 m; the long one 8.5 m |
 | Clothes of who rows | short jacket, slit sleeves, striped or patterned hose, some a cap with a feather | |
 
 - Length in texts: 9.05 x 1.39 m for the 15th century (excerpt,
   [a tour firm](https://www.venicecitytours.it/en/gondola/venetian-gondola-history/), weak); 8.5 x 1.75 m for a civil boat of the 16th
   (excerpt, [Méditerranée](https://journals.openedition.org/mediterranee/14364)); about 4 m for one drawn in the 15th (excerpt,
-  [the same journal](https://journals.openedition.org/mediterranee/15539)). They don't agree. 5.3 m is at the short end, fit for a small boat; a long one of 8 to 9 m would be right too.
+  [the same journal](https://journals.openedition.org/mediterranee/15539)). They don't agree. 5.3 m is at the short end, fit for a small boat; the long one of 8.5 m follows the other two.
 - Usually two rowers, the high iron and the law that made gondolas black belong to later centuries; the crooked hull to the 19th
   (read, [Wikipedia](https://en.wikipedia.org/wiki/Gondola)). The dark hulls in the painting are older than that law.
 
@@ -45,6 +45,8 @@ Seen in the painting:
 - **Roofs** are low, of half-round tiles. Wooden frames stand on some and hold washing on poles.
 - **Fronts** are plain plaster, ochre and red, with pointed windows in groups.
 - **The Rialto bridge** is of wood: two ramps closed at the sides with boards, and a middle part that lifts to let masts through.
+  In the game that part lies between the shops: two leaves on ropes, with beams that rock on a frame and a weight behind. It stays
+  shut, and how the real one was lifted is a guess.
   The stone one was built from 1588 to 1591 (read, [Wikipedia](https://en.wikipedia.org/wiki/Rialto_Bridge)).
 
 From a text (read, [Wikipedia](https://en.wikipedia.org/wiki/Venetian_Gothic_architecture)): a palace had a portico on its canal, where goods were

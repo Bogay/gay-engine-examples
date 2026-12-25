@@ -45,8 +45,9 @@ defn venice/arch-shape(p):
 defn venice/bridge-rise(p): min(if((p.style == "shops") 2.4 1.7) (p.len * 0.17))
 defn venice/bridge-high(p k): (p.tilt * k) + (venice/bridge-rise(p) * sin((3.14159 * k))) + 0.1
 
-# Steps along it from one end to the other, `half` as wide, between white edges.
-defn venice/steps-over(p half mat):
+# Steps along it from one end to the other, `half` as wide, between edges of white stone or of `edge`.
+defn venice/steps-over(p half mat edge=nil):
+  edge =: edge || venice/ISTRIA
   n =: 2 * max(4 int(floor((p.len / 0.9))))
   one =: p.len / n
   y-at =: \(venice/bridge-high(p (_ / p.len)))
@@ -60,8 +61,8 @@ defn venice/steps-over(p half mat):
         # A riser on the side where the step stands out.
         x =: if((y-at(a) > y-at(b)) b a)
         =>: concat(
-          vector(quad(mat [a y half] [b y half] [b y (0 - half)] [a y (0 - half)] a b 0 (half * 2)) faced(venice/ISTRIA vector(if((x == a) -1 1) 0 0) [x low half] [x low (0 - half)] [x y (0 - half)] [x y half] 0 (half * 2) 0 0.2))
-          mapcat(\(box(venice/ISTRIA a b (low - 0.1) (y + 0.12) min((_ * half) (_ * (half + 0.22))) max((_ * half) (_ * (half + 0.22))))) [1 -1]))
+          vector(quad(mat [a y half] [b y half] [b y (0 - half)] [a y (0 - half)] a b 0 (half * 2)) faced(edge vector(if((x == a) -1 1) 0 0) [x low half] [x low (0 - half)] [x y (0 - half)] [x y half] 0 (half * 2) 0 0.2))
+          mapcat(\(box(edge a b (low - 0.1) (y + 0.12) min((_ * half) (_ * (half + 0.22))) max((_ * half) (_ * (half + 0.22))))) [1 -1]))
 
 # The arch below: a round vault between two walls of brick.
 defn venice/arch-under(p half):
@@ -107,7 +108,39 @@ defn venice/wood-bridge(p):
   legs =: mapcat(\(let([x (p.len * _)] concat(box(WOOD (x - 0.11) (x + 0.11) -3 (y-at(x) - 0.2) 0.85 1.07) box(WOOD (x - 0.11) (x + 0.11) -3 (y-at(x) - 0.2) -1.07 -0.85) box(WOOD (x - 0.09) (x + 0.09) (y-at(x) - 0.5) (y-at(x) - 0.28) -1.3 1.3)))) [0.22 0.78])
   =>: hash-map("body" concat(mapcat(bit range(n)) legs box(venice/ISTRIA -0.5 0.2 -3 0.08 -1.35 1.35) box(venice/ISTRIA (p.len - 0.2) (p.len + 0.5) -3 (p.tilt + 0.08) -1.35 1.35)) "roof" [] "props" [])
 
-# As the Rialto was until 1524: a row of shops on each side of the way, all of it of wood.
+# A bar as `span-bar` has it, closed at its ends as well.
+defn venice/capped-bar(mat a b y0 y1 z0 z1):
+  cap =: \(faced(mat vector(_2 0 0) vector(_.0 (_.1 + y0) z1) vector(_.0 (_.1 + y0) z0) vector(_.0 (_.1 + y1) z0) vector(_.0 (_.1 + y1) z1) 0 (z1 - z0) 0 (y1 - y0)))
+  =>: conj(vec(span-bar(mat a b y0 y1 z0 z1)) cap(a -1) cap(b 1))
+
+# The middle of the Rialto of wood, from x0 to x1 along the bridge: two leaves that lifted for a mast. Each
+# hangs by ropes from a pair of beams that rock on a frame at its foot, with a weight at the other end.
+defn venice/lifting-part(p x0 x1):
+  y-at =: \(venice/bridge-high(p (_ / p.len)))
+  m =: (x0 + x1) / 2
+  top =: y-at(m) + 0.16
+  leaf =:
+    fn(foot k):
+      tip =: m - (k * 0.03)
+      lo =: min(foot tip)
+      hi =: max(foot tip)
+      y =: y-at(foot) + 0.16
+      up =: y + 2.75
+      back =: foot - (k * 1.35)
+      slab =: venice/capped-bar(BOARDS vector(lo if((lo == foot) y top)) vector(hi if((hi == foot) y top)) -0.14 0 -1.2 1.2)
+      side =: \(venice/capped-bar(venice/TIMBER vector(lo if((lo == foot) y top)) vector(hi if((hi == foot) y top)) -0.1 0.82 (_ - 0.04) (_ + 0.04)))
+      post =: \(box(venice/TIMBER (foot - 0.09) (foot + 0.09) (y-at(foot) - 0.3) (up + 0.1) (_ - 0.09) (_ + 0.09)))
+      # From over the leaf's tip to behind the frame, where it is weighed down.
+      a =: vector((tip - (k * 0.12)) (up - 0.12))
+      b =: vector(back (up + 0.42))
+      beam =: \(if((a.0 < b.0) venice/capped-bar(WOOD a b 0 0.13 (_ - 0.06) (_ + 0.06)) venice/capped-bar(WOOD b a 0 0.13 (_ - 0.06) (_ + 0.06))))
+      rope =: \(box(DARK (a.0 - 0.015) (a.0 + 0.015) (top + 0.8) a.1 (_ - 0.015) (_ + 0.015)))
+      weight =: box(venice/TIMBER (back - 0.16) (back + 0.16) (up + 0.28) (up + 0.62) -1.18 1.18)
+      =>: concat(slab mapcat(side [1.2 -1.2]) mapcat(post [1.24 -1.24]) box(venice/TIMBER (foot - 0.08) (foot + 0.08) up (up + 0.16) -1.36 1.36) mapcat(beam [1.08 -1.08]) mapcat(rope [1.08 -1.08]) weight)
+  =>: concat(leaf(x0 1) leaf(x1 -1))
+
+# As the Rialto was until 1524: a row of shops on each side of the way, all of it of wood, and
+# between them the part that lifts.
 defn venice/shop-bridge(p):
   y-at =: \(venice/bridge-high(p (_ / p.len)))
   n =: max(2 int(floor((p.len / 2.1))))
@@ -133,9 +166,13 @@ defn venice/shop-bridge(p):
       half =: \(faced(venice/COPPO vector(0 1 (_ - (s * 1.85))) [a y _] [b y _] ridge.1 ridge.0 a b 0 0.95))
       end =: fn([x k] faced(BOARDS vector(k 0 0) vector(x y (s * 1.05)) vector(x y (s * 2.65)) vector(x (y + 0.52) (s * 1.85)) vector(x (y + 0.52) (s * 1.85)) 0 1 0 1))
       =>: vector(half((s * 1.02)) half((s * 2.68)) end((a + 0.06) -1) end((b - 0.06) 1))
-  all =: for([i range(n) s [1 -1]] vector(i s))
+  # The bays in the middle have no shops: one or two of them.
+  mid =: if(odd?(n) [((n - 1) / 2)] [((n / 2) - 1) (n / 2)])
+  x0 =: first(mid) * one
+  x1 =: (last(mid) + 1) * one
+  all =: for([i remove(set(mid) range(n)) s [1 -1]] vector(i s))
   legs =: mapcat(\(let([x (p.len * _.0) z _.1] box(WOOD (x - 0.13) (x + 0.13) -3 (y-at(x) - 0.2) (z - 0.13) (z + 0.13)))) for([x [0.14 0.34 0.66 0.86] z [2.3 0.8 -0.8 -2.3]] vector(x z)))
-  =>: hash-map("body" concat(venice/steps-over(merge(p {"style" "shops"}) 1.03 BOARDS) mapcat(shop all) legs box(venice/ISTRIA -0.4 0.3 -3 0.1 -2.5 2.5) box(venice/ISTRIA (p.len - 0.3) (p.len + 0.4) -3 (p.tilt + 0.1) -2.5 2.5)) "roof" mapcat(top all) "props" vector(vector("lamp" (p.len / 2) (y-at((p.len / 2)) + 1.7) 1.1 0 0.9)))
+  =>: hash-map("body" concat(venice/steps-over(merge(p {"style" "shops"}) 1.03 BOARDS venice/TIMBER) mapcat(shop all) venice/lifting-part(p x0 x1) legs box(venice/ISTRIA -0.4 0.3 -3 0.1 -2.5 2.5) box(venice/ISTRIA (p.len - 0.3) (p.len + 0.4) -3 (p.tilt + 0.1) -2.5 2.5)) "roof" mapcat(top all) "props" vector(vector("lamp" x0 (y-at(x0) + 2.45) 0 0 0.9)))
 
 # Which one it is: with shops where the houses at its ends have shops, and only the longest of
 # them; of wood where hardly anybody lives; else of stone.
