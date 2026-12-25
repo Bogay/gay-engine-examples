@@ -21,6 +21,17 @@ made =: mapcat(second take-while(\(not(done(_.0))) steps))
 first-made =: first(made)
 away =: \(first(pose-step(merge(crowded _))).pose)
 walker =: assoc(s0 "culture" "planet" "posed" {"planet/pilot" 1.05} "cam" {"camera3d" [0 2 0]})
+# A horse's hooves, and a camel's, at each pose: where the lowest corners of each leg are, [left hind, left fore, right hind, right fore].
+hoof =: fn([x z] vector(quad(DARK vector((x - 0.05) 0 z) vector((x + 0.05) 0 z) vector((x + 0.05) 0.1 z) vector((x - 0.05) 0.1 z) 0 1 0 1)))
+hooves =: mapcat(\(hoof(_.0 _.1)) [[-0.5 0.14] [0.5 0.14] [-0.5 -0.14] [0.5 -0.14]])
+at-pose =: fn([kind k] mapv(\(vector(nth(_ 0) nth(_ 1))) partition(12 team-posed(hooves [[kind 0 0 1]] k))))
+# How many are in the air at a pose, and how far one on the ground goes from a pose to the next.
+lifted =: fn([kind k] mapv(\(_.1 > 0.01) at-pose(kind k)))
+slip =: fn([kind k] map(fn([a b] if(((a.1 + b.1) > 0.01) 0 ((b.0 - a.0) + (team-stride([[kind 0 0 1]]) / POSES)))) at-pose(kind k) at-pose(kind (k + 1))))
+drawn-by =:: [[horse, 2, 0.4, 1.4], [horse, 2, -0.4, 1.4], [person, 1.5, 1, 1]]
+yazd =: assoc(into-culture(test-init(1) "yazd") "cam" {"camera3d" [0 2 0]})
+cart =: hash-map("ride" {"mesh" "donkey" "v" 1} "way" 1 "v" 1 "turn" 0 "i" 10)
+
 places =: into({} map(\(vector(_ gaits-of(get(CULTURES _)))) keys(CULTURES)))
 
 =>: check(
@@ -36,4 +47,10 @@ places =: into({} map(\(vector(_ gaits-of(get(CULTURES _)))) keys(CULTURES)))
   expect("a stride goes round its poses" map(\(stride-mesh(walker "pilot" _)) [0 0.14 1.05]) ["pilot~0" "pilot~1" "pilot~0"])
   expect("who stands, or has no poses, is one mesh" [stride-mesh(walker "pilot" nil) stride-mesh(walker "cook" 1)] ["pilot" "cook"])
   expect("only those near the eye" [near-eye?(walker 10 0 10) near-eye?(walker 60 0 10)] [true false])
-  expect("wheels don't hop" [stride-bob(walker "helper" 0.3) (stride-bob(walker "pilot" 0.3) > 0)] [0 true]))
+  expect("wheels don't hop" [stride-bob(walker "helper" 0.3) (stride-bob(walker "pilot" 0.3) > 0)] [0 true])
+  expect("a horse lifts one or two hooves at a time, a camel both of one side" [every?(\(count(filter(identity lifted("horse" _))) <= 2) range(POSES)) set(map(\(lifted("camel" _)) range(POSES)))] [true (set [[false false false false] [true true false false] [false false true true]])])
+  expect("a hoof on the ground stays about where it is" every?(\(every?(fn([d] (abs(d) < 0.09)) slip("horse" _))) range(4)) true)
+  expect("each quad is a leg of who is nearest" map(\(whose(drawn-by first(first(hoof(_.0 _.1))))) [[2.5 0.6] [2.5 -0.6] [1.5 0.9] [-1 0]]) vector(drawn-by.0 drawn-by.1 drawn-by.2 nil))
+  expect("everybody in a mesh has legs that move" for([[id culture] CULTURES :when culture.paces :let [make culture.meshes all make()] [mesh team] culture.paces walker team :when (count(filter(\(whose(team _.0) == walker) get(all mesh))) < 12)] vector(id mesh walker)) [])
+  expect("an animal that has poses is drawn with them, near the eye" map(\(stride-mesh(assoc(yazd "posed" {"yazd/donkey" 1.2}) "donkey" _)) [nil 0.6]) ["donkey" "donkey~4"])
+  expect("a cart that waits stands still" [cart-goes?(cart) cart-goes?(assoc(cart "held" true))] [true false]))

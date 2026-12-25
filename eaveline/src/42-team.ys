@@ -1,0 +1,76 @@
+!ys-0
+
+# The steps of animals, and of whoever leads, pulls or carries on a road: a whole cart with its horses and its driver is one mesh, so
+# a gait of it ("team" in src/42-gait.ys) moves only the legs that are in it. A culture has
+#   paces  {mesh [[kind x z size] ...]}: everybody with legs in that mesh, who all go to +x, with x and z between their feet.
+#          "person" is 1 for a grown one, the others are as high as their back is
+#   herd   fn(s): [mesh x y z yaw metres] of the animals that walk by the clock (src/44-wild.ys), with how far they have gone, or nil
+#          for one that stands
+#
+# In a walk a horse sets down its feet one by one, each hind foot before the fore foot of its side. A camel moves both of one side together.
+
+# How much later than the left hind leg each moves, in quarters of a stride: left fore, right hind, right fore.
+STEPS =:: {horse: [1, 2, 3], camel: [0, 2, 2]}
+
+# Metres of a stride by itself. All in a mesh have one stride, or whole parts of it.
+defn own-stride(walker): (walker.3 || 1) * if((walker.0 == "person") 1.25 1.15)
+defn team-stride(team): apply(max map(own-stride team))
+
+# Where a point goes that is x before, y over and z beside the middle of somebody's feet. `far` is how far a foot is set before it,
+# and turn(n) the cosine and sine of the stride, n quarters on.
+defn person-step(x y z far turn):
+  leg =: unit-clamp(((0.78 - y) / 0.72))
+  side =: clamp((z * 11) -1 1)
+  a b =: turn(0)
+  =>: vector((x + (side * a * leg * min(far 0.33))) (y + (0.13 * leg * leg * max(0 (0 - (side * b))))) z)
+defn beast-step(steps x y z far turn):
+  leg =: unit-clamp(((0.56 - y) / 0.48)) * unit-clamp(((0.36 - abs(z)) * 10)) * unit-clamp(((0.68 - abs(x)) * 12))
+  a b =: turn(if((z > 0) if((x > 0) steps.0 0) if((x > 0) steps.2 steps.1)))
+  up =: max(0 (0 - b))
+  # What is lifted bends at the knee.
+  =>: vector((x + (leg * a * far) + (0.3 * up * leg * (1 - leg))) (y + (0.11 * leg * leg * up)) z)
+
+# Who of the team a quad may be a leg of, or nil.
+defn whose(team p):
+  x =: (nth(p 0) + nth(p 6)) / 2
+  z =: (nth(p 2) + nth(p 8)) / 2
+  low =: min(nth(p 1) nth(p 4) nth(p 7) nth(p 10))
+  near =:
+    fn([kind wx wz size]):
+      size =: size || 1
+      dx =: abs((x - wx)) / size
+      dz =: abs((z - wz)) / size
+      =>: if((kind == "person") ((low < (0.78 * size)) && (dx < 0.45) && (dz < 0.4)) ((low < (0.56 * size)) && (dx < 0.75) && (dz < 0.36)))
+  =>: first(sort-by(\(let([[_ wx wz] _] (abs((x - wx)) + abs((z - wz))))) filter(near team)))
+
+# The corners of quads, one after the other, at the pose k of the team's stride.
+defn team-posed(quads team k):
+  long =: team-stride(team)
+  bends =:
+    into {}:
+      map-indexed _ team:
+        fn(i walker):
+          kind wx wz size =: walker
+          size =: size || 1
+          n =: max(1 int((0.5 + (long / own-stride(walker)))))
+          # They aren't in step with each other.
+          turn =: \(let([w (6.28319 * (((k * n) / POSES) + (0.25 * _) + (0.3 * i)))] vector(cos(w) sin(w))))
+          far =: long / (4 * n * size)
+          steps =: get(STEPS kind)
+          to =: \(if(steps beast-step(steps _1 _2 _3 far turn) person-step(_1 _2 _3 far turn)))
+          bend =:
+            fn([x y z]):
+              q =: to(((x - wx) / size) (y / size) ((z - wz) / size))
+              =>: vector((wx + (q.0 * size)) (q.1 * size) (wz + (q.2 * size)))
+          =>: vector(walker bend)
+  =>: mapcat(\(let([p _.0 who whose(team p)] if(who mapcat(get(bends who) partition(3 p)) p))) quads)
+
+# Everybody of the herd, each with the pose of its stride, as [mesh x y z yaw].
+defn herd-of(s): let([herd ours(s "herd")] if(herd herd(s) []))
+defn herd-view(s look):
+  spots =: map(\(vector(stride-mesh(s _.0 when((_.5 && near-eye?(s _.1 _.2 _.3)) _.5)) _.1 _.2 _.3 _.4)) herd-of(s))
+  =>: map(\(batch(key(_) map(rest val(_)) look)) group-by(first spots))
+
+# How far a cart has gone, and what goes with it, as far as it has legs: [[mesh metres]]. It steps round as it turns.
+defn cart-metres(c): (c.i * STEP * c.way) + (1.5 * c.turn)
+defn cart-goes?(c): not(c.held) && (abs(c.v) >= 0.1)

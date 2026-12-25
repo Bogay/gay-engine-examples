@@ -9,6 +9,7 @@
 #   gaits  {mesh gait}: a name in GAITS for whoever goes otherwise than on two legs, or [name size] for whoever is
 #          smaller or larger than the gait is made for, "none" for wheels. "all" stands for those not named.
 #          Without this map nobody in the culture moves their limbs.
+# Animals and whoever goes with a cart are in src/42-team.ys.
 
 POSES =: 8             # in a stride of two steps
 GAIT-FAR =: 58         # metres from the eye
@@ -50,7 +51,8 @@ defn trot-gait(x y z a b):
 GAITS =: hash-map("walk" vector(walk-gait 1.05 1.32) "crab" vector(crab-gait 0.8 0.64) "swim" vector(swim-gait 1.5 1.3) "trot" vector(trot-gait 1.1 0.62))
 
 # The corners of quads, one after the other, at the pose k of a stride.
-defn posed(quads gait k size=1):
+defn posed(quads gait k size=1): if((gait == "team") team-posed(quads size k) bent-by(quads gait k size))
+defn bent-by(quads gait k size):
   gait _ top =: get(GAITS gait)
   over =: top * size
   turn =: 6.28319 * (k / POSES)
@@ -69,9 +71,12 @@ defn gaits-of(culture):
   who =: for([job distinct(concat(culture.folk.jobs keys(culture.folk.work))) n range(12)] mesh(hash-map("job" job "n" n)))
   names =: distinct(concat(who culture.folk.crowd map(\(_.mesh) concat(culture.meet.guests mapcat(\(_.after) culture.meet.guests))) keys(dissoc(own "all"))))
   gait-of =: \(let([gait (get(own _) || get(own "all") || "walk")] if(vector?(gait) gait vector(gait 1))))
-  =>: into({} when(own filter(\(contains?(GAITS _.1.0)) map(\(vector(_ gait-of(_))) names))))
+  =>: merge(into({} map(\(vector(key(_) vector("team" val(_)))) culture.paces)) into({} when(own filter(\(contains?(GAITS _.1.0)) map(\(vector(_ gait-of(_))) names)))))
 
 defn pose-name(mesh k): str(mesh "~" k)
+
+# Metres of a stride: a gait is [name size], or ["team" those in it] (src/42-team.ys).
+defn stride-of(gait): if((gait.0 == "team") team-stride(gait.1) (get-in(GAITS [gait.0 1]) * gait.1))
 
 # A little at a time, as a browser is slow at it: the poses of one mesh after the other, and only of those that somebody
 # walks with near the eye, the nearest first, once the town stands. Until they are made they go as before.
@@ -93,8 +98,10 @@ defn next-cast(s):
   guest =: guest-in(s)
   after =: when((guest && near?(guest.at)) map(\(vector(far(guest.at) _.mesh)) get(first(filter(\(_.id == guest.guest) guests-of(s))) "after")))
   passing =: map(\(vector(far(_.0) crowd-mesh(s _.1))) filter(\(near?(_.0)) map(\(vector(spot-of(s _) _)) s.walkers)))
+  carts =: mapcat(\(let([at ride-spot(s _)] when(near?(at) map(fn([mesh] vector(far(at) mesh)) if(_.ride.train map(first _.ride.train) vector(_.ride.mesh)))))) filter(\((_.ride && cart-goes?(_))) s.boats))
+  herd =: map(\(vector(far(vector(_.1 _.2 _.3)) _.0)) filter(\((_.5 && near-eye?(s _.1 _.2 _.3))) herd-of(s)))
   casts =: into({} map(\(vector(_.1 _)) filter(\(_.0 == s.culture) s.casting)))
-  one =: first(sort-by(first filter(\(contains?(casts _.1)) concat(about after passing))))
+  one =: first(sort-by(first filter(\(contains?(casts _.1)) concat(about after passing carts herd))))
   =>: when(one get(casts one.1))
 
 defn begin-pose(s cast):
@@ -110,7 +117,7 @@ defn pose-step(s):
     job:
       n =: count(job.quads)
       cond:
-        (job.k == POSES): vector(merge(s hash-map("pose" nil "posed" assoc(s.posed job.name (get-in(GAITS [job.gait.0 1]) * job.gait.1)))) nil)
+        (job.k == POSES): vector(merge(s hash-map("pose" nil "posed" assoc(s.posed job.name stride-of(job.gait)))) nil)
         (job.at < n):
           to =: min(n (job.at + QUADS-EACH))
           flat =: into(job.flat posed(subvec(job.quads job.at to) job.gait.0 job.k job.gait.1))
