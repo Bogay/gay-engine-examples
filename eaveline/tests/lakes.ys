@@ -1,0 +1,59 @@
+!ys-0
+
+# A pond drawn in a pond is an island, and boats go about on a lake.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+defn laid-out(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 12))) range(1 13))) partition(2 1 pts))
+  s =: reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way)
+  =>: if(s.stroke end-stroke(s) s)
+defn ring-of(x z wide deep): mapv(\(vector((x + (wide * cos((_ * 0.2618)))) (z + (deep * sin((_ * 0.2618)))))) range(25))
+defn wet-at?(s x z): laid-dist(s.grid "river" x z 4) < 2
+defn boats(s): filterv(\(nil?(_.ride)) s.boats)
+defn isle-ids(s): vec(sort(keys((get(s.grid "isles") || {}))))
+
+lake =: laid-out(s0 "river" ring-of(0 0 24 17))
+isle =: laid-out(lake "river" ring-of(3 1 6 5))
+pool =: laid-out(isle "river" ring-of(3 1 2.6 2.6))
+# A lake that is drawn round a pond takes it in.
+round =: laid-out(laid-out(s0 "river" ring-of(3 1 6 5)) "river" ring-of(0 0 24 17))
+fort =: laid-out(lake "castle" ring-of(0 0 11 8))
+in-fort =: laid-out(fort "river" ring-of(0 0 4 3.4))
+
+# How near to land the middle of a boat ever comes on its way round: water that is not there within 2.5 m.
+defn aground(s):
+  one =:
+    fn(boat):
+      for [k range(((boat.to - boat.from) + 1)) :let [p spot-of(s merge(boat {"i" (boat.from + k) "side" 0}))] a range(8) :when (laid-dist(s.grid "river" (p.0 + (2.5 * cos((a * 0.7854)))) (p.2 + (2.5 * sin((a * 0.7854)))) 4) > 2.6)]:
+        =>: vector(p.0 p.2)
+  =>: vec(take(3 mapcat(one boats(s))))
+
+still-lake =: settled(isle)
+sailed =: reduce(fn([s _] sail-step(s 0.5)) still-lake range(700))
+went =: count(distinct(map(\(let([p spot-of(still-lake merge(first(boats(still-lake)) {"i" (_ * 10)}))] vector((p.0 > 0) (p.2 > 0)))) range(quot(first(boats(still-lake)).to 10)))))
+
+inflow =: settled(laid-out(lake "river" [[50 2] [36 1] [21 0]]))
+outflow =: settled(laid-out(lake "river" [[-21 0] [-36 1] [-50 2]]))
+defn far-in(s): apply(min map(\(let([p spot-of(s merge(last(boats(s)) {"i" _}))] abs(p.0))) range(last(boats(s)).from (last(boats(s)).to + 1))))
+
+gone =: cut-way(isle "l1" [24 0])
+isle-gone =: erase(isle [9 1])
+
+reopened =: settled(unpack(s0 pack(isle)))
+
+=>: check(
+  expect("a ring in a pond is an island" vector(isle-ids(isle) wet-at?(isle 3 1) wet-at?(isle 7 1) wet-at?(isle 14 0) wet-at?(isle -14 0)) [["l2"] false false true true])
+  expect("it is as large as it was drawn" mapv(\(laid-dist(isle.grid "river" (3 + _) 1 9) < 3.05) [4.5 6.1]) [false true])
+  expect("a ring on an island is a pond" vector(isle-ids(pool) wet-at?(pool 3 1) wet-at?(pool 14 0)) [["l2"] true true])
+  expect("a lake drawn round a pond takes it in" vector(isle-ids(round) wet-at?(round 3 1)) [[] true])
+  expect("a pond in a castle that stands in a lake is a pond" vector(isle-ids(in-fort) wet-at?(in-fort 0 0) wet-at?(in-fort 7 0)) [[] true false])
+  expect("without the lake there is no island" vector(isle-ids(gone) contains?(gone.lines "l2")) [[] false])
+  expect("the eraser takes an island as a whole" vector(isle-ids(isle-gone) keys(isle-gone.lines) wet-at?(isle-gone 3 1)) [[] ["l1"] true])
+  expect("a save brings it back" vector(count(isle-ids(reopened)) wet-at?(reopened 3 1) count(boats(reopened))) [1 false 1])
+  expect("a boat goes round the lake" vector(count(boats(still-lake)) first(boats(still-lake)).loop went) [1 true 4])
+  expect("and stays off the land" vector(aground(still-lake) aground(settled(pool)) aground(settled(fort))) [[] [] []])
+  expect("on and on, the same way" vector(first(boats(sailed)).v (first(boats(sailed)).i != first(boats(still-lake)).i)) [0.7 true])
+  expect("a small pond has none" count(boats(settled(laid-out(s0 "river" ring-of(0 0 6 6))))) 0)
+  expect("a river's boat goes on into the lake, whichever way it was drawn" mapv(\(far-in(_) < 12) vector(inflow outflow)) [true true])
+  expect("and stays off its shores" vector(aground(inflow) aground(outflow)) [[] []]))

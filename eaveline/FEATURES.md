@@ -39,6 +39,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Wards: a street with houses on both sides has a gate at each end, shut from ten at night | the town 町 of the first click, or two rows with a path between | posts with a beam and small side doors; the state's `plan` has `kido` |
 | River 3, field 4, fence 5 | as the row, with that key | water, paddies, a fence |
 | Paths that meet over a pond | a ring with 3 (`"1 3"`, then the mouse round to its start), a path across, and another that ends at it over the water; `tests/piers.ys` draws them | a platform in the water with three bridges to it; the state's `plan` has `pier` |
+| An island in a lake | a wide ring with 3, and a small one in it, or a river that ends in it; `tests/lakes.ys` draws them | land in the water, a boat that goes round; the state's `grid` has `isles` and `courses` says the boats' ways |
 | Tree, 6 | `"1 6" "1 @560,300" "2 mouse-left"` | one tree a click |
 | Floors, 7 | row, `"1 7" "1 @600,370" "2 mouse-left" "90"` | that row is a floor higher |
 | Rub out, 8 | row, `"1 8" "1 @600,370" "2 mouse-left" "90"` | one house is missing |

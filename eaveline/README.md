@@ -87,6 +87,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   bridge has to fork. Each path plans its bridges from the grid alone, and all of them find the same middle: where
   their points come nearest to each other. One of the two builds it. It needs open water 4 m round it, so a river one stroke
   wide has none. A pond too wide for one bridge has piers on the way. A culture gives it its floor and its stone or posts (`pier-shape`).
+- **A ring in a pond is an island** (`src/11-lakes.ys`), and a ring on an island is a pond again. The one drawn first is the
+  water: a lake drawn round a pond takes it in. The lines say all of it, so a save needs nothing more.
+- **Boats go on lakes**: round one, 5.6 m from the shore, or to and fro where land is in the way, and a river's boat goes on into a
+  lake that the river ends in. That way is the river's `course`; a pond too small for one has no boat.
 - **True stories** (`src/64-stories.ys`, a culture's own in `41-stories.ys`). A seal of the album with a turned-down corner opens, on
   a second click, what is known of the real thing: when it was, what it was for, where that is written, and what this town only
   guesses. A new one takes an entry there, its lines in `lang/` and its source in `references/`.

@@ -128,8 +128,8 @@ defn grow-line(s line pts tip):
   grid =: if(way lay-line(s.grid line.kind line.id subvec(pts (count(line.pts) - 1))) s.grid)
   s =: merge(s hash-map("grid" grid "lines" assoc(s.lines line.id merge(line hash-map("pts" pts "side" side "ring" ring)))))
   s =: if((pond && ring) assoc(s "grid" lay-water(s.grid get(s.lines line.id) castles(vals(s.lines)))) s)
-  # A castle that closes inside a pond makes it a moat.
-  s =: if((ring && of-line(line "wall")) regrid(s) s)
+  # A castle that closes inside a pond makes it a moat, and a pond in a pond is an island.
+  s =: if((ring && (of-line(line "wall") || (pond && next(ponds-of(vals(s.lines)))))) regrid(s) s)
   # The stroke ends here, with the button still down.
   s =: if(ring merge(s {"stroke" nil "stale" true "reborn" true "after" true}) assoc-in(s ["stroke" "tip"] tip))
   touched =:
@@ -205,7 +205,8 @@ defn under(s p):
   e =: first(filter(\((_.p.line != "+") && inside?(_ p.0 p.1 0.1)) vals(s.stand)))
   tree =: first(filter(\(p-dist(p vector(_.x _.z)) < 0.9) s.trees))
   near =: fn([kind r] first(filter(\(p-near(p.0 p.1 _.1 _.2 _.3 _.4) < r) laid-near(s.grid kind p.0 p.1 2))))
-  way =: near("path" 1.6) || near("river" 2.6) || near("field" 3.2)
+  isle =: first(filter(fn([line] (isle?(s line) && some(\(p-dist(p _) < 2) line.pts))) vals(s.lines)))
+  way =: near("path" 1.6) || when(isle vector(nil nil nil nil nil isle.id)) || near("river" 2.6) || near("field" 3.2)
   =>: cond(s.aim s.aim tree {"tree" tree} e {"piece" e.p} way {"way" way.5} true nil)
 
 # Points of a line that p's eraser leaves, as the runs between.
@@ -242,9 +243,10 @@ defn erase(s p):
 
 defn cut-way(s id p):
   line =: get(s.lines id)
-  runs =: runs-left(line.pts p 1.7)
+  # An island goes as a whole, and with the shore of a lake its islands go.
+  runs =: if(isle?(s line) [] runs-left(line.pts p 1.7))
   more =: map-indexed(\(merge(line hash-map("id" if((_1 == 0) id str("l" (s.next + _1))) "pts" _2 "ring" false))) runs)
-  lines =: reduce(\(assoc(_1 _2.id _2)) dissoc(s.lines id) more)
+  lines =: reduce(\(assoc(_1 _2.id _2)) apply(dissoc s.lines id when(line.ring mapv(\(_.id) isles-in(s line)))) more)
   s =: regrid(merge(s hash-map("lines" lines "next" (s.next + count(runs)) "leaf" "tok" "reborn" true)))
   =>: reduce(replan s distinct(concat([id] map(\(_.id) more) lines-near(s p row-or-path? far-of(s "cut")))))
 
