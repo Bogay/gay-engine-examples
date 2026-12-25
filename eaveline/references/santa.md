@@ -43,7 +43,8 @@ about 25.
 From *The Children's Friend*, New York 1821, artist unknown, public domain, copy at Yale (Beinecke),
 [source](https://commons.wikimedia.org/wiki/File:The_Children%27s_friend._Number_III._A_New-Year%27s_present,_to_the_little_ones_from_five_to_twelve._Part_III_(1821),_page_1.jpg), made smaller.
 The first picture of the sleigh, with one reindeer. Seen in it: red coat, tall fur hat, a short brown beard; a green sleigh with an S on its front and a brown back, red runners on short posts,
-baskets of toys, a shelf of books and the word REWARDS on an arch.
+baskets of toys, a shelf of books and the word REWARDS on an arch. Commons marks the file as public domain; its metadata also names a photographer and CC BY-SA, which is taken here not to bind a plain copy of a flat
+drawing that old.
 
 - **A real one** in Lapland (by the name of the file), measured in [a photo of 2018](https://commons.wikimedia.org/wiki/File:Reindeer_Sleigh_Ride-Lapland.jpg) against the reindeer, taken as
   1 m at the shoulder: a flat deck about 2 m long and 0.25 to 0.3 m above the snow, on two runners
@@ -103,8 +104,9 @@ baskets of toys, a shelf of books and the word REWARDS on an arch.
 This is a reading of the sources, not legal advice.
 
 - **Free**: Saint Nicholas, the verses of 1821 and 1823 with the eight names, Nast's pictures (public domain according to Commons), the red coat, the sleigh, Joulupukki and Korvatunturi as tales.
-- **Not free**: Rudolph and a red shining nose. The story of 1939 is owned by The Rudolph Company, and Wikipedia gives 2034 for the end of the copyright on the edition of 1947
-  ([read](https://en.wikipedia.org/wiki/Rudolph_the_Red-Nosed_Reindeer)). The song and the films came later, and the name is licensed; that was not looked up.
+- **Not free**: Rudolph and a red shining nose. The story of 1939 is owned by The Rudolph Company
+  (read, [Wikipedia](https://en.wikipedia.org/wiki/Rudolph_the_Red-Nosed_Reindeer)), and is free in the United States from 2035 (excerpt,
+  [Commons](https://commons.wikimedia.org/wiki/Commons:Character_copyrights)). The song and the films came later, and the name is licensed; that was not looked up.
 - **Leave out**: Sundblom's paintings, which Coca-Cola still uses (read, [Wikipedia](https://en.wikipedia.org/wiki/Haddon_Sundblom)); the look of Mauri Kunnas's picture books, where Santa has a village at
   Korvatunturi (read, the page on Markus Rautio); and the name and look of Santa Claus Village at Rovaniemi, a business (its rights were not looked up).
 
