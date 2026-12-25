@@ -1,0 +1,162 @@
+!ys-0
+
+# The shaders of Santa's village. `santa/town` draws all that is built, `santa/leaves` the trees and
+# `santa/backdrop` the sky (src/60-view.ys); each takes night (0 to 1), the first two season (always 3 here)
+# and snow (0 to 1) too. All the small lights are drawn here, on the sides that carry them: none costs a
+# lamp of its own.
+
+# Round logs, each with its light on top and moss and snow in the gap below.
+defshader-fn santa/logs(u v p aa):
+  row =: floor((v / 0.3))
+  k =: fract((v / 0.3))
+  tone =: hash((row + 3))
+  grain =: noise2(vec2(((u * 2.2) + (row * 7)) (v * 26)))
+  base =: mix(vec3(0.5 0.31 0.19) vec3(0.68 0.45 0.27) ((tone * 0.55) + (grain * 0.45)))
+  =>: mix((base * (0.62 + (0.5 * smoothstep(0.02 0.75 k)))) vec3(0.86 0.88 0.92) (smoothstep(0.1 0.03 k) * 0.75 * step(0.45 noise2(vec2((u * 1.6) (row * 3))))))
+
+defshader-fn santa/ends(u v aa):
+  c =: vec2(((u / 0.26) - 0.5) (fract((v / 0.3)) - 0.5))
+  d =: length(c)
+  =>: mix(mix(vec3(0.83 0.64 0.42) vec3(0.62 0.42 0.25) (0.5 + (0.5 * sin((d * 52))))) vec3(0.3 0.19 0.13) smoothstep(0.4 0.5 d))
+
+defshader-fn santa/planks(u v base dark aa):
+  =>: mix((base * (0.9 + (0.12 * hash(floor((u / 0.17)))) + (0.06 * noise2(vec2((u * 24) (v * 1.6)))))) dark (town/rule(u 0.17 0.012 aa) * 0.5))
+
+# A flame at the point c of a window, as wide as one's thumb.
+defshader-fn santa/flame(q c): exp((0 - dot(((q - c) * vec2(26 15)) ((q - c) * vec2(26 15)))))
+
+# A window of 1 by 1: a frame and a cross, behind them the warm room, and in it by its whole number a bow
+# of candles (0 and 2), a small fir with lights (1) or a star between curtains (3).
+defshader-fn santa/window(u v p night):
+  kind =: floor((u + 0.001))
+  x =: u - kind
+  q =: vec2((x - 0.5) v)
+  room =: mix(vec3(1 0.82 0.46) vec3(0.86 0.42 0.14) smoothstep(0.1 0.75 length((q - vec2(0 0.35)))))
+  day =: mix(vec3(0.36 0.42 0.47) vec3(0.78 0.62 0.42) smoothstep(0.7 0.1 length((q - vec2(0 0.35)))))
+  base =: mix(day room night)
+  # The bow: a band from sill to sill, and seven flames over it.
+  r =: length((q - vec2(0 0.24)))
+  a =: atan2((q.y - 0.24) q.x)
+  bow =: max((step(abs((r - 0.27)) 0.022) * step(0.24 q.y)) (step(abs((q.y - 0.21)) 0.035) * step(abs(q.x) 0.33)))
+  slot =: (floor(((a / 3.14159) * 6) + 0.5) / 6) * 3.14159
+  tip =: vec2((cos(slot) * 0.35) (0.24 + (sin(slot) * 0.35)))
+  flames =: santa/flame(q tip) * step(0.22 q.y)
+  bowed =: mix(mix(base vec3(0.2 0.1 0.07) bow) vec3(1 0.95 0.72) flames)
+  # The fir: three triangles, one over the other.
+  h =: (q.y - 0.2) / 0.55
+  tree =: step(0 h) * step(h 1) * step(abs(q.x) (0.24 * (1 - (h * 0.75)) * (0.55 + (0.45 * (1 - fract((h * 3)))))))
+  spark =: step(0.86 hash2(floor((q * 26))))
+  fir =: mix(mix(base vec3(0.09 0.2 0.13) tree) vec3(1 0.9 0.55) (tree * spark))
+  # The star: eight long points.
+  sq =: q - vec2(0 0.55)
+  ray =: 0.02 / (0.02 + (abs((sq.x * sq.y)) * 9) + (dot(sq sq) * 0.9))
+  curtain =: step((0.3 + (0.03 * sin((v * 9)))) abs(q.x))
+  star =: mix(mix(base vec3(1 0.97 0.8) smoothstep(0.3 0.75 ray)) mix(vec3(0.7 0.2 0.16) vec3(0.75 0.24 0.12) night) curtain)
+  what =: if((kind < 0.5) bowed if((kind < 1.5) fir if((kind < 2.5) bowed star)))
+  edge =: max((abs(q.x) * 2) (abs((v - 0.5)) * 2))
+  cross =: max(step(abs(q.x) 0.018) step(abs((v - 0.68)) 0.018))
+  frame =: max(step(0.86 edge) cross)
+  =>: mix(what mix(vec3(0.94 0.92 0.87) vec3(0.45 0.4 0.44) night) frame)
+
+# Fir twigs, and in w how much of the point is a small light: warm ones, and here and there a red or a blue.
+defshader-fn santa/lights(q gap night):
+  cell =: floor((q / gap))
+  c =: (fract((q / gap)) - 0.5) - ((vec2(hash2(cell) hash2((cell + 9))) - 0.5) * 0.4)
+  on =: smoothstep(0.34 0.12 length(c)) * (0.72 + (0.28 * sin((time * 1.7) + (hash2((cell + 5)) * 40))))
+  hue =: hash2((cell + 21))
+  tint =: if((hue < 0.62) vec3(1 0.86 0.48) if((hue < 0.76) vec3(1 0.36 0.24) if((hue < 0.9) vec3(0.5 0.8 1) vec3(0.55 0.95 0.5))))
+  =>: vec4(tint (on * mix(0.55 1 night)))
+
+defshader-fn santa/needles(p): mix(vec3(0.1 0.22 0.16) vec3(0.2 0.37 0.24) smoothstep(0.38 0.62 noise3((p * vec3(9 16 9)))))
+
+defshader santa/town(uv color):
+  plain =: param(float)     # 1 for a style of flat fields
+  m =: floor((uv.y / 16))
+  v =: uv.y - (m * 16) - 0.5
+  u =: uv.x
+  aa =: length(fwidth(world-pos)) * 0.6
+  p =: world-pos
+  n =: world-normal
+  bulbs =: santa/lights(vec2(u v) if((m < 29.5) 0.17 0.42) night)
+  # The numbers are those of 10-materials.ys. As in town/material, only one is worked out.
+  base =:
+    reduce _ vec3(0 0 0) range(1):
+      fn(none once):
+        cond:
+          (m < 20.5): town/material(m u v aa p n night season)
+          (m < 21.5): santa/logs(u v p aa)
+          (m < 22.5): vec3(0.94 0.955 0.98) * (0.96 + (0.05 * noise3((p * 1.3))))
+          (m < 23.5): santa/ends(u v aa)
+          (m < 24.5): santa/planks(u v vec3(0.72 0.17 0.13) vec3(0.36 0.07 0.06) aa)
+          (m < 25.5): santa/planks(u v vec3(0.17 0.42 0.28) vec3(0.07 0.2 0.13) aa)
+          (m < 26.5): santa/window(u v p night)
+          (m < 27.5): mix(vec3(0.6 0.79 0.88) vec3(0.88 0.95 0.98) smoothstep(0.35 0.65 noise3((p * 2.1))))
+          (m < 28.5): mix(vec3(0.95 0.93 0.9) vec3(0.8 0.13 0.11) step(0.5 fract(((v * 2.1) + (u * 1.59)))))
+          (m < 29.5): mix(santa/needles(p) bulbs.rgb bulbs.w)
+          (m < 30.5): mix(vec3(0.42 0.41 0.42) vec3(0.63 0.61 0.6) noise3((p * 3.4))) * (0.85 + (0.25 * noise3((p * 11))))
+          (m < 31.5): santa/planks(u v vec3(0.95 0.93 0.88) vec3(0.68 0.64 0.6) aa)
+          (m < 32.5): mix(vec3(0.5 0.38 0.29) vec3(0.68 0.57 0.45) noise3((p * 7)))
+          (m < 33.5): vec3(0.95 0.72 0.27) * (0.9 + (0.2 * noise3((p * 9))))
+          (m < 34.5): mix(mix(santa/needles(p) vec3(0.93 0.95 0.98) (smoothstep(0.5 0.62 noise3((p * vec3(3 6 3)))) * smoothstep(0 0.4 n.y) * snow)) bulbs.rgb bulbs.w)
+          else: vec3(1 0.88 0.5)
+  # A style that prints in flat fields wants walls without joints.
+  field =: mix(base vec3(0.6 0.39 0.24) step(abs((m - 21)) 0.5))
+  # Snow that is built needs no more on it, and what moves shakes it off.
+  lies =: if((m < 21.5) 1 if((m < 22.5) 0 if((m < 26.5) 0.5 if((m < 29.5) 0.12 if((m < 30.5) 1 if((m < 33.5) 0.2 0))))))
+  bright =: (step(abs((m - 26)) 0.5) * 0.96) + step(abs((m - 35)) 0.5) + ((step(abs((m - 29)) 0.5) + step(abs((m - 34)) 0.5)) * bulbs.w)
+  =>: town/built(mix(base field plain) color.rgb m p n night (snow * lies) sunlit bright)
+
+defshader santa/leaves(uv color):
+  kind =: param(float)     # `look` in 30-trees.ys: 1 for a fir with lights
+  p =: world-pos
+  rough =: noise3((p * vec3(8 13 8)))
+  # The boughs are dark at their root and lighter where they end.
+  k =: 1 - fract((uv.y - 0.5))
+  bulbs =: santa/lights(vec2((uv.x + (p.y * 0.3)) (p.y * 1.1)) 0.3 night)
+  low =: vec3(0.09 0.2 0.16)
+  # Young tips in spring.
+  up =: mix(vec3(0.3 0.5 0.28) vec3(0.2 0.37 0.27) step(0.5 season))
+  # Snow weighs on the outer half of each bough, and lets the fir be seen between.
+  lain =: smoothstep(0.35 0.65 (k + ((noise3((p * vec3(3 5 3))) - 0.5) * 0.9))) * snow * 0.92
+  white =: vec3(0.95 0.96 0.97)
+  green =: town/leaves(mix(low white lain) mix(up white lain) (rough * (0.55 + (0.5 * k))) p world-normal (length(fwidth(p)) * 0.6) night 0 sunlit)
+  on =: bulbs.w * step(0.5 kind) * step(0.25 k)
+  =>: vec4(mix(green.rgb town/print(bulbs.rgb) on) green.a)
+
+# Curtains of green light that sway, red at their upper edge.
+defshader-fn santa/aurora(az el):
+  sway =: noise(((az * 2.3) + (time * 0.05))) + (0.4 * noise(((az * 6) - (time * 0.08))))
+  foot =: 0.025 + (0.07 * sway)
+  up =: el - foot
+  rays =: 0.5 + (0.6 * noise(((az * 55) + (time * 0.35) + (sway * 9))))
+  veil =: smoothstep(0 0.012 up) * exp((0 - (up * 15))) * rays * (0.15 + (0.85 * smoothstep(0.25 0.7 noise(((az * 1.6) + 4 + (time * 0.02))))))
+  =>: (vec3(0.2 0.62 0.42) * veil) + (vec3(0.55 0.22 0.6) * veil * smoothstep(0.05 0.16 up))
+
+# How high the wooded fells stand at the bearing a: round hills, and the tips of firs along them.
+defshader-fn santa/fells(a seed tall firs):
+  hill =: tall * (0.35 + (0.75 * noise(((a * 3.1) + seed))) + (0.18 * noise(((a * 9) + seed))))
+  tip =: 1 - (abs((fract((a * 95)) - 0.5)) * 2)
+  =>: hill + (firs * tip * (0.4 + (0.6 * hash((floor((a * 95)) + seed)))))
+
+defshader santa/backdrop(uv color):
+  yaw =: param(float)
+  pitch =: param(float)
+  moon =: param(float)
+  wide =: param(float)     # how much more of it is seen than from above: 1 there
+  az =: (((uv.x - 0.5) * 0.95 * wide) - yaw) + 0.7
+  el =: ((0.5 - uv.y) * 0.56 * wide) - pitch
+  a =: (fract(((az / 6.28319) + 0.5)) - 0.5) * 6.28319
+  # The sun hardly comes up: rose over the fells, and a pale blue over that.
+  low =: smoothstep(0.26 0 el)
+  day =: mix(vec3(0.56 0.72 0.88) mix(vec3(0.98 0.8 0.76) vec3(1 0.87 0.66) smoothstep(1.4 0.1 abs((a - 0.5)))) low)
+  dark =: mix(vec3(0.11 0.17 0.37) vec3(0.04 0.07 0.2) smoothstep(0 0.3 el))
+  star =: town/star((vec2(az el) * vec2(110 107)) 0.06) * smoothstep(0.02 0.12 el)
+  base =: mix(day (dark + (star * 0.7) + (santa/aurora(az el) * night)) night)
+  far =: santa/fells(a 3 0.034 0)
+  base =: mix(base mix(vec3(0.86 0.88 0.95) vec3(0.2 0.27 0.46) night) smoothstep(0 0.0025 (far - el)))
+  near =: santa/fells(a 17 0.008 0.01)
+  wood =: mix(vec3(0.56 0.66 0.74) vec3(0.09 0.14 0.27) night)
+  white =: mix(vec3(0.93 0.94 0.96) vec3(0.24 0.31 0.5) night)
+  # Firs stand close on them, with snow on their tops.
+  base =: mix(base mix(wood white (0.55 * smoothstep(0.45 0.75 noise2(vec2((a * 190) (el * 60)))))) smoothstep(0 0.0025 (near - el)))
+  =>: vec4(town/print(base) 1)

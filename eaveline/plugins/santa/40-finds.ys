@@ -1,0 +1,139 @@
+!ys-0
+
+# What grows by itself on the farm, and the album of it. How that is looked for and kept:
+# src/38-finds.ys, and src/39-spots.ys for what other cultures have too.
+
+defn santa/trees-clear?(s c r): every?(\(p-dist(c [_.x _.z]) > r) s.trees)
+
+santa/ROCK-UP =: 3        # how much higher than the way to it an elf rock is, for the land itself goes up and down by two
+
+# A path ends at the water at planks, on a hill at a rock that somebody lives in, among trees at the spring.
+defn santa/end-finds(s homes line):
+  =>:
+    keep _ path-ends(line):
+      fn([end p dir pts]):
+        key =: str(line.id end)
+        wet =: laid-dist(s.grid "river" p.0 p.1 5.5)
+        # Behind a bridge, or out on a pier, is no place for a landing.
+        crossed =: on-pier?(get(s.bridges line.id) end) || ((wet > 3) && some(\(laid-dist(s.grid "river" _.0 _.1 3) < 2.3) take(12 pts)))
+        trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
+        c =: vector((p.0 + (dir.0 * 3.2)) (p.1 + (dir.1 * 3.2)))
+        back =: vector((0 - dir.0) (0 - dir.1))
+        # The bed of a river is low too, and no reason to call its banks a hill.
+        high =: filterv(\(laid-dist(s.grid "river" _.0 _.1 6) > 5) pts)
+        highs =: mapv(\(land-y(s.grid _.0 _.1)) high)
+        up =: seq(high) && get(s.grid "hills") && ((land-y(s.grid p.0 p.1) - apply(min highs)) > santa/ROCK-UP)
+        free =: clear?(homes c 2.6) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)
+        cond:
+          crossed: nil
+          (wet < 5.4):
+            from =: first(filter(\(laid-dist(s.grid "river" _.0 _.1 6) > 3) pts))
+            near =: when(from laid-point(s.grid "river" from.0 from.1 9))
+            =>: when((near && not(by-fall?(s.grid near.1 5))) placed(str("landing/" key) "landing" from way(from near.1) 1.7 {"reach" min(5 (near.0 + 0.4))}))
+          (free && up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1))): placed(str("rock/" key) "rock" c back 4 hash-map("half" 1.9 "front-at" p))
+          (free && (trees > 2) && santa/trees-clear?(s c 1.7)): placed(str("well/" key) "well" c back 3 hash-map("half" 1.5 "front-at" p))
+          else: nil
+
+# Where two paths meet stones are heaped up in one of the corners.
+defn santa/cairn-finds(s homes):
+  meet =:
+    for [line ways(s "path") p line.pts hit laid-near(s.grid "path" p.0 p.1 1.7) :when ((hit.5 != line.id) && (p-near(p.0 p.1 hit.1 hit.2 hit.3 hit.4) < 1.7))]:
+      =>: vector(sort([line.id hit.5]) p)
+  # Not on the ground before a church.
+  grounds =: mapv(\(behind-front(_ -7)) filter(\(_.kind == "church") homes))
+  firsts =: vals(reduce(\(if(contains?(_1 _2.0) _1 assoc(_1 _2.0 _2))) {} meet))
+  =>:
+    keep _ take(8 firsts):
+      fn([ids c]):
+        spots =: map(\(let([a (_ * 0.7854)] vector((c.0 + (3.7 * cos(a))) (c.1 + (3.7 * sin(a)))))) range(8))
+        ok =: first(filter(fn([q] (dry?(s q 2.5 6) && clear?(homes q 1.6) && santa/trees-clear?(s q 1.8) && every?(\(p-dist(q _) > 8) grounds))) spots))
+        =>: when(ok placed(str("cairn/" join("-" ids)) "cairn" ok way(ok c) 2.2 {"half" 1.1}))
+
+# In a farm's closed yard stands the tree that they made, where there is room.
+# In a closed wall stands the flock, in closed racks a boat that waits for the spring.
+defn santa/inside-finds(s homes kind of sizes):
+  =>:
+    keep _ filter(\((_.kind == of) && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        inside =: fn([r] (ringed?(line.pts m) && every?(\(p-dist(m _) > r) line.pts)))
+        half =: first(filter(\(inside((_ + 1)) && clear?(homes m _) && dry?(s m (_ + 0.8) (_ + 1.8)) && santa/trees-clear?(s m _)) sizes))
+        =>: when(half placed(str(kind "/" line.id) kind m [0 1] (half * 2) {"half" half}))
+
+# The ground before a church. When it is dark and dry the wood on it burns (38-wild.ys).
+defn santa/ground-finds(s homes): map(\(if((s.night && not(s.rain)) assoc(_ "style" "lit") _)) square-finds(s homes santa/FIELDS "church"))
+
+# On a home field stands the hay for the winter.
+defn santa/hay-finds(s homes):
+  =>:
+    keep _ ways(s "field"):
+      fn(line):
+        free? =: fn([p] (clear?(homes p 2.6) && (laid-dist(s.grid "path" p.0 p.1 4) > 3.2) && (laid-dist(s.grid "river" p.0 p.1 6) > 5)))
+        n =: count(line.pts)
+        c =: first(filter(free? map(\(nth(line.pts int((_ * (n - 1))))) [0.5 0.3 0.7 0.1 0.9])))
+        =>: when(c placed(str("stacks/" line.id) "stacks" c [0 1] 4.4 {"half" 1.9}))
+
+# Every search for things that grow by themselves, over the town s.
+santa/SEARCHES =:
+  vector:
+    fn([s _] let([homes vec(houses-of(s))] concat(vec(mapcat(\(santa/end-finds(s homes _)) ways(s "path"))) santa/cairn-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(santa/ground-finds(s homes) santa/inside-finds(s homes "tree" "path" [3 2.6]))))
+    fn([s _] let([homes vec(houses-of(s))] concat(santa/inside-finds(s homes "fold" "fence" [5.4 4.2 3.2 2.4]) santa/inside-finds(s homes "boat" "rack" [3.2]) santa/hay-finds(s homes))))
+
+# The signs are the first letters of the Icelandic words: bær, kot, göng, jólatré, kirkja and so on.
+santa/ALBUM =::
+- [farm, B, Turf farmhouse, 'Draw a row of houses.']
+- [poor, K, A poorer farm, 'Fewer floors, and no paint.']
+- [gate, G, The passage, 'Draw a path through a row of houses.']
+- [tree, J, A tree without a tree, 'Close a row of houses into a ring.']
+- [church, K, Turf church, 'One house alone, three floors.']
+- [square, V, Wood for the last night, 'Leave room before a church.']
+- [fire, E, Fire and elves, 'When it is dark, look before the church.']
+- [sheep, F, Sheep house, 'One house alone, one floor.']
+- [shed, H, Drying shed, 'Set one house down by a river.']
+- [smithy, S, Smithy, 'Set one house down close to a farm.']
+- [wall-gate, H, Two ribs of a whale, 'Draw a path through a wall.']
+- [fold, R, Fold, 'Close a wall into a ring.']
+- [stacks, T, Hay for the winter, 'Paint a home field.']
+- [rack, S, Fish in the wind, 'Draw with the seal of the fish.']
+- [rack-gate, U, Way under the fish, 'Draw a path through racks.']
+- [boat, B, Boat ashore, 'Close racks into a wide ring.']
+- [bridge, B, Bridge of planks, 'Draw a path over a river.']
+- [landing, L, Landing, 'Let a path end at the water.']
+- [pool, L, Warm pool, 'Close a river into a ring.']
+- [cairn, V, Cairn, 'Let two paths meet.']
+- [well, U, Spring, 'Let a path end among three trees.']
+- [rock, Á, Elf rock, 'Let a path end on a hill.']
+- [waterfall, F, Waterfall, 'Heap a hill by a river.']
+- [aurora, N, Northern lights, 'Wait for a clear night.']
+- [cat, K, Something on the roof, 'It is large, and it looks who got nothing new to wear.']
+
+# What it takes, for those who ask twice: {id text}.
+santa/DETAILS =::
+  tree: "Nearly three metres round the middle must be free, without a path, water or a tree."
+  square: "Seven to ten metres of free, dry ground before its door, with no tree, field or path on it."
+  fire: "It burns on the ground before the church, at night and only while it is dry."
+  shed: "Set it down with one click, two floors, the river within eleven metres."
+  smithy: "Set it down with one click, two floors, within thirteen metres of a row of houses and away from a river."
+  fold: "At least seven metres wide, with nothing else inside."
+  stacks: "Free ground on the field, three metres from a path and five from the middle of a river."
+  boat: "At least nine metres wide, with nothing else inside."
+  landing: "The path must end within five metres of the middle of the water, and not right behind a bridge."
+  cairn: "One corner where they meet must be free of houses, water and trees."
+  well: "Three trees within nine metres of the path's end, and free ground behind it."
+  rock: "The path must end at least three metres higher than it begins, with free ground behind it."
+  aurora: "At night, and only while it is dry."
+  cat: "At night, on a farm with at least six gables. It sits on another roof every ninety seconds."
+
+# What the album has besides the kinds of pieces.
+defn santa/present(s ps kinds):
+  floors? =: fn([ok] some(\((_.kind == "house") && ok(_.floors)) ps))
+  =>:
+    concat:
+      when(floors?(\(_ > 1)) ["farm"])
+      when(floors?(\(_ < 2)) ["poor"])
+      when((contains?(kinds "square") && s.night && not(s.rain)) ["fire"])
+      when(seq(santa/pools(s)) ["pool"])
+      when(get(s.grid "falls") ["waterfall"])
+      when((seq(ps) && s.night && not(s.rain)) ["aurora"])
+      when((s.night && (count(santa/roofs(s)) > 5)) ["cat"])
