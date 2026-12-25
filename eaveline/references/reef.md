@@ -36,7 +36,10 @@ quoted by it. Where the game goes beyond that, the last column says so.
 ## Who lives and grows there
 
 - **Hermit crabs** have a soft abdomen, need larger shells as they grow, and queue from the largest to the smallest to change
-  them; they block the mouth with their claws ([Hermit crab](https://en.wikipedia.org/wiki/Hermit_crab)).
+  them; they block the mouth with their claws ([Hermit crab](https://en.wikipedia.org/wiki/Hermit_crab)). One that finds a shell
+  too large waits beside it for up to 8 hours, others join in a line of up to 20, and when one comes whom it fits all change in
+  turn. The town's feast, moving day, is made after this (same page, read 2026-12-25; it is called a
+  [vacancy chain](https://en.wikipedia.org/wiki/Vacancy_chain)).
 - **Merfolk** are from tales. They wear coats woven of sea grass.
 - **Nurse sharks** are up to 3.08 m long, active by night, and lie together by day ([Nurse shark](https://en.wikipedia.org/wiki/Nurse_shark)). Here
   they work by day.
