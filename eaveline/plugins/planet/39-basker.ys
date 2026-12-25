@@ -1,0 +1,194 @@
+!ys-0
+
+# The largest of what lives on Silica, and it lives on light: it swims through the air round the land, far out over the sand, on thirteen
+# pairs of flaps that are sails of dark blue cells. Its body has the plan of two animals of the Cambrian seas, Anomalocaris (flaps
+# that beat in a wave, two long limbs before a round mouth) and Opabinia (five eyes on stalks); see references/base.md. By day it spreads the
+# flaps and holds them to the sun, by night it lets them hang, drifts, and the day still shines in its skin.
+#
+#   s.basker  {"gone" metres it has swum, "open" how far the flaps are spread, 0 to 1, "seen" for how long somebody has looked at it}.
+#             It is the same one in every town.
+
+planet/BASKER-FAR =: 116      # metres from the middle of the land to its way, beyond every corner
+planet/BASKER-HIGH =: 9.5   # over the sand: higher up it would only be seen by who looks up
+planet/BASKER-SPEED =:: [0.5, 1.9] # metres a second by night, and by day
+planet/BASKER-FROM =: 5.3     # where on its way it is at first
+planet/OPENING =: 16          # seconds until its flaps are spread, or hang
+planet/TO-SUN =: v3-norm([-0.62 0.95 0.5])
+planet/BEAT =: 1.15           # of its flaps, in radians a second
+planet/LAG =: 0.52            # and how much later each is than the one before it
+
+# How large each part of its trunk is, from the neck to the tail, and how far apart they are.
+planet/TRUNK =:: [0.74, 0.88, 0.97, 1, 1, 0.97, 0.92, 0.86, 0.79, 0.71, 0.62, 0.53, 0.44]
+planet/PART =: 2.25
+planet/BANK =: 0.3             # how far it leans into its bend, which is towards the town
+planet/JOINTS =: 13           # of each limb before its mouth
+
+# Where it is, [x y z yaw].
+defn planet/basker-at(gone):
+  a =: planet/BASKER-FROM + (gone / planet/BASKER-FAR)
+  =>: vector((planet/BASKER-FAR * cos(a)) (planet/BASKER-HIGH + (1.5 * sin((gone / 31)))) (planet/BASKER-FAR * sin(a)) (0 - a))
+
+defn planet/basker-seen?(s):
+  x y z _ =: planet/basker-at(s.basker.gone)
+  at =: cam3-project(s.cam vector(x y z) W H)
+  =>: boolean((at && (40 < at.0 < (W - 40)) && (20 < at.1 < (H - 20))))
+
+# Asked every update by src/43-folk.ys.
+defn planet/basker-step(s dt):
+  b =: s.basker || hash-map("gone" 0 "open" if((s.dusk < 0.5) 1 0) "seen" 0)
+  open =: clamp((b.open + ((dt / planet/OPENING) * if((s.dusk < 0.5) 1 -1))) 0 1)
+  slow fast =: planet/BASKER-SPEED
+  s =: assoc(s "basker" merge(b hash-map("open" open "gone" (b.gone + (dt * (slow + ((fast - slow) * open)))))))
+  seen =: b.seen + if(((b.seen < 5) && planet/basker-seen?(s)) dt 0)
+  new =: when(((b.seen < 5) && (seen >= 5)) filterv(\((_.0 == "basker") && not(contains?(found-in(s) "basker"))) ours(s "album")))
+  s =: assoc-in(s ["basker" "seen"] seen)
+  =>: if(seq(new) into-album(s new) s)
+
+# ---- how it moves
+
+# How the flap n of a side stands off the back at t: 0 is level. `side` is 1 for its left, where +x is.
+defn planet/flap-lift(n side open sunward t):
+  # From the neck to the tail they open one after the other.
+  k =: smooth-k(((open * 1.6) - (0.6 * (n / 13))))
+  wave =: sin(((t * planet/BEAT) - (n * planet/LAG)))
+  =>: (((0.08 + (0.3 * wave)) - (side * ((0.2 * sunward) - planet/BANK))) * k) + ((-1.15 + (0.09 * wave)) * (1 - k))
+
+# Everything of it at t: {mesh [positions turns sizes]}, with its middle at x, y, z.
+defn planet/basker-parts([x y z yaw] open t):
+  c =: cos(yaw)
+  s =: sin(yaw)
+  put =: fn([a b d] vector((x + (a * c) + (d * s)) (y + b) (z + ((d * c) - (a * s)))))
+  sunward =: (planet/TO-SUN.0 * c) - (planet/TO-SUN.2 * s)
+  heave =: \(0.55 * sin(((t * planet/BEAT) - (_ * planet/LAG) - 0.9)))
+  trunk =: mapv(fn([n] put(0 heave(n) (13.5 - (n * planet/PART)))) range(13))
+  flaps =:
+    fn(side):
+      root =: \(1.75 * _ * side)
+      rise =: \(heave(_) + (root(nth(planet/TRUNK _)) * planet/BANK))
+      turn =: yaw + if((side > 0) 0 3.14159)
+      =>:
+        vector:
+          mapcat(fn([n] put(root(nth(planet/TRUNK n)) rise(n) (13.5 - (n * planet/PART)))) range(13))
+          mapcat(\(rolled(turn planet/flap-lift(_ side open sunward t))) range(13))
+          mapv(\(_ * 1.25) planet/TRUNK)
+  # A limb is a chain: each joint begins where the last ends, and bends on a little. By night it is rolled up under the mouth.
+  limb =:
+    fn(side):
+      loop j 0, a (side * 1.1), b -0.5, d 17.6, at [], turns [], sizes []:
+        if (j == planet/JOINTS):
+          then: vector(at turns sizes)
+          else:
+            size =: 1.08 - (0.045 * j)
+            out =: side * (0.3 - (0.045 * j))
+            down =: ((-0.42 + (0.085 * j) + (0.13 * sin(((t * 0.8) - (j * 0.45))))) * open) + ((0.25 + (0.3 * j)) * (1 - open))
+            long =: 1.5 * size
+            flat =: long * cos(down)
+            =>: recur((j + 1) (a + (flat * sin(out))) (b - (long * sin(down))) (d + (flat * cos(out))) into(at put(a b d)) into(turns leaning((yaw + out) down)) conj(sizes size))
+  last-at =: put(0 heave(12) (13.5 - (12.6 * planet/PART)))
+  =>: hash-map("basker-part" vector(mapcat(identity trunk) mapcat(fn([_] rolled(yaw planet/BANK)) trunk) planet/TRUNK) "basker-flap" flaps(1) "basker-flap-b" flaps(-1)
+    "basker-joint" mapv(\(concat(_1 _2)) limb(1) limb(-1)) "basker-head" vector(put(0 heave(-1) 15.4) rolled(yaw planet/BANK) [1]) "basker-tail" vector(last-at leaning(yaw (0.12 * sin((t * 0.7)))) [1]))
+
+defn planet/basker-view(s look):
+  b =: s.basker
+  eye =: s.cam.camera3d
+  at =: planet/basker-at(if(b b.gone 0))
+  # From out there, close to it, it would hang before the whole town.
+  out =: vector(eye.0 eye.2)
+  when (b && not(((p-dist([0 0] out) > 96) && (p-dist(out vector(at.0 at.2)) < 50)))):
+    =>: mapv(fn([[mesh [spots turns sizes]]] styled(hash-map("mesh" mesh-of(look mesh) "meshes" vec(spots) "rots" vec(turns) "scales" vec(sizes)) "town" look)) planet/basker-parts(at b.open s.t))
+
+# ---- its meshes, each with its head to +z
+
+# Quads between rows of points.
+defn planet/skin(mat-of rows):
+  =>:
+    for [[j [p q]] map-indexed(vector partition(2 1 rows)) i range((count(p) - 1))]:
+      quad(mat-of(j i) nth(p i) nth(q i) nth(q (i + 1)) nth(p (i + 1)) 0 1 0 1)
+
+# A part of the trunk: a plate over the back that stands off behind, a soft belly, and two blades of glass, as gills.
+defn planet/basker-part():
+  arc =: fn([w h z y from to n] mapv(\(let([a (from + ((to - from) * (_ / n)))] vector((w * sin(a)) (y + (h * cos(a))) z))) range((n + 1))))
+  back =: planet/skin(fn([_ _] planet/SHELL) vector(arc(1.95 1.0 1.25 0.05 -1.75 1.75 10) arc(2.2 1.3 0 0.05 -1.75 1.75 10) arc(2.35 1.45 -1.5 0.05 -1.75 1.75 10)))
+  under =: planet/skin(fn([_ _] planet/EMBER) vector(arc(2.35 1.45 -1.5 0.05 -1.75 1.75 10) arc(1.8 1 -1.1 0 -1.75 1.75 10)))
+  belly =: planet/skin(fn([_ _] planet/EMBER) vector(arc(1.85 1.05 1.35 0 -3.1416 3.1416 12) arc(1.95 1.1 0 0 -3.1416 3.1416 12) arc(1.85 1.05 -1.35 0 -3.1416 3.1416 12)))
+  gill =: \(planet/prism(vector((_ * 0.55) 1.1 0.1) vector((_ * 1.0) 2.35 -1.3) 0.26))
+  =>: concat(back under belly gill(1) gill(-1))
+
+# A flap to +x: [x, its front edge, its back edge]. Its back edge is thin, and shines by night.
+planet/FLAP =:: [[0, 1.5, -1.5], [2, 1.75, -1.9], [4.2, 1.6, -2.3], [6.4, 1, -2.5], [8.2, 0, -2.5], [9.4, -1.1, -2.3]]
+defn planet/basker-flap(k):
+  top =: \(0.16 * (1 - (_ / 9.4)))
+  cells =:
+    fn([a b] y up):
+      at =: \(vector(_1 y (k * _2)))
+      long =: \((_ + 4) * 1.1)
+      face =: faced(planet/PLATE vector(0 up 0) at(a.0 a.1) at(b.0 b.1) at(b.0 (b.2 + 0.35)) at(a.0 (a.2 + 0.35)) 0 1 0 1)
+      # The cells lie square, whatever the edge does.
+      =>: assoc(face 1 vec(mapcat(fn([[px _ pz]] vector((px * 1.1) ((planet/PLATE * 16) + 0.5 + long((k * pz))))) partition(3 face.0))))
+  edge =: fn([[a b] up] faced(planet/EMBER vector(0 up 0) vector(a.0 0 (k * (a.2 + 0.35))) vector(b.0 0 (k * (b.2 + 0.35))) vector(b.0 0 (k * b.2)) vector(a.0 0 (k * a.2)) 0 1 0 1))
+  rib =: fn([[a b]] town/bar(planet/SHELL vector(a.0 0 (k * a.1)) vector(b.0 0 (k * b.1)) (0.34 - (a.0 * 0.026)) (0.34 - (b.0 * 0.026))))
+  pairs =: partition(2 1 planet/FLAP)
+  =>: concat(mapcat(\(vector(cells(_ 0.07 1) cells(_ -0.07 -1) edge(_ 1) edge(_ -1))) pairs) mapcat(rib pairs))
+
+# A joint of the limbs, from 0 to 1.5 along z, with a pair of blades below that hold cells as well.
+defn planet/basker-joint():
+  blade =:
+    fn(k):
+      a b c d =: vector(vector((k * 0.2) -0.3 0.3) vector((k * 0.2) -0.3 1.2) vector((k * 1.5) -2.7 1.75) vector((k * 1.35) -2.9 1.2))
+      =>: vector(faced(planet/PLATE vector(k 0 0) a b c d 0 1 0 2.6) faced(planet/PLATE vector((0 - k) 0 0) a b c d 0 1 0 2.6))
+  =>: concat(town/bar(planet/SHELL [0 0 0] [0 0.02 1.3] 0.95 0.8) town/bar(planet/EMBER [0 0 1.25] [0 0 1.6] 0.62 0.62) blade(1) blade(-1))
+
+# Its head: a shield, five eyes on stalks, and below a mouth like a ring of plates, three of them large.
+defn planet/basker-head():
+  lid =: fn([w h z y] mapv(\(let([a (((_ / 10) * 3.5) - 1.75)] vector((w * sin(a)) (y + (h * cos(a))) z))) range(11)))
+  shield =: planet/skin(fn([_ _] planet/SHELL) vector(lid(0.5 0.25 3.1 0) lid(1.7 0.85 2.3 0) lid(2.15 1.25 0.8 0) lid(2.2 1.35 -0.8 0) lid(1.9 1.15 -2 0)))
+  throat =: moved(planet/facing(planet/round(planet/EMBER 10 [[-2 1.3] [-1 1.65] [0.6 1.65] [2 1.1] [2.6 0]]) [0 0 1] [0 0 0]) 0 -0.25 0)
+  ring =:
+    mapcat _ range(12):
+      fn(i):
+        large =: rem(i 4) == 0
+        at =: fn([a r y] vector((r * sin(a)) y ((r * cos(a)) + 0.7)))
+        a =: (i * 0.5236) + 0.03
+        b =: a + 0.47
+        r =: if(large 1.65 1.4)
+        =>: vector(faced(if(large planet/HULL planet/METAL) [0 -1 0] at(a r -1.75) at(b r -1.75) at(b if(large 0.3 0.5) -2.15) at(a if(large 0.3 0.5) -2.15) 0 0.4 0 0.4))
+  eye =:
+    fn([x y z r foot]):
+      top =: vector(x y z)
+      =>: concat(town/bar(planet/SHELL foot top 0.34 0.22) planet/ball(planet/VISOR x (y + (r * 0.6)) z r) planet/ball(planet/BEACON (x * 1.04) (y + (r * 0.75)) (z + (r * 0.62)) (r * 0.45)))
+  =>: concat(shield throat ring mapcat(eye [[2.7 2.5 0.1 0.78 [1.5 0.8 0]] [-2.7 2.5 0.1 0.78 [-1.5 0.8 0]] [1.05 2.35 1.6 0.5 [0.6 0.8 1.3]] [-1.05 2.35 1.6 0.5 [-0.6 0.8 1.3]] [0 3.1 0.2 0.6 [0 1.1 0]]]))
+
+# The fan of the tail, three pairs of blades, and two long threads.
+defn planet/basker-tail():
+  blade =:
+    fn([k up long]):
+      # Out, up and back.
+      at =: fn([u w] v3-add(vector((k * u * 0.72) (u * up) (0 - (u * 0.66))) vector((k * w * 0.62) (w * -0.15) (w * 0.75))))
+      edges =:: [[0, 0.3, -0.3], [0.45, 0.62, -0.55], [0.85, 0.5, -0.5], [1, 0.1, -0.15]]
+      =>:
+        mapcat _ partition(2 1 edges):
+          fn([a b]):
+            p =: vector(at((a.0 * long) a.1) at((b.0 * long) b.1) at((b.0 * long) b.2) at((a.0 * long) a.2))
+            q =: vector(at((a.0 * long) a.2) at((b.0 * long) b.2) at((b.0 * long) (b.2 - 0.18)) at((a.0 * long) (a.2 - 0.18)))
+            =>: mapcat(fn([up] vector(faced(planet/PLATE vector(0 up 0) p.0 p.1 p.2 p.3 0 1 (a.0 * 4) (b.0 * 4)) faced(planet/EMBER vector(0 up 0) q.0 q.1 q.2 q.3 0 1 0 1))) [1 -1])
+  thread =: fn([k] mapcat(fn([[a b]] town/bar(planet/EMBER vector((k * a.0) a.1 a.2) vector((k * b.0) b.1 b.2) 0.16 0.12)) partition(2 1 [[0.3 0 -0.5] [0.7 0.2 -4] [1.3 -0.1 -8] [1.7 -0.9 -12] [1.8 -2 -15.5]])))
+  =>: concat(mapcat(blade [[1 0.75 5.5] [-1 0.75 5.5] [1 0.36 6.2] [-1 0.36 6.2] [1 0.02 5.6] [-1 0.02 5.6]]) thread(1) thread(-1) planet/facing(planet/round(planet/SHELL 8 [[0 0.95] [1.2 0.5] [2 0]]) [0 0 -1] [0 0 0.6]))
+
+# Quads turned by a quaternion, larger by `size`, with their middle at `at`.
+defn planet/spun(quads [a b c w] size at):
+  q =: vector(a b c)
+  put =: fn([p] let([v v3-scale(p size) u v3-add(v3-cross(q v) v3-scale(v w))] v3-add(at v3-add(v v3-scale(v3-cross(q u) 2)))))
+  =>: map(\(vector(vec(mapcat(put partition(3 _.0))) _.1)) quads)
+
+# All of it on its way at noon, for the album: only the sides that are seen there, as all would be too many for one mesh.
+planet/FROM-LEFT =: -0.9
+defn planet/basker-scene():
+  meshes =: planet/basker-meshes()
+  way =: vector((0.95 * sin(planet/FROM-LEFT)) 0.35 (0.95 * cos(planet/FROM-LEFT)))
+  seen? =: fn([q] let([[a b _ d] map(vec partition(3 q.0))] (v3-dot(way v3-cross(v3-sub(b a) v3-sub(d a))) > 0)))
+  =>:
+    for [[mesh [spots turns sizes]] planet/basker-parts([0 0 0 0] 1 1.5) [at turn size] map(vector partition(3 spots) partition(4 turns) sizes) q planet/spun(get(meshes mesh) turn size at) :when seen?(q)]:
+      q
+
+defn planet/basker-meshes():
+  =>: hash-map("basker-part" planet/basker-part() "basker-flap" planet/basker-flap(1) "basker-flap-b" planet/basker-flap(-1) "basker-joint" planet/basker-joint() "basker-head" planet/basker-head() "basker-tail" planet/basker-tail())

@@ -22,6 +22,14 @@ Read, [Wikipedia](https://en.wikipedia.org/wiki/Hypothetical_types_of_biochemist
   that silicon life is possible (excerpt, [EurekAlert](https://www.eurekalert.org/news-releases/778353)).
 - **The animal that breathes out sand** follows from the chemistry: 1 g of silicon burnt gives 2.1 g of silica (worked out). So by weight it leaves more sand than it eats silicon, the rest being the oxygen it breathes in, in heaps where it rests and a thin line where it walks.
 
+- **The swimmer with sails of cells** (Bogay's idea: an Anomalocaris that flies on solar panels, with Opabinia in mind). About 95 per cent of the solar cells made in 2021 were of crystalline silicon
+  (read, [Wikipedia](https://en.wikipedia.org/wiki/Crystalline_silicon)).
+  - *Anomalocaris canadensis* had 13 pairs of main flaps, each sloping beneath the one behind it, that moved in waves like one fin; two front limbs of about 14 joints, most with a pair of spines below;
+    large eyes on stalks; a round mouth with three large plates and smaller ones between; a tail fan of three pairs and one piece; and rows of thin blades over its back, taken for gills. The longest whole one is about 20 cm. The name means "unlike other shrimp",
+    as the limbs alone were first taken for a shrimp's body (read, [Wikipedia](https://en.wikipedia.org/wiki/Anomalocaris)).
+  - *Opabinia*, 4 to 7 cm, had five eyes on stalks and a trunk with a claw. An audience laughed at the first presentation of Whittington's analysis, published in 1975. About 505 million years old (read, [Wikipedia](https://en.wikipedia.org/wiki/Opabinia)).
+  - Ours leaves out the trunk with the claw, and has only one plate in each blade of its limbs. That its flaps hang by night, and that it glows, is invented.
+
 ### What comes near it on Earth
 
 All of these are carbon life that builds with silica.
