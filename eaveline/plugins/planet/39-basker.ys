@@ -1,11 +1,11 @@
 !ys-0
 
-# The largest of what lives on Silica, and it lives on light: it swims through the air round the land, far out over the sand, on thirteen
+# The largest of what lives on Silica, and it lives on light: it swims through the air round the land, far out over the sand, and now and then over the town, on thirteen
 # pairs of flaps that are sails of dark blue cells. Its body has the plan of two animals of the Cambrian seas, Anomalocaris (flaps
 # that beat in a wave, two long limbs before a round mouth) and Opabinia (five eyes on stalks); see references/base.md. By day it spreads the
 # flaps and holds them to the sun, by night it lets them hang, drifts, and the day still shines in its skin.
 #
-#   s.basker  {"gone" metres it has swum, "open" how far the flaps are spread, 0 to 1, "seen" for how long somebody has looked at it}.
+#   s.basker  {"gone" metres it has swum, "up" how much higher it is than over the sand, "open" how far the flaps are spread, 0 to 1, "seen" for how long somebody has looked at it}.
 #             It is the same one in every town.
 
 planet/BASKER-FAR =: 116      # metres from the middle of the land to its way, beyond every corner
@@ -23,22 +23,66 @@ planet/PART =: 2.25
 planet/BANK =: 0.3             # how far it leans into its bend, which is towards the town
 planet/JOINTS =: 13           # of each limb before its mouth
 
-# Where it is, [x y z yaw].
-defn planet/basker-at(gone):
-  a =: planet/BASKER-FROM + (gone / planet/BASKER-FAR)
-  =>: vector((planet/BASKER-FAR * cos(a)) (planet/BASKER-HIGH + (1.5 * sin((gone / 31)))) (planet/BASKER-FAR * sin(a)) (0 - a))
+# Now and then its way leads across the middle of the land and on to the other side: a round and a half, then the crossing, and so on.
+# A crossing is a bend off the round, a straight line over the middle, and a bend into the round again.
+planet/BEND =: 40             # how wide the bends are
+planet/OFF =: planet/BASKER-FAR - planet/BEND # how far from the middle of the land the middles of the bends are
+planet/TURN =: clojure::math/acos((0 - (planet/BEND / planet/OFF))) # by how much each turns
+planet/ACROSS =: 2 * clojure::math/sqrt(((planet/OFF * planet/OFF) - (planet/BEND * planet/BEND))) # the line between them
+planet/CROSSING =: planet/ACROSS + (2 * planet/BEND * planet/TURN)
+planet/ROUND =: 1.5 * 6.283185 * planet/BASKER-FAR
+planet/FIRST-ROUND =: 480      # it is that far from its next crossing when a town begins
+
+# Where on its way it is after so many metres: {"a" angle of the round where it is or left it, "m" how far it is on a crossing, or nil}.
+defn planet/on-way(gone):
+  whole =: planet/ROUND + planet/CROSSING
+  far =: gone + (planet/ROUND - planet/FIRST-ROUND)
+  n =: floor((far / whole))
+  m =: far - (n * whole)
+  a =: (planet/BASKER-FROM - ((planet/ROUND - planet/FIRST-ROUND) / planet/BASKER-FAR)) + (n * ((1.5 * 6.283185) + (2 * planet/TURN)))
+  =>: if((m < planet/ROUND) hash-map("a" (a + (m / planet/BASKER-FAR)) "m" nil) hash-map("a" (a + (1.5 * 6.283185)) "m" (m - planet/ROUND)))
+
+# Where it is, [x y z yaw], `up` metres higher than over the sand.
+defn planet/basker-at(gone up=0):
+  way =: planet/on-way(gone)
+  y =: planet/BASKER-HIGH + up + (1.5 * sin((gone / 31)))
+  # So far along the bend at the angle a of the round.
+  bend =: fn([a on] vector(((planet/OFF * cos(a)) + (planet/BEND * cos(on))) y ((planet/OFF * sin(a)) + (planet/BEND * sin(on))) (0 - on)))
+  first-bend =: planet/BEND * planet/TURN
+  out =: way.a + planet/TURN
+  =>:
+    cond:
+      nil?(way.m): vector((planet/BASKER-FAR * cos(way.a)) y (planet/BASKER-FAR * sin(way.a)) (0 - way.a))
+      (way.m < first-bend): bend(way.a (way.a + (way.m / planet/BEND)))
+      (way.m < (first-bend + planet/ACROSS)): let([[x _ z yaw] bend(way.a out) on (way.m - first-bend)] vector((x - (on * sin(out))) y (z + (on * cos(out))) yaw))
+      else: bend((out + planet/TURN) (out + (((way.m - first-bend) - planet/ACROSS) / planet/BEND)))
+
+# How much higher it wants to be: over the land clear of all roofs, and never between a near eye and the town, but above that.
+planet/OVER-ROOFS =: 17
+planet/HIGH-EYE =: 52          # from there on, there is room for it below
+planet/CLIMB =: 5             # metres a second at most
+defn planet/up-for(s gone):
+  x _ z _ =: planet/basker-at(gone)
+  eye =: s.cam.camera3d.1
+  =>: cond((p-dist([0 0] vector(x z)) > 94) 0 (eye > planet/HIGH-EYE) planet/OVER-ROOFS true max(planet/OVER-ROOFS ((eye + 13) - planet/BASKER-HIGH)))
 
 defn planet/basker-seen?(s):
-  x y z _ =: planet/basker-at(s.basker.gone)
+  x y z _ =: planet/basker-at(s.basker.gone s.basker.up)
   at =: cam3-project(s.cam vector(x y z) W H)
   =>: boolean((at && (40 < at.0 < (W - 40)) && (20 < at.1 < (H - 20))))
 
 # Asked every update by src/43-folk.ys.
 defn planet/basker-step(s dt):
-  b =: s.basker || hash-map("gone" 0 "open" if((s.dusk < 0.5) 1 0) "seen" 0)
+  b =: s.basker || hash-map("gone" 0 "up" 0 "open" if((s.dusk < 0.5) 1 0) "seen" 0)
   open =: clamp((b.open + ((dt / planet/OPENING) * if((s.dusk < 0.5) 1 -1))) 0 1)
   slow fast =: planet/BASKER-SPEED
-  s =: assoc(s "basker" merge(b hash-map("open" open "gone" (b.gone + (dt * (slow + ((fast - slow) * open)))))))
+  # It doesn't linger over the town, by night either.
+  m =: planet/on-way(b.gone).m
+  speed =: slow + ((fast - slow) * open)
+  speed =: speed + if(m ((2.6 - speed) * smooth-k((min(m (planet/CROSSING - m)) / 80))) 0)
+  to =: planet/up-for(s b.gone) - b.up
+  climb =: clamp((to * 0.5) (0 - planet/CLIMB) planet/CLIMB)
+  s =: assoc(s "basker" merge(b hash-map("open" open "gone" (b.gone + (dt * speed)) "up" (b.up + (dt * climb)))))
   seen =: b.seen + if(((b.seen < 5) && not(s.calm) && planet/basker-seen?(s)) dt 0)
   new =: when(((b.seen < 5) && (seen >= 5)) filterv(\((_.0 == "basker") && not(contains?(found-in(s) "basker"))) album-of(s)))
   s =: assoc-in(s ["basker" "seen"] seen)
@@ -91,11 +135,12 @@ defn planet/basker-parts([x y z yaw] open t):
 defn planet/basker-view(s look):
   b =: s.basker
   eye =: s.cam.camera3d
-  at =: planet/basker-at(if(b b.gone 0))
+  at =: planet/basker-at(if(b b.gone 0) if(b b.up 0))
   parts =: planet/basker-parts(at if(b b.open 0) s.t)
-  # From out there, close to it, it would hang before the whole town.
+  # From out there, close to it, it would hang before the whole town, and nobody should be inside it.
   out =: vector(eye.0 eye.2)
-  when (b && not(((p-dist([0 0] out) > 96) && (p-dist(out vector(at.0 at.2)) < 50)))):
+  near =: p-dist(out vector(at.0 at.2))
+  when (b && not(((p-dist([0 0] out) > 96) && (near < 50) && (b.up < 5))) && not(((near < 16) && (abs((eye.1 - at.1)) < 9)))):
     =>: mapv(fn([[mesh [spots turns sizes]]] styled(hash-map("mesh" mesh-of(look mesh) "meshes" vec(spots) "rots" vec(turns) "scales" vec(sizes)) "town" look)) if(s.calm dissoc(parts "basker-joint") parts))
 
 # ---- its meshes, each with its head to +z

@@ -347,6 +347,9 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   picture, and goes to one that isn't either.
 - **What swims over the sand** (`plugins/planet/39-basker.ys`) goes round the land beyond its corners, so nothing of a town is in its way. It is six
   meshes: the trunk, the flaps of each side, and the joints of its limbs are batches, whose turns are counted anew in every picture (`planet/basker-parts`).
+- **Now and then it crosses the middle of the land** (`planet/on-way`): a bend off its round, a straight line, a bend into it again.
+  Over the land it climbs clear of the roofs. While the view is near, it goes higher than the eye, so only its shadow
+  passes through the picture; from far above it is seen from its back, and on a walk from below.
 - **The writing on Silica** (`plugins/planet/77-signs.ys`) has the signs and the grammar of the game Wordhenge (`wordhenge/`,
   `wordhenge-3d/`). What is written is true of the town at that moment. The game explains none of it. A list of signs can stand
   in place of a text wherever a culture's `"meet"` has a line to say, with the strokes of its signs under `"signs"`.
