@@ -1,0 +1,62 @@
+!ys-0
+
+# The parts of a postcard's back: that the player puts them there, orders them and takes them off, that one
+# without room goes and the player is told, and that nothing on the back runs into anything else.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+town =: unpack(s0 nth(get(s0.samples "edo") 0))
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 20 "y" 20}) more))
+defn at-mid(r): hash-map("x" (r.0 + (r.2 / 2)) "y" (r.1 + (r.3 / 2)))
+defn click(s r): tick(tick(s hash-map("mouse" merge(at-mid(r) {"down" true "pressed" true}))) hash-map("mouse" at-mid(r)))
+
+page =: open-postcard(assoc(town "found" hash-map("edo" set(["kido" "bath"]))))
+album =: map(first ours(page "album"))
+place-in-album =: \(plate-rect(first(keep-indexed(fn([i id] when((id == _) i)) album)) count(album)))
+summed =: click(page row-rect(1))
+picking =: click(summed row-rect(2))
+full =: click(picking place-in-album("bath"))
+upped =: click(full row-up(2))
+fewer =: click(upped row-off(0))
+bare =: open-postcard(assoc(town "found" {}))
+
+# With so many words that the sum and the picture have no room beside them.
+LONG =: subs(apply(str repeat(20 "今天沿著河畫了三條街，長出 1 座橋。")) 0 MOST-WORDS)
+LINES =: apply(str repeat(12 "a line\n"))
+defn with-words(s words): assoc-in(s ["post" "words"] words)
+crowded =: lay-back(with-words(full LINES))
+
+# Every order of parts, on the smallest and the largest stamp.
+ORDERS =:: [[words], [sum], [find], [words, sum], [find, words], [sum, find], [words, sum, find], [find, sum, words]]
+defn card(culture front words parts side):
+  s =: into-culture(s0 culture)
+  id =: first(first(filter(\(told-of(s _.0)) ours(s "album")))) || first(first(ours(s "album")))
+  s =: assoc(s "found" hash-map(culture hash-set(id)))
+  =>: assoc(s "post" merge(page.post hash-map("front" front "words" words "parts" parts "riddle" "flake" "find" id "stamp" hash-map("side" side "rects" []))))
+defn low(cmds): apply(max 0 keep(\(when(_.text (_.y + _.size))) cmds))
+defn wide(cmds): apply(max 0 keep(\(when((_.text && (_.align != "right") && (_.align != "center")) (_.x + wide-of(_.text _.size _.font)))) cmds))
+# The parts of a card that go past their own place, or whose place is past the seal.
+defn wrong(s):
+  s =: lay-back(s)
+  rects =: s.post.laid.rects
+  =>: filterv(\(let([r get(rects _) cmds part-view(s _ r)] ((low(cmds) > (r.1 + r.3 + 1)) || (wide(cmds) > (r.0 + r.2 + 1)) || ((r.1 + r.3) > 605)))) s.post.parts)
+cards =:
+  for [culture PLACES front ["full" "says"] words ["" "Dear Ann, come!" LONG] parts ORDERS side [300 640] :when ((front == "full") || contains?(set(["edo" "taiwan"]) culture))]:
+    front =: if((front == "says") first(filter(\(_.says) fronts-of(hash-map("culture" culture)))).id front)
+    =>: vector([culture front parts side] wrong(card(culture front words parts side)))
+
+=>: check(
+  expect("a back begins with the words" vector(page.post.parts page.post.laid.room) [["words"] ["sum" "find"]])
+  expect("a click puts a sum below them, and the stamp says which" vector(summed.post.parts text-town(card-text(summed)).riddle (summed.post.stamp == stamp-of(card-text(summed)))) [["words" "sum"] "gifts" true])
+  expect("for a picture the album opens" vector(picking.post.picking picking.post.parts) [true ["words" "sum"]])
+  expect("where only what was found can be chosen" vector(click(picking place-in-album("fuji")).post.picking full.post.picking full.post.find full.post.parts) [true nil "bath" ["words" "sum" "find"]])
+  expect("a click beside it, or Esc, chooses nothing" mapv(\(vector(map?(_.post) _.post.picking _.post.parts)) vector(click(picking [4 300 20 20]) tick(picking {"pressed" ["escape"]}))) [[true nil ["words" "sum"]] [true nil ["words" "sum"]]])
+  expect("the picture is built and drawn at its size" vector(map?(plate-of(full "bath")) mapv(\(_.canvas) find-canvases(full))) [true ["post-find"]])
+  expect("the arrow moves a part up" upped.post.parts ["words" "find" "sum"])
+  expect("the cross takes one off" fewer.post.parts ["find" "sum"])
+  expect("without the sum the town's text has none" contains?(text-town(card-text(click(fewer row-off(1)))) "riddle") false)
+  expect("an empty album has nothing to choose" vector(click(bare row-rect(2)).post.picking click(bare row-rect(2)).note) vector(nil spoken("The album has no picture yet.")))
+  expect("when the words need the room the last part goes, and the player is told" vector((count(crowded.post.parts) < 3) first(crowded.post.parts) some?(crowded.note)) [true "words" true])
+  expect("and with it goes what the text said of it" contains?(text-town(card-text(crowded)) "riddle") has-part?(crowded "sum"))
+  expect("the next card has the same parts" open-postcard(close-postcard(upped)).post.parts upped.post.parts)
+  expect("but no picture that this town's album has not" open-postcard(assoc(close-postcard(upped) "found" {})).post.parts ["words" "sum"])
+  expect("nothing runs out of its place" filterv(\(seq(_.1)) cards) []))

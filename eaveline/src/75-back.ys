@@ -1,0 +1,232 @@
+!ys-0
+
+# The back of a postcard (src/70-postcard.ys). Between its title and its last line stand the parts that the player
+# puts there, in the order they like. The stamp, the seal and the last line stay where they are, so that every
+# back opens a town. `ui-layout` shares out the height. Each part says the height it would like and the least it needs:
+#
+#   "words"  what the player wrote, on lines; or the place's name, when the words stand on the front
+#   "sum"    one of src/73-riddles.ys, s.post.riddle
+#   "find"   a picture from the album with what is known of it, s.post.find
+#
+# A part that no longer fits, as when the words grow, is taken off, and the player is told.
+
+PARTS =:: [words, sum, find]
+PART-TOP =: 114
+PART-ROOM =: 490             # px for all parts together
+PART-GAP =: 18
+
+defn has-part?(s id): some?(some(\(_ == id) s.post.parts))
+defn without(s id): filterv(\(_ != id) s.post.parts)
+
+# How wide the parts are beside the stamp.
+defn back-wide(s): if(s.post.stamp (BACK.0 - (106 + stamp-wide(s.post.stamp))) 1168)
+
+# ---- how high each is
+
+# From large letters to small: a line of the last has the least height.
+WORD-SIZES =:: [[27, 52], [22, 34.7], [18, 26], [15, 20.8]]
+WORD-RULE =: 52              # from one drawn line to the next, on which some of all sizes stand
+defn words-least(s wide):
+  size step =: last(WORD-SIZES)
+  lines =: count(clojure::string/split(text-wrap(s.post.words (wide - 8) hash-map("font" pen-of(s s.post.words) "size" size)) /\n/ -1))
+  =>: clamp((step * lines) (2 * WORD-RULE) (8 * WORD-RULE))
+
+defn part-node(s id wide):
+  high least =:
+    cond:
+      (id == "sum"): vector(274 riddle-least(s (s.post.riddle || next-riddle(nil)) wide))
+      (id == "find"): vector(260 120)
+      front-of-card(s).says: vector(330 134)
+      else: vector((8 * WORD-RULE) words-least(s wide))
+  =>: hash-map("id" id "h" high "min-h" least)
+
+# Measuring them wraps every text, so it is done once for whatever is laid out with them.
+defn part-nodes(s): let([wide back-wide(s)] into({} map(\(vector(_ part-node(s _ wide))) PARTS)))
+defn back-places(s nodes parts): ui-layout(vector(56 PART-TOP back-wide(s) PART-ROOM) hash-map("gap" PART-GAP "rows" mapv(\(get(nodes _)) parts)))
+
+# What the places depend on: they are worked out anew only when it changes, since that wraps every text.
+defn back-key(s): let([p s.post] vector(p.parts p.words p.riddle p.stamp.side p.front s.culture locale()))
+
+# The places of the parts, {id [x y w h]}.
+defn part-rects(s): if((s.post.laid.key == back-key(s)) s.post.laid.rects back-places(s part-nodes(s) s.post.parts).rects)
+
+defn restamped(s): assoc-in(s ["post" "stamp"] stamp-of(card-text(s)))
+
+# Finds a place for all, and takes off from the last what has none; the words stay.
+defn lay-back(s):
+  p =: s.post
+  if (p.laid.key == back-key(s)):
+    then: s
+    else:
+      nodes =: part-nodes(s)
+      at =: back-places(s nodes p.parts)
+      off =: when(not(at.fits) last(without(s "words")))
+      if off:
+        then:
+          s2 =: assoc-in(s ["post" "parts"] without(s off))
+          =>: lay-back(told(if((off == "sum") restamped(s2) s2) spoken("There is no room left for {name}, so it is off the back." {"name" part-name(s off)})))
+        else:
+          room =: filterv(\(back-places(s nodes conj(p.parts _)).fits) remove(\(has-part?(s _)) PARTS))
+          =>: assoc-in(s ["post" "laid"] hash-map("key" back-key(s) "rects" at.rects "room" room))
+
+# ---- choosing and ordering them, a row each: a click on a name puts it on the back or shows the next one, the
+# arrow moves it up, and the cross takes it off
+
+ROW-TOP =: 294
+defn row-ids(s): vec(concat(s.post.parts remove(\(has-part?(s _)) PARTS)))
+defn row-rect(i): vector(830 (ROW-TOP + (38 * i)) 318 32)
+defn row-up(i): vector(1156 (ROW-TOP + (38 * i)) 34 32)
+defn row-off(i): vector(1198 (ROW-TOP + (38 * i)) 34 32)
+
+# [what id] of the row under the pointer, or nil.
+defn part-under(s m):
+  row =:
+    fn(i id):
+      on =: s.post.both && has-part?(s id)
+      =>: cond(within?(row-rect(i) m) vector("name" id) (on && (i > 0) && within?(row-up(i) m)) vector("up" id) (on && within?(row-off(i) m)) vector("off" id) true nil)
+  =>: first(keep(identity map-indexed(row row-ids(s))))
+
+defn part-found(s): filterv(\(contains?(found-in(s) _.0)) ours(s "album"))
+defn find-row(s): first(filter(\(_.0 == s.post.find) ours(s "album")))
+
+defn part-name(s id):
+  on =: has-part?(s id)
+  =>:
+    cond:
+      (id == "words"): spoken(if(front-of-card(s).says "The place" "Your words"))
+      (id == "sum"): if((on && s.post.riddle) spoken("Sum, {name}" {"name" spoken(riddle-by(s.post.riddle).name)}) spoken("A sum"))
+      else: if((on && find-row(s)) spoken("Picture, {name}" {"name" voiced(s find-row(s).2)}) spoken("A picture from the album"))
+
+defn with-part(s id): assoc-in(s ["post" "parts"] conj(without(s id) id))
+
+defn part-clicked(s [what id]):
+  both =: s.post.both
+  on =: has-part?(s id)
+  s =: assoc-in(s ["post" "both"] true)
+  =>:
+    cond:
+      # First the back has to be there.
+      (not(both) && on): restamped(s)
+      (what == "off"): restamped(assoc-in(s ["post" "parts"] without(s id)))
+      (what == "up"): assoc-in(s ["post" "parts"] moved-up(s.post.parts id))
+      (not(on) && not(some(\(_ == id) s.post.laid.room))): told(s spoken("The back has no room for it beside the others."))
+      (id == "sum"): restamped(assoc-in(if(on s with-part(s id)) ["post" "riddle"] if(on next-riddle(s.post.riddle) (s.post.riddle || next-riddle(nil)))))
+      (id == "find"): if(empty?(part-found(s)) told(s spoken("The album has no picture yet.")) assoc(assoc-in(s ["post" "picking"] true) "peek" nil))
+      on: s
+      else: with-part(s id)
+
+defn moved-up(parts id):
+  i =: first(keep-indexed(\(when((_2 == id) _1)) parts))
+  =>: if((i && (i > 0)) assoc(parts (i - 1) id i nth(parts (i - 1))) parts)
+
+# A click in the open album: on something found, on nothing of use, or beside it, which closes it.
+defn find-picked(s id):
+  cond:
+    (id == "album"): assoc-in(s ["post" "picking"] nil)
+    not(contains?(found-in(s) id)): s
+    else:
+      s =: assoc(s "post" merge(s.post hash-map("picking" nil "find" id)))
+      =>: if(has-part?(s "find") s with-part(s "find"))
+
+defn parts-view(s):
+  row =:
+    fn(i id):
+      on =: s.post.both && has-part?(s id)
+      over =: \(s.over == vector("post" "part" vector(_ id)))
+      room =: on || some(\(_ == id) s.post.laid.room)
+      name =: part-name(s id)
+      size =: min(17 fitting(name 17 words-font(s) 300))
+      ux uy =: row-up(i)
+      cx cy =: row-off(i)
+      ink =: \(if(over(_) "#f7ecd2" INK))
+      box =: fn([r hot] vector(hash-map("rect" r "color" if(hot SEAL "#f3e9d0") "radius" 4) hash-map("rect" r "color" INK "fill" false "line" 2 "radius" 4)))
+      x y w h =: row-rect(i)
+      hot =: on || (room && over("name"))
+      =>: concat(
+        box([x y w h] hot)
+        vector(line-at(name (x + 12) (y + 4) size words-font(s) hash-map("color" cond(hot "#f7ecd2" room INK true [0.17 0.14 0.13 0.4]))))
+        when((on && (i > 0)) conj(box(row-up(i) over("up")) hash-map("poly" vector((ux + 17) (uy + 9) (ux + 26) (uy + 22) (ux + 8) (uy + 22)) "color" ink("up"))))
+        when(on conj(box(row-off(i) over("off"))
+          hash-map("line" vector((cx + 11) (cy + 10) (cx + 23) (cy + 22)) "color" ink("off") "width" 2.5)
+          hash-map("line" vector((cx + 23) (cy + 10) (cx + 11) (cy + 22)) "color" ink("off") "width" 2.5))))
+  =>: apply(concat map-indexed(row row-ids(s)))
+
+# ---- what is drawn
+
+# Lines to write on, and the words as large as they have room.
+defn words-part(s [x y w h]):
+  lines =: int((h / WORD-RULE))
+  =>: concat(
+    map(\(hash-map("rect" vector(x (y + 38 + (_ * WORD-RULE)) w 1) "color" [0.17 0.14 0.13 0.22])) range(lines))
+    lines-view(s s.post.words (x + 4) y (w - 8) mapv(fn([[size step]] vector(size step int((h / step)))) WORD-SIZES) INK))
+
+# What stands on the front isn't said twice: then the place has this side.
+defn place-part(s [x y w h]):
+  font =: words-font(s)
+  size =: clamp((h * 0.4) 44 104)
+  more =: concat(place-parts(s) keep(identity [season-word(s)]))
+  step =: clamp(((h - (size * 1.3)) / count(more)) 24 44)
+  =>: cons(typed-in(place-name(s) x y size font w)
+    map-indexed(\(typed-in(_2 (x + 4) (y + (size * 1.3) + (_1 * step)) (step * 0.67) font w)) more))
+
+# As many whole sentences as have room, or none.
+defn sentences-in(text font wide size most):
+  parts =: re-seq(/.+?(?:。|[.!?] |$)/ text)
+  tries =: map(\(clojure::string/split(text-wrap(clojure::string/trim(apply(str take(_ parts))) wide hash-map("font" font "size" size)) /\n/)) range(count(parts) 0 -1))
+  =>: first(filter(\(count(_) <= most) tries)) || []
+
+# The picture on the left. Beside it only what was read at its source: the album says of the rest how sure it is.
+defn find-size(h): vector(int((h * 1.25)) int(h))
+defn find-part(s [x y w h]):
+  id sign name _ =: find-row(s)
+  font =: words-font(s)
+  story =: told-of(s id)
+  sure =: story && not((story.read == false))
+  pw ph =: find-size(h)
+  tx =: x + pw + 20
+  tw =: w - (pw + 20)
+  text =: if(sure sentences-in(voiced(s first(story.text)) font tw 16 int(((h - 62) / 22))) [])
+  =>: concat(
+    if(plate-of(s id)
+      vector(hash-map("sprite" "post-find" "x" x "y" y "w" pw "h" ph))
+      vector(hash-map("rect" vector(x y pw ph) "color" PAGE-COLOR) line-at(sign (x + (pw / 2)) (y + (ph * 0.2)) (ph * 0.5) ours(s "font") {"align" "center" "color" SEAL})))
+    vector(
+      hash-map("rect" vector(x y pw ph) "color" "#8a7660" "fill" false "line" 1.5)
+      typed-in(voiced(s name) tx y 26 font tw))
+    when(sure vector(typed-in(voiced(s story.when) tx (y + 34) 16 font tw {"color" "#7c3a2a"})))
+    map-indexed(\(line-at(_2 tx (y + 60 + (_1 * 22)) 16 font)) text))
+
+# The picture itself is a canvas of its own, at the size it has on the card.
+defn find-canvases(s):
+  r =: when(has-part?(s "find") part-rects(s).find)
+  plate =: when(r plate-of(s s.post.find))
+  =>: when(plate let([[w h] find-size(r.3)] vector(plate-canvas(plate "post-find" w h))))
+
+defn part-view(s id r):
+  cond:
+    (id == "sum"): riddle-view(s s.post.riddle r.0 r.1 r.2 r.3)
+    (id == "find"): find-part(s r)
+    front-of-card(s).says: place-part(s r)
+    else: words-part(s r)
+
+defn back-view(s):
+  p =: s.post
+  font =: words-font(s)
+  title =: spoken("Post card")
+  wide =: back-wide(s)
+  y =: BACK.1 - 102
+  rects =: part-rects(s)
+  =>: concat(
+    vector(
+      line-at(title 56 40 40 font)
+      line-at("EAVELINE" (56 + wide-of(title 40 font) + 20) 62 17 font {"color" "#7c3a2a"}))
+    mapcat(\(part-view(s _ get(rects _))) p.parts)
+    place-seal(s 56 y 58)
+    vector(
+      typed-in(place-line(s) 130 (y + 2) 18 font (wide - 74)))
+    if(p.stamp
+      vector(
+        typed-in(spoken("The stamp holds this town. In Eaveline, O opens") 130 (y + 27) 14 font (wide - 74) {"color" "#7c3a2a"})
+        typed-in(spoken("the picture, or scan it and paste the text.") 130 (y + 45) 14 font (wide - 74) {"color" "#7c3a2a"}))
+      vector(typed-in(spoken("This town is too large for a stamp. It is in the picture's own file.") 130 (y + 30) 16 font (wide - 74) {"color" "#7c3a2a"})))
+    when(p.stamp let([w stamp-wide(p.stamp)] postage(p.stamp (BACK.0 - (22 + w)) ((BACK.1 - w) / 2) BACK-PAPER))))
