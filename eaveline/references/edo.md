@@ -65,6 +65,30 @@ Looked up on 2026-12-25.
 - **Cherries on the bank** of the Sumida: 100 planted in 1717 by order of Yoshimune, and 150 peaches, willows and cherries in 1726 (read,
   [National Diet Library](https://www.ndl.go.jp/landmarks/sights/sumidazutsumi)).
 
+## Seasons and passers-by (`29-seasons.ys`, `39-seasons.ys`, `36-folk.ys`, `76-guests.ys`)
+
+Looked up on 2026-12-25.
+
+- **Bamboo for Tanabata** stood on the platforms on townspeople's roofs, high over the town, in Hiroshige's print of 1857 (excerpt,
+  [MFA Boston](https://collections.mfa.org/objects/206757)). A museum's rebuilt street has one of 8 m, with streamers, gourds and
+  melons of paper and strips in five colours (excerpt,
+  [Koto City](https://www.city.koto.lg.jp/kuse/koho/houdou/r08/r0806/r080619tanabata.html)). The game's are 4 to 5 m and stand on the ridge (guess).
+- **Morning glories** were a craze from 1804 to 1830 and again from 1848 to 1860, with shows from 1816 on (read,
+  [National Diet Library](https://www.ndl.go.jp/imagebank/column/asagao)). The frame of sticks and rings is a guess.
+- **Baked sweet potatoes** were first sold in the city in 1793, by the keeper of a ward's gate in Hongo, from a clay pan on a stove. Signs
+  said 八里半 or 十三里 (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/焼き芋)). The pun as it is usually told, not looked up: thirteen
+  ri are nine ri (ku-ri, chestnut) and four ri (yo-ri, more than) and make "better than chestnuts".
+- **Lending libraries** came to the door: a man with books in a cloth on his back. Near the end of the period there were about 800 of
+  them (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/貸本)).
+- **A dog on pilgrimage** went to Ise in place of a sick master (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/お蔭参り)), with a
+  rope round its neck that said so. The first on record came on the 16th day of the fourth month of 1771 (excerpts of a web search).
+- **The elephant** of 1728: two came from Vietnam to Nagasaki, the cow died there, the bull walked to Edo in 74 days from the third to the fifth month of
+  1729 and lived in the shogun's garden at the shore (excerpt, found by a web search with
+  [tabi-mag.jp](https://tabi-mag.jp/rarebeasts-edo/) and [Hiroshima's archive](https://www.pref.hiroshima.lg.jp/site/monjokan/sub12-6.html) among its pages).
+  No size was found; 2 m at the back is a guess for a young one.
+- **Show huts** had acrobats, rare animals, clockwork and figures of basketwork at Ryogoku, Ueno and Asakusa (excerpt,
+  [kotobank](https://kotobank.jp/word/見世物)). What is painted on the boards is made up, and one of them is a joke.
+
 ## On the road (`37-roads.ys`)
 
 | Vehicle | Size | Who | Status, source |
