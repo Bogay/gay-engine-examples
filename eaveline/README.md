@@ -292,7 +292,7 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 
 - **This place is made up.** It borrows from nature only, no people's buildings: a house is a shell that grew by turning and widening
   at one steady rate (`reef/shell` in `plugins/reef/10-materials.ys`), and a taller one has turned further.
-- **The shells are made once.** Twelve of them, each a mesh of its own, stand for all houses in the colours that a house's seed gives (`plugins/reef/20-house.ys`).
+- **The shells are made once.** Some twenty of them, each a mesh of its own, a few seldom seen, stand for all houses in the colours that a house's seed gives (`plugins/reef/20-house.ys`).
 - **The sea bed is the land**, by the key `"land"`. A river there is brine, water so salty that it lies in the valleys of the sea bed and has a shore,
   as it does in the Gulf of Mexico. It never rains (`"rainless"`), what drifts down is marine snow, and far things fade sooner (`"haze"`).
 - **At night it glows**, by lamps, by what grows there and by the chimneys on the hills.

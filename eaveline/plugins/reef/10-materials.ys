@@ -21,6 +21,7 @@ reef/ROCK =: 35         # rock with what grows on it
 reef/MANTLE =: 36       # the soft edge of a giant clam, blue with spots
 reef/RAY =: 37          # a ray, dark with white spots above and white below. It beats its wings by turning over, so the shader goes by what looks up
 reef/WORM =: 38         # the chalk tubes of worm shells
+reef/THIN =: 39         # a shell so thin that by night the light inside shows through
 
 defn reef/sq(mat ps ns u0 u1 v0 v1): conj(quad(mat ps.0 ps.1 ps.2 ps.3 u0 u1 v0 v1) vec(mapcat(identity ns)))
 
@@ -86,7 +87,9 @@ defn reef/ball(mat c r sides=8 rounds=5):
 # A shell as David Raup described them in 1966: a tube that turns round an axis, and at each turn back
 # from the mouth is w times smaller, w times nearer to the axis and to the tip. The keys of `is`:
 # "a" the mouth's radius, "w", "turns", "top" how high the tip is, "ribs" how deep and "many" a turn,
-# "spikes" how long, "hand" 1 to the right as nearly all are, or -1, "mat", and "sides" and "steps" how
+# "spikes" how long, "keel" how far an edge stands out all along the tube, with a flat ledge above it,
+# "stuck" for stones and small shells
+# along the edge, "loose" how wide the tube is when its turns don't touch and only blades across it do, "hand" 1 to the right as nearly all are, or -1, "mat", and "sides" and "steps" how
 # finely it is cut. The axis stands at 0, 0, and the mouth looks to the front.
 defn reef/shell(is):
   a0 =: is.a
@@ -107,6 +110,19 @@ defn reef/shell(is):
         vector((hand * a0 * 0.98 * s * cos(th)) (is.top - ((is.top - (a0 * 0.88)) * s)) ((out * 0.3 * a0) - (a0 * 0.98 * s * sin(th))))
         (a0 * s * rib)
         vector((hand * cos(th)) 0 (0 - sin(th))))
+  # A turn with an edge: out to it along a ledge that slopes a little, and round below it.
+  keeled =:
+    fn(c r e k b):
+      off =:
+        fn(b):
+          s =: sin(b)
+          o =: max(0 cos((b - 0.3)))
+          =>: vector((cos(b) + (is.keel * o * o * o * o * o * o)) if((s > 0) (s * 0.62) s))
+      p =: off(b)
+      q =: off((b + 0.05))
+      l =: off((b - 0.05))
+      to =: fn([v] vector((e.0 * v.0) v.1 (e.2 * v.0)))
+      =>: vector(v3-add(c v3-scale(to(p) (r * k))) v3-norm(to(vector((q.1 - l.1) (l.0 - q.0)))))
   ring =:
     fn([j k]):
       c r e =: mid(j)
@@ -115,7 +131,7 @@ defn reef/shell(is):
           fn(i):
             b =: i * (6.28319 / sides)
             n =: vector((e.0 * cos(b)) sin(b) (e.2 * cos(b)))
-            =>: vector(v3-add(c v3-scale(n (r * k))) n)
+            =>: if(is.keel keeled(c r e k b) vector(v3-add(c v3-scale(n (r * k * (is.loose || 1)))) n))
   # The skin between two rings, seen from outside, or from inside with its normals turned.
   skin =:
     fn([mat rings inside]):
@@ -140,9 +156,37 @@ defn reef/shell(is):
   tip =: last(outer)
   point =: v3-add(first(mid(steps)) vector(0 (a0 * 0.05) 0))
   end =: for([i range(sides)] let([a nth(tip i) b nth(tip (i + 1))] reef/sq(is.mat if((hand > 0) vector(b.0 a.0 point point) vector(a.0 b.0 point point)) vector(b.1 a.1 a.1 b.1) 0 0.1 0 0.2)))
+  # Blades across the tube, each a thin ring with a rim, which hold the turns together.
+  blade =:
+    fn(j):
+      c r e =: mid(j)
+      n =: vector((e.2 * hand) 0 (0 - (e.0 * hand)))
+      out =: fn([i] let([b (i * (6.28319 / sides))] vector((e.0 * cos(b)) sin(b) (e.2 * cos(b)))))
+      at =: fn([i k side] v3-add(v3-add(c v3-scale(out(i) (r * k))) v3-scale(n (r * side))))
+      =>:
+        mapcat _ range(sides):
+          fn(i):
+            a b =: vector(out(i) out((i + 1)))
+            =>:
+              vector:
+                reef/sq(PLASTER vector(at(i 0.6 0) at((i + 1) 0.6 0) at((i + 1) 1.12 0) at(i 1.12 0)) vector(n n n n) 0 0.2 (i * 0.5) ((i + 1) * 0.5))
+                reef/sq(PLASTER vector(at(i 1.12 -0.07) at((i + 1) 1.12 -0.07) at((i + 1) 1.12 0.07) at(i 1.12 0.07)) vector(a b b a) 0 0.2 (i * 0.5) ((i + 1) * 0.5))
+  # What a carrier shell has fastened to its edge: a stone, a bit of coral, a small shell, and so on.
+  stuck =:
+    fn(j):
+      c r e =: mid(j)
+      at =: v3-add(c vector((e.0 * r * 1.15) (r * 0.12) (e.2 * r * 1.15)))
+      big =: r * (0.3 + (0.05 * rem((j * 7) 4)))
+      tip =: v3-add(at vector((e.0 * big * 2) (big * 0.5) (e.2 * big * 2)))
+      =>:
+        case rem(j 4):
+          1: reef/tube(reef/VIOLET vector(conj(at (big * 0.8)) conj(tip 0.02)) 6)
+          2: reef/ball(reef/CORAL at vector(big (big * 0.8) big) 6 4)
+          3: reef/tube(reef/GOLD vector(conj(at (big * 0.7)) conj(v3-add(tip [0 0.1 0]) 0.02)) 6)
+          else: reef/ball(reef/ROCK at vector((big * 1.2) (big * 0.8) big) 6 4)
   spike =:
     fn(j):
       c r e =: mid(j)
       n =: v3-norm(vector(e.0 0.75 e.2))
       =>: reef/tube(is.mat vector(conj(v3-add(c v3-scale(n (r * 0.85))) (r * 0.2)) conj(v3-add(c v3-scale(n (r * (1 + is.spikes)))) (r * 0.02))) 5)
-  =>: concat(skin(vector(is.mat outer false)) skin(vector(reef/PEARL inner true)) skin(vector(reef/PEARL lip true)) shut end when(is.spikes mapcat(spike range(1 min(steps 20) 3))))
+  =>: concat(skin(vector(is.mat outer false)) skin(vector(reef/PEARL inner true)) skin(vector(reef/PEARL lip true)) shut end when(is.spikes mapcat(spike range(1 min(steps 20) 3))) when(is.stuck mapcat(stuck range(0 min((steps - 8) 30)))) when(is.loose mapcat(blade range(0 (steps - 4) 2))))
