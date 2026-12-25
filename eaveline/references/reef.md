@@ -44,6 +44,11 @@ quoted by it. Where the game goes beyond that, the last column says so.
   too large waits beside it for up to 8 hours, others join in a line of up to 20, and when one comes whom it fits all change in
   turn. The town's feast, moving day, is made after this (same page, read 2026-12-25; it is called a
   [vacancy chain](https://en.wikipedia.org/wiki/Vacancy_chain)).
+- **The Japanese spider crab** has the greatest leg span of all arthropods, up to 3.7 m from claw to claw, with a carapace of up
+  to 40 cm. Its legs go on growing after the carapace has stopped. Adults live 50 to 600 m deep and go about by night, and they
+  put sponges and other animals on their shells. The Japanese name taka-ashi-gani means the crab with tall legs
+  ([Japanese spider crab](https://en.wikipedia.org/wiki/Japanese_spider_crab), read 2026-12-25). The one in the game is about
+  ten times as large.
 - **Merfolk** are from tales. They wear coats woven of sea grass.
 - **Nurse sharks** are up to 3.08 m long, active by night, and lie together by day ([Nurse shark](https://en.wikipedia.org/wiki/Nurse_shark)). Here
   they work by day.
