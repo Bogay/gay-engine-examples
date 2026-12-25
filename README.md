@@ -55,6 +55,8 @@ blurb: One line on what the game is.
 tests: One line on what part of the engine it tests.
 controls: One line on the keys, shown above the game.
 order: 1                      # place in the gallery (games without one go last, by name)
+# packs: {to: game/booths, games: [sprout, foundry]}   # these games as packages beside the page,
+                              # for a game that hosts them with host-open-pack (Stallrow)
 # kind: app                  # an app, not a game: on the website's /apps/ page (--kind app)
                               # (kind: shader: a shader-* example, on /shaders/, --kind shader)
 # online: relay              # its online mode uses the relay's lobby: on the website it is
