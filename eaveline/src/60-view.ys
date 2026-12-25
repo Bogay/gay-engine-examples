@@ -28,12 +28,18 @@ defn piece-view(look e k):
       lifted =: when((roof && (k.2 > 0.02)) merge(roof hash-map("pos" v3-add(p.at vector(0 k.1 0)) "scale" vector(1 (k.0 * k.2) k.2))))
       =>: keep(\(when(_ styled(_ "town" look))) vector(assoc(walls "scale" vector(1 k.0 1)) lifted))
 
-# One batch a kind of thing: [kind x y z turn size].
-defn prop-batches(look props):
+# Things by their kind, {kind [places turns sizes]}, from a list of [kind x y z turn size].
+defn by-kind(props):
+  =>: into({} map(fn([[kind all]] vector(kind vector(vec(mapcat(\(subvec(_ 1 4)) all)) mapv(\(nth(_ 4)) all) mapv(\(nth(_ 5)) all)))) group-by(first props)))
+defn joined-kinds(kinds): apply(merge-with fn([a b] mapv(into a b)) kinds)
+
+# One batch a kind of thing.
+defn kind-batches(look kinds):
   =>:
-    mapv _ group-by(first props):
-      fn([kind all]):
-        styled: hash-map("mesh" mesh-of(look kind) "meshes" vec(mapcat(\(vector(_.1 _.2 _.3)) all)) "rots" mapv(\(nth(_ 4)) all) "scales" mapv(\(nth(_ 5)) all)) "town" look
+    mapv _ kinds:
+      fn([kind [spots turns sizes]]):
+        styled: hash-map("mesh" mesh-of(look kind) "meshes" spots "rots" turns "scales" sizes) "town" look
+defn prop-batches(look props): kind-batches(look by-kind(props))
 
 defn tree-scale(s tree): tree.size * max(0.01 spring(((s.t - tree.born) / 0.6)))
 
@@ -146,21 +152,46 @@ defn marks-view(s):
 defn still-view(s):
   look =: look-params(s)
   all =: vals(s.stand)
-  still =: filter(\(settled?(s _)) all)
+  rows =: still-rows(s look filter(\(settled?(s _)) all))
+  of =: fn([part] vec(mapcat(\(get(_ part)) vals(rows))))
   now =: \(((s.t - _.born) > 0.7))
   =>: hash-map(
-    "town" vec(mapcat(\(piece-view(look _ nil)) still))
-    "props" prop-batches(look concat(mapcat(\(shown(s _)) still) yard-things(s) field-things(s)))
+    "rows" rows
+    "town" of("town")
+    "props" kind-batches(look joined-kinds(conj(map(\(_.props) vals(rows)) by-kind(concat(yard-things(s) field-things(s))))))
     "moving" vec(remove(\(settled?(s _)) all))
     "crops" vec(crops-view(s look))
     "rails" rails-view(s look)
     "trees" vec(tree-batches(s look filter(now s.trees)))
     "saplings" vec(remove(now s.trees))
-    "smoky" filterv(\(of-kind(_.p "smoke")) still)
-    "turning" filterv(\(of-kind(_.p "turns")) still)
-    "lamps" lamps-of(still ours(s "glows"))
-    "brights" when(ours(s "brights") lamps-of(still ours(s "brights")))
+    "smoky" of("smoky")
+    "turning" of("turning")
+    "lamps" of("lamps")
+    "brights" when(ours(s "brights") of("brights"))
     "kept" let([f ours(s "kept")] when(f f(s))))
+
+# The pieces that stand still, a row at a time: {line row}. A row whose pieces are the same as before is
+# taken over as it was, so that a line drawn in a big town costs no more than its own row.
+defn still-rows(s look still):
+  was =: s.still.rows
+  =>:
+    into {}:
+      for [[line pieces] group-by(\(_.p.line) still)]:
+        old =: get(was line)
+        shut =: mapv(\(contains?(s.shut _.p.key)) pieces)
+        same =: old && (old.pieces == pieces) && (old.shut == shut)
+        =>: vector(line cond((same && (old.look == look)) old same assoc(old "look" look "town" row-town(look pieces)) true still-row(s look pieces shut)))
+
+defn row-town(look pieces): vec(mapcat(\(piece-view(look _ nil)) pieces))
+defn still-row(s look pieces shut):
+  =>: hash-map(
+    "pieces" pieces "shut" shut "look" look
+    "town" row-town(look pieces)
+    "props" by-kind(mapcat(\(shown(s _)) pieces))
+    "smoky" filterv(\(of-kind(_.p "smoke")) pieces)
+    "turning" filterv(\(of-kind(_.p "turns")) pieces)
+    "lamps" lamps-of(pieces ours(s "glows"))
+    "brights" lamps-of(pieces (ours(s "brights") || {})))
 
 # A closed row has a yard, and a yard has a well.
 defn yard-things(s): concat(wells(s) rocks(s))

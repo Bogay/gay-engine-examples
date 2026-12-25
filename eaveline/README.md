@@ -167,7 +167,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **Fish and rice are the place's own**: a culture's `"fish"` names those of its ponds and rivers, and `"crop" "rice twice"`
   has paddies newly planted, green and ripe side by side, as where rice is cut twice a year.
 - **What has settled is one ready list** of draw commands (`src/60-view.ys`), so a frame of a big
-  town costs little more than one of an empty meadow.
+  town costs little more than one of an empty meadow. It is kept a row at a time
+  (`still-rows`), so a line drawn in a big town makes only its own row anew.
 
 ## The languages
 
