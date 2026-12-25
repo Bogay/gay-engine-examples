@@ -8,7 +8,7 @@ This is the thinnest file here: measured houses were looked for and hardly found
 
 | What | Real | In the game | Status, source |
 |---|---|---|---|
-| Ground floor, height | 3.5 to 4.5 m where it is a hall (Palatinate, Hesse) | `europe/GROUND` 2.9 | excerpt, [Arbeitskreis für Hausforschung](https://arbeitskreisfuerhausforschung.de) |
+| Ground floor, height | 3.5 to 4.5 m where it is a hall (Palatinate, Hesse) | `europe/HALL` 3.7 for the rich houses with a stepped gable, `europe/GROUND` 2.9 for the others (a guess) | excerpt, [Arbeitskreis für Hausforschung](https://arbeitskreisfuerhausforschung.de) |
 | A floor stands out by | no general figure found | `europe/JETTY` 0.3 on each floor, none on houses with a stepped gable | the game's is a guess |
 
 - Each floor is a frame of its own, set on the ends of the joists below, and so can stand out. That way of building became usual in the
@@ -33,3 +33,8 @@ thin spokes, a thick hub and a broad wooden rim. A wheel comes up to about the c
 | Draught horse | 1.32 to 1.42 m at the shoulder, smaller than today's; pulls 230 to 270 kg | read, the same page |
 | Wheel of a cart, about 1500 | 0.9 m across | excerpt, a dealer's page, weak |
 | Pack ponies | trains of 12 to 40, about 110 kg on each, the first with a bell (England) | read, [Wikipedia](https://en.wikipedia.org/wiki/Packhorse) |
+
+- The game's hay wagon has four wheels of 1.24 m with ten spokes, behind two horses side by side. Its length of 3.6 m is a guess.
+  In the painting somebody plays the lute on top of the hay, before a bush (excerpts,
+  [Eclectic Light](https://eclecticlight.co/2016/08/03/hieronymus-bosch-the-haywain-prado/), 2026-12-25), and so on the game's.
+- The string of ponies in the game has four, to fit its roads. As they turn round where they stand, the first and the last have a bell.
