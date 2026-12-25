@@ -1,0 +1,140 @@
+!ys-0
+
+# What only the shell town is made of, and round things for it: tubes, balls and shells, shaded smooth.
+# The numbers up to 20 are for everyone (src/30-kit.ys).
+
+reef/ROSE =: 21         # a shell's outside: bands and flames of rose
+reef/PEARL =: 22        # the inside of a shell, which shines softly at night
+reef/VIOLET =: 23       # a shell in violet
+reef/GOLD =: 24         # and one in cream and ochre
+reef/CORAL =: 25        # stony coral, rose
+reef/FAN =: 26          # soft coral, orange
+reef/BONE =: 27         # a whale's
+reef/SPONGE =: 28       # purple, with pores
+reef/CRAB =: 29         # a crab's own shell
+reef/SCALES =: 30       # a tail
+reef/LIGHT =: 31        # a pearl that is a lamp
+reef/WEED =: 32         # cloth woven of sea grass
+reef/SHARK =: 33        # brown skin with pale spots
+reef/JELLY =: 34        # a jellyfish, bright at night
+reef/ROCK =: 35         # rock with what grows on it
+reef/MANTLE =: 36       # the soft edge of a giant clam, blue with spots
+reef/RAY =: 37          # a ray, dark with white spots above and white below. It beats its wings by turning over, so the shader goes by what looks up
+reef/WORM =: 38         # the chalk tubes of worm shells
+
+defn reef/sq(mat ps ns u0 u1 v0 v1): conj(quad(mat ps.0 ps.1 ps.2 ps.3 u0 u1 v0 v1) vec(mapcat(identity ns)))
+
+# A tube through pts, each [x y z radius], closed at both ends. `flat` makes it lower than wide, or higher.
+defn reef/tube(mat pts sides=7 flat=1):
+  pts =: vec(pts)
+  n =: count(pts)
+  at =: \(vec(take(3 nth(pts _))))
+  long =: v3-sub(at((n - 1)) at(0))
+  ref =: if((abs(long.1) > (0.8 * v3-len(long))) [1 0 0] [0 1 0])
+  ring =:
+    fn(i):
+      u =: v3-norm(v3-sub(at(min((n - 1) (i + 1))) at(max(0 (i - 1)))))
+      a =: v3-norm(v3-cross(u ref))
+      b =: v3-cross(a u)
+      r =: nth(nth(pts i) 3)
+      =>:
+        mapv _ range((sides + 1)):
+          fn(j):
+            k =: j * (6.28319 / sides)
+            c s =: vector(cos(k) sin(k))
+            =>: vector(v3-add(at(i) v3-add(v3-scale(a (r * c)) v3-scale(b (r * s * flat)))) v3-norm(v3-add(v3-scale(a (c * flat)) v3-scale(b s))))
+  rings =: mapv(ring range(n))
+  round =: min(14 (6.28 * apply(max map(\(nth(_ 3)) pts))))
+  far =: vec(reductions(+ 0 map(\(v3-len(v3-sub(at((_ + 1)) at(_)))) range((n - 1)))))
+  side =:
+    for [i range((n - 1)) j range(sides)]:
+      p q =: vector(nth(rings i) nth(rings (i + 1)))
+      all =: vector(nth(p (j + 1)) nth(p j) nth(q j) nth(q (j + 1)))
+      =>: reef/sq(mat mapv(first all) mapv(second all) nth(far i) nth(far (i + 1)) ((round * j) / sides) ((round * (j + 1)) / sides))
+  cap =:
+    fn([i way]):
+      when (nth(nth(pts i) 3) > 0.012):
+        rim =: nth(rings i)
+        out =: v3-scale(v3-norm(v3-sub(at(min((n - 1) (i + 1))) at(max(0 (i - 1))))) way)
+        =>:
+          for [j range(sides)]:
+            a b =: vector(first(nth(rim j)) first(nth(rim (j + 1))))
+            =>: reef/sq(mat if((way < 0) vector(at(i) at(i) a b) vector(at(i) at(i) b a)) vector(out out out out) 0 0.1 0 0.2)
+  =>: concat(side cap([0 -1]) cap(vector((n - 1) 1)))
+
+# A ball or an egg: its middle c, its radii r.
+defn reef/ball(mat c r sides=8 rounds=5):
+  at =:
+    fn([j i]):
+      up =: 3.14159 * (j / rounds)
+      a =: 6.28319 * (i / sides)
+      n =: vector((sin(up) * cos(a)) (0 - cos(up)) (0 - (sin(up) * sin(a))))
+      =>: vector(vector((c.0 + (n.0 * r.0)) (c.1 + (n.1 * r.1)) (c.2 + (n.2 * r.2))) v3-norm(vector((n.0 / r.0) (n.1 / r.1) (n.2 / r.2))))
+  =>:
+    for [j range(rounds) i range(sides)]:
+      all =: mapv(at vector(vector(j i) vector(j (i + 1)) vector((j + 1) (i + 1)) vector((j + 1) i)))
+      =>: reef/sq(mat mapv(first all) mapv(second all) (i * 0.3) ((i + 1) * 0.3) (j * 0.3) ((j + 1) * 0.3))
+
+# A shell as David Raup described them in 1966: a tube that turns round an axis, and at each turn back
+# from the mouth is w times smaller, w times nearer to the axis and to the tip. The keys of `is`:
+# "a" the mouth's radius, "w", "turns", "top" how high the tip is, "ribs" how deep and "many" a turn,
+# "spikes" how long, "hand" 1 to the right as nearly all are, or -1, "mat", and "sides" and "steps" how
+# finely it is cut. The axis stands at 0, 0, and the mouth looks to the front.
+defn reef/shell(is):
+  a0 =: is.a
+  hand =: is.hand || 1
+  sides =: is.sides || 10
+  turn =: is.steps || 12
+  steps =: int((is.turns * turn))
+  ribs =: is.ribs || 0
+  # The middle of the tube at step j, its size there, and the way out from the axis. Before the
+  # mouth (j < 0) it runs on to the front and widens.
+  mid =:
+    fn(j):
+      out =: max(0 (0 - j))
+      th =: (max(j 0) * 6.28319) / turn
+      s =: clojure::math/pow(is.w (0 - (th / 6.28319)))
+      rib =: 1 + if((out > 0) (0.08 * out) (ribs * abs(cos(th * (is.many || 4)))))
+      =>: vector(
+        vector((hand * a0 * 0.98 * s * cos(th)) (is.top - ((is.top - (a0 * 0.88)) * s)) ((out * 0.3 * a0) - (a0 * 0.98 * s * sin(th))))
+        (a0 * s * rib)
+        vector((hand * cos(th)) 0 (0 - sin(th))))
+  ring =:
+    fn([j k]):
+      c r e =: mid(j)
+      =>:
+        mapv _ range((sides + 1)):
+          fn(i):
+            b =: i * (6.28319 / sides)
+            n =: vector((e.0 * cos(b)) sin(b) (e.2 * cos(b)))
+            =>: vector(v3-add(c v3-scale(n (r * k))) n)
+  # The skin between two rings, seen from outside, or from inside with its normals turned.
+  skin =:
+    fn([mat rings inside]):
+      for [j range((count(rings) - 1)) i range(sides)]:
+        p q =: vector(nth(rings j) nth(rings (j + 1)))
+        all =: vector(nth(p i) nth(q i) nth(q (i + 1)) nth(p (i + 1)))
+        all =: if(((hand > 0) == boolean(inside)) all vector(all.1 all.0 all.3 all.2))
+        ns =: mapv(second all)
+        h =: 11.0 / sides
+        =>: reef/sq(mat mapv(first all) if(inside mapv(\(v3-scale(_ -1)) ns) ns) (j * 0.3) ((j + 1) * 0.3) (i * h) ((i + 1) * h))
+  outer =: mapv(\(ring(vector(_ 1))) range(-3 (steps + 1)))
+  inner =: mapv(\(ring(vector(_ 0.86))) range(-3 3))
+  lip =: vector(nth(inner 0) nth(outer 0))
+  lid =: last(inner)
+  c =: first(mid(2))
+  front =: vector(0 0 1)
+  shut =:
+    for [i range(sides)]:
+      a b =: vector(first(nth(lid i)) first(nth(lid (i + 1))))
+      =>: reef/sq(DARK if((hand > 0) vector(a b c c) vector(b a c c)) vector(front front front front) 0 1 0 1)
+  # The tip is closed with a small cone.
+  tip =: last(outer)
+  point =: v3-add(first(mid(steps)) vector(0 (a0 * 0.05) 0))
+  end =: for([i range(sides)] let([a nth(tip i) b nth(tip (i + 1))] reef/sq(is.mat if((hand > 0) vector(b.0 a.0 point point) vector(a.0 b.0 point point)) vector(b.1 a.1 a.1 b.1) 0 0.1 0 0.2)))
+  spike =:
+    fn(j):
+      c r e =: mid(j)
+      n =: v3-norm(vector(e.0 0.75 e.2))
+      =>: reef/tube(is.mat vector(conj(v3-add(c v3-scale(n (r * 0.85))) (r * 0.2)) conj(v3-add(c v3-scale(n (r * (1 + is.spikes)))) (r * 0.02))) 5)
+  =>: concat(skin(vector(is.mat outer false)) skin(vector(reef/PEARL inner true)) skin(vector(reef/PEARL lip true)) shut end when(is.spikes mapcat(spike range(1 min(steps 20) 3))))

@@ -1,0 +1,83 @@
+!ys-0
+
+# A house of the shell town, in its own space: x along the row from 0 to len, z to the lane (z 0) and
+# back. It is one shell that somebody lives in. Shells are too fine to be made for each house, so
+# there are a dozen of them, made at the start like the small things, and a house stands one of them
+# on its lot. What joins a row are the tubes of worm shells, which lie along it.
+
+reef/FLOORS =: vector(2.3 2.3 1.64 1.36)     # how much a shell grows in a turn, by its floors: a slow one stands tall
+reef/TURNS =: vector(3 3 5 7)
+reef/MOUTH =: 1.36
+
+# How high the turns stand so that each touches the next.
+defn reef/tip-of(a w): a * (0.88 + (0.8 * ((w + 1) / (w - 1))))
+
+reef/COATS =: vector(reef/ROSE reef/GOLD reef/VIOLET reef/GOLD)
+defn reef/one-shell(floors k more={}):
+  w =: nth(reef/FLOORS floors) + (0.05 * (k - 1))
+  a =: reef/MOUTH
+  =>: reef/shell(merge(hash-map("a" a "w" w "turns" nth(reef/TURNS floors) "top" reef/tip-of(a w) "mat" nth(reef/COATS k) "ribs" nth([0 0.07 0 0.05] k) "many" nth([4 5 4 3] k) "spikes" when((k == 3) 0.42)) more))
+
+defn reef/shells():
+  all =: for([floors [1 2 3] k range(4)] vector(str("shell-" floors "-" k) reef/one-shell(floors k)))
+  # One that turns to the left: few of them ever do.
+  =>: into(hash-map("shell-left" reef/one-shell(2 0 {"hand" -1})) all)
+
+defn reef/left?(p): (p.floors == 2) && (luck(p.seed 31) < 0.035)
+defn reef/shell-of(p): if(reef/left?(p) "shell-left" str("shell-" clamp(p.floors 1 3) "-" int((luck(p.seed 8) * 4))))
+defn reef/size-of(p): between(p.seed 5 0.92 1.08) * clamp((p.len / 5.2) 0.78 1.08)
+defn reef/top-of(p): reef/size-of(p) * reef/tip-of(reef/MOUTH nth(reef/FLOORS clamp(p.floors 1 3)))
+
+reef/BACK =: -3.1       # where the tubes run behind the mouths
+
+# The tubes from one end of the lot to the other, or to a gate, the ends where the next lot takes them up.
+defn reef/tubes(p from to):
+  when ((to - from) > 0.2):
+    one =:
+      fn([r y z lift s]):
+        n =: max(2 int(((to - from) / 0.9)))
+        at =:
+          fn(i):
+            k =: i / n
+            bend =: sin((k * 3.14159))
+            =>: vector((from + ((to - from) * k)) (y + (lift * bend) + (0.1 * bend * sin(((i * 1.7) + p.seed)))) (z + (0.4 * bend * sin(((i * 1.3) + s + p.seed)))) (r * (1 + (0.09 * rem(i 2) * bend))))
+        =>: reef/tube(reef/WORM mapv(at range((n + 1))) 8)
+    =>: concat(one([0.62 0.32 -3.1 0.1 0]) one([0.4 0.95 -3.3 0.35 2]) one([0.3 0.2 -2.9 0.05 4]))
+
+defn reef/house-shape(p):
+  k =: reef/size-of(p)
+  m =: p.len / 2
+  =>: hash-map(
+    "body" reef/tubes(p left-at(p reef/BACK) right-at(p reef/BACK)) "roof" []
+    "props" concat(vector(vector(reef/shell-of(p) (m - (0.3 * k)) -0.06 (-1.5 * k) 0 k)) reef/house-props(p m k)))
+
+# What stands before it: [kind x y z turn size]. The mouth is to the right of the middle.
+defn reef/house-props(p m k):
+  mouth =: m + (reef/MOUTH * k * 0.68)
+  thing =: vector(pick-by(p.seed 71 ["none" "urchins" "stars" "sprig" "none" "bowls" "sponges" "stars"]) (m - between(p.seed 73 1.1 1.9)) -0.02 between(p.seed 74 0.2 0.8) between(p.seed 75 -1 1) between(p.seed 76 0.8 1.1))
+  behind =: vector(pick-by(p.seed 77 ["none" "sprig" "none" "sponges" "none"]) (m + 0.6) -0.05 -4.6 0.3 1.2)
+  =>: remove(\(_.0 == "none") concat(vector(thing) when(not(p.rear) vector(behind)) if(p.front reef/lamp-props((mouth + 1.55) 0.7 0) when((luck(p.seed 78) < 0.45) reef/lamp-props((mouth + 1.55) 0.5 0.4))) when(p.front vector(vector("wares" (m - 1.2) -0.02 0.75 0 1)))))
+
+# A stalk with a pearl that shines at night.
+defn reef/lamp-props(x z turn): vector(vector("stalk" x -0.05 z turn 1) vector("lamp" (x + (0.42 * cos(turn))) 2.02 (z - (0.42 * sin(turn))) turn 1))
+
+# ---- the way through: two stems of coral that have grown together over it
+
+defn reef/coral(mat x z half high seed):
+  stem =:
+    fn(k):
+      at =: fn([t] vector((x + (k * half * cos((t * 1.5708)))) (high * sin((t * 1.5708))) (z + (0.18 * sin(((t * 5) + seed)))) (0.42 - (0.2 * t))))
+      bough =:
+        fn(i):
+          t =: 0.22 + (i * 0.19)
+          a =: at(t)
+          out =: k * (0.9 - (0.12 * i))
+          =>: reef/tube(mat vector(vector(a.0 a.1 a.2 0.2) vector((a.0 + (out * 0.7)) (a.1 + 0.4) (a.2 + (0.3 * sin((i * 2.6)))) 0.15) vector((a.0 + (out * 0.9)) (a.1 + 1.15) (a.2 + (0.5 * sin((i * 2.6)))) 0.07)) 6)
+      =>: concat(reef/tube(mat concat(vector(vector((x + (k * (half + 0.05))) -0.8 z 0.5)) mapv(\(at((_ / 7))) range(8))) 8) mapcat(bough range(4)))
+  =>: concat(stem(1) stem(-1))
+
+defn reef/gate-shape(p):
+  m =: clamp(p.mid 1.8 (p.len - 1.8))
+  =>: hash-map(
+    "body" concat(reef/tubes(p left-at(p reef/BACK) (m - 1.7)) reef/tubes(p (m + 1.7) right-at(p reef/BACK)) reef/coral(reef/CORAL m -0.6 1.75 3.5 p.seed) reef/coral(reef/FAN m -3.2 1.8 3.1 (p.seed + 3)))
+    "roof" [] "props" vector(vector("lamp" m 3.12 -0.6 0 1.5) vector("sponges" (m - 2.4) -0.05 0.1 0.4 1)))
