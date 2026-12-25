@@ -18,37 +18,48 @@ defn walkers-of(lines seed):
 # A boat keeps to the longest stretch of its river between two waterfalls, and
 # goes through the locks (src/57-locks.ys).
 # A culture with `boats` has one for so many metres of it, up to six.
-defn boats-of(lines falls many=nil):
+# On a lake it goes round, or to and fro where land is in the way (src/11-lakes.ys).
+defn boats-of(lines falls many=nil courses={}):
   along =:
     fn(line):
-      from to =: last(sort-by(\(_.1 - _.0) stretches(falls line)))
+      course =: get(courses line.id)
+      from to =: if(line.ring vector(0 (count(course.pts) - 1)) wider(course line last(sort-by(\(_.1 - _.0) stretches(falls line)))))
       n =: if(many clamp(int(floor((((to - from) * STEP) / many.each))) 1 6) 1)
-      one =: hash-map("line" line.id "i" (from + 2) "v" 0.7 "side" 0 "look" 0 "a" nil "from" from "to" to)
-      boat =: \(merge(one hash-map("i" (from + 2 + ((_ * (to - from - 4)) / n)) "v" if((rem(_ 2) == 0) 0.7 -0.6) "side" many.side "mesh" pick-by(line.seed _ many.meshes))))
+      one =: hash-map("line" line.id "i" (from + 2) "v" 0.7 "side" 0 "look" 0 "a" nil "from" from "to" to "loop" course.loop)
+      boat =: \(merge(one hash-map("i" (from + 2 + ((_ * (to - from - 4)) / n)) "v" if((course.loop || (rem(_ 2) == 0)) 0.7 -0.6) "side" many.side "mesh" pick-by(line.seed _ many.meshes))))
       =>: when(((to - from) > 15) if(many mapv(boat range(n)) vector(one)))
-  =>: vec(mapcat(along filter(\((_.kind == "river") && not(_.ring)) vals(lines))))
+  =>: vec(mapcat(along filter(\((_.kind == "river") && (not(_.ring) || get(courses _.id))) vals(lines))))
 
-# Along a line's points, which lie STEP apart, turning back at its ends.
-defn stroll(lines dt who):
+# A stretch that ends where the river does goes on into the lake there.
+defn wider(course line [from to]):
+  n =: count(line.pts)
+  =>: if(course vector(if((from <= 3) (0 - course.skip) from) if((to >= (n - 3)) (count(course.pts) - course.skip - 1) to)) vector(from to))
+
+# Along a line's points, which lie STEP apart, turning back at its ends. A boat with a course of
+# its own is given that course, and on one that closes it goes on and on.
+defn stroll(lines dt who course=nil):
   line =: get(lines who.line)
   when line:
-    n =: min((who.to || 99999) (count(line.pts) - 1.01))
+    n =: min((who.to || 99999) if(course (count(course.pts) - course.skip - 1.01) (count(line.pts) - 1.01)))
     # The line may just have been cut before the stretch began.
     low =: min((who.from || 0) n)
     i =: who.i + ((who.v * dt) / STEP)
     turn =: (i < low) || (i > n)
-    =>: merge(who hash-map("i" clamp(i low n) "v" if(turn (0 - who.v) who.v)))
+    =>: if((who.loop && turn) assoc(who "i" if((i > n) low n)) merge(who hash-map("i" clamp(i low n) "v" if(turn (0 - who.v) who.v))))
 
 # Where someone is: [x y z yaw], and in a culture with arcades a fifth, from 0 in the
 # open to 1 under one. On a bridge they go over its arch.
 defn spot-of(s who):
-  pts =: get(s.lines who.line).pts
-  j =: int(floor(who.i))
+  course =: course-of(s who.line)
+  pts =: course.pts
+  k =: who.i + course.skip
+  j =: int(floor(k))
   a =: nth(pts j)
   b =: nth(pts min((j + 1) (count(pts) - 1)))
-  p =: p-lerp(a b (who.i - j))
+  p =: p-lerp(a b (k - j))
   # They face a little ahead, so that a bend turns them gently.
-  c =: nth(pts int(clamp((who.i + if((who.v > 0) 3 -3)) 0 (count(pts) - 1))))
+  ahead =: k + if((who.v > 0) 3 -3)
+  c =: nth(pts int(if(course.loop mod(ahead (count(pts) - 1)) clamp(ahead 0 (count(pts) - 1)))))
   d =: way(p c)
   off =: who.side
   aside =: who.aside || 0
@@ -69,7 +80,7 @@ defn spot-of(s who):
           # Some like the shade on any day, and everybody does when it rains.
           next =: cover-at(s who.line side (j + 1)) || here
           wants =: if((who.look < 0.45) 1 s.wet)
-          mix =: fn([n] (nth(here n) + ((nth(next n) - nth(here n)) * (who.i - j))))
+          mix =: fn([n] (nth(here n) + ((nth(next n) - nth(here n)) * (k - j))))
           off =: off + ((mix(0) - off) * wants * mix(2))
           =>: vector((p.0 - (d.1 * (off + aside))) (path-y(s who.line who.i p) + (mix(1) * wants)) (p.1 + (d.0 * (off + aside))) yaw (mix(2) * wants))
         else: vector((p.0 - (d.1 * (off + aside))) path-y(s who.line who.i p) (p.1 + (d.0 * (off + aside))) yaw)
@@ -81,6 +92,7 @@ defn settled(s): refind(new-life(plan-due(s 1000)))
 
 defn bridges-in(s id): filterv(\(_.kind == "bridge") get(s.plan id []))
 
-defn new-life(s):
+defn new-life(town):
+  s =: with-courses(town)
   bridges =: into({} map(\(vector(_.id bridges-in(s _.id))) filter(\(_.kind == "path") vals(s.lines))))
   =>: merge(s hash-map("walkers" walkers-of(s.lines 1) "boats" boats-now(s) "bridges" bridges "after" true "gather" true))

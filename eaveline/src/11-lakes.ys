@@ -1,0 +1,119 @@
+!ys-0
+
+# Lakes: what a closed river leaves dry, and the ways of boats on it.
+#
+# A river that closes is a pond, whatever its size. One that is drawn to a ring inside a pond is an
+# island in it, and one that closes on an island is a pond again. So lines say all of it, and a
+# save needs nothing new. The one drawn first is the water: a lake drawn round a pond takes it in.
+#
+#   s.grid.isles  {line's id its shore}: the points round an island where the water's line lies. The
+#                 water reaches SHORE metres from there, just to where the hand drew.
+#   s.courses     {river's id {"pts" "skip" "loop"}}: the way of its boats where that is not the line
+#                 itself: round a lake, or on from a river's end into one. Point i of the river is
+#                 point i + skip of its course.
+
+defn ponds-of(lines): filter(\(_.ring && (_.kind == "river")) lines)
+
+defn isles-of(lines):
+  ponds =: vec(ponds-of(lines))
+  if (count(ponds) < 2):
+    then: hash-map()
+    else:
+      forts =: filterv(\(_.ring && of-line(_ "wall")) lines)
+      rings =: into(ponds forts)
+      in? =: fn([a b] every?(\(ringed?(b.pts _)) sparse(a.pts)))
+      # A pond minds only those that were there before it.
+      round =: fn([a] filterv(\((_.id != a.id) && ((_.kind != "river") || (a.kind != "river") || (line-age(_.id) < line-age(a.id))) && in?(a _)) rings))
+      by =: into({} map(\(vector(_.id round(_))) rings))
+      =>: into({} map(\(vector(_.id outset(_.pts SHORE))) filter(\(land-in-water?(by _)) ponds)))
+
+# Is the pond a an island? The nearest one round it is the one that most others are round.
+defn land-in-water?(by a):
+  near =: last(sort-by(\(count(get(by _.id))) get(by a.id)))
+  =>: boolean((near && (a.kind == "river") && (near.kind == "river") && not(land-in-water?(by near))))
+
+# A closed line moved outwards by r.
+defn outset(pts r):
+  n =: count(pts) - 1
+  k =: outside(pts) * r
+  at =: fn([i] nth(pts mod(i n)))
+  round =: mapv(\(let([d way(at((_ - 2)) at((_ + 2))) p at(_)] vector((p.0 - (d.1 * k)) (p.1 + (d.0 * k))))) range(n))
+  =>: conj(round first(round))
+
+defn isle?(s line): contains?((get(s.grid "isles") || {}) line.id)
+# Where the water of a river's line lies.
+defn water-pts(grid line): get-in(grid ["isles" line.id]) || line.pts
+# The ponds of a town, without its islands.
+defn lakes(s): remove(\(isle?(s _)) ponds-of(vals(s.lines)))
+# The ponds and islands that go with a line of water when it is rubbed out: with an island all that is on it,
+# but for what a castle has in its yard, and with a lake its islands, but not the ponds on them.
+defn goes-with(s line):
+  in? =: fn([a b] ((a.id != b.id) && ringed?(b.pts first(a.pts))))
+  rings =: filterv(\(in?(_ line)) ponds-of(vals(s.lines)))
+  isle =: isle?(s line)
+  forts =: filterv(\(_.ring && of-line(_ "wall") && in?(_ line)) vals(s.lines))
+  isles =: filterv(\(isle?(s _)) rings)
+  between =: if(isle forts isles)
+  =>: remove(fn([a] some(\(in?(a _)) between)) if(isle rings isles))
+
+# ---- the ways of boats
+
+LAKE-ROOM =: 5.6       # metres that a boat keeps from the line round a lake or an island
+LAKE-LEAST =: 32       # and a lake with a shorter way than this has no boat
+INTO-LAKE =: 26        # metres that a river's boat goes on into a lake
+
+# Is there open water as far as 3 m round p?
+defn open-water?(grid p): every?(\(laid-dist(grid "river" (p.0 + _.0) (p.1 + _.1) 4) < 2) [[0 0] [3 0] [-3 0] [0 3] [0 -3]])
+
+defn every-nth(n pts): vec(keep-indexed(\(when((rem(_1 n) == 0) _2)) pts))
+defn smoothed(pts loop):
+  n =: count(pts)
+  at =: fn([i] nth(pts if(loop mod(i n) clamp(i 0 (n - 1)))))
+  =>: mapv(\(p-lerp(p-lerp(at((_ - 1)) at((_ + 1)) 0.5) at(_) if((not(loop) && ((_ == 0) || (_ == (n - 1)))) 1 0.5))) range(n))
+
+# Round a lake, or as far round as land leaves it open.
+defn lake-course(grid lake):
+  shore =: every-nth(3 lake.pts)
+  far? =: fn([p] every?(\(p-dist(p _) > (LAKE-ROOM - 0.3)) shore))
+  # Where the shore bends in, points that would lie across each other are left out.
+  ring =: if((count(shore) > 5) filterv(\(ringed?(lake.pts _) && far?(_)) pop(outset(shore (0 - LAKE-ROOM)))) [])
+  open =: mapv(\(open-water?(grid _)) ring)
+  n =: count(ring)
+  loop =: (n > 3) && every?(identity open)
+  first-shut =: first(filter(\(not(nth(open _))) range(n)))
+  # From a place that is shut on, so that no run is cut in two.
+  runs =: when(first-shut filter(first partition-by(first map(\(let([i mod((first-shut + _) n)] vector(nth(open i) nth(ring i)))) range(n)))))
+  way =: cond(loop ring seq(runs) mapv(second apply(max-key count runs)) true [])
+  way =: if((count(way) > 3) smoothed(smoothed(way loop) loop) [])
+  way =: if((loop && seq(way)) conj(way first(way)) way)
+  long =: reduce(+ 0 map(fn([[a b]] p-dist(a b)) partition(2 1 way)))
+  gaps? =: some(fn([[a b]] (p-dist(a b) > 9)) partition(2 1 way))
+  =>: when(((long > LAKE-LEAST) && not(gaps?)) hash-map("pts" even-steps(way) "skip" 0 "loop" loop))
+
+# The points on from the end p of a river that goes that way, as long as there is open water ahead.
+defn into-lake(grid p d):
+  at =: \(vector((p.0 + (d.0 * _)) (p.1 + (d.1 * _))))
+  =>: vec(take-while(\(let([q at((p-dist(p _) + 2.5))] open-water?(grid q))) map(\(at((_ * STEP))) range(1 int((INTO-LAKE / STEP))))))
+
+defn river-course(grid line):
+  pts =: line.pts
+  n =: count(pts)
+  when (n > 12):
+    on =: into-lake(grid last(pts) way(nth(pts (n - 7)) last(pts)))
+    back =: into-lake(grid first(pts) way(nth(pts 6) first(pts)))
+    =>: when(((count(on) + count(back)) > 6) hash-map("pts" into(into(vec(reverse(back)) pts) on) "skip" count(back)))
+
+# They are worked out again only when water or a castle has changed.
+defn with-courses(s):
+  lines =: filter(\((_.kind == "river") || (_.ring && of-line(_ "wall"))) vals(s.lines))
+  from =: mapv(\(vector(_.id _.pts _.ring)) lines)
+  if (from == s.courses-from):
+    then: s
+    else:
+      round =: seq(lakes(s))
+      one =: \(if(_.ring when(not(isle?(s _)) lake-course(s.grid _)) river-course(s.grid _)))
+      all =: when(round keep(\(let([c one(_)] when(c vector(_.id c)))) filter(\(_.kind == "river") lines)))
+      =>: merge(s hash-map("courses-from" from "courses" into({} all)))
+
+# The way of whoever goes along a line: its points, and what to add to i.
+defn course-of(s id): get(s.courses id) || hash-map("pts" get(s.lines id).pts "skip" 0)
