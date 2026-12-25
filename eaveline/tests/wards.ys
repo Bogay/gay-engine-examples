@@ -1,0 +1,69 @@
+!ys-0
+
+# Edo's streets between their gates: where a ward shuts itself off, who opens it at night,
+# the open ground before a bridge, and the mounds along a road.
+
+s0 =: assoc(test-init(1) "choosing" nil)
+
+# Draws a line as the hand does: down at the first point, over the others, up.
+defn draw(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn of-kind-in(s kind): filterv(\(_.kind == kind) mapcat(val s.plan))
+defn made(s kind): count(of-kind-in(s kind))
+# Its hour, with the pieces that move by the clock at hand.
+defn at-hour(s h crowd): merge(s hash-map("hour" h "crowd" crowd))
+
+rows =: draw(draw(s0 "house" [[-15 -5] [15 -5]]) "house" [[-15 5] [15 5]])
+street =: draw(rows "path" [[-24 0] [24 0]])
+gates =: of-kind-in(street "kido")
+# Where the way through each gate is, and how it looks out.
+way-in =: \(vector((_.at.0 + (cos(_.yaw) * _.mid)) (_.at.2 - (sin(_.yaw) * _.mid))))
+short =: draw(draw(draw(s0 "house" [[-2.5 -5] [2.5 -5]]) "house" [[-2.5 5] [2.5 5]]) "path" [[-24 0] [24 0]])
+level-end =: draw(rows "path" [[-16 0] [16 0]])
+crossed =: draw(rows "path" [[0 -14] [0 14]])
+off-middle =: draw(draw(draw(s0 "house" [[-15 -4.4] [15 -4.4]]) "house" [[-15 6] [15 6]]) "path" [[-24 0] [24 0]])
+
+# A bridge with houses about, and one with none.
+bridge =: draw(draw(s0 "river" [[-30 0] [30 0]]) "path" [[0 -26] [0 26]])
+busy =: draw(bridge "house" [[9 -19] [30 -19]])
+built-on =: draw(draw(busy "house" [[-6 -6] [-6 -20]]) "house" [[6 -6] [6 -16]])
+
+road =: draw(s0 "path" [[-30 0] [30 0]])
+lane =: draw(s0 "path" [[-15 0] [15 0]])
+lined =: draw(draw(road "house" [[-28 8] [28 8]]) "fence" [[-28 -8] [28 -8]])
+
+g =: way-in(gates.0)
+near-them =: vector(vector(g.0 (g.1 + 1) 0 0 1))
+town =: stood(settled(unpack(s0 s0.samples.edo.1)))
+# A tree where the gate would have its boards, and a road that bends right after its bridge.
+treed =: settled(plant(street [g.0 3]))
+bent =: draw(draw(draw(s0 "river" [[-30 0] [30 0]]) "path" [[0 -14] [0 5] [3 10] [9 13] [16 13] [24 13]]) "house" [[-12 10] [-12 28]])
+
+=>: check(
+  expect("a street has a gate at each end of its houses" [count(gates) sort(mapv(\((way-in(_).0 > 0)) gates))] [2 [false true]])
+  expect("where the last houses are" mapv(\((12 < abs(way-in(_).0) < 18)) gates) [true true])
+  expect("they look out of the ward" every?(\(((front-of(_).0 * way-in(_).0) > 0)) gates) true)
+  expect("the path goes through the middle opening" every?(\((abs(way-in(_).1) < 0.05)) concat(gates of-kind-in(off-middle "kido"))) true)
+  expect("also where it is not in the middle of the street" made(off-middle "kido") 2)
+  expect("a path that ends with the houses has them inside" made(level-end "kido") 2)
+  expect("one of them has the fire watch's ladder" sort(mapv(\(_.floors) gates)) [1 2])
+  expect("the keepers live outside, in nobody's way" [(made(street "keeper") > 0) every?(\((abs(middle(_).0) > 15)) of-kind-in(street "keeper"))] [true true])
+  expect("no lantern hangs in a gate" every?(fn([p] every?(\((p-dist(middle(p) way-in(_)) > 1.9)) gates)) of-kind-in(street "string")) true)
+  expect("few houses or a path across a row are no ward" mapv(\(made(_ "kido")) [short crossed]) [0 0])
+  expect("somebody who walks gets through" [blocked?(stood(street) g.0 g.1) blocked?(stood(street) g.0 (g.1 + 3))] [false true])
+  expect("the gate is open by day and shut at night" [edo/gate-open(at-hour(street 12 []) g.0 g.1) edo/gate-open(at-hour(street 23 []) g.0 g.1) edo/gate-open(at-hour(street 3 []) g.0 g.1)] [1 0 0])
+  expect("but opens for whoever comes" edo/gate-open(at-hour(street 23 near-them) g.0 g.1) 1)
+  expect("it goes in the album" [contains?(found-in(street) "kido") contains?(found-in(short) "kido")] [true false])
+  expect("stalls stand before a bridge where people live" [(3 <= made(busy "plaza") <= 5) made(bridge "plaza")] [true 0])
+  expect("beside the path, on dry land" every?(\(let([c middle(_)] ((laid-dist(busy.grid "path" c.0 c.1 6) > 3.5) && (laid-dist(busy.grid "river" c.0 c.1 6) > 4)))) of-kind-in(busy "plaza")) true)
+  expect("and not in one another" apply(min for([a of-kind-in(busy "plaza") b of-kind-in(busy "plaza") :when (a.key != b.key)] if((p-dist(middle(a) middle(b)) > 3.2) 1 0))) 1)
+  expect("nor on the inside of a bend" [(made(bent "plaza") > 2) apply(min for([a of-kind-in(bent "plaza") b of-kind-in(bent "plaza") :when (a.key != b.key)] if((p-dist(middle(a) middle(b)) > 3.2) 1 0)))] [true 1])
+  expect("a gate keeps clear of a tree" [(count(treed.trees) > count(street.trees)) made(treed "kido") every?(\((abs((way-in(_).0 - g.0)) > 1)) of-kind-in(treed "kido"))] [true 2 true])
+  expect("ground that is built on has none, so they go over the bridge" [set(mapv(\((middle(_).1 < 0)) of-kind-in(busy "plaza"))) set(mapv(\((middle(_).1 < 0)) of-kind-in(built-on "plaza")))] vector(hash-set(true) hash-set(false)))
+  expect("a long road has a pair of mounds" [made(road "milestone") made(lane "milestone") made(lined "milestone")] [2 0 0])
+  expect("one on each side" sort(mapv(\((middle(_).1 > 0)) of-kind-in(road "milestone"))) [false true])
+  expect("a trip through the text keeps them" made(settled(unpack(s0 text-town(town-text(road)))) "milestone") 2))

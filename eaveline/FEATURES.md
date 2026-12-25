@@ -36,6 +36,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 |---|---|---|
 | Houses, key 1 | the row | a row of houses with roofs that meet |
 | Path, 2: a gate through a row, a bridge over a river with a lantern at each end, a shrine among trees | row, `"1 2" "1 @640,250" "2 mouse-left" "20 mouse-left+shift @640,600" "120"` | the row has a gate, the path goes through |
+| Wards: a street with houses on both sides has a gate at each end, shut from ten at night | the town 町 of the first click, or two rows with a path between | posts with a beam and small side doors; the state's `plan` has `kido` |
 | River 3, field 4, fence 5 | as the row, with that key | water, paddies, a fence |
 | Tree, 6 | `"1 6" "1 @560,300" "2 mouse-left"` | one tree a click |
 | Floors, 7 | row, `"1 7" "1 @600,370" "2 mouse-left" "90"` | that row is a floor higher |
@@ -54,7 +55,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Drawing style, G or the seals on the right | the first town, `"1 g"` | the seal 影 is red, thick strokes and hot light |
 | Racks, in the Dong village only | the ring of a castle with the tool 0, `"1 @640,470"` first | racks hung with rice, inside them granaries over a pond |
 | Fish racks, on the turf farm only | the same with `"1 @948,470"` first | racks hung with split fish, inside them a boat drawn ashore |
-| Album, B; a hint by a click on a blank | `"1 b" "5"` | 40 places |
+| Album, B; a hint by a click on a blank | `"1 b" "5"` | 43 places |
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Residents eat windfalls | the castle town's first sample, `"1 t"` twice for autumn, then some 1500 ticks | red apples lie under the apple trees; in the state one of `folk` has `ate` |
 | Fish | a river of 20 points or more (key 3), or a closed one | slim silver fish side by side in Edo and Taiwan; in a pond dark carp, in Edo one red, in Yazd all |
