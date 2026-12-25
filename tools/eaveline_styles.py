@@ -16,9 +16,10 @@ from pathlib import Path
 from PIL import Image
 
 # Where the page of places and the seal for a town are clicked, for each culture.
-TOWNS = {"edo": ("178,200", "334,654"), "taiwan": ("486,200", "278,654"), "europe": ("794,200", "334,654"), "venice": ("1102,200", "334,654"), "yazd": ("178,470", "334,654"), "dong": ("486,470", "334,654"),
-         "iceland": ("794,470", "278,654"), "reef": ("1102,470", "222,654")}
+TOWNS = {"edo": ("152,216", "334,654"), "taiwan": ("396,216", "278,654"), "europe": ("640,216", "334,654"), "venice": ("884,216", "334,654"), "yazd": ("1128,216", "334,654"), "dong": ("274,434", "334,654"),
+         "iceland": ("518,434", "278,654"), "reef": ("762,434", "222,654"), "santa": ("1006,434", "222,654")}
 DAY = ["160", "14 wheel=-4", "100"]
+# Two times n, which goes on from day to night. Santa's village begins by night, and there it is the other way.
 NIGHT = ["100", "1 n", "60", "1 n", "20", "18 wheel=-4", "300"]
 
 
@@ -35,7 +36,7 @@ def main():
             style, culture, light = job
             place, seal = TOWNS[culture]
             steps = ["3", f"1 @{place}", "1 mouse-left", "5", f"1 @{seal}", "2 mouse-left", "1 @640,300", "1 h"]
-            steps += ["1 g", "1"] * style + (NIGHT if light else DAY)
+            steps += ["1 g", "1"] * style + (NIGHT if light != (culture == "santa") else DAY)
             clicks, picture = f"{tmp}/{style}-{culture}-{light}.jsonl", f"{tmp}/{style}-{culture}-{light}.png"
             subprocess.run([args.gay, "script", "tools/make_input.ys", clicks, *steps], check=True, stdout=subprocess.DEVNULL)
             subprocess.run([args.gay, "shot", "eaveline", "--input", clicks, "--out", picture], check=True, stdout=subprocess.DEVNULL)
