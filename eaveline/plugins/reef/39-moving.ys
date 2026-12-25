@@ -1,0 +1,187 @@
+!ys-0
+
+# Moving day, the feast of the shell town. When there is a house larger than the house of any hermit crab,
+# they line up before it by size, the largest first. Then each leaves its shell and takes the one before it,
+# and they live in each other's houses from then on: the smallest is left over.
+#
+#   s.vacant  the key of the door of the house that waits for that
+#   s.sizes   {key t} of the houses that people could have, and since when they stand
+#   s.feast   {"line" [n of each in it] "slots" [[x y z yaw outx outz]] "coats" ["a"] "calls" [n] "begun" t "go" t}.
+#             There is one slot and one coat more than there are in the line, as the first shell is nobody's.
+#             Later {"left" what lies there "until" t}
+
+reef/MOST-MOVING =: 6
+reef/LEAST-MOVING =: 3
+reef/TURN-T =: 1.5        # seconds from one who changes to the next
+reef/NEW-FOR =: 90        # seconds that a house is new
+reef/WAIT-MOVING =: 50    # seconds that they wait for somebody who is late
+
+defn reef/doors(s): into({} map(\(vector(str(_.key "/0") _)) filter(\((_.kind == "house") && street?(_)) mapcat(val s.plan))))
+defn reef/crab?(who): not(who.guest) && not(who.guide) && (who.job != "child") && not(contains?(set(["shopkeeper" "gardener" "cleaner" "elder"]) who.job))
+
+# Those who carry a house, the one who lives in the largest first: [[size who]].
+defn reef/movers(s doors):
+  =>: vec(sort-by(\(0 - _.0) for([who s.folk :when (reef/crab?(who) && get(doors who.home.key))] vector(reef/top-of(get(doors who.home.key)) who))))
+
+# People have been given their houses: is one of the new ones larger than any that a crab has? A house is
+# new for a while, so that there is time to raise it, and one where nobody lives stays so.
+defn reef/look-round(s):
+  doors =: reef/doors(s)
+  was =: s.sizes || {}
+  # In a town that was just put down everything is old.
+  same? =: some(\(contains?(was _)) keys(doors))
+  sizes =: into({} map(\(vector(_ (get(was _) || if(same? s.t -999)))) keys(doors)))
+  lived-in =: set(map(\(_.home.key) s.folk))
+  new =: filter(fn([[key since]] ((key == s.vacant) || ((s.t - since) < reef/NEW-FOR) || not(contains?(lived-in key)))) sizes)
+  size =: \(reef/top-of(get(doors _.0)))
+  best =: when((same? && seq(new)) apply(max-key size new))
+  others =: remove(\(_.1.home.key == (best && best.0)) reef/movers(s doors))
+  fits? =: best && seq(others) && (size(best) > (first(others).0 + 0.05))
+  =>: merge(s hash-map("sizes" sizes "vacant" when(fits? best.0)))
+
+# The places in the line, from the door along the path to the side where it goes on longer.
+defn reef/slots(s door many):
+  id i =: door.node
+  line =: get(s.lines id)
+  n =: count(line.pts)
+  dir =: if(((n - i) > i) 1 -1)
+  at =:
+    fn(j):
+      k =: i + (dir * 2 * j)
+      when ((k >= 0) && (k < n)):
+        p =: nth(line.pts k)
+        d =: way(nth(line.pts max(0 (k - 1))) nth(line.pts min((n - 1) (k + 1))))
+        when nil?(on-bridge(get(s.bridges id) k).0):
+          spot =: step-spot(s line k d 1)
+          out =: way(p [spot.0 spot.2])
+          =>: vector(spot.0 spot.1 spot.2 0 out.0 out.1 k)
+  raw =: vec(take-while(some? map(at range((many + 1)))))
+  =>: vec(map-indexed(fn([j q] let([to nth(raw max(0 (j - 1))) from if((j == 0) nth(raw min(1 (count(raw) - 1))) q)] assoc(q 3 clojure::math/atan2((to.0 - from.0) (to.2 - from.2))))) raw))
+
+defn reef/coat-of(who): if((who.mesh && (who.mesh != "crab-bare")) subs(who.mesh 5) nth(["a" "b" "c"] rem(who.n 3)))
+defn reef/tall-at(j): 1.14 - (0.06 * j)
+
+# They are called to the line, when it is day and nobody is drawing.
+defn reef/call(s):
+  doors =: reef/doors(s)
+  door =: when(get(doors s.vacant) door-of(s get(doors s.vacant)))
+  who =: map(second remove(\((_.1.home.key == s.vacant) || busy?(s _.1)) reef/movers(s doors)))
+  slots =: if(door reef/slots(s door min(reef/MOST-MOVING count(who))) [])
+  line =: mapv(\(_.n) take((count(slots) - 1) who))
+  =>:
+    if (count(line) < reef/LEAST-MOVING):
+      then: assoc(s "vacant" nil)
+      else:
+        feast =: hash-map("line" line "slots" slots "coats" vec(cons("d" map(\(reef/coat-of(nth(s.folk _))) line))) "calls" line "node" door.node.0 "begun" s.t)
+        =>: merge(s hash-map("feast" feast "note" voiced(s "An empty house, larger than any other. The hermit crabs are lining up.") "note-t" s.t))
+
+# One an update looks for the way to their place.
+defn reef/call-one(s f):
+  n =: first(f.calls)
+  who =: get(s.folk n)
+  j =: 1 + count(take-while(\(_ != n) f.line))
+  q =: nth(f.slots j)
+  goal =: hash-map("key" str("moving/" j) "kind" "moving" "spot" vector(q.0 q.1 q.2) "node" vector(f.node nth(q 6)) "yaw" q.3 "inside" false)
+  way =: way-to(s who goal)
+  s =: assoc(s "feast" assoc(f "calls" subvec(f.calls 1)))
+  =>: if(way assoc(s "folk" assoc(s.folk n merge(who hash-map("goal" goal "state" "walk" "way" way "k" 0 "stay" 9999 "until" (s.t + 9999))))) s)
+
+defn reef/in-line?(who): (who.state == "stay") && who.goal && (who.goal.kind == "moving")
+
+# All are there, or have been waited for: those who are close up, and it begins.
+defn reef/begin(s f):
+  js =: filterv(\(reef/in-line?(nth(s.folk nth(f.line (_ - 1))))) range(1 (count(f.line) + 1)))
+  late =: remove(\(reef/in-line?(nth(s.folk _))) f.line)
+  s =: assoc(s "folk" reduce(\(if((nth(_1 _2).goal && (nth(_1 _2).goal.kind == "moving")) assoc(_1 _2 merge(nth(_1 _2) hash-map("state" "stay" "way" nil "goal" nil "until" s.t))) _1)) s.folk late))
+  keep-of =: fn([all] mapv(\(nth(all _)) cons(0 js)))
+  =>:
+    if (count(js) < reef/LEAST-MOVING):
+      then: merge(reef/let-go(s f) hash-map("feast" nil "vacant" nil))
+      else: assoc(s "feast" merge(f hash-map("line" mapv(\(nth(f.line (_ - 1))) js) "slots" keep-of(f.slots) "coats" keep-of(f.coats) "go" (s.t + 1))))
+
+# How long ago number i of the line began to change, less than 0 before.
+defn reef/changing(s f i): if(f.go ((s.t - f.go) - (i * reef/TURN-T)) -1)
+
+# Off with the old one, on to the next place, in with the new one.
+defn reef/change(s f i who):
+  u =: reef/changing(s f i)
+  from =: nth(f.slots (i + 1))
+  to =: nth(f.slots i)
+  k =: smooth-k(((u - 0.6) / 1.2))
+  at =: vector((from.0 + ((to.0 - from.0) * k)) (from.1 + ((to.1 - from.1) * k) + if((0 < k < 1) (0.06 * abs(sin((u * 14)))) 0)) (from.2 + ((to.2 - from.2) * k)))
+  grown =: smooth-k(((u - 1.8) / 0.6))
+  tall =: reef/tall-at(((i + 1) - grown))
+  coat =: cond((u < 0) nth(f.coats (i + 1)) (u < 2.4) "bare" true nth(f.coats i))
+  =>: if((u < 0) who merge(who hash-map("at" at "face" if((k < 0.9) from.3 to.3) "tall" tall "mesh" str("crab-" coat))))
+
+defn reef/let-go(s f):
+  free =:
+    fn(folk n):
+      who =: get(folk n)
+      i =: count(take-while(\(_ != n) f.line))
+      =>:
+        cond:
+          nil?(who): folk
+          (who.mesh == "crab-bare"): assoc(folk n merge(who hash-map("mesh" str("crab-" nth(f.coats (i + 1))) "until" (s.t + i))))
+          reef/in-line?(who): assoc(folk n assoc(who "until" (s.t + i)))
+          else: folk
+  =>: assoc(s "folk" reduce(free s.folk f.line))
+
+# Everybody moves up by one house. Whoever lived in the large one until now gets the smallest.
+defn reef/move-in(s f):
+  last-one =: count(f.line)
+  homes =: mapv(\(nth(s.folk _).home) f.line)
+  door =: merge(door-of(s get(reef/doors(s) s.vacant)) {"kind" "home" "inside" true})
+  other =: first(filter(\((_.home.key == s.vacant) && not(_.guest)) s.folk))
+  s =: if(other assoc(s "folk" assoc(s.folk other.n assoc(other "home" last(homes)))) s)
+  up =: fn([folk i] assoc(folk nth(f.line i) merge(nth(folk nth(f.line i)) hash-map("home" if((i == 0) door nth(homes (i - 1))) "until" (s.t + (i * 0.7)) "moved" s.t))))
+  s =: assoc(s "folk" reduce(up s.folk range(last-one)))
+  s =: merge(s hash-map("vacant" nil "feast" hash-map("left" reef/lying(f last-one) "until" (s.t + 30))))
+  new =: filterv(\((_.0 == "moving") && not(contains?(found-in(s) "moving"))) ours(s "album"))
+  =>: if(seq(new) into-album(s new) merge(s {"note" voiced(s "Moving day is over. The smallest shell is left.") "note-t" s.t}))
+
+defn reef/moving-day(s dt):
+  s =: if(s.housed reef/look-round(assoc(s "housed" nil)) s)
+  f =: s.feast
+  cond:
+    nil?(f): if((s.vacant && not(s.gather) && not(s.stroke) && (7.5 < s.hour < 16.5) && nil?(s.after)) reef/call(s) s)
+    f.left: if((s.t > f.until) assoc(s "feast" nil) s)
+    # The town changes under them: they come again when it has settled.
+    s.gather: assoc(reef/let-go(s f) "feast" nil)
+    seq(f.calls): reef/call-one(s f)
+    nil?(f.go):
+      grow =: fn([folk [i n]] let([who nth(folk n)] assoc(folk n assoc(who "tall" toward((who.tall || 1) reef/tall-at((i + 1)) (dt * 0.12))))))
+      s =: assoc(s "folk" reduce(grow s.folk map-indexed(vector f.line)))
+      =>: if((every?(\(reef/in-line?(nth(s.folk _))) f.line) || (s.t > (f.begun + reef/WAIT-MOVING))) reef/begin(s f) s)
+    (reef/changing(s f (count(f.line) - 1)) > 3.6): reef/move-in(s f)
+    else: assoc(s "folk" reduce(fn([folk i] let([n nth(f.line i)] assoc(folk n reef/change(s f i nth(folk n))))) s.folk range(count(f.line))))
+
+# ---- the shells beside the line
+
+# Shell j where it lies by its place: [x y z yaw size coat].
+defn reef/lying(f j):
+  q =: nth(f.slots j)
+  tall =: reef/tall-at(j)
+  =>: vector((q.0 + (0.85 * nth(q 4))) (q.1 - (0.36 * tall)) (q.2 + (0.85 * nth(q 5))) q.3 tall nth(f.coats j))
+
+# And between there and the back of number i, who stands at place `at`, k from 0 to 1.
+defn reef/carried(f j at k):
+  a =: reef/lying(f j)
+  q =: nth(f.slots at)
+  e =: smooth-k(k)
+  =>: vector((a.0 + ((q.0 - a.0) * e)) (a.1 + ((q.1 - a.1) * e) + (0.5 * sin((3.14159 * k)))) (a.2 + ((q.2 - a.2) * e)) a.3 nth(a 4) nth(a 5))
+
+defn reef/shell-now(s f j):
+  off =: if((j == 0) 99 reef/changing(s f (j - 1)))
+  on =: if((j < count(f.line)) (reef/changing(s f j) - 1.8) -1)
+  cond:
+    ((off < 0) || (on > 0.6)): nil
+    (on > 0): reef/carried(f j j (on / 0.6))
+    (off < 0.6): reef/carried(f j j (1 - (off / 0.6)))
+    (j == 0): assoc(reef/lying(f 0) 4 (reef/tall-at(0) * clamp(((s.t - f.begun) / 0.8) 0.01 1)))
+    else: reef/lying(f j)
+
+defn reef/moving-view(s look):
+  f =: s.feast
+  shells =: cond(nil?(f) nil f.left vector(f.left) true keep(\(reef/shell-now(s f _)) range(count(f.slots))))
+  =>: map(fn([[coat all]] sized(str("back-" coat) all look)) group-by(\(nth(_ 5)) shells))

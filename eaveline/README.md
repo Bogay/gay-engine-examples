@@ -297,6 +297,7 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   as it does in the Gulf of Mexico. It never rains (`"rainless"`), what drifts down is marine snow, and far things fade sooner (`"haze"`).
 - **At night it glows**, by lamps, by what grows there and by the chimneys on the hills.
 - **There is no castle.** The seal of the fences draws a low reef of coral (`plugins/reef/24-yard.ys`).
+- **There is a feast** (`plugins/reef/39-moving.ys`) in which the residents really change where they live, by the key `"feast"` of the folk.
 - Merfolk and hermit crabs live there, and sharks draw the carts. They are from tales or made up; the animals behind them are real, and
   [`references/reef.md`](references/reef.md) keeps what was looked up about them, a page that gives finds away.
 - Sizes are a toy's: a hermit crab is as tall as a person, and chimneys of black smoke stand far deeper than any coral that needs light.

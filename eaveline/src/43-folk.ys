@@ -180,13 +180,14 @@ defn front-of-piece(s kind p along out inside r up=nil):
 
 defn street?(p): of-kind(p "street") && (p.front || p.rear)
 
+# Before the door of a house that has a front.
+defn door-of(s p):
+  out up =: of-kind(p "door") || vector((of-kind(p "wall") + 1.7) nil)
+  =>: front-of-piece(s "shop" p 0 if(p.front out (0 - out)) false 9 up)
+
 defn places-of(s):
   ps =: vec(mapcat(val s.plan))
   few =: \(take(MOST-PLACES sort-by(fn([p] luck(p.seed 60)) _)))
-  shop =:
-    fn(p):
-      out up =: of-kind(p "door") || vector((of-kind(p "wall") + 1.7) nil)
-      =>: front-of-piece(s "shop" p 0 if(p.front out (0 - out)) false 9 up)
   visited =: \(let([[along out inside near] of-kind(_ "visit")] front-of-piece(s _.kind _ along out inside near)))
   ends =: mapcat(fn([p] vector(front-of-piece(s "guard" p 2.1 3.4 false 12) front-of-piece(s "guard" p -2.1 3.4 false 12))) filter(\(of-kind(_ "guarded")) ps))
   # A guard looks the way the gate does.
@@ -202,14 +203,29 @@ defn places-of(s):
       for [k [0.2 0.5 0.8]]:
         p =: nth(line.pts int((k * (count(line.pts) - 1))))
         =>: place(s "field" str(line.id "/" k) p.0 p.1 (luck(line.seed k) * 6.28) false 16 stand-y(s p.0 p.1))
-  all =: keep(identity concat(map(shop few(filter(street? ps))) map(visited filter(\(of-kind(_ "visit")) ps)) guards map(bridge take(6 filter(\(_.kind == "bridge") ps))) mapcat(field take(4 ways(s "field")))))
+  all =: keep(identity concat(map(\(door-of(s _)) few(filter(street? ps))) map(visited filter(\(of-kind(_ "visit")) ps)) guards map(bridge take(6 filter(\(_.kind == "bridge") ps))) mapcat(field take(4 ways(s "field")))))
   =>: group-by(\(_.kind) all)
 
 # ---- who lives here
 
+# The doors in the order of the residents, when everybody stays in the house that they have. The
+# newest get what is left, and the house `s.vacant` last.
+defn kept-homes(s shops):
+  doors =: into({} map(\(vector(str(_.key "/0") _)) filter(street? mapcat(val s.plan))))
+  own =: into({} keep(\(when(get(doors _.home.key) let([door door-of(s get(doors _.home.key))] when(door vector(_.n door))))) remove(\(_.guest) s.folk)))
+  taken =: set(map(\(_.key) vals(own)))
+  free =: sort-by(\(if((_.key == s.vacant) 1 0)) remove(\(contains?(taken _.key)) shops))
+  loop [n 0 free free out []]:
+    cond:
+      (n >= count(shops)): out
+      get(own n): recur((n + 1) free conj(out get(own n)))
+      seq(free): recur((n + 1) rest(free) conj(out first(free)))
+      else: out
+
 # One to a house, as long as there are houses and work for them.
 defn folk-of(s):
   shops =: get(s.places "shop" [])
+  shops =: if(ours(s "folk").feast kept-homes(s shops) shops)
   jobs =: take(min(MOST-FOLK count(shops)) filter(\(works?(s _)) ours(s "folk").jobs))
   was =: into({} map(\(vector(_.n _)) s.folk))
   one =:
@@ -228,7 +244,7 @@ defn folk-of(s):
 defn gather(s):
   cond:
     (s.gather == "places"): merge(s hash-map("places" places-of(s) "orchard" nil "gather" "folk"))
-    (s.gather == "folk"): merge(s hash-map("folk" folk-of(s) "gather" false))
+    (s.gather == "folk"): merge(s hash-map("folk" folk-of(s) "gather" false "housed" true))
     ((s.gather == true) && ours(s "arcade")): merge(s hash-map("cover" cover-of(s) "gather" "roads"))
     else: merge(s hash-map("roads" roads-of(s) "gather" "places"))
 
@@ -328,6 +344,8 @@ defn greet(s folk):
 
 defn folk-step(s dt):
   s =: orchard-step(s)
+  feast =: ours(s "folk").feast
+  s =: if(feast feast(s dt) s)
   s =: taken(assoc(s "folk" mapv(\(folk-one(s _ dt)) s.folk)))
   folk =: s.folk
   # One thinks at a time: finding a way is the most work here.
