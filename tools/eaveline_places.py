@@ -17,7 +17,8 @@ from PIL import Image
 PLACES = {"edo": ("close", (60, 70, 1100, 655)), "taiwan": ("taiwan-close", (40, 90, 1080, 675)),
           "europe": ("europe-close", (100, 60, 1140, 645)), "venice": ("venice-close", (150, 60, 1190, 645)), "yazd": ("yazd-second", (50, 60, 1090, 645)),
           "dong": ("dong-close", (310, 60, 1190, 555)), "iceland": ("iceland-first", (340, 75, 1190, 553)), "reef": ("reef-first", (310, 140, 890, 466)),
-          "santa": ("santa-first", (320, 40, 1180, 524))}
+          "santa": ("santa-first", (320, 40, 1180, 524)),
+          "planet": ("planet-first", (220, 30, 1180, 570))}
 SIZE = (400, 225)
 
 args = argparse.ArgumentParser()

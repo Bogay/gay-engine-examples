@@ -4,31 +4,36 @@
 # for each culture. It is open when nothing was drawn yet, and by the seal that empties
 # the town, so that nothing goes by one click.
 
-PLACE-GAP =: 20
+# They stand under what kind of place they are, each kind in rows of its own with its name at the left:
+#   [what a culture's "place" says as its "kind", heading, a few words]
+PLACE-KINDS =:: [[history, From history, 'Built after how people really lived there'], [invented, Invented, 'Nobody has ever been there']]
 
-# How many stand beside each other, how large a picture is, the foot under it for its words and
-# where the first row begins: up to three in one row, more in two with their words on two lines, and
-# more than eight are smaller, the letters too ("size").
-defn place-grid():
-  n =: count(PLACES)
-  across =: int(((n + 1) / 2))
-  =>:
-    cond:
-      (n <= 3): hash-map("across" n "w" 384 "h" 216 "foot" 86 "lines" 1 "y" 206 "size" 1)
-      (n <= 8): hash-map("across" across "w" 288 "h" 162 "foot" 98 "lines" 2 "y" 118 "size" 1)
-      else: hash-map("across" across "w" 224 "h" 126 "foot" 82 "lines" 2 "y" 156 "size" 0.8)
+# A picture's size and the foot under it for its words, the gaps, how many stand beside each other, how wide
+# the headings are, where the first row begins and how large the letters are.
+PLACE-GRID =:: {w: 200, h: 112, foot: 70, gap: 20, below: 6, across: 4, side: 176, y: 84, size: 0.75}
 
-defn place-rect(i):
-  g =: place-grid()
-  row =: quot(i g.across)
-  # The last row may be shorter, and stands in the middle too.
-  here =: min(g.across (count(PLACES) - (row * g.across)))
-  all =: (here * (g.w + PLACE-GAP)) - PLACE-GAP
-  =>: vector((((W - all) / 2) + (rem(i g.across) * (g.w + PLACE-GAP))) (g.y + (row * (g.h + g.foot + 10))) g.w (g.h + g.foot))
+defn kind-of(id): get-in(CULTURES [id "place" "kind"])
+
+# Where all of them stand: {"at" {culture rect} "heads" [[kind y]] "end" y}
+defn place-spots():
+  g =: PLACE-GRID
+  left =: (W - (g.side + (g.across * (g.w + g.gap)))) / 2
+  step =: g.h + g.foot + g.below
+  spot =: \(vector((left + g.side + (_1 * (g.w + g.gap))) _2 g.w (g.h + g.foot)))
+  group =:
+    fn(all row):
+      kind =: first(row)
+      ids =: filterv(\(kind-of(_) == kind) PLACES)
+      rows =: quot((count(ids) + (g.across - 1)) g.across)
+      at =: into(all.at map-indexed(\(vector(_2 spot(rem(_1 g.across) (all.end + (step * quot(_1 g.across)))))) ids))
+      =>: if(empty?(ids) all hash-map("at" at "heads" conj(all.heads vector(kind all.end)) "end" (all.end + (rows * step) + g.below)))
+  =>: reduce(group hash-map("at" {} "heads" [] "end" g.y) PLACE-KINDS)
+
+defn place-rect(id): get-in(place-spots() ["at" id])
 
 # A click beside the places closes the page, and all stays as it was.
 defn place-under(m): if(within?(open-rect() m) vector("low" "open") place-below(m))
-defn place-below(m): vector("place" let([i first(filter(\(within?(place-rect(_) m)) range(count(PLACES))))] when(i nth(PLACES i))))
+defn place-below(m): vector("place" let([spots place-spots().at] first(keep(\(when(within?(_.1 m) _.0)) spots))))
 
 # In the corner: a town that is in a picture (src/67-picture.ys).
 defn open-rect(): vector((W - 212) 40 170 34)
@@ -48,41 +53,41 @@ defn new-town(s culture):
   s =: cond(ours(s "night") merge(s hash-map("passing" false "night" true "dusk" 1 "white" snow-of(s))) had merge(s {"passing" true "night" false "hour" 7.2}) true s)
   =>: merge(replan-all(regrid(merge(s {"lines" {} "trees" [] "hills" nil}))) {"choosing" nil "album" nil "stale" true "saved" false "edited" s.t})
 
-defn place-view(s i):
-  id =: nth(PLACES i)
+defn place-view(s id at):
   its =: get-in(CULTURES [id "place"])
-  x y w h =: place-rect(i)
-  g =: place-grid()
-  high =: g.h
-  # Two lines need the name higher.
-  up =: if((g.lines == 1) 0 6)
+  x y w h =: at
+  high =: PLACE-GRID.h
+  k =: PLACE-GRID.size
   its-own =: hash-map("culture" id)
-  words =: voiced(its-own its.words)
-  lines =: if((g.lines == 1) vector(words) split(words /(, |，)/))
+  lines =: split(voiced(its-own its.words) /(, |，)/)
   hot =: s.over == vector("place" id)
   grow =: if(hot 4 0)
-  k =: g.size
-  left =: x + (18 * k)
+  left =: x + 11
   seal =: 36 * k
-  # Beside small letters there is no room for it, and it stands on the picture.
-  seal-y =: if((k < 1) (y + (8 * k)) (y + high + 12))
   =>: concat(vector(
     hash-map("rect" vector((x - grow) (y - grow) (w + (grow * 2)) (h + (grow * 2))) "color" "#f3e9d0" "radius" 4)
     hash-map("sprite" its.picture "x" x "y" y "w" w "h" high)
     hash-map("rect" vector((x - grow) (y - grow) (w + (grow * 2)) (h + (grow * 2))) "color" if(hot SEAL INK) "fill" false "line" if(hot 4 2) "radius" 4)
-    word(voiced(its-own its.name) left ((y + high + (12 * k)) - up) (32 * k))
-    hash-map("rect" vector(((x + w) - (50 * k)) seal-y seal seal) "color" SEAL "radius" 4)
-    word(get-in(CULTURES [id "signs"]).stamp ((x + w) - (32 * k)) (seal-y + (4 * k)) (24 * k) hash-map("align" "center" "color" "#f7ecd2" "font" get-in(CULTURES [id "font"])))) map-indexed(\(word(_2 left ((y + high + (k * (52 + (_1 * 20)))) - up) (18 * k))) lines))
+    word(voiced(its-own its.name) left ((y + high + (12 * k)) - 6) (32 * k))
+    hash-map("rect" vector(((x + w) - (50 * k)) (y + (8 * k)) seal seal) "color" SEAL "radius" 4)
+    word(get-in(CULTURES [id "signs"]).stamp ((x + w) - (32 * k)) (y + (12 * k)) (24 * k) hash-map("align" "center" "color" "#f7ecd2" "font" get-in(CULTURES [id "font"])))) map-indexed(\(word(_2 left ((y + high + (k * (52 + (_1 * 20)))) - 6) (18 * k))) lines))
+
+# The heading at the left of a kind's first row.
+defn kind-view([kind y]):
+  _ name words =: first(filter(\(_.0 == kind) PLACE-KINDS))
+  x =: (W - (PLACE-GRID.side + (PLACE-GRID.across * (PLACE-GRID.w + PLACE-GRID.gap)))) / 2
+  lines =: split(text-wrap(spoken(words) (PLACE-GRID.side - 24) hash-map("font" (tongue-font() || "yuji") "size" 15)) "\n")
+  =>: concat(vector(word(spoken(name) x (y + 2) 24)) map-indexed(\(word(_2 x (y + 36 + (_1 * 20)) 15)) lines))
 
 defn choose-view(s):
-  _ y _ h =: place-rect((count(PLACES) - 1))
-  top =: place-grid().y
+  spots =: place-spots()
   first =: empty?(s.lines) && empty?(s.trees) && nil?(s.hills)
   =>: concat(
     vector(
       hash-map("rect" vector(22 22 (W - 44) (H - 44)) "color" [0.94 0.89 0.76 0.72])
-      word(spoken("Where shall the new town be?") (W / 2) (top - 78) 38 {"align" "center"})
-      word(spoken((s.note || if(first "Another can begin at any time, by the seal New town." "Your town makes way, and Ctrl+Z brings it back. A click beside the pictures keeps it."))) (W / 2) (y + h + 14) 18 {"align" "center"}))
+      word(spoken("Where shall the new town be?") (W / 2) 27 34 {"align" "center"})
+      word(spoken((s.note || if(first "Another can begin at any time, by the seal New town." "Your town makes way, and Ctrl+Z brings it back. A click beside the pictures keeps it."))) (W / 2) (spots.end - 5) 16 {"align" "center"}))
     open-view(s)
     tongue-view(s)
-    mapcat(\(place-view(s _)) range(count(PLACES))))
+    mapcat(kind-view spots.heads)
+    mapcat(\(place-view(s _.0 _.1)) spots.at))

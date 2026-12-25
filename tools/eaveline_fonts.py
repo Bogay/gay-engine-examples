@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Eaveline's fonts for the castle town, Venice, Yazd, the turf farm, the shell town and Santa's village,
-eaveline/assets/burg.ttf, riva.ttf, yazd.ttf, farm.ttf, reef.ttf and santa.ttf.
+"""Eaveline's fonts for the castle town, Venice, Yazd, the turf farm, the shell town, Santa's village and the base on Silica,
+eaveline/assets/burg.ttf, riva.ttf, yazd.ttf, farm.ttf, reef.ttf, santa.ttf and planet.ttf.
 
     python3 tools/eaveline_fonts.py burg Almendra-Bold.ttf
     python3 tools/eaveline_fonts.py riva Cardo-Bold.ttf
@@ -8,6 +8,7 @@ eaveline/assets/burg.ttf, riva.ttf, yazd.ttf, farm.ttf, reef.ttf and santa.ttf.
     python3 tools/eaveline_fonts.py farm Cardo-Bold.ttf
     python3 tools/eaveline_fonts.py reef AveriaSerifLibre-Bold.ttf
     python3 tools/eaveline_fonts.py santa BerkshireSwash-Regular.ttf
+    python3 tools/eaveline_fonts.py planet Righteous-Regular.ttf
     python3 tools/eaveline_fonts.py kai LXGWWenKaiTC-Bold.ttf
 
 The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra), Cardo's (OFL, ofl/cardo), which
@@ -37,7 +38,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 # How much smaller the small letters of each are than those of the other fonts.
-SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98, "farm": 0.98, "reef": 1.08, "santa": 1.0}
+SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98, "farm": 0.98, "reef": 1.08, "santa": 1.0, "planet": 1.0}
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 
 
@@ -212,6 +213,17 @@ SANTA = {
     "⛪": [box(10, 4, 46, 50), box(54, 4, 90, 50), box(5, 54, 46, 70), box(54, 54, 95, 70), line([(50, 70), (30, 92), (18, 84), (26, 74), (50, 70)], 7), line([(50, 70), (70, 92), (82, 84), (74, 74), (50, 70)], 7)],
 }
 
+# What the base on Silica has instead: a round cabin with portholes and a mast, two bands of a pipe, a crystal that lies in a
+# pan, a solar panel, three trees of glass, a beacon and a planet with a ring.
+PLANET = {
+    "⌂": [fill((4, 8), (4, 30), (10, 48), (24, 62), (42, 68), (58, 68), (76, 62), (90, 48), (96, 30), (96, 8)), hole(*ring(26, 36, 9)), hole(*ring(50, 40, 9)), hole(*ring(74, 36, 9)), hole((4, 16), (96, 16), (96, 20), (4, 20)), box(48, 66, 52, 92), disc(50, 92, 6)],
+    "≈": [box(0, 34, 100, 66), box(12, 26, 24, 74), box(62, 26, 74, 74), hole((32, 44), (54, 44), (54, 56), (32, 56)), box(14, 6, 22, 30), box(64, 6, 72, 30)],
+    "⚘": [fill((4, 8), (14, 22), (86, 22), (96, 8)), fill((40, 26), (34, 64), (46, 92), (58, 66), (56, 26)), fill((30, 26), (14, 46), (16, 60), (28, 52), (36, 26)), fill((62, 26), (66, 48), (80, 66), (84, 52), (74, 26))],
+    "⌗": [fill((14, 30), (30, 88), (98, 88), (82, 30)), *(hole((14 + k * 68 / 3 - 1.5, 30), (30 + k * 68 / 3 - 1.5, 88), (30 + k * 68 / 3 + 1.5, 88), (14 + k * 68 / 3 + 1.5, 30)) for k in (1, 2)), hole((21, 57), (91, 57), (92, 61), (22, 61)), box(46, 4, 54, 34), box(32, 4, 68, 10)],
+    "♣": [fill((44, 4), (36, 60), (50, 98), (64, 62), (56, 4)), fill((36, 4), (12, 34), (10, 62), (24, 54), (40, 4)), fill((60, 4), (72, 46), (88, 74), (92, 52), (68, 4))],
+    "♜": [box(45, 2, 55, 62), disc(50, 74, 13), box(30, 2, 70, 9), line([(24, 60), (18, 74), (24, 88)], 6), line([(76, 60), (82, 74), (76, 88)], 6), line([(8, 54), (1, 74), (8, 94)], 6), line([(92, 54), (99, 74), (92, 94)], 6)],
+}
+
 
 def cut(source, letters, out):
     subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
@@ -253,7 +265,7 @@ def main():
         return chinese(source)
     if name == "yuji":
         return more_letters(name, source, texts)
-    signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM, "reef": REEF, "santa": SANTA}.get(name, {})
+    signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM, "reef": REEF, "santa": SANTA, "planet": PLANET}.get(name, {})
     # What the font calls itself: family, id, full name, PostScript name.
     title = f"Eaveline {name.capitalize()}"
     called = {1: title, 3: f"{title} Bold", 4: f"{title} Bold", 6: f"{title.replace(' ', '')}-Bold"}

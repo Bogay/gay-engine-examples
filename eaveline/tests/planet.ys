@@ -1,0 +1,116 @@
+!ys-0
+
+# The base on Silica: its cabins, what one alone becomes, panels and beacons, what grows by itself, the rocket, what
+# moves while nobody looks, and that every mesh is sound.
+
+s0 =: into-culture(test-init(1) "planet")
+
+# Draws a line as the hand does: down at the first point, over the others, up.
+defn draw(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 400)
+defn made(s kind): count(filter(\(_.kind == kind) mapcat(val s.plan)))
+defn find(s kind): first(filter(\(_.kind == kind) mapcat(val s.plan)))
+defn planted(s spots): reduce(\(plant(_1 _2)) s spots)
+defn circle(r x=0 z=0): map(\(vector((x + (r * cos((_ * 0.3142)))) (z + (r * sin((_ * 0.3142)))))) range(21))
+defn box-of(r): map(fn([[x z]] vector((x * r) (z * r))) [[-1 -1] [1 -1] [1 1] [-1 1] [-1 -0.95]])
+defn click(s at): settled(end-stroke(start-stroke(assoc(s "tool" "house") "house" at)))
+defn by-night(s): let([n settled(assoc(s "night" true "dusk" 1))] note-finds(s n))
+defn heaped-hill(s at n=40): nth(iterate(\(heap-step(start-heap(_) at false)) s) n)
+# The town with the row at a point changed until there is something of a kind, or after three times.
+defn until(s at kind): first(filter(\(find(_ kind)) take(4 iterate(\(settled(change-row(stood(_) at more-floors))) s)))) || s
+
+row =: draw(s0 "house" [[-16 0] [16 0]])
+farms =: first(filter(\(find(_ "house").floors == 1) take(4 iterate(\(settled(change-row(stood(_) [0 0] more-floors))) row))))
+gate =: draw(row "path" [[0 -16] [0 9]])
+yard =: draw(s0 "house" circle(14))
+small =: draw(s0 "house" circle(6))
+ford =: draw(draw(s0 "river" [[-30 0] [30 0]]) "path" [[0 -20] [0 20]])
+lake =: draw(s0 "river" circle(7))
+panels =: draw(s0 "fence" circle(10))
+passage =: draw(draw(s0 "fence" [[-10 0] [10 0]]) "path" [[0 -8] [0 8]])
+beacons =: draw(s0 "lights" circle(11))
+arch =: draw(draw(s0 "lights" [[-10 0] [10 0]]) "path" [[0 -8] [0 8]])
+ring =: draw(s0 "path" circle(9))
+grove =: draw(planted(s0 [[-4 9] [4 9] [0 11]]) "path" [[0 -10] [0 3]])
+wash =: draw(draw(s0 "river" [[-20 8] [20 8]]) "path" [[0 -14] [0 5]])
+meet =: draw(draw(s0 "path" [[-14 0] [14 0]]) "path" [[0 0] [0 14]])
+climb =: draw(settled(end-heap(heaped-hill(s0 [0 0] 60))) "path" [[0 24] [0 0]])
+falls =: draw(settled(end-heap(heaped-hill(s0 [0 0]))) "river" [[-30 0] [30 0]])
+
+alone =: click(s0 [0 0])
+at-door =: middle(find(alone "house"))
+tower =: until(alone at-door "tower")
+shed =: until(alone at-door "shed")
+lab =: click(row [0 9])
+works =: click(draw(s0 "river" [[-24 -8] [24 -8]]) [0 2])
+
+town =: stood(settled(unpack(s0 s0.samples.planet.0)))
+camp =: stood(settled(unpack(s0 s0.samples.planet.1)))
+again =: stood(settled(unpack(s0 text-town(town-text(camp)))))
+shape-of-town =: fn([s] frequencies(map(\(_.kind) mapcat(val s.plan))))
+
+# The rocket, a second at a time.
+pad =: find(beacons "pad")
+flight =: mapv(\(planet/rocket-at(assoc(beacons "t" _) pad)) range(0 200))
+up =: filterv(\((_ && (_.0 > 1))) flight)
+aloft =: note-finds(beacons settled(assoc(beacons "t" first(filter(\(let([at nth(flight _)] (at && (at.0 > 2)))) range(200))))))
+
+# A forest, seen by a camera that looks at it, and by one that looks away.
+wood =: let([s settled(planted(s0 (for [x [-9 0 9] z [-6 3 12]] vector(x z))))] assoc-in(s ["still" "kept"] planet/kept(s)))
+defn looking(s at yaw): assoc(s "cam" cam-of(s.grid hash-map("x" at.0 "z" at.1 "yaw" yaw "pitch" 0.3 "dist" 20)))
+defn waited(s n): nth(iterate(\(planet/shy-step(assoc(_ "t" (_.t + 0.5)) 0.5)) s) n)
+spots-of =: fn([s] map(\(_.at) s.feast))
+moves =: fn([s] reduce(+ 0 map(\(_.moves) s.feast)))
+first-seen =: planet/shy-step(looking(wood [0 3] 0) 0.1)
+seen-wood =: assoc-in(first-seen ["cam"] cam-of(first-seen.grid {"x" 0 "z" 3 "yaw" 0 "pitch" 1.4 "dist" 90}))
+watched =: waited(seen-wood 60)
+turned-away =: waited(looking(first-seen [0 -200] 3.14159) 60)
+felled =: planet/shy-step(assoc(turned-away "trees" []) 0.1)
+
+# A piece's meshes: every quad has four corners of numbers, all of one material.
+defn quad-ok(q): (count(q.0) == 12) && (count(q.1) == 8) && every?(\(number?(_) && (abs(_) < 1000000)) concat(q.0 q.1)) && (count(set(map(\(int((nth(q.1 _) / 16))) [1 3 5 7]))) == 1)
+defn bad-pieces(s): remove(\(let([m shape-of(_)] (every?(quad-ok concat(m.body m.roof)) && (count(concat(m.body m.roof)) < 2400)))) mapcat(val s.plan))
+# What stands about, of a thing that there is no mesh of.
+meshes =: let([make planet/CULTURE.meshes] make())
+defn strange(s): set(remove(\(contains?(meshes _)) map(first mapcat(\(shape-of(_).props) mapcat(val s.plan)))))
+all =: vector(row farms gate yard small ford lake panels passage beacons arch ring grove wash meet climb falls tower shed lab works town camp aloft)
+by-night =: \(let([n settled(assoc(_ "night" true "dusk" 1))] note-finds(_ n)))
+those =: vector(by-night(wood) by-night(town) note-finds(first-seen settled(turned-away)))
+seen =: reduce(into set([]) map(\(_.present) concat(all those)))
+extra =: set(["cabins" "farm" "launch" "lake" "sifter" "shy" "glow" "giant"])
+album =: set(map(first planet/ALBUM))
+guests =: planet/MEET.guests
+
+WANTED =: vector([town "gate"] [town "dome"] [town "tower"] [town "shed"] [town "works"] [town "pad"] [town "bridge"] [town "fence"] [town "sign"] [camp "house"] [camp "shed"] [camp "lights"] [camp "sign"])
+
+=>: check(
+  expect("a path through a row goes under one tube" [made(gate "gate") made(row "gate")] [1 0])
+  expect("a cabin alone is the tower with three floors, the shed with one" [made(tower "tower") made(shed "shed")] [1 1])
+  expect("one near a row is the laboratory, one by the pipe the works" [made(lab "lab") made(works "works")] [1 1])
+  expect("a closed row has the garden dome, where there is room" [made(yard "dome") made(row "dome")] [1 0])
+  expect("closed panels have the dish, closed beacons the pad" [made(panels "ear") made(beacons "pad") made(panels "pad")] [1 1 0])
+  expect("a path goes between panels, and through an arch of beacons" [made(passage "panels-gate") made(arch "beacons-gate")] [1 1])
+  expect("in a ring of paths stands the stone" made(ring "stone") 1)
+  expect("a path into the glass ends at a hide, at the pipe at a valve" [made(grove "hide") made(wash "landing")] [1 1])
+  expect("where paths meet a signpost stands" made(meet "sign") 1)
+  expect("a path up a hill ends at the telescope, one over the pipe doesn't" [made(climb "outlook") made(ford "outlook")] [1 0])
+  expect("it never rains, and nothing falls over a cliff" [choose(assoc(s0 "rain" false) ["low" "rain"]).rain (count(falls.of.falls) > 0)] [false false])
+  expect("the pipe lies along the bed, and none in a lake" map(\(count(planet/pipe-view(_ look-params(_)))) [ford lake]) [1 0])
+  expect("the rocket is away for a while, and comes back" [(count(up) > 10) boolean(some(\((_ && (_.0 < 0.1))) flight))] [true true])
+  expect("somebody lives in the wood, of glass too" [count(first-seen.feast) (count(wood.still.kept.herd) > 0) s0.feast] [planet/SHY true nil])
+  expect("while one looks nothing moves" [moves(watched) (spots-of(watched) == spots-of(first-seen))] [0 true])
+  expect("once one looks away something has" (moves(turned-away) > 2) true)
+  expect("never far, and never into something" every?(\((p-dist(_.0 _.1) < 40) && free?(turned-away _.1.0 _.1.1 0.8)) map(vector spots-of(first-seen) spots-of(turned-away))) true)
+  expect("without a wood they are gone" felled.feast nil)
+  expect("the samples have what they are for" map(\((made(_.0 _.1) > 0)) WANTED) repeat(count(WANTED) true))
+  expect("a town comes back as it was from text" shape-of-town(again) shape-of-town(camp))
+  expect("every piece has a sound mesh" distinct(map(\(_.kind) mapcat(bad-pieces all))) [])
+  expect("so have the things and people" keep(fn([[name quads]] when(not((every?(quad-ok quads) && (0 < count(quads) < 2400))) name)) meshes) [])
+  expect("there is a mesh for all that stands about" reduce(into map(strange all)) set([]))
+  expect("every guest has a mesh and a place" [every?(\(contains?(meshes _.mesh)) guests) remove(\(contains?(planet/DOINGS _)) mapcat(\(_.at) guests)) count(distinct(map(\(_.id) guests)))] vector(true [] count(guests)))
+  expect("the album's page can be come upon" sort(remove(seen album)) [])
+  expect("every kind in the album is one there is" sort(remove(\(contains?(planet/KINDS _) || contains?(extra _)) album)) []))

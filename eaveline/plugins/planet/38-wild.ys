@@ -1,0 +1,135 @@
+!ys-0
+
+# What moves by the clock on Silica alone, and the pipe. As in src/44-wild.ys, only what `kept` makes is kept.
+
+# The pipe: segments of 2.5 m along each river that isn't closed, that follow the land up and down.
+planet/EACH =: 3          # points of a line to one
+planet/PIPE-LOW =: 0.12   # how far its middle lies below the land
+defn planet/pipe-view(s look):
+  spots =:
+    for [line vals(s.lines) :when ((line.kind == "river") && not(line.ring) && (count(line.pts) > 4)) :let [pts line.pts n count(pts)] i range(0 (n - 2) planet/EACH)]:
+      p =: nth(pts i)
+      q =: nth(pts min((n - 1) (i + planet/EACH)))
+      y =: \(land-y(s.grid _.0 _.1))
+      d =: p-dist(p q)
+      =>: vector(p.0 (y(p) - planet/PIPE-LOW) p.1 rolled(yaw-of(way(q p)) clojure::math/atan2((y(q) - y(p)) max(0.1 d))) max(0.3 (d / 2.4)))
+  =>: when(seq(spots) vector(styled(hash-map("mesh" mesh-of(look "pipe") "meshes" vec(mapcat(\(take(3 _)) spots)) "rots" vec(mapcat(\(nth(_ 3)) spots)) "scales" vec(mapcat(\(vector(nth(_ 4) 1 1)) spots))) "town" look)))
+
+defn planet/kept(s): hash-map("pipes" vec(planet/pipe-view(s look-params(s))) "herd" planet/herd-trees(s))
+
+defn planet/found-of(s kind): filter(\(_.kind == kind) get(s.plan "+" []))
+
+# ---- the rocket. It stands on its pad, goes up on a flame, and comes down again as slowly.
+
+planet/EVERY =: 96        # seconds from one start to the next
+planet/STAND =: 58        # how many of them it stands
+planet/TOP =: 90          # how high it goes before it is out of sight
+
+# How high the rocket of the pad p is over it, and how strong its flame is: [high flame].
+defn planet/rocket-at(s p):
+  t =: rem((s.t + (luck(p.seed 2) * 20)) planet/EVERY)
+  up =: t - planet/STAND
+  k =: up / 11
+  down =: (planet/EVERY - t) / 14
+  cond:
+    (up < -2): vector(0 0)
+    (up < 0): vector(0 ((up + 2) / 2))
+    (k < 1): vector((planet/TOP * k * k) 1)
+    (down < 1): vector((planet/TOP * down * down) clamp((down * 6) 0.15 1))
+    else: nil
+
+defn planet/rocket-view(s look):
+  up =:
+    for [p take(2 planet/found-of(s "pad")) :let [at planet/rocket-at(s p)] :when at]:
+      c =: middle(p)
+      =>: vector(vector(c.0 (p.at.1 + 0.14 + at.0) c.1) at)
+  lit =: filter(\(_.1.1 > 0.05) up)
+  flames =: vec(mapcat(fn([[q [_ hot]]] mapcat(\(vector(q.0 ((q.1 + 0.4) - (_ * 0.75 * hot)) q.2)) range(4))) lit))
+  dust =:
+    for [[q [high hot]] lit :when (high < 14) i range(12)]:
+      k =: mod(((s.t * 0.5) + (i / 12)) 1)
+      a =: i * 2.4
+      =>: vector((q.0 + (cos(a) * (1.2 + (5 * k)))) ((q.1 - high) + 0.3 + (0.9 * k)) (q.2 + (sin(a) * (1.2 + (5 * k)))) k)
+  =>: concat(
+    when(seq(up) vector(batch("rocket" map(\(conj(_.0 0.4)) up) look)))
+    when(seq(lit) vector(hash-map("billboards" flames "billboard" "white" "w" 2.6 "h" 2.6 "blend" "add" "unlit" true "shader" "glow" "params" {"night" 1})))
+    when(seq(dust) vector(hash-map("billboards" vec(mapcat(\(take(3 _)) dust)) "billboard" "white" "w" 2.6 "h" 2.6 "color" [1 1 1 0.99] "unlit" true "shader" "puff" "params" {"night" look.night "age" mapv(\(nth(_ 3)) dust)}))))
+
+# ---- sifters: each goes slowly round a place in the forest, and sand lies where it went
+
+planet/HERD =: 4
+planet/HEAPS =: 9
+# Where the sifter i is at the time t: round the tree that it likes, now nearer and now farther.
+defn planet/sifter-at(tree i t):
+  a =: (t * 0.045 * if(odd?(i) -1 1)) + (i * 1.9)
+  r =: 3.4 + (0.9 * sin(((t * 0.031) + i)))
+  =>: vector((tree.x + (r * cos(a))) (tree.z + (r * sin(a))))
+# They want a forest, and room round their tree.
+defn planet/herd-trees(s):
+  homes =: vec(houses-of(s))
+  room =: \(let([c [_.x _.z]] (clear?(homes c 5) && dry?(s c 5 6))))
+  =>: when((count(s.trees) > 5) vec(take(planet/HERD filter(room sort-by(\(luck((int((_.x * 3)) + int((_.z * 7))) 5)) s.trees)))))
+defn planet/sifter-view(s look):
+  all =: map-indexed(vector s.still.kept.herd)
+  # It stops now and then to eat.
+  time-of =: fn([i] let([t (s.t + (i * 31))] (t + (7 * sin((t * 0.13))))))
+  on =: fn([q yaw size] vector(q.0 land-y(s.grid q.0 q.1) q.1 yaw size))
+  bodies =: mapv(fn([[i tree]] let([t time-of(i) p planet/sifter-at(tree i t) q planet/sifter-at(tree i (t + 0.8))] on(p yaw-of(way(p q)) 0.9))) all)
+  # The oldest heaps have nearly blown away.
+  heaps =:
+    for [[i tree] all k range(planet/HEAPS)]:
+      n =: floor((time-of(i) / 7)) - k
+      p =: planet/sifter-at(tree i (n * 7))
+      age =: ((time-of(i) / 7) - n) / planet/HEAPS
+      =>: on(p (n * 1.7) (clamp((age * 6) 0.01 1) * (1.25 - age)))
+  many =: fn([mesh spots] assoc(batch(mesh spots look) "scales" mapv(\(nth(_ 4)) spots)))
+  =>: when(seq(all) vector(many("sifter" bodies) many("heap" vec(heaps))))
+
+# ---- crystals that nobody has seen move
+#
+#   s.feast  [{"at" [x z] "look" which of three "turn" "seen" since when nobody looks, or nil  "moves" how often,
+#              "track" [points] where it has been}]
+
+planet/SHY =: 3            # how many there are
+planet/UNSEEN =: 4         # seconds without anybody's eyes on it until one moves
+planet/SHY-FAR =: 60       # and from farther off nobody could tell
+
+defn planet/seen?(s c):
+  at =: cam3-project(s.cam vector(c.0 (land-y(s.grid c.0 c.1) + 0.6) c.1) W H)
+  =>: boolean((at && (-90 < at.0 < (W + 90)) && (-90 < at.1 < (H + 90)) && (p-dist(c [s.cam.camera3d.0 s.cam.camera3d.2]) < planet/SHY-FAR)))
+defn planet/room-at?(s c): free?(s c.0 c.1 0.9) && dry?(s c 2.4 3.6) && every?(\(p-dist(c [_.x _.z]) > 1.5) s.trees) && (p-dist(c [0 0]) < 52)
+
+# Where one goes next, or where the first of them stand: near a tree, on free ground.
+defn planet/next-spot(s c seed reach):
+  spots =: map(\(let([a (6.28319 * luck(seed _)) r (reach * between(seed (_ + 20) 0.55 1))] vector((c.0 + (r * cos(a))) (c.1 + (r * sin(a)))))) range(9))
+  =>: first(filter(\(planet/room-at?(s _)) spots))
+defn planet/first-shy(s):
+  trees =: take((planet/SHY * 3) sort-by(\(luck((int((_.x * 5)) + int((_.z * 3))) 9)) s.trees))
+  =>: vec(take(planet/SHY keep(fn([tree] let([at planet/next-spot(s [tree.x tree.z] int((tree.x * 11)) 3.4)] when(at hash-map("at" at "look" 0 "turn" tree.turn "seen" s.t "moves" 0 "track" vector(at))))) trees)))
+
+defn planet/shift(s one i):
+  cond:
+    planet/seen?(s one.at): assoc(one "seen" s.t)
+    ((s.t - one.seen) < (planet/UNSEEN + (i * 1.7))): one
+    else:
+      seed =: (i * 37) + one.moves + 3
+      at =: planet/next-spot(s one.at seed 2.2)
+      # Never into somebody's view, or one would see it come.
+      =>: if((at && not(planet/seen?(s at))) merge(one hash-map("at" at "look" rem((one.look + 1) 3) "turn" (luck(seed 40) * 6.28) "seen" s.t "moves" (one.moves + 1) "track" vec(take-last(4 conj(one.track at))))) assoc(one "seen" s.t))
+
+# Asked every update by src/43-folk.ys. What stands in the way of a newer house or path goes elsewhere at once.
+defn planet/shy-step(s dt):
+  few =: count(s.trees) < 6
+  cond:
+    (few && s.feast): assoc(s "feast" nil)
+    few: s
+    (nil?(s.feast) || (s.stale && not(every?(\(planet/room-at?(s _.at)) s.feast)))): assoc(s "feast" planet/first-shy(s))
+    else: assoc(s "feast" vec(map-indexed(\(planet/shift(s _2 _1)) s.feast)))
+
+defn planet/shy-view(s look):
+  of =: fn([[i all]] batch(nth(["shy-a" "shy-b" "shy-c"] i) map(\(vector(_.at.0 land-y(s.grid _.at.0 _.at.1) _.at.1 _.turn)) all) look))
+  # A furrow in the sand from place to place.
+  marks =: for([one s.feast [a b] partition(2 1 one.track) k [0.2 0.4 0.6 0.8]] let([q p-lerp(a b k)] vector(q.0 (land-y(s.grid q.0 q.1) - 0.12) q.1 (k * 9))))
+  =>: concat(map(of group-by(\(_.look) s.feast)) when(seq(marks) vector(batch("heap" marks look))))
+
+defn planet/wild-view(s look): concat(s.still.kept.pipes planet/rocket-view(s look) planet/sifter-view(s look) planet/shy-view(s look))

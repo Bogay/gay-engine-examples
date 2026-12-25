@@ -16,8 +16,8 @@ from pathlib import Path
 from PIL import Image
 
 # Where the page of places and the seal for a town are clicked, for each culture.
-TOWNS = {"edo": ("152,216", "334,654"), "taiwan": ("396,216", "278,654"), "europe": ("640,216", "334,654"), "venice": ("884,216", "334,654"), "yazd": ("1128,216", "334,654"), "dong": ("274,434", "334,654"),
-         "iceland": ("518,434", "278,654"), "reef": ("762,434", "222,654"), "santa": ("1006,434", "222,654")}
+TOWNS = {"edo": ("388,150", "334,654"), "taiwan": ("608,150", "278,654"), "europe": ("828,150", "334,654"), "venice": ("1048,150", "334,654"), "yazd": ("388,338", "334,654"),
+         "dong": ("608,338", "334,654"), "iceland": ("828,338", "278,654"), "reef": ("388,530", "222,654"), "santa": ("608,530", "222,654"), "planet": ("828,530", "222,654")}
 DAY = ["160", "14 wheel=-4", "100"]
 # Two times n, which goes on from day to night. Santa's village begins by night, and there it is the other way.
 NIGHT = ["100", "1 n", "60", "1 n", "20", "18 wheel=-4", "300"]
