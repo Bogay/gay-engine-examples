@@ -131,8 +131,12 @@ defn floats(s p slab=0.02):
 
 # What follows the ground from end to end: both ends are on it.
 defn ends-off(s p):
-  b =: far-end(p)
-  a-off =: p.at.1 - land-y(s.grid p.at.0 p.at.2)
+  # A bridge that ends on a pier is as high there as the pier's middle.
+  lead0 lead1 =: p.leads || [0 0]
+  on =: \(vector((_1.0 + (cos(p.yaw) * _2)) (_1.1 - (sin(p.yaw) * _2))))
+  a =: on([p.at.0 p.at.2] (0 - lead0))
+  b =: on(far-end(p) lead1)
+  a-off =: p.at.1 - land-y(s.grid a.0 a.1)
   b-off =: (p.at.1 + (p.tilt || 0)) - land-y(s.grid b.0 b.1)
   =>: when(not((near-0?(a-off 0.02) && near-0?(b-off 0.02))) str(p.kind " " p.key " has its ends " a-off " and " b-off " m off the ground"))
 
@@ -146,8 +150,16 @@ defn end-in-water(s p):
   t =: way(a b)
   wet =: fn([q] (min(laid-dist(s.grid "river" (q.0 - (t.1 * 1.35)) (q.1 + (t.0 * 1.35)) 4) laid-dist(s.grid "river" (q.0 + (t.1 * 1.35)) (q.1 - (t.0 * 1.35)) 4)) < 3.5))
   room? =: fn([i] every?(\((i < (_.from - 1)) || (i > (_.to + 1))) others))
-  bad =: concat(when((wet(a) && room?(p.from)) [a]) when((wet(b) && room?(p.to)) [b]))
+  # An end on a pier is out in the water, and meant to be.
+  lead0 lead1 =: p.leads || [0 0]
+  bad =: concat(when((zero?(lead0) && wet(a) && room?(p.from)) [a]) when((zero?(lead1) && wet(b) && room?(p.to)) [b]))
   =>: when((seq(bad) && not(p.grazes)) str("bridge " p.key " ends in the water at " first(bad)))
+
+# A pier stands in the water, and every bridge that leads to one finds it there.
+defn pier-off(s p): let([c middle(p)] when((laid-dist(s.grid "river" c.0 c.1 4) >= LAND-FROM) str("pier " p.key " stands on land")))
+defn no-pier(s p):
+  piers =: map(middle filter(\(_.kind == "pier") mapcat(val s.plan)))
+  =>: when(some(fn([c] not-any?(\(p-dist(_ c) < 0.05) piers)) pier-spots(p)) str("bridge " p.key " leads to a pier that is not there"))
 
 # Stairs lie on the ground, or as much higher as it is beside them.
 defn stairs-off(s p):
@@ -161,9 +173,10 @@ defn stairs-off(s p):
 # The slab of a shrine is thick enough for a hump of the ground under it.
 defn piece-wrong(s p):
   =>: cond(
-    (p.kind == "bridge") (ends-off(s p) || end-in-water(s p))
+    (p.kind == "bridge") (ends-off(s p) || end-in-water(s p) || no-pier(s p))
     (p.kind == "fence") ends-off(s p)
     (p.kind == "stairs") stairs-off(s p)
+    (p.kind == "pier") pier-off(s p)
     (p.kind == "gallery") nil
     (p.kind == "turret") nil
     (p.kind == "shrine") floats(s p 0.3)

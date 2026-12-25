@@ -1,0 +1,187 @@
+!ys-0
+
+# Where the bridges of a path stand, and the piers that they share. Paths that meet over
+# open water meet on a pier: a platform that stands in the water, with a bridge of its own from
+# each path up to its edge. So no bridge ever forks, and each path plans its own bridges
+# from the grid alone. For that every path has to find the same middle for a pier.
+
+PIER-HALF =: 2.1       # metres from a pier's middle to where the bridges end
+MEET =: 4              # so near do two paths come to meet over water
+PIER-NEAR =: 6.5       # and two piers are never nearer to each other than this
+PIER-ROOM =: 4         # there is water all round it, so far from its middle
+
+# The two points of different paths that come nearest to each other, when they meet with their middle
+# within r of p: [how far, the x and z between them, the id of the one that builds the pier].
+defn meeting(grid p r):
+  by =: vals(group-by(\(_.5) filter(\(p-dist(p vector(_.1 _.2)) < (r + (MEET / 2))) laid-near(grid "path" p.0 p.1 (r + (MEET / 2))))))
+  pairs =:
+    for [as by bs by :when (compare(as.0.5 bs.0.5) < 0) a as b bs :let [d p-dist(vector(a.1 a.2) vector(b.1 b.2))] :when (d < MEET) :let [x ((a.1 + b.1) / 2) z ((a.2 + b.2) / 2)] :when (p-dist(p vector(x z)) < r)]:
+      =>: vector(d x z a.5)
+  =>: when(seq(pairs) reduce(\(if((compare(_2 _1) < 0) _2 _1)) pairs))
+
+# From a point of a path to the pier it belongs to. Of two that would be too near to each
+# other the better one is left, whichever path asks.
+defn pier-by(grid p):
+  loop [was nil now meeting(grid p MEET) n 0]:
+    if (nil?(now) || (now == was) || (n > 6)):
+      then: now
+      else: recur(now meeting(grid vector(now.1 now.2) PIER-NEAR) (n + 1))
+
+# Whether there is open water round c. One spot of eight may lie on a bit of land in a lake.
+defn pier-room?(grid c):
+  wet? =: \(laid-dist(grid "river" (c.0 + (PIER-ROOM * cos(_))) (c.1 + (PIER-ROOM * sin(_))) 4) < LAND-FROM)
+  =>: count(filter(wet? map(\(_ * 0.7854) range(8)))) > 6
+
+# The piers of a path as {"i" its point by the pier "c" the pier's middle "builds" is it this path's
+# to build}, along the path.
+defn met-piers(grid line far):
+  pts =: line.pts
+  other? =: \(let([p _] some(fn([l] ((l.5 != line.id) && (p-dist(p vector(l.1 l.2)) < MEET))) laid-near(grid "path" p.0 p.1 MEET))))
+  hits =: filter(\((nth(far _) < LAND-FROM) && other?(nth(pts _))) range(count(pts)))
+  # Whoever is within 2 m of a pier belongs to it.
+  found =:
+    reduce _ [] hits:
+      fn(out i):
+        p =: nth(pts i)
+        one =: when(not(some(\(p-dist(p vector(_.1 _.2)) < 2) out)) pier-by(grid p))
+        =>: if((one && not(some(\(_ == one) out))) conj(out one) out)
+  pier =:
+    fn([_ x z id]):
+      c =: vector(x z)
+      i =: first(sort-by(\(p-dist(c nth(pts _))) range(count(pts))))
+      =>: when(((p-dist(c nth(pts i)) < (MEET + 1)) && pier-room?(grid c)) hash-map("i" i "c" c "builds" (id == line.id)))
+  =>: sort-by(\(_.i) keep(pier found))
+
+# The runs of a path's points that are over water, each as [from to]. Where there is hardly any
+# land between two of them one bridge goes over both.
+HARDLY =: 3            # points of the path on dry land
+defn wet-runs(far piers):
+  over =: filterv(\((nth(far _) < 2.3) || contains?(piers _)) range(count(far)))
+  =>:
+    reduce _ [] over:
+      fn(out i):
+        was =: last(out)
+        =>: if((was && (count(filter(\(nth(far _) >= LAND-FROM) range((was.1 + 1) i))) <= HARDLY)) conj(pop(out) vector(was.0 i)) conj(out vector(i i)))
+
+# A path that comes to the water at a very flat slant, or goes along it, would need a bridge
+# longer than BRIDGE-LONGEST or one beside the bank: it gets one that `grazes`, from right before
+# the water to right behind. Over open water one that long rests on piers of its own.
+BRIDGE-LONGEST =: 44
+SPAN =: 32             # points of the path from one of those piers to the next, at most
+
+defn own-piers(grid line from to):
+  n =: quot((to - from) SPAN)
+  # Where no other path, nor this one on its way back, comes so near that it may have a pier too.
+  near =: PIER-NEAR + 2
+  alone? =:
+    fn(i c):
+      others =: not-any?(\((_.5 != line.id) && (p-dist(c vector(_.1 _.2)) < near)) laid-near(grid "path" c.0 c.1 near))
+      =>: others && not-any?(\((abs((_ - i)) > 14) && (p-dist(c nth(line.pts _)) < near)) range(count(line.pts)))
+  at =:
+    fn(k):
+      i =: from + quot(((to - from) * k) (n + 1))
+      spots =: map(\(let([j (i + _)] hash-map("i" j "c" nth(line.pts j) "builds" true))) [0 4 -4 8 -8])
+      =>: first(filter(\(pier-room?(grid _.c) && alone?(_.i _.c)) spots))
+  =>: when((((to - from) * STEP) > (BRIDGE-LONGEST - 8)) keep(at range(1 (n + 1))))
+
+# The bridges of a path between points on dry land and the piers on the way, and the piers that
+# are this path's to build. `leads` says how far each end of a bridge is from the middle of its
+# pier, 0 for one on land.
+defn bridge-pieces(grid line):
+  pts =: line.pts
+  end =: count(pts) - 1
+  far =: mapv(\(laid-dist(grid "river" _.0 _.1 4)) pts)
+  met =: when(some(\(_ < LAND-FROM) far) met-piers(grid line far))
+  runs =: wet-runs(far set(map(\(_.i) met)))
+  bridge =:
+    fn(n k a b from to grazes leads ca cb):
+      len =: p-dist(a b)
+      # A pier is as high all over as the land would be in its middle.
+      ya =: land-y(grid (ca || a).0 (ca || a).1)
+      yb =: land-y(grid (cb || b).0 (cb || b).1)
+      one =: hash-map("key" str(line.id "/b" n if((k > 0) str("." k) "")) "line" line.id "kind" "bridge" "at" vector(a.0 ya a.1) "yaw" yaw-of(way(a b)) "len" len "from" from "to" to "seed" line.seed "grazes" grazes "tilt" (yb - ya))
+      =>: when((2 < len < BRIDGE-LONGEST) if((leads == [0 0]) one assoc(one "leads" leads)))
+  along =:
+    fn(n run):
+      # Two bridges share the land between them.
+      low =: if((n > 0) (quot((nth(nth(runs (n - 1)) 1) + run.0) 2) + 1) 0)
+      high =: if((n < (count(runs) - 1)) quot((run.1 + nth(nth(runs (n + 1)) 0)) 2) end)
+      near0 =: run.0 - 1
+      near1 =: run.1 + 1
+      from-land =: run.0 > 0
+      to-land =: run.1 < end
+      here =: filterv(\(run.0 <= _.i <= run.1) met)
+      stops =: concat(when(from-land [run.0]) map(\(_.i) here) when(to-land [run.1]))
+      own =: mapcat(fn([[a b]] own-piers(grid line a b)) partition(2 1 stops))
+      piers =: vec(sort-by(\(_.i) concat(here own)))
+      # From dry land at one end to dry land at the other.
+      whole =:
+        fn():
+          ends =:
+            fn(from to):
+              b =: if((to == end) past-end(grid nth(pts to) nth(pts from)) nth(pts to))
+              a =: if((from == 0) past-end(grid nth(pts 0) b) nth(pts from))
+              =>: vector(a b p-dist(a b) from to)
+          from0 =: landfall(grid pts near0 -1 min(low near0) nth(pts near1))
+          to =: landfall(grid pts near1 1 max(high near1) nth(pts (from0 || near0)))
+          # The other end has turned it a little.
+          from =: when((from0 && to) landfall(grid pts near0 -1 min(low near0) nth(pts to)))
+          dry =: when(from ends(from to))
+          grazes =: nil?(dry) || (dry.2 >= BRIDGE-LONGEST)
+          a b _ from to =: if(grazes ends(near0 near1) dry)
+          =>: vector(bridge(n 0 a b from to grazes [0 0] nil nil))
+      # From dry land to the first pier, on from pier to pier, and to dry land again.
+      edge =: fn([c to] p-lerp(c to (PIER-HALF / max(PIER-HALF p-dist(c to)))))
+      shore =:
+        fn(i step last c):
+          at =: landfall(grid pts i step last c) || i
+          p =: nth(pts at)
+          =>: vector(at if(((at == 0) || (at == end)) past-end(grid p c) p))
+      arms =:
+        fn():
+          p0 =: first(piers)
+          p1 =: last(piers)
+          first-one =: when(from-land let([[i a] shore(near0 -1 min(low near0) p0.c)] vector([a edge(p0.c a) i p0.i vector(0 PIER-HALF) nil p0.c])))
+          last-one =: when(to-land let([[i b] shore(near1 1 max(high near1) p1.c)] vector([edge(p1.c b) b p1.i i vector(PIER-HALF 0) p1.c nil])))
+          middle =: map(fn([[p q]] vector(edge(p.c q.c) edge(q.c p.c) p.i q.i vector(PIER-HALF PIER-HALF) p.c q.c)) partition(2 1 piers))
+          =>: map-indexed(fn([k [a b from to leads ca cb]] when((from < to) bridge(n k a b from to false leads ca cb))) concat(first-one middle last-one))
+      pier =:
+        fn(k p):
+          c =: p.c
+          =>: when(p.builds hash-map("key" str(line.id "/p" n "." k) "line" line.id "kind" "pier" "at" vector((c.0 - PIER-HALF) land-y(grid c.0 c.1) c.1) "yaw" 0 "len" (2 * PIER-HALF) "seed" line.seed "tilt" 0))
+      =>:
+        cond:
+          seq(piers): concat(arms() map-indexed(pier piers))
+          # A path that ends in the water gets a landing (plugins/edo/40-finds.ys).
+          (from-land && to-land): whole()
+          else: nil
+  =>: keep(identity mapcat(\(along(_ nth(runs _))) range(count(runs))))
+
+# ---- for whoever goes over them
+
+# The bridge that point i of a path is on, and the point: [bridge i], or nil. A path that ends just
+# past its pier is on the pier until there.
+defn on-bridge(bridges i):
+  one =: first(filter(\((_.from <= i) && (i <= _.to)) bridges))
+  a =: first(bridges)
+  b =: last(bridges)
+  =>: cond(
+    one vector(one i)
+    (a && a.leads && (a.leads.0 > 0) && (i < a.from)) vector(a a.from)
+    (b && b.leads && (b.leads.1 > 0) && (i > b.to)) vector(b b.to))
+
+# Whether an end of a path, "a" or "b", is out on a pier.
+defn on-pier?(bridges end): let([one if((end == "a") first(bridges) last(bridges))] boolean((one && one.leads && (if((end == "a") one.leads.0 one.leads.1) > 0))))
+
+# How far over a bridge somebody is at point i: metres from its start, less than 0 or more than
+# its length when they are on a pier, the same as a part of the way, from 0 to 1, and how much
+# they still keep to where one walks on the bridge: 1 on it and 0 in the middle of a pier.
+defn over-by(p i):
+  lead0 lead1 =: p.leads || [0 0]
+  u =: (((i - p.from) / (p.to - p.from)) * (lead0 + p.len + lead1)) - lead0
+  =>: vector(u clamp((u / p.len) 0 1) (1 - (max(0 (0 - u) (u - p.len)) / PIER-HALF)))
+
+# The middles of the piers that a bridge leads to.
+defn pier-spots(p):
+  at =: \(vector((p.at.0 + (cos(p.yaw) * _)) (p.at.2 - (sin(p.yaw) * _))))
+  =>: when(p.leads concat(when((p.leads.0 > 0) [at((0 - p.leads.0))]) when((p.leads.1 > 0) [at((p.len + p.leads.1))])))

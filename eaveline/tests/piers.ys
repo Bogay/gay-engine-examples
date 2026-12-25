@@ -1,0 +1,87 @@
+!ys-0
+
+# Paths that meet over open water share a pier: each has bridges of its own up to it, whatever
+# path was drawn first, and people, walkers and boats get past it.
+
+s0 =: test-init(1)
+defn laid-out(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way)
+  # One that closes has ended already.
+  =>: if(s.stroke end-stroke(s) s)
+defn pond(wide deep): laid-out(s0 "river" mapv(\(vector((wide * cos((_ * 0.2618))) (deep * sin((_ * 0.2618))))) range(25)))
+defn of(s kind): filterv(\(_.kind == kind) mapcat(val s.plan))
+defn ends(p): vector(vector(p.at.0 p.at.2) far-end(p))
+defn middle-of(p): vector((p.at.0 + PIER-HALF) p.at.2)
+
+# What is wrong with the piers of a town: a bridge that ends at none in the water, a pier that no
+# bridge comes to, or two of them in one place.
+defn wrong(s):
+  piers =: mapv(middle-of of(s "pier"))
+  tips =: mapcat(fn([p] keep(identity map(\(when((_2 > 0) _1)) ends(p) (p.leads || [0 0])))) of(s "bridge"))
+  by =: fn([c tip] (abs((p-dist(c tip) - PIER-HALF)) < 0.05))
+  =>:
+    concat:
+      map(\(vector("no pier at" _)) remove(fn([tip] some(\(by(_ tip)) piers)) tips))
+      map(\(vector("no bridge at" _)) remove(fn([c] some(\(by(c _)) tips)) piers))
+      for([a piers b piers :when ((compare(a b) < 0) && (p-dist(a b) < 6))] ["two piers at" a])
+
+defn counts(s): vector(count(of(s "pier")) count(of(s "bridge")) vec(wrong(s)))
+
+lake =: pond(16 12)
+one =: laid-out(lake "path" [[-26 -6] [-6 -2] [26 7]])
+tee =: settled(laid-out(one "path" [[-15 20] [-6 -1.5]]))
+# The path that ends at the other is drawn first here.
+turned =: settled(laid-out(laid-out(lake "path" [[-15 20] [-6 -1.5]]) "path" [[-26 -6] [-6 -2] [26 7]]))
+short-of =: settled(laid-out(one "path" [[-15 20] [-6.5 0.6]]))
+cross =: settled(laid-out(one "path" [[-15 20] [6 -19]]))
+star =: settled(laid-out(laid-out(laid-out(lake "path" [[-26 -6] [-1 0]]) "path" [[14 20] [1 0]]) "path" [[10 -20] [0 -1.5]]))
+wide =: settled(laid-out(pond(28 12) "path" [[-36 0] [36 2]]))
+
+# A lake drawn to and fro, with land left in the middle that is too small to see.
+scribbled =: laid-out(s0 "river" [[-20 -9] [18 -9] [21 -5] [18 -1.6] [-18 -1.6] [-21 2] [-18 5] [18 5] [34 12]])
+over-lake =: settled(laid-out(scribbled "path" [[2 -20] [-2 18]]))
+fork-lake =: settled(laid-out(laid-out(scribbled "path" [[-28 -6] [28 2]]) "path" [[-4 19] [0 -2]]))
+
+# The path between a and b is rubbed out, but for the one that was drawn first.
+defn rubbed(s a b):
+  =>:
+    reduce _ s range(21):
+      fn(s k):
+        p =: p-lerp(a b (k / 20))
+        id =: first(remove(\((_ == "l2") || (_ == "l1")) lines-near(s p \(_.kind == "path") 1.5)))
+        =>: if(id cut-way(s id p) s)
+
+# The longest step that somebody takes who goes along a path.
+defn longest-step(s id):
+  spots =: mapv(\(spot-of(s hash-map("line" id "i" (_ * 0.25) "v" 1 "side" 0.5 "look" 0.9 "a" nil))) range((4 * (count(get(s.lines id).pts) - 1))))
+  =>: apply(max map(fn([[a b]] clojure::math/hypot(p-dist([a.0 a.2] [b.0 b.2]) (a.1 - b.1))) partition(2 1 spots)))
+
+# How near to a pier's middle a boat comes on its way.
+defn boat-gap(s):
+  boat =: first(filter(\(nil?(_.ride)) s.boats))
+  c =: middle-of(first(of(s "pier")))
+  =>: apply(min map(\(let([p afloat-at(s assoc(boat "i" (_ * 0.5)))] p-dist(c [p.0 p.2]))) range((2 * boat.from) (2 * boat.to))))
+
+# Is there a floor all the way from the shore over the pier and along the other path?
+defn dry-way?(s): every?(\(not(blocked?(s _.0 _.1))) for([[a b] vector([[-15 20] [-6 -1.5]] [[-6 -1.8] [26 7]]) k range(41)] p-lerp(a b (k / 40))))
+
+=>: check(
+  expect("a path that ends at another over the water meets it on a pier" counts(tee) [1 3 []])
+  expect("whichever was drawn first" counts(turned) [1 3 []])
+  expect("and when it stops a little short of it" counts(short-of) [1 3 []])
+  expect("two that cross have four bridges" counts(cross) [1 4 []])
+  expect("three that end in one place have three" counts(star) [1 3 []])
+  expect("a path alone needs none" counts(settled(one)) [0 1 []])
+  expect("without the second path the first has its one bridge again" counts(settled(rubbed(tee [-15 20] [-6 -1.5]))) [0 1 []])
+  expect("a pond too wide for one bridge has piers on the way" let([[piers bridges bad] counts(wide)] vector((piers > 0) (bridges == (piers + 1)) bad)) [true true []])
+  expect("hardly any land in a lake doesn't break a bridge" counts(over-lake) [0 1 []])
+  expect("nor keeps two from meeting there" counts(fork-lake) [1 3 []])
+  expect("a crossing over a narrow river has no room for one" first(counts(settled(laid-out(laid-out(laid-out(s0 "river" [[-34 0] [34 0]]) "path" [[-10 -14] [10 14]]) "path" [[10 -14] [-10 14]])))) 0)
+  expect("no landing stage grows where a path ends on a pier" map(\(count(of(_ "landing"))) [tee star]) [0 0])
+  expect("who goes along doesn't jump" for([[s id] [[tee "l2"] [tee "l3"] [cross "l3"] [star "l4"] [wide "l2"]]] (longest-step(s id) < 0.75)) [true true true true true])
+  expect("the paths are linked for the residents" count(roads-of(short-of).links) 1)
+  expect("one can walk from one path to the other" dry-way?(tee) true)
+  expect("but not beside the pier" blocked?(tee -6 -5.5) true)
+  expect("boats go round it" (boat-gap(fork-lake) > (PIER-EDGE + 0.6)) true))
