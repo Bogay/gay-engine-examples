@@ -1,0 +1,87 @@
+!ys-0
+
+# A postcard's short link. When the player turns it on, the town goes to Eaveline's post (eaveline-post/), which
+# keeps it under a code of eight letters, and the front gets a small stamp with the address of that code. The
+# player's words never go there. Without an answer the card is saved all the same, only without that stamp,
+# since the back has the whole town.
+#
+# A picture is never trusted with an address: of what its small stamp says only the code is taken, and
+# the game asks its own server for it (`servers` in config, `gay run --server eaveline-post=URL`).
+#
+#   s.server     where the post is, or nil      s.links  whether the player wants short links, kept in the save
+#   s.post.sent  {"t" "text"} while a town is on its way there    s.post.mini  {"text" "code" "stamp"} once it is
+#   s.fetch      {"t" "code"} while the town of a code is on its way here
+
+LINK-WAIT =: 5               # seconds for an answer
+MINI-PX =: 5                 # pixels a square of the small stamp
+MINI-SIZE =: 29              # squares a side of its code
+SENT-NOWHERE =: "Your words are only drawn on the card and sent nowhere."
+LINK-TERMS =: "Your words are sent nowhere. A short link sends the town alone to Eaveline's server, where whoever has the link can open it."
+UNREACHED =: "The server for short links gave no answer."
+
+defn code-ok?(code): string?(code) && some?(re-matches(/^[0-9A-Z]{8,12}$/ code))
+
+# Capitals make a smaller code, and a site's name may be written in them.
+defn link-to(s code): str(clojure::string/upper-case(s.server) "/T/" code)
+
+# The code in a text that is such a link, or nil.
+defn link-code(text):
+  found =: when((string?(text) && (count(text) < 300)) re-matches(/^\s*(?i:https?):\/\/[^\s\/]+\/T\/([0-9A-Za-z]{8,12})\s*$/ text))
+  =>: when(found clojure::string/upper-case(second(found)))
+
+defn mini-stamp(text): stamp-in(qr-encode(text "medium") MINI-PX)
+
+# The small stamp for the front: the one of this town, or a blank one that shows where it will be.
+BLANK =: hash-map("side" (MINI-PX * (MINI-SIZE + (2 * QUIET))) "rects" [])
+defn mini-view(s front):
+  stamp =: s.post.mini.stamp || BLANK
+  right y =: front.stamp || [24, 24]
+  x =: front.size.0 - (right + stamp-wide(stamp))
+  mid =: (stamp-wide(stamp) - 78) / 2
+  =>: concat(postage(stamp x y front.paper) when(nil?(s.post.mini) place-seal(s (x + mid) (y + mid) 78)))
+
+# ---- sending a town
+
+defn switch-link(s): merge(assoc-in(s ["post" "mini"] nil) hash-map("links" not(s.links) "saved" false "edited" s.t))
+
+# Whether this very town, seen from here, has to be sent before the card is saved.
+defn to-send?(s text): s.links && s.server && (get-in(s ["post" "mini" "text"]) != text)
+
+defn send-town(s text): assoc(s "post" merge(s.post hash-map("mini" nil "sent" hash-map("t" s.t "text" text))))
+
+# Waits for the answer, then saves the card with it or without.
+defn sent-step(s in):
+  sent =: s.post.sent
+  code =: get(http-body(in "post") "code")
+  s2 =: assoc-in(s ["post" "sent"] nil)
+  cond:
+    code-ok?(code): save-card(assoc-in(s2 ["post" "mini"] hash-map("text" sent.text "code" code "stamp" mini-stamp(link-to(s code)))) sent.text)
+    (http-answer(in "post") || ((s.t - sent.t) > (LINK-WAIT + 1))): save-card(s2 sent.text)
+    else: s
+
+# ---- fetching one
+
+defn fetch-town(s code):
+  if s.server:
+    then: merge(s hash-map("fetch" hash-map("t" s.t "code" code) "note" "The town of that link is on its way." "note-t" s.t))
+    else: told(s UNREACHED)
+
+defn fetch-step(s in):
+  f =: s.fetch
+  text =: get(http-body(in "fetch") "town")
+  s2 =: assoc(s "fetch" nil)
+  cond:
+    nil?(f): s
+    (s.stroll || s.play || s.post): s2
+    text: put-down(assoc(s2 "note" nil) text)
+    (get(http-answer(in "fetch") "status") == 404): told(s2 "No town is kept under that link. The back of the postcard still opens it.")
+    (http-answer(in "fetch") || ((s.t - f.t) > (LINK-WAIT + 1))): told(s2 UNREACHED)
+    else: s
+
+# What has to be asked of the server since the last update.
+defn link-fx(s was):
+  at =: str(s.server "/v1/towns")
+  patient =: \(assoc(_ "timeout" LINK-WAIT))
+  =>: concat(
+    when((s.post.sent && nil?(was.post.sent)) vector(patient(http-post("post" at hash-map("town" s.post.sent.text)))))
+    when((s.fetch && (s.fetch != was.fetch)) vector(patient(http-get("fetch" str(at "/" s.fetch.code))))))

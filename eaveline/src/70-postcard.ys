@@ -3,7 +3,7 @@
 # The page on which a postcard is made, opened with Shift+P: a front (src/69-fronts.ys), the player's words,
 # and a back whose stamp is the town itself (src/68-stamp.ys). It is saved as one long picture, the front above
 # the back, so that both sides stay together, or as the front alone. The words are drawn on the card and are
-# sent nowhere. The town goes on living while the page is open, and can be turned by dragging its picture.
+# sent nowhere; the town is sent only for a short link (src/71-link.ys). The town goes on living while the page is open, and can be turned by dragging its picture.
 #
 #   s.post    {"front" its id  "both" with the back  "ui" of the text field  "words" "stamp" "drag"}, or nil
 #   s.penned  what was last written and chosen, for the next card
@@ -13,7 +13,8 @@
 BACK =:: [1280, 720]
 BACK-PAPER =: "#efe0bd"
 MOST-WORDS =: 240
-WORDS-AT =:: [830, 200, 402, 176]
+WORDS-AT =:: [830, 200, 402, 140]
+LINK-AT =:: [830, 400, 402, 34]
 SHOW =:: [44, 44, 756, 632]           # where the card is shown
 SAVE-AT =:: [830, 622, 196, 34]
 CLOSE-AT =:: [1036, 622, 196, 34]
@@ -37,14 +38,17 @@ defn close-postcard(s): merge(s hash-map("post" nil "over" nil "note" nil "penne
 # The town may have been turned since the page was opened, and the stamp says how it is seen.
 defn save-postcard(s):
   text =: card-text(s)
+  =>: if(to-send?(s text) send-town(s text) save-card(s text))
+
+defn save-card(s text):
   stamp =: stamp-of(text)
   s =: assoc-in(s ["post" "stamp"] stamp)
-  =>: merge(s hash-map("note" nil "plain" cond(not(s.post.both) "front" nil?(stamp) "large" true nil) "card" hash-map("t" s.t "n" 0 "was" boolean(s.photo) "text" text "step" "shot" "canvas" if(s.post.both "postcard" "post-front"))))
+  =>: merge(s hash-map("note" nil "plain" cond((s.links && s.post.mini) "link" (s.links && s.server && s.post.both && stamp) "unsent" not(s.post.both) "front" nil?(stamp) "large" true nil) "card" hash-map("t" s.t "n" 0 "was" boolean(s.photo) "text" text "step" "shot" "canvas" if(s.post.both "postcard" "post-front"))))
 
 # ---- the page
 
 defn front-rect(i): vector((830 + (206 * rem(i 2))) (92 + (42 * quot(i 2))) 196 34)
-defn both-rect(i): vector((830 + (206 * i)) 394 196 34)
+defn both-rect(i): vector((830 + (206 * i)) 358 196 34)
 
 # Where the sides are shown, each as large as it can be: below each other, or beside for an upright front.
 defn show-rects(s):
@@ -72,6 +76,7 @@ defn post-under(s m):
     front vector("post" "front" front)
     within?(both-rect(0) m) ["post" "both" true]
     within?(both-rect(1) m) ["post" "both" false]
+    (s.server && within?(LINK-AT m)) ["post" "link"]
     within?(SAVE-AT m) ["post" "save"]
     within?(CLOSE-AT m) ["post" "close"]
     within?(show-rects(s).0 m) ["post" "turn"]
@@ -81,6 +86,7 @@ defn post-chosen(s [_ what more]):
   cond:
     (what == "front"): assoc-in(s ["post" "front"] nth(fronts-of(s) more).id)
     (what == "both"): assoc-in(s ["post" "both"] more)
+    (what == "link"): switch-link(s)
     (what == "save"): save-postcard(s)
     (what == "close"): close-postcard(s)
     else: assoc-in(s ["post" "drag"] true)
@@ -92,8 +98,8 @@ defn post-theme(s words):
 defn post-step(s in):
   p =: s.post
   # While it is being saved the card stays as it is.
-  if s.card:
-    then: s
+  if (s.card || p.sent):
+    then: if(p.sent sent-step(s in) s)
     else:
       ui =: ui-begin(ui-set-theme(p.ui post-theme(s p.words)) in)
       ui =: ui-text-area(ui "words" WORDS-AT p.words {"wrap" true "pad" 10 "placeholder" spoken("A few words, if you like")})
@@ -152,7 +158,7 @@ defn postcard-canvases(s):
   =>: concat(
     vector(
       hash-map("canvas" "face" "size" front.face "draw" town-cmds(assoc(s "frame" front.face)))
-      hash-map("canvas" "post-front" "size" front.size "background" front.paper "draw" vec(draw(s s.post.words))))
+      hash-map("canvas" "post-front" "size" front.size "background" front.paper "draw" vec(concat(draw(s s.post.words) when((s.links && s.server) mini-view(s front))))))
     when(s.post.both vector(
       hash-map("canvas" "post-back" "size" BACK "background" BACK-PAPER "draw" vec(back-view(s)))
       hash-map("canvas" "postcard" "size" size "background" front.paper "draw" vector(
@@ -169,14 +175,15 @@ defn postcard-page(s):
   edge =: fn([r] hash-map("rect" r "color" [0.17 0.14 0.13 0.5] "fill" false "line" 1))
   says =:
     cond:
-      s.card: "The card is being saved."
+      (s.card || p.sent): "The card is being saved."
       s.note: s.note
+      (not(p.both) && s.links && s.server): "The front's stamp opens the town as long as the server keeps it. The back needs no server."
       not(p.both): "Without its back the town is only in the file itself, and is lost when a chat makes the picture smaller."
       nil?(p.stamp): "This town is too large for a stamp. It is in the file itself, and is lost when a chat makes the picture smaller."
       else: "The whole town is in the stamp on the back, so a friend can open it even from a smaller copy."
   font =: tongue-font() || "yuji"
   small =: hash-map("font" font "size" 16)
-  told =: clojure::string/split(text-wrap(str(spoken(says) "\n" spoken("Your words are only drawn on the card and sent nowhere.") "\n" spoken("Drag the picture to turn the town, the wheel goes nearer.")) 402 small) /\n/)
+  told =: clojure::string/split(text-wrap(str(spoken(says) "\n" spoken(if(s.server LINK-TERMS SENT-NOWHERE)) "\n" spoken("Drag the picture to turn the town, the wheel goes nearer.")) 402 small) /\n/)
   =>: concat(
     vector(
       hash-map("rect" vector(0 0 W H) "color" "#e3d3ad")
@@ -188,7 +195,8 @@ defn postcard-page(s):
     ui-view(p.ui)
     chosen-view(both-rect(0) spoken("Front and back") p.both (s.over == ["post" "both" true]))
     chosen-view(both-rect(1) spoken("Front only") not(p.both) (s.over == ["post" "both" false]))
-    map-indexed(\(line-at(_2 830 (442 + (_1 * 21)) 16 font)) told)
+    when(s.server chosen-view(LINK-AT spoken(if(s.links "Short link on the front, yes" "Short link on the front, no")) s.links (s.over == ["post" "link"])))
+    map-indexed(\(line-at(_2 830 (446 + (_1 * 21)) 16 font)) told)
     button-view(SAVE-AT spoken("Save") (s.over == ["post" "save"]))
     button-view(CLOSE-AT spoken("Close") (s.over == ["post" "close"]))
     margin-view())

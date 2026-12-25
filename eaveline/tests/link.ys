@@ -1,0 +1,51 @@
+!ys-0
+
+# A postcard's short link: when the town is sent, what the front gets, what happens without an answer, and how a
+# picture or a pasted link brings the town back. The server's answers are put in by hand; eaveline-post/ has
+# tests of its own.
+
+CODE =: "K7QX2M9A"
+s0 =: test-init(1)
+here =: assoc(unpack(assoc(s0 "choosing" nil) nth(get(s0.samples "edo") 0)) "server" "https://post.example.org")
+defn tick(s more={}): test-step(s merge(hash-map("mouse" {"x" 20 "y" 20}) more))
+defn at-mid(r): hash-map("x" (r.0 + (r.2 / 2)) "y" (r.1 + (r.3 / 2)))
+defn click-at(s r): tick(tick(s hash-map("mouse" merge(at-mid(r) {"down" true "pressed" true}))) hash-map("mouse" at-mid(r)))
+defn answer(id status body): hash-map("http" hash-map(id hash-map("ok" (status == 200) "status" status "body" body)))
+defn asked(s was): mapv(\(vector(_.http _.url _.timeout _.body)) link-fx(s was))
+
+page =: tick(here {"pressed" ["p"] "keys" ["shift"]})
+on =: click-at(page LINK-AT)
+sending =: click-at(on SAVE-AT)
+text =: sending.post.sent.text
+saved =: tick(sending answer("post" 200 hash-map("code" CODE)))
+again =: click-at(assoc(saved "card" nil) SAVE-AT)
+refused =: tick(sending answer("post" 503 {}))
+strange =: tick(sending answer("post" 200 {"code" "<b>"}))
+late =: sent-step(merge(sending {"t" (sending.t + 7)}) {})
+alone =: click-at(click-at(on both-rect(1)) SAVE-AT)
+
+link =: link-to(here CODE)
+fetching =: fetch-town(here CODE)
+back =: fetch-step(fetching answer("fetch" 200 hash-map("code" CODE "town" text)))
+offered =: fn([plain] opening-step(merge(here hash-map("plain" plain)) hash-map("fs" hash-map("offered" {"ok" true "name" "a.png"}))).note)
+
+=>: check(
+  expect("it is off until the player turns it on" vector(s0.links page.links on.links keep-all(on).links) [nil nil true true])
+  expect("the config names a server" string?(s0.server) true)
+  expect("nothing is sent while it is off" vector(click-at(page SAVE-AT).post.sent map?(click-at(page SAVE-AT).card)) [nil true])
+  expect("only the town is sent, with five seconds to answer" asked(sending on) vector(vector("post" "https://post.example.org/v1/towns" 5 hash-map("town" text))))
+  expect("and only once" vector(link-fx(sending sending) (short-text(short-town(text)) == text)) [[] true])
+  expect("the card waits for the code" vector(sending.card saved.post.sent map?(saved.card) saved.post.mini.code saved.plain) vector(nil nil true CODE "link"))
+  expect("the same town isn't sent twice" vector(again.post.sent map?(again.card)) [nil true])
+  expect("no answer, no small stamp" mapv(\(vector(_.post.sent _.post.mini map?(_.card) _.plain)) [refused strange late]) vec(repeat(3 [nil nil true "unsent"])))
+  expect("a front alone without its stamp says that it has only the file" tick(alone answer("post" 503 {})).plain "front")
+  expect("the player hears of it" mapv(\(some?(offered(_))) ["link" "unsent"]) [true true])
+  expect("the small stamp has the size that is kept free for it" qr-encode(link-to(s0 CODE) "medium").size MINI-SIZE)
+  expect("every front has a place for it" every?(\(let([p (_.stamp || [24 24]) w stamp-wide(BLANK)] (((p.0 + w) < _.size.0) && ((p.1 + w) < _.size.1)))) mapcat(\(fronts-of(hash-map("culture" _))) PLACES)) true)
+  expect("a link's code, wherever it leads" mapv(link-code vector(link "https://example.com/T/k7qx2m9a\n" "https://example.com/t/" "K7QX2M9A" text nil)) vector(CODE CODE nil nil nil nil))
+  expect("a pasted link asks our own server" asked(tick(here hash-map("paste" "https://example.com/T/K7QX2M9A")) here) vector(vector("get" str("https://post.example.org/v1/towns/" CODE) 5 nil)))
+  expect("the town that comes is put down" vector(back.fetch (count(back.lines) > 0) (count(back.undo) > count(here.undo))) [nil true true])
+  expect("a code that nothing has leaves the town alone" let([s fetch-step(fetching answer("fetch" 404 {}))] vector(s.fetch (s.lines == here.lines) s.note)) [nil true "No town is kept under that link. The back of the postcard still opens it."])
+  expect("text that is no town, too" let([s fetch-step(fetching answer("fetch" 200 {"town" "hello"}))] vector(s.fetch (s.lines == here.lines))) [nil true])
+  expect("a server that is silent is given up" vector(fetch-step(merge(fetching {"t" (here.t + 7)}) {}).note fetch-step(fetching {}).fetch.code) vector(UNREACHED CODE))
+  expect("without a server there is no switch" vector(click-at(assoc(page "server" nil) LINK-AT).links) [nil]))

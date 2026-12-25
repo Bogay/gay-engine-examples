@@ -9,7 +9,8 @@
 #   s.card  {"t" since when "n" updates since then "was" s.photo before it "text" the town "step"
 #            "canvas" what is saved when it isn't the screen}
 #           while a picture is being made
-#   s.plain why the town may be lost from it: it is "large" for a stamp, or on a "front" alone
+#   s.plain why the town may be lost from it: it is "large" for a stamp, or on a "front" alone; or what its
+#           small stamp needs: it is a "link", or the link was "unsent"
 #   s.asks  true in the update in which the player wants to open a picture
 #
 # The engine hands over a file's bytes as base64, three bytes in four letters. A picture has millions of
@@ -89,7 +90,9 @@ defn put-away(s): merge(s hash-map("photo" s.card.was "card" nil))
 defn no-picture(s): told(put-away(s) "The picture could not be saved.")
 
 # One update of it: [s effects]. The seals are gone from the picture that the first update draws, which the
-# second one saves; from then on they may come back.
+# second one saves; from then on they may come back. A canvas has to be on the screen first with what
+# it shows now, such as a new stamp, and a slow computer may run five updates before it draws again.
+CANVAS-WAIT =: 8
 defn picture-step(s in):
   c =: s.card
   answer =: when(c fs-answer(in "picture"))
@@ -98,7 +101,7 @@ defn picture-step(s in):
     nil?(c): vector(s [])
     fs-error(in "picture"): vector(no-picture(s) [])
     ((s.t - c.t) > 12): vector(no-picture(s) [])
-    ((c.step == "shot") && (c.n == 1)): vector(assoc(s "card" merge(c {"step" "read" "n" 2})) vector(if(c.canvas fs-write-canvas("picture" PICTURE c.canvas) fs-write-screen("picture" PICTURE))))
+    ((c.step == "shot") && (c.n == if(c.canvas CANVAS-WAIT 1))): vector(assoc(s "card" merge(c {"step" "read"})) vector(if(c.canvas fs-write-canvas("picture" PICTURE c.canvas) fs-write-screen("picture" PICTURE))))
     (c.step == "shot"): vector(assoc-in(s ["card" "n"] (c.n + 1)) [])
     nil?(answer): vector(s [])
     (c.step == "read"): next("fill" fs-read-bytes("picture" PICTURE))
@@ -117,10 +120,20 @@ defn seen-of(town):
     x z yaw pitch dist =: map(\(_ / 100.0) v)
     =>: hash-map("x" clamp(x -48 48) "z" clamp(z -48 48) "yaw" yaw "pitch" clamp(pitch 0.2 1.35) "dist" clamp(dist 24 130))
 
-# The chunk is looked for first: a stamp takes longer to find.
-defn text-in(b64): town-in(b64) || first(filter(\(newer-text?(_) || short-town(_)) (qr-read((b64 || "")) || [])))
+# What a picture has: [the text of its town, or the code of a short link]. The chunk is looked for first: a
+# stamp takes longer to find. The link is only for a picture that has nothing else.
+defn read-picture(b64):
+  own =: town-in(b64)
+  stamps =: if(own [] (qr-read((b64 || "")) || []))
+  =>: vector((own || first(filter(\(newer-text?(_) || short-town(_)) stamps))) first(keep(link-code stamps)))
+defn text-in(b64): first(read-picture(b64))
+
 defn open-picture(s b64):
-  text =: text-in(b64)
+  text code =: read-picture(b64)
+  =>: if((nil?(text) && code) fetch-town(s code) put-down(s text))
+
+# The town of a text, seen from where its picture was taken.
+defn put-down(s text):
   town =: when(text text-town(text))
   if (nil?(town) || refusal(town)):
     then: told(s if((town && (refusal(town) == NEWER)) NEWER "There is no town in that picture. If it was made smaller, ask for the file itself or for a postcard."))
@@ -135,12 +148,13 @@ defn ask-fx(s): when(s.asks vector(fs-open-file("opened" [".png" ".jpg" ".jpeg"]
 # What the player chose. It comes first in an update, as a pasted town does: who was on the old town's
 # lines is sent home before anything looks for them there.
 defn opening-step(s in):
+  s =: fetch-step(s in)
   file =: when(fs-ok?(in "opened") fs-answer(in "opened"))
   bytes =: when((file && ((file.size || 0) <= MOST-PICTURE)) file.bytes)
   s =: assoc(s "asks" nil)
   =>: cond(
     (bytes && nil?(s.stroll) && nil?(s.play) && nil?(s.post)) open-picture(s bytes)
     ((file && nil?(bytes) && not(fs-cancelled?(in "opened"))) || fs-error(in "opened")) told(s "The picture could not be opened.")
-    (fs-ok?(in "offered") && not(fs-cancelled?(in "offered"))) told(s case(s.plain "large" "This town is too large for a stamp, so it is a picture without one." "front" "The town is in this file. For a chat that makes pictures smaller, save it with its back." "The town is in the picture. O opens it again, here or at a friend's."))
+    (fs-ok?(in "offered") && not(fs-cancelled?(in "offered"))) told(s case(s.plain "large" "This town is too large for a stamp, so it is a picture without one." "front" "The town is in this file. For a chat that makes pictures smaller, save it with its back." "link" "The front's stamp opens the town as long as the server keeps it." "unsent" "There is no short link, as the server gave no answer. The back has the whole town." "The town is in the picture. O opens it again, here or at a friend's."))
     fs-error(in "offered") told(s "The picture could not be handed over.")
     true s)
