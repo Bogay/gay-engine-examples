@@ -1,46 +1,72 @@
 !ys-0
 
-# True stories: what is known of the real thing behind a find. A click on a seal of the album says
-# where the thing grows, and one more opens its story, if it has one; such a seal has a turned-down
-# corner. Nothing else in the game asks for them. A culture's own are in its 41-stories.ys:
+# The page of a find: its picture (src/64-plates.ys), where it grows, and its true story, which is what is
+# known of the real thing behind it. A click on it in the album opens its page; one with a story has a
+# turned-down corner. Nothing else in the game asks for the stories. A culture's own are in its 41-stories.ys:
 #   {album's id {"when" "text" [paragraphs]
 #                "game"  what the town does otherwise, or only guesses, if anything
 #                "from"  where it was found "read" whether that page itself was read}}
 
 defn told-of(s id): get(ours(s "stories") id)
 
-# The words under the album for what was come upon.
-defn found-words(s [id _ name hint]):
-  text =: spoken("{name}. {about}" {"name" voiced(s name) "about" voiced(s hint)})
-  =>: if(told-of(s id) spoken("{words} Click again for its story." {"words" text}) text)
-
-# The story that lies open, or nil.
-defn story-of(s): when((s.album && s.peeked && contains?(found-in(s) s.peek)) told-of(s s.peek))
+# The row of the album whose page lies open, or nil.
+defn leaf-of(s): when((s.album && s.peek && contains?(found-in(s) s.peek) && nil?(page-of(s))) first(filter(\(_.0 == s.peek) ours(s "album"))))
 
 defn story-mark(r):
   x =: r.0 + r.2
   =>: vector(hash-map("poly" vector((x - 15) r.1 x r.1 x (r.1 + 15)) "color" "#f2c14e"))
 
-defn story-under(m): cond(within?(button-rect(0) m) ["entry" nil] within?(BOARD m) ["paper"] true ["low" "album"])
+defn story-under(m): cond(within?(leaf-button() m) ["entry" nil] within?(PAGE m) ["paper"] true ["low" "album"])
 
 # How sure the words are, for whoever reads them.
 defn story-source(s story): spoken(if(story.read "From {source}. The page itself was read." "From {source}. Seen only in search results, so not checked yet.") {"source" voiced(s story.from)})
 
+PAGE =:: [90, 40, 1100, 620]
+# How large the picture is beside a story, and by itself.
+PAGE-PLATE =:: [380, 440]
+WIDE-PLATE =:: [700, 440]
 STORY-TOP =: 92
-STORY-SIZE =: 20
-STORY-STEP =: 31
+STORY-SIZE =: 18
+STORY-STEP =: 28
+STORY-WIDE =: PAGE.2 - (PAGE-PLATE.0 + 116)
+defn leaf-button(): vector((PAGE.0 + 42) ((PAGE.1 + PAGE.3) - 52) 192 34)
 defn story-texts(s story): concat(story.text when(story.game vector(spoken("About this town. {what}" {"what" voiced(s story.game)}))))
 
-defn story-view(s):
-  story =: story-of(s)
-  row =: first(filter(\(_.0 == s.peek) ours(s "album")))
-  x y w h =: BOARD
+defn leaf-view(s):
+  id sign name hint =: leaf-of(s)
+  story =: told-of(s id)
+  x y w h =: PAGE
+  pw ph =: if(story PAGE-PLATE WIDE-PLATE)
+  px =: if(story (x + 42) (x + ((w - pw) / 2)))
+  tx =: x + pw + 74
+  # Beside the picture stands the story, and below them where the thing grows.
+  plate =: plate-of(s id)
   =>: concat(
     vector(
+      hash-map("rect" PAGE "color" PAGE-COLOR "radius" 4)
+      hash-map("rect" PAGE "color" INK "fill" false "line" 2 "radius" 4)
       hash-map("rect" vector((x + 42) (y + 16) 46 46) "color" SEAL "radius" 5)
-      word(row.1 (x + 65) (y + 20) 32 {"align" "center" "color" "#f7ecd2"})
-      word(voiced(s row.2) (x + 104) (y + 20) 32)
-      word(voiced(s story.when) ((x + w) - 42) (y + 32) 18 {"align" "right"}))
-    paragraphs(s story-texts(s story) (x + 42) (y + STORY-TOP) (w - 84) STORY-SIZE STORY-STEP 14)
-    paragraphs(s vector(story-source(s story)) (x + 42) ((y + h) - 104) (w - 84) 14 20 0)
-    button-view(button-rect(0) spoken("Back to the album") (s.over == ["entry" nil])))
+      word(sign (x + 65) (y + 20) 32 {"align" "center" "color" "#f7ecd2"})
+      word(voiced(s name) (x + 104) (y + 20) 32))
+    when(story vector(word(voiced(s story.when) ((x + w) - 42) (y + 32) 18 {"align" "right"})))
+    when(plate vector(
+      hash-map("sprite" "leaf-plate" "x" px "y" (y + 78) "w" pw "h" ph)
+      hash-map("rect" vector(px (y + 78) pw ph) "color" "#8a7660" "fill" false "line" 1)))
+    paragraphs(s vector(voiced(s hint)) (x + 260) ((y + h) - 46) (w - 300) 17 24 0)
+    when(story concat(
+      paragraphs(s story-texts(s story) tx (y + STORY-TOP) STORY-WIDE STORY-SIZE STORY-STEP 12)
+      paragraphs(s vector(story-source(s story)) tx ((y + h) - 100) STORY-WIDE 14 20 0)))
+    button-view(leaf-button() spoken("Back to the album") (s.over == ["entry" nil])))
+
+# The canvases of the open album: the picture of the page that lies open, or a small one a find.
+defn album-canvases(s):
+  leaf =: leaf-of(s)
+  plate =: leaf && plate-of(s leaf.0)
+  n =: count(ours(s "album"))
+  pw ph =: if((leaf && told-of(s leaf.0)) PAGE-PLATE WIDE-PLATE)
+  =>:
+    cond:
+      not(s.album): vector()
+      plate: vector(plate-canvas(plate "leaf-plate" (pw * 2) (ph * 2)))
+      (leaf || page-of(s)): vector()
+      else: for([[id plate] s.plates.of :when plate-of(s id) :let [[_ _ w h] plate-rect(0 n)]] plate-canvas(plate str("small-" id) (w * 2) (h * 2)))

@@ -1,0 +1,130 @@
+!ys-0
+
+# The pictures in the album. None of them is kept as an image: each is a small model, built by the same
+# code as in the town, that stands before a camera of its own and is drawn once into a canvas, as an
+# engraving with a thin wash of colour. A kind of piece needs nothing for it. A culture's own words on
+# them are its "plates" (42-plates.ys), {album's id plate}, for what is no piece or looks better otherwise:
+#
+#   piece   what a piece of the kind differs in from PLATE-PIECE
+#   where   fn(p): whether a piece looks as it should; the first seed that does is taken
+#   scene   fn(): quads instead of a piece (src/64-scenes.ys)
+#   things  [[mesh x y z turn size] ...] of the culture's meshes that stand about it
+#   trees   [[tree x z size] ...]
+#   box     [x0 y0 z0 x1 y1 z1], what is to be seen, where the pieces' own quads don't tell
+#   yaw     from where one looks, 0 is straight at the front
+#   season  of its leaves, summer when left out
+#
+#   s.plates  {"culture" id "of" {album's id {"cmds" "eye" ...}}}: what was built so far
+
+PLATE-PIECE =:: {at: [0, 0, 0], yaw: 0, len: 5.2, k0: 0, k1: 0, seed: 7, floors: 2, line: l1, key: plate, half: 2.6, reach: 3, mid: 0, tilt: 0, front: true, end0: true, end1: true, deep: 4.4}
+PAGE-COLOR =: "#f3e9d0"
+PLATE-YAW =: -0.55
+PLATE-PITCH =: 0.42
+
+# What the album says of the picture of id, or nil when there is none.
+defn plate-words(s id):
+  own =: get(ours(s "plates") id)
+  kind =: get-in(own ["piece" "kind"]) || id
+  =>: when((own || contains?(ours(s "kinds") kind)) (own || {}))
+
+# The camera that sees all the points, from the front and a little above.
+defn plate-eye(points yaw):
+  way =: vector((sin(yaw) * cos(PLATE-PITCH)) sin(PLATE-PITCH) (cos(yaw) * cos(PLATE-PITCH)))
+  right =: vector(cos(yaw) 0 (0 - sin(yaw)))
+  up =: v3-cross(way right)
+  span =: fn([axis] let([all map(\(v3-dot(_ axis)) points)] vector(apply(min all) apply(max all))))
+  a b =: span(right)
+  c d =: span(up)
+  e f =: span(way)
+  mid =: v3-add(v3-scale(right ((a + b) / 2)) v3-add(v3-scale(up ((c + d) / 2)) v3-scale(way ((e + f) / 2))))
+  =>: hash-map("way" way "mid" mid "wide" (b - a) "high" (d - c) "deep" (f - e))
+
+# Builds the picture of one entry: [what is kept of it, effects].
+defn build-plate(s id):
+  plate =: plate-words(s id)
+  name =: str("plate-" s.culture "-" id)
+  kind =: get-in(plate ["piece" "kind"]) || id
+  piece =: merge(PLATE-PIECE hash-map("kind" kind "culture" s.culture) plate.piece)
+  piece =: if(plate.where (first(filter(plate.where map(\(assoc(piece "seed" _)) range(1 400)))) || piece) piece)
+  shape =:
+    cond:
+      plate.scene: hash-map("body" let([make plate.scene] make()))
+      contains?(ours(s "kinds") kind): shape-of(piece)
+  look =: merge(look-params(s) hash-map("night" 0 "plain" 0 "params" hash-map("night" 0 "season" (plate.season || 1) "snow" 0)))
+  things =: concat(shape.props plate.things)
+  parts =: filter(\(seq(get(shape _))) ["body" "roof"])
+  trees =:
+    mapcat _ plate.trees:
+      fn([tree x z size]):
+        at =: \(hash-map("mesh" mesh-of(look str(tree _)) "pos" vector(x 0 z) "scale" size))
+        =>: vector(styled(at("-trunk") "town" look) styled(at("-leaves") "leaves" assoc-in(look ["params" "kind"] get-in(ours(s "trees") [tree "look"]))))
+  room =: fn([x y z r h] for([a vector((x - r) (x + r)) b vector(y (y + h)) c vector((z - r) (z + r))] vector(a b c)))
+  points =:
+    if plate.box:
+      then: let([[x0 y0 z0 x1 y1 z1] plate.box] for([a vector(x0 x1) b vector(y0 y1) c vector(z0 z1)] vector(a b c)))
+      else: concat(mapcat(\(partition(3 first(_))) concat(shape.body shape.roof)) mapcat(\(room(_.1 _.2 _.3 (0.4 * (_.5 || 1)) (0.9 * (_.5 || 1)))) things) mapcat(\(room(_.1 0 _.2 (1.6 * _.3) (4.5 * _.3))) plate.trees))
+  cmds =: concat(map(\(styled(hash-map("mesh" str(name "." _)) "town" look)) parts) prop-batches(look map(\(vector(_.0 _.1 _.2 _.3 (_.4 || 0) (_.5 || 1))) things)) trees)
+  =>: vector(hash-map("name" name "cmds" vec(cmds) "eye" plate-eye(points (plate.yaw || PLATE-YAW))) mapv(\(quads-mesh(str(name "." _) get(shape _))) parts))
+
+# One picture an update while the album is open: first the one that is asked for.
+defn plate-step(s):
+  if s.album:
+    then:
+      old =: when((s.plates && (s.plates.culture != s.culture)) s.plates.of)
+      s =: if((s.plates && nil?(old)) s assoc(s "plates" hash-map("culture" s.culture "of" {})))
+      free =: mapcat(\(vector(hash-map("mesh-free" str(_.name ".body")) hash-map("mesh-free" str(_.name ".roof")))) vals((old || {})))
+      wants? =: \(contains?(found-in(s) _) && not(contains?(s.plates.of _)) && plate-words(s _))
+      id =: first(filter(wants? cons(s.peek map(first ours(s "album")))))
+      if id:
+        then:
+          plate fxs =: build-plate(s id)
+          =>: vector(assoc-in(s ["plates" "of" id] plate) concat(free fxs))
+        else: vector(s free)
+    else: vector(s [])
+
+defn plate-of(s id): when((s.plates.culture == s.culture) get(s.plates.of id))
+
+# The picture as an image of w by h pixels, called `name`.
+defn plate-canvas(plate name w h):
+  eye =: plate.eye
+  far =: eye.deep + 20
+  =>: hash-map("canvas" name "size" vector(w h) "background" PAGE-COLOR "draw" vec(concat(
+    vector(
+      hash-map("camera3d" v3-add(eye.mid v3-scale(eye.way (far / 2))) "target" eye.mid "ortho" (1.14 * max(eye.high (eye.wide * (h / w)))) "near" 0.1 "far" (far * 2))
+      hash-map("light3d" [0.62 -0.9 -0.5] "ambient" "#888888"))
+    plate.cmds
+    vector(hash-map("post" "engraving" "params" hash-map("far" far "fine" (h / 300)))))))
+
+# Paper, a thin wash of the thing's own colours, lines of the burin where it is dark, and an ink line
+# where it ends.
+defshader engraving(uv color):
+  far =: param(float)
+  fine =: param(float)      # how large the picture is: small ones have wider lines for it
+  paper =: vec3(0.896 0.807 0.631)
+  ink =: vec3(0.05 0.03 0.022)
+  one =: 1 / size
+  d =: depth(uv)
+  thing =: step(d (far * 0.98))
+  c =: sample(uv).rgb
+  lum =: dot(c vec3(0.3 0.55 0.15))
+  l =: min(depth((uv - vec2(one.x 0))) far)
+  r =: min(depth((uv + vec2(one.x 0))) far)
+  u =: min(depth((uv - vec2(0 one.y))) far)
+  b =: min(depth((uv + vec2(0 one.y))) far)
+  m =: min(d far)
+  bend =: max(abs(((l + r) - (2 * m))) abs(((u + b) - (2 * m))))
+  rim =: smoothstep(0.05 0.16 bend)
+  tone =: pow(clamp(lum 0 1) 0.4545)
+  # Hatching: one way in the shade, both ways where it is darkest, on small pictures none.
+  gap =: 5
+  wob =: noise2((xy * 0.05)) * 3
+  one-way =: abs((fract(((xy.x + xy.y + wob) / gap)) - 0.5)) * 2
+  other =: abs((fract((((xy.x - xy.y) + wob) / gap)) - 0.5)) * 2
+  shade =: smoothstep(0.62 0.2 tone)
+  dark =: smoothstep(0.4 0.08 tone)
+  hatch =: max(smoothstep(0.25 -0.05 (one-way - (shade * 0.6))) smoothstep(0.25 -0.05 (other - (dark * 0.6)))) * step(0.02 shade) * step(1 fine)
+  # The wash lies unevenly and lets the paper through.
+  wash =: mix(paper (c * 1.25) (0.62 + (0.2 * noise2((xy * 0.02)))))
+  drawn =: mix(paper mix(wash ink (hatch * 0.55)) thing)
+  grain =: 0.96 + (0.05 * noise2((xy * 0.8)))
+  =>: vec4((mix(drawn ink (rim * 0.85)) * grain) 1)
