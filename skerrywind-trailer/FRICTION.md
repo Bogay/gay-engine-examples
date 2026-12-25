@@ -3,6 +3,11 @@
 What was missing for making a trailer in the engine, to decide what a motion graphics plugin should
 hold. Made with ysengine aff0ade.
 
+The engine's `film` plugin came out of this list, and the trailer is now made with it: numbers 1, 2
+and 3 below and the glyph bug are solved, and its code went from 638 lines to 375: the copying, the
+tape and the shots are the plugin's.
+Numbers 4 to 7 are still open.
+
 ## Worked as it is
 
 - `gay movie --scale 3` gives a sharp 1080p from a 640 x 360 game, with the sound mixed in step.
