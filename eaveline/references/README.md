@@ -11,6 +11,7 @@ What is known about the real places, and how far the game keeps to it. One file 
 | [yazd.md](yazd.md) | wind towers, animals, water, pools |
 | [dong.md](dong.md) | drum tower, bridge, houses, fish ponds |
 | [iceland.md](iceland.md) | a turf farm at Christmas: houses, clothes, the Yule Lads, lakes |
+| [reef.md](reef.md) | the invented shell town: what is true of the sea in it, and what is made up |
 | [people.md](people.md) | who may be met on a walk; it gives finds away |
 
 Every fact says how it is known: **read** (the page, photo or painting itself was looked at), **excerpt** (seen only in the text

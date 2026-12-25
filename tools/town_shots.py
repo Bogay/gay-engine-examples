@@ -84,9 +84,11 @@ MORE = {
         "dong-autumn": ("dong/first", [("key", "t"), ("key", "t"), ("wait", 600)]),
         **{f"iceland-{name}": (f"iceland/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "second", "night", "close", "street", "ring", "water", "slope", "fence", "lone", "sheet")},
         "iceland-racks": ("iceland/", [("draw", "0", RING), ("draw", "2", [(640, 180), (640, 300)]), ("wait", 300)]),
+        **{f"reef-{name}": (f"reef/{town or ''}", steps) for name, (town, steps) in PLAYS.items() if name in ("first", "second", "night", "close", "street", "ring", "water", "slope", "fence", "lone", "sheet")},
+        "reef-wall": ("reef/", [("draw", "5", RING), ("draw", "2", [(640, 180), (640, 300)]), ("wait", 300)]),
         # The walk in first person, a little way along the street.
         **{f"{place}-stroll" if place else "stroll": (f"{place}/first" if place else "first", [("wait", 420), ("key", "c"), ("wait", 80), ("hold", "w", 60), ("wait", 20)])
-           for place in ("", "taiwan", "europe", "venice", "yazd", "dong", "iceland")},
+           for place in ("", "taiwan", "europe", "venice", "yazd", "dong", "iceland", "reef")},
         **{style: ("first", [("key", "g")] * n + [("wait", 300)]) for n, style in enumerate(("poster", "litho", "gouache", "watercolour", "comic"), 1)},
         "taiwan-litho": ("taiwan/first", [("key", "g"), ("wait", 300)]),
         "taiwan-tiles": ("taiwan/first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),

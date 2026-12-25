@@ -1,0 +1,118 @@
+!ys-0
+
+# What grows by itself in the shell town, and the album of it. How that is looked for and kept:
+# src/38-finds.ys.
+
+defn reef/trees-clear?(s c r): every?(\(p-dist(c [_.x _.z]) > r) s.trees)
+
+reef/VENT-UP =: 3        # how much higher than the way to it the hot chimneys are
+
+# A path ends at the brine at a table of coral, on a hill at hot chimneys, in the kelp at an anemone.
+defn reef/end-finds(s homes line):
+  =>:
+    keep _ path-ends(line):
+      fn([end p dir pts]):
+        key =: str(line.id end)
+        wet =: laid-dist(s.grid "river" p.0 p.1 5.5)
+        # Behind a bridge, or out on a pier, is no place for a landing.
+        crossed =: on-pier?(get(s.bridges line.id) end) || ((wet > 3) && some(\(laid-dist(s.grid "river" _.0 _.1 3) < 2.3) take(12 pts)))
+        trees =: count(filter(\(p-dist(p vector(_.x _.z)) < 9) s.trees))
+        c =: vector((p.0 + (dir.0 * 3.2)) (p.1 + (dir.1 * 3.2)))
+        back =: vector((0 - dir.0) (0 - dir.1))
+        high =: filterv(\(laid-dist(s.grid "river" _.0 _.1 6) > 5) pts)
+        highs =: mapv(\(land-y(s.grid _.0 _.1)) high)
+        up =: seq(high) && get(s.grid "hills") && ((land-y(s.grid p.0 p.1) - apply(min highs)) > reef/VENT-UP)
+        free =: clear?(homes c 2.6) && (laid-dist(s.grid "path" c.0 c.1 3) > 2)
+        cond:
+          crossed: nil
+          (wet < 5.4):
+            from =: first(filter(\(laid-dist(s.grid "river" _.0 _.1 6) > 3) pts))
+            near =: when(from laid-point(s.grid "river" from.0 from.1 9))
+            =>: when((near && not(by-fall?(s.grid near.1 5))) placed(str("landing/" key) "landing" from way(from near.1) 1.7 {"reach" min(5 (near.0 + 0.4))}))
+          (free && up && (land-y(s.grid c.0 c.1) > (land-y(s.grid p.0 p.1) - 1))): placed(str("vent/" key) "vent" c back 4 hash-map("half" 1.9 "front-at" p))
+          (free && (trees > 2) && reef/trees-clear?(s c 1.7)): placed(str("anemone/" key) "anemone" c back 3 hash-map("half" 1.5 "front-at" p))
+          else: nil
+
+# Where two paths meet a pearl light grows in one of the corners.
+defn reef/beacon-finds(s homes):
+  meet =:
+    for [line ways(s "path") p line.pts hit laid-near(s.grid "path" p.0 p.1 1.7) :when ((hit.5 != line.id) && (p-near(p.0 p.1 hit.1 hit.2 hit.3 hit.4) < 1.7))]:
+      =>: vector(sort([line.id hit.5]) p)
+  firsts =: vals(reduce(\(if(contains?(_1 _2.0) _1 assoc(_1 _2.0 _2))) {} meet))
+  =>:
+    keep _ take(8 firsts):
+      fn([ids c]):
+        spots =: map(\(let([a (_ * 0.7854)] vector((c.0 + (3.7 * cos(a))) (c.1 + (3.7 * sin(a)))))) range(8))
+        ok =: first(filter(fn([q] (dry?(s q 2.5 6) && clear?(homes q 1.6) && reef/trees-clear?(s q 1.8))) spots))
+        =>: when(ok placed(str("beacon/" join("-" ids)) "beacon" ok way(ok c) 2.2 {"half" 1.1}))
+
+# In the yard of a closed row a sea fan, where there is room.
+defn reef/fan-finds(s homes):
+  =>:
+    keep _ filter(\((_.kind == "house") && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        gate =: first(filter(\(_.kind == "gate") get(s.plan line.id [])))
+        =>: when((clear?(homes m 2.6) && dry?(s m 2.8 4) && reef/trees-clear?(s m 2)) placed(str("fan/" line.id) "fan" m if(gate way(m middle(gate)) [0 1]) 4.4 {"half" 1.2}))
+
+# Garden eels stand inside a closed reef.
+defn reef/eel-finds(s homes):
+  =>:
+    keep _ filter(\((_.kind == "fence") && _.ring) vals(s.lines)):
+      fn(line):
+        m =: ring-middle(line)
+        inside =: fn([r] (ringed?(line.pts m) && every?(\(p-dist(m _) > r) line.pts)))
+        half =: first(filter(\(inside((_ + 1)) && clear?(homes m _) && dry?(s m (_ + 0.8) (_ + 1.8)) && reef/trees-clear?(s m _)) [5.4 4.2 3.2 2.4]))
+        =>: when(half placed(str("eels/" line.id) "eels" m [0 1] (half * 2) {"half" half}))
+
+# Every search for things that grow by themselves, over the town s.
+reef/SEARCHES =:
+  vector:
+    fn([s _] let([homes vec(houses-of(s))] concat(vec(mapcat(\(reef/end-finds(s homes _)) ways(s "path"))) reef/beacon-finds(s homes))))
+    fn([s _] let([homes vec(houses-of(s))] concat(reef/fan-finds(s homes) reef/eel-finds(s homes))))
+
+reef/ALBUM =::
+- [shell, S, Shell house, 'Draw a row of houses.']
+- [tower, T, A slender one, 'Raise a row to three floors.']
+- [left, L, The other way round, 'Look closely at many houses. Nearly all of them turn the same way.']
+- [gate, G, Coral arch, 'Draw a path through a row of houses.']
+- [fan, F, Sea fan, 'Close a row of houses into a ring.']
+- [hall, N, The great shell, 'One house alone, three floors.']
+- [clam, C, Giant clam, 'One house alone, one floor.']
+- [station, W, Cleaning station, 'Set one house down by a river.']
+- [wall-gate, B, Two heads of brain coral, 'Draw a path through a reef.']
+- [eels, E, Garden eels, 'Close a reef into a ring.']
+- [bridge, R, Bridge of ribs, 'Draw a path over a river.']
+- [landing, J, Where jellyfish stop, 'Let a path end at the water.']
+- [pool, P, A lake under the sea, 'Close a river into a ring.']
+- [brinefall, D, It falls under water too, 'Heap a hill by a river.']
+- [beacon, L, Pearl light, 'Let two paths meet.']
+- [anemone, A, An anemone and its guests, 'Let a path end among three trees.']
+- [vent, H, Hot chimneys, 'Let a path end on a hill.']
+- [rays, R, Birds of this place, 'Look up by day.']
+- [glow, O, Its own light, 'Wait for the night.']
+
+# What it takes, for those who ask twice: {id text}.
+reef/DETAILS =::
+  tower: "Click a row with the seal of the floors until it is as high as it gets."
+  left: "Among houses with two floors about one in thirty has its mouth on the other side."
+  fan: "Nearly three metres round the middle must be free, without a path, water or a tree."
+  station: "Set it down with one click, two floors, the river within eleven metres."
+  eels: "At least seven metres wide, with nothing else inside."
+  landing: "The path must end within five metres of the middle of the water, and not right behind a bridge."
+  beacon: "One corner where they meet must be free of houses, water and trees."
+  anemone: "Three trees within nine metres of the path's end, and free ground behind it."
+  vent: "The path must end at least three metres higher than it begins, with free ground behind it."
+
+# What the album has besides the kinds of pieces.
+defn reef/present(s ps kinds):
+  house? =: fn([ok] some(\((_.kind == "house") && ok(_)) ps))
+  =>:
+    concat:
+      when(house?(\(_.floors < 3)) ["shell"])
+      when(house?(\(_.floors > 2)) ["tower"])
+      when(house?(reef/left?) ["left"])
+      when(seq(lakes(s)) ["pool"])
+      when(get(s.grid "falls") ["brinefall"])
+      when((seq(ps) && not(s.night)) ["rays"])
+      when((seq(ps) && s.night) ["glow"])

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Eaveline's fonts for the castle town, Venice, Yazd and the turf farm,
-eaveline/assets/burg.ttf, riva.ttf, yazd.ttf and farm.ttf.
+"""Eaveline's fonts for the castle town, Venice, Yazd, the turf farm and the shell town,
+eaveline/assets/burg.ttf, riva.ttf, yazd.ttf, farm.ttf and reef.ttf.
 
     python3 tools/eaveline_fonts.py burg Almendra-Bold.ttf
     python3 tools/eaveline_fonts.py riva Cardo-Bold.ttf
     python3 tools/eaveline_fonts.py yazd ArefRuqaa-Bold.ttf
     python3 tools/eaveline_fonts.py farm Cardo-Bold.ttf
+    python3 tools/eaveline_fonts.py reef AveriaSerifLibre-Bold.ttf
     python3 tools/eaveline_fonts.py kai LXGWWenKaiTC-Bold.ttf
 
 The letters are Almendra's (OFL, https://github.com/google/fonts, ofl/almendra), Cardo's (OFL, ofl/cardo), which
 goes back to the type of Aldus Manutius in Venice, and those that Aref Ruqaa (OFL, ofl/arefruqaa) has beside its
-Arabic ones, as if written with a broad pen. The signs of the seals are pictures drawn here, like small woodcuts,
+Arabic ones, as if written with a broad pen. The shell town's are Averia Serif Libre's (OFL, ofl/averiaseriflibre),
+which is the average of many fonts and has corners as if the sea had worn them. The signs of the seals are pictures drawn here, like small woodcuts,
 and put where Unicode has a sign for the same thing. Needs fontTools.
 
 kai.ttf is LXGW WenKai TC (OFL, https://github.com/lxgw/LxgwWenKaiTC) with the letters that it has already and those
@@ -34,7 +36,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 # How much smaller the small letters of each are than those of the other fonts.
-SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98, "farm": 0.98}
+SMALLER = {"burg": 0.88, "riva": 0.98, "yazd": 0.98, "farm": 0.98, "reef": 1.08}
 OUT = Path(__file__).resolve().parent.parent / "eaveline" / "assets"
 
 
@@ -180,6 +182,24 @@ FARM = {
 }
 
 
+# What the shell town has instead: a snail's shell, sea grass, a coral with its branches, kelp and a nautilus.
+def coil(x, y, r, turns, w, a0=0):
+    """A spiral that begins r from its middle and draws in, with a line as wide in keeping."""
+    k = [(a0 + 360 * turns * i / 48, r * 0.12 ** (i / 48)) for i in range(49)]
+    return line([(x + q * math.cos(math.radians(a)), y + q * math.sin(math.radians(a))) for a, q in k], w, w * .3)
+
+
+REEF = {
+    "⌂": [fill((6, 30), (10, 14), (26, 4), (74, 4), (92, 14), (95, 32), (82, 46), (82, 58), (70, 66), (68, 77), (58, 84), (52, 99), (44, 84), (34, 78), (32, 66), (20, 58), (19, 46)),
+          hole(*ring(68, 24, 17, squash=.85)), hole(*line([(22, 50), (50, 43), (80, 51)], 5)), hole(*line([(33, 69), (50, 64), (68, 70)], 4.5)), hole(*line([(43, 84), (52, 81), (59, 85)], 3.5))],
+    "⚘": [line([(x + 7 * math.sin(t / 10 * 5 + x) * t / 10, 4 + t / 10 * high) for t in range(11)], 12, 3) for x, high in ((14, 66), (32, 88), (50, 72), (68, 92), (86, 62))],
+    "⌗": [line([(50, 4), (50, 36), (50, 62)], 16, 10), line([(50, 30), (26, 44), (22, 72)], 12, 9), line([(50, 40), (74, 50), (80, 80)], 12, 9), line([(50, 58), (40, 76), (40, 96)], 10, 8),
+          line([(50, 58), (60, 74), (60, 94)], 10, 8), line([(25, 52), (10, 62), (8, 82)], 9, 7), line([(78, 64), (92, 70), (94, 88)], 8, 7), box(30, 2, 70, 12)],
+    "♣": [line([(50 + 5 * math.sin(i / 3), 3 + i * 6) for i in range(17)], 7, 3)] + [turned(spun(leaf(50, y, 40, 8), a, 50, y), 1) for y, a in ((14, 24), (24, 152), (36, 28), (46, 150), (58, 34), (68, 144), (78, 48))],
+    "⛪": [disc(48, 52, 44), hole((92, 52), (98, 40), (92, 10), (60, 4), (62, 26), (74, 40)), fill((62, 8), (92, 14), (94, 40), (78, 38), (66, 26)), hole(*coil(46, 54, 32, 1.9, 7, a0=-30))],
+}
+
+
 def cut(source, letters, out):
     subprocess.run([sys.executable, "-m", "fontTools.subset", source, f"--text={letters}", f"--output-file={out}", "--layout-features=", "--no-hinting"], check=True)
 
@@ -220,7 +240,7 @@ def main():
         return chinese(source)
     if name == "yuji":
         return more_letters(name, source, texts)
-    signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM}.get(name, {})
+    signs = SIGNS | {"riva": VENICE, "yazd": YAZD, "farm": FARM, "reef": REEF}.get(name, {})
     # What the font calls itself: family, id, full name, PostScript name.
     title = f"Eaveline {name.capitalize()}"
     called = {1: title, 3: f"{title} Bold", 4: f"{title} Bold", 6: f"{title.replace(' ', '')}-Bold"}

@@ -1,0 +1,65 @@
+!ys-0
+
+# What grows in the shell town: kelp in the open, staghorn coral by the houses, sponges by the brine. The
+# engine's leaves are lumps, so each has a `crown` that gives its quads (src/36-things.ys). `look` goes to
+# the leaves' shader, which sways kelp: the u of its quads is how high up on the plant they are, in tens of
+# metres.
+
+# Something between 0 and 1 that is the same each time. Tables are made before the game's own `luck` is there.
+defn reef/chance(i): let([v (sin((i * 12.9898)) * 43758.5453)] (v - floor(v)))
+
+defn reef/kelp-stem(k):
+  a =: k * 1.9
+  tall =: 5.2 + (3.2 * reef/chance((k + 3)))
+  root =: vector((0.5 * cos(a)) (0.5 * sin(a)))
+  at =: fn([y] vector((root.0 + (0.3 * sin((y * 0.7) + a))) y (root.1 + (0.3 * cos((y * 0.55) + a)))))
+  # Two strips across each other for the stem.
+  stem =:
+    for [j range(7) [dx dz] [[0.035 0] [0 0.035]]]:
+      p q =: vector(at(((tall * j) / 7)) at(((tall * (j + 1)) / 7)))
+      =>: quad(0 vector((p.0 - dx) p.1 (p.2 - dz)) vector((p.0 + dx) p.1 (p.2 + dz)) vector((q.0 + dx) q.1 (q.2 + dz)) vector((q.0 - dx) q.1 (q.2 - dz)) (p.1 / 10) (q.1 / 10) 0 0.4)
+  # A blade hangs out from a small float and tapers.
+  blade =:
+    fn(j):
+      y =: 0.8 + ((tall - 0.9) * (j / 12.0))
+      p =: at(y)
+      b =: (j * 2.4) + k
+      c s =: vector(cos(b) sin(b))
+      long =: 0.8 + (0.6 * reef/chance((j + (k * 7))))
+      to =: fn([out side up] vector((p.0 + (out * long * c) + (side * s)) (p.1 + (up * long)) ((p.2 + (out * long * s)) - (side * c))))
+      u =: y / 10
+      =>: vector(
+        quad(1 to(0 -0.05 0) to(0 0.05 0) to(0.5 0.14 0.42) to(0.5 -0.14 0.42) u u 0 0.5)
+        quad(1 to(0.5 -0.14 0.42) to(0.5 0.14 0.42) to(1.15 0.03 0.5) to(1.15 -0.03 0.5) u u 0.5 1))
+  =>: concat(stem mapcat(blade range(13)))
+
+# Staghorn: a branch that forks, thinner each time.
+defn reef/stag(p a up long r n seed):
+  q =: vector((p.0 + (long * cos(a) * cos(up))) (p.1 + (long * sin(up))) (p.2 + (long * sin(a) * cos(up))))
+  mid =: vector(((p.0 + q.0) / 2) (((p.1 + q.1) / 2) - (long * 0.05)) ((p.2 + q.2) / 2))
+  one =: reef/tube(0 vector(conj(p r) conj(mid (r * 0.9)) conj(q if((n == 0) (r * 0.45) (r * 0.72)))) 5)
+  =>: if((n == 0) one concat(one mapcat(\(reef/stag(q (a + ((_ - 0.5) * 1.5) + (reef/chance((seed + _)) - 0.5)) min(1.45 (up + (0.35 * reef/chance((seed + _ + 5))))) (long * 0.72) (r * 0.7) (n - 1) (seed + 3 + (_ * 11)))) [0 1])))
+defn reef/staghorn(): mapcat(\(reef/stag([0 -0.1 0] (_ * 1.2566) (0.75 + (0.2 * reef/chance(_))) 1.05 0.16 3 (_ * 17))) range(5))
+
+# Tubes with open tops, in a clump.
+defn reef/sponge(x z tall r):
+  ring =: fn([y k] mapv(\(vector((x + (r * k * cos((_ * 0.7854)))) y (z - (r * k * sin((_ * 0.7854)))))) range(9)))
+  rows =: vector(ring(-0.2 0.6) ring((tall * 0.5) 0.85) ring(tall 1.1) ring(tall 0.8) ring((tall * 0.72) 0.6))
+  out =: fn([i k] v3-norm(vector((k * cos((i * 0.7854))) 0.1 (0 - (k * sin((i * 0.7854)))))))
+  floor =: last(rows)
+  =>: concat(
+    for([j range(4) i range(8)] let([p nth(rows j) q nth(rows (j + 1)) k nth([1 1 0.01 -1] j)] reef/sq(if((j > 1) 1 0) vector(nth(p i) nth(p (i + 1)) nth(q (i + 1)) nth(q i)) vector(out(i k) out((i + 1) k) out((i + 1) k) out(i k)) 0 0 0 0.5)))
+    map(\(quad(1 nth(floor _) nth(floor (_ + 1)) vector(x (tall * 0.72) z) vector(x (tall * 0.72) z) 0 0 0 0.5)) range(8)))
+defn reef/sponges(): mapcat(fn([[x z tall r]] reef/sponge(x z tall r)) [[0 0 2.1 0.3] [0.55 0.2 1.5 0.26] [-0.45 0.35 1.7 0.25] [-0.2 -0.5 1.2 0.28] [0.4 -0.45 0.85 0.24]])
+
+reef/ROOT =:: [[[0, -0.6, 0, 0.12], [0, -0.35, 0, 0.1]]]
+reef/TREES =: hash-map(
+  "kelp" hash-map("look" 0 "trunk" reef/ROOT "crown" \(mapcat(reef/kelp-stem range(5))))
+  "staghorn" hash-map("look" 1 "trunk" reef/ROOT "crown" reef/staghorn)
+  "tubes" hash-map("look" 2 "trunk" reef/ROOT "crown" reef/sponges))
+
+defn reef/tree-for(s p):
+  cond:
+    (laid-dist(s.grid "river" p.0 p.1 8) < 6.5): "tubes"
+    some(\(p-dist(p middle(_.p)) < 9.5) filter(\(of-kind(_.p "home")) vals(s.stand))): "staghorn"
+    else: "kelp"
