@@ -21,6 +21,11 @@ ROWS =: quot((count(BOOTHS) + 1) 2)
 FAR =: (Z0 - (STEP * (ROWS - 1))) - 6
 OPEN-AT =: 11          # a booth's game opens when you are this near, in metres along the street
 SHUT-AT =: 19          # and closes again this far off
+# In a browser every game on the page shares one gigabyte of memory with the street, so
+# only the booths you stand between are open there.
+WEB-OPEN-AT =: 4
+WEB-SHUT-AT =: 5.5
+WEB-LIVE =: 2
 SEEN-AT =: 42          # booths farther than this are not drawn
 
 REACH =: 4.8
@@ -52,7 +57,7 @@ defn playable(): filter(\(get(_ "dir")) BOOTHS)
 defn init(env):
   kept =: get-in(env ["saves" "main" "decor"])
   s =: hash-map("pos" [0 2.5] "yaw" 0 "pitch" 0 "in" nil "t" 0 "seen" hash-map() "models" hash-map()
-    "names" vector() "decor" (kept || DECOR) "arrange" false "pick" 0 "turn" 0 "live" hash-set())
+    "web" (get(env "platform") == "web") "names" vector() "decor" (kept || DECOR) "arrange" false "pick" 0 "turn" 0 "live" hash-set())
   =>: apply(fx s concat(vector(fs-list("models-dir" "models") quads-mesh("fair" street-quads(FAR)))
     mapv(\(quads-mesh(str("booth-" _.i) booth-quads(_))) BOOTHS)
     mapv(\(quads-mesh(str("row-" _) row-quads(_ (Z0 - (STEP * _)) STEP))) range(ROWS))))
@@ -87,9 +92,12 @@ defn update(s in):
   # One game opens at a time, the nearest first: two starting in the same frame made the
   # street stop for a moment.
   starting =: some(\(not(get-in(s ["seen" _ "up"]))) s.live)
-  near-by =: sort-by(off filterv(\(not(contains?(s.live _.id)) && (off(_) < OPEN-AT)) playable()))
+  open-at =: if(s.web WEB-OPEN-AT OPEN-AT)
+  shut-at =: if(s.web WEB-SHUT-AT SHUT-AT)
+  room =: not(s.web) || (count(s.live) < WEB-LIVE)
+  near-by =: sort-by(off filterv(\(room && not(contains?(s.live _.id)) && (off(_) < open-at)) playable()))
   come =: if(starting vector() vec(take(1 near-by)))
-  gone =: filterv(\(contains?(s.live _.id) && (off(_) > SHUT-AT) && (_.id != s.in)) playable())
+  gone =: filterv(\(contains?(s.live _.id) && (off(_) > shut-at) && (_.id != s.in)) playable())
   live =: reduce(disj into(s.live map(\(_.id) come)) map(\(_.id) gone))
   doors =: concat(mapv(\(host-open(_.id _.dir)) come) mapv(\(host-close(_.id)) gone))
   seen =: into(hash-map() map(\(vector(_.id hash-map("error" host-error(in _.id) "busy" host-busy?(in _.id) "up" boolean(host-status(in _.id))))) filter(\(contains?(live _.id)) BOOTHS)))
