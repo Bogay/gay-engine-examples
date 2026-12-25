@@ -14,7 +14,8 @@ import colorsys, glob, os, re, shutil
 from collections import Counter
 
 CLOSED = {'gaugeloft': 'needs an engine built with its own plugin'}
-OWN = {'sprout', 'skerrywind', 'gearyard'}  # booths with wares of their own (src/06-decor.ys)
+# Booths with wares of their own keep the counter clear: the names in src/06-decor.ys.
+OWN = set(re.findall(r'^  ([a-z0-9-]+):$', open('stallrow/src/06-decor.ys').read(), re.M))
 COLOURS = {
     'celmere': '#c17e66',
     'fernreach': '#998544',
