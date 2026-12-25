@@ -1,0 +1,237 @@
+!ys-0
+
+# EAVELINE'S POST: keeps a town of Eaveline under a code of eight letters, so that a small QR code on
+# the front of a postcard is enough to find it. A gay-server app with a table of towns and nothing else:
+# no accounts, no pictures, and never the words of a postcard.
+#
+#   POST /v1/towns {town}    -> {code}         keep a town; the same town has the same code
+#   GET  /v1/towns/:code     -> {code town}    for the game
+#   GET  /T/:code            the page a phone opens from the stamp
+#
+#   gay-server dev eaveline-post               # http://127.0.0.1:8791
+#   gay-server test eaveline-post --db
+#   python3 eaveline-post/e2e.py               # over HTTP, against a server that runs
+#
+# Later versions: a town's text begins with the version of its writing (EAVELINE-1:), and the server keeps
+# any version as it came. The game's routes have a version of their own (/v1/). /T/ stays as it is, because
+# it is printed on pictures. A longer code is told from one of today's by its length.
+#
+# It is a test without a promise: towns are kept until somebody clears them. To take one out:
+#   UPDATE totals SET letters = letters - (SELECT LENGTH(town) FROM towns WHERE code = 'K7QX2M9A');
+#   DELETE FROM towns WHERE code = 'K7QX2M9A';
+
+routes =::
+- [GET,  /,                home]
+- [POST, /v1/towns,        keep-town]
+- [GET,  /v1/towns/:code,  give-town]
+- [GET,  /T/:code,         town-page]
+
+middleware =:: [cors]
+
+MOST-LETTERS =: 6000              # of one town; most have 1,000 to 2,200
+MOST-KEPT =: 350000000            # of all towns together
+A-MINUTE =: 10                    # requests to keep a town, for an address
+A-DAY =: 30                       # new towns, for an address
+ALL-A-DAY =: 2000                 # new towns, for everybody
+DAY =: 86400
+
+defn fail(status msg): json(status hash-map('error' msg))
+
+defn home(req): text("Eaveline's post keeps towns under a short code. See eaveline-post/main.ys for the routes.\n")
+
+# --- codes -------------------------------------------------------------------
+
+# Letters that are not taken for each other: no I, L, O or U.
+CODE-LETTERS =: '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+HEX =: into({} map-indexed(\(vector(_2 _1)) '0123456789abcdef'))
+
+# Four letters from five hex digits.
+defn four-letters(digits):
+  n =: reduce(\((16 * _1) + get(HEX _2)) 0 digits)
+  =>: apply(str map(\(nth(CODE-LETTERS bit-and(bit-shift-right(n _) 31))) [15 10 5 0]))
+
+# The codes a town may have, best first, from the hash of its text. The second is for the rare case that
+# another town has the first.
+defn codes-of(hash): mapv(\(apply(str map(four-letters partition(5 _)))) take(CODES partition(10 hash)))
+
+# A code as somebody may have typed it, or nil.
+defn code-from(text):
+  code =: clojure::string/replace(clojure::string/replace(clojure::string/upper-case(str(text)) 'O' '0') /[IL]/ '1')
+  =>: re-matches(/^[0-9A-HJKMNP-TV-Z]{8}$/ code)
+
+CODES =: 6
+WITH-CODES =: str('SELECT code, town FROM towns WHERE code IN (' clojure::string/join(',' repeat(CODES '?')) ')')
+
+# --- keeping a town ----------------------------------------------------------
+
+# Only the letters the game writes: capitals, digits and + - . / :, none of which means anything in HTML.
+defn town?(t): string?(t) && (count(t) <= MOST-LETTERS) && some?(re-matches(/^EAVELINE-[1-9][0-9]?:[0-9A-Z+\-.\/:]{6,}$/ t))
+
+defn keep-town(req):
+  town =: when(map?(req.body) get(req.body 'town'))
+  cond:
+    (get(req.env 'UPLOADS') == 'off'): fail(503 'no new towns at the moment')
+    not(town?(town)): fail(422 'that is not a town')
+    else: rate-check(req 'keep' A-MINUTE 60 rate-by-ip(req) \(find-or-keep(req town)))
+
+defn find-or-keep(req town):
+  asks:
+    hash =: ask(sha256(town))
+    codes =: codes-of(hash)
+    r =: ask(apply(sql WITH-CODES codes))
+    when-not r.ok: fail(500 'the towns could not be read')
+    has =: into({} map(\(vector(_.code _.town)) r.rows))
+    code =: first(filter(\(get(has _ town) == town) codes))
+    when-not code: fail(500 'no code is free for that town')
+    when contains?(has code): json(hash-map('code' code))
+    =>: new-town(req code town)
+
+# A town the server doesn't have yet. Only these count for the limits of a day.
+defn new-town(req code town):
+  put =: fn([] put-town(req code town))
+  for-all =: fn([] rate-check(req 'all' ALL-A-DAY DAY 'all' put))
+  =>: rate-check(req 'new' A-DAY DAY rate-by-ip(req) for-all)
+
+defn put-town(req code town):
+  asks:
+    r =: ask(sql('SELECT letters FROM totals'))
+    when-not r.ok: fail(500 'the towns could not be read')
+    when ((first(r.rows).letters + count(town)) > MOST-KEPT): fail(507 'the post is full')
+    # When two send the same town at once, the second changes nothing.
+    steps =: vector(vector('UPDATE totals SET letters = letters + ? WHERE NOT EXISTS (SELECT 1 FROM towns WHERE code = ?)' count(town) code) vector('INSERT INTO towns (code, town, created) VALUES (?, ?, ?) ON CONFLICT (code) DO NOTHING' code town req.now))
+    done =: ask(sql-batch(steps))
+    if done.ok:
+      json(201 hash-map('code' code))
+      fail(500 'the town could not be kept')
+
+# --- giving it back ----------------------------------------------------------
+
+# The town under a code to `k`, or nil when there is none.
+defn with-town(code k):
+  if code:
+    then:
+      ask sql('SELECT code, town FROM towns WHERE code = ?' code):
+        fn(r): if(r.ok k(first(r.rows)) fail(500 'the towns could not be read'))
+    else: k(nil)
+
+defn give-town(req):
+  with-town code-from(req.params.code):
+    fn(t): if(t json(200 t hash-map('cache-control' 'public, max-age=3600')) fail(404 'no town has that code'))
+
+# --- the page a phone opens --------------------------------------------------
+
+# Where a town lies, as its text says at the beginning (town-bits in eaveline/src/46-short.ys): the length
+# of the culture's name, its letters of seven bits, and the season.
+LETTER-AT =: into({} map-indexed(\(vector(_2 _1)) '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./:'))
+
+defn number(bits): reduce(\((2 * _1) + _2) 0 bits)
+defn word-bits([a b c]):
+  n =: (1681 * get(LETTER-AT a)) + (41 * get(LETTER-AT b)) + get(LETTER-AT c)
+  =>: map(\(bit-and(bit-shift-right(n _) 1)) reverse(range(16)))
+
+# [culture season], or nil for a text this doesn't know how to read. The names are shorter than 8 letters.
+defn place-of(town):
+  if clojure::string/starts-with?(town 'EAVELINE-1:'):
+    then:
+      bits =: vec(mapcat(word-bits partition(3 take(24 drop(11 town)))))
+      n =: number(take(4 bits))
+      from =: \(take(_2 drop(_1 bits)))
+      at =: 4 + (7 * n)
+      =>: when(((n < 8) && (count(bits) >= (at + 2))) vector(apply(str map(\(char(number(_))) partition(7 from(4 (7 * n))))) number(from(at 2))))
+    else: nil
+
+PLACES =::
+  en:
+    edo: Edo, a castle town in Japan, about 1800
+    taiwan: Taiwan, arcade streets of Taipei, about 1910
+    europe: Burg, a castle town in Germany, about 1500
+    venice: Riva, canals and palaces, Venice about 1500
+    yazd: Yazd, wind towers in the desert, Persia about 1750
+    dong: A Dong village, towers in green hills, Guizhou about 1920
+    iceland: A turf farm, Iceland at Christmas, about 1880
+  zh:
+    edo: 江戶，約 1800 年的日本城下町
+    taiwan: 臺灣，約 1910 年的臺北亭仔腳街
+    europe: 城堡小鎮，約 1500 年的德國
+    venice: 威尼斯，約 1500 年的運河與宮殿
+    yazd: 亞茲德，約 1750 年波斯沙漠裡的風塔
+    dong: 侗寨，約 1920 年貴州青山裡的鼓樓
+    iceland: 草皮農莊，約 1880 年冰島的聖誕節
+SEASONS =:: {en: [spring, summer, autumn, winter], zh: [春天, 夏天, 秋天, 冬天]}
+
+WORDS =::
+  en:
+    lang: en
+    title: A town from Eaveline
+    lead: Somebody drew this town in Eaveline, a small game where a line becomes a street.
+    how: 'To walk in it: copy the text, start Eaveline on a computer and press Ctrl+V.'
+    copy: Copy the town
+    done: Copied
+    label: The town as text
+    play: Open Eaveline
+    none: No town has this code
+    none-lead: The code may have a typing mistake, or the town is no longer kept. If you have the whole postcard, its back still opens in Eaveline.
+  zh:
+    lang: zh-Hant
+    title: 來自 Eaveline 的小鎮
+    lead: 有人在 Eaveline 畫了這座小鎮。在這個小遊戲裡，畫一條線就會長出一條街。
+    how: 想走進去看看：複製下面的文字，在電腦上打開 Eaveline，按 Ctrl+V。
+    copy: 複製小鎮
+    done: 已複製
+    label: 小鎮的文字
+    play: 打開 Eaveline
+    none: 找不到這個代碼的小鎮
+    none-lead: 可能是代碼打錯了，或是小鎮已經不在了。如果你有整張明信片，用 Eaveline 打開它的背面還是看得到。
+
+PAGE =:
+  html-parse::
+  - doctype:
+  - html(lang="{{w.lang}}"):
+    - head:
+      - meta(charset=utf-8):
+      - meta(name=viewport content="width=device-width, initial-scale=1"):
+      - meta(name=robots content=noindex):
+      - title: '{{heading}}'
+      - link(rel=stylesheet href=/post.css):
+      - script(src=/post.js defer=defer):
+    - body:
+      - main:
+        - p.mark: EAVELINE
+        - h1: '{{heading}}'
+        - if place:
+          - p.place: '{{place}}'
+        - p: '{{lead}}'
+        - if town:
+          - p: '{{w.how}}'
+          - button#copy(type=button hidden=hidden data-done="{{w.done}}"): '{{w.copy}}'
+          - textarea#town(readonly=readonly rows=6 aria-label="{{w.label}}"): '{{town}}'
+        - if game:
+          - p:
+            - a(href="{{game}}"): '{{w.play}}'
+
+# Chinese for a phone that asks for it before English.
+defn tongue-of(req):
+  asked =: clojure::string/lower-case(str(header(req 'accept-language')))
+  zh =: clojure::string/index-of(asked 'zh')
+  en =: clojure::string/index-of(asked 'en')
+  =>: if((zh && (nil?(en) || (zh < en))) 'zh' 'en')
+
+defn place-words(tongue town):
+  culture season =: place-of(town)
+  place =: get-in(PLACES [tongue culture])
+  =>: when(place str(place if((tongue == 'zh') '，' ', ') get-in(SEASONS [tongue season])))
+
+PAGE-HEADERS =::
+  content-security-policy: "default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  referrer-policy: no-referrer
+  vary: accept-language
+
+defn town-page(req):
+  tongue =: tongue-of(req)
+  w =: get(WORDS tongue)
+  game =: get(req.env 'GAME_URL')
+  with-town code-from(req.params.code):
+    fn(t):
+      if t:
+        html(200 html-render(PAGE hash-map('w' w 'heading' w.title 'lead' w.lead 'place' place-words(tongue t.town) 'town' t.town 'game' game)) PAGE-HEADERS)
+        html(404 html-render(PAGE hash-map('w' w 'heading' w.none 'lead' get(w 'none-lead') 'place' nil 'town' nil 'game' game)) PAGE-HEADERS)
