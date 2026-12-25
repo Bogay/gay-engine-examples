@@ -123,6 +123,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   hang out their cloth in the morning and put up shutters at night.
   Everybody keeps to a way of their own, and steps aside of it (`src/43-room.ys`) for who comes the other way,
   stands there or is slower, for a vehicle, and for you on foot. A few people look ahead in an update.
+- **Who walks near by moves arms and legs** (`src/42-gait.ys`). A person is one mesh, and has eight more, one for each step of
+  a stride: the same quads, bent. So shadows follow, and a picture costs as much as with people who stand. The meshes are
+  made bit by bit, 120 quads an update, once somebody walks with one within 58 metres of the eye; farther off nobody is drawn with them. A culture turns
+  it on with `"gaits"` in its `"folk"`; so far the base on Silica does.
 - **The tablet at a shrine** (`plugins/edo/50-sangaku.ys`) is a small game: a problem in geometry from a real
   sangaku, solved by drawing out a circle until it touches. The game is a map of a few functions that know
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
@@ -329,6 +333,9 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   `plugins/planet/80-look.ys`.
 - **What moves only while nobody looks** is kept in `s.feast` (`planet/shy-step` in `plugins/planet/38-wild.ys`): it asks the camera whether a spot is in its
   picture, and goes to one that isn't either.
+- **The writing on Silica** (`plugins/planet/77-signs.ys`) has the signs and the grammar of the game Wordhenge (`wordhenge/`,
+  `wordhenge-3d/`). What is written is true of the town at that moment. The game explains none of it. A list of signs can stand
+  in place of a text wherever a culture's `"meet"` has a line to say, with the strokes of its signs under `"signs"`.
 - **There is no castle.** Its seal draws beacons with a rope between them, and the one of fences draws solar panels.
 
 ## The page of places

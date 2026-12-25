@@ -1,0 +1,140 @@
+!ys-0
+
+# How people move their limbs on the way. A person is one mesh, and has one more for each step of a stride, made
+# from the same quads with the legs and the arms bent: so they cast their shadows, and a picture of someone who
+# walks costs the same as of someone who stands. Only those near enough to see it are drawn with them.
+#
+# A gait is a fn(x y z a b) that gives where a point of the standing person goes, with a the cosine and b the
+# sine of the stride. It is one bend of the whole space, so that no mesh can tear. A culture's folk may have
+#   gaits  {mesh gait}: a name in GAITS for whoever goes otherwise than on two legs, or [name size] for whoever is
+#          smaller or larger than the gait is made for, "none" for wheels. "all" stands for those not named.
+#          Without this map nobody in the culture moves their limbs.
+
+POSES =: 8             # in a stride of two steps
+GAIT-FAR =: 58         # metres from the eye
+
+defn unit-clamp(v): clamp(v 0 1)
+
+# On two legs. One foot goes forward while the other stays where it is on the ground, and the arms swing against them; what
+# they hold before them, or carry on their backs, hangs still. A skirt sways with the knees in it.
+defn walk-gait(x y z a b):
+  side =: clamp((x * 11) -1 1)
+  leg =: unit-clamp(((0.78 - y) / 0.72))
+  wide =: abs(x)
+  arm =: if((0.6 < y < 1.32) (unit-clamp(((wide - 0.17) * 14)) * unit-clamp(((1.32 - y) / 0.5)) * unit-clamp(((0.3 - abs(z)) * 9))) 0)
+  =>: vector(x (y + (0.13 * leg * leg * max(0 (0 - (side * b))))) (z + (side * a * ((0.25 * leg) - (0.2 * arm)))))
+
+# On four legs like a crab: the first on one side goes with the second on the other.
+defn crab-gait(x y z a b):
+  wide =: abs(x)
+  out =: unit-clamp(((wide - 0.16) / 0.3))
+  part =: z - (0.02 + (0.16 * out))
+  leg =: if(((y < 0.64) && (z > -0.13)) unit-clamp(((wide - 0.2) * 6)) 0)
+  side =: if((x > 0) 1 -1) * if((part > 0) 1 -1)
+  =>: vector(x (y + (0.12 * leg * max(0 (0 - (side * b))))) (z + (0.13 * leg * side * a)))
+
+# By the tail, which beats from side to side, last at its end.
+defn swim-gait(x y z a b):
+  low =: unit-clamp(((0.8 - y) / 0.5))
+  back =: unit-clamp((0 - (z * 1.6)))
+  arm =: unit-clamp(((abs(x) - 0.17) * 9)) * unit-clamp(((1.3 - y) / 0.4)) * if((0.7 < y < 1.3) 1 0)
+  =>: vector((x + (0.12 * low * a) + (0.3 * low * back * b)) y (z - (0.1 * arm * a * if((x > 0) 1 -1))))
+
+# On four legs, one before and one behind together, for a back that is a metre high.
+defn trot-gait(x y z a b):
+  leg =: unit-clamp(((0.62 - y) / 0.5)) * unit-clamp(((0.72 - abs(z)) * 9))
+  side =: if((x > 0) 1 -1) * if((z > 0) 1 -1)
+  =>: vector(x (y + (0.1 * leg * leg * max(0 (0 - (side * b))))) (z + (0.2 * leg * side * a)))
+
+# Each with the metres of a stride, and how high up it moves anything.
+GAITS =: hash-map("walk" vector(walk-gait 1.05 1.32) "crab" vector(crab-gait 0.8 0.64) "swim" vector(swim-gait 1.5 1.3) "trot" vector(trot-gait 1.1 0.62))
+
+# The corners of quads, one after the other, at the pose k of a stride.
+defn posed(quads gait k size=1):
+  gait _ top =: get(GAITS gait)
+  over =: top * size
+  turn =: 6.28319 * (k / POSES)
+  a =: cos(turn)
+  b =: sin(turn)
+  bend =: \(map(fn([v] (v * size)) gait((nth(_ 0) / size) (nth(_ 1) / size) (nth(_ 2) / size) a b)))
+  still? =: \(let([p _.0] ((nth(p 1) > over) && (nth(p 4) > over) && (nth(p 7) > over) && (nth(p 10) > over))))
+  =>: mapcat(\(if(still?(_) _.0 mapcat(bend partition(3 _.0)))) quads)
+
+# ---- making them
+
+# The meshes of everybody who goes about in a culture, with their gait: {mesh [name size]}.
+defn gaits-of(culture):
+  mesh =: culture.folk.mesh
+  own =: culture.folk.gaits
+  who =: for([job distinct(concat(culture.folk.jobs keys(culture.folk.work))) n range(12)] mesh(hash-map("job" job "n" n)))
+  names =: distinct(concat(who culture.folk.crowd map(\(_.mesh) concat(culture.meet.guests mapcat(\(_.after) culture.meet.guests))) keys(dissoc(own "all"))))
+  gait-of =: \(let([gait (get(own _) || get(own "all") || "walk")] if(vector?(gait) gait vector(gait 1))))
+  =>: into({} when(own filter(\(contains?(GAITS _.1.0)) map(\(vector(_ gait-of(_))) names))))
+
+defn pose-name(mesh k): str(mesh "~" k)
+
+# A little at a time, as a browser is slow at it: the poses of one mesh after the other, and only of those that somebody
+# walks with near the eye. Until they are made they go as before.
+#   s.casting  [[culture mesh gait quads]]: those that have none yet
+#   s.pose     the one at work: "name" "gait" "quads", "mesh" all that is the same in each pose, "k" how many it has, "at" how
+#              many quads of the next are bent and "flat" their corners
+#   s.posed    {name metres of a stride} of those with all
+QUADS-EACH =: 120      # quads bent in an update
+POSE-LOOK =: 0.4       # seconds from one look round for somebody to the next
+
+# The mesh of somebody who walks near the eye and has no poses yet, with what is needed for them, or nil.
+defn next-cast(s):
+  folk =: ours(s "folk")
+  mesh-for =: folk.mesh
+  near? =: \(near-eye?(s _.0 _.1 _.2))
+  about =: map(\(_.mesh || mesh-for(_)) filter(\((_.state == "walk") && near?(_.at)) s.folk))
+  guest =: guest-in(s)
+  after =: when((guest && near?(guest.at)) map(\(_.mesh) get(first(filter(\(_.id == guest.guest) guests-of(s))) "after")))
+  passing =: map(\(crowd-mesh(s _)) filter(\(near?(spot-of(s _))) s.walkers))
+  here =: set(concat(about after passing))
+  =>: first(filter(\((_.0 == s.culture) && contains?(here _.1)) s.casting))
+
+defn begin-pose(s cast):
+  id mesh gait quads =: cast
+  name =: mesh-of({"culture" id} mesh)
+  same =: dissoc(quads-mesh(name quads) "positions")
+  =>: merge(s hash-map("casting" filterv(\(not((_.0 == id) && (_.1 == mesh))) s.casting) "pose" hash-map("name" name "gait" gait "quads" vec(quads) "mesh" same "k" 0 "at" 0 "flat" [])))
+
+# Gives [s effects].
+defn pose-step(s):
+  job =: s.pose
+  cond:
+    job:
+      n =: count(job.quads)
+      cond:
+        (job.k == POSES): vector(merge(s hash-map("pose" nil "posed" assoc(s.posed job.name (get-in(GAITS [job.gait.0 1]) * job.gait.1)))) nil)
+        (job.at < n):
+          to =: min(n (job.at + QUADS-EACH))
+          flat =: into(job.flat posed(subvec(job.quads job.at to) job.gait.0 job.k job.gait.1))
+          =>: vector(assoc(s "pose" merge(job hash-map("at" to "flat" flat))) nil)
+        else: vector(assoc(s "pose" merge(job hash-map("k" (job.k + 1) "at" 0 "flat" []))) vector(merge(job.mesh hash-map("mesh-make" pose-name(job.name job.k) "positions" job.flat))))
+    (empty?(s.casting) || (s.t < (s.pose-t || 0))): vector(s nil)
+    else:
+      s =: assoc(s "pose-t" (s.t + POSE-LOOK))
+      cast =: next-cast(s)
+      =>: vector(if(cast begin-pose(s cast) s) nil)
+
+# ---- choosing them
+
+# A body is highest when the legs pass each other. Wheels stay on the ground.
+defn stride-bob(s mesh metres): if((get(ours(s "folk").gaits mesh) == "none") 0 (0.05 * abs(sin(((metres / (get(s.posed str(s.culture "/" mesh)) || 1.05)) * 6.28319)))))
+
+defn near-eye?(s x y z):
+  eye =: s.cam.camera3d
+  dx =: x - eye.0
+  dy =: y - eye.1
+  dz =: z - eye.2
+  =>: ((dx * dx) + (dy * dy) + (dz * dz)) < (GAIT-FAR * GAIT-FAR)
+
+# The mesh of a passer-by.
+defn crowd-mesh(s w): let([crowd ours(s "folk").crowd] nth(crowd int(floor((w.look * count(crowd))))))
+
+# The name of somebody's mesh at a stride of so many metres, nil for who stands.
+defn stride-mesh(s mesh metres):
+  long =: when(metres get(s.posed str(s.culture "/" mesh)))
+  =>: if(long pose-name(mesh mod(int(floor(((metres / long) * POSES))) POSES)) mesh)
