@@ -75,7 +75,7 @@ def hiss(secs, low, high, seed):
 
 
 def airs():
-    """What the day, the night and the rain sound like, a loop each."""
+    """What the day, the night, the rain and the sea bed sound like, a loop each."""
     secs = 13
     t = np.arange(int(AIR * secs)) / AIR
     dice = np.random.default_rng(3)
@@ -97,7 +97,14 @@ def airs():
     for at in dice.random(170) * (secs - 0.1):
         k = t - at
         rain += np.where((k > 0) & (k < 0.03), np.sin(2 * np.pi * (900 + 1500 * dice.random()) * k) * np.exp(-np.clip(k, 0, 1) * 160), 0) * 0.16 * dice.random()
-    for name, x in (("day", day), ("night", night), ("rain", rain)):
+    # Under water: a low swell, and a few bubbles in groups, each higher as it rises.
+    sea = hiss(secs, 50, 240, 7) * (0.6 + 0.4 * np.sin(2 * np.pi * t / 6))
+    dice = np.random.default_rng(8)
+    for at in (2.2, 5.1, 9.3):
+        for i in range(5):
+            k = t - at - 0.13 * i - 0.05 * dice.random()
+            sea += np.where((k > 0) & (k < 0.09), np.sin(2 * np.pi * ((380 + 60 * i) * k + 1500 * k * k)) * np.sin(np.pi * np.clip(k / 0.09, 0, 1)), 0) * 0.12 * (0.5 + dice.random())
+    for name, x in (("day", day), ("night", night), ("rain", rain), ("sea", sea)):
         x = loop(x)
         with wave.open(str(OUT / f"air-{name}.wav"), "wb") as f:
             f.setnchannels(1)
