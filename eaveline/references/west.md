@@ -1,5 +1,7 @@
 # The American West: references
 
+**Not planned.** This page keeps an idea for later; nobody is building the place (December 2026). How Native peoples would be part of it is an open question: the recommendation below is a proposal, not a decision, and no nation has been asked. Settle that before any work starts.
+
 **Proposed place and time: the railway between Tucson and Benson in the Arizona Territory, 1880 to 1890.** "The West" is as wide as Europe; this stretch of about 72 km (read, the page on Benson below) has what the idea asks for: a railway that arrived in 1880, towns
 of mud brick and of planks, ranches, dry rivers, giant cactuses, and Tombstone's silver mines 40 km south of Benson, a few hours by coach (guess for the time), which were photographed. All sources were looked up on 2026-12-25.
 
