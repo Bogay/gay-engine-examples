@@ -8,7 +8,7 @@ Status: **read** (the page or photo itself), **excerpt** (seen only in a search 
 | What | Size | In the game | Status, source |
 |---|---|---|---|
 | Dihua Street, old width | 7.8 m, kept to this day | | read, [zh.wikipedia](https://zh.wikipedia.org/wiki/迪化街) |
-| Arcade, ground to the eave | at least 12 shaku, 3.64 m, by the detailed rules to the building rules of 1900 | `GROUND` 3.2 | excerpt, search on those rules |
+| Arcade, ground to the eave | at least 12 shaku, 3.64 m, by the detailed rules to the building rules of 1900 | `GROUND` 3.66 | excerpt, search on those rules |
 | A covered walk before every house on a road | asked for by the rules of 1900 | `ARC` 2.5 deep | read, [zh.wikipedia](https://zh.wikipedia.org/wiki/骑楼); its width was left to each district (excerpt) |
 
 - Houses stand in one row without gaps, each long and narrow (read, the page on Dihua Street).
@@ -25,8 +25,12 @@ Status: **read** (the page or photo itself), **excerpt** (seen only in a search 
 | Ox cart with plank wheels | two wheels, each of three planks, 5 to 6 feet across, about 1.5 to 1.7 m | goods | excerpt, several pages; one says 4 feet |
 | Ox cart with spokes and iron tyres | 2.92 m long, 1.29 wide, 180 kg | goods; usual after the cart rules of 1908 | excerpt, [National Museum of Taiwan History](https://collections.nmth.gov.tw/CollectionContent.aspx?a=132&rno=2001.001.0342) |
 | Push car on rails | gauge 45 to 50 cm, platform about 1.2 x 0.9 m, four small wheels, two poles | two seats, four in a large one; one or two men push; up to 204 kg of goods | read, [Wikipedia](https://en.wikipedia.org/wiki/Taiwanese_push_car_railways); platform and men excerpt |
-| Sedan chair | not found | the main way to travel in Qing times | excerpt |
+| Sedan chair | not found; in the game 0.76 x 0.68 x 1.9 m on poles of 3.7 m, a guess | two men; the main way to travel in Qing times, made light and simple for the land here | excerpt, [a book on Taiwan's transport](https://www.eslite.com/product/1001141162681941997000) (2026-12-25) |
 
+- A push car mostly has four poles: the men push at the two behind and passengers hold on to the two in front
+  (excerpt, [Global Views](https://city.gvm.com.tw/article/90481), 2026-12-25). The game's car is 1.2 x 0.9 m on rails
+  0.48 m apart. Its bench and the wheels of 0.34 m are guesses, and so is a line along a town's road.
+- The game has both ox carts, the older one with cane and the narrower one of the cart rules with sacks.
 - An old wooden cart wheel has 16 spokes (read,
   [National Cultural Memory Bank](https://tcmb.culture.tw/zh-tw/detail?id=107000026474&indexCode=MOCCOLLECTIONS)).
 - Leave out bicycles in numbers and pedicabs: 1930s and later (excerpt).
