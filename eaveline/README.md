@@ -38,6 +38,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Ride along | on that walk, near a road: a click on a rickshaw, a palanquin, a push car, a cart, a donkey or a horse that is free, or Space, which calls one; Space or a click beside the road lets you off |
 | The painted tablet at a shrine | a click opens it, from above or standing before it on the walk: drag the small circle's middle to move it, its rim to make it larger (or the arrows); Esc goes back to the town |
 | Language | L, or the seal below the drawing styles: English or Traditional Chinese. The game begins in the browser's or the system's language and keeps your choice |
+| Keep away long jointed legs | The seal 足 below the language, for those who are afraid of spiders: what has such legs doesn't come or comes without them, and the album leaves it out. The game keeps your choice |
 | Hide the sheet's seals | H |
 | Save a picture, open one | P or the seal 写 saves what you see as a PNG, on the walk too. The town is in the file: O opens it, here or at a friend's, seen from the same spot |
 | Make a postcard | Shift+P, or the seal 写 with Shift: a page to choose the front on (the whole picture, an upright print, a travel poster in the place's colours, and in Edo and Taiwan one after what people sent each other there), to write a few words, and to turn the town by dragging its picture. Saved are the front and the back as one long picture, or the front alone. The back's stamp is a QR code of the town: O opens it also after a chat has made it smaller, and a phone that reads a code this fine gets the town as text to paste. The words are only drawn on the card. The back is made of parts that a click puts on it, an arrow moves up and a cross takes off: the words, a sum for Christmas, one of four, whose answer waits for whoever opens the town from the card, and a picture from the album with what is known of the real thing. They share the room beside the stamp, and one that no longer fits is taken off. A switch, off at first, puts a small stamp with a short link on the front too: it sends the town, without the words, to a server |
@@ -175,6 +176,11 @@ The texts are written in English where they are used. `lang/zh-TW.yaml` has each
 Seals and title cards keep their own signs. Another language is another file of each kind, with the font it needs as `lang.font`.
 `tests/tongue.ys` checks that nothing a culture says is left out and that it fits, `tools/eaveline_tongue.py` does the same for the texts in `src/`,
 and `tools/eaveline_fonts.py kai` cuts the font anew when a text brings a new letter.
+
+## For those who are afraid of spiders
+
+`src/07-calm.ys` has the seal, and `s.calm` is true while it is on. A culture that adds something with long jointed legs asks
+`s.calm` before it comes or is drawn, and names its album id in the key `"leggy"`. `tests/calm.ys` checks both.
 
 ## The styles
 
