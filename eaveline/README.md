@@ -114,6 +114,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   and puts its page in the album. A second game is a file like the first and an entry in `"games"` of the culture (`90-culture.ys`).
   It opens at something that stands in the town, brings no seal of its own, and changes the town only by its `"keep"`, so that taking
   it out again is that file and that entry.
+- **The stall of colour prints** (`plugins/edo/52-print.ys`) is another: a sheet is laid into the marks of four blocks and
+  rubbed, one after the other, and a sheet that lies askew prints askew. Nothing can be lost and no time runs. The blocks are
+  `assets/print.png`, taken apart by `tools/eaveline_print.py` from a picture that an image model painted; the shader
+  `edo/print` lays the inks over each other like coloured glass, so that blue over yellow comes out green.
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `plugins/edo/20-house.ys`), 150 to 300 each, their ends

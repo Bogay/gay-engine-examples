@@ -38,6 +38,21 @@ Looked up on 2026-12-25.
   came in the late Meiji period (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/こいのぼり)). A print by Hiroshige shows a
   single large black one (the same page).
 
+## Colour prints (`52-print.ys`)
+
+Looked up on 2026-12-25.
+
+- **Who made one**: a publisher (版元) planned and paid, an artist (絵師) drew the lines, a carver (彫師) cut a block for the lines and
+  one for each colour, a printer (摺師) laid the sheet on each. Marks (見当) on every block keep the sheet in its place. A first run
+  was about 200 sheets, and a large one cost about 20 mon around 1800 (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/浮世絵)).
+- **Many colours** began about 1765, with picture calendars that rich lovers of haikai poetry exchanged; Harunobu drew many, and stronger
+  paper bore the many rubbings (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/錦絵)).
+- **The lightest colour** was usually printed first (excerpt,
+  [British Museum](https://www.britishmuseum.org/blog/how-make-woodblock-print-hiroshige)). That blocks are cut the other way round and the
+  printer rubs the back of the sheet with a baren is common knowledge, not looked up. The game shows the print through its sheet.
+- **The picture** on the blocks was painted by an image model for the game, with four inks; real ones often had more blocks. The stall is
+  3 m wide with prints on cords and on a slanted board (guess).
+
 ## Sights of a larger town (`29-sights.ys`, `39-sights.ys`)
 
 Looked up on 2026-12-25.
