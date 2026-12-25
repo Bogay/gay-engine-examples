@@ -58,7 +58,7 @@ defn init(env):
   kept =: get-in(env ["saves" "main" "decor"])
   s =: hash-map("pos" [0 2.5] "yaw" 0 "pitch" 0 "in" nil "t" 0 "seen" hash-map() "models" hash-map()
     "web" (get(env "platform") == "web") "names" vector() "decor" (kept || DECOR) "arrange" false "pick" 0 "turn" 0 "live" hash-set()
-    "packs" hash-map() "asked" hash-set())
+    "packs" hash-map() "failed" hash-map() "asked" hash-set())
   =>: apply(fx s concat(vector(fs-list("models-dir" "models") quads-mesh("fair" street-quads(FAR)))
     mapv(\(quads-mesh(str("booth-" _.i) booth-quads(_))) BOOTHS)
     mapv(\(quads-mesh(str("row-" _) row-quads(_ (Z0 - (STEP * _)) STEP))) range(ROWS))))
@@ -86,6 +86,11 @@ defn walk(s in):
   z =: clamp((s.pos.1 + (((r * sn) - (f * cs)) * SPEED * in.dt)) (FAR + 2) 4)
   =>: assoc(s "pos" vector(x z) "yaw" yaw "pitch" pitch)
 
+# Why a booth's game did not download, as [id why], or nil.
+defn fetch-error(in id):
+  a =: http-answer(in str("booth/" id))
+  =>: when((a && not(get(a "ok"))) vector(id (get(a "error") || str("the server answered " get(a "status")))))
+
 defn update(s in):
   # Games open as you come near their booths and close behind you, so that only a
   # few run at once.
@@ -96,10 +101,11 @@ defn update(s in):
   open-at =: if(s.web WEB-OPEN-AT OPEN-AT)
   shut-at =: if(s.web WEB-SHUT-AT SHUT-AT)
   room =: not(s.web) || (count(s.live) < WEB-LIVE)
-  near-by =: sort-by(off filterv(\(room && not(contains?(s.live _.id)) && (off(_) < open-at)) playable()))
+  near-by =: sort-by(off filterv(\(room && not(get(s.failed _.id)) && not(contains?(s.live _.id)) && (off(_) < open-at)) playable()))
   # In the browser a booth's game is one file, booths/<id>.gay beside the page, fetched the
   # first time you come near and kept: the page starts with the street alone.
   packs =: into(s.packs keep(\(when(http-ok?(in str("booth/" _)) vector(_ get(http-answer(in str("booth/" _)) "hash")))) s.asked))
+  failed =: into(s.failed keep(\(fetch-error(in _)) s.asked))
   want =: if(starting vector() vec(take(1 near-by)))
   fetch =: filterv(\(s.web && not(contains?(s.asked _.id))) want)
   come =: filterv(\(not(s.web) || get(packs _.id)) want)
@@ -114,7 +120,7 @@ defn update(s in):
   names =: if(found vec(sort(keep(\(second(re-matches(re-pattern("(.+)[.]yaml") _.name))) found))) s.names)
   asks =: if(found mapv(\(model-read(str("model/" _) _)) names) vector())
   got =: into(s.models keep(\(when-let([m fs-data(in str("model/" _))] vector(_ m))) names))
-  s =: assoc(s "t" (s.t + in.dt) "seen" seen "models" got "names" names "live" live "packs" packs "asked" into(s.asked map(\(_.id) fetch)))
+  s =: assoc(s "t" (s.t + in.dt) "seen" seen "models" got "names" names "live" live "packs" packs "failed" failed "asked" into(s.asked map(\(_.id) fetch)))
   b =: near(s)
   r =: step(s in b)
   more =: concat(asks doors)
@@ -267,6 +273,7 @@ defn hud(s):
     s.arrange str("HOLD " (hand-name(s) || "no models") "   [ ] other  R turn  Space set down  X take away  0 reset  Tab done")
     not(b) "W A S D walk   arrows or mouse look   Tab arrange"
     not(get(b "dir")) str(b.name " is closed, it " b.why)
+    get(s.failed b.id) str(b.name " did not download, " get(s.failed b.id))
     not(get-in(s ["seen" b.id "up"])) str(b.name " is opening...")
     get-in(s ["seen" b.id "error"]) str(b.name " could not open, " get-in(s ["seen" b.id "error"]))
     get-in(s ["seen" b.id "busy"]) str(b.name " is opening...")
