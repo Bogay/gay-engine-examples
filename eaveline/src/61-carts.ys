@@ -10,6 +10,8 @@
 #   seat    as a culture's own, for one that takes along who walks (src/59-aboard.ys); its eyes
 #           are over the ground. One without is loaded.
 #   word    what the sheet calls it
+#   rail    the mesh of a metre of track, for one that goes on rails: it has the second longest road
+#           to itself, and a town with one road has none of it
 #
 #   They keep to one side of the way ("lane" metres from its middle) and to its middle where it is
 #   narrow, turn at the ends of a stretch without stairs and bridges ("turn", from 1 down to 0),
@@ -31,16 +33,46 @@ defn free-road(s line):
   edges =: concat([0] mapcat(identity stops) vector(end))
   =>: last(sort-by(\(_.1 - _.0) partition(2 edges)))
 
+# The roads with room for a vehicle, the longest first: [line [from to]].
+defn long-roads(s):
+  open =: \(((_.1.1 - _.1.0) * STEP) >= CART-ROAD)
+  =>: sort-by(\(vector((0 - count(_.0.pts)) _.0.id)) filter(open map(\(vector(_ free-road(s _))) filter(\((_.kind == "path") && (count(_.pts) > 7)) vals(s.lines)))))
+
+# The road that has rails, with what goes on them, and the rails: a place, a turn and a tilt for
+# each step of it.
+defn rail-road(s):
+  ride =: first(filter(\(_.rail) ours(s "carts")))
+  =>: when(ride let([road second(long-roads(s))] when(road hash-map("ride" ride "line" road.0 "ends" road.1))))
+defn rails-view(s look):
+  road =: rail-road(s)
+  when road:
+    pts =: road.line.pts
+    from to =: road.ends
+    y =: \(path-y(s road.line.id _ nth(pts _)))
+    bit =:
+      fn(j):
+        a =: nth(pts j)
+        b =: nth(pts (j + 1))
+        ya =: y(j)
+        yb =: y((j + 1))
+        long =: p-dist(a b)
+        =>: vector(((a.0 + b.0) / 2) ((ya + yb) / 2) ((a.1 + b.1) / 2) rolled(clojure::math/atan2((a.1 - b.1) (b.0 - a.0)) clojure::math/atan2((yb - ya) long)) (long * 1.02))
+    all =: mapv(bit range(int((from + 1)) int((to - 1))))
+    =>: vector(styled(hash-map("mesh" mesh-of(look road.ride.rail) "meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) all)) "rots" vec(mapcat(\(nth(_ 3)) all)) "scales" mapv(\(nth(_ 4)) all)) "town" look))
+
 defn carts-of(s):
-  kinds =: ours(s "carts")
+  kinds =: remove(\(_.rail) ours(s "carts"))
+  railed =: rail-road(s)
   one =:
     fn([line [from to]]):
       long =: (to - from) * STEP
       n =: if((long < CART-ROAD) 0 clamp((1 + int(((long - CART-ROAD) / CART-EACH))) 1 3))
       =>: map(\(hash-map("line" line.id "from" (from + 3) "to" (to - 3) "i" (from + 3 + (((_ + 0.4) * (to - from - 6)) / n)) "way" if(even?(_) 1 -1) "side" LANE "lane" 0 "turn" 0 "look" 0)) range(n))
   when seq(kinds):
-    roads =: sort-by(\(vector((0 - count(_.0.pts)) _.0.id)) map(\(vector(_ free-road(s _))) filter(\((_.kind == "path") && (count(_.pts) > 7)) vals(s.lines))))
-    =>: vec(map-indexed(fn([k c] let([ride nth(kinds rem(k count(kinds)))] merge(c hash-map("ride" ride "v" (c.way * ride.v))))) take(MOST-CARTS mapcat(one roads))))
+    given =: fn([ride c] merge(c hash-map("ride" ride "v" (c.way * ride.v))))
+    on-rails =: when(railed vector(given(railed.ride assoc(first(one(vector(railed.line railed.ends))) "side" 0))))
+    free =: remove(\((railed && (_.0.id == railed.line.id))) long-roads(s))
+    =>: vec(concat(take((MOST-CARTS - count(on-rails)) map-indexed(\(given(nth(kinds rem(_1 count(kinds))) _2)) mapcat(one free))) on-rails))
 
 # ---- on their way
 
@@ -86,7 +118,7 @@ defn drive(s dt c):
     true driven(s dt c))
 defn driven(s dt c):
   went =: stroll(s.lines dt c)
-  tight =: if(((int(went.i) == int(c.i)) && not(nil?(c.tight))) c.tight narrow?(s went))
+  tight =: if(c.ride.rail true if(((int(went.i) == int(c.i)) && not(nil?(c.tight))) c.tight narrow?(s went)))
   lane =: if(tight if(met?(s c) MEET-LANE 0) LANE)
   =>: merge(went hash-map("held" false "tight" tight "lane" toward(c.lane lane (dt * 0.5))))
 
