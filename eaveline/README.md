@@ -40,7 +40,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Language | L, or the seal below the drawing styles: English or Traditional Chinese. The game begins in the browser's or the system's language and keeps your choice |
 | Hide the sheet's seals | H |
 | Save a picture, open one | P or the seal 写 saves what you see as a PNG, on the walk too. The town is in the file: O opens it, here or at a friend's, seen from the same spot |
-| Save a postcard | Shift+P, or the seal 写 with Shift: the same picture with a stamp that is a QR code of the town. O opens it also after a chat has made it smaller, and a phone reads the stamp as text to paste |
+| Save a postcard | Shift+P, or the seal 写 with Shift: the same picture with a stamp that is a QR code of the town. O opens it also after a chat has made it smaller. A phone that reads a code this fine gets the town as text to paste |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
