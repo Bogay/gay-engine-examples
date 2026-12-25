@@ -1,0 +1,148 @@
+!ys-0
+
+# A plot: one folder, assets/plots/<id>/, with plot.yaml, models/ and pictures. Nothing
+# in it is code. Lengths are whole centimetres and turns whole degrees, from the plot's
+# middle; +z is the side at the path. README.md has the format.
+
+SIDE =: 32             # a plot is this many metres square
+TALL =: 24
+MOST =: hash-map("place" 60 "models" 20 "exhibits" 8 "lamps" 4 "faces" 8000)
+GROUNDS =::
+  grass: ['#a8c787', grass]
+  meadow: ['#b2cd8c', meadow]
+  sand: ['#ecd6a4', sand]
+  cobble: ['#b9b2a6', cobble]
+  moor: ['#7f9a86', grass]
+
+defn whole?(x): number?(x) && (x == round(x))
+defn whole3?(v): sequential?(v) && (count(v) == 3) && every?(whole? v)
+
+# What is wrong with a plot.yaml as sentences, or [].
+defn plot-problems(d):
+  place =: get(d "place" [])
+  shows =: get(d "exhibits" [])
+  lamps =: get(d "lamps" [])
+  half =: SIDE * 50
+  inside =: \(whole3?(_) && (abs(_.0) <= half) && (abs(_.2) <= half) && (_.1 >= 0) && (_.1 <= (TALL * 100)))
+  many =: fn([key n] when((n > get(MOST key)) str(n " " key ", " get(MOST key) " at most")))
+  each =: fn([key items] keep-indexed(fn([i p] cond(
+      not(map?(p)) str(key " " i " is not a map")
+      not(inside(get(p "at"))) str(key " " i " is not at three whole centimetres inside the plot")
+      not(whole?(get(p "turn" 0))) str(key " " i " has a turn that is not whole degrees")
+      :else nil)) items))
+  =>: cond(
+    not(map?(d)) vector("plot.yaml is not a map")
+    (get(d "kind") != "plot") vector("kind is not plot")
+    (get(d "format") != 1) vector(str("format " get(d "format") " is newer than this street reads"))
+    :else vec(concat(
+      remove(nil? vector(
+        when(not(string?(get(d "title"))) "it has no title")
+        when(not(contains?(GROUNDS get(d "ground" "grass"))) str("ground " get(d "ground") " is unknown"))
+        when(not(contains?(STYLES get-in(d ["mood" "style"] "none"))) str("mood " get-in(d ["mood" "style"]) " is unknown"))
+        when(not(contains?(LIGHTS get-in(d ["mood" "light"] "day"))) str("light " get-in(d ["mood" "light"]) " is unknown"))
+        many("place" count(place)) many("models" count(distinct(map(\(get(_ "model")) place))))
+        many("exhibits" count(shows)) many("lamps" count(lamps))))
+      each("place" place) each("exhibit" shows)
+      keep-indexed(\(when(not(re-matches(re-pattern("[a-z0-9-]{1,40}") str(get(_2 "model")))) str("place " _1 " names no model"))) place))))
+
+# What keeps a model off the plot, or nil.
+defn model-refused(m):
+  bad =: model-data-problem(m)
+  faces =: when(not(bad) reduce(+ 0 map(\(count(_.faces)) m.solids)))
+  =>: cond(
+    bad bad
+    (faces > MOST.faces) str(faces " faces, " MOST.faces " at most")
+    :else nil)
+
+# --- Making a model a little at a time. model-make does a whole model in one go, which
+# for a tower is a fifth of a second: here a tick makes some solids, up to about WORK, and
+# the last one hands over the meshes. A job is a map of what is left and what is done.
+
+WORK =: 260            # corners a tick, where a face of n corners not cut as a fan costs more
+
+defn solid-work(solid): reduce(+ 0 map(\((count(_.loop) * count(_.loop)) / 4.0) solid.faces))
+
+defn job(id n m): hash-map("id" id "n" n "m" m "left" m.solids "mesh" hash-map())
+
+defn mesh-join(a b):
+  base =: quot(count(get(a "positions" [])) 3)
+  =>: if(a
+    hash-map("positions" into(a.positions b.positions) "normals" into(a.normals b.normals) "uvs" into(a.uvs b.uvs)
+      "indices" into(a.indices map(\(_ + base) b.indices)))
+    b)
+
+defn job-solid(j):
+  solid =: first(j.left)
+  one =: assoc(j.m "solids" vector(solid))
+  =>: assoc(j "left" vec(rest(j.left))
+    "mesh" reduce(fn([all mat] assoc(all mat mesh-join(get(all mat) model-mesh(one mat)))) j.mesh distinct(map(\(_.material) solid.faces))))
+
+# One tick's work on a job.
+defn job-step(j):
+  =>: (loop [j (job-solid j) done (solid-work (first j.left))]
+    (if (or (empty? j.left) (> (+ done (solid-work (first j.left))) WORK)) j
+      (recur (job-solid j) (+ done (solid-work (first j.left))))))
+
+defn job-effects(j): mapv(fn([[mat mesh]] assoc(mesh "mesh-make" model-mesh-name(j.m mat))) j.mesh)
+
+# --- Where things are. A site is a plot's place in the street: its middle and its turn.
+
+defn cm(v): mapv(\(_ / 100.0) v)
+defn rad(deg): deg * 0.0174532925
+
+# A point of a site, in metres, as a point of the world.
+defn out-of(site p):
+  c =: clojure::math/cos(site.yaw)
+  s =: clojure::math/sin(site.yaw)
+  =>: vector((site.at.0 + (p.0 * c) + (p.2 * s)) p.1 ((site.at.1 + (p.2 * c)) - (p.0 * s)))
+
+# And the other way: where the world's x, z is on a site.
+defn on-to(site x z):
+  c =: clojure::math/cos(site.yaw)
+  s =: clojure::math/sin(site.yaw)
+  dx =: x - site.at.0
+  dz =: z - site.at.1
+  =>: vector(((dx * c) - (dz * s)) ((dx * s) + (dz * c)))
+
+# How far x, z is outside a site's border in metres; below 0 inside.
+defn outside(site x z): max(abs((x - site.at.0)) abs((z - site.at.1))) - (site.side / 2.0)
+
+# --- What stands on a plot, worked out once when its models are there.
+
+# The parts of a model a walker runs into, as boxes [x0 x1 z0 z1] seen from above.
+defn solid-boxes(m):
+  box-of =: fn([s]
+    (let [pts s.points
+          low (filterv (fn [p] (< (nth p 1) 1.7)) pts)
+          top (apply max (map second pts))
+          bot (apply min (map second pts))]
+      (when (and (> top 0.45) (< bot 1.5) (> (count low) 0))
+        (vector (apply min (map first low)) (apply max (map first low))
+                (apply min (map (fn [p] (nth p 2)) low)) (apply max (map (fn [p] (nth p 2)) low))))))
+  =>: vec(keep(box-of m.solids))
+
+# A model's draw commands with their pattern in place of an image's name.
+defn drawn(m):
+  =>: mapv(\(dissoc(assoc(_ "unlit" true "shader" "croft/made" "kind" get(PATTERNS get(_ "texture") 0)) "texture" "repeat")) model-draw(m))
+
+# Everything one placed model draws, moved into the world.
+defn stand(site models p):
+  m =: get(models p.model)
+  =>: if(m
+    (let [size (get p "size" 100)]
+      vector(hash-map("draws" drawn(m) "pos" out-of(site cm(p.at)) "yaw" (site.yaw + rad(get(p "turn" 0))) "scale" (size / 100.0) "boxes" solid-boxes(m))))
+    vector())
+
+# One command a mesh, with every copy of it in a batch.
+defn batched(stands):
+  one =: fn([[name items]]
+    (let [d (first (first items))
+          sts (map second items)]
+      (assoc (dissoc d "mesh") "meshes" (vec (mapcat (fn [s] (get s "pos")) sts)) "mesh" (get d "mesh")
+        "rots" (mapv (fn [s] (get s "yaw")) sts) "scales" (mapv (fn [s] (get s "scale")) sts))))
+  pairs =: mapcat(fn([st] map(\(vector(_ st)) st.draws)) stands)
+  =>: mapv(one group-by(\(get(first(_) "mesh")) pairs))
+
+defn furnish(site plot):
+  stands =: vec(mapcat(\(stand(site plot.models _)) get(plot.data "place" [])))
+  =>: assoc(plot "stands" stands "batches" batched(stands))

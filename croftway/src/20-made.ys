@@ -1,0 +1,93 @@
+!ys-0
+
+# The one shader everything in the street is drawn with: the street's own things and
+# the plots' models. A material's `texture` in a model names one of these patterns,
+# drawn from its uvs (metres) and its place in the world, in the material's own colour.
+PATTERNS =: hash-map("boards" 1 "stone" 2 "tiles" 3 "plaster" 4 "brick" 5 "leaf" 6 "glow" 7 "water" 8
+  "grass" 9 "cobble" 10 "sand" 11 "meadow" 12)
+
+defshader-fn croft/stone(base u v aa):
+  =>: base * (town/fitted(u v aa) / vec3(0.63 0.62 0.57))
+
+defshader-fn croft/tiles(base u v aa):
+  row =: v / 0.42
+  col =: (u / 0.36) + (0.5 * mod(floor(row) 2))
+  tone =: hash2(vec2(floor(col) (floor(row) + 7)))
+  round =: abs((fract(col) - 0.5))
+  low =: smoothstep(0.24 0.02 (fract(row) + (round * round * 0.5)))
+  =>: base * (0.86 + (0.26 * tone * smoothstep(0.5 0.1 aa))) * (1 - (0.38 * low * smoothstep(0.4 0.08 aa)))
+
+defshader-fn croft/leaf(base p n):
+  rough =: noise3((p * 3.1))
+  up =: smoothstep(0.36 0.56 ((n.y * 0.3) + (rough * 0.7)))
+  =>: base * mix(vec3(0.66 0.78 0.74) vec3(1.1 1.08 0.94) up)
+
+defshader-fn croft/grass(base p):
+  broad =: smoothstep(0.42 0.6 noise3((p * 0.42)))
+  tuft =: smoothstep(0.66 0.74 noise3((p * 5.5)))
+  =>: base * mix(vec3(0.93 0.96 0.9) vec3(1.08 1.05 0.96) broad) * (1 - (0.13 * tuft))
+
+# Flowers here and there in the grass.
+defshader-fn croft/meadow(base p):
+  dot-of =: smoothstep(0.8 0.84 noise3(((p * 4.6) + 40)))
+  petal =: mix(vec3(0.98 0.94 0.84) vec3(0.95 0.7 0.72) step(0.5 noise3((p * 0.7))))
+  =>: mix(croft/grass(base p) petal (dot-of * 0.85))
+
+defshader-fn croft/cobble(base p aa):
+  =>: base * mix(vec3(1 1 1) (town/fitted((p.x * 1.7) (p.z * 1.7) (aa * 1.7)) / vec3(0.63 0.62 0.57)) 0.75)
+
+defshader-fn croft/sand(base p):
+  ripple =: sin(((p.z * 5) + (noise3((p * 0.8)) * 9)))
+  =>: base * (0.97 + (0.03 * ripple) + (0.05 * noise3((p * 2.3))))
+
+defshader-fn croft/water(base p):
+  lap =: sin(((p.x * 2.2) + (p.z * 3.1) + (time * 0.9) + (noise3(((p * 0.9) + (time * 0.12))) * 8)))
+  =>: mix(base vec3(0.93 0.98 0.97) (smoothstep(0.86 0.98 lap) * 0.6))
+
+# Only the pattern at hand is worked out (a cond that ends a reduce's function is a branch).
+defshader-fn croft/pattern(kind base u v aa p n):
+  =>:
+    reduce _ base range(1):
+      fn(plain once):
+        cond:
+          (kind < 0.5): plain * (0.95 + (0.07 * noise3((p * 2.4))))
+          (kind < 1.5): plain * (0.88 + (0.2 * hash(floor((u / 0.24))))) * (1 - (0.4 * town/rule(u 0.24 0.012 aa)))
+          (kind < 2.5): croft/stone(plain u v aa)
+          (kind < 3.5): croft/tiles(plain u v aa)
+          (kind < 4.5): mix(plain (plain * vec3(0.9 0.86 0.8)) (smoothstep(0.52 0.72 noise3((p * 1.3))) * 0.7))
+          (kind < 5.5): croft/stone(plain (u * 2.4) (v * 3) (aa * 2.4))
+          (kind < 6.5): croft/leaf(plain p n)
+          (kind < 7.5): plain
+          (kind < 8.5): croft/water(plain p)
+          (kind < 9.5): croft/grass(plain p)
+          (kind < 10.5): croft/cobble(plain p aa)
+          (kind < 11.5): croft/sand(plain p)
+          else: croft/meadow(plain p)
+
+# How much of the plot's lamps (x y z range) reaches p. They count at night only.
+defshader-fn croft/lamp(l p n):
+  to =: l.xyz - p
+  far =: length(to)
+  =>: pow(clamp((1 - (far / max(l.w 0.01))) 0 1) 1.6) * (0.35 + (0.65 * max(0 dot(n (to / max(far 0.01)))))) * step(0.02 l.w)
+
+defshader croft/made(uv color):
+  lamps =: param(vec4 4)
+  p =: world-pos
+  n =: world-normal
+  aa =: length(fwidth(p)) * 0.6
+  base =: croft/pattern(kind pow(color.rgb vec3(0.4545 0.4545 0.4545)) uv.x uv.y aa p n)
+  lit =: town/lit((base * town/wash(p)) dot(n sun-dir) sunlit night)
+  warm =: croft/lamp(lamps.0 p n) + croft/lamp(lamps.1 p n) + croft/lamp(lamps.2 p n) + croft/lamp(lamps.3 p n)
+  shown =: lit + (base * vec3(1.25 0.86 0.45) * min(warm 1.1) * night)
+  own =: if((kind > 6.5) if((kind < 7.5) 1 0) 0)
+  =>: vec4(town/print(mix(shown (base * mix(0.97 1.12 night)) own)) 1)
+
+# A sign, a label or a picture. A canvas has no smaller copies of itself, so its letters
+# would break up from afar; nine reads across the pixel keep them whole.
+defshader croft/card(uv color):
+  a =: dpdx(uv) / 3
+  b =: dpdy(uv) / 3
+  mid =: sample((uv - b)) + sample(uv) + sample((uv + b))
+  left =: sample(((uv - a) - b)) + sample((uv - a)) + sample(((uv - a) + b))
+  right =: sample(((uv + a) - b)) + sample((uv + a)) + sample(((uv + a) + b))
+  =>: vec4(((mid + left + right).rgb / 9) 1)

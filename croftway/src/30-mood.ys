@@ -1,0 +1,146 @@
+!ys-0
+
+# A plot's mood: a style of paper, how strong it is, and the time of day. A style is
+# not a shader of its own but a place on the same dials of one post shader, so two
+# moods blend by blending numbers, and one picture can hold several.
+#   wash    pigment that runs and pools on wet paper
+#   line    a pen line round things
+#   dots    a printer's screen of dots
+#   steps   few flat tones
+#   tint    what all colours lean to, and how strong the colours are
+STYLES =::
+  none: {dials: [0, 0, 0, 0], tint: [1, 1, 1, 1]}
+  watercolour: {dials: [1, 0.45, 0, 0], tint: [1.02, 1, 0.97, 1.12]}
+  woodblock: {dials: [0.12, 1, 0, 0.85], tint: [1.03, 0.98, 0.88, 0.92]}
+  comic: {dials: [0, 1, 0.9, 0.35], tint: [0.98, 0.98, 1.06, 1.25]}
+  storybook: {dials: [0.55, 0.25, 0, 0.45], tint: [1.04, 0.99, 0.92, 1]}
+
+LIGHTS =::
+  day: {night: 0.05, top: [0.5, 0.71, 0.92], low: [1.0, 0.94, 0.84], fog: [0.93, 0.91, 0.85]}
+  dusk: {night: 0.38, top: [0.42, 0.36, 0.62], low: [1.0, 0.66, 0.48], fog: [0.86, 0.62, 0.55]}
+  night: {night: 0.95, top: [0.035, 0.05, 0.16], low: [0.16, 0.2, 0.42], fog: [0.12, 0.15, 0.32]}
+
+# The mood outside the plots.
+OPEN =: hash-map("style" "watercolour" "strength" 45 "light" "day")
+
+# A mood as numbers alone.
+defn dialled(mood):
+  st =: get(STYLES get(mood "style" "none") STYLES.none)
+  li =: get(LIGHTS get(mood "light" "day") LIGHTS.day)
+  k =: get(mood "strength" 100) / 100.0
+  =>: hash-map(
+    "dials" mapv(\(_ * k) st.dials)
+    "tint" mapv(\(_1 + ((_2 - _1) * k)) vector(1 1 1 1) st.tint)
+    "night" li.night "top" li.top "low" li.low "fog" li.fog)
+
+# Part of the way t from mood a to mood b.
+defn mood-mix(a b t):
+  mid =: \(if(number?(_1) (_1 + ((_2 - _1) * t)) mapv(fn([x y] (x + ((y - x) * t))) _1 _2)))
+  =>: into(hash-map() map(\(vector(_ mid(get(a _) get(b _)))) keys(a)))
+
+# --- The post shader.
+
+defshader-fn mood/edge(uv xy size):
+  wob =: (vec2(noise2((xy / 7)) noise2(((xy / 7) + 70))) - 0.5) * 0.9
+  one =: fwidth(uv)
+  wide =: max(1 floor(((1 / (one.y * size.y)) + 0.1)))
+  at =: (floor(((uv / one) + (wob * wide))) + 0.5) * one
+  px =: vec2((one.x * wide) 0)
+  py =: vec2(0 (one.y * wide))
+  mid =: 1 / depth(at)
+  l =: 1 / depth((at - px))
+  r =: 1 / depth((at + px))
+  u =: 1 / depth((at - py))
+  d =: 1 / depth((at + py))
+  bend =: abs(((l + r) - (2 * mid))) + abs(((u + d) - (2 * mid)))
+  near =: 1 / max(max(max(l r) max(u d)) mid)
+  =>: smoothstep(0.0016 0.0045 ((bend / mid) * clamp((60 / near) 0.3 2.2))) * smoothstep(160 90 near) * mix(0.9 0.55 smoothstep(30 90 near))
+
+# The mean of one side of a brush's print, and in w how uneven it is.
+defshader-fn mood/dab(uv a b):
+  c0 =: sample((uv + (a * 0.5))).rgb
+  c1 =: sample((uv + a)).rgb
+  c2 =: sample((uv + b)).rgb
+  c3 =: sample((uv + ((a + b) * 0.7))).rgb
+  m =: (c0 + c1 + c2 + c3) * 0.25
+  e =: abs((c0 - m)) + abs((c1 - m)) + abs((c2 - m)) + abs((c3 - m))
+  =>: vec4(m (e.r + e.g + e.b))
+
+defshader-fn mood/seen(c): pow(max(c vec3(0 0 0)) vec3(0.4545 0.4545 0.4545))
+
+# How much p is on the plot whose middle is at x, z (`half` its side, 0 when no plot counts),
+# full a step inside the border and nothing a step outside.
+defshader-fn mood/on(mid half p):
+  out =: max(abs((p.x - mid.x)) abs((p.z - mid.y))) - half
+  =>: smoothstep(1 -1 out) * step(0.5 half)
+
+defshader moods(uv color):
+  spots =: param(vec4 2)      # two plots' middles each: x z x z
+  dials =: param(vec4 4)
+  tints =: param(vec4 4)
+  open-dials =: param(vec4)
+  open-tint =: param(vec4)
+  clear =: param(vec4)
+  p =: world-at(uv)
+  far =: depth(uv)
+  # The sky belongs to nobody's plot.
+  land =: step(far 280)
+  w0 =: mood/on(spots.0.xy half p) * land
+  w1 =: mood/on(spots.0.zw half p) * land
+  w2 =: mood/on(spots.1.xy half p) * land
+  w3 =: mood/on(spots.1.zw half p) * land
+  rest =: max(0 (1 - (w0 + w1 + w2 + w3)))
+  k =: (open-dials * rest) + (dials.0 * w0) + (dials.1 * w1) + (dials.2 * w2) + (dials.3 * w3)
+  k =: k * (1 - (0.9 * smoothstep(clear.w (clear.w * 0.8) length((p - clear.xyz))) * step(0.1 clear.w)))
+  tint =: (open-tint * rest) + (tints.0 * w0) + (tints.1 * w1) + (tints.2 * w2) + (tints.3 * w3)
+  # The sky takes a thinner wash.
+  wash =: k.x * mix(0.6 1 land)
+  # Brush dabs: the evenest of four sides of a brush wins.
+  wander =: (vec2(noise2((xy / 17)) noise2(((xy / 17) + 40))) - 0.5) + ((vec2(noise2((xy / 5)) noise2(((xy / 5) + 90))) - 0.5) * 0.5)
+  at =: uv + ((wander * 3.2 * wash) / size)
+  a =: vec2(2.3 0) / size
+  b =: vec2(0 2.3) / size
+  d0 =: mood/dab(at a b)
+  d1 =: mood/dab(at b (0 - a))
+  d2 =: mood/dab(at (0 - a) (0 - b))
+  d3 =: mood/dab(at (0 - b) a)
+  s0 =: 1 / (0.0009 + (d0.w * d0.w))
+  s1 =: 1 / (0.0009 + (d1.w * d1.w))
+  s2 =: 1 / (0.0009 + (d2.w * d2.w))
+  s3 =: 1 / (0.0009 + (d3.w * d3.w))
+  brushed =: mood/seen((((d0.rgb * s0) + (d1.rgb * s1) + (d2.rgb * s2) + (d3.rgb * s3)) / (s0 + s1 + s2 + s3)))
+  sharp =: mood/seen(sample(uv).rgb)
+  c =: mix(sharp brushed clamp((max(wash k.w) * 1.6) 0 1))
+  # Watercolour: pigment pools at the rim of a wash and settles in the paper.
+  w =: vec2(6.5 0) / size
+  h =: vec2(0 6.5) / size
+  round =: mood/seen(((sample((at + w)).rgb + sample((at - w)).rgb + sample((at + h)).rgb + sample((at - h)).rgb) * 0.25))
+  soft =: mix(c round 0.15)
+  lum =: dot(soft vec3(0.3 0.55 0.15))
+  pool =: smoothstep(0.015 0.16 dot((round - c) vec3(0.3 0.55 0.15)))
+  tooth =: (noise2((xy * 0.62)) * 0.6) + (noise2((xy * 1.3)) * 0.4)
+  slant =: vec2((xy.x + (xy.y * 0.53)) (xy.y - (xy.x * 0.53)))
+  cloud =: (noise2((slant / 107)) * 0.6) + (noise2(((slant / 38) + 11)) * 0.4)
+  load =: 0.68 + (0.56 * cloud) + (0.42 * pool) + ((tooth - 0.5) * 0.3)
+  paper =: vec3(0.985 0.965 0.915) * (0.965 + (0.05 * tooth))
+  painted =: paper * exp((log(clamp(soft vec3(0.02 0.02 0.02) vec3(1 1 1))) * load))
+  c =: mix(c painted wash)
+  # Flat tones, each edge as rough as the grain of a wood block.
+  lum =: dot(c vec3(0.3 0.55 0.15))
+  grain =: noise2((xy * vec2(0.07 0.9)))
+  held =: (floor(((lum * 6) + 0.25 + (grain * 0.5))) / 6)
+  c =: mix(c (c * (max(held 0.05) / max(lum 0.02))) (k.w * 0.8))
+  # Dots of ink where it is half dark, solid ink where it is dark.
+  lum =: dot(c vec3(0.3 0.55 0.15))
+  q =: vec2((xy.x + xy.y) (xy.x - xy.y)) * (0.7071 / 4.6)
+  dot-size =: 0.74 * smoothstep(0.5 0.06 lum)
+  dotted =: smoothstep((dot-size + 0.09) (dot-size - 0.09) length((fract(q) - 0.5))) * step(0.03 dot-size)
+  c =: mix(c (c * vec3(0.24 0.22 0.36)) (dotted * k.z * 0.8))
+  # The colour's strength and lean, then the pen.
+  grey =: dot(c vec3(0.3 0.55 0.15))
+  c =: max((vec3(grey grey grey) + ((c - grey) * tint.w)) vec3(0 0 0)) * tint.rgb
+  pen =: mix(vec3(0.2 0.16 0.19) (c * 0.25) 0.4)
+  loose =: mix(1 smoothstep(0.25 0.6 noise2((xy / 6))) wash)
+  c =: mix(c pen (mood/edge(uv xy size) * loose * k.y))
+  c =: c * mix(1 (0.96 + (0.07 * noise2((xy * 0.9)))) max(max(wash k.w) k.z))
+  =>: vec4(pow(c vec3(2.2 2.2 2.2)) 1)
