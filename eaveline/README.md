@@ -83,6 +83,10 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
 - **A bridge's style** comes from what is round it (`plugins/edo/30-bridges.ys`), and changes with that. Which
   and when is for the player to find out; the album has a hint for each, and a second click on a blank seal says
   what it takes, in numbers (`DETAILS` beside the album in a culture's `40-finds.ys`).
+- **Paths meet over water on a pier** (`src/21-bridges.ys`): a platform, with a bridge from each path up to its edge, so no
+  bridge has to fork. Each path plans its bridges from the grid alone, and all of them find the same middle: where
+  their points come nearest to each other. One of the two builds it. It needs open water 4 m round it, so a river one stroke
+  wide has none. A pond too wide for one bridge has piers on the way. A culture gives it its floor and its stone or posts (`pier-shape`).
 - **True stories** (`src/64-stories.ys`, a culture's own in `41-stories.ys`). A seal of the album with a turned-down corner opens, on
   a second click, what is known of the real thing: when it was, what it was for, where that is written, and what this town only
   guesses. A new one takes an entry there, its lines in `lang/` and its source in `references/`.
@@ -327,7 +331,7 @@ tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
-the steps that do it. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/closed.ys` whether
+the steps that do it. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/piers.ys` whether paths meet on their piers in the water, `tests/closed.ys` whether
 boats and bridges are in one piece, and `python3 tools/eaveline_loose.py` asks the same of every small model and lists what isn't. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_core.py` looks whether the files that build a town know of the games, the walk or the album, which they shouldn't. `python3 tools/eaveline_fonts.py check` looks for seals
   that their font has no sign for.
 
