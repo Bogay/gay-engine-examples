@@ -87,6 +87,9 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   hour and from who is near (`edo/gate-open` in `38-wild.ys`).
 - **The sights of a larger town** (`plugins/edo/29-sights.ys`, `39-sights.ys`): the fire brigade's tower by a castle, the bell of the
   hours, a small Mount Fuji beside a shrine, dyers at a river and cherries on its bank.
+- **What a season brings** (`plugins/edo/29-seasons.ys`, `39-seasons.ys`): bamboo with wishes on the roofs and morning glories in
+  summer, sweet potatoes at a ward's gate in winter. The boards over the show huts (`assets/shows.png`) were painted by an image
+  model, and `tools/eaveline_shows.py` sets the words.
 - **What grows by itself** (`plugins/edo/40-finds.ys`) is looked for when the hand lets go: landings,
   shrines, notice boards, a water wheel, stone lanterns at both ends of a bridge, lanterns over a
   street, a fire bell, and by the season a picnic, a dance, a table for the moon or a snowman. They
@@ -299,6 +302,7 @@ tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
-the steps that do it. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs.
+the steps that do it. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_fonts.py check` looks for seals
+  that their font has no sign for.
 
 `FRICTION.md` has the numbers and what the engine lacked.

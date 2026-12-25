@@ -55,7 +55,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Drawing style, G or the seals on the right | the first town, `"1 g"` | the seal 影 is red, thick strokes and hot light |
 | Racks, in the Dong village only | the ring of a castle with the tool 0, `"1 @640,470"` first | racks hung with rice, inside them granaries over a pond |
 | Fish racks, on the turf farm only | the same with `"1 @948,470"` first | racks hung with split fish, inside them a boat drawn ashore |
-| Album, B; a hint by a click on a blank | `"1 b" "5"` | 48 places |
+| Album, B; a hint by a click on a blank | `"1 b" "5"` | 51 places |
 | Follow a resident, V, again for the next | second town, `"260" "1 v" "120"` | the view is close, a red mark over one; those who walk come first |
 | Residents eat windfalls | the castle town's first sample, `"1 t"` twice for autumn, then some 1500 ticks | red apples lie under the apple trees; in the state one of `folk` has `ate` |
 | Fish | a river of 20 points or more (key 3), or a closed one | slim silver fish side by side in Edo and Taiwan; in a pond dark carp, in Edo one red, in Yazd all |
