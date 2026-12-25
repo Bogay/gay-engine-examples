@@ -12,8 +12,11 @@ LOOK-ON =: 2.6         # metres ahead that somebody is seen
 BESIDE-ON =: -0.7      # and until when it is still passed
 ROOM =: 0.75           # metres between two who pass
 ROOM-CART =: 1.25
+CART-NEARS =: 2         # metres behind somebody that a cart is heard which is faster
+CART-LONG =: 5         # metres from the middle to the front of the longest vehicle
 MOST-ASIDE =: 0.8
 ENOUGH =: 0.87          # the part of that room that is enough once they have it
+LOOK-CART =: LOOK-ON + CART-LONG + CART-NEARS
 AWAY =: vector(99999 99999 0 0 0)
 
 defn heading(yaw): vector(sin(yaw) cos(yaw))
@@ -21,7 +24,7 @@ defn heading(yaw): vector(sin(yaw) cos(yaw))
 # Where a person is and goes, for the crowd.
 defn passer-in(s w):
   when ((s.dusk <= 0.6) || (w.look < 0.15)):
-    at =: spot-of(s w)
+    at =: spot-of(s room-for(s w))
     d =: heading(at.3)
     =>: vector(at.0 at.2 d.0 d.1 (abs(w.v) * (w.pace || 1)))
 defn resident-in(who):
@@ -29,11 +32,11 @@ defn resident-in(who):
     d =: heading(who.yaw)
     =>: vector(who.at.0 who.at.2 d.0 d.1 if((who.state == "walk") (who.v * (who.pace || 1)) 0))
 
-# What is in the way besides people: [x z dx dz v room].
+# What is in the way besides people: [x z dx dz v room long], the last from its middle to its front.
 defn cart-in(s c):
   at =: ride-spot(s c)
   d =: heading(at.3)
-  =>: vector(at.0 at.2 d.0 d.1 if(c.held 0 abs(c.v)) ROOM-CART)
+  =>: vector(at.0 at.2 d.0 d.1 if(c.held 0 abs(c.v)) ROOM-CART c.ride.long)
 defn walker-in(w): when((w && nil?(w.boat)) vector(w.x w.z 0 0 0 0.95))
 
 # What `me` has to do about `one`: [how near ahead, how far aside it is, how much room it wants, its
@@ -41,21 +44,25 @@ defn walker-in(w): when((w && nil?(w.boat)) vector(w.x w.z 0 0 0 0.95))
 # Who is `more` than 0 metres out of the way already looks that much wider, so as not to step back too soon.
 defn trouble([x z dx dz v] more one):
   rx =: one.0 - x
-  when (abs(rx) < LOOK-ON):
+  # A cart is as long as it is for who goes along it, and not for who crosses its way.
+  long =: (get(one 6) || 0) * abs(((one.2 * dx) + (one.3 * dz)))
+  when (abs(rx) < (LOOK-ON + long)):
     rz =: one.1 - z
     ahead =: (rx * dx) + (rz * dz)
     left =: (rz * dx) - (rx * dz)
     room =: get(one 5) || ROOM
     along =: one.4 * ((one.2 * dx) + (one.3 * dz))
-    # Somebody who goes the same way and no slower gets away by themselves.
-    =>: when(((BESIDE-ON < ahead < LOOK-ON) && (abs(left) < (room + more)) && (along < (v + 0.05))) vector(ahead left room along))
+    # Somebody who goes the same way and no slower gets away by themselves, but a cart that comes from behind is let past.
+    faster =: along >= (v + 0.05)
+    back =: (BESIDE-ON - long) - if(faster CART-NEARS 0)
+    =>: when(((back < ahead < (LOOK-ON + long)) && (abs(left) < (room + more)) && (not(faster) || (long > 0))) vector(ahead left room along))
 
 # The first trouble on somebody's way: number `i` in the crowd, who is at `me` and goes `aside`.
 defn first-trouble(crowd i me aside):
   more =: if((abs(aside) > 0.05) 0.3 0)
   x =: me.0
   z =: me.1
-  near =: filterv(\((abs((nth(_ 0) - x)) < LOOK-ON) && (abs((nth(_ 1) - z)) < LOOK-ON)) crowd)
+  near =: filterv(\((abs((nth(_ 0) - x)) < LOOK-CART) && (abs((nth(_ 1) - z)) < LOOK-CART)) crowd)
   =>: when((count(near) > 1) first(sort-by(first keep(\(when((_ != me) trouble(me more _))) near))))
 
 # [aside pace] that somebody wants who is at `me`, already goes `aside` and has `one` before them.

@@ -74,12 +74,12 @@ defn gaits-of(culture):
 defn pose-name(mesh k): str(mesh "~" k)
 
 # A little at a time, as a browser is slow at it: the poses of one mesh after the other, and only of those that somebody
-# walks with near the eye. Until they are made they go as before.
+# walks with near the eye, the nearest first, once the town stands. Until they are made they go as before.
 #   s.casting  [[culture mesh gait quads]]: those that have none yet
 #   s.pose     the one at work: "name" "gait" "quads", "mesh" all that is the same in each pose, "k" how many it has, "at" how
 #              many quads of the next are bent and "flat" their corners
 #   s.posed    {name metres of a stride} of those with all
-QUADS-EACH =: 120      # quads bent in an update
+QUADS-EACH =: 40       # quads bent in an update
 POSE-LOOK =: 0.4       # seconds from one look round for somebody to the next
 
 # The mesh of somebody who walks near the eye and has no poses yet, with what is needed for them, or nil.
@@ -87,12 +87,15 @@ defn next-cast(s):
   folk =: ours(s "folk")
   mesh-for =: folk.mesh
   near? =: \(near-eye?(s _.0 _.1 _.2))
-  about =: map(\(_.mesh || mesh-for(_)) filter(\((_.state == "walk") && near?(_.at)) s.folk))
+  eye =: s.cam.camera3d
+  far =: \(p-dist([_.0 _.2] [eye.0 eye.2]))
+  about =: map(\(vector(far(_.at) (_.mesh || mesh-for(_)))) filter(\((_.state == "walk") && near?(_.at)) s.folk))
   guest =: guest-in(s)
-  after =: when((guest && near?(guest.at)) map(\(_.mesh) get(first(filter(\(_.id == guest.guest) guests-of(s))) "after")))
-  passing =: map(\(crowd-mesh(s _)) filter(\(near?(spot-of(s _))) s.walkers))
-  here =: set(concat(about after passing))
-  =>: first(filter(\((_.0 == s.culture) && contains?(here _.1)) s.casting))
+  after =: when((guest && near?(guest.at)) map(\(vector(far(guest.at) _.mesh)) get(first(filter(\(_.id == guest.guest) guests-of(s))) "after")))
+  passing =: map(\(vector(far(_.0) crowd-mesh(s _.1))) filter(\(near?(_.0)) map(\(vector(spot-of(s _) _)) s.walkers)))
+  casts =: into({} map(\(vector(_.1 _)) filter(\(_.0 == s.culture) s.casting)))
+  one =: first(sort-by(first filter(\(contains?(casts _.1)) concat(about after passing))))
+  =>: when(one get(casts one.1))
 
 defn begin-pose(s cast):
   id mesh gait quads =: cast
@@ -113,7 +116,7 @@ defn pose-step(s):
           flat =: into(job.flat posed(subvec(job.quads job.at to) job.gait.0 job.k job.gait.1))
           =>: vector(assoc(s "pose" merge(job hash-map("at" to "flat" flat))) nil)
         else: vector(assoc(s "pose" merge(job hash-map("k" (job.k + 1) "at" 0 "flat" []))) vector(merge(job.mesh hash-map("mesh-make" pose-name(job.name job.k) "positions" job.flat))))
-    (empty?(s.casting) || (s.t < (s.pose-t || 0))): vector(s nil)
+    (empty?(s.casting) || seq(s.queue) || s.after || (s.t < (s.pose-t || 0))): vector(s nil)
     else:
       s =: assoc(s "pose-t" (s.t + POSE-LOOK))
       cast =: next-cast(s)
