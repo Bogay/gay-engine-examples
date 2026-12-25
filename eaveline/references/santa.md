@@ -80,6 +80,32 @@ drawing that old.
 - **Korvatunturi** is real, 486 m high, on the border with Russia; visitors need written permission from the border guard (read,
   [Wikipedia](https://en.wikipedia.org/wiki/Korvatunturi)).
 
+## Other midwinter visitors
+
+People and beasts of the season from other lands, as their tales tell them.
+
+- **Saint Nicholas** in Roman Catholic pictures: a bishop with mitre and crook, who holds three purses, three coins or three balls of gold for the three daughters he helped (read,
+  [Wikipedia](https://en.wikipedia.org/wiki/Saint_Nicholas)).
+- **Lucia**, 13 December. Until the middle of the 18th century that was the longest night in Scandinavia, by the old calendar. A girl in a white gown with a red sash, for a martyr's blood, and a crown of candles leads
+  others in white and "star boys" with lanterns, and there are saffron buns in the shape of an S. The feast in this form came to Sweden from Germany in the 17th or 18th century and spread after
+  a Stockholm newspaper held a contest for the city's Lucia in 1927 (read, [Wikipedia](https://en.wikipedia.org/wiki/Saint_Lucy%27s_Day)).
+- **The Yule goat** of the Nordic countries: written of since the 16th century. In the 19th century a man of the family dressed up as the goat and brought the presents. Today it is of straw,
+  bound with red ribbons, under the tree or on it (read, [Wikipedia](https://en.wikipedia.org/wiki/Yule_goat)). The Finnish custom of asking for leftovers stands above, under Joulupukki.
+- **Befana**, Italy, the night of 5 January. She rides a broom, comes down the chimney black with soot, fills stockings with sweets or with "coal" of black sugar, and sweeps the floor before
+  she goes. The wise men asked her the way and to come along; she said no, was sorry later, and still looks for the child. Rags, headscarf, black shawl (read, [Wikipedia](https://en.wikipedia.org/wiki/Befana)).
+- **Ded Moroz**, "Grandfather Frost", in Russia, other East Slavic countries and beyond: presents under the New Year tree. A fur coat to the heels, red or blue, a half-round fur hat, felt boots, a long white beard and a
+  long staff (read, [Wikipedia](https://en.wikipedia.org/wiki/Ded_Moroz)). **Snegurochka**, the Snow Maiden, comes from tales and a play of the 19th century and became his granddaughter when New Year was allowed to be kept again in 1935; silver-blue robe
+  and a fur cap (read, [Wikipedia](https://en.wikipedia.org/wiki/Snegurochka)).
+- **Elves who make toys**: *The Wonders of Santa Claus* in Harper's Weekly, Christmas 1857, has them at work in his house (excerpt,
+  [Morristown Green](https://morristowngreen.com/2020/12/23/the-wonders-of-santa-claus-images-of-saint-nick-before-thomas-nast/)). Louisa May Alcott wrote a book on Christmas elves about 1855; it was
+  never printed and is lost, so nobody knows what they did in it (excerpt, [Library of America](https://www.loa.org/?p=3351)).
+- **Snowmen in Brussels**, 1511: after six weeks of frost the townspeople built about 110 figures of snow. Many mocked the powerful, and by an estimate more than half were bawdy; among the
+  rest were unicorns and mermaids. The poet Jan Smeken wrote a poem on them, and the thaw flooded the town (read, [Wikipedia](https://en.wikipedia.org/wiki/The_Miracle_of_1511)). One
+  report of the time counts at least 50 groups (excerpt, [Alpha History](https://alphahistory.com/pastpeculiar/1511-belgians-pornographic-snowmen/)).
+
+Left out on purpose: the **earliest picture of a snowman that has been found**, in a book of hours of 1380. It is an antisemitic drawing (read, [Wikipedia](https://en.wikipedia.org/wiki/Snowman)). Also Zwarte Piet, the helper of Nicholas in the
+Netherlands and Flanders, who is played in blackface and is much argued over (read, [Wikipedia](https://en.wikipedia.org/wiki/Companions_of_Saint_Nicholas)).
+
 ## Letters
 
 - Santa's post office near Rovaniemi has had over 15 million letters from 198 countries since 1985 (read,
@@ -93,6 +119,8 @@ drawing that old.
 
 - **Candles** on trees were a dear light for well-off homes in 18th-century Germany. In December 1882 Edward Johnson in New York showed a tree with 80 small electric bulbs, red, white and
   blue. Until about 1930 most people still used candles (read, [Wikipedia](https://en.wikipedia.org/wiki/Christmas_lights)).
+- **A bucket** of water or sand stood beside a tree with candles, and many families lit them only for a short time (excerpt,
+  [Old Christmas Tree Lights](https://oldchristmastreelights.com/pre-electric.htm)).
 - **Glass balls** were first made in Lauscha, Germany, in 1847 (read, [Wikipedia](https://en.wikipedia.org/wiki/Christmas_tree)).
 - **Northern lights** are most common about 100 km up, hardly ever below 70. Green is the most usual colour, red lies above it, blue and purple below; both green and red
   come from oxygen, blue from nitrogen. They are seen most in a belt round 67 degrees north (read, [Wikipedia](https://en.wikipedia.org/wiki/Aurora)).
