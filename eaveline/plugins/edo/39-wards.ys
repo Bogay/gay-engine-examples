@@ -32,10 +32,16 @@ defn edo/wards-of(spots):
   next =: fn([out at] let([before last(last(out))] if((before && ((at.i - before.i) <= (2 * edo/STRING-EVERY))) conj(pop(out) conj(peek(out) at)) conj(out vector(at)))))
   =>: reduce(next [] spots)
 
+edo/ROW-GATES =: set(["gate" "long-gate"])
+
 # The gate at one end of a ward, where the houses begin; k is 1 when the path goes on outwards. It
 # needs a level piece of open street, no row across it and no other path or water near.
+# Neither a tree nor the gate of a row stands where its posts and boards go.
 defn edo/ward-gate(s homes line at k):
-  ok? =: fn([g] (clear-of?(homes g.p 3.5) && (laid-dist(s.grid "river" g.p.0 g.p.1 6) > 5) && not(some(\(_.5 != line.id) laid-near(s.grid "path" g.p.0 g.p.1 3))) && (3.4 < (g.a + g.b) < 9.5)))
+  rows =: filter(\(contains?(edo/ROW-GATES _.kind)) mapcat(val s.plan))
+  taken =: vec(concat(map(\(vector(_.x _.z 1.2)) s.trees) map(\(conj(middle(_) max(2.6 (0.4 + (_.len / 2))))) rows)))
+  free? =: fn([g] not(some(fn([[x z r]] let([u (x - g.p.0) v (z - g.p.1)] ((abs((u * g.d.0) + (v * g.d.1)) < r) && (((0 - g.b) - r) < ((u * g.n.0) + (v * g.n.1)) < (g.a + r))))) taken)))
+  ok? =: fn([g] (clear-of?(homes g.p 3.5) && (laid-dist(s.grid "river" g.p.0 g.p.1 6) > 5) && not(some(\(_.5 != line.id) laid-near(s.grid "path" g.p.0 g.p.1 3))) && (3.4 < (g.a + g.b) < 9.5) && free?(g)))
   at-off =: \(let([i (at.i + (_ * k))] when((3 < i < (count(line.pts) - 4)) edo/street-at(homes line i))))
   # As far out as houses stand on both sides, or else a little way in.
   =>: last(filter(ok? concat(keep(at-off range((1 - edo/STRING-EVERY) 0)) take-while(identity map(at-off range(edo/STRING-EVERY))))))
@@ -100,7 +106,9 @@ defn edo/plaza-finds(s homes taken):
       tip =: nth(line.pts i)
       busy =: count(filter(\(p-dist(tip _) < 35) houses)) > 3
       free =: \(edo/open-land?(s homes _.0 4.6 3.6 1.9) && every?(fn([q] (p-dist(_.0 middle(q)) > 2.7)) taken))
-      spots =: when(busy filterv(free keep(identity for([on edo/PLAZA-BACK aside [4.6 -4.6]] edo/beside(line (i + (k * on)) aside)))))
+      # On the inside of a bend one stall would stand in the next.
+      next =: fn([out spot] if(every?(\(p-dist(spot.0 _.0) > 3.4) out) conj(out spot) out))
+      spots =: when(busy reduce(next [] filter(free keep(identity for([on edo/PLAZA-BACK aside [4.6 -4.6]] edo/beside(line (i + (k * on)) aside))))))
       =>: when((count(spots) > 2) hash-map("key" str(p.key "/" k) "tip" tip "spots" spots "near" count(filter(\(p-dist(tip _) < 22) houses))))
   # The end with the most room, and of two with the same the one where more people live.
   ends =: sort-by(\(0 - ((100 * count(_.spots)) + _.near)) keep(identity for([p mapcat(val s.plan) :when (p.kind == "bridge") k [1 -1]] end-of(p k))))
@@ -118,10 +126,13 @@ defn edo/milestone-finds(s homes):
         fn(i):
           sides =: vector(edo/beside(line i 4.7) edo/beside(line i -4.7))
           p =: nth(line.pts i)
-          alone =: not(some(\(_.5 != line.id) laid-near(s.grid "path" p.0 p.1 10))) && (laid-dist(s.grid "river" p.0 p.1 19) > 18)
-          =>: when((alone && every?(\(edo/open-land?(s homes _.0 8 4.4 2.6)) sides)) vector(i sides))
+          # So far from other roads and from water that no stalls of a bridge are near.
+          alone =: not(some(\(_.5 != line.id) laid-near(s.grid "path" p.0 p.1 14))) && (laid-dist(s.grid "river" p.0 p.1 22) > 21)
+          when (alone && every?(\(edo/open-land?(s homes _.0 8 4.4 2.6)) sides)):
+            mounds =: map-indexed(\(placed(str("milestone/" line.id "/" _1) "milestone" _2.0 _2.1 4.6 {"half" 2.3})) sides)
+            # Both or none: a find on a slope would be left out.
+            =>: when(every?(\(level-find?(s.grid _)) mounds) mounds)
       # The one nearest to a third of the way.
       is =: when((n >= edo/ROAD-LONG) sort-by(\(abs((_ - (n / 3)))) range(10 (n - 10) 4)))
-      found =: first(keep(both is))
-      =>: when(found map-indexed(\(placed(str("milestone/" line.id "/" _1) "milestone" _2.0 _2.1 4.6 {"half" 2.3})) found.1))
+      =>: first(keep(both is))
   =>: mapcat(identity take(2 keep(pair ways(s "path"))))
