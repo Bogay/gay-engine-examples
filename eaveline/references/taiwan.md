@@ -83,6 +83,7 @@ Looked up on 2026-12-25.
   [Taiwan Power Company](https://service.taipower.com.tw/Collection/2009/2025/9602/) and [Lin Ping-yen](https://pylin.kaishao.idv.tw/?p=121)).
 - **The earth god**: belief in him comes from the worship of the land; "an earth god at the head and the foot of the field" (read,
   [National Cultural Memory Bank](https://tcmb.culture.tw/zh-tw/detail?indexCode=MOCCOLLECTIONS&id=20000017332)).
+
 ## A picture postcard (`85-ehagaki.ys`)
 
 - **Hand-coloured cards** are photographs printed in black and white and coloured by hand, often at home; in Japan they were
