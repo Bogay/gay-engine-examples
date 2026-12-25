@@ -93,9 +93,12 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   lake that the river ends in. That way is the river's `course`; a pond too small for one has no boat.
 - **One house set down on an island** becomes what stood on such islands (`29-isle.ys` of a culture): in Edo a hall of Benzaiten, in the
   castle town a toll tower, in Venice a house of friars. For Taiwan, the Dong village, the farm and Yazd no such building was found, so there it stays a house.
-- **True stories** (`src/64-stories.ys`, a culture's own in `41-stories.ys`). A seal of the album with a turned-down corner opens, on
-  a second click, what is known of the real thing: when it was, what it was for, where that is written, and what this town only
+- **True stories** (`src/64-stories.ys`, a culture's own in `41-stories.ys`). The page of a find in the album whose
+  picture has a turned-down corner tells what is known of the real thing: when it was, what it was for, where that is written, and what this town only
   guesses. A new one takes an entry there, its lines in `lang/` and its source in `references/`.
+- **The album draws its own pictures** (`src/64-plates.ys`): the game's models under a shader that makes an engraving of them, so
+  no picture is stored. A find that is a kind of piece needs nothing. Where the piece alone doesn't show what is meant, a culture's
+  `42-plates.ys` says what else stands there, or names a small scene (`src/64-scenes.ys`). What wasn't come upon stays a blank seal.
 - **A street of Edo is a ward** (`plugins/edo/27-wards.ys`, `39-wards.ys`): gates at both ends of it, a keeper's hut, stalls on the
   open ground before a bridge, and mounds beside a long road. A gate keeps no state: how far its leaves stand open comes from the
   hour and from who is near (`edo/gate-open` in `38-wild.ys`).
