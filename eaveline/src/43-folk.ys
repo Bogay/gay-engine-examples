@@ -381,6 +381,9 @@ defn folk-out(s): filter(\(_.state != "in") s.folk)
 # Where a hand holds a lantern.
 defn hand-of(who): vector((who.at.0 + (0.34 * cos(who.yaw)) + (0.22 * sin(who.yaw))) (who.at.1 + 0.95) ((who.at.2 - (0.34 * sin(who.yaw))) + (0.22 * cos(who.yaw))))
 
+# How many metres a resident went, for the stride they are in.
+defn gone-by(s who): (s.t * who.v) + (who.n * 0.37)
+
 defn folk-view(s look):
   out =: folk-out(s)
   mesh-for =: ours(s "folk").mesh
@@ -389,14 +392,20 @@ defn folk-view(s look):
       tall =: tall-of(who)
       k =: if(who.bow ((s.t - who.bow) / BOW) 1)
       =>: vector(tall (tall * if((k < 1) (1 - (0.22 * sin((3.14159 * k)))) (1 - (0.3 * bent(s who))))) tall)
-  bob =: \(if((_.way && not((_.bow && (s.t < (_.bow + BOW))))) (0.05 * abs(sin((s.t * 6 * _.v) + _.n))) 0))
+  bob =: \(if((_.way && not((_.bow && (s.t < (_.bow + BOW))))) stride-bob(s (_.mesh || mesh-for(_)) gone-by(s _)) 0))
   of =:
     fn([mesh all]):
       styled: hash-map("mesh" mesh-of(look mesh) "meshes" vec(mapcat(\(vector(_.at.0 (_.at.1 + bob(_)) _.at.2)) all)) "rots" vec(mapcat(\(leaning(_.yaw (0.6 * bent(s _)))) all)) "scales" vec(mapcat(high all))) "town" look
+  # The mesh of somebody, at the stride they are in when they walk near by.
+  gone =:
+    fn(who):
+      mesh =: who.mesh || mesh-for(who)
+      going =: who.way && (who.state == "walk") && not((who.bow && (s.t < (who.bow + BOW)))) && near-eye?(s who.at.0 who.at.1 who.at.2)
+      =>: stride-mesh(s mesh when(going gone-by(s who)))
   dark =: when((s.dusk > 0.3) filter(\((_.job != "child") && (_.job != "guest")) out))
   hands =: vec(mapcat(hand-of dark))
   =>: concat(
-    map(of group-by(\(_.mesh || mesh-for(_)) out))
+    map(of group-by(gone out))
     when(seq(hands) vector(
       styled(hash-map("mesh" mesh-of(look "lamp") "meshes" hands "scales" vec(repeat(count(dark) 0.8))) "town" look)
       hash-map("billboards" hands "billboard" "white" "w" 3.6 "h" 3.6 "blend" "add" "unlit" true "shader" "glow" "params" {"night" look.night}))))

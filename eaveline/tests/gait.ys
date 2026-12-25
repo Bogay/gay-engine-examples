@@ -1,0 +1,39 @@
+!ys-0
+
+# How people move their limbs: the poses of a stride, who has them and who is drawn with them.
+
+s0 =: into-culture(test-init(1) "planet")
+close =: assoc(s0 "at" merge(s0.at {"dist" 20}))
+cast =: first(cast-step(assoc(close "culture" "planet" "cast" hash-set() "casting" [])))
+meshes =: planet/CULTURE.meshes
+people =: gaits-of(planet/CULTURE)
+one =: planet/suited(planet/ORANGE)
+points =: \(partition(3 mapcat(first _)))
+moves =: fn([gait k] map(\(p-dist([_1.0 _1.2] [_2.0 _2.2])) points(one) partition(3 posed(one gait k))))
+
+# Three walk close to the eye, and an update goes by, and another.
+few =: vector("pilot" "native" "walker-a")
+crowded =: merge(cast hash-map("walkers" [] "cam" {"camera3d" [0 2 0]} "t" 1 "folk" map-indexed(\(hash-map("n" _1 "mesh" _2 "state" "walk" "at" [0 0 5])) few)))
+defn done(s): count(s.posed) == count(few)
+steps =: vec(take(600 iterate(fn([[s _]] pose-step(assoc(s "t" (s.t + 1)))) vector(crowded nil))))
+last-one =: first(filter(\(done(_.0)) steps))
+made =: mapcat(second take-while(\(not(done(_.0))) steps))
+first-made =: first(made)
+away =: \(first(pose-step(merge(crowded _))).pose)
+walker =: assoc(s0 "culture" "planet" "posed" {"planet/pilot" 1.05} "cam" {"camera3d" [0 2 0]})
+places =: into({} map(\(vector(_ gaits-of(get(CULTURES _)))) keys(CULTURES)))
+
+=>: check(
+  expect("everybody on two legs has a gait, the ones on wheels have none" [get(people "pilot") get(people "native") get(people "helper") get(people "old-helper")] [["walk" 1] ["walk" 1] nil nil])
+  expect("whoever has a gait has a mesh" for([[id folk] places :let [make get(CULTURES id).meshes all when(seq(folk) make())] mesh keys(folk) :when not(contains?(all mesh))] vector(id mesh)) [])
+  expect("a pose moves the feet and leaves the head" (let [m moves("walk" 0) far map(vector m points(one))] [(apply(max m) > 0.2) every?(\((_.1.1 < 1.4) || (_.0 < 0.01)) far)]) [true true])
+  expect("a pose has the corners of the person" for([gait keys(GAITS) k range(POSES) :let [flat posed(one gait k)] :when not(((count(flat) == (12 * count(one))) && every?(number? flat)))] vector(gait k)) [])
+  expect("no foot goes far below the ground" (apply(min map(second mapcat(\(partition(3 posed(one "walk" _))) range(POSES)))) > -0.05) true)
+  expect("whoever walks gets their poses, one mesh at a time" [count(made) count(last-one.0.posed) (apply(max map(\(count(_.1)) steps)) < 2)] vector((POSES * count(few)) count(few) true))
+  expect("a pose is a whole mesh" [(count(first-made.positions) == count(first-made.normals)) (count(first-made.uvs) > 0) (count(first-made.indices) > 0)] [true true true])
+  expect("an update bends no more than its share" every?(\(let([job _.0.pose] (nil?(job) || (rem(job.at QUADS-EACH) == 0) || (job.at == count(job.quads))))) steps) true)
+  expect("nobody gets any who isn't near, or stands" [away({"cam" {"camera3d" [0 2 90]}}) away(hash-map("folk" map(\(assoc(_ "state" "stay")) crowded.folk))) nil?(away({}))] [nil nil false])
+  expect("a stride goes round its poses" map(\(stride-mesh(walker "pilot" _)) [0 0.14 1.05]) ["pilot~0" "pilot~1" "pilot~0"])
+  expect("who stands, or has no poses, is one mesh" [stride-mesh(walker "pilot" nil) stride-mesh(walker "cook" 1)] ["pilot" "cook"])
+  expect("only those near the eye" [near-eye?(walker 10 0 10) near-eye?(walker 60 0 10)] [true false])
+  expect("wheels don't hop" [stride-bob(walker "helper" 0.3) (stride-bob(walker "pilot" 0.3) > 0)] [0 true]))
