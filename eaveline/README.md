@@ -304,7 +304,8 @@ tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
-the steps that do it. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_fonts.py check` looks for seals
+the steps that do it. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/closed.ys` whether
+boats and bridges are in one piece, and `python3 tools/eaveline_loose.py` asks the same of every small model and lists what isn't. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_fonts.py check` looks for seals
   that their font has no sign for.
 
 `FRICTION.md` has the numbers and what the engine lacked.

@@ -317,26 +317,79 @@ defn stones-under(grid a b n p y):
 
 # ---- bridges: where a path goes over a river
 
-# The runs of a path's points that are over water, each as [from to] points on
-# dry land.
+# The water that is drawn reaches 3 m from a river's line, and the land bends down to it from
+# 3.6 m on: only there is the ground dry and level. Both corners of a bridge's end have to
+# lie on such ground, so one that crosses at a slant is longer.
+LAND-FROM =: 3.6
+BRIDGE-HALF =: 1.4     # half as wide as a bridge
+FARTHER =: 20          # points of the path that an end may lie behind the water
+
+# How far from the middle of a river the nearer corner of a bridge's end at p is, up to
+# LAND-FROM. t is the way over.
+defn bank-by(grid p t):
+  at =: \(laid-dist(grid "river" (p.0 - (t.1 * _)) (p.1 + (t.0 * _)) 4))
+  =>: min(LAND-FROM at(BRIDGE-HALF) at((0 - BRIDGE-HALF)))
+
+# Of the points of a path from i on, `step` by step, the first where a bridge from `other`
+# ends on dry land, or else, before `last`, the one that comes nearest to that. nil where the path
+# goes on beside the water for too long.
+defn landfall(grid pts i step last other):
+  loop [k i best i most -1]:
+    p =: nth(pts k)
+    dry =: bank-by(grid p way(other p))
+    now =: dry > (most + 0.01)
+    best =: if(now k best)
+    =>:
+      cond:
+        ((dry >= LAND-FROM) || (k == last)): best
+        (abs((k - i)) >= FARTHER): nil
+        else: recur((k + step) best if(now dry most))
+
+# A path may stop as soon as it is over: then its bridge goes straight on from p, away from
+# `other`, up to 4 m, as far as the land needs.
+defn past-end(grid p other):
+  t =: way(other p)
+  on =: \(vector((p.0 + (t.0 * _ * 0.4)) (p.1 + (t.1 * _ * 0.4))))
+  =>: first(filter(\(bank-by(grid _ t) >= LAND-FROM) map(on range(11)))) || p
+
+# The runs of a path's points that are over water, each as the bridge [from to] between points
+# on dry land. Where there is no such land between two rivers one bridge goes over both. A path
+# that comes to the water at a very flat slant, or goes along it, would need a bridge longer than
+# BRIDGE-LONGEST or one beside the bank: it gets one that `grazes`, from right before the water to right behind.
+BRIDGE-LONGEST =: 44
 defn bridge-pieces(grid line):
   pts =: line.pts
-  over =: mapv(\(laid-dist(grid "river" _.0 _.1 3) < 2.3) pts)
+  end =: count(pts) - 1
+  far =: mapv(\(laid-dist(grid "river" _.0 _.1 4)) pts)
+  over =: filterv(\(nth(far _) < 2.3) range(count(pts)))
   runs =:
-    loop [i 0 from nil out []]:
-      cond:
-        (i >= count(pts)): if(from conj(out vector(from (i - 1))) out)
-        (nth(over i) && nil?(from)): recur((i + 1) i out)
-        (not(nth(over i)) && from): recur((i + 1) nil conj(out vector(from (i - 1))))
-        else: recur((i + 1) from out)
+    reduce _ [] over:
+      fn(out i):
+        was =: last(out)
+        =>: if((was && every?(\(nth(far _) < LAND-FROM) range((was.1 + 1) i))) conj(pop(out) vector(was.0 i)) conj(out vector(i i)))
   =>:
     keep-indexed _ runs:
       fn(n run):
-        a =: nth(pts max(0 (run.0 - 1)))
-        b =: nth(pts min((count(pts) - 1) (run.1 + 1)))
-        len =: p-dist(a b)
         # A path that ends in the water gets a landing (plugins/edo/40-finds.ys).
-        =>: when(((2 < len < 44) && (run.0 > 0) && (run.1 < (count(pts) - 1))) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(grid a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" max(0 (run.0 - 1)) "to" min((count(pts) - 1) (run.1 + 1)) "seed" line.seed "tilt" (land-y(grid b.0 b.1) - land-y(grid a.0 a.1))))
+        when ((run.0 > 0) && (run.1 < end)):
+          # Two bridges share the land between them.
+          low =: if((n > 0) (quot((nth(nth(runs (n - 1)) 1) + run.0) 2) + 1) 0)
+          high =: if((n < (count(runs) - 1)) quot((run.1 + nth(nth(runs (n + 1)) 0)) 2) end)
+          near0 =: run.0 - 1
+          near1 =: run.1 + 1
+          ends =:
+            fn(from to):
+              b =: if((to == end) past-end(grid nth(pts to) nth(pts from)) nth(pts to))
+              a =: if((from == 0) past-end(grid nth(pts 0) b) nth(pts from))
+              =>: vector(a b p-dist(a b) from to)
+          from0 =: landfall(grid pts near0 -1 min(low near0) nth(pts near1))
+          to =: landfall(grid pts near1 1 max(high near1) nth(pts (from0 || near0)))
+          # The other end has turned it a little.
+          from =: when((from0 && to) landfall(grid pts near0 -1 min(low near0) nth(pts to)))
+          dry =: when(from ends(from to))
+          grazes =: nil?(dry) || (dry.2 >= BRIDGE-LONGEST)
+          a b len from to =: if(grazes ends(near0 near1) dry)
+          =>: when((2 < len < BRIDGE-LONGEST) hash-map("key" str(line.id "/b" n) "line" line.id "kind" "bridge" "at" vector(a.0 land-y(grid a.0 a.1) a.1) "yaw" yaw-of(way(a b)) "len" len "from" from "to" to "seed" line.seed "grazes" grazes "tilt" (land-y(grid b.0 b.1) - land-y(grid a.0 a.1))))
 
 # ---- stairs: where a path climbs
 

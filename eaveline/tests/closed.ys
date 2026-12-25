@@ -1,0 +1,111 @@
+!ys-0
+
+# Boats and bridges are in one piece: no plank ends in the air, and no side stops before it
+# meets the next. An edge of a face that no other face touches is loose, and one that can be
+# seen from a person's height or above is a fault. Only where a side stands on the ground or
+# in the water may its lower edge be loose. tools/eaveline_loose.py asks it of all models.
+
+ALL =: nil             # a culture's id: every model of it, as the tool asks, and its loose edges in metres
+TOUCH =: 0.035         # metres between things that touch: a rim is nailed on so far out
+UNDER =: -0.5          # what lies lower is in the ground or in the water
+PLACES =:: [0.2, 0.5, 0.8]
+EYES-AT =: vec(for([[up many] [[0.12 6] [0.7 5]] i range(many)] vector((cos(up) * cos(((i + 0.3) * (6.28319 / many)))) sin(up) (cos(up) * sin(((i + 0.3) * (6.28319 / many)))))))
+
+defn corners-of([p]): mapv(\(vector(nth(p (_ * 3)) nth(p ((_ * 3) + 1)) nth(p ((_ * 3) + 2)))) range(4))
+defn crossed(u v): vector(((u.1 * v.2) - (u.2 * v.1)) ((u.2 * v.0) - (u.0 * v.2)) ((u.0 * v.1) - (u.1 * v.0)))
+
+# A triangle of face i: its box, a corner, two sides and the way it faces, and what gives a
+# point's shares of the corners.
+defn triangle(i a b c):
+  u =: v3-sub(b a)
+  v =: v3-sub(c a)
+  n =: crossed(u v)
+  size =: v3-len(n)
+  =>:
+    when (size > 0.0002):
+      lo =: fn([k] (min(nth(a k) nth(b k) nth(c k)) - TOUCH))
+      hi =: fn([k] (max(nth(a k) nth(b k) nth(c k)) + TOUCH))
+      k =: v3-scale(n (1 / size))
+      f =: v3-scale(crossed(v k) (1 / size))
+      g =: v3-scale(crossed(k u) (1 / size))
+      =>: vector(i lo(0) hi(0) lo(2) hi(2) lo(1) hi(1) a k f g (TOUCH * v3-len(f)) (TOUCH * v3-len(g)) u v)
+
+# Does a triangle of another face than i touch the point?
+defn touches?(i [x y z] [j x0 x1 z0 z1 y0 y1 a k f g near-f near-g]):
+  if ((x < x0) || (x > x1) || (z < z0) || (z > z1) || (y < y0) || (y > y1) || (i == j)):
+    then: false
+    else:
+      dx =: x - a.0
+      dy =: y - a.1
+      dz =: z - a.2
+      p =: (dx * f.0) + (dy * f.1) + (dz * f.2)
+      q =: (dx * g.0) + (dy * g.1) + (dz * g.2)
+      =>: (abs(((dx * k.0) + (dy * k.1) + (dz * k.2))) < TOUCH) && (p >= (0 - near-f)) && (q >= (0 - near-g)) && ((p + q) <= (1 + near-f + near-g))
+
+# Is a triangle on the way from the point along d?
+defn hides?([x y z] d [_ _ _ _ _ _ _ a k f g]):
+  slope =: v3-dot(d k)
+  =>:
+    when (abs(slope) > 0.0001):
+      far =: (((a.0 - x) * k.0) + ((a.1 - y) * k.1) + ((a.2 - z) * k.2)) / slope
+      =>:
+        when (far > 0.01):
+          r =: v3-sub(vector((x + (d.0 * far)) (y + (d.1 * far)) (z + (d.2 * far))) a)
+          p =: v3-dot(r f)
+          q =: v3-dot(r g)
+          =>: (p >= 0) && (q >= 0) && ((p + q) <= 1)
+
+# The loose places of a shape that can be seen, each [metres [x y z]].
+CELL =: 0.5
+defn loose(quads):
+  faces =: mapv(corners-of quads)
+  tris =: vec(keep(identity mapcat(\(let([[a b c d] _2] vector(triangle(_1 a b c) triangle(_1 a c d)))) range() faces)))
+  cell =: \(int(floor((_ / CELL))))
+  put =: fn([m t] reduce(\(assoc(_1 _2 conj(get(_1 _2 []) t))) m for([i range(cell(t.1) (cell(t.2) + 1)) j range(cell(t.3) (cell(t.4) + 1))] ((i * 1000) + j))))
+  near =: reduce(put {} tris)
+  # What hides a place is mostly near it, so the way to the eyes goes from square to square.
+  hidden? =:
+    fn(p eye):
+      flat =: p-dist([0 0] [eye.0 eye.2])
+      step =: CELL / (4 * flat)
+      =>: some(fn([k] some(\(hides?(p eye _)) get(near ((cell((p.0 + (eye.0 * k * step))) * 1000) + cell((p.2 + (eye.2 * k * step))))))) range(24))
+  # The lower edge of a side that hangs or stands.
+  foot? =:
+    fn(a b c d):
+      n =: crossed(v3-sub(c a) v3-sub(d b))
+      =>: (abs((a.1 - b.1)) < (0.45 * p-dist([a.0 a.2] [b.0 b.2]))) && ((c.1 + d.1) > (a.1 + b.1 + 0.02)) && (abs(n.1) < (0.75 * v3-len(n)))
+  =>:
+    vec:
+      for [[i face] map-indexed(vector faces) e range(4) :let [a nth(face e) b nth(face rem((e + 1) 4)) c nth(face rem((e + 2) 4)) d nth(face rem((e + 3) 4)) long v3-len(v3-sub(b a))] :when ((long > 0.06) && not(foot?(a b c d))) k PLACES :let [p v3-add(a v3-scale(v3-sub(b a) k))] :when ((p.1 > UNDER) && not(some(\(touches?(i p _)) get(near ((cell(p.0) * 1000) + cell(p.2)))))) :when some(\(not(hidden?(p _))) EYES-AT)]:
+        vector((long / 3) p)
+
+defn metres(places): apply(+ 0.0 map(first places))
+defn told([name quads]):
+  bad =: loose(quads)
+  =>: when(seq(bad) str(name " " metres(bad) " m loose, as at " mapv(\(int((_ * 100)) / 100.0) second(apply(max-key first bad)))))
+
+s0 =: test-init(1)
+defn things(id): let([make get(CULTURES id).meshes] make())
+PIECES =: false        # and every piece of its first towns, houses and all
+# The largest piece of each kind and style in the first towns.
+defn pieces(id):
+  towns =: mapv(\(settled(unpack(s0 _))) get(s0.samples id))
+  most =: reduce(fn([m p] let([k str("piece-" p.kind "-" (p.style || "")) old get(m k)] if((old && (old.len >= p.len)) m assoc(m k p)))) {} mapcat(\(mapcat(val _.plan)) towns))
+  =>: map(\(vector(key(_) concat(shape-of(val(_)).body shape-of(val(_)).roof))) most)
+
+# Every style of bridge without a roof, its far end a little higher. On the others eaves,
+# blinds and curtains hang free, and are meant to.
+STYLES-OF =:: {edo: [~, castle-bridge, plank-bridge, town-bridge, earth-bridge], taiwan: [~], europe: [~, drawbridge], venice: [~, wood], dong: [log], iceland: [~]}
+BRIDGES =:
+  for [[id styles] STYLES-OF style styles]:
+    p =: hash-map("kind" "bridge" "culture" id "len" 9.3 "tilt" 0.2 "seed" 7 "style" style)
+    =>: vector(str(id " " (style || "bridge") ) shape-of(p).body)
+# And what lies on the water, or ashore with its keel up.
+HULLS =:
+  concat:
+    vector(vector("a boat" boat-hull()) vector("a boat of Venice" venice/hull(2.5 0.72 WOOD)) vector("a gondola" venice/hull(2.65 0.56 DARK)) vector("a rowing boat" iceland/hull()))
+    map(\(vector(_.1 get(things(_.0) _.1))) [["venice" "keel-up"]])
+
+MODELS =: when(ALL concat(things(ALL) when(PIECES pieces(ALL))))
+defn sound(): conj(mapv(\(expect(str(_.0 " is in one piece") told(_) nil)) concat(HULLS BRIDGES)) expect("a side that is gone is noticed" (count(loose(drop(1 boat-hull()))) > 0) true))
+=>: apply(check if(ALL vector(expect(ALL vec(keep(told MODELS)) [])) sound()))
