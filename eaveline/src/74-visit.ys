@@ -1,0 +1,60 @@
+!ys-0
+
+# A town opened by the page's address (`?param.town=CODE`, on the desktop `--param town=CODE`), where a
+# postcard's short link leads. Who follows a link may have a town of their own, and a link never takes that
+# away: while they visit, the save keeps their own town, until they say which one they want.
+#
+#   s.called  the code the game was started with, until it is asked for
+#   s.visit   {"own" the player's own town, packed} while they look at another one
+
+VISIT-Y =: 92
+VISIT-BACK =: "Back to my own town"
+VISIT-KEEP =: "Keep this one instead of mine"
+
+# The code a link gave, or "" for a text that is none.
+defn called-by(env):
+  given =: get-in(env ["params" "town"])
+  code =: when(given clojure::string/upper-case(given))
+  =>: when(given if(code-ok?(code) code ""))
+
+defn answer-call(s):
+  code =: s.called
+  s =: assoc(s "called" nil)
+  =>: cond(nil?(code) s (code == "") told(s NO-SUCH-TOWN) true assoc-in(fetch-town(s code) ["fetch" "visit"] true))
+
+defn bare?(s): empty?(s.lines) && empty?(s.trees) && nil?(s.hills)
+
+# The town that came. Somebody who has none yet, or this very one, just has it.
+defn come-in(s text):
+  own =: when(not((bare?(s) || (town-text(s) == text))) pack(s))
+  came =: put-down(s text)
+  cond:
+    (town-text(s) == text): assoc(s "choosing" nil)
+    (came.lines == s.lines): came
+    own: told(merge(came hash-map("visit" hash-map("own" own) "undo" [] "redo" [])) "This is the town of a postcard. Your own is still kept.")
+    else: came
+
+# Ctrl+Z after going back shows the other town once more.
+defn end-visit(s what): if((what == "back") assoc(unpack(remember(s) s.visit.own) "visit" nil) assoc(s "visit" nil "saved" false "edited" s.t))
+
+# ---- the two buttons, side by side below the words at the top
+
+defn visit-buttons(s):
+  one =: fn([[id text]] vector(id spoken(text) (36 + text-width(spoken(text) hash-map("font" words-font(s) "size" 19)))))
+  back keep =: map(one [["back" VISIT-BACK] ["keep" VISIT-KEEP]])
+  x =: (W - (back.2 + keep.2 + 14)) / 2
+  =>: vector(conj(back vector(x VISIT-Y back.2 36)) conj(keep vector((x + back.2 + 14) VISIT-Y keep.2 36)))
+
+defn visit-under(s m):
+  hit =: when(s.visit first(filter(\(within?(_.3 m)) visit-buttons(s))))
+  =>: when(hit vector("visit" hit.0))
+
+defn visit-view(s):
+  one =:
+    fn([id text _ r]):
+      hot =: s.over == vector("visit" id)
+      =>: vector(
+        hash-map("rect" r "color" if(hot SEAL "#f3e9d0") "radius" 4)
+        hash-map("rect" r "color" if(hot SEAL INK) "fill" false "line" 2 "radius" 4)
+        word(text (r.0 + (r.2 / 2)) (r.1 + 7) 19 hash-map("align" "center" "color" if(hot "#f7ecd2" INK))))
+  =>: when(s.visit mapcat(one visit-buttons(s)))

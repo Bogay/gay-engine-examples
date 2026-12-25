@@ -10,14 +10,18 @@
 #
 #   s.server     where the post is, or nil      s.links  whether the player wants short links, kept in the save
 #   s.post.sent  {"t" "text"} while a town is on its way there    s.post.mini  {"text" "code" "stamp"} once it is
-#   s.fetch      {"t" "code"} while the town of a code is on its way here
+#   s.fetch      {"t" "code" "visit"} while the town of a code is on its way here; `visit` when the page's
+#                address asked for it (src/74-visit.ys)
 
-LINK-WAIT =: 5               # seconds for an answer
+LINK-WAIT =: 5               # seconds for an answer while a card waits for it
+FETCH-WAIT =: 20             # and for a town: a slow phone may still be starting the game
 MINI-PX =: 5                 # pixels a square of the small stamp
 MINI-SIZE =: 29              # squares a side of its code
 SENT-NOWHERE =: "Your words are only drawn on the card and sent nowhere."
 LINK-TERMS =: "Your words are sent nowhere. A short link sends the town alone to Eaveline's server, where whoever has the link can open it."
 UNREACHED =: "The server for short links gave no answer."
+COMING =: "The town of that link is on its way."
+NO-SUCH-TOWN =: "No town is kept under that link. The back of the postcard still opens it."
 
 defn code-ok?(code): string?(code) && some?(re-matches(/^[0-9A-Z]{8,12}$/ code))
 
@@ -63,7 +67,7 @@ defn sent-step(s in):
 
 defn fetch-town(s code):
   if s.server:
-    then: merge(s hash-map("fetch" hash-map("t" s.t "code" code) "note" "The town of that link is on its way." "note-t" s.t))
+    then: merge(s hash-map("fetch" hash-map("t" s.t "code" code) "note" COMING "note-t" s.t))
     else: told(s UNREACHED)
 
 # Each code has an answer of its own, so that of a link pasted just before isn't taken for this one's.
@@ -77,15 +81,15 @@ defn fetch-step(s in):
   cond:
     nil?(f): s
     (s.stroll || s.play || s.post): s2
+    (text && f.visit): come-in(assoc(s2 "note" nil) text)
     text: put-down(assoc(s2 "note" nil) text)
-    (get(http-answer(in id) "status") == 404): told(s2 "No town is kept under that link. The back of the postcard still opens it.")
-    (http-answer(in id) || ((s.t - f.t) > (LINK-WAIT + 1))): told(s2 UNREACHED)
-    else: s
+    (get(http-answer(in id) "status") == 404): told(s2 NO-SUCH-TOWN)
+    (http-answer(in id) || ((s.t - f.t) > (FETCH-WAIT + 1))): told(s2 UNREACHED)
+    else: told(s COMING)
 
 # What has to be asked of the server since the last update.
 defn link-fx(s was):
   at =: str(s.server "/v1/towns")
-  patient =: \(assoc(_ "timeout" LINK-WAIT))
   =>: concat(
-    when((s.post.sent && nil?(was.post.sent)) vector(patient(http-post("post" at hash-map("town" s.post.sent.text)))))
-    when((s.fetch && (s.fetch != was.fetch)) vector(patient(http-get(fetch-id(s.fetch.code) str(at "/" s.fetch.code))))))
+    when((s.post.sent && nil?(was.post.sent)) vector(assoc(http-post("post" at hash-map("town" s.post.sent.text)) "timeout" LINK-WAIT)))
+    when((s.fetch && (s.fetch != was.fetch)) vector(assoc(http-get(fetch-id(s.fetch.code) str(at "/" s.fetch.code)) "timeout" FETCH-WAIT))))

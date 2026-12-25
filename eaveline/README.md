@@ -42,6 +42,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Save a picture, open one | P or the seal 写 saves what you see as a PNG, on the walk too. The town is in the file: O opens it, here or at a friend's, seen from the same spot |
 | Make a postcard | Shift+P, or the seal 写 with Shift: a page to choose the front on (the whole picture, an upright print, a travel poster in the place's colours, and in Edo and Taiwan one after what people sent each other there), to write a few words, and to turn the town by dragging its picture. Saved are the front and the back as one long picture, or the front alone. The back's stamp is a QR code of the town: O opens it also after a chat has made it smaller, and a phone that reads a code this fine gets the town as text to paste. The words are only drawn on the card. Another button puts a sum for Christmas on the back, one of four, and whoever opens the town from the card can look up the answer there. A switch, off at first, puts a small stamp with a short link on the front too: it sends the town, without the words, to a server |
 | Open a short link | O with a picture of the front, or Ctrl+V with the link |
+| Go to the town of a short link | The button on the link's page, or the game's address with `?param.town=CODE`. If you have a town already, it is kept, and two buttons ask which of the two you want |
 | Copy the town as text, paste one | Ctrl+C, Ctrl+V |
 | Numbers | F3 |
 
@@ -366,6 +367,9 @@ Of a stamp on a picture only the code is used, never its address: the game asks 
 gay-server run eaveline-post &       # http://127.0.0.1:8791
 gay run eaveline --server eaveline-post=http://127.0.0.1:8791
 ```
+
+The link's page has a button that starts the game with the code in its address (`src/74-visit.ys`); on the desktop that is `--param town=CODE`.
+While somebody looks at a town that came so, the save keeps their own, until they press "Keep this one instead of mine".
 
 The fronts of three saved cards were read again as JPEGs down to 480 pixels. A page that may not reach other hosts, such as an artifact on claude.ai, gets no short links.
 
