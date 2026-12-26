@@ -129,36 +129,48 @@ defn outline-at(form u y): mapv(\(vector((_.0 + u) (_.1 + y))) form.outline)
 defn wall-of(p side): let([walls panes-of(p.culture).walls] get(walls(p) side))
 defn pane-at(f w): vector(((f.len / 2) + (nth(w 1) / 100.0)) (nth(w 2) / 100.0))
 
-# The faces by a wall f of a house p with a window [side u y form] in it, or nil.
-defn with-pane(p f faces w):
+# A wall f of a house p, {"on" its faces "props" the things there}, with a window [side u y form] in it, or nil. A
+# form without "deep" cuts nothing: it hangs on the wall and takes up only its outline there, so that an awning
+# may reach out over a window.
+defn with-pane(p f wall w):
   own =: panes-of(p.culture)
   form =: get(own.forms nth(w 3))
   when form:
     u y =: pane-at(f w)
     outline =: outline-at(form u y)
-    left =: cut-wall(f faces outline own.mats)
-    =>: when(left into(left map(partial(wall-face-of f) concat(reveal(f outline form.sides form.deep) pane-back(f outline form.back form.deep) let([more form.more] when(more more(f u y)))))))
-defn with-panes(p f faces ws): reduce(\(with-pane(p f _1 _2) || _1) faces ws)
+    room =: box-round(outline)
+    left =: cut-wall(f wall.on outline own.mats)
+    made =: fn([key] let([make get(form key)] when(make make(f u y))))
+    more =: map(partial(wall-face-of f) made("more"))
+    props =: into(wall.props made("props"))
+    =>:
+      cond:
+        nil?(left): nil
+        form.deep: hash-map("props" props "on" into(left concat(map(partial(wall-face-of f) concat(reveal(f outline form.sides form.deep) pane-back(f outline form.back form.deep))) more)))
+        else: hash-map("props" props "on" into(wall.on map(\(assoc(_ "box" room)) more)))
+defn with-panes(p f wall ws): reduce(\(with-pane(p f _1 _2) || _1) wall ws)
 
 # A shape with the windows of its house. One that finds no room, as where a floor was taken off, isn't
 # seen, but its row keeps it.
 defn paned(p shape):
   one =:
-    fn(body [side ws]):
+    fn(shape [side ws]):
       f =: wall-of(p side)
       =>:
         if f:
           then:
-            off on =: by-wall(f body)
-            =>: into(off map(\(_.q) with-panes(p f on ws)))
-          else: body
-  =>: if(seq(p.windows) assoc(shape "body" reduce(one vec(shape.body) group-by(first p.windows))) shape)
+            off on =: by-wall(f shape.body)
+            =>: whole(shape off with-panes(p f hash-map("on" on "props" []) ws))
+          else: shape
+  =>: if(seq(p.windows) reduce(one assoc(shape "body" vec(shape.body)) group-by(first p.windows)) shape)
+# The shape with these faces and this wall for its own.
+defn whole(shape off wall): merge(shape hash-map("body" into(off map(\(_.q) wall.on)) "props" concat(shape.props wall.props)))
 
 # ---- a row's windows
 
 MOST-PANES =: 400      # in one row
 
-defn pane-ok?(w): vector?(w) && (count(w) == 5) && string?(w.0) && seq(w.0) && (count(w.0) < 24) && every?(int? rest(w)) && num?(w.1 0 3) && num?(w.2 -2000 2000) && num?(w.3 0 2000) && num?(w.4 0 7)
+defn pane-ok?(w): vector?(w) && (count(w) == 5) && string?(w.0) && seq(w.0) && (count(w.0) < 24) && every?(int? rest(w)) && num?(w.1 0 3) && num?(w.2 -2000 2000) && num?(w.3 0 2000) && num?(w.4 0 31)
 defn panes-ok?(v): vector?(v) && seq(v) && (count(v) <= MOST-PANES) && every?(pane-ok? v)
 
 # A piece with the windows that its row has for it.

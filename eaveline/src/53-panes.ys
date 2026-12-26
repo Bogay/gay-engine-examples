@@ -9,6 +9,10 @@
 
 defn pane-tool?(s): (s.tool == "window") && panes-of(s.culture)
 
+# Which kind of thing a click puts there: s.kind, its number among the culture's "kinds".
+defn chosen-kind(s): let([kinds panes-of(s.culture).kinds] nth(kinds (s.kind || 0) first(kinds)))
+defn kind-count(s): count(panes-of(s.culture).kinds)
+
 # The wall under the pointer: of the piece that is met first, the side on which the ray comes in.
 defn wall-hit(s in):
   ray =: cam3-ray(s.cam in.mouse.x in.mouse.y W H)
@@ -29,7 +33,7 @@ defn wall-hit(s in):
         when (t && (t > 0)):
           u =: (((o.0 + (d.0 * t)) - f.a.0) * f.d.0) + (((o.2 + (d.2 * t)) - f.a.1) * f.d.1)
           y =: o.1 + (d.1 * t)
-          =>: when(((0 <= u <= f.len) && (0 <= y <= f.high)) hash-map("t" t "p" p "side" side "u" (u - (f.len / 2)) "y" y))
+          =>: when(((0 <= u <= f.len) && (0 <= y <= f.high)) hash-map("t" t "p" p "side" side "u" (u - (f.len / 2)) "y" y "lean" vector((((d.0 * f.d.0) + (d.2 * f.d.1)) / go) (d.1 / go))))
     hits =: keep(one walls(p))
     =>: when(seq(hits) apply(min-key \(_.t) hits))
 
@@ -38,7 +42,8 @@ defn on-this-wall(hit form u y):
   f =: wall-of(hit.p hit.side)
   u0 u1 y0 y1 =: box-round(form.outline)
   half =: f.len / 2
-  =>: vector(clamp(u min(0 ((0.2 - half) - u0)) max(0 ((half - 0.2) - u1))) clamp(y (0.25 - y0) max((0.25 - y0) ((f.high - 0.2) - y1))))
+  low =: max((0.25 - y0) (form.least || 0))
+  =>: vector(clamp(u min(0 ((0.2 - half) - u0)) max(0 ((half - 0.2) - u1))) clamp(y low max(low ((f.high - 0.2) - y1))))
 
 # A window comes to the height of another one of its row, and over or under one of its house, when it is near that.
 SNAP =: 14             # centimetres
@@ -54,7 +59,7 @@ defn cm(v): int(floor(((v * 100) + 0.5)))
 # only that window:
 #
 #   s.bare  {"of" its piece without windows "shape" as its row alone makes it "with" [side others]
-#            "off" "on" its faces by that wall "ready" [windows body] what the last step made of it}
+#            "off" its other faces "wall" that wall with them "ready" [windows shape] what the last step made of it}
 defn bare-of(p): dissoc(p "windows" "shape")
 defn bare-house(s p side others):
   of =: bare-of(p)
@@ -64,14 +69,16 @@ defn bare-house(s p side others):
     else:
       shape =: if(same same.shape let([build get-in(ours(p "kinds") [p.kind "shape"])] build(of)))
       f =: wall-of(p side)
-      off on =: if(f by-wall(f vec(paned(assoc(p "windows" others) shape).body)) [[] []])
-      =>: hash-map("of" of "shape" shape "with" vector(side others) "off" off "on" on)
+      here? =: \(nth(_ 0) == side)
+      rest =: paned(assoc(p "windows" remove(here? others)) shape)
+      off on =: if(f by-wall(f vec(rest.body)) [[] []])
+      =>: hash-map("of" of "shape" shape "with" vector(side others) "rest" rest "off" off "wall" with-panes(p f hash-map("on" on "props" []) filter(here? others)))
 
 # The same with one more window [side u y form] in that wall, or nil where it finds no room.
 defn with-one(bare p w):
   f =: wall-of(p w.0)
-  on =: when(f with-pane(p f bare.on w))
-  =>: when(on assoc(bare "ready" vector(set(conj(bare.with.1 w)) into(bare.off map(\(_.q) on)))))
+  wall =: when(f with-pane(p f bare.wall w))
+  =>: when(wall assoc(bare "ready" vector(set(conj(bare.with.1 w)) whole(bare.rest bare.off wall))))
 
 # Whether a window finds room in a house beside its others.
 defn room-for-pane?(s p w others): some?(with-one(bare-house(s p w.0 others) p w))
@@ -79,7 +86,7 @@ defn room-for-pane?(s p w others): some?(with-one(bare-house(s p w.0 others) p w
 # The shape of a house that the hand has made already, or nil.
 defn ready-shape(s p):
   bare =: s.bare
-  =>: when((bare && bare.ready && (bare.ready.0 == set(p.windows)) && (bare.of == bare-of(p))) assoc(bare.shape "body" bare.ready.1))
+  =>: when((bare && bare.ready && (bare.ready.0 == set(p.windows)) && (bare.of == bare-of(p))) bare.ready.1)
 
 defn others-of(line lot n): vec(keep-indexed(\(when(((_1 != n) && (_2.0 == lot)) subvec(_2 1))) line.windows))
 
@@ -87,14 +94,19 @@ defn others-of(line lot n): vec(keep-indexed(\(when(((_1 != n) && (_2.0 == lot))
 defn pane-under(line hit):
   forms =: panes-of(hit.p.culture).forms
   lot =: lot-of(hit.p)
-  within =:
-    fn(w):
-      form =: get(forms w.4)
-      u0 u1 y0 y1 =: box-round(form.outline)
-      du =: hit.u - (w.2 / 100.0)
-      dy =: hit.y - (w.3 / 100.0)
-      =>: (w.0 == lot) && (w.1 == hit.side) && (u0 <= du <= u1) && (y0 <= dy <= y1)
-  =>: first(keep-indexed(\(when(within(_2) _1)) line.windows))
+  at =: fn([w] vector((hit.u - (w.2 / 100.0)) (hit.y - (w.3 / 100.0))))
+  here =: filter(fn([[_ w]] ((w.0 == lot) && (w.1 == hit.side) && get(forms w.4))) map-indexed(vector line.windows))
+  in-front =: fn([[_ w]] let([hang get-in(forms [w.4 "hang"])] (hang && on-hanging?(hang hit.lean at(w)))))
+  within =: fn([[_ w]] let([[u0 u1 y0 y1] box-round(get(forms w.4).outline) [u y] at(w)] ((u0 <= u <= u1) && (y0 <= y <= y1))))
+  =>: first(first(filter(in-front here)) || first(filter(within here)))
+
+# Whether the pointer is on what hangs before the wall: a slope half as wide as `half`, that goes from o0 off the
+# wall and y0 up to o1 and y1. `lean` is how far along and up the ray goes with every metre towards the wall.
+defn on-hanging?([half [o0 y0] [o1 y1]] lean [u y]):
+  # Off the wall by o the ray is at u + lean.0 o, y + lean.1 o.
+  fall =: (y1 - y0) - (lean.1 * (o1 - o0))
+  k =: if((abs(fall) < 0.0001) -1 (((y + (lean.1 * o0)) - y0) / fall))
+  =>: (0 <= k <= 1) && (abs((u + (lean.0 * (o0 + (k * (o1 - o0)))))) <= half)
 
 # What the pointer is on, for the hand and for the outline it shows.
 defn spot-step(s in):
@@ -113,10 +125,11 @@ defn spot-step(s in):
     else: if((s.spot || s.bare) merge(s hash-map("spot" nil "bare" when(s.pane s.bare))) s)
 
 defn new-spot(s line hit):
-  form =: first(panes-of(s.culture).forms)
+  i =: first(chosen-kind(s).forms)
+  form =: nth(panes-of(s.culture).forms i)
   u y =: on-this-wall(hit form hit.u hit.y)
   u y =: snapped(line.windows lot-of(hit.p) hit.side cm(u) cm(y))
-  w =: vector(hit.side u y 0)
+  w =: vector(hit.side u y i)
   =>: merge(hit hash-map("w" w "fits" ((count(line.windows) < MOST-PANES) && room-for-pane?(s hit.p w others-of(line lot-of(hit.p) nil)))))
 
 # The row with other windows. Only the houses whose windows changed are made anew.
@@ -191,6 +204,11 @@ defn end-pane(s):
     (k.moved || k.new): s
     else: next-form(s line k.n)
 
+# The forms after form i, round again, of the same kind of thing.
+defn next-ones(kinds i):
+  own =: first(filter(\(some(fn([k] (k == i)) _.forms)) kinds)).forms
+  =>: concat(drop-while(\(_ <= i) own) take-while(\(_ < i) own))
+
 # The window in the next form that finds room, a little to one side when need be.
 PANE-ASIDE =:: [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45]
 defn next-form(s line n):
@@ -199,8 +217,7 @@ defn next-form(s line n):
   forms =: panes-of(s.culture).forms
   others =: others-of(line w.0 n)
   tries =:
-    for [k range(1 count(forms)) by PANE-ASIDE]:
-      i =: rem((w.4 + k) count(forms))
+    for [i next-ones(panes-of(s.culture).kinds w.4) by PANE-ASIDE]:
       u y =: on-this-wall(hash-map("p" p "side" w.1) nth(forms i) ((w.2 / 100.0) + by) (w.3 / 100.0))
       =>: vector(w.0 w.1 cm(u) cm(y) i)
   new =: when(p first(filter(\(room-for-pane?(s p subvec(_ 1) others)) tries)))
