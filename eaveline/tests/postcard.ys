@@ -37,11 +37,46 @@ drawn-cards =:
     s =: assoc(s "post" merge(page.post hash-map("front" nth(fronts-of(s) i).id "words" words "stamp" if((words == "") nil page.post.stamp))))
     =>: vector(id i count(postcard-canvases(s)) (count(postcard-page(s)) > 20))
 # The texts on a side of the card reach from left to right, and end at the bottom.
-defn texts-in(cmds): mapcat(\(if(_.group map(fn([c] merge(c hash-map("x" (_.x + if(_.rot 0 c.x)) "y" (_.y + if(_.rot 0 c.y))))) filter(\(_.text) _.group)) if(_.text vector(_) []))) cmds)
+defn texts-in(cmds): mapcat(\(if(_.group map(fn([c] merge(c hash-map("down" some?(_.rot) "x" (_.x + if(_.rot 0 c.x)) "y" (_.y + if(_.rot 0 c.y))))) filter(\(_.text) _.group)) if(_.text vector(_) []))) cmds)
 defn outside(cmds w h): filterv(\((_.x < 0) || (_.x > w) || (_.y < 0) || ((_.y + _.size) > h) || (nil?(_.align) && ((_.x + if((_.x > 0) wide-of(_.text _.size _.font) 0)) > (w + 1)) && (_.color != "#2b2320"))) texts-in(cmds))
 long-page =: assoc(written "post" merge(page.post hash-map("words" nth(WORDS 3))))
 
+# The player's own texts on the front.
+defn field-of(s i): text-rect(i count(texts-of(s)))
+titled =: typed(click-at(page field-of(page 0)) "Our 小鎮")
+poster =: click-at(titled front-rect(2))
+no-line =: typed(click-at(titled field-of(titled 1)) " ")
+defn says(s): let([draw front-of-card(s).draw] map(\(_.text) texts-in(draw(s ""))))
+defn has?(s text): some?(some(\(_ == text) says(s)))
+no-title =: typed(click-at(page field-of(page 0)) " ")
+# The red rects of the upright print.
+defn slips(s): count(filter(\(_.rect && (_.color == "#c33d26")) print-front(s "")))
+ALL-TEXTS =: \(hash-map("title" _ "line" _ "hello" _ "motto" _))
+own-texts =:: ["Our town", " ", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "今天沿著河畫了三條街，長出一座橋，貓搬進鐘樓旁的房子，今天沿著河畫了三條街，長出一座橋，貓搬進鐘樓旁的房子。"]
+# [the front, its texts that leave it or that the small stamp would lie on]
+spoiled =:
+  for [id PLACES i range(count(fronts-of(hash-map("culture" id)))) text own-texts]:
+    s =: into-culture(s0 id)
+    front =: nth(fronts-of(s) i)
+    s =: assoc(s "post" merge(page.post hash-map("front" front.id "words" "" "texts" ALL-TEXTS(text))))
+    w h =: front.size
+    side =: stamp-wide(BLANK)
+    right top =: front.stamp || [24 24]
+    draw =: front.draw
+    cmds =: filter(\(not(blank?(_.text))) texts-in(draw(s "")))
+    long =: \(if(_.align (_.size / 2) wide-of(_.text _.size _.font)))
+    under? =: \((((_.x + long(_)) > ((w - right) - side)) && (_.x < (w - right)) && ((_.y + _.size) > top) && (_.y < (top + side))))
+    =>: vector([id front.id text] concat(outside(remove(\(_.down) cmds) w h) filter(under? remove(\(_.down) cmds)) filter(\(_.down && ((_.y + wide-of(_.text _.size _.font)) > (h - 40))) cmds)))
+
 =>: check(
+  expect("a front's title can be written anew" vector(titled.post.texts.title has?(page "Edo") has?(titled "Our 小鎮") has?(titled "Edo")) ["Our 小鎮" true true false])
+  expect("and is the title of the other fronts too" vector(poster.post.front has?(poster "Our 小鎮")) ["poster" true])
+  expect("an empty field gives the front its own again" has?(assoc-in(titled ["post" "texts" "title"] "") "Edo") true)
+  expect("a space leaves a text out" vector(count(remove(blank? says(titled))) count(remove(blank? says(no-line)))) [2 1])
+  expect("without a title there is no slip for one" mapv(slips [titled no-title]) [1 0])
+  expect("the next card has it, but not in another place" vector(open-postcard(close-postcard(titled)).post.texts.title open-postcard(assoc(close-postcard(titled) "culture" "venice")).post.texts) ["Our 小鎮" {}])
+  expect("no text is longer than it may be" count(typed(titled apply(str repeat(90 "x"))).post.texts.title) MOST-TEXT)
+  expect("own texts stay on every front, and beside its stamp" filterv(\(seq(_.1)) spoiled) [])
   expect("Shift+P opens the page and P saves the picture" vector(map?(page.post) page.card map?(tick(town {"pressed" ["p"]}).card) tick(town {"pressed" ["p"]}).post) [true nil true nil])
   expect("letters are words there, no keys" vector(written.post.words written.asks written.card) ["Dear Ann, p and o" nil nil])
   expect("a click chooses the front" vector(page.post.front upright.post.front upright.post.words) ["full" "print" "Dear Ann, p and o"])
