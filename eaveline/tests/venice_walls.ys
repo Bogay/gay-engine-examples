@@ -1,0 +1,89 @@
+!ys-0
+
+# What the player puts on the walls of Venice's houses. How things get there and move is in tests/panes.ys.
+
+s0 =: assoc(into-culture(test-init(1) "venice") "choosing" nil)
+defn draw(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+row =: draw(draw(s0 "house" [[-24 0] [24 0]]) "house" [[-24 30] [0 24] [24 30]])
+houses =: filterv(\(_.kind == "house") mapcat(val row.plan))
+own =: panes-of("venice")
+forms =: own.forms
+
+# ---- the houses' own windows
+
+glass =: fn([body] filter(\(mat-of(_) == venice/PANES) body))
+# Whether a pane of glass is over a sill: [u y] on the wall f.
+defn lit-over?(f body [u y]):
+  over =:
+    fn(q):
+      pts =: map(\(nth(partition(3 q.0) _)) range(4))
+      us =: map(fn([[x _ z]] (((x - f.a.0) * f.d.0) + ((z - f.a.1) * f.d.1))) pts)
+      off =: map(fn([[x _ z]] (((x - f.a.0) * f.n.0) + ((z - f.a.1) * f.n.1))) pts)
+      up =: apply(min map(second pts)) - y
+      =>: (-0.2 < apply(min off)) && (apply(max off) < 0.2) && (apply(min us) <= (u + 0.05)) && (apply(max us) >= (u - 0.05)) && (0 < up < 0.35)
+  =>: boolean(some(over glass(body)))
+sills =:
+  vec(for([p houses [side f] venice/walls(p) at f.sills] vector(side lit-over?(f shape-of(p).body at))))
+
+# ---- things for the walls
+
+w-at =: fn([hit i u y] let([[u y] on-this-wall(hit nth(forms i) u y)] vector(hit.side cm(u) cm(y) i)))
+room? =: fn([p w] room-for-pane?({} p w []))
+# A place for form i on some house, or nil.
+spots =: vec(for([p take(8 houses) side [0 1 2 3] :let [f get(venice/walls(p) side)] :when f u range((0.4 - (f.len / 2)) (f.len / 2) 0.6) y [2.6 1.2 4.4 5.9]] vector(p side u y)))
+defn place(i):
+  =>: some(fn([[p side u y]] let([w w-at(hash-map("p" p "side" side) i u y)] when(room?(p w) vector(p w)))) spots)
+places =: mapv(place range(count(forms)))
+to-sills =: filterv(\(get(nth(forms _) "sill")) range(count(forms)))
+# A house with an upper sill in front, and one of these.
+front =: first(filter(\((_.floors > 1) && seq(get(venice/walls(_) 0).sills)) houses))
+front-wall =: get(venice/walls(front) 0)
+sill =: first(front-wall.sills)
+near =: fn([i du dy] w-at(hash-map("p" front "side" 0) i ((sill.0 - (front-wall.len / 2)) + du) (sill.1 + dy)))
+bare =: w-at(hash-map("p" front "side" 0) 10 0 2.4)
+defn dressed(p w): shape-of(assoc(p "windows" [w]))
+lit =: fn([i name] let([[p w] nth(places i)] (count(filter(\(_.0 == name) dressed(p w).props)) - count(filter(\(_.0 == name) shape-of(p).props)))))
+
+# ---- by hand
+defn seen-at(s p u y out):
+  f =: get(venice/walls(p) 0)
+  c =: cos(p.yaw)
+  n =: sin(p.yaw)
+  x h z =: on-face(f ((f.len / 2) + u) y out)
+  =>: cam3-project(s.cam vector((p.at.0 + (x * c) + (z * n)) (p.at.1 + h) ((p.at.2 - (x * n)) + (z * c))) W H)
+defn hand(s at down pressed=false): test-step(s hash-map("mouse" hash-map("x" at.0 "y" at.1 "down" down "pressed" pressed)))
+defn click(s at): test-idle(hand(hand(hand(s at false) at true true) at false) 4)
+stood =: nth(iterate(\(first(stand-step(_))) assoc(row "tool" "window" "kind" 0)) 60)
+# In front of the camera, a house whose upper sill is on the screen.
+seen =: \(let([f get(venice/walls(_) 0) k first(f.sills)] when(k vector(_ (k.0 - (f.len / 2)) k.1))))
+defn put(p u y): click(stood seen-at(stood p u (y + 0.5) 0.1))
+panes =: fn([s] vec(mapcat(\(_.windows) vals(s.lines))))
+hung =: some(fn([[p u y]] let([s put(p u y)] when(seq(panes(s)) vector(p s)))) keep(seen houses))
+hp =: first(hung)
+hs =: second(hung)
+hw =: first(panes(hs))
+# A click on its rail, out from the wall.
+nudged =: click(hs seen-at(hs hp (hw.2 / 100.0) ((hw.3 / 100.0) + 0.05) 0.5))
+
+# ---- kept with the town
+p0 =: first(nth(places 0))
+w0 =: second(nth(places 0))
+kept =: set-panes(row p0.line [into(vector(lot-of(p0)) w0)])
+again =: settled(unpack(s0 text-town(town-text(kept))))
+
+=>: check(
+  expect("walls on all sides of houses were looked at" (set(map(first sills)) == set([0 1 2 3])) true)
+  expect("over each sill is a window of the house" count(remove(second sills)) 0)
+  expect("each form finds room on some house" filterv(\(nil?(nth(places _))) range(count(forms))) [])
+  expect("each is seen there, and nothing else of the house changes but where it is" every?(fn([[p w]] (count(dressed(p w).body) != count(shape-of(p).body))) filter(identity places)) true)
+  expect("balconies, pots and cloths for a sill go there from anywhere on the window" mapv(\(count(set([near(_ 0 0.1) near(_ 0.4 1.2) near(_ -0.4 0.6)]))) to-sills) mapv(fn([_] 1) to-sills))
+  expect("a carved stone stays where it is put" (w-at(hash-map("p" front "side" 0) 10 0.3 2.4) != bare) true)
+  expect("a click on a window hangs a balcony under it" (subvec(hw 1) == w-at(hash-map("p" hp "side" 0) 0 (hw.2 / 100.0) (hw.3 / 100.0))) true)
+  expect("a click on the balcony, out from the wall, gives it its next form" mapv(\(_.4) panes(nudged)) [1])
+  expect("lamp and shrine bring their light" [lit(17 "lamp") lit(18 "ember")] [1 1])
+  expect("every form belongs to one kind" sort(mapcat(\(_.forms) own.kinds)) range(count(forms)))
+  expect("the town's text keeps them" vector(count(panes(again)) panes(again)) vector(1 panes(kept))))

@@ -7,7 +7,7 @@ What is known about the real places, and how far the game keeps to it. One file 
 | [edo.md](edo.md) | houses, gates, vehicles, a pond island |
 | [taiwan.md](taiwan.md) | shophouses, vehicles, posters, ponds |
 | [europe.md](europe.md) | the castle town: houses, vehicles, castles and churches on islands |
-| [venice.md](venice.md) | boats, houses, lagoon islands |
+| [venice.md](venice.md) | boats, houses, what hangs on their walls, lagoon islands |
 | [yazd.md](yazd.md) | wind towers, animals, water, pools |
 | [dong.md](dong.md) | drum tower, bridge, houses, fish ponds |
 | [iceland.md](iceland.md) | a turf farm at Christmas: houses, clothes, the Yule Lads, lakes |

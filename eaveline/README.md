@@ -19,7 +19,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Draw, plant, rub out | hold the left button and move; a click stands for one house |
 | Tools | keys 1 to 9, 0 and - or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out, pull, castle, hill |
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
-| Things on a house's walls | in Yazd, key = or the last seal on the left: windows, niches, awnings and lamps, chosen in the row beside the seal (or with = again). A click on a wall sets one there, a drag moves it, a click on one gives it its next form, and dragged off the wall it is gone |
+| Things on a house's walls | in Yazd and Venice, key = or the last seal on the left: in Yazd windows, niches, awnings and lamps, in Venice balconies, flowers, cloths, carved stones, windows and lights, chosen in the row beside the seal (or with = again). A click on a wall sets one there, a drag moves it, a click on one gives it its next form, and dragged off the wall it is gone |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
 | Drying racks | tool 0 in the Dong village, which has no castle: racks for rice on the stalk, with a gate where a path goes through. On the turf farm they are racks for fish, in Santa's village strings of lights, on the base on Silica beacons with a rope |
@@ -255,6 +255,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   (`banked` in `src/20-plan.ys`) and turns its front to it. Each piece knows how far off the water is (`"shore"`), and gets
   a water gate with steps and mooring posts, or a quay (`plugins/venice/20-house.ys`).
 - **Boats are the street life.** With the key `"boats"` a culture has several on each canal, of its own kinds, that keep to their side.
+- **Its walls take balconies, flowers, cloths, carved stones, windows and lights** from the player (`plugins/venice/21-panes.ys`). What belongs under a window
+  goes there from anywhere on it, since a wall says where its sills are. The forms follow paintings of the 1490s (`references/venice.md`).
 - **The wall is the Arsenal's** (`plugins/venice/22-arsenal.ys`), with docks inside instead of a keep. A canal through it opens a water gate.
 - **Fields are salt pans, paths and yards are paved**: the ground's shader has both, by the keys `"crop"` and `"paved"`.
 - **A hill gets olive trees**, since salt pans can't lie on a slope. They stand for the Euganean hills behind the lagoon:
@@ -420,7 +422,7 @@ tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
-the steps that do it. `tests/panes.ys` asks whether what the player puts on walls stays where it was put and is refused where there is no room. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/piers.ys` whether paths meet on their piers in the water, `tests/closed.ys` whether
+the steps that do it. `tests/panes.ys` asks whether what the player puts on walls stays where it was put and is refused where there is no room, `tests/venice_walls.ys` whether each of Venice's things finds room and goes under a window. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/piers.ys` whether paths meet on their piers in the water, `tests/closed.ys` whether
 boats and bridges are in one piece, and `python3 tools/eaveline_loose.py` asks the same of every small model and lists what isn't. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_core.py` looks whether the files that build a town know of the games, the walk or the album, which they shouldn't. `python3 tools/eaveline_fonts.py check` looks for seals
   that their font has no sign for.
 

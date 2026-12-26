@@ -52,6 +52,27 @@ Seen in the painting:
 From a text (read, [Wikipedia](https://en.wikipedia.org/wiki/Venetian_Gothic_architecture)): a palace had a portico on its canal, where goods were
 loaded and unloaded. The ground floor was for business and storage and has few rooms; the main hall lies over it, in the middle, and gets its light from the large windows of the front.
 
+## On the walls (`21-panes.ys`)
+
+Looked up on 2026-12-26. What the player can put on a wall, and what it is after.
+
+![A parapet, a jar and doves, about 1490](photos/venice-balcony-1490.jpg)
+
+Upper left part of Carpaccio's
+[Two Venetian Ladies](https://commons.wikimedia.org/wiki/File:Top;_Fishing_and_Fowling_on_the_Lagoon;_Bottom;_Two_Women_on_a_Balcony_by_Vittore_Carpaccio_crop.jpg),
+painted about 1490, public domain, cut out and made smaller.
+
+- **Balconies**: seen in this painting is a parapet of short white columns with dark red capitals, round arches between them and a flat rail, on it a jar with a plant and doves
+  ([about the painting](https://en.wikipedia.org/wiki/Two_Venetian_Ladies), read). It is a terrace's or a balcony's. The brackets under the game's balconies and their widths are a guess.
+- **Flowers**: in the Miracle at the Rialto, on top of this page, pots with bushes clipped to a ball stand out from the wall beside windows (seen). The herb and the pink flowers are a guess.
+- **Cloths**: carpets hung from windows and rails on feast days, as painters of about 1500 show (read,
+  [en.wikipedia](https://en.wikipedia.org/wiki/Oriental_carpets_in_Renaissance_painting)); their patterns here are made up. Washing hangs on long poles in the same Miracle, from frames on the roofs;
+  a pole from a wall is a guess.
+- **Carved stones**: round ones (patere) with animals, mostly of the 11th to 13th century, were set again into younger houses (excerpt, a search result). Shields on house fronts: no source
+  found, a guess, and the arms on them are made up.
+- **Windows**: pointed ones in white frames and square ones as on the houses above. A small round one is a guess.
+- **Lights**: shrines at corners and over lanes with a lamp in them, many from the 15th century (excerpt, a search result). A lantern on an arm at a house is a guess.
+
 ## Lagoon and island
 
 Looked up on 2026-12-25.
