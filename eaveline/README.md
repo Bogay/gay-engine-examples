@@ -204,6 +204,13 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   says, its passage is at `"mid"`, and floors come from `bridge-y`, `path-y`, `land-y` and the culture's `"arcade"`. So it has no
   line for any one place. A path can always be walked, whatever stands beside it. `tests/stroll.ys` tries every point of every path in all sample towns.
 
+## Edo
+
+- **Every shop has a mark** on its curtains, one of eight in one of three dyes, by the house's number (`plugins/edo/12-crests.ys`). The marks are distances in the
+  shader, no pictures, and a cloth's uvs say which one it shows.
+- **Every castle has a lord's crest**, one of six that were in use, the same on its gate, banners and keep. It is taken from the number of the castle's line, so
+  it stays when the town is opened again. [references/edo.md](references/edo.md) says whose they were.
+
 ## Taiwan
 
 - **A line is the front, not the middle.** It is the edge of the arcade, and the house goes back from it as far as it can,
@@ -416,7 +423,7 @@ The tablet's problem is modelled on one from a tablet of 1824 in Takasaki
 ([幸宮神社算額](https://www.city.takasaki.gunma.jp/site/cultural-assets/2877.html)); the National Diet Library
 tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 
-`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys`, `tests/dong.ys`, `tests/iceland.ys`, `tests/reef.ys` and `tests/santa.ys` the same for the others. `tests/room.ys` tests how people pass each other, and `tests/short.ys` that every town comes back out of its text and its stamp, `tests/back.ys` the parts of a postcard's back, and `tests/postcard.ys` the page that makes a postcard, with every front of every place. `tests/land.ys` makes towns at random,
+`tests/eaveline.ys` tests what grows from which lines, and `tests/taiwan.ys`, `tests/europe.ys`, `tests/venice.ys`, `tests/yazd.ys`, `tests/dong.ys`, `tests/iceland.ys`, `tests/reef.ys` and `tests/santa.ys` the same for the others. `tests/crests.ys` asks that a shop or a castle bears one mark all over. `tests/room.ys` tests how people pass each other, and `tests/short.ys` that every town comes back out of its text and its stamp, `tests/back.ys` the parts of a postcard's back, and `tests/postcard.ys` the page that makes a postcard, with every front of every place. `tests/land.ys` makes towns at random,
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to

@@ -21,6 +21,37 @@ For people see [people.md](people.md).
 - **A merchant's house** is narrow and long and fills the whole width of its plot. An earth floor runs from the front to the back
   (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/町屋_(商家))).
 
+## Marks of shops and crests of lords (`12-crests.ys`)
+
+Looked up on 2026-12-26.
+
+![Shop curtains on Nihonbashi's main street](photos/edo-nihonbashi-curtains.jpg)
+
+From Hiroshige's print [Nihonbashi Tori-itchome](https://commons.wikimedia.org/wiki/File:100_views_edo_044.jpg) of 1858, public domain, cut out
+and made smaller. Seen in it: long dark blue cloths with large white marks that fill most of their height. One has two mountains that cross,
+another a crossed mountain over a two.
+
+- **A second print**, [Suruga-cho](https://commons.wikimedia.org/wiki/File:100_views_edo_008.jpg) of 1856, has the same mark on every cloth of one shop,
+  a well frame with a three in it, in a ring (read). So in the game all cloths of a shop bear one mark.
+- **How marks are made**: a letter or number under a mountain (ヤマ), in a corner (カネ) or in a ring (マル) (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/屋号)).
+  Name or sign was left white in the dye (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/暖簾)). Townspeople chose their crests freely, only the
+  hollyhock of the shogun was forbidden (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/家紋)).
+- **The game's eight marks** follow these patterns but are nobody's in particular (guess). The marks of firms that still exist, Mitsui, Daimaru and
+  Matsuzakaya, are left out. How often each dye was used is a guess, dark blue is the most common in both prints.
+
+| Crest | Lord, castle | Source, all read |
+|---|---|---|
+| A cross in a ring (丸に十文字) | Shimazu, Kagoshima | [島津氏](https://ja.wikipedia.org/wiki/島津氏) |
+| Nine stars (九曜), set apart after 1747 | Hosokawa, Kumamoto | [細川氏](https://ja.wikipedia.org/wiki/細川氏) |
+| Six coins (六連銭) | Sanada, Ueda, from 1622 Matsushiro | [真田氏](https://ja.wikipedia.org/wiki/真田氏) |
+| A one over three stars (一文字三星) | Mori, Hagi | [毛利氏](https://ja.wikipedia.org/wiki/毛利氏) |
+| Three lozenges (三階菱) | Ogasawara, Kokura from 1632 | [小笠原氏](https://ja.wikipedia.org/wiki/小笠原氏) |
+| Two bars crossed (直違) | Niwa, Nihonmatsu from 1643 | [丹羽氏](https://ja.wikipedia.org/wiki/丹羽氏) |
+
+- **A guess**: that a castle's gate had a curtain and banners with the crest on any day, and that the crest is dark blue on white. Curtains with a dyed crest
+  are known from camps (read, a photo on [ja.wikipedia](https://ja.wikipedia.org/wiki/陣幕)) and from gates of houses at feasts (read, [ja.wikipedia](https://ja.wikipedia.org/wiki/幕)).
+- **The town is none of these lords' towns.** A castle gets its crest from its number.
+
 ## Street and road (`27-wards.ys`, `39-wards.ys`)
 
 Looked up on 2026-12-25.

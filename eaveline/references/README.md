@@ -4,7 +4,7 @@ What is known about the real places, and how far the game keeps to it. One file 
 
 | File | What is in it |
 |---|---|
-| [edo.md](edo.md) | houses, gates, vehicles, a pond island |
+| [edo.md](edo.md) | houses, gates, marks of shops and lords, vehicles, a pond island |
 | [taiwan.md](taiwan.md) | shophouses, vehicles, posters, ponds |
 | [europe.md](europe.md) | the castle town: houses, vehicles, castles and churches on islands |
 | [venice.md](venice.md) | boats, houses, lagoon islands |
