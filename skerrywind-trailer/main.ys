@@ -1,14 +1,11 @@
 !ys-0
 
-# Skerrywind's trailer, 20 seconds, drawn by the game's own code. This folder
-# holds only what the trailer adds; tools/skerrywind_trailer.ys lays it over a
-# copy of ../skerrywind (src/10 to 60, the assets and the hero's clips) in
-# out/skerrywind-trailer and plays or films that, so a change to the game shows
-# in the next trailer.
-#   src/70-tape.ys     the recorded run the hero's moves come from
-#   src/75-shots.ys    the camera and light of data/shots.yaml
-#   src/80-motion.ys   moving type and wipes
-#   src/85-music.ys    the music, made of notes with the synth plugin
+# Skerrywind's trailer, 20 seconds: a film of ../skerrywind made with the film
+# plugin. The game plays the recording run.jsonl unchanged; this folder holds
+# the shots and what the film draws on top.
+#   data/trailer.yaml  the shots: cameras, speed, light, lines of type, sounds
+#   src/10-motion.ys   words in the world, the beacon's light, wipes
+#   src/20-music.ys    the music, made of notes with the synth plugin
 
 defn config()::
   title: Skerrywind trailer
@@ -17,57 +14,38 @@ defn config()::
   zoom: 2
   tick-rate: 60
   background: '#86c5e8'
-  engine: "0.6"
-  requires: [toon, anim-graph, synth]
+  engine: "0.7"
+  requires: [film, synth]
   buses:
     air: {parent: sound, effects: {highpass: 260}}
     score: {parent: sound, effects: {reverb: {room: 0.6, damp: 0.4, mix: 0.2}}}
 
-defn init(env):
-  s =: hash-map("seed" env.seed "animations" env.animations "scene" "trailer" "binds" input-binds(env) "t" 0 "best" nil
-    "tape" get-in(env.data ["run" "rows"]) "film" env.data.shots)
-  =>: apply(fx s concat(world-fx() vector(card-mesh-fx()) music-fx()))
+defn init(env): apply(fx film-init(env "trailer") concat(vector(card-mesh-fx()) music-fx()))
 
-defn update(s in):
-  cond:
-    s.rows: bake-update(s in)
-    in.keys.b: bake-start(s)
-    nil?(s.tape): s
-    in.pressed.escape: fx(s {"quit" true})
-    else: film-update(s in)
+defn update(s in): film-update(s in)
 
-# The time comes from the tick, so frame n is always the same picture.
-defn film-update(s in):
-  t0 =: s.t
-  t1 =: (in.tick + 1) / 60.0
-  due =: filter(\((_.t >= t0) && (_.t < t1)) concat(s.film.sounds MUSIC-CUES))
-  =>: apply(fx assoc(s "t" t1) map(\(cue-fx(_ (_.t - t0))) due))
+WIPES =:: {kite: 4, stripes: 12, white: 16}
 
-defn cue-fx(c late):
-  =>: play-sound(c.sound "volume" get(c "volume" 1) "pitch" get(c "pitch" 1) "pan" get(c "pan" 0) "bus" get(c "bus" "sound") "at" max(0 late))
+defn view(s):
+  now =: film-now(s)
+  if nil?(now):
+    then: film-view(s)
+    else:
+      own =: now.own
+      t =: now.at
+      =>: concat(
+        map(letter-canvas LETTERS)
+        film-view(s world-extras(s now own))
+        if(own.title title-kite(now.t) [])
+        bars-view(film-value(s "bars" 0))
+        kite-wipe(t WIPES.kite) stripes-wipe(t WIPES.stripes) white-wipe(t WIPES.white)
+        fade-view(t now.length))
 
-defn view(s): if((s.rows || nil?(s.tape)) vector() film-view(s))
-
-defn film-view(s):
-  t =: max(0 (s.t - (1 / 60.0)))
-  film =: s.film
-  shot =: shot-at(film.shots t)
-  v =: tl-sample(shot (t - shot.at))
-  lines =: filter(\((_.from <= t) && (_.until > t)) film.lines)
-  w =: film.wipes
-  =>: concat(
-    letter-canvases(film.shots)
-    shot-view(s shot t)
-    if(shot.title title-view-2d((t - shot.at)) vector())
-    fade-view(t film.length)
-    bars-view(get(v "bars" 0))
-    mapcat(\(line-view(_ t)) lines)
-    kite-wipe(t w.kite) stripes-wipe(t w.stripes) white-wipe(t w.white))
-
-# In from white, out to dark.
-defn fade-view(t length):
-  a =: 1 - part(t 0 0.4 "out-quad")
-  b =: part(t (length - 0.45) 0.4 "linear")
-  =>: concat(
-    if((a > 0) vector(hash-map("rect" [0 0 640 360] "color" vector(1 0.97 0.9 a))) vector())
-    if((b > 0) vector(hash-map("rect" [0 0 640 360] "color" vector(0.04 0.06 0.12 b))) vector()))
+# What a shot's `own` adds to the game's scene.
+defn world-extras(s now own):
+  base =: now.place || [0 0 0]
+  look =: hash-map("eye" film-value(s "eye") "aim" film-value(s "aim"))
+  =>: vec(concat(
+    if(own.word word-view(word-placed(own.word look base) now.t) [])
+    if(own.beams beams-view(now.at) [])
+    if(own.flash flash-view(own.flash now.t) [])))
