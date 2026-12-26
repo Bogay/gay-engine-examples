@@ -7,6 +7,8 @@
 #            the canvas "face", which `draw` puts where it belongs
 #   "paper"  what lies beside a front that is narrower than the back
 #   "says"   true when the player's words stand on this side
+#   "texts"  fn(s): what else is written on it, [[id text] ...]. The player may write something else for each, which
+#            stays for the other fronts that have the same id: "title", "line", and two on the poster
 #   "draw"   fn(s words): its commands from 0 0
 # These here are for every place. A culture may have more, as "fronts", after what its people sent each
 # other, and "card" for the colours and the window of its travel poster.
@@ -75,6 +77,11 @@ defn columns-of(text size font high):
 
 # ---- what the words are
 
+# What is written on a front, {id text}: the player's own where there is one. Only spaces leave a text out.
+defn front-words(s texts): into({} map(fn([[id text]] let([own get(s.post.texts id)] vector(id if(empty?(own) text clojure::string/trim(own))))) texts))
+# A front's font for it, or the one for what the player writes where that lacks a letter.
+defn front-font(s text): let([m get(engine-fonts words-font(s))] if(every?(fn([c] (blank?(str(c)) || some?(text-impl-own-adv(m c)))) text) words-font(s) pen-of(s text)))
+
 defn place-of(s): ours(s "place")
 defn place-name(s): voiced(s place-of(s).name)
 # Under the sea there is none.
@@ -82,7 +89,8 @@ defn season-word(s): when((ours(s "land") != "sea") spoken(nth(["Spring" "Summer
 defn place-line(s): let([words voiced(s place-of(s).words) season season-word(s)] if(season spoken("{words}, {season}" {"words" words "season" season}) words))
 defn view-word(s): spoken(if(season-word(s) nth(["A view in spring" "A view in summer" "A view in autumn" "A view in winter"] s.season) "A view in the deep"))
 # A place's words in the parts that a comma makes of them.
-defn place-parts(s): mapv(clojure::string/trim clojure::string/split(voiced(s place-of(s).words) /[,，]/))
+defn parts-of(text): mapv(clojure::string/trim clojure::string/split(text /[,，]/))
+defn place-parts(s): parts-of(voiced(s place-of(s).words))
 
 # The red square with the town's sign.
 defn place-seal(s x y w): vector(
@@ -95,23 +103,28 @@ defn place-seal(s x y w): vector(
 defshader dusk-corner(uv color):
   =>: vec4(color.rgb (color.a * smoothstep(0.55 1.05 (uv.y + (0.16 * (1 - uv.x))))))
 
+defn full-texts(s): vector(vector("title" place-name(s)) vector("line" place-line(s)))
 defn full-front(s _):
+  title line =: map(front-words(s full-texts(s)) ["title" "line"])
   =>: vector(
       hash-map("rect" [0 0 1280 720] "color" "#fdfaf2")
       hash-map("sprite" "face" "x" 24 "y" 24)
       hash-map("rect" [24 24 1232 672] "shader" "dusk-corner" "color" "#0a1420b8")
-      typed-in(place-name(s) 58 534 92 words-font(s) 1100 {"color" "#fff8e6" "shadow" [0 3 "#00000070"]})
-      typed-in(place-line(s) 62 646 24 words-font(s) 1100 {"color" "#fff8e6" "shadow" [0 2 "#00000070"]}))
+      typed-in(title 58 534 92 front-font(s title) 1100 {"color" "#fff8e6" "shadow" [0 3 "#00000070"]})
+      typed-in(line 62 646 24 front-font(s line) 1100 {"color" "#fff8e6" "shadow" [0 2 "#00000070"]}))
 
 # ---- upright, as a colour print with its title on a red slip
 
+defn print-texts(s): vector(vector("title" place-name(s)) vector("line" view-word(s)))
+# The size at which a column is no longer than `most`.
+defn fitting-down(text size font most): min(size (size * (most / max(1 long-down(text size font)))))
 defn print-front(s _):
-  font =: words-font(s)
-  name =: place-name(s)
-  size =: if(stands?(name) 60 46)
+  name view =: map(front-words(s print-texts(s)) ["title" "line"])
+  font =: front-font(s name)
+  view-font =: front-font(s view)
+  size =: fitting-down(name if(stands?(name) 60 46) font 940)
   high =: long-down(name size font) + 34
-  view =: view-word(s)
-  low =: if(stands?(view) 26 22)
+  low =: fitting-down(view if(stands?(view) 26 22) view-font 940)
   # The slips hang from the frame of the picture, the seal below the title.
   =>: concat(
     vector(
@@ -120,11 +133,12 @@ defn print-front(s _):
       hash-map("rect" [44 44 812 1192] "color" INK "fill" false "line" 3)
       hash-map("rect" [36 36 828 1208] "color" [0.17 0.14 0.13 0.45] "fill" false "line" 1.5)
       hash-map("rect" vector(732 76 92 high) "color" "#c33d26")
-      hash-map("rect" vector(732 76 92 high) "color" INK "fill" false "line" 3)
-      hash-map("rect" vector(676 76 44 (long-down(view low font) + 20)) "color" "#f3e6c8")
-      hash-map("rect" vector(676 76 44 (long-down(view low font) + 20)) "color" INK "fill" false "line" 2.5))
+      hash-map("rect" vector(732 76 92 high) "color" INK "fill" false "line" 3))
+    when(not(blank?(view)) vector(
+      hash-map("rect" vector(676 76 44 (long-down(view low view-font) + 20)) "color" "#f3e6c8")
+      hash-map("rect" vector(676 76 44 (long-down(view low view-font) + 20)) "color" INK "fill" false "line" 2.5)))
     down-view(name 778 93 size font "#fdf3da")
-    down-view(view 698 86 low font INK)
+    down-view(view 698 86 low view-font INK)
     place-seal(s 756 (76 + high + 14) 44))
 
 # ---- a travel poster: the place's own colours, and a window of the shape its houses have
@@ -151,23 +165,27 @@ defshader windowed(uv color):
   d =: if((kind < 0.5) min(box arch) if((kind < 1.5) min(box flat) if((kind < 2.5) min(box gable) disc)))
   =>: vec4(mix(color.rgb image("face" (((uv - 0.5) * 0.88) + 0.5)).rgb smoothstep(13.3 14.7 d)) smoothstep(0 1.4 d))
 
+# A comma in the line begins a new one.
+defn poster-texts(s): vector(
+  vector("hello" spoken("Greetings from")) vector("title" place-name(s))
+  vector("line" voiced(s place-of(s).words)) vector("motto" spoken("Draw a line, and a street grows.")))
 defn poster-front(s _):
   card =: ours(s "card")
-  font =: words-font(s)
+  hello title line motto =: map(front-words(s poster-texts(s)) ["hello" "title" "line" "motto"])
   =>: concat(
     vector(
       hash-map("rect" [0 0 1280 720] "color" card.paper)
       hash-map("rect" [0 570 1280 150] "color" card.band)
       hash-map("rect" [616 44 600 632] "shader" "windowed" "color" "#f6e7c6" "params" hash-map("kind" card.window.0 "bend" card.window.1 "wide" 600 "high" 632))
-      typed-in(spoken("Greetings from") 62 62 30 font 500 {"color" "#f6e7c6"})
-      typed-in(place-name(s) 58 108 116 font 520 {"color" "#f6e7c6"}))
-    map-indexed(\(typed-in(_2 62 (262 + (_1 * 50)) 33 font 520 {"color" card.words})) place-parts(s))
+      typed-in(hello 62 62 30 front-font(s hello) 500 {"color" "#f6e7c6"})
+      typed-in(title 58 108 116 front-font(s title) 520 {"color" "#f6e7c6"}))
+    map-indexed(\(typed-in(_2 62 (262 + (_1 * 50)) 33 front-font(s line) 520 {"color" card.words})) take(7 parts-of(line)))
     vector(
-      typed-in(spoken("Draw a line, and a street grows.") 62 624 34 font 520 {"color" card.ink})))
+      typed-in(motto 62 624 34 front-font(s motto) 520 {"color" card.ink})))
 
 FRONTS =: vector(
-  hash-map("id" "full" "name" "Full picture" "size" [1280 720] "face" [1232 672] "paper" "#fdfaf2" "draw" full-front)
-  hash-map("id" "print" "name" "Upright print" "size" [900 1280] "face" [812 1192] "paper" "#f3e6c8" "stamp" [617 70] "draw" print-front)
-  hash-map("id" "poster" "name" "Travel poster" "size" [1280 720] "face" [682 718] "paper" "#efe0bd" "draw" poster-front))
+  hash-map("id" "full" "name" "Full picture" "size" [1280 720] "face" [1232 672] "paper" "#fdfaf2" "texts" full-texts "draw" full-front)
+  hash-map("id" "print" "name" "Upright print" "size" [900 1280] "face" [812 1192] "paper" "#f3e6c8" "stamp" [596 70] "texts" print-texts "draw" print-front)
+  hash-map("id" "poster" "name" "Travel poster" "size" [1280 720] "face" [682 718] "paper" "#efe0bd" "texts" poster-texts "draw" poster-front))
 
 defn fronts-of(s): vec(concat(FRONTS ours(s "fronts")))
