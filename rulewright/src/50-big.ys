@@ -23,7 +23,8 @@ defn big-pieces(block at):
 defn big-block-key(at): str(at.0 "," at.1)
 
 # A block with nothing on it yet: "ids" its machines by name, "lines" its
-# belts, and the flat lists of rectangles that draw them.
+# belts, the flat lists of rectangles that draw them, and the commands made
+# of those lists (big-dress).
 defn big-new-block(data at):
   hash-map("at" at "x" (at.0 * data.block.size.0) "y" (at.1 * data.block.size.1) "ids" {} "lines" [] "edge" [] "track" [] "frames" [] "boxes" [] "colors" [])
 
@@ -47,7 +48,7 @@ defn big-place-machine(s b p):
   y =: b.y + p.4
   id =: count(s.f.machines)
   b =: merge(b {"ids" assoc(b.ids p.1 id) "frames" into(b.frames big-box-rect(x y kind.size 0)) "boxes" into(b.boxes big-box-rect(x y kind.size 0.15)) "colors" conj(b.colors kind.color)})
-  =>: vector(assoc(s "f" factory-machine(s.f p.2 x y)) b)
+  =>: vector(assoc(s "f" factory-machine(s.f p.2 x y)) big-dress(b))
 
 defn big-place-belt(s b p):
   left =: get(s.blocks get(s.block-at big-block-key(vector((b.at.0 - 1) b.at.1))))
@@ -55,7 +56,8 @@ defn big-place-belt(s b p):
   path =: mapv(\(vector((b.x + _.0) (b.y + _.1))) p.3)
   b =: merge(b {"lines" conj(b.lines count(s.f.lines)) "edge" into(b.edge big-belt-rects(path 0.42)) "track" into(b.track big-belt-rects(path 0.32))})
   f =: factory-line(s.f get(b.ids p.1) to path)
-  =>: vector(assoc(s "f" f "ride" big-ride-belt(s.ride peek(f.lines))) b)
+  home =: count(s.items) - 1
+  =>: vector(merge(s {"f" f "homes" conj(s.homes home) "items" assoc(s.items home big-ride-belt(nth(s.items home) peek(f.lines)))}) big-dress(b))
 
 # Puts the next piece down; the last block in s.blocks is the one in work.
 defn big-build-piece(s):
@@ -70,7 +72,8 @@ defn big-build-piece(s):
       =>: merge(r.0 {"todo" vec(rest(s.todo)) "blocks" assoc(s.blocks n r.1)})
 
 defn big-start-block(s at):
-  merge(s {"todo" big-pieces(s.data.block at) "block-at" assoc(s.block-at big-block-key(at) count(s.blocks)) "blocks" conj(s.blocks big-new-block(s.data at))})
+  b =: big-new-block(s.data at)
+  =>: merge(s {"todo" big-pieces(s.data.block at) "block-at" assoc(s.block-at big-block-key(at) count(s.blocks)) "blocks" conj(s.blocks b) "items" conj(s.items BIG-ITEMS) "far-x" max(s.far-x b.x) "far-y" max(s.far-y b.y)})
 
 defn big-built?(s): empty?(s.todo) && (count(s.blocks) >= count(s.plan))
 
@@ -97,16 +100,14 @@ defn big-kinds(data big):
 
 defn big-new(works big blocks):
   data =: hash-map("kinds" big-kinds(works big) "block" big)
-  camera =: hash-map("time" 0 "cam" {"x" 13 "y" 9 "zoom" 36} "follow" true "paused" false "hurry" false "counts" {"riding" 0 "wakes" 0 "seen" 0})
-  =>: merge(camera hash-map("data" data "f" factory-new(data.kinds) "plan" big-plan(blocks) "blocks" [] "block-at" {} "todo" [] "ride" {"riders" [] "regions" [] "paths" [] "speeds" []}))
+  camera =: hash-map("time" 0 "cam" {"x" 13 "y" 9 "zoom" 36} "follow" true "paused" false "hurry" false "riding" 0 "counts" {"riding" 0 "wakes" 0 "seen" 0})
+  =>: merge(camera hash-map("data" data "f" factory-new(data.kinds) "plan" big-plan(blocks) "blocks" [] "block-at" {} "todo" [] "items" [] "homes" [] "far-x" 0 "far-y" 0))
 
 # The camera eases to show every block that has begun.
 defn big-follow(s):
-  xs =: mapv(\(_.x) s.blocks)
-  ys =: mapv(\(_.y) s.blocks)
   size =: s.data.block.size
-  w =: apply(max 0 xs) + size.0 + 7
-  h =: apply(max 0 ys) + size.1 + 2
+  w =: s.far-x + size.0 + 7
+  h =: s.far-y + size.1 + 2
   zoom =: min((W / w) ((H - 60) / h) 40)
   ease =: \(_1 + ((_2 - _1) * 0.03))
   c =: s.cam
@@ -127,11 +128,10 @@ defn big-look(s in):
       y =: (c.y + (my / c.zoom)) - ((my + drag.1) / z)
       =>: merge(s {"follow" false "cam" {"x" x "y" y "zoom" z}})
 
-# The counters, a few times a second: counting every belt costs more than
-# running them.
+# The counters, a few times a second, so they can be read.
 defn big-count-up(s):
   if zero?(rem(s.time 20)):
-    assoc: s "counts" {"riding" factory-riding(s.f) "wakes" quot((s.f.wakes - s.counts.seen) 20) "seen" s.f.wakes}
+    assoc: s "counts" {"riding" s.riding "wakes" quot((s.f.wakes - s.counts.seen) 20) "seen" s.f.wakes}
     else: s
 
 defn big-tick(s):

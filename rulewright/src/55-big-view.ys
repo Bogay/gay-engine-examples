@@ -11,43 +11,53 @@ FAR =: 5
 FAR-TRACK =: '#857c6d'
 ITEM =: 0.56
 
-defn big-in-view?(s b):
+# Which blocks are in view, by their places in s.blocks.
+defn big-in-view(s):
   size =: s.data.block.size
-  px =: (s.cam.x - (W / 2 / s.cam.zoom)) - 6
-  py =: (s.cam.y - (H / 2 / s.cam.zoom)) - 2
-  =>: ((b.x + size.0) > px) && ((b.y + size.1) > py) && (b.x < (px + 12 + (W / s.cam.zoom))) && (b.y < (py + 4 + (H / s.cam.zoom)))
+  z =: s.cam.zoom
+  left =: s.cam.x - (W / 2 / z) - 6 - size.0
+  top =: s.cam.y - (H / 2 / z) - 2 - size.1
+  right =: left + size.0 + 12 + (W / z)
+  bottom =: top + size.1 + 4 + (H / z)
+  bs =: s.blocks
+  =>:
+    filterv _ range(count(bs)):
+      fn(i):
+        b =: nth(bs i)
+        =>: (b.x > left) && (b.x < right) && (b.y > top) && (b.y < bottom)
 
-defn big-block-belts(far b):
-  if far:
-    vector: hash-map("rects" b.track "color" FAR-TRACK)
-    vector: hash-map("rects" b.edge "color" EDGE) hash-map("rects" b.track "color" TRACK)
-
-defn big-block-machines(far b):
+# A block's belts and machines as draw commands, for the view from "near" and
+# from "far": "under" the items and "over" them. They stay the same until a
+# piece is added, so they are made then and not for each picture.
+defn big-dress(b):
   boxes =: hash-map("rects" b.boxes "colors" b.colors)
-  =>: if(far vector(boxes) vector(hash-map("rects" b.frames "color" INK) boxes))
+  near =: hash-map("under" vector(hash-map("rects" b.edge "color" EDGE) hash-map("rects" b.track "color" TRACK)) "over" vector(hash-map("rects" b.frames "color" INK) boxes))
+  far =: hash-map("under" vector(hash-map("rects" b.track "color" FAR-TRACK)) "over" vector(boxes))
+  =>: merge(b {"near" near "far" far})
 
-# What `riders` commands need of every belt, by its id: the items on it and
-# their names, its path and its speed. The first two are made again only
-# for the belts something got on or off (big-carry).
-defn big-ride-belt(ride l):
+# The `riders` command that draws the items on a block's belts (s.items has
+# one for each block), with no belts yet: on each belt the items and their
+# names, its path and its speed.
+BIG-ITEMS =: hash-map("riders" [] "regions" [] "paths" [] "speeds" [] "sprite" "items" "size" ITEM "filter" "linear")
+
+defn big-ride-belt(cmd l):
   r =: factory-riders(l)
-  =>: hash-map("riders" conj(ride.riders r.0) "regions" conj(ride.regions r.1) "paths" conj(ride.paths l.path) "speeds" conj(ride.speeds l.speed))
+  =>: merge(cmd {"riders" conj(cmd.riders r.0) "regions" conj(cmd.regions r.1) "paths" conj(cmd.paths l.path) "speeds" conj(cmd.speeds l.speed)})
 
+# After a tick: the riders of the belts something got on or off, made again.
+# s.homes has the block of each belt, whose belts follow one another.
 defn big-carry(s):
-  loop ids seq(s.f.changed), riders s.ride.riders, regions s.ride.regions:
+  loop ids seq(s.f.changed), items s.items, riding s.riding:
     if ids:
       then:
         id =: first(ids)
+        home =: nth(s.homes id)
+        i =: id - first(nth(s.blocks home).lines)
+        cmd =: nth(items home)
         r =: factory-riders(nth(s.f.lines id))
-        =>: recur(next(ids) assoc(riders id r.0) assoc(regions id r.1))
-      else: assoc(s "ride" merge(s.ride {"riders" riders "regions" regions}))
-
-defn big-block-items(s b):
-  when seq(b.lines):
-    a =: first(b.lines)
-    z =: last(b.lines) + 1
-    r =: s.ride
-    =>: hash-map("riders" subvec(r.riders a z) "paths" subvec(r.paths a z) "speeds" subvec(r.speeds a z) "regions" subvec(r.regions a z) "now" s.f.t "sprite" "items" "size" ITEM "filter" "linear")
+        on =: count(r.1) - count(nth(cmd.regions i))
+        =>: recur(next(ids) assoc(items home assoc(cmd "riders" assoc(cmd.riders i r.0) "regions" assoc(cmd.regions i r.1))) (riding + on))
+      else: assoc(s "items" items "riding" riding)
 
 # A lamp on each machine that is making something, close up only.
 defn big-lamps(s blocks):
@@ -58,14 +68,15 @@ defn big-lamp(f id):
   =>: vector((m.x + 0.35) (m.y + 0.35) 0.3 0.3)
 
 defn big-world-view(s):
-  blocks =: filterv(partial(big-in-view? s) s.blocks)
+  ids =: big-in-view(s)
   z =: s.cam.zoom
+  looks =: mapv(\(get(nth(s.blocks _) if((z < FAR) "far" "near"))) ids)
   cmds =:
     concat:
-      mapcat(partial(big-block-belts (z < FAR)) blocks)
-      keep(partial(big-block-items s) blocks)
-      mapcat(partial(big-block-machines (z < FAR)) blocks)
-      when((z >= 8) vector(big-lamps(s blocks)))
+      mapcat(\(_.under) looks)
+      mapv(\(assoc(nth(s.items _) "now" s.f.t)) ids)
+      mapcat(\(_.over) looks)
+      when((z >= 8) vector(big-lamps(s mapv(\(nth(s.blocks _)) ids))))
   =>: hash-map("group" vec(cmds) "x" ((W / 2) - (s.cam.x * z)) "y" ((H / 2) - (s.cam.y * z)) "scale" z)
 
 defn big-count-text(b):
