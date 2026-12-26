@@ -55,3 +55,17 @@ Looked up on 2026-12-25.
 - **The garden of Dowlatabad**, 1747, has a long narrow pool between rows of trees that leads to an eight-sided pavilion with a wind tower of 33.8 m (tower read, the page on
   the garden; pool and pavilion excerpts, [IMNA](https://en.imna.ir/news/410657/IMNA)). Another pool of eight sides lies inside.
 - So still water here has straight edges, a rim and no island. What stands by it is a pavilion at the end, and there is no boat (guess).
+
+## What the player puts on walls (`21-panes.ys`)
+
+Looked up on 2026-12-26. The pages themselves could not be opened, only search results.
+
+- **Walls to the lane** are high, of adobe and brick, along narrow winding lanes (read,
+  [Wikipedia](https://en.wikipedia.org/wiki/Traditional_Persian_residential_architecture)), and have little on them: most ornament
+  faces the courtyard (excerpt, [City, Territory and Architecture](https://cityterritoryarchitecture.springeropen.com/articles/10.1186/s40410-024-00236-6/tables/1)).
+  So windows and niches wherever the player likes are a freedom of the game.
+- **A lamp over the door**: in old Tehran only the well-off kept a paraffin lamp burning over theirs, and before that a lamp of
+  tallow, *pih-suz* (excerpt, [Asr Iran](https://www.asriran.com/fa/news/1182049/)). For Yazd it is a guess, and so is the arm it hangs on.
+- **A lamp of tallow or oil** in a niche: that such lamps were common and cheap is in the same excerpt, that one stood in a niche of an
+  outer wall is a guess, and so is a jar there.
+- **Awnings**: no source of the time was found, for shops or houses. The cloth on two sticks is a guess.

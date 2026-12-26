@@ -1,0 +1,139 @@
+!ys-0
+
+# Windows that the player cuts into the walls of Yazd's houses.
+
+s0 =: assoc(into-culture(test-init(1) "yazd") "choosing" nil)
+defn draw(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+defn stood(s): nth(iterate(\(first(stand-step(_))) s) 60)
+
+row =: assoc(stood(draw(s0 "house" [[-16 0] [16 0]])) "tool" "window")
+house =: first(filter(\((_.kind == "house") && not(yazd/shop?(_))) mapcat(val row.plan)))
+wall =: wall-of(house 1)
+
+# ---- faces
+
+slab =: vector([0 0 0 0] [4 0 4 0] [4 4 4 4] [0 4 0 4])
+hole =: vector([1 1] [2 1] [2 2] [1 2])
+cut-slab =: face-without(slab hole)
+unhurt =: face-without(slab mapv(\(vector((_.0 + 10) _.1)) hole))
+over-edge =: face-without(slab mapv(\(vector((_.0 - 1.5) _.1)) hole))
+area =: \(reduce(+ 0 map(face-area _)))
+close? =: \(abs((_1 - _2)) < 0.0001)
+
+# ---- by hand: where on the screen a there on a wall is
+defn seen-at(s p side u y):
+  f =: wall-of(p side)
+  c =: cos(p.yaw)
+  n =: sin(p.yaw)
+  x h z =: on-face(f ((f.len / 2) + u) y 0)
+  =>: cam3-project(s.cam vector((p.at.0 + (x * c) + (z * n)) (p.at.1 + h) ((p.at.2 - (x * n)) + (z * c))) W H)
+defn hand(s at down pressed=false): test-step(s hash-map("mouse" hash-map("x" at.0 "y" at.1 "down" down "pressed" pressed)))
+defn click(s at): test-idle(hand(hand(hand(s at false) at true true) at false) 4)
+defn drag(s from to):
+  s =: hand(hand(s from false) from true true)
+  s =: reduce(\(hand(_1 p-lerp(from to (_2 / 30)) true)) s range(1 31))
+  =>: test-idle(hand(reduce(fn([s _] hand(s to true)) s range(6)) to false) 4)
+defn panes(s): vec(mapcat(\(_.windows) vals(s.lines)))
+defn body-at(s p): vec(shape-of(get(s.stand p.key).p).body)
+
+# Each house of the row, from its front, with how many windows find room there along its wall.
+houses =: filter(\(_.kind == "house") mapcat(val row.plan))
+defn on-screen(p u y): seen-at(row p 0 u y)
+defn spot(s at): get(hand(s at false) "spot")
+free-at =: fn([p] first(filter(\(let([it spot(row on-screen(p _ 2.1))] (it && it.fits && (it.p.key == p.key) && (it.side == 0)))) range(-2.5 2.6 0.25))))
+# One with room for the wide form too.
+wide-at =: fn([p] first(filter(\(room-for-pane?(row p vector(0 _ 210 1) [])) range(-250 251 25))))
+home =: first(filter(wide-at houses))
+at =: wide-at(home) / 100.0
+there =: on-screen(home at 2.1)
+one =: click(row there)
+mid-screen =: fn([s] let([w first(panes(s))] on-screen(home (w.2 / 100.0) (w.3 / 100.0))))
+twice =: click(one mid-screen(one))
+thrice =: click(twice mid-screen(twice))
+again =: click(thrice mid-screen(thrice))
+to =: first(filter(\(let([it spot(one on-screen(home _ 2.1))] (it && it.fits && (it.p.key == home.key)))) range(2.5 -2.6 -0.25)))
+shifted =: drag(one there on-screen(home to 2.1))
+closed =: drag(one there [640 60])
+other =: first(filter(\((_.key != home.key) && free-at(_)) houses))
+over =: drag(one there on-screen(other free-at(other) 2.1))
+undone =: test-idle(test-step(one hash-map("pressed" ["z"] "keys" {"ctrl" true})) 120)
+# Undo and a click on the window in one step.
+undone-click =: test-idle(test-step(hand(one mid-screen(one) false) hash-map("pressed" ["z"] "keys" {"ctrl" true} "mouse" hash-map("x" there.0 "y" there.1 "down" true "pressed" true))) 4)
+over-bare =: hand(row there false)
+over-pane =: hand(one mid-screen(one) false)
+held =: reduce(\(hand(_1 p-lerp(there on-screen(home to 2.1) (_2 / 30)) true)) hand(hand(one there false) there true true) range(1 31))
+marks =: fn([s] mapv(\(_.color) filter(\(num?((_.width || 0) 0.06 0.08)) pane-view(s))))
+size-of =: fn([body] reduce(+ 0 map(face-area map(\(get(_ "at")) second(by-wall(wall-of(home 0) body))))))
+quads =: \(count(body-at(_ home)))
+
+# What is kept, and what a change of the row leaves.
+sent =: stood(settled(unpack(s0 text-town(town-text(over)))))
+long =: stood(settled(unpack(s0 text-town(long-text(over)))))
+bad =: open-line("yazd" assoc(first(pack(one).lines) "windows" [["0" 9 0 0 0]]))
+higher =: stood(settled(change-row(over [home.at.0 home.at.2] more-floors)))
+line-of =: \(first(vals(_.lines)))
+longer =: stood(settled(end-stroke(drag-stroke(start-stroke(assoc(over "tool" "house") "house" last(line-of(over).pts)) [30 0] true))))
+houses-with =: \(count(filter(fn([p] seq(p.windows)) mapcat(val _.plan))))
+
+# ---- other things for a wall
+defn with-kind(s i): assoc(s "kind" i)
+props-at =: fn([s p name] count(filter(\(_.0 == name) shape-of(get(s.stand p.key).p).props)))
+# A place on some house's front where the first form of kind i finds room at height y.
+defn room-for(i y):
+  form =: first(nth(panes-of("yazd").kinds i).forms)
+  =>: first(for([p houses u range(-250 251 25) :let [w vector(0 u y form)] :when room-for-pane?(row p w [])] vector(p w)))
+defn put(s i y): let([[p w] room-for(i y)] click(with-kind(s i) on-screen(p (w.1 / 100.0) (y / 100.0))))
+lamp-at =: room-for(3 280)
+lit =: put(row 3 280)
+awning-at =: room-for(2 320)
+shaded =: put(row 2 320)
+aw =: subvec(first(panes(shaded)) 1)
+# The pointer on the cloth, away from the wall.
+defn off-wall(s p u y out):
+  f =: wall-of(p 0)
+  c =: cos(p.yaw)
+  n =: sin(p.yaw)
+  x h z =: on-face(f ((f.len / 2) + u) y out)
+  =>: cam3-project(s.cam vector((p.at.0 + (x * c) + (z * n)) (p.at.1 + h) ((p.at.2 - (x * n)) + (z * c))) W H)
+on-cloth =: off-wall(shaded awning-at.0 (aw.1 / 100.0) ((aw.2 / 100.0) - 0.22) 0.5)
+recoloured =: click(shaded on-cloth)
+# A window finds room under it, whichever came first.
+under =: vector(0 aw.1 170 2)
+niche-at =: room-for(1 170)
+niched =: put(row 1 170)
+jar =: click(niched on-screen(niche-at.0 (first(panes(niched)).2 / 100.0) (first(panes(niched)).3 / 100.0)))
+all-kinds =: put(put(jar 3 280) 2 320)
+sent-all =: stood(settled(unpack(s0 text-town(town-text(all-kinds)))))
+next-kind =: \(test-idle(test-step(_ hash-map("pressed" ["="])) 1))
+
+=>: check(
+  expect("each kind of thing goes where it is put, in its first form" mapv(\(nth(first(panes(_)) 4)) [niched shaded lit]) [3 6 9])
+  expect("a lamp is there with its light" (props-at(lit lamp-at.0 "lamp") - props-at(row lamp-at.0 "lamp")) 1)
+  expect("a click on a niche puts a jar in it, not a window" [nth(first(panes(jar)) 4) props-at(jar niche-at.0 "jar")] vector(4 (props-at(row niche-at.0 "jar") + 1)))
+  expect("an awning is taken by its cloth" nth(first(panes(recoloured)) 4) 7)
+  expect("what is under an awning still finds room, before it and after it" vector(room-for-pane?(row awning-at.0 under []) room-for-pane?(row awning-at.0 under [aw]) room-for-pane?(row awning-at.0 aw [under])) [true true true])
+  expect("two awnings don't hang on one place" room-for-pane?(row awning-at.0 aw [aw]) false)
+  expect("all of them are in the town's text" [count(panes(sent-all)) panes(sent-all)] vector(3 panes(all-kinds)))
+  expect("the tool's key goes round the kinds" mapv(\(chosen-kind(_).name) take(5 iterate(next-kind row))) ["Window" "Niche" "Awning" "Lamp" "Window"])
+  expect("a hole leaves the rest of a face" [close?(area(cut-slab.0) 15) close?(cut-slab.1 1)] [true true])
+  expect("one beside it leaves all" [close?(area(unhurt.0) 16) close?(unhurt.1 0)] [true true])
+  expect("one over its edge takes the part within" [close?(area(over-edge.0) 15.5) close?(over-edge.1 0.5)] [true true])
+  expect("uvs go with their corners" every?(\(close?(_.0 _.2) && close?(_.1 _.3)) mapcat(identity cut-slab.0)) true)
+  expect("a click on a bare wall cuts a window" [count(panes(one)) (body-at(one home) != body-at(row home))] [1 true])
+  expect("a click on it changes its form, and after the last one it is the first again" mapv(\(nth(first(panes(_)) 4)) [one twice thrice again]) [0 1 2 0])
+  expect("dragged along the wall it is there and the wall behind it closed" [count(panes(shifted)) (first(panes(shifted)) == first(panes(one))) quads(shifted)] vector(1 false quads(one)))
+  expect("the outline shows where a new one would go, the one under the pointer and the one in hand" mapv(marks [over-bare over-pane held row]) [["#fbf3dc"] ["#fbf3dc"] ["#fbf3dc"] []])
+  expect("the house in hand is the one that its row makes" close?(size-of(body-at(shifted home)) size-of(vec(ready-shape(held first(filter(\(_.key == home.key) mapcat(val held.plan)))).body))) true)
+  expect("dragged off every wall it is gone and the wall as it was" [panes(closed) body-at(closed home)] vector([] body-at(row home)))
+  expect("it goes to another house" [first(first(panes(over))) body-at(over home)] vector(lot-of(other) body-at(row home)))
+  expect("undo takes it back" [panes(undone) body-at(undone home)] vector([] body-at(row home)))
+  expect("a click on it while undo takes it back does nothing" panes(undone-click) [])
+  expect("it is in the town's text, the short and the long one" [panes(sent) panes(long)] vector(panes(over) panes(over)))
+  expect("and there again on its house" [houses-with(sent) houses-with(long)] [1 1])
+  expect("a window that is none is left out, not its row" [bad.windows (count(bad.pts) > 2)] [nil true])
+  expect("it stays while its row gets higher or longer" [panes(higher) panes(longer) houses-with(higher) houses-with(longer)] vector(panes(over) panes(over) 1 1))
+  expect("the tools stay above the seals along the bottom" ((nth(seal-rect(s0 11) 1) + SEAL-W) < nth(low-rect(0) 1)) true))

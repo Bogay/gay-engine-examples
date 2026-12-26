@@ -12,6 +12,7 @@ SEAL-Y =: 96
 SEAL-W =: 42
 SEAL-GAP =: 56
 TOOL-GAP =: 48
+TOOLS-END =: 580        # where the last of them begins at most
 
 # The seals along the bottom: [id sign words]. A culture may stay in one season.
 defn low-seals(s):
@@ -31,7 +32,14 @@ defn low-seals(s):
   =>: filterv(\(not(((_.0 == "season") && ours(s "season")) || ((_.0 == "rain") && ours(s "rainless")))) all)
 
 defn low-rect(i): vector((34 + (i * SEAL-GAP)) (H - 86) 40 40)
-defn seal-rect(i): vector(SEAL-X (SEAL-Y + (i * TOOL-GAP)) SEAL-W SEAL-W)
+# A twelfth moves the others closer.
+defn tool-gap(s): min(TOOL-GAP int(((TOOLS-END - SEAL-Y) / (count(ours(s "seals")) - 1))))
+defn seal-rect(s i): vector(SEAL-X (SEAL-Y + (i * tool-gap(s))) SEAL-W SEAL-W)
+# The kinds of things for a wall, in a row beside their tool.
+defn kind-rect(s i):
+  tool =: first(keep-indexed(\(when((_2.0 == "window") _1)) ours(s "seals")))
+  x y w h =: seal-rect(s tool)
+  =>: vector((x + w + 14 + (i * 46)) (y + 1) 40 40)
 defn within?(r m): (r.0 <= m.x) && (m.x < (r.0 + r.2)) && (r.1 <= m.y) && (m.y < (r.1 + r.3))
 
 # The seals on the right, one a style.
@@ -44,7 +52,8 @@ defn tongue-under(s m): when((next-tongue() && within?(tongue-rect(s) m)) vector
 
 # What is under the pointer on the sheet: ["tool" id], ["low" id] or nil.
 defn sheet-under(s m):
-  tool =: first(filter(\(within?(seal-rect(_) m)) range(count(ours(s "seals")))))
+  kind =: when(pane-tool?(s) first(filter(\(within?(kind-rect(s _) m)) range(kind-count(s)))))
+  tool =: first(filter(\(within?(seal-rect(s _) m)) range(count(ours(s "seals")))))
   low =: first(filter(\(within?(low-rect(_) m)) range(count(low-seals(s)))))
   =>: cond(
     s.post post-under(s m)
@@ -57,6 +66,7 @@ defn sheet-under(s m):
     leaf-of(s) story-under(m)
     s.album album-under(s m)
     visit-under(s m) visit-under(s m)
+    kind vector("kind" kind)
     tool vector("tool" nth(ours(s "seals") tool).0)
     low vector("low" nth(low-seals(s) low).0)
     style-under(m) style-under(m)
@@ -163,14 +173,16 @@ defn town-sheet(s): if(s.stroll stroll-sheet(s) above-sheet(s))
 defn above-sheet(s):
   hot =: s.over
   seals =: ours(s "seals")
-  tools =: mapcat(\(seal-view(seal-rect(_) nth(seals _).1 (nth(seals _).0 == s.tool) (hot == vector("tool" nth(seals _).0)) voiced(s nth(seals _).2) false)) range(count(seals)))
+  tools =: mapcat(\(seal-view(seal-rect(s _) nth(seals _).1 (nth(seals _).0 == s.tool) ((hot == vector("tool" nth(seals _).0)) && not((pane-tool?(s) && (nth(seals _).0 == "window")))) voiced(s nth(seals _).2) false)) range(count(seals)))
+  kinds =: when(pane-tool?(s) panes-of(s.culture).kinds)
+  things =: mapcat(\(let([kind nth(kinds _)] seal-view(kind-rect(s _) kind.sign (kind == chosen-kind(s)) (hot == vector("kind" _)) voiced(s kind.name) true))) range(count(kinds)))
   lows =: low-seals(s)
   low =: mapcat(\(seal-view(low-rect(_) nth(lows _).1 ((nth(lows _).0 == "follow") && boolean(followed(s))) (hot == vector("low" nth(lows _).0)) spoken(nth(lows _).2) true)) range(count(lows)))
   =>: concat(
     when(not(s.photo) concat(follow-mark(s) mark-view(s)))
     margin-view()
     title-card(s)
-    if(s.photo [] concat(tools low if(s.album album-view(s) concat(styles-view(s) hint-view(s) visit-view(s)))
+    if(s.photo [] concat(tools things low if(s.album album-view(s) concat(styles-view(s) hint-view(s) visit-view(s)))
       vector(word(spoken("right drag turn    wheel nearer    WASD move    Ctrl+Z undo    H hide    P picture") (W - 34) (H - 52) 15 {"align" "right" "outline" [2 PAPER-COLOR]}))))
     when(s.stats vector(word(str(count(s.stand) " pieces, " count(s.queue) " waiting, " count(s.trees) " trees, " count(s.walkers) " walkers") 100 90 15))))
 

@@ -30,7 +30,7 @@
 #   src/20-plan.ys    from the lines to the pieces that stand on them   src/22-walls.ys  a wall with corners
 #   src/30-kit.ys     quads, boxes and what they are made of   src/36-things.ys  meshes of trees and things
 #   src/32-walls.ys   sides of a house that stands behind its line   src/37-yards.ys  things of a yard
-#   src/34-faces.ys   its sides as faces for windows and doors
+#   src/34-faces.ys   its sides as faces for windows and doors   src/35-panes.ys  windows that the player cuts
 #   src/31-bridges.ys bridges       src/39-slopes.ys  stairs, and stones on a slope
 #   src/38-finds.ys   what grows by itself, and the album
 #   src/39-spots.ys   where some of that grows in more than one culture
@@ -42,7 +42,7 @@
 #   src/41-arcade.ys  people under the arcades
 #   src/44-wild.ys    birds, fish, smoke, fireflies
 #   src/45-keep.ys    saving and sharing            src/47-games.ys  what plays the small games
-#   src/50-tools.ys   the player's hand and the camera
+#   src/50-tools.ys   the player's hand and the camera   src/53-panes.ys  the hand that cuts windows
 #   src/55-look.ys    the shaders of the ground and the air   src/56-styles.ys  the ways to draw it all
 #   src/57-locks.ys   locks that lift boats past a waterfall
 #   src/58-stroll.ys  a walk through the town in first person
@@ -111,6 +111,7 @@ defn init(env):
 defn choose(s what):
   cond:
     (what.0 == "tool"): assoc(s "tool" what.1)
+    (what.0 == "kind"): assoc(s "kind" what.1)
     (what.0 == "entry"): merge(s hash-map("peek" what.1 "peeked" (some?(what.1) && (what.1 == s.peek)) "how" false))
     (what.0 == "tongue"): assoc(s "tongue" what.1)
     (what.0 == "calm"): turn-calm(s)
@@ -149,6 +150,8 @@ defn keys-step(s in):
     (ctrl && p.y): go-back(s "redo" "undo")
     (ctrl && p.c): merge(s {"copy" true "note" "The town is copied as text. Paste it into another Eaveline with Ctrl+V." "note-t" s.t})
     ctrl: s
+    # Its key again takes the next kind of thing for a wall.
+    (tool && (tool.0 == s.tool) && pane-tool?(s)): assoc(s "kind" rem(((s.kind || 0) + 1) kind-count(s)))
     tool: assoc(s "tool" tool.0)
     p.r: choose(s ["low" "rain"])
     (p.tab || p.b || (p.escape && s.album)): choose(s ["low" "album"])
@@ -156,7 +159,7 @@ defn keys-step(s in):
     p.p: picture-or-card(s)
     p.g: in-style(s rem((style-of(s) + 1) count(STYLES)))
     p.v: follow-next(s)
-    (p.c && nil?(s.stroke) && nil?(s.pull) && nil?(s.heap)): walk-out(s)
+    (p.c && nil?(s.stroke) && nil?(s.pane) && nil?(s.pull) && nil?(s.heap)): walk-out(s)
     p.n: choose(s ["low" "night"])
     (p.t && nil?(ours(s "season"))): choose(s ["low" "season"])
     p.f3: assoc(s "stats" not(s.stats))
@@ -165,7 +168,7 @@ defn keys-step(s in):
 
 defn paste-town(s text):
   town =: text-town(text)
-  s =: cond(s.stroke end-stroke(s) s.pull end-pull(s) s.heap end-heap(s) true s)
+  s =: cond(s.stroke end-stroke(s) s.pane end-pane(s) s.pull end-pull(s) s.heap end-heap(s) true s)
   # What is refused leaves nothing to undo.
   =>: if(refusal(town) unpack(s town) open-riddle(unpack(remember(s) town) town.riddle))
 
@@ -184,6 +187,8 @@ defn hand-step(s in):
   cond:
     (s.heap && not(held)): end-heap(s)
     s.heap: if(p heap-step(s on-land(p) whole) s)
+    (s.pane && not(held)): end-pane(s)
+    s.pane: drag-pane(s in)
     (s.pull && not(held)): end-pull(s)
     s.pull: if(p drag-pull(s on-land(p) whole) s)
     (s.stroke && (count(in.touches) > 1)): end-stroke(s)
@@ -191,6 +196,7 @@ defn hand-step(s in):
     s.stroke: if(p drag-stroke(s on-land(p) whole) s)
     (m.pressed && s.over): choose(s s.over)
     (nil?(p) || s.over): s
+    (m.pressed && (s.tool == "window")): start-pane(s)
     (m.pressed && brush? && (drawn(s) > (MOST-DRAWN - 40))): full(s)
     (m.pressed && brush?): start-stroke(s s.tool on-land(p))
     (m.pressed && (s.tool == "hill")): heap-step(start-heap(s) on-land(p) whole)
@@ -210,7 +216,7 @@ defn town-step(s in): if(s.stroll stroll-keys(stroll-step(s in) in) above-step(s
 defn above-step(s in):
   s =: follow-step(s in)
   s =: cam-step(s in s.over)
-  s =: aimed(s in)
+  s =: spot-step(aimed(s in) in)
   s =: keys-step(s in)
   =>: hand-step(s in)
 
@@ -247,7 +253,7 @@ defn update(s in):
   s =: if(((s.sown == paved(s)) || in.mouse.down || seq(s.due) || s.after) s merge(s hash-map("sown" paved(s) "grass" grass-view(s look-params(s)))))
   s =: meet-step(incense-step(folk-step(room-step(life-step(s dt) dt) dt) dt))
   # Saved a moment after the last change.
-  save =: not(s.saved) && nil?(s.stroke) && nil?(s.pull) && nil?(s.heap) && ((s.t - s.edited) > 1.5)
+  save =: not(s.saved) && nil?(s.stroke) && nil?(s.pane) && nil?(s.pull) && nil?(s.heap) && ((s.t - s.edited) > 1.5)
   s =: if(save assoc(s "saved" true) s)
   look =: look-params(s)
   s =: if((s.looked == look) s assoc(s "grass" assoc(s.grass "params" merge(s.grass.params look.params {"sandy" sandy-of(s)}))))
