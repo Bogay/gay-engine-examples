@@ -19,6 +19,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Draw, plant, rub out | hold the left button and move; a click stands for one house |
 | Tools | keys 1 to 9, 0 and - or the seals on the left: houses, path, river, rice field, fence, trees, floors, rub out, pull, castle, hill |
 | Pull | tool 9: a row, path, river or fence bends after the hand; Shift moves all of it; a tree is moved |
+| Things on a house's walls | in Yazd, key = or the last seal on the left: windows, niches, awnings and lamps, chosen in the row beside the seal (or with = again). A click on a wall sets one there, a drag moves it, a click on one gives it its next form, and dragged off the wall it is gone |
 | Go on with a row | start at its end; back at its own start it closes into a ring |
 | Castle | tool 0: a turret stands on every corner. Close it for a keep, taller in a wider ring; take a path through for a gate, a river round it for a moat |
 | Drying racks | tool 0 in the Dong village, which has no castle: racks for rice on the stalk, with a gate where a path goes through. On the turf farm they are racks for fish, in Santa's village strings of lights, on the base on Silica beacons with a rope |
@@ -144,6 +145,11 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   `edo/print` lays the inks over each other like coloured glass, so that blue over yellow comes out green.
 - **Pulling** (`src/52-pull.ys`) moves a line's points after the hand, less the further along the line
   they are, lays them in even steps again and plans that line anew, a step when the last one stands.
+- **What the player puts on walls** (`src/35-panes.ys`, the hand in `src/53-panes.ys`) follows three rules: a thing belongs to one
+  wall and changes neither the house nor its neighbours, what finds no room can't be put there, and all that handles it is shared.
+  A house's walls are flat faces, so a thing with depth is cut out of them as an outline and its sides and back are set in; one
+  that hangs only takes its place. They are kept with the row, so that saving, undo and more floors keep them. A culture
+  says in `"panes"` what its walls are and lists the forms (`src/05-culture.ys`); without that key it has no such tool.
 - **Houses are quads made in YS** (`src/30-kit.ys`, `plugins/edo/20-house.ys`), 150 to 300 each, their ends
   slanted so that roofs meet at a corner. There is no model and no texture: the uvs say what a side
   is made of and where on it a pixel is, in metres, and one shader draws tiles, boards, paper,
@@ -263,6 +269,7 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   along it is looked for in `plugins/yazd/40-finds.ys`.
 - **A house is closed to the lane and open to its yard** (`plugins/yazd/20-house.ys`), with a high niche, windows of coloured panes, domes on a
   flat roof, and on many of them a wind tower. Those have four or eight sides, as [Wikipedia](https://en.wikipedia.org/wiki/Windcatcher) says of Yazd's.
+- **Its walls take windows, niches, awnings and lamps** from the player (`plugins/yazd/21-panes.ys`). What they are after is in `references/yazd.md`.
 - **The wall is a caravanserai's** (`plugins/yazd/24-inn.ys`), with one gate, and rooms round a court when it closes.
 - **One house alone** looks at more than houses: a kind of piece that is `"noted"` tells it of itself, as a well does (`plugins/yazd/28-lone.ys`).
 - **The land is desert** by the key `"land"`: sand with ripples, gravel and dry herbs in the ground's shader. In winter no snow lies (`"snow"`).
@@ -413,7 +420,7 @@ tells more about [sangaku](https://www.ndl.go.jp/math/s1/c5.html).
 with hills and rivers, and asks of each whether everything stands on the ground, stairs lie where a path is steep, water lies
 level but for its falls, fields lie on their slopes and out of the way of paths and houses, nobody walks on air, and undo and a saved town
 give the same back. `python3 tools/eaveline_hunt.py` tries as many as there is time for, and cuts a town that breaks a rule down to
-the steps that do it. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/piers.ys` whether paths meet on their piers in the water, `tests/closed.ys` whether
+the steps that do it. `tests/panes.ys` asks whether what the player puts on walls stays where it was put and is refused where there is no room. `tests/bridges.ys` asks whether bridges end on dry land at any slant, `tests/piers.ys` whether paths meet on their piers in the water, `tests/closed.ys` whether
 boats and bridges are in one piece, and `python3 tools/eaveline_loose.py` asks the same of every small model and lists what isn't. `python3 tools/eaveline_names.py` looks for a culture's name in `src/`, where none belongs. `python3 tools/eaveline_core.py` looks whether the files that build a town know of the games, the walk or the album, which they shouldn't. `python3 tools/eaveline_fonts.py check` looks for seals
   that their font has no sign for.
 
