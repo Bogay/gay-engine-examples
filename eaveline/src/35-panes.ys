@@ -1,0 +1,168 @@
+!ys-0
+
+# Windows that the player cuts into a wall. A culture that has them says in "panes" (src/05-culture.ys) where its
+# houses have flat walls and what its windows are like; a row keeps them as
+#
+#   line.windows [[lot side u y form] ...]
+#
+# `lot` is the piece's name in its row, `side` 0 its front, 1 its back, 2 and 3 its ends, u and y the middle of the
+# window in centimetres: along the wall from the wall's own middle and up from the floor.
+#
+# A house is made anew from its row whenever something changes, so nothing is ever cut out of a mesh that
+# stands: the wall is made whole, and each window is taken out of its faces before they become a mesh. Where a
+# window was before, there is wall again by itself.
+
+# ---- cutting flat faces
+
+# Corners are [u y s t]: a place on the wall, and the uvs there.
+defn side-by(a b p): ((b.0 - a.0) * (p.1 - a.1)) - ((b.1 - a.1) * (p.0 - a.0))
+
+# What of a face with corners all the way round, bent nowhere inward, is left (k 1) or right (k -1) of the line a b.
+defn half-face(face a b k):
+  one =:
+    fn([p q]):
+      dp =: k * side-by(a b p)
+      dq =: k * side-by(a b q)
+      cross =: when(((dp * dq) < 0) let([m (dp / (dp - dq))] mapv(\(_1 + ((_2 - _1) * m)) p q)))
+      =>: concat(when((dp >= 0) vector(p)) when(cross vector(cross)))
+  =>: vec(mapcat(one map(vector face concat(rest(face) vector(first(face))))))
+
+defn face-area(face):
+  =>: if((count(face) < 3) 0 (0.5 * reduce(+ 0 map(\(side-by(first(face) _1 _2)) rest(face) drop(2 face)))))
+
+SCRAP =: 0.00002       # square metres that nobody misses
+
+# A face without what lies within the outline: [the parts that are left, how much went].
+defn face-without(face outline):
+  loop [left face edges partition(2 1 conj(outline first(outline))) out []]:
+    a b =: first(edges)
+    if (empty?(edges) || (face-area(left) < SCRAP)):
+      then: vector(out face-area(left))
+      else:
+        beyond =: half-face(left a b -1)
+        =>: recur(half-face(left a b 1) rest(edges) if((face-area(beyond) > SCRAP) conj(out beyond) out))
+
+# ---- faces of a wall
+
+# A quad's corners on the wall f, each [u y s t out]. `out` is how far it stands off the wall.
+defn on-wall(f q):
+  =>:
+    mapv _ range(4):
+      fn(i):
+        x =: nth(q.0 (i * 3)) - f.a.0
+        z =: nth(q.0 ((i * 3) + 2)) - f.a.1
+        =>: vector(((x * f.d.0) + (z * f.d.1)) nth(q.0 ((i * 3) + 1)) nth(q.1 (i * 2)) nth(q.1 ((i * 2) + 1)) ((x * f.n.0) + (z * f.n.1)))
+
+# Two corners that lie in one place are one.
+defn without-doubles(face):
+  same? =: \((abs((_1.0 - _2.0)) < 0.0005) && (abs((_1.1 - _2.1)) < 0.0005))
+  out =: reduce(\(if((seq(_1) && same?(peek(_1) _2)) _1 conj(_1 _2))) [] face)
+  =>: if(((count(out) > 1) && same?(peek(out) first(out))) pop(out) out)
+
+# A face on the wall as quads, `out` off it.
+defn wall-quads(f face out):
+  face =: without-doubles(face)
+  n =: count(face)
+  =>:
+    for [i range(1 (n - 1) 2)]:
+      at =: mapv(\(nth(face _)) vector(0 i (i + 1) min((n - 1) (i + 2))))
+      =>: vector(vec(mapcat(\(on-face(f _.0 _.1 out)) at)) vec(mapcat(\(vector(_.2 _.3)) at)))
+
+defn mat-of(q): int(floor((nth(q.1 1) / 16)))
+defn box-round(pts): vector(apply(min map(first pts)) apply(max map(first pts)) apply(min map(second pts)) apply(max map(second pts)))
+defn apart?(a b): (a.1 <= b.0) || (b.1 <= a.0) || (a.3 <= b.2) || (b.3 <= a.2)
+
+IN-WALL =: 0.025       # what stands no farther off is the wall itself,
+ON-WALL =: 0.06        # and this far something painted or laid on it, which gives way to a window
+
+# The faces of a body by the wall f: [those that have nothing to do with it, those on it or before it]. Of the
+# latter {"q" the quad "at" its corners "box" round them "lo" "hi" how far off the wall they are}.
+defn wall-face-of(f q):
+  at =: on-wall(f q)
+  outs =: mapv(\(nth(_ 4)) at)
+  =>: hash-map("q" q "at" at "box" box-round(at) "lo" apply(min outs) "hi" apply(max outs))
+defn by-wall(f body):
+  # Most of a house is nowhere near: one corner tells.
+  far? =: fn([q] let([p q.0] ((((p.0 - f.a.0) * f.n.0) + ((p.2 - f.a.1) * f.n.1)) < -0.5)))
+  faces =: mapv(\(if(far?(_) _ wall-face-of(f _))) body)
+  on? =: \(map?(_) && (_.hi > -0.01) && (_.lo < 0.6))
+  =>: vector(mapv(\(if(map?(_) _.q _)) remove(on? faces)) filterv(on? faces))
+
+# The faces by a wall without a window with this outline, or nil where it finds no room: all of it has to lie on
+# bare wall of a material in `walls`, with nothing before it.
+defn cut-wall(f faces outline walls):
+  room =: box-round(outline)
+  one =:
+    fn([kept gone blocked] face):
+      cond:
+        blocked: vector(kept gone true)
+        apart?(room face.box): vector(conj(kept face) gone false)
+        ((face.hi < IN-WALL) && contains?(walls mat-of(face.q))):
+          # Where its corners go round the other way it is seen from behind.
+          left took =: if((face-area(face.at) > 0) face-without(face.at outline) vector(nil 0))
+          =>: vector(if((took > 0) into(kept mapcat(\(map(partial(wall-face-of f) wall-quads(f _ face.lo))) left)) conj(kept face)) (gone + took) false)
+        ((face.hi < ON-WALL) && ((face.hi - face.lo) < 0.005)): vector(kept gone contains?(walls mat-of(face.q)))
+        else: vector(kept gone true)
+  kept gone blocked =: reduce(one vector([] 0 false) faces)
+  =>: when((not(blocked) && (gone > (face-area(outline) * 0.985))) kept)
+
+# ---- a window
+
+# The sides of a hole from the wall to `deep` behind it, of `mat`.
+defn reveal(f outline mat deep):
+  =>:
+    for [[a b] partition(2 1 conj(vec(outline) first(outline)))]:
+      long =: p-dist(a b)
+      =>: quad(mat on-face(f a.0 a.1 0) on-face(f a.0 a.1 (0 - deep)) on-face(f b.0 b.1 (0 - deep)) on-face(f b.0 b.1 0) 0 deep 0 min(long 15))
+
+# What is seen at its back; its uvs count from the middle of its foot.
+defn pane-back(f outline mat deep):
+  u0 u1 y0 _ =: box-round(outline)
+  m =: (mat * 16) + 0.5
+  mid =: (u0 + u1) / 2
+  =>: wall-quads(f mapv(\(vector(_.0 _.1 (_.0 - mid) (m + (_.1 - y0)))) outline) (0 - deep))
+
+defn panes-of(culture): get-in(CULTURES [culture "panes"])
+defn outline-at(form u y): mapv(\(vector((_.0 + u) (_.1 + y))) form.outline)
+
+# The wall `side` of a house and the middle of a window [side u y form] on it.
+defn wall-of(p side): let([walls panes-of(p.culture).walls] get(walls(p) side))
+defn pane-at(f w): vector(((f.len / 2) + (nth(w 1) / 100.0)) (nth(w 2) / 100.0))
+
+# The faces by a wall f of a house p with a window [side u y form] in it, or nil.
+defn with-pane(p f faces w):
+  own =: panes-of(p.culture)
+  form =: get(own.forms nth(w 3))
+  when form:
+    u y =: pane-at(f w)
+    outline =: outline-at(form u y)
+    left =: cut-wall(f faces outline own.mats)
+    =>: when(left into(left map(partial(wall-face-of f) concat(reveal(f outline form.sides form.deep) pane-back(f outline form.back form.deep) let([more form.more] when(more more(f u y)))))))
+defn with-panes(p f faces ws): reduce(\(with-pane(p f _1 _2) || _1) faces ws)
+
+# A shape with the windows of its house. One that finds no room, as where a floor was taken off, isn't
+# seen, but its row keeps it.
+defn paned(p shape):
+  one =:
+    fn(body [side ws]):
+      f =: wall-of(p side)
+      =>:
+        if f:
+          then:
+            off on =: by-wall(f body)
+            =>: into(off map(\(_.q) with-panes(p f on ws)))
+          else: body
+  =>: if(seq(p.windows) assoc(shape "body" reduce(one vec(shape.body) group-by(first p.windows))) shape)
+
+# ---- a row's windows
+
+MOST-PANES =: 400      # in one row
+
+defn pane-ok?(w): vector?(w) && (count(w) == 5) && string?(w.0) && seq(w.0) && (count(w.0) < 24) && every?(int? rest(w)) && num?(w.1 0 3) && num?(w.2 -2000 2000) && num?(w.3 0 2000) && num?(w.4 0 7)
+defn panes-ok?(v): vector?(v) && seq(v) && (count(v) <= MOST-PANES) && every?(pane-ok? v)
+
+# A piece with the windows that its row has for it.
+defn own-panes(line p):
+  lot =: when(seq(line.windows) subs(p.key (count(line.id) + 1)))
+  mine =: when(lot vec(keep(\(when((_.0 == lot) subvec(_ 1))) line.windows)))
+  =>: if(seq(mine) assoc(p "windows" mine) dissoc(p "windows"))

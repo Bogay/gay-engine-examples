@@ -1,0 +1,232 @@
+!ys-0
+
+# The hand that cuts windows (src/35-panes.ys): a click on a bare wall makes one, dragging it moves it along the wall
+# or to another, a click on one gives it another form, and one that is dragged off every wall is gone.
+#
+#   s.pane  {"id" line "n" its place in line.windows "off" [u y] from the pointer to its middle "new" "moved" "gone"}
+#   s.spot  what the pointer is on while the tool is in hand: {"p" piece "side" "u" "y"}, u from the wall's
+#           middle, with "n" the window that is there, or "fits" whether a new one would find room
+
+defn pane-tool?(s): (s.tool == "window") && panes-of(s.culture)
+
+# The wall under the pointer: of the piece that is met first, the side on which the ray comes in.
+defn wall-hit(s in):
+  ray =: cam3-ray(s.cam in.mouse.x in.mouse.y W H)
+  # A crown before a wall is no reason not to reach it.
+  p =: aim-at(assoc(s "trees" []) ray).piece
+  walls =: when((p && of-kind(p "paned")) panes-of(p.culture).walls)
+  when walls:
+    c =: cos(p.yaw)
+    n =: sin(p.yaw)
+    x =: ray.origin.0 - p.at.0
+    z =: ray.origin.2 - p.at.2
+    o =: vector(((x * c) - (z * n)) (ray.origin.1 - p.at.1) ((x * n) + (z * c)))
+    d =: vector(((ray.dir.0 * c) - (ray.dir.2 * n)) ray.dir.1 ((ray.dir.0 * n) + (ray.dir.2 * c)))
+    one =:
+      fn([side f]):
+        go =: (d.0 * f.n.0) + (d.2 * f.n.1)
+        t =: when((go < -0.0001) ((((f.a.0 - o.0) * f.n.0) + ((f.a.1 - o.2) * f.n.1)) / go))
+        when (t && (t > 0)):
+          u =: (((o.0 + (d.0 * t)) - f.a.0) * f.d.0) + (((o.2 + (d.2 * t)) - f.a.1) * f.d.1)
+          y =: o.1 + (d.1 * t)
+          =>: when(((0 <= u <= f.len) && (0 <= y <= f.high)) hash-map("t" t "p" p "side" side "u" (u - (f.len / 2)) "y" y))
+    hits =: keep(one walls(p))
+    =>: when(seq(hits) apply(min-key \(_.t) hits))
+
+# What a window may do on the wall it is over: keep within its edges.
+defn on-this-wall(hit form u y):
+  f =: wall-of(hit.p hit.side)
+  u0 u1 y0 y1 =: box-round(form.outline)
+  half =: f.len / 2
+  =>: vector(clamp(u min(0 ((0.2 - half) - u0)) max(0 ((half - 0.2) - u1))) clamp(y (0.25 - y0) max((0.25 - y0) ((f.high - 0.2) - y1))))
+
+# A window comes to the height of another one of its row, and over or under one of its house, when it is near that.
+SNAP =: 14             # centimetres
+defn snapped(windows lot side u y):
+  others =: filter(\(_.1 == side) windows)
+  near =: fn([v vs] let([best (when (seq vs) (apply min-key (fn [o] (abs (- o v))) vs))] if((best && (abs((best - v)) < SNAP)) best v)))
+  =>: vector(near(u map(\(_.2) filter(\(_.0 == lot) others))) near(y map(\(_.3) others)))
+
+defn lot-of(p): subs(p.key (count(p.line) + 1))
+defn cm(v): int(floor(((v * 100) + 0.5)))
+
+# A house by one of its walls with these windows, while the hand is at it, so that each step of a window costs
+# only that window:
+#
+#   s.bare  {"of" its piece without windows "shape" as its row alone makes it "with" [side others]
+#            "off" "on" its faces by that wall "ready" [windows body] what the last step made of it}
+defn bare-of(p): dissoc(p "windows" "shape")
+defn bare-house(s p side others):
+  of =: bare-of(p)
+  same =: when((s.bare && (s.bare.of == of)) s.bare)
+  if (same && (same.with == vector(side others))):
+    then: same
+    else:
+      shape =: if(same same.shape let([build get-in(ours(p "kinds") [p.kind "shape"])] build(of)))
+      f =: wall-of(p side)
+      off on =: if(f by-wall(f vec(paned(assoc(p "windows" others) shape).body)) [[] []])
+      =>: hash-map("of" of "shape" shape "with" vector(side others) "off" off "on" on)
+
+# The same with one more window [side u y form] in that wall, or nil where it finds no room.
+defn with-one(bare p w):
+  f =: wall-of(p w.0)
+  on =: when(f with-pane(p f bare.on w))
+  =>: when(on assoc(bare "ready" vector(set(conj(bare.with.1 w)) into(bare.off map(\(_.q) on)))))
+
+# Whether a window finds room in a house beside its others.
+defn room-for-pane?(s p w others): some?(with-one(bare-house(s p w.0 others) p w))
+
+# The shape of a house that the hand has made already, or nil.
+defn ready-shape(s p):
+  bare =: s.bare
+  =>: when((bare && bare.ready && (bare.ready.0 == set(p.windows)) && (bare.of == bare-of(p))) assoc(bare.shape "body" bare.ready.1))
+
+defn others-of(line lot n): vec(keep-indexed(\(when(((_1 != n) && (_2.0 == lot)) subvec(_2 1))) line.windows))
+
+# The window under a place on a wall: its number in its row.
+defn pane-under(line hit):
+  forms =: panes-of(hit.p.culture).forms
+  lot =: lot-of(hit.p)
+  within =:
+    fn(w):
+      form =: get(forms w.4)
+      u0 u1 y0 y1 =: box-round(form.outline)
+      du =: hit.u - (w.2 / 100.0)
+      dy =: hit.y - (w.3 / 100.0)
+      =>: (w.0 == lot) && (w.1 == hit.side) && (u0 <= du <= u1) && (y0 <= dy <= y1)
+  =>: first(keep-indexed(\(when(within(_2) _1)) line.windows))
+
+# What the pointer is on, for the hand and for the outline it shows.
+defn spot-step(s in):
+  if (pane-tool?(s) && nil?(s.over) && nil?(s.pane)):
+    then:
+      hit =: wall-hit(s in)
+      line =: when(hit get(s.lines hit.p.line))
+      n =: when(line pane-under(line hit))
+      s =: if(line assoc(s "bare" bare-house(s hit.p hit.side others-of(line lot-of(hit.p) n))) s)
+      spot =:
+        cond:
+          nil?(line): nil
+          n: assoc(hit "n" n)
+          else: new-spot(s line hit)
+      =>: assoc(s "spot" spot)
+    else: if((s.spot || s.bare) merge(s hash-map("spot" nil "bare" when(s.pane s.bare))) s)
+
+defn new-spot(s line hit):
+  form =: first(panes-of(s.culture).forms)
+  u y =: on-this-wall(hit form hit.u hit.y)
+  u y =: snapped(line.windows lot-of(hit.p) hit.side cm(u) cm(y))
+  w =: vector(hit.side u y 0)
+  =>: merge(hit hash-map("w" w "fits" ((count(line.windows) < MOST-PANES) && room-for-pane?(s hit.p w others-of(line lot-of(hit.p) nil)))))
+
+# The row with other windows. Only the houses whose windows changed are made anew.
+defn set-panes(s id windows):
+  line =: get(s.lines id)
+  line =: if(seq(windows) assoc(line "windows" vec(windows)) dissoc(line "windows"))
+  was =: get(s.plan id)
+  now =: mapv(\(if(of-kind(_ "paned") own-panes(line _) _)) was)
+  s =: merge(s hash-map("lines" assoc(s.lines id line) "plan" assoc(s.plan id now) "stale" true))
+  =>: reduce(want-piece s remove(nil? map(\(when((_1 != _2) _2)) was now)))
+
+defn start-pane(s):
+  spot =: s.spot
+  line =: when(spot get(s.lines spot.p.line))
+  cond:
+    nil?(spot): s
+    spot.n:
+      w =: nth(line.windows spot.n)
+      =>: merge(remember(s) hash-map("pane" hash-map("id" line.id "n" spot.n "off" vector(((w.2 / 100.0) - spot.u) ((w.3 / 100.0) - spot.y)))))
+    spot.fits:
+      w =: into(vector(lot-of(spot.p)) spot.w)
+      s =: set-panes(remember(s) line.id conj((line.windows || []) w))
+      =>: merge(s hash-map("leaf" "tok" "pane" hash-map("id" line.id "n" count(line.windows) "new" true "off" vector(((w.2 / 100.0) - spot.u) ((w.3 / 100.0) - spot.y)))))
+    else: s
+
+# How far the hand goes, in metres on the wall, before a window comes along.
+PANE-SLACK =: 0.12
+
+defn drag-pane(s in):
+  k =: s.pane
+  line =: get(s.lines k.id)
+  hit =: when(nil?(sheet-under(s in.mouse)) wall-hit(s in))
+  w =: nth(line.windows k.n)
+  form =: get(panes-of(s.culture).forms w.4)
+  if nil?(hit):
+    then: assoc(s "pane" merge(k {"gone" true "moved" true}))
+    else:
+      to =: get(s.lines hit.p.line)
+      lot =: lot-of(hit.p)
+      u y =: on-this-wall(hit form (hit.u + k.off.0) (hit.y + k.off.1))
+      here =: (to.id == line.id) && (lot == w.0) && (hit.side == w.1)
+      others =: vec(keep-indexed(\(when(((to.id != line.id) || (_1 != k.n)) _2)) to.windows))
+      far =: not(here) || (clojure::math/hypot((u - (w.2 / 100.0)) (y - (w.3 / 100.0))) > if(k.moved 0.005 PANE-SLACK))
+      u y =: snapped(others lot hit.side cm(u) cm(y))
+      new =: vector(lot hit.side u y w.4)
+      s =: assoc(s "pane" dissoc(k "gone"))
+      cond:
+        # The next step waits until the house of the last one stands.
+        (not(far) || (new == w) || (here && contains?(s.queue hit.p.key))): s
+        else:
+          bare =: bare-house(s hit.p hit.side others-of(to lot if((to.id == line.id) k.n nil)))
+          made =: with-one(bare hit.p subvec(new 1))
+          s =: assoc(s "bare" (made || bare))
+          =>: if(made move-pane(s line to k new) s)
+
+defn move-pane(s line to k new):
+  if (line.id == to.id):
+    then: set-panes(assoc-in(s ["pane" "moved"] true) line.id assoc(line.windows k.n new))
+    else:
+      s =: set-panes(s line.id without-nth(line.windows k.n))
+      s =: set-panes(s to.id conj((to.windows || []) new))
+      =>: merge(s hash-map("pane" merge(k hash-map("id" to.id "n" count(to.windows) "moved" true))))
+
+defn without-nth(v n): into(subvec(v 0 n) subvec(v (n + 1)))
+
+defn end-pane(s):
+  k =: s.pane
+  line =: get(s.lines k.id)
+  s =: merge(s hash-map("pane" nil "bare" nil "saved" false "edited" s.t))
+  cond:
+    k.gone: assoc(set-panes(s k.id without-nth(line.windows k.n)) "leaf" "tok")
+    (k.moved || k.new): s
+    else: next-form(s line k.n)
+
+# The window in the next form that finds room, a little to one side when need be.
+PANE-ASIDE =:: [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45]
+defn next-form(s line n):
+  w =: nth(line.windows n)
+  p =: first(filter(\(_.key == str(line.id "/" w.0)) get(s.plan line.id)))
+  forms =: panes-of(s.culture).forms
+  others =: others-of(line w.0 n)
+  tries =:
+    for [k range(1 count(forms)) by PANE-ASIDE]:
+      i =: rem((w.4 + k) count(forms))
+      u y =: on-this-wall(hash-map("p" p "side" w.1) nth(forms i) ((w.2 / 100.0) + by) (w.3 / 100.0))
+      =>: vector(w.0 w.1 cm(u) cm(y) i)
+  new =: when(p first(filter(\(room-for-pane?(s p subvec(_ 1) others)) tries)))
+  =>: if(new assoc(set-panes(s line.id assoc(line.windows n new)) "leaf" "tok") s)
+
+# ---- the outline under the pointer
+
+defn pane-outline(p w):
+  f =: wall-of(p w.0)
+  form =: get(panes-of(p.culture).forms w.3)
+  u y =: pane-at(f w)
+  c =: cos(p.yaw)
+  n =: sin(p.yaw)
+  at =: fn([q] let([[x y z] on-face(f q.0 q.1 0.07)] vector((p.at.0 + (x * c) + (z * n)) (p.at.1 + y) ((p.at.2 - (x * n)) + (z * c)))))
+  pts =: outline-at(form u y)
+  =>: vector(hash-map("ribbon" vec(mapcat(at conj(pts first(pts)))) "width" 0.07 "facing" let([[a b] f.n] vector(((a * c) + (b * n)) 0 ((b * c) - (a * n)))) "fog" false))
+
+defn pane-view(s):
+  k =: s.pane
+  spot =: s.spot
+  held =: when(k nth(get-in(s ["lines" k.id "windows"]) k.n nil))
+  lit =: \(mapv(fn([cmd] assoc(cmd "color" _2)) _1))
+  =>:
+    cond:
+      s.photo: nil
+      held: let([p first(filter(\(_.key == str(k.id "/" held.0)) get(s.plan k.id)))] when(p lit(pane-outline(p subvec(held 1)) if(k.gone "#c8442e" "#fbf3dc"))))
+      (spot && spot.n): lit(pane-outline(spot.p subvec(nth(get-in(s ["lines" spot.p.line "windows"]) spot.n) 1)) "#fbf3dc")
+      spot: lit(pane-outline(spot.p spot.w) if(spot.fits "#fbf3dc" "#c8442e"))
+      else: nil
