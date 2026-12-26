@@ -74,6 +74,8 @@ defn factory-new(kinds):
   ks =: reduce-kv(\(assoc(_1 _2 factory-kind(_3))) {} kinds)
   =>: hash-map("t" 0 "kinds" ks "machines" [] "lines" [] "wheel" {} "eaten" {} "signals" {} "wakes" 0 "changed" [])
 
+defn factory-impl-more(ids id): conj((ids || []) id)
+
 # Wakes machine id at tick t (the next tick at the soonest), unless it wakes
 # before that anyway. "wheel" keeps who wakes at each tick; a machine woken
 # earlier than planned finds its later place in the wheel out of date and
@@ -84,8 +86,8 @@ defn factory-impl-wake(f id t):
   if (m.next && (m.next <= at)):
     =>: f
     else:
-      wheel =: f.wheel
-      =>: assoc(f "machines" assoc(f.machines id assoc(m "next" at)) "wheel" assoc(wheel at conj(get(wheel at []) id)))
+      f =: assoc-in(f ["machines" id "next"] at)
+      =>: update-in(f ["wheel" at] factory-impl-more id)
 
 # Adds a machine of a kind whose top left corner is at x, y (in tiles; the
 # plugin only keeps it for the drawing). Its id is the number of machines
@@ -219,8 +221,8 @@ defn factory-impl-room(l):
 
 defn factory-impl-put(f id item):
   l =: nth(f.lines id)
-  l2 =: assoc(l "items" conj(conj(l.items f.t) item) "carried" (get(l "carried" 0) + 1))
-  f2 =: assoc(f "lines" assoc(f.lines id l2) "changed" conj(f.changed id))
+  l2 =: assoc(l "items" conj(l.items f.t item) "carried" (get(l "carried" 0) + 1))
+  f2 =: update-in(assoc-in(f ["lines" id] l2) ["changed"] conj id)
   =>: if((l.head == count(l.items)) factory-impl-wake(f2 l.to factory-impl-arrives(l2)) f2)
 
 defn factory-impl-get(f id):
@@ -228,7 +230,7 @@ defn factory-impl-get(f id):
   head =: l.head + 2
   cut =: (head >= 32) && ((head * 2) >= count(l.items))
   l2 =: assoc(l "items" if(cut vec(subvec(l.items head)) l.items) "head" if(cut 0 head) "off" f.t "full" false)
-  f2 =: assoc(f "lines" assoc(f.lines id l2) "changed" conj(f.changed id))
+  f2 =: update-in(assoc-in(f ["lines" id] l2) ["changed"] conj id)
   =>: if(l.full factory-impl-wake(f2 l.from factory-impl-room(l2)) f2)
 
 # ---- a machine's turn ----
@@ -253,7 +255,7 @@ defn factory-impl-exit(f m port):
         room =: when(l factory-impl-room(l))
         cond:
           not(l): vector(nil f m)
-          not(room): recur((i + 1) assoc(f "lines" assoc(f.lines id assoc(l "full" true))) m)
+          not(room): recur((i + 1) if(l.full f assoc-in(f ["lines" id "full"] true)) m)
           (room <= f.t): vector(id f m)
           else: recur((i + 1) f factory-impl-sooner(m room))
 
@@ -385,7 +387,7 @@ defn factory-impl-turn(f id):
       # What it just used or sent may have made room for what it turned away.
       again =: (m4.refused && (sent || (m3.making && not(b.1.making)))) || (sent && not(m4.making) && seq(k.makes))
       m5 =: factory-impl-sooner(factory-impl-sooner(m4 m4.done) when(again (f.t + 1)))
-      f2 =: assoc(c.0 "machines" assoc(c.0.machines id dissoc(m5 "wake" "refused" "ate")) "wakes" (f.wakes + 1) "eaten" reduce(\(assoc(_1 _2 (get(_1 _2 0) + 1))) f.eaten m5.ate))
+      f2 =: assoc(assoc-in(c.0 ["machines" id] dissoc(m5 "wake" "refused" "ate")) "wakes" (f.wakes + 1) "eaten" reduce(\(assoc(_1 _2 (get(_1 _2 0) + 1))) f.eaten m5.ate))
       =>: if(m5.wake factory-impl-wake(f2 id m5.wake) f2)
 
 # One tick: the machines that have something to do now take their turns. The
