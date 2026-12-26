@@ -386,7 +386,7 @@ nothing in it is run.
 
 A short link (`src/71-link.ys`) is the address of a code of eight letters, under which the server in `eaveline-post/` keeps the town.
 The game sends the town only when the player has turned it on, and waits five seconds at most; without an answer the card is saved without the small stamp.
-Of a stamp on a picture only the code is used, never its address: the game asks the server that `servers` in `main.ys` names. To try it with your own:
+Of a stamp on a picture only the code is used, never its address: the game asks the server that `http: servers` in `main.ys` names. To try it with your own:
 
 ```bash
 gay-server run eaveline-post &       # http://127.0.0.1:8791
