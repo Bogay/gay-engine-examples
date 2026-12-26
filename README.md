@@ -61,7 +61,7 @@ order: 1                      # place in the gallery (games without one go last,
                               # (kind: shader: a shader-* example, on /shaders/, --kind shader)
 # online: relay              # its online mode uses the relay's lobby: on the website it is
                               # started with ?relay=<the relay in the site's /servers.json>
-# servers: [gloamwell-hall]  # config `servers:` names the website runs: each one /servers.json
+# servers: [gloamwell-hall]  # config `http: servers:` names the website runs: each one /servers.json
                               # has is passed as ?server.NAME=URL
 shot:                         # the screenshot: `gay shot` after this input
   steps: ["30", "1 enter", "120 right"]    # tools/make_input.ys's steps, or

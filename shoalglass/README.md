@@ -23,7 +23,7 @@ Get enough fish home (the dots on the panel: gold are home, red were lost) to wi
 - **On a desktop** (Windows, macOS, Linux on X11 or XWayland): every pond, the spring, the
   well and each heron is a window of its own, see-through and without a frame. The main window
   is a small panel at the top of the play area, which is the middle of the primary monitor. The
-  config's `window-moves: true` makes the game run through XWayland on a Wayland desktop, so
+  config's `window: {moves: true}` makes the game run through XWayland on a Wayland desktop, so
   it can place its windows.
 - **In a browser** the windows are popups when the browser allows them, and otherwise frames
   on the page that drag the same way (`?windows=desk` or `?windows=popup` picks one).
