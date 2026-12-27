@@ -11,10 +11,11 @@ LONGEST =: 400000           # a large works on the open land has hundreds of mac
 
 defn bends(tiles): mapv(\(vector(int(floor(_.0)) int(floor(_.1)))) corners(tiles))
 
-defn works-line(s):
+defn works-line(s): str(MARK " " works-json(s))
+defn works-json(s):
   belts =: mapv(\(vector(_.from _.to bends(_.tiles))) s.layout.belts)
   machines =: mapv(\(vector(_.id _.kind _.at.0 _.at.1)) s.layout.machines)
-  =>: str(MARK " " json/dump(hash-map("orders" s.contract "machines" machines "belts" belts "rules" s.program)))
+  =>: json/dump(hash-map("orders" s.contract "machines" machines "belts" belts "rules" s.program))
 
 # ---- in ----
 
@@ -79,9 +80,13 @@ defn works-in(text):
   if (string?(text) && (count(text) <= LONGEST)):
     then:
       line =: last(filter(\(clojure::string/starts-with?(_ MARK)) mapv(clojure::string/trim clojure::string/split-lines(text))))
-      w =: when(line read-json(subs(line count(MARK))))
-      =>: when((map?(w) && string?(w.orders) && vector?(w.machines) && vector?(w.belts)) w)
+      =>: when(line works-of-json(subs(line count(MARK))))
     else: nil
+
+# A works written as JSON, or nil when it is none.
+defn works-of-json(text):
+  w =: when((count(text) <= LONGEST) read-json(text))
+  =>: when((map?(w) && string?(w.orders) && vector?(w.machines) && vector?(w.belts)) w)
 
 defn read-json(text): try(json/load(text) catch(Exception e nil))
 
@@ -89,25 +94,34 @@ defn read-json(text): try(json/load(text) catch(Exception e nil))
 # for. Undo brings back what stood there.
 defn paste-works(s text):
   w =: works-in(text)
-  cond:
-    nil?(w): note(s "There is no works in that text. Copy one with Copy report.")
-    nil?(get(s.data.contracts w.orders)): note(s "That works is for orders this game doesn't have.")
-    not(open?(s w.orders)): note(s str("That works is for " title-of(s.data w.orders) ", which is still closed."))
-    else: put-pasted(if((s.contract == w.orders) drop-tool(s) enter(s w.orders)) w)
+  why =: if(w works-problem(s w) "There is no works in that text. Copy one with Copy report.")
+  =>: if(why note(s why) put-up(s w nil))
 
-defn put-pasted(s w):
+# Why the player can't have this works, or nil.
+defn works-problem(s w):
+  cond:
+    nil?(get(s.data.contracts w.orders)): "That works is for orders this game doesn't have."
+    not(open?(s w.orders)): str("That works is for " title-of(s.data w.orders) ", which is still closed.")
+    else: nil
+
+# At its orders; origin says whose it is (src/70-share.ys).
+defn put-up(s w origin): put-pasted(if((s.contract == w.orders) drop-tool(s) enter(s w.orders)) w origin)
+
+defn put-pasted(s w origin):
   asked =:: {machines:: vec(keep(partial(machine-from s.data) w.machines)), belts:: belts-from-text(s.data w.belts)}
   layout =: sound-layout(s.data asked)
   rules =: rules-from(w.rules)
   program =: sound-program(s.data layout rules)
   left-out =: ((count(w.machines) + count(w.belts)) - (count(layout.machines) + count(layout.belts))) + lost-rules(w.rules program)
-  said =: if((left-out > 0) ["Pasted, but part of it can't stand here and was left out." 360 WAIT] ["Pasted. Undo brings your own works back." 240 GO])
+  put =: if(origin "Opened" "Pasted")
+  said =: if((left-out > 0) [str(put ", but part of it can't stand here and was left out.") 360 WAIT] [str(put ". Undo brings your own works back.") 240 GO])
   if too-dear?(s layout):
     then: note(s str("That works costs " rent(s.data layout) " coins, and you have " s.sh.pay "."))
-    else: put-asked(s layout program said)
+    else: put-asked(s layout program said origin)
 
-defn put-asked(s layout program said):
-  s =: change(s nil layout program)
+defn put-asked(s layout program said origin):
+  same =: (layout == s.layout) && (program == s.program)
+  s =: if(same s assoc(change(s nil layout program) "origin" origin))
   s =: if(s.data.open s again(s))
   =>: merge(s {"speed" 0 "page" "rules" "note" said})
 
