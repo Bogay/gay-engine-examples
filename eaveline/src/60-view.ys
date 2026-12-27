@@ -207,6 +207,28 @@ defn wells(s):
 defn lamps-of(still glows):
   =>: vec(mapcat(\(vector(_.1 (_.2 + get(glows _.0)) _.3)) filter(\(contains?(glows _.0)) mapcat(\(_.laid) still))))
 
+# The plots that are solid all over, and those in which the land ends in bare paper: `ground` in
+# src/55-look.ys begins to fade 50 m from the middle, or up to 6.5 m nearer.
+SOLID =: 43.5
+defn solid-plot(k):
+  far =: \(max(abs(_) abs((_ + PLOT))))
+  x z =: plot-at(k)
+  =>: p-dist([0 0] vector(far(x) far(z))) <= SOLID
+SOLID-PLOTS =: filterv(solid-plot range((PLOTS * PLOTS)))
+RIM-PLOTS =: vec(remove(solid-plot range((PLOTS * PLOTS))))
+
+# The houses from the nearest to the farthest, {town from at}: what one hides of another is then not
+# painted at all. They are sorted anew only when the camera has come some way, or the town changed.
+NEAR-STEP =: 3
+defn keep-near(s):
+  x _ z =: s.cam.camera3d
+  was =: s.near
+  off =: fn([[a b]] let([u (a - x) v (b - z)] ((u * u) + (v * v))))
+  =>:
+    if (was && identical?(was.from s.still.town) && (off(was.at) < (NEAR-STEP * NEAR-STEP))):
+      then: s
+      else: assoc(s "near" hash-map("from" s.still.town "at" vector(x z) "town" vec(sort-by(\(off(vector(_.pos.0 _.pos.2))) s.still.town))))
+
 # Called at the end of an update: keeps what is ready up to date.
 defn keep-still(s):
   busy =: seq(s.still.moving) || seq(s.still.saplings)
@@ -214,6 +236,7 @@ defn keep-still(s):
   over =: busy && (some(\(settled?(s _)) s.still.moving) || some(\((s.t - _.born) > 0.7) s.still.saplings))
   dug =: s.dug || s.stale
   s =: if((s.stale || over || (s.looked != look-params(s))) merge(s hash-map("still" still-view(s) "stale" false "dug" dug "looked" look-params(s))) s)
+  s =: keep-near(s)
   # The pictures of the ground follow a moment later: a big one drawn anew on
   # every update of a stroke is work that nobody sees.
   =>: if((s.dug && (nil?(s.ground) || ((s.t - s.ground.t) > 0.06))) merge(s hash-map("dug" false "ground" hash-map("t" s.t "marks" marks-view(s) "plots" plots-view(s) "wet" wet-plots(s)))) s)
@@ -336,18 +359,24 @@ defn world-view(s):
   live-props =: mapcat(fn([[e k]] when((k.3 > 0.02) map(\(assoc(_ 5 (nth(_ 5) * k.3))) shown(s e)))) growing)
   # What stood about a piece goes with it, unless the town is of another culture now.
   going =: mapcat(fn([[e k]] when(((k.2 > 0.03) && (e.p.culture == s.culture)) map(\(assoc(_ 5 (nth(_ 5) * k.2))) e.laid))) dying)
+  land =: \(styled(hash-map("mesh" plot-name(_) "pos" let([at plot-at(_)] vector(at.0 0 at.1))) "ground" soil))
+  # These are drawn in this order. The ground comes after what stands on it, so that the graphics card
+  # leaves out all of it that a house hides. Not so where the land ends, as one would see through it what
+  # is below. What may be see-through, or lies on the ground, comes after it.
   =>: concat(
     vector(
       hash-map("rect" sky-rect(s) "shader" look.shaders.backdrop "params" merge(sky-view(s) hash-map("night" s.dusk "moon" if(contains?(ours(s "moons") s.season) s.dusk 0))))
       hazy-cam(s)
       sun-view(s))
-    map(\(styled(hash-map("mesh" plot-name(_) "pos" let([at plot-at(_)] vector(at.0 0 at.1))) "ground" soil)) range((PLOTS * PLOTS)))
-    brush-view(s) hover-view(s) pane-view(s)
-    still.town still.crops still.rails
+    map(land RIM-PLOTS)
+    s.near.town
     mapcat(fn([[e k]] piece-view(look e k)) growing)
     mapcat(fn([[e k]] piece-view(look e k)) dying)
     still.props
     prop-batches(look concat(live-props going))
+    map(land SOLID-PLOTS)
+    brush-view(s) hover-view(s) pane-view(s)
+    still.crops still.rails
     still.trees
     when(seq(still.saplings) tree-batches(s look still.saplings))
     who-view(s look) folk-view(s look) fruit-view(s look)
