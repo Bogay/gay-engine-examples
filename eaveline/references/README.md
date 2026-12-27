@@ -15,6 +15,7 @@ What is known about the real places, and how far the game keeps to it. One file 
 | [santa.md](santa.md) | Santa's village, invented: log houses, sleigh and reindeer, where Santa comes from, what is free to use |
 | [base.md](base.md) | a base on an invented planet: silicon life as an idea, cabins, sky and weight, true stories, what to stay away from |
 | [reef.md](reef.md) | the invented shell town: what is true of the sea in it, and what is made up |
+| [sounds.md](sounds.md) | what each place sounds like, and what is behind it |
 | [people.md](people.md) | who may be met on a walk; it gives finds away |
 
 Every fact says how it is known: **read** (the page, photo or painting itself was looked at), **excerpt** (seen only in the text

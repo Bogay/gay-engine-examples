@@ -126,6 +126,8 @@ A test proves the pieces. Whether they look right only a shot says, so look at o
 - A piece needn't stand with its middle on its line: ask `span-of(p key other)`, not `half-of`, for what lies behind
   and before it. Houses of a line with `depth` differ in depth (`"deep"` in the piece, `depth-of` in `src/20-plan.ys`).
   Edo has neither, nor arcades (`src/41-arcade.ys`); Taiwan has all three, the castle town, Venice, Yazd, the Dong village, the turf farm, the shell town, Santa's village and the base on Silica the first two, and so has the stand-in "south" in `tests/cultures.ys`.
+- A sound is made in `tools/eaveline_sounds.py` (one function for each place) and named in the place's `85-sounds.ys`; the keys are in
+  `src/44-sound.ys`. `gay shot` prints `[sound] NAME` for each one that is played.
 - What is Edo's own goes in `plugins/edo/`, its names begin with `edo/`; Taiwan's in `plugins/taiwan/` with `taiwan/`, the castle town's in `plugins/europe/` with `europe/`, Venice's in `plugins/venice/` with `venice/`, Yazd's in `plugins/yazd/` with `yazd/`, the Dong village's in `plugins/dong/` with `dong/`, the turf farm's in `plugins/iceland/` with `iceland/`, the shell town's in `plugins/reef/` with `reef/`, Santa's village's in `plugins/santa/` with `santa/`, the base's in `plugins/planet/` with `planet/`. A plugin loads before `src/`: its functions may
   call the rules and the building kit, its values at the top of a file may not. `python3 tools/eaveline_names.py`
   finds a culture's name in `src/`. What the rules ask of a culture is listed in `src/05-culture.ys`; a new key goes
