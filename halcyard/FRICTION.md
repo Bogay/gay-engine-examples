@@ -186,3 +186,7 @@ reach an ending, with the way there. `tools/halcyard_story.ys` uses it in place 
 |---|---|---|
 | The whole check, over the same island | 1 min 1 s | 2.4 s |
 | When a visitor can get stuck | says that they can | also prints the moves that lead there |
+
+The check moved into the game's tests: `tests/ending.ys` walks the same moves with the engine's
+`explore` plugin, so `gay test` runs it and neither avgc nor typst is needed. `tools/halcyard_story.ys`
+named above is gone.
