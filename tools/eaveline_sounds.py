@@ -191,6 +191,27 @@ def reed(freq, n, voices=((1, 1),)):
     return (out + 0.05 * band(n, 800, 4000, 3)) * env
 
 
+def scrape(n, rate, loud, rings, seed, chance=0.35):
+    """What sticks and slips: a hinge, a throat. Many small knocks, `rate` a second and never quite even, that make a
+    few hollows ring: [pitch, how sharply] each. Rate and loudness go through points [when 0 to 1, value]."""
+    t = np.linspace(0, 1, int(RATE * n))
+    d = dice(seed)
+    knocks = np.zeros(len(t))
+    at = 0.0
+    while at < n:
+        i = int(at * RATE)
+        knocks[i] = 1 - chance * d.random()
+        at += (1 + chance * (d.random() - 0.5)) / np.interp(at / n, *zip(*rate))
+    knocks = np.convolve(knocks, np.hanning(9))[:len(t)] + 0.02 * d.standard_normal(len(t))
+    size = 2 * len(t)
+    out = 0
+    for f, sharp in rings:
+        tail = np.exp(-PI * f / sharp * secs(n)) * np.sin(2 * PI * f * secs(n))
+        out = out + np.fft.irfft(np.fft.rfft(knocks, size) * np.fft.rfft(tail, size), size)[:len(t)] * (300 / f) ** 0.5
+    out = out * np.interp(t, *zip(*loud))
+    return out / np.abs(out).max()
+
+
 def horn(freq, n, lips=6):
     """A cow's horn or a shell, blown: the more breath, the brighter."""
     t = secs(n)
@@ -243,9 +264,11 @@ def europe():
     yield "tok", oak(560, 1)
     # A beam comes down, and two blows drive the peg in.
     yield "house", mix(0.65, (0, 1, ring(0.4, [(118, 1, 18), (236, 0.5, 28)])), (0, 0.5, oak(280, 2)), (0.18, 0.55, oak(620, 3)), (0.33, 0.7, oak(680, 4)))
-    iron = lambda f, s: ring(0.5, [(f, 0.7, 13), (f * 1.47, 0.6, 16), (f * 2.09, 0.5, 20), (f * 3.4, 0.3, 30)]) + 0.2 * puff(0.5, 1500, 7000, 60, s)
-    chain = [(0.05 + 0.055 * i, 0.12 + 0.05 * (i % 3), iron(1500 + 170 * (i * 7 % 5), 10 + i)) for i in range(8)]
-    yield "gate", mix(1.3, *chain, (0.52, 1, ring(0.7, [(74, 1, 8), (150, 0.7, 13), (322, 0.3, 22)])), (0.52, 0.5, oak(210, 5)), (0.55, 0.16, iron(640, 6)))
+    # The two leaves of a gate groan on their hinges, meet under the arch, and the bar falls into its irons.
+    groan = scrape(0.75, [(0, 26), (0.35, 44), (0.7, 36), (1, 20)], [(0, 0), (0.15, 0.8), (0.6, 1), (1, 0)], ((210, 9), (470, 12), (890, 14), (1500, 16)), 10)
+    slam = mix(0.9, (0, 1, ring(0.8, [(62, 1, 7), (97, 0.8, 9), (171, 0.5, 14), (283, 0.3, 20)], 0.002)), (0, 0.5, puff(0.3, 90, 900, 22, 11)), (0.035, 0.45, ring(0.5, [(74, 1, 9), (133, 0.6, 14)], 0.002)))
+    bar = mix(0.5, (0, 1, oak(190, 12)), (0.09, 0.5, oak(230, 13)), (0, 0.1, ring(0.3, [(1130, 1, 24), (1790, 0.6, 32)])))
+    yield "gate", room(mix(1.7, (0, 0.4, groan), (0.72, 1, slam), (1.15, 0.55, bar)), 0.7, 0.4, 900)
     # A dulcimer: two wire strings under a small hammer.
     yield "note", mix(1.7, (0, 1, string(293.66, 1.7, 0.8, 0.9965, 0.1)), (0, 0.8, string(294.3, 1.7, 0.8, 0.9965, 0.1, 6)), (0, 0.15, oak(900, 7)))
     wood = band(AIR, 350, 2600, 11) * swell(AIR, (1, 2, 3, 5), 0.75, 12) + 0.7 * band(AIR, 90, 420, 13) * swell(AIR, (1, 2), 0.6, 14)
@@ -277,7 +300,13 @@ def venice():
     cry = lambda k: mix(0.5, *[(0, a, glide(0.42, [(0, 900 * h * k), (0.18, 1500 * h * k), (0.5, 1300 * h * k), (1, 850 * h * k)], [(0, 0), (0.1, 1), (0.6, 0.7), (1, 0)])) for h, a in ((1, 1), (2, 0.6), (3, 0.35), (4, 0.15))])
     yield "gull", cut(room(mix(1.9, (0, 0.9, cry(1)), (0.5, 1, cry(1.06)), (0.95, 0.7, cry(1)), (1.35, 0.5, cry(0.94))), 0.7, 0.3, 3000), 3600)
     yield "bell", cut(room(mix(6, (0, 1, bell(220, 4)), (2.3, 0.9, bell(220, 3.7))), 1.5, 0.35, 1800), 1900)
-    yield "oar", mix(1.3, (0, 0.5, puff(0.5, 250, 1300, 7, 16, 0.12)), (0.25, 0.4, bubbles(0.7, [0.02, 0.1, 0.22, 0.31, 0.45], 17, 420)), (0.7, 0.25, ring(0.2, [(260, 1, 30), (540, 0.5, 45)])))
+    # One stroke: the oar knocks in its fork, goes in, pushes the water back, comes out and drips.
+    knock = ring(0.16, [(310, 1, 42), (545, 0.6, 60), (930, 0.25, 85)], 0.001)
+    t = secs(1.5)
+    push = band(1.5, 160, 750, 16) * np.interp(t, [0, 0.12, 0.5, 1.0, 1.5], [0, 0.5, 1, 0.3, 0])
+    foam = band(1.5, 900, 3800, 17) * np.interp(t, [0, 0.3, 0.6, 1.1, 1.5], [0, 0.15, 0.4, 0.1, 0]) * (0.6 + 0.4 * swell(1.5, (5, 9, 14), 1, 18))
+    drips = [(1.62 + 0.09 * i + 0.05 * d.random(), 0.1 * 0.85 ** i, glide(0.05, [(0, 900 + 500 * d.random()), (1, 1700)], [(0, 0), (0.1, 1), (1, 0)])) for i in range(8)]
+    yield "oar", mix(2.6, (0, 0.3, knock), (0.1, 0.35, puff(0.25, 300, 1600, 16, 19, 0.02)), (0.12, 0.8, push), (0.12, 0.45, foam), (0.3, 0.16, bubbles(0.8, [0.05, 0.2, 0.28, 0.44, 0.6], 20, 260)), (1.5, 0.2, puff(0.3, 500, 2600, 14, 21, 0.03)), (1.56, 0.14, knock), *drips)
 
 
 def yazd():
@@ -339,8 +368,9 @@ def iceland():
     gust = swell(AIR, (1, 2, 3, 5), 0.85, 12)
     howl = band(AIR, 430, 520, 13, 20) * swell(AIR, (2, 3), 1, 14) ** 2
     yield "air", 0.8 * band(AIR, 110, 700, 11) * gust + 0.22 * howl * gust + 0.1 * band(AIR, 1800, 6000, 15) * gust ** 3
-    croak = lambda f: (lambda t: sum(np.sin(2 * PI * f * h * t) * a for h, a in ((1, 0.4), (2, 0.8), (3, 1), (4, 0.8), (5, 0.6), (7, 0.3))) * (0.5 + 0.5 * np.sin(2 * PI * 62 * t)) * np.interp(t, [0, 0.03, 0.2, 0.28], [0, 1, 0.7, 0]))(secs(0.28))
-    yield "raven", cut(room(mix(1.4, (0, 1, croak(290)), (0.4, 1, croak(280)), (0.82, 0.8, croak(265))), 0.9, 0.35, 2000), 2600)
+    # A raven: a rough "krraa" from deep in the throat. Breaks some 60 times a second, no two alike, ring in its beak.
+    croak = lambda k, low, seed: scrape(k, [(0, low * 0.85), (0.25, low * 1.1), (1, low * 0.8)], [(0, 0), (0.08, 1), (0.6, 0.85), (1, 0)], ((620, 5), (1180, 7), (1750, 8), (2700, 9)), seed, 0.16)
+    yield "raven", cut(room(mix(2.0, (0, 1, croak(0.36, 92, 21)), (0.55, 0.95, croak(0.34, 88, 22)), (1.12, 0.75, croak(0.42, 80, 23))), 1.1, 0.25, 1800), 3400)
     k = secs(0.75)
     f = 340 * (1 + 0.05 * np.sin(2 * PI * 8.5 * k)) * np.interp(k, [0, 0.1, 0.75], [0.92, 1, 0.88])
     ph = 2 * PI * np.cumsum(f) / RATE
