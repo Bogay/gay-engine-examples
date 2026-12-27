@@ -22,6 +22,12 @@ LICENSES =::
 
 MOST =: 300
 
+# An octave of noise takes about 20 ms at 48 px, many times what any other node
+# does, so a graph of nothing but noise would stop the app.
+MOST-OCTAVES =: 24
+defn octaves-of(e): if((get(e "type") == "noise") clamp(get-in(e ["params" "octaves"] 2) 1 6) 0)
+defn too-noisy?(es): reduce(+ 0 map(octaves-of es)) > MOST-OCTAVES
+
 defn fine-number?(x): number?(x) && (x > -1000000) && (x < 1000000)
 defn fine-pair?(p): vector?(p) && (count(p) == 2) && every?(fine-number? p)
 defn fine-color?(c): string?(c) && boolean(re-matches(/#[0-9a-fA-F]{6}/ c))
@@ -61,7 +67,8 @@ defn port?(byid ref side):
   e =: when(r get(byid r.0))
   =>: boolean(e) && not(frame?(e)) && some?(port-index(if((side == "in") ins-of(e) outs-of(e)) r.1))
 
-# The graph in a file's data as a document, or nil when any of it makes no sense.
+# The graph in a file's data as a document, or nil when any of it makes no
+# sense. It may still have more noise than the app can draw (too-noisy?).
 defn sound-doc(data):
   es =: when(map?(data) get(data "nodes"))
   ws =: when(map?(data) get(data "wires" []))
@@ -112,9 +119,13 @@ defn open-share(s):
   doc =: undo-doc(s.hist)
   o =: get(doc "made-from")
   same =: boolean(o) && (get(creation-pack(graph-work(doc)) "content") == get(o "content"))
-  if sound-doc(doc-file(doc)):
-    then: assoc(s "dialog" hash-map("kind" "share" "same" same))
-    else: assoc(toast(s "This graph can't be shared. It needs an Output node, and at most 300 nodes.") "dialog" hash-map("kind" "share" "stuck" true))
+  file =: doc-file(doc)
+  why =:
+    cond:
+      not(sound-doc(file)): "This graph can't be shared. It needs an Output node, and at most 300 nodes."
+      too-noisy?(get(file "nodes")): str("This graph can't be shared. Its Noise nodes have more than " MOST-OCTAVES " octaves together.")
+      else: nil
+  =>: if(why assoc(toast(s why) "dialog" hash-map("kind" "share" "stuck" true)) assoc(s "dialog" hash-map("kind" "share" "same" same)))
 
 defn share-file(s):
   doc =: undo-doc(s.hist)
@@ -136,6 +147,7 @@ SAYS =::
   game: "That file is for something else than Weftwork"
   kind: "That file is from Weftwork, but it is no graph"
   files: "There is no graph in that file"
+  noise: "That graph has more noise in it than Weftwork can draw"
 
 defn open-guest(s bytes):
   got =: creation-open(bytes TAKES)
@@ -144,6 +156,7 @@ defn open-guest(s bytes):
   cond:
     not(get(got "ok")): toast(s get(SAYS get(got "code")))
     not(doc): toast(s get(SAYS "not-creation"))
+    too-noisy?(get(doc-file(doc) "nodes")): toast(s get(SAYS "noise"))
     else: assoc(s "dialog" hash-map("kind" "guest" "file" got "doc" doc "bytes" bytes "pixels" weft-pixels(doc-pattern(doc) 48)))
 
 defn take-guest(s):

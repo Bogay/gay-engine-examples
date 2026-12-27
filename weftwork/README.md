@@ -72,7 +72,8 @@ didn't change goes on as the file it came in; once you change it, your file says
   of theirs (`fs-open-file`: an open dialog, or an upload). Unsaved changes ask before
   New, Open, Paste and closing the window (`ask-close`).
 - **A shared graph is a creation** (`src/60-share.ys`), the engine's `creation` plugin with the graph's YAML
-  in it. A stranger's graph is checked node by node (`sound-doc`) before the editor sees it.
+  in it. A stranger's graph is checked node by node (`sound-doc`) before the editor sees it, and one with
+  more noise than the app can draw is refused (`too-noisy?`).
 - **Widgets on the canvas.** The selected node's params are `ui-number`s and `ui-color`s
   between `ui-transform-begin` and `-end` with the canvas's pan, zoom and clip, so they
   are laid out in graph space, draw with the zoom and take the mouse mapped back.
