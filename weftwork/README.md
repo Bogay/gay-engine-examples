@@ -26,6 +26,14 @@ Two samples open from the Files tab: **Tartan** (two frames, the warp and the we
 a twill) and **Bloom** (noise bends a set of rings; a frame inside a frame makes a petal
 mask from polar coordinates). Saving a sample makes your own copy.
 
+## Sharing
+
+**Share** in the toolbar saves the graph as a `.gay` file that you can send to anyone, with its name, the
+name you want to be known by and what others may do with it. You choose that last one yourself the
+first time. **Open a file** in the same dialog shows somebody else's graph before it opens: its
+pattern, who it says it is by, what they allow and what it was made from. A graph that you opened and
+didn't change goes on as the file it came in; once you change it, your file says whose it was made from.
+
 ## How it is made
 
 - **The weft plugin** (`plugins/weft/05-weft.ys`, with a `plugin.yaml`): the node types,
@@ -63,6 +71,9 @@ mask from polar coordinates). Saving a sample makes your own copy.
   dialog on the desktop, a download in the browser), and Open file takes any graph file
   of theirs (`fs-open-file`: an open dialog, or an upload). Unsaved changes ask before
   New, Open, Paste and closing the window (`ask-close`).
+- **A shared graph is a creation** (`src/60-share.ys`), the engine's `creation` plugin with the graph's YAML
+  in it. A stranger's graph is checked node by node (`sound-doc`) before the editor sees it, and one with
+  more noise than the app can draw is refused (`too-noisy?`).
 - **Widgets on the canvas.** The selected node's params are `ui-number`s and `ui-color`s
   between `ui-transform-begin` and `-end` with the canvas's pan, zoom and clip, so they
   are laid out in graph space, draw with the zoom and take the mouse mapped back.

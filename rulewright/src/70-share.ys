@@ -1,0 +1,215 @@
+!ys-0
+
+# Sharing a works as a file, and opening one that somebody sent. The file is a
+# creation (the engine's `creation` plugin): the works as the line of text that
+# src/38-paste.ys reads, with a title, who made it and what others may do with
+# it. A works that came from somebody goes on as the file it came in for as
+# long as nothing in it changed.
+#
+# s.origin is where the works comes from: {"content" "title" "author"
+# "license" "from" "path" of the kept file}, or nil for one's own; "touched" once
+# anything changed. It goes with the layout: Undo and the levels keep it too. s.guest is the opened file while
+# its card is up, and s.signed the name and licence of last time.
+
+GAME-ID =: "gay-engine-website.bogay.workers.dev/rulewright"
+TAKES =: hash-map("games" [GAME-ID] "kinds" {"works" 1})
+SHARED =: "user://shared/works.gay"
+
+LICENSES =::
+- [CC-BY-4.0, "Change and share it, naming me"]
+- [CC0-1.0, "Do anything with it"]
+- [none, "Only play it"]
+
+# ---- out ----
+
+defn quoted(t): str("\"" t "\"")
+# A stranger's words, short enough for their place on the page.
+defn cut(words n): if((count(words) > n) str(subs(words 0 (n - 1)) "…") words)
+defn shorter(o): merge(o {"title" when(o.title cut(o.title 36)) "author" when(o.author cut(o.author 24))})
+defn whose(o): str(quoted((o.title || "a works without a title")) ", which says it is by " (o.author || "nobody"))
+
+defn untouched?(s): boolean(s.origin) && not(s.origin.touched)
+
+defn creation-work(s): hash-map("game" GAME-ID "kind" "works" "version" 1 "type" "json" "data" works-json(s))
+
+# The works as a file's bytes, or why not.
+defn pack-works(s):
+  signed =: s.signed || {}
+  words =: filter(\(seq(_.1)) [["title" trim(str(s.title))] ["author" trim(str(signed.author))] ["license" if((signed.license == "none") nil signed.license)]])
+  =>: creation-pack(merge(creation-work(s) into({} mapv(vec words)) when(s.origin {"from" creation-from([s.origin])})))
+
+# What every disk takes as a file's name.
+defn file-name(title):
+  t =: trim(clojure::string/replace(str(title) /[\/\\:*?"<>|\x00-\x20]+/ " "))
+  t =: clojure::string/replace(t /^[. ]+|[. ]+$/ "")
+  =>: str(if(empty?(t) "Rulewright works" t) ".gay")
+
+defn share(s):
+  if untouched?(s):
+    then: push-fx(s fs-offer("shared" s.origin.path file-name(s.origin.title)))
+    else:
+      made =: pack-works(s)
+      cond:
+        not(made.ok): note(s "The title or the name is too long.")
+        (made.content == get(s.origin "content")): share(assoc(s "origin" dissoc(s.origin "touched")))   # changed, and changed back
+        else: push-fx(s fs-write-bytes("share" SHARED made.bytes))
+
+defn push-fx(s e): assoc(s "out" conj((s.out || []) e))
+
+# ---- in ----
+
+SAYS =::
+  too-big: "That file is too large to be a works."
+  damaged: "That file is damaged, or it is no .gay file."
+  not-creation: "There is no works in that file."
+  newer: "A newer Rulewright made that works. Update the game to open it."
+  game: "That file is for another game."
+  kind: "That file is from Rulewright, but it is no works."
+  files: "There is no works in that file."
+
+defn open-guest(s bytes):
+  got =: creation-open(bytes TAKES)
+  w =: when(got.ok works-of-json(got.data))
+  cond:
+    not(got.ok): note(s get(SAYS got.code))
+    not(w): note(s SAYS.not-creation)
+    else:
+      card =: hash-map("file" got "works" w "bytes" bytes "bad" works-problem(s w) "mine" (works-json(s) == got.data))
+      =>: merge(s {"page" "guest" "guest" assoc(card "picture" small-picture(with-orders(s.data if(card.bad s.contract w.orders)) w [(PANEL-X + 10) 164 400 190]))})
+
+# The guest's works put up, and its file kept under its hash.
+defn take-guest(s):
+  g =: s.guest
+  path =: str("user://works/" clojure::string/replace(subs(g.file.file 7) /[^A-Za-z0-9]/ "-") ".gay")
+  origin =: assoc(select-keys(g.file ["content" "title" "author" "license" "from"]) "path" path)
+  s2 =: put-up(s g.works origin)
+  if (get(s2.origin "path") == path):
+    then:
+      # What was left out is a change.
+      s2 =: if((works-json(s2) == g.file.data) s2 assoc(s2 "origin" touched(origin)))
+      =>: push-fx(assoc(s2 "guest" nil) fs-write-bytes("keep" path g.bytes))
+    else: s2
+
+defn share-answers(s in):
+  got =: fs-answer(in "open")
+  s =: cond(got.bytes open-guest(s got.bytes) fs-error(in "open") note(s "That file can't be read.") true s)
+  s =: cond(fs-ok?(in "share") push-fx(s fs-offer("shared" SHARED file-name(s.title))) fs-error(in "share") note(s "The file can't be written.") true s)
+  done =: fs-ok?(in "shared") && not(fs-cancelled?(in "shared"))
+  =>:
+    cond:
+      done: note(s str("Saved as " get(fs-answer(in "shared") "name") ". Send it to anyone.") GO)
+      fs-error(in "shared"): note(s "The file can't be saved.")
+      else: s
+
+# ---- the page: share this works ----
+
+defn wrapped(text x y size color): label(text-wrap(text 420 {"font" "outfit" "size" size}) x y size color)
+
+defn license-row(ui s i):
+  row =: nth(LICENSES i)
+  y =: 344 + (i * 38)
+  on =: get(s.signed "license") == row.0
+  =>: ui-button(ui str("license/" row.0) [PANEL-X y 420 34] row.1 {"color" if(on '#ffd166' '#e4dbc7')})
+
+defn share-page(ui s):
+  same =: untouched?(s)
+  signed =: s.signed || {}
+  ui =: ui-draw(ui label("Share" PANEL-X 58 28 INK) wrapped(str("Your works at " title-of(s.data s.contract) ", as a file. Others open it on this page.") PANEL-X 104 14 SOFT))
+  ui =: if(same as-it-came(ui s) share-form(ui s signed))
+  ui =: ui-button(ui "share/save" [PANEL-X 514 200 36] "Save the file" {"disabled" (not(same) && nil?(signed.license)) "color" '#ffd166'})
+  ui =: if((same || signed.license) ui ui-draw(ui label("Choose what others may do first." (PANEL-X + 212) 523 14 SOFT)))
+  ui =:
+    ui-draw ui:
+      box([PANEL-X 580 420 1] LINE)
+      label("From somebody else" PANEL-X 592 20 INK)
+      wrapped("You see what is in the file before anything changes." PANEL-X 620 14 SOFT)
+  =>: ui-button(ui "share/open" [PANEL-X 646 200 36] "Open a file")
+
+defn as-it-came(ui s):
+  ui-draw ui:
+    wrapped(str("This is " whose(shorter(s.origin)) ". You changed nothing, so it goes on as the same file, with their title and name.") PANEL-X 150 16 INK)
+
+defn share-form(ui s signed):
+  ui =:
+    ui-draw ui:
+      label("Title" PANEL-X 138 14 SOFT)
+      label("Your name, as others should write it" PANEL-X 206 14 SOFT)
+      label("What others may do with it" PANEL-X 320 14 SOFT)
+  ui =: ui-text-field(ui "share/title" [PANEL-X 158 420 34] str(s.title) {"max" 60})
+  ui =: ui-text-field(ui "share/author" [PANEL-X 226 420 34] str(signed.author) {"max" 25})
+  ui =: reduce(\(license-row(_1 s _2)) ui range(3))
+  ui =: ui-draw(ui wrapped("A works that you let others change can't be taken back later." PANEL-X 462 14 SOFT))
+  =>: if(s.origin ui-draw(ui wrapped(str("Made from " whose(shorter(s.origin)) if(s.origin.license "." ". Its file doesn't say that others may change it, so ask first.")) PANEL-X 270 14 if(s.origin.license SOFT BAD))) ui)
+
+defn share-events(s ui):
+  picked =: first(filter(\(ui-clicked?(ui str("license/" _))) mapv(first LICENSES)))
+  s =: if(picked assoc-in(s ["signed" "license"] picked) s)
+  s =: if(ui-changed?(ui "share/title") assoc(s "title" ui-value(ui "share/title" "")) s)
+  s =: if(ui-changed?(ui "share/author") assoc-in(s ["signed" "author"] ui-value(ui "share/author" "")) s)
+  cond:
+    ui-clicked?(ui "share/save"): share(s)
+    ui-clicked?(ui "share/open"): push-fx(s fs-open-file("open" [".gay"] "bytes"))
+    else: s
+
+# ---- the page: somebody's works ----
+
+defn license-words(id):
+  cond:
+    nil?(id): "Its file doesn't say whether others may change it."
+    (id == "CC0-1.0"): "Anyone may do anything with it."
+    (id == "CC-BY-4.0"): "Others may change and share it, naming its author."
+    else: str("Its licence is " id ".")
+
+# The works drawn small, from the corner of its own box.
+defn small-picture(data w r):
+  ms =: filterv(\(vector?(_) && get(data.kinds _.1) && number-pair?([_.2 _.3]) && on-floor?(data [_.2 _.3])) take(1000 w.machines))
+  boxes =: mapv(\(area(data hash-map("kind" _.1 "at" vector(_.2 _.3)))) ms)
+  if empty?(boxes):
+    then: vector()
+    else:
+      x0 =: apply(min mapv(\(_.0) boxes))
+      y0 =: apply(min mapv(\(_.1) boxes))
+      wide =: apply(max mapv(\(_.0 + _.2) boxes)) - x0
+      high =: apply(max mapv(\(_.1 + _.3) boxes)) - y0
+      z =: min(24.0 (r.2 / (wide * 1.0)) (r.3 / (high * 1.0)))
+      left =: r.0 + ((r.2 - (wide * z)) / 2.0)
+      top =: r.1 + ((r.3 - (high * z)) / 2.0)
+      lines =: keep(partial(small-belt data) take(4000 w.belts))
+      cmds =:
+        vector:
+          hash-map("polylines" vec(lines) "width" 0.4 "color" TRACK "joint" "round")
+          hash-map("rects" vec(mapcat(\(grow(_ -0.08)) boxes)) "colors" mapv(\(get-in(data.kinds [_.1 "color"])) ms))
+      =>: vector(hash-map("group" if(empty?(lines) vec(rest(cmds)) cmds) "x" (left - (x0 * z)) "y" (top - (y0 * z)) "scale" z))
+
+defn small-belt(data b):
+  way =: when((vector?(b) && (count(b) == 3) && vector?(b.2) && (1 < count(b.2)) && (count(b.2) < 200)) b.2)
+  =>: when((way && every?(\(number-pair?(_) && on-floor?(data _)) way)) vec(mapcat(\(vector((_.0 + 0.5) (_.1 + 0.5))) way)))
+
+defn guest-page(ui s):
+  g =: s.guest
+  f =: g.file
+  bad =: g.bad
+  mine =: g.mine
+  from =: when(seq(f.from) str("Made from " whose(shorter(first(f.from))) if((count(f.from) > 1) str(" and " (count(f.from) - 1) " more") "") "."))
+  told =: cond(bad vector(bad BAD) mine vector("This is what stands in your works now." GO) true vector("It takes the place of your works there. Undo brings yours back." SOFT))
+  ui =:
+    apply ui-draw ui:
+      concat:
+        vector:
+          label("Opened" PANEL-X 58 24 INK)
+          wrapped(str(if(f.title quoted(cut(f.title 36)) "A works without a title") ". It says it is by " cut((f.author || "nobody") 24) ". Nobody checked that.") PANEL-X 98 15 INK)
+          box([PANEL-X 154 420 210] LAND)
+        identity: g.picture
+        vector:
+          label(str(count(g.works.machines) " machines, for " if(get(s.data.contracts g.works.orders) title-of(s.data g.works.orders) "orders this game doesn't have")) PANEL-X 376 15 INK)
+          wrapped(license-words(f.license) PANEL-X 402 15 INK)
+        identity: if(from [wrapped(from PANEL-X 428 14 SOFT)] [])
+        vector: wrapped(told.0 PANEL-X 484 15 told.1)
+  ui =: ui-button(ui "guest/take" [PANEL-X 530 200 36] "Put it up" {"disabled" boolean((bad || mine)) "color" '#ffd166'})
+  =>: ui-button(ui "guest/leave" [(PANEL-X + 220) 530 200 36] "Leave it")
+
+defn guest-events(s ui):
+  cond:
+    ui-clicked?(ui "guest/take"): take-guest(s)
+    ui-clicked?(ui "guest/leave"): merge(s {"guest" nil "page" "share"})
+    else: s

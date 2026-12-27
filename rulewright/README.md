@@ -83,6 +83,18 @@ shift and no goal: orders come one after the other and keep growing.
 The land has room for 1,000 machines. The works, its rules, the coins and the order are saved; goods on
 the belts are not, so after a restart the belts are empty. The works stands still while you are at a level.
 
+## Sharing
+
+**Share**, at the top, saves your works as a `.gay` file that you can send to anyone, with a title, the name
+you want to be known by and what others may do with it. You choose that last one yourself the first time.
+
+- **Open a file** on the same page shows somebody else's works first: a picture, who it says it is by, what
+  they allow and what it was made from. Nothing changes until you press **Put it up**, and Undo brings
+  yours back.
+- A works that you put up and didn't change goes on as the file it came in, with their title and name.
+  Once you change it, your file says that it was made from theirs.
+- What can't stand is left out, and a works on the open land costs what it always costs.
+
 ## The rules
 
 - A machine does one thing at a time. When it is free, it starts the **first rule that can run**.
@@ -201,6 +213,8 @@ gay shot rulewright --input out/big.jsonl --ticks 3000 --out out/big.png --profi
   its condition holds. The command goes in front of the machine's own rules and looks at that signal,
   and a rest is one more condition on what comes after it. So a command takes effect one tick later, the
   order machines work in makes no difference, and the plugin needed no change.
+- **A shared works is a creation** (`src/70-share.ys`), the engine's `creation` plugin: the same data as the
+  copied line, in a `.gay` file with a description. What comes in goes through the checks of a pasted works.
 - **The rule panel** (`src/30-panel.ys`) is the engine's ui widgets with pictures drawn between them.
 
 `tools/rulewright_art.py` draws the item sheet. The font is Outfit (SIL Open Font License,
@@ -208,7 +222,7 @@ gay shot rulewright --input out/big.jsonl --ticks 3000 --out out/big.png --profi
 
 ## Running it
 
-It needs an engine with the `riders` draw command (main since 2026-12-23).
+It needs an engine with the `creation` plugin (main since December 2026).
 
 ```bash
 gay run rulewright
