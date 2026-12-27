@@ -1,0 +1,230 @@
+!ys-0
+
+# Sharing a graph as a file, and opening one that somebody sent. The file is a
+# creation (the engine's `creation` plugin) with the graph's YAML in it. A
+# stranger's graph is checked node by node before the editor sees it, and a
+# card shows it before anything changes.
+#
+# The document's "made-from" is the shared graph it began as: {"content"
+# "title" "author" "license" "from" "path" of the kept file}. As long as the
+# graph is still that one, the file it came in goes on instead of a new one.
+
+GAME-ID =: "gay-engine-website.bogay.workers.dev/weftwork"
+TAKES =: hash-map("games" [GAME-ID] "kinds" {"graph" 1})
+SHARED =: "user://shared/graph.gay"
+
+LICENSES =::
+- [CC-BY-4.0, "Change and share it, naming me"]
+- [CC0-1.0, "Do anything with it"]
+- [none, "Only look at it"]
+
+# ---- a graph from anywhere ----
+
+MOST =: 300
+
+defn fine-number?(x): number?(x) && (x > -1000000) && (x < 1000000)
+defn fine-pair?(p): vector?(p) && (count(p) == 2) && every?(fine-number? p)
+defn fine-color?(c): string?(c) && boolean(re-matches(/#[0-9a-fA-F]{6}/ c))
+defn fine-title?(t): nil?(t) || (string?(t) && (count(t) <= 80))
+defn fine-id?(id): string?(id) && boolean(re-matches(/[nf][0-9]{1,6}/ id))
+
+# A value for a param of this kind, or for an input without a wire.
+defn fine-value?(kind v):
+  case kind:
+    'int': integer?(v) && (v >= 1) && (v <= 64)
+    'color': fine-color?(v)
+    'any': fine-number?(v) || fine-color?(v)
+    else: fine-number?(v)
+
+defn fine-params?(type ps):
+  kinds =: into(hash-map() map(\(vector(_.0 _.1)) concat(get(type "params" []) get(type "in" []))))
+  =>: nil?(ps) || (map?(ps) && every?(\(contains?(kinds _.0) && fine-value?(get(kinds _.0) _.1)) seq(ps)))
+
+defn fine-ent?(e):
+  type =: when(string?(get(e "type")) weft-type(get(e "type")))
+  =>:
+    cond:
+      not(fine-id?(get(e "id")) && fine-pair?(get(e "pos")) && fine-title?(get(e "title"))): false
+      frame?(e): fine-pair?(get(e "size")) && every?(pos? get(e "size")) && fine-color?(get(e "color"))
+      else: boolean(type) && fine-params?(type get(e "params"))
+
+# Up from frame to frame: every parent is a frame, and no frame is in itself.
+defn fine-parent?(byid e):
+  loop p get(e "parent"), left 20:
+    cond:
+      nil?(p): true
+      ((left == 0) || not(string?(p)) || not(frame?(get(byid p)))): false
+      else: recur(get-in(byid [p "parent"]) (left - 1))
+
+defn port?(byid ref side):
+  r =: when(string?(ref) weft-ref(ref))
+  e =: when(r get(byid r.0))
+  =>: boolean(e) && not(frame?(e)) && some?(port-index(if((side == "in") ins-of(e) outs-of(e)) r.1))
+
+# The graph in a file's data as a document, or nil when any of it makes no sense.
+defn sound-doc(data):
+  es =: when(map?(data) get(data "nodes"))
+  ws =: when(map?(data) get(data "wires" []))
+  if (vector?(es) && vector?(ws) && (count(es) <= MOST) && (count(ws) <= (4 * MOST)) && every?(\(map?(_) && fine-ent?(_)) es) && every?(map? ws)):
+    then:
+      byid =: into(hash-map() map(\(vector(get(_ "id") _)) es))
+      ends =: map(\(get(_ "to")) ws)
+      fine =: (count(byid) == count(es)) && every?(partial(fine-parent? byid) es) && every?(\(port?(byid get(_ "from") "out") && port?(byid get(_ "to") "in")) ws) && (count(set(ends)) == count(ends))
+      top =: reduce(max 0 map(\(parse-long(subs(get(_ "id") 1))) es))
+      next =: get(data "next")
+      name =: if((string?(get(data "name")) && fine-title?(get(data "name"))) get(data "name") "Untitled")
+      ents =: mapv(\(select-keys(_ ["id" "type" "pos" "size" "title" "color" "parent" "params"])) es)
+      number =: if((integer?(next) && (next > top) && (next < 10000000)) next (top + 1))
+      clean =: when(fine hash-map("kind" FILE-KIND "name" name "nodes" ents "wires" mapv(\(select-keys(_ ["from" "to"])) ws) "next" number))
+      doc =: when(clean file-doc(clean))
+      =>: when((map?(doc) && output-id(doc) && empty?(get(weft-order(doc-nodes(doc)) "loop"))) doc)
+    else: nil
+
+# What a graph file says it was made from, or nil: it goes into a file again.
+defn hash?(h): string?(h) && boolean(re-matches(/sha256-[A-Za-z0-9+\/]{42}[AEIMQUYcgkosw048]=/ h))
+defn fine-credit?(m): every?(\(nil?(get(m _)) || string?(get(m _))) ["title" "author" "license"])
+defn sound-origin(o):
+  fine =: map?(o) && hash?(get(o "content")) && fine-credit?(o) && string?(get(o "path")) && clojure::string/starts-with?(get(o "path") "user://graphs-from/") && vector?(get(o "from" []))
+  =>: when((fine && (count(get(o "from" [])) <= 16) && every?(\(map?(_) && hash?(get(_ "hash")) && fine-credit?(_)) get(o "from" []))) o)
+
+# ---- out ----
+
+defn graph-work(doc):
+  =>: hash-map("game" GAME-ID "kind" "graph" "version" 1 "type" "yaml" "data" yaml/dump(dissoc(doc-file(doc) "made-from")))
+
+defn whose(o): str("\"" (get(o "title") || "a graph without a title") "\", which says it is by " (get(o "author") || "nobody"))
+
+# The graph as a file's bytes, or why not.
+defn pack-graph(s doc):
+  signed =: s.signed || hash-map()
+  title =: str(get(doc "name"))
+  words =: filter(\(seq(_.1)) vector(vector("title" title) vector("author" trim(str(get(signed "author")))) vector("license" when((get(signed "license") != "none") get(signed "license")))))
+  o =: get(doc "made-from")
+  =>: creation-pack(merge(graph-work(doc) into(hash-map() words) when(o hash-map("from" creation-from([o])))))
+
+# What every disk takes as a file's name.
+defn gay-name(title):
+  t =: trim(clojure::string/replace(str(title) /[\/\\:*?"<>|\x00-\x20]+/ " "))
+  t =: clojure::string/replace(t /^[. ]+|[. ]+$/ "")
+  =>: str(if(empty?(t) "Weftwork graph" t) ".gay")
+
+defn open-share(s):
+  doc =: undo-doc(s.hist)
+  o =: get(doc "made-from")
+  same =: boolean(o) && (get(creation-pack(graph-work(doc)) "content") == get(o "content"))
+  if sound-doc(doc-file(doc)):
+    then: assoc(s "dialog" hash-map("kind" "share" "same" same))
+    else: assoc(toast(s "This graph can't be shared. It needs an Output node, and at most 300 nodes.") "dialog" hash-map("kind" "share" "stuck" true))
+
+defn share-file(s):
+  doc =: undo-doc(s.hist)
+  close =: assoc(s "dialog" nil)
+  made =: when(not(get(s.dialog "same")) pack-graph(s doc))
+  cond:
+    get(s.dialog "same"): push-fx(close fs-offer("shared" get-in(doc ["made-from" "path"]) gay-name(get-in(doc ["made-from" "title"]))))
+    nil?(get(s.signed "license")): toast(s "Choose what others may do with it first")
+    not(get(made "ok")): toast(s "The name of the graph or your own is too long")
+    else: push-fx(close fs-write-bytes("share" SHARED get(made "bytes")))
+
+# ---- in ----
+
+SAYS =::
+  too-big: "That file is too large to be a graph"
+  damaged: "That file is damaged, or it is no .gay file"
+  not-creation: "There is no graph in that file"
+  newer: "A newer Weftwork made that graph. Update the app to open it"
+  game: "That file is for something else than Weftwork"
+  kind: "That file is from Weftwork, but it is no graph"
+  files: "There is no graph in that file"
+
+defn open-guest(s bytes):
+  got =: creation-open(bytes TAKES)
+  text =: when((get(got "ok") && (get(got "type") == "yaml") && (count(get(got "data")) <= 400000)) get(got "data"))
+  doc =: when(text sound-doc(try(yaml/load(text) catch(Exception e nil))))
+  cond:
+    not(get(got "ok")): toast(s get(SAYS get(got "code")))
+    not(doc): toast(s get(SAYS "not-creation"))
+    else: assoc(s "dialog" hash-map("kind" "guest" "file" got "doc" doc "bytes" bytes "pixels" weft-pixels(doc-pattern(doc) 48)))
+
+defn take-guest(s):
+  d =: s.dialog
+  f =: get(d "file")
+  path =: str("user://graphs-from/" clojure::string/replace(subs(get(f "file") 7) /[^A-Za-z0-9]/ "-") ".gay")
+  origin =: assoc(select-keys(f ["content" "title" "author" "license" "from"]) "path" path)
+  s =: load-doc(assoc(s "dialog" nil) assoc(get(d "doc") "made-from" origin) nil)
+  =>: push-fx(toast(s "Opened. Saving makes your own copy.") fs-write-bytes("keep" path get(d "bytes")))
+
+defn share-answers(s in):
+  got =: get(fs-answer(in "guest") "bytes")
+  s =: cond(got open-guest(s got) fs-error(in "guest") toast(s "That file can't be read") true s)
+  s =: cond(fs-ok?(in "share") push-fx(s fs-offer("shared" SHARED gay-name(get(undo-doc(s.hist) "name")))) fs-error(in "share") toast(s "The file can't be written") true s)
+  =>:
+    cond:
+      fs-error(in "shared"): toast(s "The file can't be saved")
+      (fs-ok?(in "shared") && not(fs-cancelled?(in "shared"))): toast(s str("Saved " get(fs-answer(in "shared") "name")))
+      else: s
+
+# ---- the dialogs ----
+
+defn license-words(id):
+  cond:
+    nil?(id): "Its file doesn't say whether others may change it."
+    (id == "CC0-1.0"): "Anyone may do anything with it."
+    (id == "CC-BY-4.0"): "Others may change and share it, naming its author."
+    else: str("Its licence is " id ".")
+
+defn share-view(s ui):
+  d =: s.dialog
+  o =: get(undo-doc(s.hist) "made-from")
+  r =: ui-center(vector(0 0 s.screen.0 s.screen.1) 480 380)
+  told =:
+    cond:
+      get(d "stuck"): "This graph can't be shared, but you can open one that somebody sent."
+      get(d "same"): str("This is " whose(o) ". You changed nothing, so it goes on as the same file.")
+      o: str("Made from " whose(o) if(get(o "license") "." ". Its file doesn't say that others may change it, so ask first."))
+      else: "The graph goes into a file with its name, for others to open here."
+  form =: not(get(d "same")) && not(get(d "stuck"))
+  ui =: ui-modal(ui "share" r {"title" "Share" "text" told "buttons" if(get(d "stuck") ["Open a file" "Close"] ["Save the file" "Open a file" "Close"])})
+  =>: if(form ui-on-top(ui \(share-form(s _ r))) ui)
+
+defn share-form(s ui r):
+  x =: r.0 + 12
+  y =: r.1 + 108
+  ui =: ui-label(ui "Your name, as others should write it" x y {"size" 13 "color" "dim"})
+  ui =: ui-text-field(ui "share/author" vector(x (y + 20) (r.2 - 24) 30) str(get(s.signed "author")) {"max" 25})
+  ui =: ui-label(ui "What others may do with it" x (y + 62) {"size" 13 "color" "dim"})
+  one =:
+    fn(ui i):
+      row =: nth(LICENSES i)
+      on =: get(s.signed "license") == row.0
+      =>: ui-button(ui str("share/lic/" row.0) vector(x (y + 82 + (i * 34)) (r.2 - 24) 30) row.1 {"color" if(on "#6b5520" "#323849")})
+  =>: reduce(one ui range(3))
+
+defn share-react(s ui):
+  picked =: first(filter(\(ui-clicked?(ui str("share/lic/" _))) mapv(first LICENSES)))
+  signed =: s.signed || hash-map()
+  signed =: if(picked assoc(signed "license" picked) signed)
+  signed =: if(ui-changed?(ui "share/author") assoc(signed "author" ui-value(ui "share/author" "")) signed)
+  s =: if((signed == s.signed) s push-fx(assoc(s "signed" signed) save-effect({"signed" signed})))
+  names =: if(get(s.dialog "stuck") ["open" "close"] ["save" "open" "close"])
+  case when(ui-modal-choice(ui "share") nth(names ui-modal-choice(ui "share"))):
+    'save': share-file(s)
+    'open': unless-dirty(assoc(s "dialog" nil) "Open a file" \(push-fx(_ fs-open-file("guest" [".gay"] "bytes"))))
+    'close': assoc(s "dialog" nil)
+    else: s
+
+defn guest-view(s ui):
+  d =: s.dialog
+  f =: get(d "file")
+  from =: first(get(f "from"))
+  more =: count(get(f "from")) - 1
+  r =: ui-center(vector(0 0 s.screen.0 s.screen.1) 480 430)
+  told =: str("Says it is by " (get(f "author") || "nobody") ". Nobody checked that. " license-words(get(f "license")) if(from str(" Made from " whose(from) if((more > 0) str(" and " more " more") "") ".") ""))
+  ui =: ui-modal(ui "guest" r {"title" (get(f "title") || "A graph without a title") "text" told "buttons" ["Open it" "Leave it"]})
+  =>: ui-on-top(ui \(ui-draw(_ weft-draw(get(d "pixels") 48 vector((r.0 + 144) (r.1 + 166) 192 192)))))
+
+defn guest-react(s ui):
+  case ui-modal-choice(ui "guest"):
+    0: take-guest(s)
+    1: assoc(s "dialog" nil)
+    else: s
