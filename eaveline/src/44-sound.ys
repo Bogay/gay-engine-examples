@@ -1,0 +1,77 @@
+!ys-0
+
+# What is heard. A place has its own sounds under the key "sounds" (plugins/NAME/85-sounds.ys):
+#
+#   tok      something small is set down or taken away: [file pitch wide], its lowest pitch and how much
+#            higher chance may make it; 1 and 0.12 when left out
+#   house    a house stands
+#   gate     something heavy does
+#   pluck    the note that a new house plays, and what rings when something is found
+#   notes    the pitches of those notes, one a house by turns, in half tones; parts of one are allowed
+#   air      [by day, by night, in winter], loops; what is left out is as by day, and rain is the same everywhere
+#   watch    {"sound" "volume" "pitch" "every" "at" [seconds of a round]}: the night watch on its way
+#   calls    what is heard now and then, each {"sound" "volume" "every" [least most] seconds}, and if wanted
+#            "by" [kinds], one of which must stand or be drawn there, "light" "day" or "night",
+#            and "winter" false for what is silent then
+#
+# The files are made by tools/eaveline_sounds.py, the first place's by tools/eaveline_art.py.
+
+defn sounds-of(s): ours(s "sounds")
+
+# One of the four that belong to building, with chance k from 0 to 1.
+defn voice(s name volume k=0 times=1):
+  file low wide =: get(sounds-of(s) name)
+  =>: hash-map("sound" file "volume" volume "pitch" (((low || 1) + ((wide || 0.12) * k)) * times))
+
+defn piece-sound(s p):
+  sound =: of-kind(p "sound")
+  notes =: get(sounds-of(s) "notes")
+  pitch =: clojure::math/pow(2 (nth(notes rem(s.made count(notes))) / 12))
+  k =: luck(s.made 1)
+  =>: cond(
+    (sound == "tok") vector(voice(s "tok" 0.25 k))
+    (sound == "house") vector(voice(s "house" 0.45 k) voice(s "pluck" 0.4 0 pitch))
+    true vector(voice(s "gate" 0.6) voice(s "pluck" 0.45 0 (pitch * 0.5))))
+
+defn hand-fx(s):
+  =>: concat(
+    when(s.leaf vector(voice(s s.leaf 0.3 0 if((s.leaf == "tok") 1.25 1.5))))
+    when(s.chime mapv(\(voice(s "pluck" 0.5 0 _)) [1 1.498])))
+
+defn air-of(s):
+  day night cold =: get(sounds-of(s) "air")
+  =>: cond(s.rain "air-rain" (cold && (s.season == 3)) cold s.night (night || day) true day)
+defn air-fx(s): when((s.air != s.air-was) vector(hash-map("music" s.air "volume" 0.5 "fade" 2)))
+
+defn watch-fx(s dt):
+  its =: get(sounds-of(s) "watch")
+  now? =: \((rem(s.t its.every) >= _) && (rem((s.t - dt) its.every) < _))
+  =>: when((its && some(\((_.job == "watch") && (_.state == "walk")) s.folk) && some(now? its.at)) vector(select-keys(its ["sound" "volume" "pitch"])))
+
+# ---- what is heard now and then
+
+defn call-now?(s call):
+  =>: cond(
+    (s.choosing || s.rain) false
+    ((call.light == "day") && s.night) false
+    ((call.light == "night") && not(s.night)) false
+    ((call.winter == false) && (s.season == 3)) false
+    call.by (some(\(contains?(set(call.by) _.kind)) vals(s.lines)) || some(\(contains?(set(call.by) _.p.kind)) vals(s.stand)))
+    true true)
+
+# When a call comes next: soon after the town is opened, then after a while of its own.
+defn call-after(call i t first): t + if(first (5 + (9 * i) + (6 * luck(i t))) (call.every.0 + ((call.every.1 - call.every.0) * luck(i t))))
+
+# Keeps in s.calls when each comes, and gives those that are due.
+defn calls-step(s):
+  calls =: get(sounds-of(s) "calls" [])
+  if ((s.calls.of != s.culture) || (count(calls) != count(s.calls.at))):
+    then: vector(assoc(s "calls" hash-map("of" s.culture "at" vec(map-indexed(\(call-after(_2 _1 s.t true)) calls)))) [])
+    else:
+      due =: filterv(\(nth(s.calls.at _) <= s.t) range(count(calls)))
+      if seq(due):
+        then:
+          at =: reduce(fn([at i] assoc(at i call-after(nth(calls i) i s.t false))) s.calls.at due)
+          fxs =: mapv(\(let([c nth(calls _)] hash-map("sound" c.sound "volume" c.volume "pan" (luck(_ (s.t + 1)) - 0.5) "pitch" (0.97 + (0.06 * luck(_ (s.t + 2))))))) filter(\(call-now?(s nth(calls _))) due))
+          =>: vector(assoc-in(s ["calls" "at"] at) fxs)
+        else: vector(s [])

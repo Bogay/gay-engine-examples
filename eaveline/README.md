@@ -383,7 +383,7 @@ it is by the `"kind"` in its `"place"`. A row holds four, and a third kind would
 (its page on people gives finds away).
 
 `tools/eaveline_town.py` writes the three towns in `data/towns.yaml`, `tools/eaveline_taiwan.py` those in
-`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_dong.py` those in `data/dong.yaml`, `tools/eaveline_iceland.py` those in `data/iceland.yaml`, `tools/eaveline_reef.py` those in `data/reef.yaml`, `tools/eaveline_santa.py` those in `data/santa.yaml`, `tools/eaveline_art.py` the sounds, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
+`data/taiwan.yaml`, `tools/eaveline_europe.py` those in `data/europe.yaml`, `tools/eaveline_venice.py` those in `data/venice.yaml`, `tools/eaveline_yazd.py` those in `data/yazd.yaml`, `tools/eaveline_dong.py` those in `data/dong.yaml`, `tools/eaveline_iceland.py` those in `data/iceland.yaml`, `tools/eaveline_reef.py` those in `data/reef.yaml`, `tools/eaveline_santa.py` those in `data/santa.yaml`, `tools/eaveline_sounds.py` the sounds of all places but Edo, `tools/eaveline_art.py` Edo's, the icon and the cut-down fonts. Edo's is [Yuji Syuku](https://github.com/google/fonts/tree/main/ofl/yujisyuku)
 by Kinuta Font Factory, under the SIL Open Font License (`assets/yuji-OFL.txt`).
 The signs of Taiwan and the Dong village and all Chinese texts are in [LXGW WenKai TC](https://github.com/lxgw/LxgwWenKaiTC), under the same licence (`assets/kai-OFL.txt`).
 `tools/eaveline_fonts.py` cuts [Almendra](https://github.com/google/fonts/tree/main/ofl/almendra) by Ana Sanfelippo, again the same licence, and draws the castle town's signs into it, and does the same with [Cardo](https://github.com/google/fonts/tree/main/ofl/cardo) by David J. Perry for Venice and the turf farm, [Aref Ruqaa](https://github.com/google/fonts/tree/main/ofl/arefruqaa) by the Aref Ruqaa Project Authors for Yazd, [Averia Serif Libre](https://github.com/google/fonts/tree/main/ofl/averiaseriflibre) by Dan Sayers for the shell town, [Berkshire Swash](https://github.com/google/fonts/tree/main/ofl/berkshireswash) by Astigmatic for Santa's village and [Righteous](https://github.com/google/fonts/tree/main/ofl/righteous) by Astigmatic for the base.
@@ -391,6 +391,11 @@ Taiwan's boards, cloth signs, tiles and bills (`assets/pictures.png`, `assets/gl
 (Gemini) without any writing, and `tools/eaveline_pictures.py` cuts them and sets the words with the font.
 The posters on its walls (`assets/posters.png`) were made the same way with `tools/eaveline_posters.py`, after Japanese posters of 1903 to 1913,
 with words in Yuji Syuku. No poster printed for Taiwan in those years was found, so their look is a guess for Taipei. They name no real shop.
+
+Every place has its own sounds: small things, houses and heavy things sound like what the place is built of, new houses play a tune on an
+instrument and in a scale of the place, and the air has a loop by day and, in most, one by night. Now and then something is heard from
+there, some of it only where the thing itself stands. A place's `85-sounds.ys` lists them, `src/44-sound.ys` plays them. No sound is a
+recording: they are worked out in Python. What is known and what is a guess is in `references/sounds.md`.
 
 A saved picture carries the text of the town in a chunk of its own, `eaVe`, before the PNG's last one (`src/67-picture.ys`).
 Viewers pass over it, but a site that shrinks or converts pictures takes it out. A postcard (`src/70-postcard.ys`) has the town once
