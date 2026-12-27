@@ -122,20 +122,20 @@ visitor stays at the height they were.
 
 A flag changes only through a **move**: when these flags are so, a visitor at the thing can make
 it, and it sets those (`src/15-story.ys`). That makes the whole logic of the game data, so it can
-be checked. `tools/halcyard_story.ys` hands the same moves to the
-[avgc](https://github.com/Bogay/avgc) compiler, which looks at every order a visitor can do them
-in and says whether the ending stays in reach from everywhere:
+be checked. `tests/ending.ys` hands the same moves to the engine's
+[`explore` plugin](https://github.com/Bogay/ysengine/blob/main/docs/explore.md), which looks at
+every order a visitor can do them in, 55,324 states in all, and says whether the ending stays in
+reach from each of them:
 
 ```bash
-# ../avgc is a checkout (ac5ec06 or later) after `cargo build --release -p avgc`; needs typst too.
-gay script tools/halcyard_story.ys ../avgc
-# halcyard, the ending can be reached from everywhere (736447 states of the search)
+gay test halcyard ending
 ```
 
-It takes about two seconds. When a visitor can get stuck it prints the moves that lead there:
-without the lever in the hall, the last of them pushes the stone against the wall. It takes for
-granted that a visitor can walk to every thing, except where a room or a thing says `behind:` which
-flags they need for that. The autopilot shows that they can for the way it goes.
+It takes about 16 seconds, for two walks: the island as it is, and the island without the lever
+in the hall, where it must find a visitor stuck. Of that one it gives the shortest way there, nine
+moves that end with the stone pushed against the wall. It takes for granted that a visitor can
+walk to every thing, except where a room or a thing says `behind:` which flags they need for
+that. The autopilot shows that they can for the way it goes.
 
 ## Running it
 
