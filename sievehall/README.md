@@ -9,10 +9,15 @@ a pile lies the bigger its numbers. The sky is Ulam's spiral with a star for eve
 (`tools/sievehall_sky.py` draws it, 12 KB). A chute takes whatever fits its rule, and the rarer
 rule pays more, the more so for a big number: even and odd 1 coin, a prime 2 and one more for
 every 20 in it, a square 6 and one more for every 10. So 13 may go in as odd for 1 or as a prime
-for 2, and 997 is worth 51 as a prime. Every number is the same dust grey, so you read it; only
-the size of the block tells how many digits it has. The lens (4, 30 coins) shows the colour of
-those near you. A cleared cell shows the mosaic under the dust, and the hall grows lighter as it
-empties.
+for 2, and 997 is worth 51 as a prime. Every number is the same stone, so you read it; only
+the size of the block tells how many digits it has. The lens (4, 30 coins) makes the digits of
+those near you glow in the colour of what they are. A cleared cell shows the mosaic under the
+dust.
+
+The hall is of old stone under a low golden sun: the numbers are blocks with their edges cut
+off and their digits cut into the top and into the side that faces you, the chutes are stone
+bound in bronze, and pillars taller than the hall stand along its walls. The block and its
+grain come from `tools/sievehall_art.py` (15 KB together).
 
 - You see the hall through your own eyes. The mouse turns you once you have clicked the hall
   (left and right do too), W S A D or up and down walk.
