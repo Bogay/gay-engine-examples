@@ -2,7 +2,8 @@
 
 # SIEVEHALL: a prototype. A hall whose floor is buried in numbers. You suck them up and carry
 # them to the chute each belongs in, then buy mouths, belts and sieves that do it for you.
-#   arrows / WASD  walk          Space (held)  suck up the numbers in front of you
+#   mouse, left / right  turn    W S A D, up / down  walk
+#   Space or a click     take the number you look at (it is lit, and named under the cross)
 #   E              hand in the top number of your load at a chute (a wrong one costs 2 coins),
 #                  tip all of it into a mouth, or put the top one down
 #   4              the lens: numbers near you show their colour
@@ -97,7 +98,7 @@ defn config()::
 defn init(env):
   s =::
     t: 0
-    p: {x: 12.5, z: 14.5, fx: 0, fz: -1}
+    p: {x: 12.5, z: 14.5, fx: 0, fz: -1, yaw: 0, pitch: -0.6}
     load: []
     coins: 0
     got: {ev: 0, od: 0, pr: 0, sq: 0}
@@ -113,7 +114,7 @@ defn init(env):
     msg-t: 0
   s =: assoc(s "cells" first-cells() "belt" hash-map())
   s =: assoc(s "total" reduce(+ 0 map(count s.cells)))
-  s =: redraw(assoc(s "dig" digits-view(near-tops(s)) "dig-at" own(s) "snd" vector()))
+  s =: redraw(assoc(s "dig" digits-view(near-tops(s)) "dig-at" vector(own(s) 0) "snd" vector()))
   =>: fx(s hash-map("sound-make" "pop" "rate" 22050 "samples" tone(520 0.07)) hash-map("sound-make" "ding" "rate" 22050 "samples" tone(880 0.3)))
 
 # A sound with no file: a sine that dies away.
@@ -183,32 +184,46 @@ defn tap?(in k): boolean(get(in.pressed k))
 defn own(s): idx(int(floor(s.p.x)) int(floor(s.p.z)))
 defn blocked?(x z): (x < 0.3) || (x > (W - 0.3)) || (z < 0.3) || (z > (H - 0.3)) || contains?(CHUTES idx(int(floor(x)) int(floor(z))))
 
+# You see the hall through your own eyes. The mouse, or left and right, turns you; yaw 0 looks up the hall.
 defn walk(s in):
-  dx =: if((key?(in "right") || key?(in "d")) 1 0) - if((key?(in "left") || key?(in "a")) 1 0)
-  dz =: if((key?(in "down") || key?(in "s")) 1 0) - if((key?(in "up") || key?(in "w")) 1 0)
-  if ((dx == 0) && (dz == 0)):
-    then: s
-    else:
-      len =: sqrt((dx * dx) + (dz * dz))
-      v =: (4.6 / 60) * if(seq(stack(s own(s))) 0.6 1)
-      nx =: s.p.x + ((dx / len) * v)
-      nz =: s.p.z + ((dz / len) * v)
-      x =: if(blocked?(nx s.p.z) s.p.x nx)
-      z =: if(blocked?(x nz) s.p.z nz)
-      =>: assoc(s "p" hash-map("x" x "z" z "fx" (dx / len) "fz" (dz / len)))
+  m =: or(in.mouse hash-map())
+  k =: if(m.locked 0.0021 0)
+  turn =: if(key?(in "right") 1 0) - if(key?(in "left") 1 0)
+  yaw =: s.p.yaw + (clamp(or(m.dx 0) -150 150) * k) + (turn * 0.035)
+  pitch =: clamp((s.p.pitch - (clamp(or(m.dy 0) -150 150) * k)) -1.3 0.5)
+  fx =: clojure::math/sin(yaw)
+  fz =: 0 - clojure::math/cos(yaw)
+  fwd =: if((key?(in "up") || key?(in "w")) 1 0) - if((key?(in "down") || key?(in "s")) 1 0)
+  side =: if(key?(in "d") 1 0) - if(key?(in "a") 1 0)
+  dx =: (fwd * fx) - (side * fz)
+  dz =: (fwd * fz) + (side * fx)
+  len =: max(1 sqrt((dx * dx) + (dz * dz)))
+  v =: (4.2 / 60) * if(seq(stack(s own(s))) 0.6 1)
+  nx =: s.p.x + ((dx / len) * v)
+  nz =: s.p.z + ((dz / len) * v)
+  x =: if(blocked?(nx s.p.z) s.p.x nx)
+  z =: if(blocked?(x nz) s.p.z nz)
+  =>: assoc(s "p" hash-map("x" x "z" z "fx" fx "fz" fz "yaw" yaw "pitch" pitch))
 
+# The pile you look at: where your gaze meets the floor, or the nearest pile to that.
+defn aim-of(s):
+  p =: s.p
+  d =: if((p.pitch < -0.1) clamp((2.2 / clojure::math/tan(0 - p.pitch)) 0.4 4.5) 4.5)
+  hit =: near-pile(s (p.x + (p.fx * d)) (p.z + (p.fz * d)) 0.95)
+  =>: when(hit hit.1)
+
+# Space or a click takes the one number you look at. Held, Space takes one after another.
 defn suck(s in):
-  if (key?(in "space") && zero?(mod(s.t 6)) && (count(s.load) < CAP)):
+  m =: or(in.mouse hash-map())
+  ask =: tap?(in "space") || (m.pressed && m.locked) || (key?(in "space") && zero?(mod(s.t 10)))
+  i =: aim-of(s)
+  s =: assoc(s "aim" i)
+  if (ask && i && (count(s.load) < CAP)):
     then:
-      hit =: near-pile(s (s.p.x + (s.p.fx * 0.8)) (s.p.z + (s.p.fz * 0.8)) 0.95)
-      if hit:
-        then:
-          i =: hit.1
-          n =: peek(stack(s i))
-          s =: take-top(s i)
-          s =: ring(assoc(s "load" conj(s.load n)) "pop" (1.7 - (n / 99.0)) 0.5)
-          =>: fly-to(s n (cx(i) + 0.5) (cz(i) + 0.5) nil nil)
-        else: s
+      n =: peek(stack(s i))
+      s =: take-top(s i)
+      s =: ring(assoc(s "load" conj(s.load n)) "pop" (1.7 - (n / 99.0)) 0.5)
+      =>: fly-to(assoc(s "aim" aim-of(s)) n (cx(i) + 0.5) (cz(i) + 0.5) nil nil)
     else: s
 
 defn chute-near(s):
@@ -435,10 +450,13 @@ defn update(s in):
   s =: reduce(bot-step s range(count(s.bots)))
   s =: assoc(s "fly" filterv(\(_.t < 1) mapv(\(assoc(_ "t" (_.t + 0.1))) s.fly)))
   s =: if((not(s.won) && zero?(s.left) && zero?(busy(s))) ring(ring(ring(assoc(s "won" s.t) "ding" 1 0.6) "ding" 1.26 0.6) "ding" 1.5 0.6) s)
-  s =: if((s.lens && (own(s) != s.dig-at)) assoc(s "dirty" true) s)
-  s =: if((s.dirty || (own(s) != s.dig-at)) assoc(s "dig" digits-view(near-tops(s)) "dig-at" own(s)) s)
+  here =: vector(own(s) quarter(s))
+  s =: if((s.lens && (here != s.dig-at)) assoc(s "dirty" true) s)
+  s =: if((s.dirty || (here != s.dig-at)) assoc(s "dig" digits-view(near-tops(s)) "dig-at" here) s)
   s =: if(s.dirty redraw(s) s)
-  =>: if(seq(s.snd) apply(fx s map(\(hash-map("sound" _.0 "pitch" _.1 "volume" _.2)) take(3 s.snd))) s)
+  m =: or(in.mouse hash-map())
+  asks =: concat(map(\(hash-map("sound" _.0 "pitch" _.1 "volume" _.2)) take(3 s.snd)) when((m.pressed && not(m.locked)) vector(hash-map("cursor" "lock"))))
+  =>: if(seq(asks) apply(fx s asks) s)
 
 # ---- drawing ----
 
@@ -505,9 +523,12 @@ defn digits-view(lies):
 defn near-tops(s):
   x =: int(floor(s.p.x))
   z =: int(floor(s.p.z))
-  cells =: for([dz range(-5 3) dx range(-5 6)] vector((x + dx) (z + dz)))
+  cells =: for([dz range(-4 5) dx range(-4 5)] vector((x + dx) (z + dz)))
   ok =: filter(\(in?(_.0 _.1) && seq(stack(s idx(_.0 _.1)))) cells)
-  =>: map(\(vector(lie(_ (count(stack(s _)) - 1) peek(stack(s _))) peek(stack(s _)))) map(\(idx(_.0 _.1)) ok))
+  =>: map(\(vector(assoc(lie(_ (count(stack(s _)) - 1) peek(stack(s _))) 3 (0 - quarter(s))) peek(stack(s _)))) map(\(idx(_.0 _.1)) ok))
+
+# The way you face, to the nearest quarter turn: the digits are cut to be read from there.
+defn quarter(s): round(s.p.yaw / 1.5708) * 1.5708
 
 defn block(s n x y z): hash-map("mesh" "cube" "pos" vector(x y z) "scale" size-of(n) "color" hue(s n))
 
@@ -543,14 +564,11 @@ defn chute-view(s i):
   =>: concat(vector(box top hole sign lamp) when((kind == "sq") found))
 
 defn you-view(s):
-  p =: s.p
-  yaw =: clojure::math/atan2(p.fx p.fz)
-  pack =: map-indexed(\(lit(part("cube" vector(0 (0.5 + (_1 * 0.13)) -0.32) vector(0.3 0.11 0.2) hue(s _2)))) s.load)
-  body =: part("cylinder" vector(0 0.55 0) vector(0.5 1.1 0.5) "#e8e4d8")
-  head =: part("sphere" vector(0 1.3 0) 0.46 "#f4f0e6")
-  nozzle =: part("cube" vector(0 0.7 0.45) vector(0.16 0.16 0.6) if(s.laying "#3fd0c0" "#8a8f9c"))
-  lamp =: hash-map("light3d" true "pos" vector(0 1.8 0.4) "color" "#fff2d8" "range" 6 "energy" 1.1)
-  =>: hash-map("group" vec(concat(vector(body head nozzle lamp) pack)) "pos" vector(p.x 0 p.z) "rot" yaw)
+  lamp =: hash-map("light3d" true "pos" vector(s.p.x 2.4 s.p.z) "color" "#fff2d8" "range" 8 "energy" 1.2)
+  i =: s.aim
+  l =: when((i && seq(stack(s i))) lie(i (count(stack(s i)) - 1) peek(stack(s i))))
+  mark =: when(l hash-map("mesh" "cube" "pos" vector(l.0 l.1 l.2) "rot" l.3 "scale" (l.4 * 1.06) "color" "#fff2d8" "unlit" true))
+  =>: remove(nil? vector(lamp mark))
 
 defn bot-view(s b):
   hull =: part("sphere" vector(0 0.3 0) vector(0.6 0.35 0.6) "#3fd0c0")
@@ -575,7 +593,7 @@ defn hud(s):
       (inlet-near(s) && seq(s.load)): "E tips your load into the mouth"
       (count(s.load) >= CAP): "Full. The top one goes first. Chutes, from the left, take even, odd, prime, square."
       s.laying: "Laying belt behind you. B stops."
-      else: "Space picks up the number in front of you. E hands in the top one, or puts it down."
+      else: "Mouse or left and right turn (click the hall first), W S A D walk. Space or a click takes the lit number."
   shop =: str("B belt " PRICE.belt "   1 mouth " PRICE.inlet "   2 sieve " PRICE.sift " (2 rule, F arm)   3 sweeper " PRICE.bot "   4 lens " PRICE.lens "   X take up")
   a =: label(str("coins " s.coins) 16 12 2 "#ffd24a")
   b =: label(str("load " count(s.load) "/" CAP "  " apply(str interpose(" " s.load)) if(seq(s.load) " < top" "")) 16 40 1 "#e8e4d8")
@@ -584,13 +602,17 @@ defn hud(s):
   e =: label(hint 16 (SH - 46) 1 "#f4f0e6")
   f =: label(shop 16 (SH - 24) 1 "#9aa3b5")
   g =: when(s.won label(str("The hall is clear, in " clock(s.won) ".") 250 200 3 "#ffd24a"))
-  =>: vector(a b c d e f g)
+  aimed =: when((s.aim && seq(stack(s s.aim))) label(str(peek(stack(s s.aim))) ((SW / 2) - 16) ((SH / 2) + 40) 3 "#fff2d8"))
+  cross =: label("+" ((SW / 2) - 4) ((SH / 2) - 8) 1 "#fff2d8")
+  =>: vector(a b c d e f g aimed cross)
 
 defn view(s):
   glow =: (s.total - s.left) / (s.total * 1.0)
   amb =: 0.34 + (0.3 * glow)
-  cam =: hash-map("camera3d" vector(s.p.x 10 (s.p.z + 6.2)) "target" vector(s.p.x 0 (s.p.z - 0.6)) "fov" 50 "fog" hash-map("color" "#0b0c12" "near" 14 "far" 30))
+  cp =: clojure::math/cos(s.p.pitch)
+  look =: vector((s.p.x + (s.p.fx * cp)) (2.3 + clojure::math/sin(s.p.pitch)) (s.p.z + (s.p.fz * cp)))
+  cam =: hash-map("camera3d" vector(s.p.x 2.3 s.p.z) "target" look "fov" 70 "near" 0.05 "fog" hash-map("color" "#0b0c12" "near" 10 "far" 30))
   sun =: hash-map("light3d" vector(-0.4 -1 -0.5) "color" vector((0.35 + (0.5 * glow)) (0.33 + (0.45 * glow)) (0.3 + (0.3 * glow))) "ambient" vector(amb amb (amb * 1.15)))
   walls =: hash-map("meshes" vector((W / 2) 1.5 -0.2 -0.2 1.5 (H / 2) (W + 0.2) 1.5 (H / 2)) "mesh" "cube" "scales" vector(W 3 0.4 0.4 3 H 0.4 3 H) "color" "#2a2c36")
-  things =: concat(mapcat(\(belt-view(s _)) keys(s.belt)) mapcat(\(chute-view(s _)) keys(CHUTES)) vector(you-view(s)) map(\(bot-view(s _)) s.bots) map(\(fly-view(s _)) s.fly))
+  things =: concat(mapcat(\(belt-view(s _)) keys(s.belt)) mapcat(\(chute-view(s _)) keys(CHUTES)) you-view(s) map(\(bot-view(s _)) s.bots) map(\(fly-view(s _)) s.fly))
   =>: vec(remove(nil? concat(vector(cam sun walls) s.draw vector(s.dig) things hud(s))))

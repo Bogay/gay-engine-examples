@@ -9,7 +9,10 @@ one (odd). Every number is the same dust grey, so you read it; only a number of 
 the bigger block. The lens (4, 30 coins) shows the colour of those near you. A cleared cell
 shows the mosaic under the dust, and the hall grows lighter as it empties.
 
-- Arrows or WASD walk. Space, held, picks up the number in front of you (ten at most).
+- You see the hall through your own eyes. The mouse turns you once you have clicked the hall
+  (left and right do too), W S A D or up and down walk.
+- Space or a click takes the one number you look at: it is lit, and named under the cross. You
+  hold ten at most.
 - Your load has an order. E by a chute hands in the top number only: a wrong one is thrown back
   and costs 2 coins. Held, E goes on while the top one belongs there. By a mouth E tips in all
   of it; elsewhere it puts the top one down.
