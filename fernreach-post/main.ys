@@ -2,7 +2,8 @@
 
 # FERNREACH'S POST: Fernreach matches played by turns, each player on their
 # own machine and in their own time. A gay-server app with the auth plugin
-# (accounts with a name and a password, API tokens), SQLite for matches and
+# (accounts with a name and a password, API tokens), the cloud-save plugin (each
+# account's won/lost record), SQLite for matches and
 # turns, and the server's files (blobs) for the record of each finished match.
 #
 #   POST /api/sign-up   {name password}    -> {account token}   a new account and a token for the game
@@ -14,6 +15,7 @@
 #   POST /api/matches/:id/turns {n actions sum winner?}  -> the match: your turn, in order
 #   GET  /api/records                      -> the finished matches' record files
 #   GET  /records/:name                    -> one record (YAML), for the game's Replays
+#   GET, POST /games/fernreach/saves/...   the won/lost record (docs/plugins/cloud-save.md)
 #
 #   gay-server dev fernreach-post          # http://127.0.0.1:8790
 #   gay-server test fernreach-post --db
@@ -22,7 +24,7 @@
 # play the rules: both games replay every turn and compare `sum`, the
 # match's fingerprint after it, so a game that disagrees says so.
 
-routes =::
+MATCH-ROUTES =::
 - [GET,  /,                        home]
 - [POST, /api/sign-up,             sign-up]
 - [POST, /api/sign-in,             sign-in]
@@ -34,7 +36,15 @@ routes =::
 - [GET,  /api/records,             records]
 - [GET,  /records/:name,           record]
 
-middleware =:: [cors]
+routes =: vec(concat(MATCH-ROUTES CLOUD-SAVE-ROUTES))
+
+# auth-load reads the token for the saves; the matches ask for one with need-token.
+middleware =:: [cors, auth-load, saves]
+
+defn save-options(req)::
+  games: {fernreach: {slots: 1, slot-kb: 1}}
+
+defn saves(next): cloud-save-with(next save-options)
 
 MAPS =:: [ferry, cairn]
 # A turn holds at most this many actions (five units, two each, and the end).
@@ -218,18 +228,14 @@ defn cutoff(event days): event.time - (days * 86400000)
 # Accounts stay: they are a name and a password hash.
 defn scheduled(event):
   days =: keep-days(event.env)
-  if days:
-    then:
-      t =: cutoff(event days)
-      ask sql('SELECT id FROM matches WHERE updated < ?' t):
-        fn(r):
-          if r.ok:
-            ask-all mapv(\(blob-delete(str('records/' record-name(_)))) r.rows):
-              fn(_):
-                steps =:
-                  vector:
-                    vector('DELETE FROM turns WHERE match IN (SELECT id FROM matches WHERE updated < ?)' t)
-                    vector('DELETE FROM matches WHERE updated < ?' t)
-                ask sql-batch(steps): \(_.ok)
-            =>: false
-    else: nil
+  if days: clean-up(cutoff(event days)) nil
+
+defn clean-up(t):
+  asks:
+    r =: ask(sql('SELECT id FROM matches WHERE updated < ?' t))
+    old =: mapv(\(blob-delete(str('records/' record-name(_)))) get(r 'rows' []))
+    _ =: when(seq(old) ask-all(old))
+    turns =: vector('DELETE FROM turns WHERE match IN (SELECT id FROM matches WHERE updated < ?)' t)
+    d =: when(r.ok ask(sql-batch(vector(turns vector('DELETE FROM matches WHERE updated < ?' t)))))
+    no =: cloud-save-clean(t)
+    =>: get(d 'ok') && nil?(no)

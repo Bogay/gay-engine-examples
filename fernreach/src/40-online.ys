@@ -11,15 +11,14 @@
 #
 # The token the post gives on sign in is kept with secret-set (never in the
 # state, saves or recordings) and goes out as the Authorization header.
-# Your won/lost record is a save slot that cloud-save can also keep on
-# examples/server/cloud-saves (127.0.0.1:8788), so it follows you to another
-# machine. Finished matches are files on the post (/records/match-N.yaml):
+# Your won/lost record is a save slot that cloud-save also keeps on the post,
+# under the same account and token, so it follows you to another machine.
+# Finished matches are files on the post (/records/match-N.yaml):
 # data/replays.yaml holds one, for Watch a recorded match.
 
-# Both addresses come from config `http: servers:` (env.servers), so the website
-# can point them at its own servers (?server.fernreach-post=URL).
+# The address comes from config `http: servers:` (env.servers), so the website
+# can point it at its own server (?server.fernreach-post=URL).
 defn post-url(env): get-in(env ["servers" "fernreach-post"])
-defn cloud-url(env): get-in(env ["servers" "cloud-saves"])
 POLL-SECS =: 2.5
 LOBBY-SECS =: 5
 
@@ -28,11 +27,30 @@ defn online-init(env):
            "signed" get(saved-data(env "online") "name") "msg" "" "lobby" nil "row" 0
            "poll" 0 "match" nil "send" [])
 
-# Start keeping the record slot with cloud-save; nothing is sent until the
-# online screens step it.
+# Each account has its own record here, as two players may take turns on one
+# machine: the slot record-<name>, in small letters, as the post's names
+# don't tell Rowan from rowan.
+defn record-slot(name): str("record-" clojure::string/lower-case(name))
+
+# The slots as they were when the game began, and the record of who is signed in.
 defn cloud-init(s env):
-  s =: assoc(s "record" merge(hash-map("won" 0 "lost" 0 "drawn" 0) saved-data(env "record")))
-  =>: cloud-save-start(s env hash-map("url" cloud-url(env) "game" "fernreach" "slots" ["record"] "on-conflict" "cloud"))
+  s =: assoc(s "saves" (get(env "saves") || {}))
+  =>: if(s.online.signed cloud-open(s) s)
+
+# Keep the record of the account that is signed in with cloud-save, by the
+# token that the post gave; nothing is sent until the online screens step it.
+# What cloud-save knew till now goes along, or a win that wasn't sent before a
+# sign-out would look sent, and the post's older record would replace it.
+defn cloud-open(s):
+  known =: get-in(s ["cloud-save" "meta"])
+  s =: if(known assoc-in(s ["saves" "_cloud-save"] hash-map("url" s.cloud-save.url "game" s.cloud-save.game "slots" known)) s)
+  name =: s.online.signed
+  slot =: record-slot(name)
+  s =: assoc(s "record" merge(hash-map("won" 0 "lost" 0 "drawn" 0) get(s.saves slot)))
+  =>: cloud-save-start(s hash-map("saves" s.saves) hash-map("url" s.online.url "game" "fernreach" "slots" vector(slot) "on-conflict" "cloud" "secret" secret-name(name)))
+
+# The record as it is now, also for when this account signs in again.
+defn set-record(s rec): assoc-in(assoc(s "record" rec) ["saves" record-slot(s.online.signed)] rec)
 
 # --- small helpers -----------------------------------------------------------
 
@@ -102,11 +120,12 @@ defn answer(s in id):
     (s.mode == "online"): enter-match(s b)
     else: match-news(s b)
 
+# The name is the post's, also when it was typed in other letters.
 defn signed-in(s b):
-  name =: s.online.name
+  name =: get-in(b ["account" "name"]) || s.online.name
   s =: push-fx(s secret-set(secret-name(name) str("Bearer " b.token)))
   s =: push-fx(s hash-map("save" hash-map("name" name) "slot" "online"))
-  =>: lobby-open(o-set(o-set(s "signed" name) "pass" ""))
+  =>: lobby-open(cloud-open(o-set(o-set(s "signed" name) "pass" "")))
 
 # --- signing in --------------------------------------------------------------
 
@@ -181,7 +200,6 @@ defn lobby-step(s in act):
     get(in.pressed "n"): new-match-post(s)
     get(in.pressed "r"): fetch-lobby(s)
     get(in.pressed "s"): sign-out(s)
-    get(in.pressed "c"): cloud-save-sign-up(s)
     get(p "up"): o-set(s "row" rem((s.online.row + (k - 1)) k))
     get(p "down"): o-set(s "row" rem((s.online.row + 1) k))
     get(p "left"): assoc(s "map-i" rem((s.map-i + (n - 1)) n))
@@ -212,7 +230,7 @@ defn done-turns(g):
   closed =: vec(butlast(parts))
   =>: if((g.over && seq(peek(parts))) conj(closed peek(parts)) closed)
 
-defn my-side(s mt): if((mt.moss == s.online.signed) 0 1)
+defn my-side(s mt): if((record-slot(mt.moss) == record-slot(s.online.signed)) 0 1)
 
 defn enter-match(s mt):
   m =: map-by-id(s mt.map)
@@ -283,7 +301,7 @@ defn count-result(s):
       w =: s.g.over.winner
       k =: cond(nil?(w) "drawn" (w == mm.side) "won" true "lost")
       rec =: update-in(s.record [k] inc)
-      =>: match-set(cloud-save-game(assoc(s "record" rec) rec "record") "counted" true)
+      =>: match-set(cloud-save-game(set-record(s rec) rec record-slot(s.online.signed)) "counted" true)
     else: s
 
 defn toggle-auto(s):
@@ -309,21 +327,24 @@ defn online-match-step(s in act):
 # --- cloud-save, around every online update ----------------------------------
 
 defn cloud-events(s evs):
-  reduce(\(if(((_2.name == "pulled") && map?(_2.data)) assoc(_1 "record" merge(_1.record _2.data)) _1)) s evs)
+  reduce(\(if(((_2.name == "pulled") && map?(_2.data)) set-record(_1 merge(_1.record _2.data)) _1)) s evs)
 
 defn cloud-step(r in):
   s e =: fx-split(r)
-  c =: cloud-save-step(s in)
-  =>: apply(fx cloud-events(c.0 c.2) concat(e c.1))
+  if s.online.signed:
+    then:
+      c =: cloud-save-step(s in)
+      =>: apply(fx cloud-events(c.0 c.2) concat(e c.1))
+    else: r
 
 defn record-line(s):
   r =: s.record
   st =: cloud-save-status(s)
   cloud =: case(st
-    "signed-out" "only on this machine (C keeps it on cloud-saves too)"
-    "synced" "kept on cloud-saves"
-    "syncing" "sending to cloud-saves"
-    "offline" "cloud-saves isn't answering"
+    "synced" "kept on the post"
+    "syncing" "sending it to the post"
+    "offline" "the post isn't answering"
+    "signed-out" "only on this machine"
     st)
   =>: str("Your record is " r.won " won, " r.lost " lost, " r.drawn " drawn, " cloud)
 

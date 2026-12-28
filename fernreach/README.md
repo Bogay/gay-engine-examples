@@ -71,9 +71,9 @@ gay run fernreach                 # a second copy (or another machine): sign up,
   effect), and the other player's actions walk and strike on screen like the computer's.
 - The token from signing in is kept with `secret-set` (never in the state, saves or
   recordings) and goes out as the Authorization header. The game remembers only the name.
-- Your won/lost record is the save slot `record`; the cloud-save plugin can keep it on
-  examples/server/cloud-saves too (the engine repo's `gay-server run examples/server/cloud-saves`, port 8788;
-  C in the matches list makes the account), so it follows you to another machine.
+- Your won/lost record is the save slot `record-<name>`. The cloud-save plugin keeps it on the
+  post too, under the same account and token, so it follows you to another machine, and two
+  players taking turns on one machine each have their own.
 - A finished match is written to the post's files as `records/match-N.yaml` and served at
   `/records/match-N.yaml`. `data/replays.yaml` holds one, a match on Cairn Steps played
   through the post by two copies of the game with the computer on both sides; Watch a match

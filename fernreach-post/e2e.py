@@ -49,6 +49,16 @@ st, _ = call("POST", "/api/sign-in", {"name": "ann" + tag, "password": "wrong-pa
 expect("a wrong password", st, 400)
 ta, tb = a["token"], b["token"]
 
+SAVE = "/games/fernreach/saves/record-ann" + tag
+st, r = call("POST", SAVE, {"data": {"won": 1}, "base": 0}, ta)
+expect("the record is kept under the same account", (st, r["version"]), (200, 1))
+st, r = call("GET", SAVE, None, a2["token"])
+expect("another device of ann's reads it", (st, r.get("data")), (200, {"won": 1}))
+st, r = call("GET", SAVE, None, tb)
+expect("bo doesn't", st, 404)
+st, r = call("GET", SAVE)
+expect("nor does nobody", st, 401)
+
 st, m = call("POST", "/api/matches", {"map": "nowhere"}, ta)
 expect("no such map", st, 422)
 st, m = call("POST", "/api/matches", {"map": "ferry"}, ta)
