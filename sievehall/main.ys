@@ -23,7 +23,6 @@ CAP =: 10
 SW =: 960
 SH =: 540
 PRICE =:: {belt: 1, inlet: 20, sift: 12, bot: 40, lens: 30}
-GREY =: '#8d8a84'
 # The chutes stand in a row in the middle of the hall (z = 24), by the open square you start in: which cell, and which kind of number it takes.
 CHUTES =: hash-map((30 + (24 * 72)) "ev" (34 + (24 * 72)) "od" (38 + (24 * 72)) "pr" (42 + (24 * 72)) "sq")
 RULES =: vector("sq" "pr" "ev" "od")
@@ -498,20 +497,23 @@ defn size-of(n): if((n < 10) 0.34 if((n < 100) 0.44 0.52))
 # Where a number lies: [x y z yaw size].
 defn lie(i k n):
   sz =: size-of(n)
-  =>: vector((cx(i) + 0.5 + (jit(i k 1) * 0.36)) ((k * 0.5) + (sz / 2)) (cz(i) + 0.5 + (jit(i k 2) * 0.36)) (jit(i k 3) * 0.7) sz)
+  =>: vector((cx(i) + 0.5 + (jit(i k 1) * 0.36)) ((k * 0.5) + (sz / 2)) (cz(i) + 0.5 + (jit(i k 2) * 0.36)) (jit(i k 3) * 0.5) sz)
 
-MOSAIC =:: ['#d8c9a0', '#7fb3a8', '#e0b060', '#c97a5a', '#8fa0c8']
+MOSAIC =:: ['#c9b78c', '#7a9e92', '#c79a52', '#b46e55', '#8290b4']
+# Four greys of stone, a block's own by its number and its place.
+STONES =:: ['#c2bbae', '#aeaaa0', '#cfc6b6', '#a3a09a']
+INK =: '#1b1814'
 defn tile-color(s i):
   x =: cx(i)
   z =: cz(i)
   ring =: int(floor(sqrt(sqr(x - 36) + sqr(z - 26))))
-  =>: if(clear?(s i) nth(MOSAIC mod((ring + if(even?(x + z) 0 2)) 5)) if(even?(x + z) '#3c362e' '#423b32'))
+  =>: if(clear?(s i) nth(MOSAIC mod((ring + if(even?(x + z) 0 2)) 5)) if(even?(x + z) '#5a544b' '#635c52'))
 
-defn batch(items mesh color): hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) items)) "mesh" mesh "rots" mapv(\(_.3) items) "scales" mapv(\(_.4) items) "color" color)
+defn stone-of(n k): nth(STONES mod((n + (k * 3)) 4))
+defn batch(items): hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) items)) "mesh" "block.obj" "texture" "stone" "rots" mapv(\(_.3) items) "scales" mapv(\(_.4) items) "colors" mapv(\(stone-of(_.5 int(_.1 * 2))) items))
 
-# Without the lens every number is the same dust grey. With it, those near you show what they are.
+# Near enough for the lens to show what a number is.
 defn near-you?(s i): (abs(cx(i) - int(floor(s.p.x))) <= 3) && (abs(cz(i) - int(floor(s.p.z))) <= 3)
-defn hue(s n): if(s.lens get(COLOR place(n)) GREY)
 defn lies-of(s i): map-indexed(\(conj(lie(i _1 _2) _2)) stack(s i))
 defn of-kind(all k): filterv(\(place(_.5) == k) all)
 
@@ -521,8 +523,8 @@ defn chunk-cells(c): for([zz range(C) xx range(C)] idx(((mod(c CW) * C) + xx) ((
 defn chunk-draw(s c):
   cells =: chunk-cells(c)
   all =: mapcat(\(lies-of(s _)) cells)
-  floor-b =: hash-map("meshes" vec(mapcat(\(vector((cx(_) + 0.5) 0 (cz(_) + 0.5))) cells)) "mesh" "plane" "scale" 0.97 "colors" mapv(\(tile-color(s _)) cells))
-  =>: vector(floor-b batch(all "cube" GREY))
+  floor-b =: hash-map("meshes" vec(mapcat(\(vector((cx(_) + 0.5) 0 (cz(_) + 0.5))) cells)) "mesh" "plane" "texture" "stone" "scale" 0.96 "colors" mapv(\(tile-color(s _)) cells))
+  =>: vector(floor-b batch(all))
 
 # What changes only when a number moves is drawn again only then, two chunks a tick, and kept in the state.
 defn redraw(s):
@@ -535,27 +537,39 @@ SEG =:: ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'ab
 # A stroke's place in a digit [u v] and whether it lies across.
 STROKE =:: {a: [0, 1, true], g: [0, 0, true], d: [0, -1, true], b: [0.5, 0.5, false], c: [0.5, -0.5, false], f: [-0.5, 0.5, false], e: [-0.5, -0.5, false]}
 
-# The strokes of number n on top of a block lying at [x y z yaw size]: [x y z yaw across?] each.
-defn stroke-at(l u off ch):
-  st =: get(STROKE str(ch))
-  c =: clojure::math/cos(l.3)
-  sn =: clojure::math/sin(l.3)
-  lx =: off + (st.0 * u)
-  lz =: 0 - (st.1 * u)
-  =>: vector((l.0 + (lx * c) + (lz * sn)) (l.1 + (l.4 / 2) + 0.01) ((l.2 - (lx * sn)) + (lz * c)) l.3 st.2 u)
+# A block is read from the side of it nearest the way you face: its turn, a quarter turn at a time.
+defn turn-of(s l): l.3 + (round(((0 - s.p.yaw) - l.3) / 1.5708) * 1.5708)
 
-defn digit-strokes(l digits k):
+# One stroke, cut in the top of a block or in the side of it that faces you: [x y z turn sx sy sz colour].
+defn stroke-at(l th u off ch side col):
+  st =: get(STROKE str(ch))
+  c =: clojure::math/cos(th)
+  sn =: clojure::math/sin(th)
+  lx =: off + (st.0 * u)
+  lv =: st.1 * u
+  h =: (l.4 / 2) + 0.004
+  long =: if(st.2 u (u * 0.3))
+  tall =: if(st.2 (u * 0.3) u)
+  if side:
+    vector: (l.0 + (lx * c) + (h * sn)) (l.1 + lv) ((l.2 - (lx * sn)) + (h * c)) th long tall 0.014 col
+    vector: ((l.0 + (lx * c)) - (lv * sn)) (l.1 + h) ((l.2 - (lx * sn)) - (lv * c)) th long 0.014 tall col
+
+defn digit-strokes(l th digits k side col):
   u =: l.4 * if((count(digits) > 2) 0.14 0.2)
   off =: (k - ((count(digits) - 1) / 2.0)) * u * 1.9
-  =>: map(\(stroke-at(l u off _)) nth(SEG nth(digits k)))
+  =>: map(\(stroke-at(l th u off _ side col)) nth(SEG nth(digits k)))
 
-defn strokes(l n):
+# The strokes of number n on a block lying at [x y z yaw size]. With the lens the numbers near you
+# are cut in the colour of what they are.
+defn strokes(s l n):
   digits =: mapv(\(parse-long(str(_))) str(n))
-  =>: mapcat(\(digit-strokes(l digits _)) range(count(digits)))
+  th =: turn-of(s l)
+  col =: if((s.lens && near-you?(s idx(int(floor(l.0)) int(floor(l.2))))) get(COLOR place(n)) INK)
+  =>: mapcat(\(concat(digit-strokes(l th digits _ false col) digit-strokes(l th digits _ true col))) range(count(digits)))
 
-defn digits-view(lies):
-  st =: vec(mapcat(\(strokes(_.0 _.1)) lies))
-  =>: hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) st)) "mesh" "cube" "rots" mapv(\(_.3) st) "scales" vec(mapcat(\(if(_.4 vector(_.5 0.01 (_.5 * 0.28)) vector((_.5 * 0.28) 0.01 _.5))) st)) "color" "#14161c" "unlit" true)
+defn digits-view(s tops):
+  st =: vec(mapcat(\(strokes(s _.0 _.1)) tops))
+  =>: hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) st)) "mesh" "cube" "rots" mapv(\(_.3) st) "scales" vec(mapcat(\(vector(_.4 _.5 _.6)) st)) "colors" mapv(\(_.7) st) "unlit" true)
 
 # The numbers near enough to read: the top of each stack round you.
 defn near-tops(s):
@@ -563,18 +577,14 @@ defn near-tops(s):
   z =: int(floor(s.p.z))
   cells =: for([dz range(-4 5) dx range(-4 5)] vector((x + dx) (z + dz)))
   ok =: filter(\(in?(_.0 _.1) && seq(stack(s idx(_.0 _.1)))) cells)
-  =>: map(\(vector(assoc(lie(_ (count(stack(s _)) - 1) peek(stack(s _))) 3 (0 - quarter(s))) peek(stack(s _)))) map(\(idx(_.0 _.1)) ok))
+  =>: map(\(vector(lie(_ (count(stack(s _)) - 1) peek(stack(s _))) peek(stack(s _)))) map(\(idx(_.0 _.1)) ok))
 
-# The way you face, to the nearest quarter turn: the digits are cut to be read from there.
-defn quarter(s): round(s.p.yaw / 1.5708) * 1.5708
+# The way you face, in steps small enough that each block shows you the right side of it.
+defn quarter(s): round(s.p.yaw / 0.3)
 
-# The digits near you, and with the lens the colour of each top number near you.
-defn near-view(s):
-  tops =: near-tops(s)
-  lens =: when(s.lens map(\(hash-map("mesh" "cube" "pos" vector(_.0.0 _.0.1 _.0.2) "scale" (_.0.4 * 1.03) "color" get(COLOR place(_.1)))) filter(\(near-you?(s idx(int(floor(_.0.0)) int(floor(_.0.2))))) tops)))
-  =>: vec(concat(lens vector(digits-view(tops))))
+defn near-view(s): vector(digits-view(s near-tops(s)))
 
-defn block(s n x y z): hash-map("mesh" "cube" "pos" vector(x y z) "scale" size-of(n) "color" hue(s n))
+defn block(s n x y z): hash-map("mesh" "block.obj" "texture" "stone" "pos" vector(x y z) "scale" size-of(n) "color" if(s.lens get(COLOR place(n)) stone-of(n 0)))
 
 defn belt-view(s i):
   b =: get(s.belt i)
@@ -601,18 +611,20 @@ defn chute-view(s i):
   bob =: 0.12 * clojure::math/sin((s.t * 0.05) + i)
   shape =: if((kind == "sq") "cylinder" "cube")
   found =: map-indexed(\(lit(assoc(part("cylinder" vector(((x - 0.75) + (_1 * 0.05)) 1.75 (z0 + 1.05)) vector(0.2 0.03 0.2) COLOR.sq) "rot" vector(1.57 0 0)))) s.case)
-  box =: part("cube" vector(x 0.7 (z0 + 0.5)) vector(1.6 1.4 1) "#20232b")
-  top =: lit(part("cube" vector(x 1.42 (z0 + 0.5)) vector(1.7 0.08 1.1) get(COLOR kind)))
-  hole =: part("cube" vector(x 0.5 (z0 + 1.02)) vector(1 0.8 0.06) "#07080b")
-  sign =: lit(assoc(part(shape vector(x (5.2 + bob) (z0 + 0.5)) 1.2 get(COLOR kind)) "rot" (s.t * 0.02)))
-  lamp =: hash-map("light3d" true "pos" vector(x 1.6 (z0 + 1.6)) "color" get(COLOR kind) "range" 4.5 "energy" 1.2)
-  =>: concat(vector(box top hole sign lamp) when((kind == "sq") found))
+  box =: assoc(part("cube" vector(x 0.7 (z0 + 0.5)) vector(1.6 1.4 1) "#8a857b") "texture" "stone")
+  top =: lit(part("cube" vector(x 1.43 (z0 + 0.5)) vector(1.3 0.06 0.7) get(COLOR kind)))
+  hole =: part("cube" vector(x 0.52 (z0 + 1.02)) vector(0.9 0.8 0.06) "#050506")
+  bronze =: hash-map("meshes" vector(x 1.42 (z0 + 0.5) x 0.98 (z0 + 1.04) (x - 0.52) 0.5 (z0 + 1.04) (x + 0.52) 0.5 (z0 + 1.04) x 0.06 (z0 + 1.04)) "mesh" "cube" "scales" vector(1.72 0.1 1.12 1.16 0.12 0.1 0.12 1 0.1 0.12 1 0.1 1.16 0.12 0.1) "color" "#a67c3d")
+  sign =: lit(assoc(part(shape vector(x (5.2 + bob) (z0 + 0.5)) 0.9 get(COLOR kind)) "rot" (s.t * 0.02)))
+  lamp =: hash-map("light3d" true "pos" vector(x 1.9 (z0 + 0.9)) "color" get(COLOR kind) "range" 4.5 "energy" 1.4)
+  =>: concat(vector(box top hole bronze sign lamp) when((kind == "sq") found))
 
 defn you-view(s):
   lamp =: hash-map("light3d" true "pos" vector(s.p.x 2.4 s.p.z) "color" "#fff2d8" "range" 8 "energy" 1.2)
   i =: s.aim
   l =: when((i && seq(stack(s i))) lie(i (count(stack(s i)) - 1) peek(stack(s i))))
-  mark =: when(l hash-map("mesh" "cube" "pos" vector(l.0 l.1 l.2) "rot" l.3 "scale" (l.4 * 1.06) "color" "#fff2d8" "unlit" true))
+  # Its sides lie under the digits' faces, or the light would wash some of their strokes out.
+  mark =: when(l hash-map("mesh" "block.obj" "pos" vector(l.0 l.1 l.2) "rot" l.3 "scale" (l.4 * 1.02) "color" vector(1 0.8 0.45 (0.32 + (0.1 * clojure::math/sin(s.t * 0.15)))) "unlit" true "blend" "add"))
   =>: remove(nil? vector(lamp mark))
 
 defn bot-view(s b):
@@ -651,13 +663,31 @@ defn hud(s):
   cross =: label("+" ((SW / 2) - 4) ((SH / 2) - 8) 1 "#fff2d8")
   =>: vector(a b c d e f g aimed cross)
 
+# Shafts of light: each pixel looks 24 steps toward where the sun shows and gathers the open air it
+# finds there, less the farther off, so the piles between cut the light into beams.
+defshader shafts(uv color):
+  sun =: param(vec3)
+  p =: screen-pos((cam-pos + (sun * 500)))
+  c =: sample(uv)
+  step =: (p.xy - uv) / 24
+  # Each pixel starts its steps a little apart from its neighbours, which hides the steps as grain.
+  off =: fract((sin(dot(xy vec2(12.9898 78.233))) * 43758.5))
+  lit =: reduce(fn([acc i] (acc + (smoothstep(34 54 depth((uv + (step * (i + off))))) * (1 - (i / 24))))) 0 range(24))
+  near =: 1 - smoothstep(0 1.1 distance(uv p.xy))
+  glow =: if((p.z > 0) ((lit / 24) * near * power) 0)
+  =>: vec4((c.rgb + (vec3(1 0.74 0.4) * glow)) c.a)
+
 defn view(s):
   glow =: (s.total - s.left) / (s.total * 1.0)
-  amb =: 0.34 + (0.3 * glow)
   cp =: clojure::math/cos(s.p.pitch)
   look =: vector((s.p.x + (s.p.fx * cp)) (2.3 + clojure::math/sin(s.p.pitch)) (s.p.z + (s.p.fz * cp)))
-  cam =: hash-map("camera3d" vector(s.p.x 2.3 s.p.z) "target" look "fov" 70 "near" 0.05 "far" 46 "sky" "ulam" "fog" hash-map("near" 16 "far" 44))
-  sun =: hash-map("light3d" vector(-0.4 -1 -0.5) "color" vector((0.35 + (0.5 * glow)) (0.33 + (0.45 * glow)) (0.3 + (0.3 * glow))) "ambient" vector(amb amb (amb * 1.15)))
-  walls =: hash-map("meshes" vector((W / 2) 1.5 -0.2 -0.2 1.5 (H / 2) (W + 0.2) 1.5 (H / 2)) "mesh" "cube" "scales" vector(W 3 0.4 0.4 3 H 0.4 3 H) "color" "#2a2c36")
+  cam =: hash-map("camera3d" vector(s.p.x 2.3 s.p.z) "target" look "fov" 70 "near" 0.05 "far" 60 "sky" "ulam" "fog" hash-map("near" 5 "far" 52))
+  # A low golden sun from one side and a cold light from everywhere else.
+  sun =: hash-map("light3d" vector(-0.77 -0.41 -0.49) "color" vector(1.5 1.18 0.78) "ambient" vector((0.2 + (0.1 * glow)) (0.25 + (0.1 * glow)) 0.4) "shadows" hash-map("distance" 28 "size" 2048 "soft" 1.5))
+  walls =: hash-map("meshes" vector((W / 2) 6 -0.4 (W / 2) 6 (H + 0.4) -0.4 6 (H / 2) (W + 0.4) 6 (H / 2)) "mesh" "cube" "texture" "stone" "scales" vector((W + 2) 12 0.8 (W + 2) 12 0.8 0.8 12 H 0.8 12 H) "color" "#6b665d")
+  # Pillars far taller than the hall stand along its walls.
+  piers =: hash-map("meshes" vec(concat(mapcat(\(vector(_ 24 -2.5 _ 24 (H + 2.5))) range(0 (W + 1) 12)) mapcat(\(vector(-2.5 24 _ (W + 2.5) 24 _)) range(12 H 12)))) "mesh" "cube" "texture" "stone" "scale" vector(3.4 48 3.4) "color" "#7a746a")
   things =: concat(mapcat(\(belt-view(s _)) keys(s.belt)) mapcat(\(chute-view(s _)) keys(CHUTES)) you-view(s) map(\(bot-view(s _)) s.bots) map(\(fly-view(s _)) s.fly))
-  =>: vec(remove(nil? concat(vector(cam sun walls) apply(concat vals(s.draw)) s.dig things hud(s))))
+  rays =: hash-map("post" "shafts" "params" hash-map("sun" vector(0.77 0.41 0.49) "power" 1.1))
+  world =: vec(remove(nil? concat(vector(cam sun walls piers) apply(concat vals(s.draw)) s.dig things vector(rays))))
+  =>: vec(concat(vector(hash-map("group" world)) hud(s)))
