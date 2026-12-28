@@ -7,8 +7,9 @@
 #   POST /v1/towns {town}    -> {code}         keep a town; the same town has the same code
 #   GET  /v1/towns/:code     -> {code town}    for the game
 #   GET  /T/:code            the page a phone opens from the stamp
+#   GET  /admin              the operator's page: the towns, and taking one out
 #
-#   gay-server dev eaveline-post               # http://127.0.0.1:8791
+#   ADMIN_KEY=$(openssl rand -hex 32) gay-server dev eaveline-post    # http://127.0.0.1:8791
 #   gay-server test eaveline-post --db
 #   python3 eaveline-post/e2e.py               # over HTTP, against a server that runs
 #
@@ -16,17 +17,16 @@
 # any version as it came. The game's routes have a version of their own (/v1/). /T/ stays as it is, because
 # it is printed on pictures. A longer code is told from one of today's by its length.
 #
-# It is a test without a promise: towns are kept until somebody clears them. To take one out:
-#   UPDATE totals SET letters = letters - (SELECT LENGTH(town) FROM towns WHERE code = 'K7QX2M9A');
-#   DELETE FROM towns WHERE code = 'K7QX2M9A';
+# It is a test without a promise: towns are kept until somebody clears them.
 
-routes =::
+TOWN-ROUTES =::
 - [GET,  /,                home]
 - [POST, /v1/towns,        keep-town]
 - [GET,  /v1/towns/:code,  give-town]
 - [GET,  /T/:code,         town-page]
+routes =: vec(concat(TOWN-ROUTES ADMIN-ROUTES))
 
-middleware =:: [cors]
+middleware =:: [cors, admin]
 
 MOST-LETTERS =: 6000              # of one town; most have 1,000 to 2,200
 MOST-KEPT =: 350000000            # of all towns together
@@ -248,3 +248,68 @@ defn town-page(req):
       if t:
         html(200 html-render(PAGE hash-map('w' w 'heading' w.title 'lead' w.lead 'place' place-words(tongue t.town) 'town' t.town 'game' game-url(req t.code) 'go' w.go)) PAGE-HEADERS)
         html(404 html-render(PAGE hash-map('w' w 'heading' w.none 'lead' get(w 'none-lead') 'place' nil 'town' nil 'game' game-url(req nil) 'go' w.play)) PAGE-HEADERS)
+
+# --- the operator's page, /admin ---------------------------------------------
+
+defn admin-options(req)::
+  key:: req.secrets.ADMIN_KEY
+  title: "Eaveline's post"
+  screens:: vector(TOWNS)
+
+defn admin(next): admin-with(next admin-options)
+
+# The newest first, or the one with the code that was typed.
+defn towns-rows(req q):
+  code =: code-from(q.search)
+  asks:
+    r =: ask(if(empty?(q.search) sql('SELECT code, town, created FROM towns ORDER BY created DESC, code LIMIT ? OFFSET ?' q.limit q.offset) sql('SELECT code, town, created FROM towns WHERE code = ? LIMIT ? OFFSET ?' code q.limit q.offset)))
+    =>: if(r.ok hash-map('rows' mapv(town-line r.rows)) r)
+
+defn town-line(row): hash-map('id' row.code 'code' row.code 'place' place-names(row.town) 'created' row.created 'letters' count(row.town))
+
+defn place-names(town): hash-map('en' place-words('en' town) 'zh' place-words('zh' town))
+
+defn town-one(req id):
+  ask sql('SELECT code, town, created FROM towns WHERE code = ?' id):
+    fn(r):
+      row =: first(get(r 'rows'))
+      =>: when(row hash-map('title' row.code 'row' town-line(row) 'fields' town-fields(row)))
+
+defn town-fields(row)::
+- {title: {en: Place, zh: 地方}, value:: place-names(row.town)}
+- {title: {en: Kept, zh: 收下的時間}, kind: time, value:: row.created}
+- {title: {en: Its page, zh: 小鎮的頁面}, kind: link, value:: str('/T/' row.code)}
+- {title: {en: The town as text, zh: 小鎮的文字}, kind: words, value:: row.town}
+
+# Out, with its letters off the total. Whoever sends the same town again gets it kept again.
+defn town-out(req id body):
+  less =: vector('UPDATE totals SET letters = letters - (SELECT LENGTH(town) FROM towns WHERE code = ?1) WHERE EXISTS (SELECT 1 FROM towns WHERE code = ?1)' id)
+  ask sql-batch(vector(less vector('DELETE FROM towns WHERE code = ?' id))):
+    fn(r):
+      cond:
+        not(get(r 'ok')): hash-map('error' get(r 'error'))
+        get-in(r ['results' 1 'changes']) == 0: hash-map('error' 'no such town')
+        else: nil
+
+defn towns-count(req):
+  ask sql('SELECT (SELECT count(*) FROM towns) AS n, (SELECT letters FROM totals) AS letters'):
+    fn(r):
+      row =: first(get(r 'rows'))
+      n =:: {title: {en: Kept, zh: 收著}, kind: number, value:: get(row 'n')}
+      size =:: {title: {en: Together, zh: 合計}, kind: size, value:: get(row 'letters')}
+      =>: vector(n size)
+
+TOWNS =::
+  name: towns
+  title: {en: Towns, zh: 小鎮}
+  search: {en: Code, zh: 代碼}
+  columns:
+    code: {title: {en: Code, zh: 代碼}}
+    place: {title: {en: Place, zh: 地方}}
+    created: {title: {en: Kept, zh: 收下的時間}, kind: time}
+    letters: {title: {en: Size, zh: 大小}, kind: size}
+  overview:: towns-count
+  rows:: towns-rows
+  detail:: town-one
+  actions:
+    delete: {title: {en: Take it out, zh: 移除}, confirm: true, do:: town-out}
