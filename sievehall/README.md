@@ -3,14 +3,16 @@
 A prototype, to find out whether clearing a hall full of numbers feels good: first by hand, then
 with a line that sifts them. One hall, one player.
 
-The hall is 72 cells by 48 and holds some 15,900 numbers from 1 to 999, heaped like hills up
-to nine high. You start in an open square in the middle, by the four chutes, and the
-farther from it a pile lies the bigger its numbers. The sky is Ulam's spiral with a star for
-every prime (`tools/sievehall_sky.py` draws it, 12 KB). A chute takes whatever fits its rule, and the rarer rule pays more, the more so for a big number: even and
-odd 1 coin, a prime 2 and one more for every 20 in it, a square 6 and one more for every 10. So
-13 may go in as odd for 1 or as a prime for 2, and 997 is worth 51 as a prime. Every number is the same dust grey, so you read it; only a number of two digits is
-the bigger block. The lens (4, 30 coins) shows the colour of those near you. A cleared cell
-shows the mosaic under the dust, and the hall grows lighter as it empties.
+The hall is 72 cells by 48 and holds some 15,900 numbers from 1 to 999, heaped like hills up to
+nine high. You start in an open square in the middle, by the four chutes, and the farther from it
+a pile lies the bigger its numbers. The sky is Ulam's spiral with a star for every prime
+(`tools/sievehall_sky.py` draws it, 12 KB). A chute takes whatever fits its rule, and the rarer
+rule pays more, the more so for a big number: even and odd 1 coin, a prime 2 and one more for
+every 20 in it, a square 6 and one more for every 10. So 13 may go in as odd for 1 or as a prime
+for 2, and 997 is worth 51 as a prime. Every number is the same dust grey, so you read it; only
+the size of the block tells how many digits it has. The lens (4, 30 coins) shows the colour of
+those near you. A cleared cell shows the mosaic under the dust, and the hall grows lighter as it
+empties.
 
 - You see the hall through your own eyes. The mouse turns you once you have clicked the hall
   (left and right do too), W S A D or up and down walk.
@@ -27,12 +29,12 @@ shows the mosaic under the dust, and the hall grows lighter as it empties.
 - X takes up what you stand on and gives its price back. 0 gives 100 coins: a shortcut for
   trying the machines, since this is a prototype.
 
-A belt's end beside a chute feeds it, and so does a sieve's arm that points at one. A chute
-throws back what does not belong in it.
+A belt's end beside a chute feeds it, and so does a sieve's arm that points at one. A chute throws
+back what does not belong in it.
 
 The numbers are drawn a chunk of 8 by 8 cells at a time: a number that moves redraws its own
-chunk, and at most two chunks are redrawn a tick. With a mouth and two sweepers at work the
-game's code takes about 0.6 ms a tick.
+chunk, and at most two chunks are redrawn a tick. With a mouth and two sweepers at work the game's
+code takes about 0.6 ms a tick.
 
-`tests/line.ys` holds the rules, and `tests/whole.ys` lets a trunk line with three sieves and
-two sweepers work for a minute and checks that nothing is thrown back or lost.
+`tests/line.ys` holds the rules, and `tests/whole.ys` lets a trunk line with three sieves and two
+sweepers work for a minute and checks that nothing is thrown back or lost.
