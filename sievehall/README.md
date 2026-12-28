@@ -16,7 +16,8 @@ dust.
 
 The hall is of old stone under a low golden sun: the numbers are blocks with their edges cut
 off and their digits cut into the top and into the side that faces you, the chutes are stone
-bound in bronze, and pillars taller than the hall stand along its walls. The block and its
+bound in bronze, and pillars taller than the hall stand along its walls. Face the sun and its light falls in
+shafts between them: a `post` shader of the game's own (`shafts` in `main.ys`) that reads depth. The block and its
 grain come from `tools/sievehall_art.py` (15 KB together).
 
 - You see the hall through your own eyes. The mouse turns you once you have clicked the hall
