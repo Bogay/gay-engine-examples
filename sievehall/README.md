@@ -3,9 +3,8 @@
 A prototype, to find out whether clearing a hall full of numbers feels good: first by hand, then
 with a line that sifts them. One hall, about ten minutes, one player.
 
-The floor is buried under some 680 numbers from 1 to 99. Each has one place: a square goes in
-the violet case, a prime in the gold chute, and the rest in the blue chute (even) or the orange
-one (odd). Every number is the same dust grey, so you read it; only a number of two digits is
+The floor is buried under some 680 numbers from 1 to 99. A chute takes whatever fits its rule, and the rarer rule pays more: even and odd 1 coin, prime 3,
+square 10. So 13 may go in as odd, but is worth more as a prime. Every number is the same dust grey, so you read it; only a number of two digits is
 the bigger block. The lens (4, 30 coins) shows the colour of those near you. A cleared cell
 shows the mosaic under the dust, and the hall grows lighter as it empties.
 
