@@ -56,6 +56,7 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
    `hex-path` has costs but only for one goal. The game has its own Dijkstra (`reach` in
    `src/10-rules.ys`, about 30 lines, returning `{hex [cost from]}`). A costed reach with a
    stop rule belongs in the hex plugin.
+   The game now uses the engine's `hex-reach` and `hex-reach-path`.
 
 2. **Two silent YS mistakes** (ysengine #755). `update-in(g ["log"] conj(a))` reads like "conj
    a onto the log", but YS has no partial application: `conj(a)` is just `a`, a map, which
@@ -96,7 +97,6 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
 
 ## Workarounds in the game
 
-- `src/10-rules.ys` `reach`/`walk-path`: a costed walk with zone of control (1).
 - `src/50-view.ys` `board-shapes-of`: `memoize` keeps the ground's shapes per map, since a
   view rebuilds every command each frame.
 - `src/40-online.ys`: the secret per account name, polling, and the sum check.
