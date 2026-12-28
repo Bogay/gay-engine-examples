@@ -73,45 +73,30 @@ defn enemy?(a b): a.side != b.side
 
 # --- moving ------------------------------------------------------------------
 
-# Where a unit can walk this turn: Dijkstra over move points, where entering
-# a hex costs its terrain, enemies block, friends can be passed but not
-# stood on, and stepping next to an enemy ends the walk (its zone of
-# control). Answers {hex [cost from]} for every hex it may stop on, its own
-# included.
+# Next to an enemy of u, whose zone of control ends a walk there.
 defn zoc?(g u h): some(\(when-enemy(g u _)) hex-neighbors(h))
 
 defn when-enemy(g u h):
   o =: unit-at(g h)
   =>: o && enemy?(o u)
 
-defn reach(g u):
+# Where a unit can walk this turn: entering a hex costs its terrain, enemies
+# block, friends can be passed but not stood on, and stepping next to an enemy
+# ends the walk. hex-reach's answer {hex [cost from]}, the friends' hexes included.
+defn search(g u):
   mp =: if(u.moved 0 stat(u "move"))
-  loop [front [[0 u.hex]] seen hash-map(u.hex vector(0 nil))]:
-    if empty?(front):
-      then: into(hash-map() filter(\(stand?(g u _.0)) seen))
-      else:
-        best =: first(sort-by(\(vector(_.0 _.1)) front))
-        front =: remove(\(_ == best) front)
-        c h =: best
-        stop =: (h != u.hex) && zoc?(g u h)
-        nexts =: if(stop [] filter(\(step?(g u seen c _ mp)) hex-neighbors(h)))
-        recur:
-          concat(front map(\(vector((c + get(terrain(g _) "cost")) _)) nexts))
-          reduce(\(assoc(_1 _2 vector((c + get(terrain(g _2) "cost")) h))) seen nexts)
+  =>: hex-reach(u.hex mp hash-map("cost" \(step-cost(g u _)) "stop" \(zoc?(g u _))))
 
-defn step?(g u seen c h mp):
-  o =: unit-at(g h)
-  cost =: get(terrain(g h) "cost")
-  old =: get(seen h)
-  =>: cost && ((c + cost) <= mp) && not(o && enemy?(o u)) &&
-      (not(old) || ((c + cost) < old.0))
+defn step-cost(g u h):
+  =>: if(when-enemy(g u h) nil get(terrain(g h) "cost"))
+
+# The part of the search for the hexes the unit may stop on, its own included.
+defn reach(g u): into(hash-map() filter(\(stand?(g u _.0)) search(g u)))
 
 defn stand?(g u h): (h == u.hex) || not(unit-at(g h))
 
 # The hexes from a unit to a hex it can reach, both ends included.
-defn walk-path(r to):
-  loop [h to out []]:
-    if h: recur(get(r h).1 cons(h out)) vec(out)
+defn walk-path(g u to): hex-reach-path(search(g u) to)
 
 # --- striking ----------------------------------------------------------------
 

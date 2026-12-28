@@ -44,8 +44,8 @@ its holder's turn.
   online opponent's turn, and undoes a walk (the screen keeps the match from before it).
 - **The hex plugin** does the geometry: `hex-from-offset` reads the maps (`data/maps.yaml`,
   odd-r rows), `hex-layout`, `hex-to-pixel`, `hex-from-pixel` and `hex-corners` draw and pick,
-  `hex-line` finds what blocks an arrow. Walking is the game's own Dijkstra over the hexes,
-  because the walk has costs and stops next to an enemy (FRICTION.md).
+  `hex-line` finds what blocks an arrow. `hex-reach` finds where a unit can walk, with terrain
+  costs and a stop next to an enemy, and `hex-reach-path` the way there.
 - **The computer** (`src/20-ai.ys`) scores every walk and strike for each unit in turn: damage
   dealt and taken, the threat of where it would stand, the stones, and drawing closer as the
   rounds go by. It thinks in about 30 ms a unit.
