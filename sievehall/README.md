@@ -4,7 +4,9 @@ A prototype, to find out whether clearing a hall full of numbers feels good: fir
 with a line that sifts them. One hall, one player.
 
 The hall is 72 cells by 48 and holds some 15,900 numbers from 1 to 999, heaped like hills up
-to nine high. You start in an open square in the middle, by the four chutes. A chute takes whatever fits its rule, and the rarer rule pays more, the more so for a big number: even and
+to nine high. You start in an open square in the middle, by the four chutes, and the
+farther from it a pile lies the bigger its numbers. The sky is Ulam's spiral with a star for
+every prime (`tools/sievehall_sky.py` draws it, 12 KB). A chute takes whatever fits its rule, and the rarer rule pays more, the more so for a big number: even and
 odd 1 coin, a prime 2 and one more for every 20 in it, a square 6 and one more for every 10. So
 13 may go in as odd for 1 or as a prime for 2, and 997 is worth 51 as a prime. Every number is the same dust grey, so you read it; only a number of two digits is
 the bigger block. The lens (4, 30 coins) shows the colour of those near you. A cleared cell
