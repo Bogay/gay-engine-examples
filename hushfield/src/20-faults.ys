@@ -1,0 +1,150 @@
+!ys-0
+
+# What is wrong with each dish, and how it is put right. A fault is a map in
+# the state with `err`, from 1 (as found) to 0 (right), which is also how much
+# it dirties the picture. Its step gets the hand's work `h`: `on` the part held
+# (nil for none), `dx` `dy` how the mouse moved, `new` true in the update it was
+# taken, `at` and `dir` the ray the hand points along. It returns the fault with
+# what is heard under `cues`.
+
+defn hum(name & opts): apply(play-sound name opts)
+defn cue(f & effs): assoc(f "cues" into((f.cues || []) effs))
+defn finished(f): merge(f {"done" true "err" 0})
+
+# --- dish 1: it looks the wrong way. Two wheels, a cross to bring to the middle.
+defn aim-step(f h dt):
+  x =: if((h.on == "turn") clamp((f.x + (h.dx * 0.0032)) -1 1) f.x)
+  y =: if((h.on == "tilt") clamp((f.y - (h.dy * 0.0032)) -1 1) f.y)
+  far =: hypot(x y)
+  f =: merge(f hash-map("x" x "y" y "err" clamp(far 0 1)))
+  =>: if((far < 0.05) finished(merge(f {"x" 0 "y" 0})) f)
+
+# --- dish 2: the axle has rusted fast. The wheel gives a little each way, a
+# little more after each knock against the side it did not last hit.
+defn rust-step(f h dt):
+  a =: if((h.on == "wheel") (f.a + (h.dx * 0.011)) (f.a * 0.96))
+  side =: cond((a > f.play) 1 (a < (- f.play)) -1 true 0)
+  hit =: (side != 0) && (side != f.side)
+  play =: if(hit (f.play * 1.36) f.play)
+  f =: merge(f hash-map("a" clamp(a (- f.play) f.play) "play" play "side" if(hit side f.side) "jolt" if(hit 1 max(0 ((f.jolt || 0) - (dt * 4)))) "err" clamp((1 - ((play - 0.1) / 1.5)) 0.12 1)))
+  f =: if(hit cue(f hum("knock" "pitch" (0.8 + (play * 0.35)) "volume" 0.8) hum("rust" "volume" 0.5)) f)
+  =>: if((play > 1.6) cue(finished(f) hum("free")) f)
+
+# --- dish 3: three plugs in the wrong sockets. `in` has the socket of each plug.
+SOCKET-X =: vector(-0.34 0 0.34)
+defn wires-step(f h dt):
+  i =: get({"p0" 0 "p1" 1 "p2" 2} h.on)
+  =>:
+    cond:
+      i: merge(f hash-map("held" i "off" vector(clamp((f.off.0 + (h.dx * 0.0016)) -0.8 0.8) clamp((f.off.1 - (h.dy * 0.0016)) -0.1 0.3))))
+      nil?(f.held): f
+      else: wires-put(f f.held)
+
+defn wires-put(f i):
+  x =: nth(SOCKET-X nth(f.in i)) + f.off.0
+  to =: first(sort-by(\(abs((x - nth(SOCKET-X _)))) [0 1 2]))
+  from =: nth(f.in i)
+  in =: mapv(\(cond((_ == from) to (_ == to) from true _)) f.in)
+  f =: merge(f hash-map("in" in "held" nil "off" [0 0]))
+  wrong =: count(filter(\(nth(in _) != _) [0 1 2]))
+  f =: assoc(cue(f hum("plug" "volume" 0.8)) "err" (wrong / 3.0))
+  =>: if((wrong == 0) finished(f) f)
+
+# --- dish 4: its bowl is full of leaves. The blower sends off what the hand
+# passes over; who sleeps under them goes by herself.
+defn clutter-spots(): mapv(\(vector((3.15 * sqrt(roll-at(5 _ 1)) * cos((_ * 2.4))) (3.15 * sqrt(roll-at(5 _ 1)) * sin((_ * 2.4))))) range(64))
+defn new-bits(): vec(map-indexed(\(hash-map("x" _2.0 "y" _2.1 "k" rem(_1 3) "s" (0.7 + (0.6 * roll-at(5 _1 2))) "p" bowl-point(STAND.clutter STAND.clutter.bad _2.0 _2.1) "r" (_1 * 1.7))) clutter-spots()))
+
+# Where a point of the bowl is in the world, the bowl looking to yaw, height.
+defn bowl-axes(look):
+  sy =: sin(look.0)
+  cy =: cos(look.0)
+  se =: sin(look.1)
+  ce =: cos(look.1)
+  =>: vector([cy 0 (- sy)] vector((- (sy * se)) ce (- (cy * se))) vector((sy * ce) se (cy * ce)))
+
+defn bowl-point(st look x y z=nil):
+  ax =: bowl-axes(look)
+  z =: z || (0.12 + (((x * x) + (y * y)) * 0.075))
+  o =: vector(st.at.0 PIVOT st.at.1)
+  =>: v3-add(o v3-add(v3-scale(ax.0 x) v3-add(v3-scale(ax.1 y) v3-scale(ax.2 z))))
+
+defn ray-gap(at dir p):
+  d =: v3-sub(p at)
+  =>: v3-len(v3-sub(d v3-scale(dir v3-dot(d dir))))
+
+defn bit-blown(b dir n):
+  spin =: roll-at(n 3 9)
+  =>: assoc(b "v" vector(((dir.2 * (spin - 0.5) * 7) + (dir.0 * -1.5)) (2.2 + (2.5 * spin)) (((- dir.0) * (spin - 0.5) * 7) - (dir.2 * 1.5))) "age" 0)
+
+defn bit-step(b dt):
+  if b.v:
+    then: merge(b hash-map("p" v3-add(b.p v3-scale(b.v dt)) "v" vector((b.v.0 * 0.985) (b.v.1 - (4.5 * dt)) (b.v.2 * 0.985)) "r" (b.r + (dt * 5)) "age" (b.age + dt)))
+    else: b
+
+defn clutter-step(f h dt):
+  blow =: h.on == "bits"
+  hit? =: \(blow && nil?(_.v) && (ray-gap(h.at h.dir _.p) < 0.4))
+  bits =: vec(map-indexed(\(if(hit?(_2) bit-blown(_2 h.dir _1) _2)) f.bits))
+  bits =: filterv(\(nil?(_.age) || (_.age < 1.7)) mapv(\(bit-step(_ dt)) bits))
+  left =: count(filter(\(nil?(_.v)) bits))
+  flown =: count(filter(\(zero?((_.age || 1) - dt)) bits))
+  f =: merge(f hash-map("bits" bits "blow" blow "left" left "err" max(0.06 (left / 64.0))))
+  f =: if((flown > 0) cue(f hum("leaf" "pitch" (0.8 + (0.08 * mod(left 6))) "volume" 0.5)) f)
+  up =: if((left == 0) ((f.up || 0) + dt) f.up)
+  f =: if((up && nil?(f.up)) cue(f hum("cat" "volume" 0.7)) f)
+  f =: assoc(f "up" up)
+  =>: if((up && (up > 1.9)) finished(f) f)
+
+# --- dish 5: its brake is worn, and it swings. Pull the lever as it passes the
+# middle: each good pull takes about half the swing.
+defn sway-step(f h dt):
+  x =: f.amp * sin(f.ph)
+  pull =: h.on && h.new
+  good =: pull && (abs(sin(f.ph)) < 0.42)
+  amp =:
+    cond:
+      good: f.amp * 0.5
+      pull: min(1 (f.amp * 1.2))
+      else: f.amp
+  f =: merge(f hash-map("ph" (f.ph + (dt * 2.1)) "x" x "amp" amp "grip" if(pull 1 max(0 (f.grip - (dt * 3)))) "good" if(pull good f.good) "err" clamp(amp 0 1)))
+  f =: cond(good cue(f hum("brake" "volume" 0.9)) pull cue(f hum("slip" "volume" 0.7)) true f)
+  =>: if((amp < 0.1) finished(assoc(f "x" 0)) f)
+
+# --- dish 6: it is out of step with the others. Two dials untangle one line.
+defn phase-step(f h dt):
+  a =: if((h.on == "late") clamp((f.a + (h.dx * 0.0022)) -1 1) f.a)
+  b =: if((h.on == "loud") clamp((f.b + (h.dx * 0.0022)) -1 1) f.b)
+  far =: hypot(a b)
+  f =: merge(f hash-map("a" a "b" b "err" clamp(far 0 1)))
+  =>: if((far < 0.045) finished(merge(f {"a" 0 "b" 0})) f)
+
+STEPS =: hash-map("aim" aim-step "rust" rust-step "wires" wires-step "clutter" clutter-step "sway" sway-step "phase" phase-step)
+
+defn new-fault(id):
+  own =: case(id "aim" {"x" 0.8 "y" -0.62} "rust" {"a" 0 "play" 0.1 "side" 1} "wires" {"in" [1 2 0] "off" [0 0]} "clutter" hash-map("bits" new-bits()) "sway" {"ph" 0 "amp" 1 "grip" 0 "x" 0} {"a" 0.85 "b" -0.7})
+  =>: merge({"err" 1 "done" false "swing" 0} own)
+
+# The parts of each cabinet that a hand can take: [name x y radius].
+PARTS =::
+  aim: [[turn, -0.33, 1.05, 0.2], [tilt, 0.33, 1.05, 0.2]]
+  rust: [[wheel, 0, 1.2, 0.36]]
+  wires: [[p0, 0, 0, 0.13], [p1, 0, 0, 0.13], [p2, 0, 0, 0.13]]
+  clutter: []
+  sway: [[brake, 0.38, 1.2, 0.26]]
+  phase: [[late, -0.33, 1.02, 0.18], [loud, 0.33, 1.02, 0.18]]
+
+SOCKET-Y =: 1.22
+defn plug-at(f i):
+  x =: nth(SOCKET-X nth(f.in i))
+  held =: f.held == i
+  =>: vector((x + if(held f.off.0 0)) (SOCKET-Y + if(held f.off.1 0)))
+
+# Where the parts of a dish are now: [[name point radius] ...].
+defn parts-of(id f):
+  st =: get(STAND id)
+  =>:
+    cond:
+      f.done: vector()
+      (id == "wires"): mapv(\(let([p plug-at(f _)] vector(str("p" _) on-box(st p.0 p.1 0.42) 0.16))) [0 1 2])
+      else: mapv(\(vector(_.0 on-box(st _.1 _.2 0.4) _.3)) get(PARTS id))

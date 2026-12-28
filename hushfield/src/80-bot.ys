@@ -1,0 +1,109 @@
+!ys-0
+
+# The game playing itself: it makes the same intents as a player's hands do.
+# The test and the film use it (F9 turns it on and off).
+
+ORDER =: vector("aim" "wires" "oven" "rust" "clutter" "sway" "radio" "phase" "desk")
+
+defn bot-goal(s):
+  open? =:
+    fn(g):
+      case g:
+        "oven": s.oven.on
+        "radio": s.radio.on
+        "desk": s.stage != "end"
+        =>: not(get(s.dishes g).done)
+  =>: first(filter(open? ORDER))
+
+defn bot-spot(g):
+  case g:
+    "oven": vector(9.2 -11.4)
+    "radio": vector(-4 34.2)
+    "desk": vector(0 -2)
+    =>: let([b STAND.$g.box o STAND.$g.out k if((g == "clutter") 3.4 1.6)] vector((b.0 + (o.0 * k)) (b.1 + (o.1 * k))))
+
+REST =:: {move: [0, 0], turn: [0, 0], press: false, down: false, dx: 0, dy: 0}
+
+defn yaw-to(from to): clojure::math/atan2((- (to.0 - from.0)) (- (to.2 - from.2)))
+
+# The turn toward a point, and how far off it still is.
+defn aim-turn(s p rate):
+  e =: eye(s)
+  dy =: angle-diff(s.yaw yaw-to(e p))
+  up =: clojure::math/atan2((p.1 - e.1) hypot((p.0 - e.0) (p.2 - e.2)))
+  dp =: up - s.pitch
+  =>: vector(vector((dy * rate) (dp * rate)) hypot(dy dp))
+
+defn bot-intent(s dt):
+  i =: assoc(REST "x" (W / 2) "y" (H / 2))
+  g =: bot-goal(s)
+  =>:
+    cond:
+      ((s.stage == "burst") || (s.stage == "end")): i
+      ((right-count(s) > 0) && ((s.t - (s.flash || -9)) < 1.6)): i
+      nil?(g): i
+      else: bot-go(s i g bot-spot(g))
+
+# Points on the way round the middle, so that nothing stands in it.
+defn bot-go(s i g to):
+  d =: hypot((to.0 - s.at.0) (to.1 - s.at.1))
+  =>:
+    if (d > 0.35):
+      then:
+        let [a aim-turn(s vector(to.0 1.5 to.1) 0.09)]:
+          assoc: i "turn" a.0 "move" if((a.1 < 0.9) [0 1] [0 0])
+      else: bot-work(s i g)
+
+defn bot-hold(s i p dx dy):
+  a =: aim-turn(s p 0.16)
+  =>:
+    cond:
+      s.hold: merge(i hash-map("down" true "dx" dx "dy" dy))
+      (a.1 > 0.012): assoc(i "turn" a.0)
+      else: merge(i hash-map("turn" a.0 "press" true "down" true))
+
+defn part-point(s id name): second(first(filter(\(_.0 == name) parts-of(id get(s.dishes id)))))
+defn toward(x k most): clamp((x * k) (- most) most)
+
+defn bot-work(s i g):
+  f =: get(s.dishes g)
+  let-go =: merge(i {"down" false})
+  =>:
+    case g:
+      "oven": bot-hold(s i OVEN 0 0)
+      "radio": bot-hold(s i RADIO 0 0)
+      "desk":
+        case s.stage:
+          "lever": bot-hold(s i LEVER 0 0)
+          "sift":
+            let [b first(filter(\(not(get(s.found _.id))) BEATS))]:
+              bot-hold: s i DIAL toward((b.at - s.dial) 900 3.2) 0
+          =>: i
+      "aim":
+        cond:
+          (abs(f.x) > 0.02): if((s.hold.on == "tilt") let-go bot-hold(s i part-point(s g "turn") toward((- f.x) 90 5) 0))
+          else: if((s.hold.on == "turn") let-go bot-hold(s i part-point(s g "tilt") 0 toward(f.y 90 5)))
+      "phase":
+        cond:
+          (abs(f.a) > 0.02): if((s.hold.on == "loud") let-go bot-hold(s i part-point(s g "late") toward((- f.a) 90 5) 0))
+          else: if((s.hold.on == "late") let-go bot-hold(s i part-point(s g "loud") toward((- f.b) 90 5) 0))
+      "rust": bot-hold(s i part-point(s g "wheel") (f.side * -9) 0)
+      "wires":
+        let [w first(filter(\(nth(f.in _) != _) [0 1 2]))]:
+          if s.hold:
+            then:
+              let [gap (nth(SOCKET-X (f.held || 0)) - (nth(SOCKET-X nth(f.in (f.held || 0))) + f.off.0))]:
+                if: (abs(gap) < 0.02) let-go merge(i hash-map("down" true "dx" toward(gap 300 6) "dy" 0))
+            else: bot-hold(s i part-point(s g str("p" w)) 0 0)
+      "sway":
+        let [ready ((abs(sin((f.ph + (dt-of() * 2.1)))) < 0.2) && nil?(s.hold))]:
+          let [p part-point(s g "brake") a aim-turn(s p 0.16)]:
+            cond:
+              s.hold: let-go
+              (a.1 > 0.012): assoc(i "turn" a.0)
+              else: merge(i hash-map("press" ready "down" ready))
+      "clutter":
+        let [b first(sort-by(\(ray-gap(eye(s) facing(s) _.p)) filter(\(nil?(_.v)) f.bits)))]:
+          if b: merge(i hash-map("turn" aim-turn(s b.p 0.13).0 "press" nil?(s.hold) "down" (s.hold.what != "part"))) i
+
+defn dt-of(): 1 / 60.0

@@ -1,0 +1,74 @@
+!ys-0
+
+# The moment it all comes together, and what comes after: the motors, and a
+# second target that is found by its beat instead of by hand. `stage` is
+# "field" (dishes to put right), "burst" (the moment), "lever", "swing" (all the
+# dishes turn), "sift" and "end"; `clock` is the seconds in it.
+
+# What beats in the noise: where on the dial, how fast the rows slide as the
+# dial leaves it, and how many turns a second it has.
+BEATS =::
+- {id: slow, at: 0.33, rate: 1.4, lane: 0.3}
+- {id: fast, at: 0.66, rate: 5.6, lane: 0.68}
+ODD =: 0.905
+NEAR =: 0.007
+
+HUSH =: 0.75      # seconds of silence before the chord
+
+defn stage-to(s name): merge(s hash-map("stage" name "clock" 0))
+
+defn burst(s): heard(stage-to(s "burst") set-bus("world" "volume" 0 "fade" 0.02))
+
+defn sky-step(s h dt):
+  t =: s.clock
+  s2 =: assoc(s "clock" (t + dt))
+  past =: \((t < _) && (_ <= s2.clock))
+  =>:
+    case s.stage:
+      "burst":
+        cond:
+          past(HUSH): heard(s2 hum("chord" "bus" "clean" "volume" 1) set-bus("world" "volume" 0.0 "fade" 0.02))
+          past(7): heard(s2 set-bus("world" "volume" 0.5 "fade" 4))
+          past(10): heard(stage-to(s2 "lever") hum("ready" "bus" "clean" "volume" 0.5))
+          else: s2
+      "lever":
+        if (h.new && (h.on == "lever")):
+          then: heard(stage-to(s2 "swing") hum("lever" "volume" 1) hum("motors" "volume" 0.9))
+          else: s2
+      "swing": if((t > 6.5) heard(assoc(stage-to(s2 "sift") "dial" 0.08) hum("ready" "bus" "clean" "volume" 0.5)) s2)
+      "sift": sift-step(s2 h dt)
+      =>: s2
+
+defn near-beat(s): first(filter(\((abs((s.dial - _.at)) < NEAR) && not(get(s.found _.id))) BEATS))
+
+defn sift-step(s h dt):
+  was =: s.dial
+  dial =: if((h.on == "dial") clamp((was + (h.dx * 0.00042)) 0 1) was)
+  s =: assoc(s "dial" dial)
+  s =: if((int((dial * 60)) != int((was * 60))) heard(s hum("tick" "volume" 0.35)) s)
+  beat =: near-beat(s)
+  odd =: (abs((dial - ODD)) < NEAR) && not(s.found.odd)
+  still =: if((beat || odd) ((s.still || 0) + dt) 0)
+  s =: assoc(s "still" still)
+  =>:
+    cond:
+      (still < 0.35): s
+      odd: heard(merge(s hash-map("found" assoc(s.found "odd" s.t) "still" 0 "dial" ODD)) hum("odd" "bus" "clean" "volume" 0.8))
+      else: sifted(merge(s hash-map("found" assoc(s.found beat.id s.t) "still" 0 "dial" beat.at)) beat)
+
+defn sifted(s beat):
+  s =: heard(s hum(str("beat-" beat.id) "id" beat.id "loop" true "bus" "clean" "volume" 0.6) hum("right" "bus" "clean" "volume" 0.8))
+  =>: if(every?(\(get(s.found _.id)) BEATS) stage-to(heard(s hum("chord" "bus" "clean" "volume" 0.7 "pitch" 1.122)) "end") s)
+
+# Where the dishes that are right look now.
+defn target(s):
+  k =: case(s.stage "swing" ease-io((s.clock / 6)) "sift" 1 "end" 1 0)
+  =>: vector(lerp(TARGET-1.0 TARGET-2.0 k) lerp(TARGET-1.1 TARGET-2.1 k))
+
+# The eyes go up to it by themselves, for a moment.
+defn burst-turn(s):
+  t =: target(s)
+  =>: vector((angle-diff(s.yaw (t.0 - 3.14159)) * 0.03) ((0.62 - s.pitch) * 0.03))
+
+# How far the picture has come through after the moment, 0 to 1.
+defn reveal(s): if((s.stage == "field") 0 if((s.stage == "burst") ease-io(((s.clock - HUSH) / 2.6)) 1))

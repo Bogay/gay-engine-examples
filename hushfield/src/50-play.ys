@@ -1,0 +1,75 @@
+!ys-0
+
+# One update: what the hand holds, the dishes, the two things that disturb the
+# picture, and the sounds that go on.
+
+defn new-game(seed):
+  =>:
+    merge _ hash-map("seed" (seed || 1) "dishes" into(hash-map() map(\(vector(_ new-fault(_))) IDS)) "out" []):
+      =>: hash-map("stage" "field" "clock" 0 "t" 0 "title" true "hand" [640 360] "at" [0.5 10] "v" [0 0] "yaw" 0 "pitch" 0.05 "steps" 0 "dial" 0.08 "found" {} "oven" {"on" true} "radio" {"on" true} "still" 0)
+
+defn right-count(s): count(filter(\(get(s.dishes _).done) IDS))
+
+# How noisy the picture is, 0 to 1: a share for each dish and each disturbance.
+defn noise(s):
+  dishes =: reduce(+ 0 map(\(get(s.dishes _).err * if((_ == "phase") 1.6 1)) IDS)) / 6.6
+  =>: clamp(((dishes * 0.8) + if(s.oven.on 0.1 0) + if(s.radio.on 0.1 0)) 0 1)
+
+defn play-update(s0 in):
+  dt =: min(0.05 in.dt)
+  s =: merge(s0 hash-map("t" (s0.t + dt) "out" [] "bot" if(in.pressed.f9 not(s0.bot) s0.bot)))
+  =>:
+    if (s.title && not(s.bot)):
+      then: title-step(s in)
+      else: flushed(world-step(assoc(s "title" false) dt if(s.bot bot-intent(s dt) intent-of(s in))) in)
+
+defn title-step(s in):
+  s =: merge(s hash-map("yaw" (0.12 * sin((s.t * 0.15)))))
+  =>: if(in.mouse.pressed fx(assoc(s "title" false "yaw" 0) hash-map("cursor" "lock") hum("plug" "volume" 0.6)) s)
+
+defn flushed(s in):
+  lock =: when((not(s.bot) && in.mouse.pressed && not(in.mouse.locked)) [{"cursor" "lock"}])
+  listen =: vector(hash-map("listener" eye(s) "target" v3-add(eye(s) facing(s))))
+  =>: apply(fx assoc(s "out" []) concat(s.out lock listen world-loops(s)))
+
+defn world-step(s dt i):
+  i =: if((contains?(hash-set("burst" "end") s.stage) && (0.2 < s.clock < 4)) assoc(i "turn" burst-turn(s)) i)
+  ray =: hand-ray(s i)
+  over =: if(s.hold s.over pointed(s ray))
+  s =: assoc(s "over" over "hand" vector(i.x i.y))
+  new =: i.press && over && nil?(s.hold)
+  hold =:
+    cond:
+      not(i.down): nil
+      new: hash-map("id" over.0 "on" over.1 "what" if((over.1 == "bits") "blow" "part"))
+      else: s.hold
+  h =: hash-map("on" hold.on "new" boolean(new) "dx" i.dx "dy" i.dy "at" ray.0 "dir" ray.1)
+  s =: walk-step(assoc(s "hold" hold) i dt)
+  s =: reduce(\(dish-step(_1 _2 if((hold.id == _2) h assoc(h "on" nil "new" false)) dt)) s IDS)
+  s =: quiet-step(s hold new)
+  =>: sky-step(s if((hold.id == "desk") h assoc(h "on" nil "new" false)) dt)
+
+defn dish-step(s id h dt):
+  f =: get(s.dishes id)
+  if f.done:
+    then: if((f.swing < 1) assoc-in(s ["dishes" id "swing"] min(1 (f.swing + (dt / 2.4)))) s)
+    else:
+      if not(can-work?(s id)):
+        then: s
+        else: dish-worked(s id call(get(STEPS id) f h dt))
+
+defn dish-worked(s id f):
+  s =: assoc-in(assoc(s "out" into(s.out (f.cues || []))) ["dishes" id] dissoc(f "cues"))
+  =>:
+    cond:
+      not(f.done): s
+      (id == "phase"): burst(assoc(s "hold" nil "flash" s.t))
+      else: heard(merge(s hash-map("hold" nil "last" id "flash" s.t)) hum("right" "bus" "clean" "volume" 0.55 "pitch" nth([1 1.125 1.25 1.5 1.6667] min(4 right-count(s)))) hum("servo" "volume" 0.5))
+
+# The oven in the hut and the radio in the grass, switched off by hand.
+defn quiet-step(s hold new):
+  =>:
+    cond:
+      (new && (hold.id == "oven")): heard(merge(s {"oven" {"on" false} "hold" nil}) assoc(stop-sound("oven" 0.1) "fade" 0.1) hum("ding" "volume" 0.9))
+      (new && (hold.id == "radio")): heard(merge(s {"radio" {"on" false} "hold" nil}) stop-sound("radio" 0.05) hum("plug" "volume" 0.9))
+      else: s

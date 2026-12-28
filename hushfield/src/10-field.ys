@@ -1,0 +1,78 @@
+!ys-0
+
+# Where everything stands, in metres. The screen looks south (+z); the dishes
+# stand in an arc round the middle, each with a cabinet that faces the middle.
+
+sin =: clojure::math/sin
+cos =: clojure::math/cos
+hypot =: clojure::math/hypot
+
+EYE =: 1.65
+REACH =: 3.4
+PIVOT =: 4.6            # how high a dish turns
+CABINET =: 4.2          # how far in front of its dish a cabinet stands
+
+DISHES =::
+- {id: aim,     name: 一號, at: [-10, 7],  bad: [1.2, 0.25]}
+- {id: rust,    name: 二號, at: [-20, -5], bad: [-1.0, 1.45]}
+- {id: wires,   name: 三號, at: [-16, 19], bad: [3.3, 0.8]}
+- {id: clutter, name: 四號, at: [3, 21],   bad: [3.05, 0.12]}
+- {id: sway,    name: 五號, at: [17, 13],  bad: [3.3, 0.8]}
+- {id: phase,   name: 六號, at: [20, -6],  bad: [-2.4, 0.5]}
+
+IDS =: mapv(\(_.id) DISHES)
+
+TARGET-1 =: vector(3.3 0.8)      # yaw and height above the horizon, radians
+TARGET-2 =: vector(2.3 0.6)
+
+SCREEN =: vector(0 6.2 -17)
+HUT =: vector(9.5 0 -13)
+OVEN =: vector(9.2 1.18 -13.6)
+RADIO =: vector(-4.6 0.28 32)
+LEVER =: vector(-0.62 1.2 -3.8)
+DIAL =: vector(0.42 1.12 -3.8)
+
+defn front-of(at):
+  d =: hypot(at.0 (at.1 + 1))
+  =>: vector((- (at.0 / d)) ((-1 - at.1) / d))
+
+# A dish with what follows from where it stands: `out` points from it to its
+# cabinet, `yaw` turns the cabinet's +z that way.
+defn stand(d):
+  f =: front-of(d.at)
+  =>: merge(d hash-map("out" f "yaw" clojure::math/atan2(f.0 f.1) "box" vector((d.at.0 + (f.0 * CABINET)) (d.at.1 + (f.1 * CABINET)))))
+
+STANDS =: mapv(stand DISHES)
+STAND =: into(hash-map() map(\(vector(_.id _)) STANDS))
+
+# A point of a cabinet's face, x to the right as you stand before it.
+defn on-box(st x y z=0.3):
+  c =: cos(st.yaw)
+  n =: sin(st.yaw)
+  =>: vector((st.box.0 + (x * c) + (z * n)) y ((st.box.1 - (x * n)) + (z * c)))
+
+# Round things nobody walks through: [x z r].
+SOLIDS =:
+  vec:
+    concat:
+      map(\(vector(_.at.0 _.at.1 1.7)) STANDS)
+      map(\(vector(_.box.0 _.box.1 0.85)) STANDS)
+      vector([0 -4.2 1.1] [9.5 -14.6 1.6] [7.6 -14.6 1.4] [11.4 -14.6 1.4] [-3.6 -17 1] [3.6 -17 1] [-4.9 30.9 1.6])
+
+defn pushed(p):
+  =>:
+    reduce _ p SOLIDS:
+      fn(p o):
+        dx =: p.0 - o.0
+        dz =: p.1 - o.1
+        d =: max(0.001 hypot(dx dz))
+        r =: o.2 + 0.35
+        =>: if((d < r) vector((o.0 + ((dx / d) * r)) (o.1 + ((dz / d) * r))) p)
+
+defn kept-in(p):
+  d =: hypot(p.0 (p.1 - 4))
+  =>: if((d > 37) vector((p.0 * (37 / d)) (4 + ((p.1 - 4) * (37 / d)))) p)
+
+defn ease-io(t):
+  t =: clamp(t 0 1)
+  =>: t * t * (3 - (2 * t))

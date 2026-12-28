@@ -1,0 +1,86 @@
+!ys-0
+
+# Walking, looking and taking hold. What a player does comes as an intent, made
+# from the input here or by the bot (src/80-bot.ys): `move` [right forward],
+# `turn` [yaw pitch], `press` and `down` the button, `dx` `dy` the mouse's way
+# for what is held, `x` `y` where on the canvas the hand points.
+
+defn key-on(in a b): if((get(in.keys a) || get(in.keys b)) 1 0)
+
+# A page that has just taken hold of the pointer may report one great leap.
+LEAP =: 150
+
+defn intent-of(s in):
+  m =: merge(in.mouse hash-map("dx" clamp(in.mouse.dx (- LEAP) LEAP) "dy" clamp(in.mouse.dy (- LEAP) LEAP)))
+  busy =: s.hold && (s.hold.what != "blow")
+  look =: (m.locked || m.down) && not(busy)
+  k =: if(m.locked 0.0021 -0.0034)
+  turn =: if(look vector((- (m.dx * k)) (- (m.dy * k))) [0 0])
+  keys =: (key-on(in "e" "e") - key-on(in "q" "q")) * -0.03
+  =>:
+    hash-map:
+      =>: "move"
+      vector: (key-on(in "d" "right") - key-on(in "a" "left")) (key-on(in "w" "up") - key-on(in "s" "down"))
+      =>: "turn"
+      vector: (turn.0 + keys) turn.1
+      =>: "press"
+      boolean: m.pressed
+      =>: "down"
+      boolean: m.down
+      =>: "dx"
+      =>: m.dx
+      =>: "dy"
+      =>: m.dy
+      =>: "x"
+      =>: if(m.locked (W / 2) m.x)
+      =>: "y"
+      =>: if(m.locked (H / 2) m.y)
+
+defn facing(s): vector((- (sin(s.yaw) * cos(s.pitch))) sin(s.pitch) (- (cos(s.yaw) * cos(s.pitch))))
+defn eye(s): vector(s.at.0 (EYE + (0.035 * sin((s.steps * 5.2)))) s.at.1)
+defn camera(s):
+  e =: eye(s)
+  =>: hash-map("camera3d" e "target" v3-add(e facing(s)) "fov" 62 "near" 0.08 "far" 420)
+
+defn walk-step(s i dt):
+  n =: max(1 hypot(i.move.0 i.move.1))
+  goal =: if(s.hold [0 0] vector((i.move.0 / n) (i.move.1 / n)))
+  v =: mapv(\(lerp(_1 _2 min(1 (dt * 9)))) s.v goal)
+  c =: cos(s.yaw)
+  n =: sin(s.yaw)
+  pace =: 5.4 * dt
+  to =: vector((s.at.0 + (((v.0 * c) - (v.1 * n)) * pace)) (s.at.1 - (((v.0 * n) + (v.1 * c)) * pace)))
+  to =: kept-in(pushed(to))
+  went =: hypot((to.0 - s.at.0) (to.1 - s.at.1))
+  steps =: s.steps + went
+  s2 =: merge(s hash-map("v" v "at" to "steps" steps "yaw" (s.yaw + i.turn.0) "pitch" clamp((s.pitch + i.turn.1) -1.2 1.35)))
+  =>: if((int((steps / 1.2)) != int((s.steps / 1.2))) heard(s2 hum("step" "pitch" (0.9 + (0.2 * roll-at(7 int(steps)))) "volume" 0.28)) s2)
+
+defn heard(s & effs): assoc(s "out" into(s.out effs))
+
+# Everything that can be taken now: [[kind name point radius reach] ...].
+defn takeable(s):
+  =>:
+    vec:
+      concat:
+        mapcat(\(let([id _ f get(s.dishes _)] when(can-work?(s id) map(\(vector(id _.0 _.1 _.2 REACH)) parts-of(id f))))) IDS)
+        when(s.oven.on [["oven" "door" OVEN 0.42 REACH]])
+        when(s.radio.on [["radio" "knob" RADIO 0.5 3.8]])
+        when((s.stage == "lever") [["desk" "lever" LEVER 0.3 REACH]])
+        when((s.stage == "sift") [["desk" "dial" DIAL 0.28 REACH]])
+
+defn can-work?(s id): not(get(s.dishes id).done) && ((id != "phase") || others-right?(s))
+defn others-right?(s): every?(\((_ == "phase") || get(s.dishes _).done) IDS) && not(s.oven.on) && not(s.radio.on)
+
+defn hand-ray(s i):
+  r =: cam3-ray(camera(s) i.x i.y W H)
+  =>: vector(eye(s) v3-norm((r.dir || r.1)))
+
+# What the hand points at, the best aimed first; the leaves when it points at one.
+defn pointed(s ray):
+  gap =: \(ray-gap(ray.0 ray.1 _.2) / _.3)
+  ok? =: \((v3-dist(ray.0 _.2) < _.4) && (gap(_) < 1.25) && (v3-dot(ray.1 v3-sub(_.2 ray.0)) > 0))
+  hit =: first(sort-by(gap filter(ok? takeable(s))))
+  f =: s.dishes.clutter
+  leaves =: not(f.done) && (hypot((s.at.0 - STAND.clutter.at.0) (s.at.1 - STAND.clutter.at.1)) < 11)
+  =>: hit || (leaves && some(\(when((nil?(_.v) && (ray-gap(ray.0 ray.1 _.p) < 0.8)) ["clutter" "bits"])) f.bits))

@@ -1,0 +1,411 @@
+!ys-0
+
+# The view. The picture is drawn first, into an image named `plate`; the big
+# screen and the tablet in your hand both show it.
+
+FONT =: "huninn"
+INK =: '#d9ece8'
+DIM =: '#7f9a98'
+WARM =: '#ff9a4d'
+CALM =: '#4de0c4'
+STEEL =: '#8d989c'
+DARK =: '#262e33'
+
+defn sifting?(s): contains?(hash-set("sift" "end") s.stage)
+
+defn plate-params(s):
+  d =: s.dishes
+  in =: d.wires.in
+  over =: if((s.stage == "burst") if((s.clock < HUSH) 1 0) 0)
+  =>:
+    hash-map:
+      =>: "gx"
+      =>: if(d.aim.done [0 0] vector(d.aim.x d.aim.y))
+      =>: "ghost"
+      =>: if(d.aim.done 0 0.9)
+      =>: "band"
+      =>: d.rust.err
+      =>: "cross1"
+      =>: if(d.wires.done 0 if((in == [2 0 1]) 0 if((in == [1 2 0]) 1 0.5)))
+      =>: "cross2"
+      =>: if((in == [2 0 1]) 1 0)
+      =>: "blot"
+      =>: d.clutter.err
+      =>: "swing"
+      =>: if(d.sway.done 0 (d.sway.x || 0))
+      =>: "tangle"
+      =>: d.phase.err
+      =>: "oven"
+      =>: if(s.oven.on 1 0)
+      =>: "radio"
+      =>: if(s.radio.on 1 0)
+      =>: "snowy"
+      clamp: (over + (noise(s) * 0.46) + if((s.stage == "swing") ease-io((s.clock / 3)) 0)) 0 1
+      =>: "reveal"
+      =>: reveal(s)
+
+defn since(s id): if(get(s.found id) min(1 ((s.t - get(s.found id)) * 2)) 0)
+
+defn sift-params(s):
+  slow =: nth(BEATS 0)
+  fast =: nth(BEATS 1)
+  got =: \(since(s _))
+  =>: hash-map("slide1" if(s.found.slow 0 ((s.dial - slow.at) * 1.5)) "slide2" if(s.found.fast 0 ((s.dial - fast.at) * -1.9)) "slide3" if(s.found.odd 0 ((s.dial - ODD) * 1.1)) "got1" (got("slow") * beat-now(s slow)) "got2" (got("fast") * beat-now(s fast)) "got3" got("odd"))
+
+defn beat-now(s b): 0.25 + (0.75 * exp((-5 * mod((s.t * b.rate) 1))))
+exp =: clojure::math/exp
+
+defn plate-group(s):
+  =>:
+    hash-map:
+      =>: "group"
+      vector: if(sifting?(s) hash-map("rect" [0 0 W H] "shader" "sift" "params" sift-params(s)) hash-map("rect" [0 0 W H] "shader" "plate" "params" plate-params(s)))
+      =>: "into"
+      =>: hash-map("name" "plate" "size" 0.5)
+
+# --- the pieces
+
+defn cube(pos size color & more): merge(hash-map("mesh" "cube" "pos" pos "scale" size "color" color) apply(hash-map more))
+defn tube(pos size color & more): merge(hash-map("mesh" "cylinder" "pos" pos "scale" size "color" color) apply(hash-map more))
+defn glow(pos size color): hash-map("mesh" "sphere" "pos" pos "scale" size "color" color "unlit" true)
+
+# Where a dish looks: [yaw height].
+defn look-of(s d):
+  f =: get(s.dishes d.id)
+  to =: target(s)
+  was =:
+    case d.id:
+      "aim": vector((TARGET-1.0 + (f.x * 1.5)) (TARGET-1.1 + (f.y * 0.9)))
+      "rust": vector((d.bad.0 + ((f.a || 0) * 0.35)) d.bad.1)
+      "sway": vector((TARGET-1.0 + ((f.x || 0) * 0.5)) TARGET-1.1)
+      =>: d.bad
+  k =: if(f.done ease-io(f.swing) 0)
+  =>: vector((was.0 + (angle-diff(was.0 to.0) * k)) lerp(was.1 to.1 k))
+
+defn strut(i):
+  a =: 2.094 * i
+  =>: hash-map("ribbon" vector((2.9 * cos(a)) (2.9 * sin(a)) 0.64 (0.1 * cos(a)) (0.1 * sin(a)) 2.75) "width" 0.07 "color" '#5d686c')
+
+HEAD =:
+  vector:
+    hash-map("mesh" "bowl" "color" "#c3ced0")
+    hash-map("mesh" "rim" "pos" [0 0 0.92] "scale" 3.5 "color" "#7d898d")
+    hash-map("mesh" "cylinder" "pos" [0 0 -0.25] "rot" [1.5708 0 0] "scale" [1.1 0.6 1.1] "color" "#565f63")
+    hash-map("mesh" "cylinder" "pos" [0 0 2.8] "rot" [1.5708 0 0] "scale" [0.32 0.4 0.32] "color" "#39434a")
+    strut(0)
+    strut(1)
+    strut(2)
+
+defn dish-view(s d):
+  f =: get(s.dishes d.id)
+  look =: look-of(s d)
+  x =: d.at.0
+  z =: d.at.1
+  shake =: if((f.jolt || 0) (0.02 * (f.jolt || 0) * sin((s.t * 90))) 0)
+  =>:
+    concat:
+      vector:
+        cube([x 0.15 z] [2.6 0.3 2.6] '#30383b')
+        tube([x 1.9 z] [0.95 3.6 0.95] '#4a5558')
+        hash-map("mesh" "cylinder" "pos" [x 3.9 z] "scale" [1.25 0.5 1.25] "color" '#6b777b')
+        hash-map("group" HEAD "pos" vector(x (PIVOT + 0.15) z) "rot" vector((- (look.1 + shake)) look.0 0))
+        glow([x (PIVOT - 0.35) (z + 0)] 0.01 WARM)
+      =>: when((d.id == "clutter") leaves-view(f))
+      =>: when(((d.id == "clutter") && f.up) cat-view(s f d))
+      =>: when((((s.stage == "burst") && (s.clock > HUSH)) || (s.stage == "lever")) beam-view(s d look))
+
+defn beam-view(s d look):
+  o =: vector(d.at.0 PIVOT d.at.1)
+  amt =: if((s.stage == "burst") ease-io(((s.clock - HUSH) * 1.5)) 1) * 0.16
+  =>: vector(hash-map("group" [{"mesh" "cylinder" "pos" [0 0 100] "rot" [1.5708 0 0] "scale" [0.5 200 0.5] "color" "#7fe9ff" "unlit" true "blend" "add" "shader" "beam" "fog" false "params" hash-map("amt" amt)}] "pos" o "rot" vector((- look.1) look.0 0)))
+
+LEAF =:: ['#b4642c', '#c98a35', '#8a4a2a']
+defn leaves-view(f):
+  bits =: f.bits || []
+  =>: when(seq(bits) [hash-map("meshes" vec(mapcat(\(_.p) bits)) "mesh" "leaf" "rots" vec(mapcat(\(vector((_.r * 0.6) _.r (_.r * 1.3))) bits)) "scales" mapv(\(_.s * 1.05) bits) "colors" mapv(\(nth(LEAF _.k)) bits))])
+
+# The cat who slept under the leaves: she sits up, and jumps down.
+defn cat-view(s f d):
+  t =: f.up
+  k =: ease-io(((t - 0.9) / 0.9))
+  from =: bowl-point(d d.bad 0 -1.6 0.9)
+  to =: on-box(d 1.5 0.32 0.3)
+  p =: v3-lerp(from to k)
+  y =: p.1 + (1.1 * sin((k * 3.14159)))
+  =>: vector(cat-at(vector(p.0 y p.2) (d.yaw + 0.3) s.t))
+
+defn cat-at(p yaw t):
+  fur =: '#d08a4a'
+  =>:
+    hash-map:
+      =>: "group"
+      vector:
+        hash-map("mesh" "sphere" "pos" [0 0 -0.05] "scale" [0.34 0.4 0.44] "color" fur)
+        hash-map("mesh" "sphere" "pos" [0 0.28 0.14] "scale" [0.27 0.25 0.25] "color" fur)
+        hash-map("mesh" "cube" "pos" [-0.08 0.42 0.13] "rot" [0 0 0.78] "scale" [0.075 0.075 0.04] "color" fur)
+        hash-map("mesh" "cube" "pos" [0.08 0.42 0.13] "rot" [0 0 0.78] "scale" [0.075 0.075 0.04] "color" fur)
+        glow([-0.055 0.3 0.26] 0.035 '#c8ff9a')
+        glow([0.055 0.3 0.26] 0.035 '#c8ff9a')
+        hash-map("mesh" "sphere" "pos" [0 0.02 0.15] "scale" [0.2 0.26 0.16] "color" '#f1dcc0')
+        hash-map("ribbon" vector(0 -0.12 -0.22 (0.2 + (0.05 * sin((t * 2)))) -0.05 -0.42 (0.28 + (0.09 * sin((t * 2)))) 0.16 -0.46) "width" 0.08 "color" fur)
+      =>: "pos"
+      =>: p
+      =>: "rot"
+      =>: yaw
+
+# --- cabinets. Drawn in their own space: x to the right as you face it, z
+# toward you.
+
+defn lit?(s id part): s.over && (s.over.0 == id) && (s.over.1 == part)
+defn part-color(s id part base): if(lit?(s id part) '#ffe2a8' base)
+
+defn scope-face(x y w h params): hash-map("mesh" "face" "pos" vector(x y 0.311) "scale" vector(w h 1) "unlit" true "shader" "scope" "params" merge({"kind" 0 "a" 0 "b" 0 "far" 1} params))
+
+defn wheel(x y r turn color):
+  =>:
+    hash-map:
+      =>: "group"
+      vector:
+        hash-map("mesh" "ring" "scale" r "color" color)
+        hash-map("mesh" "cube" "scale" vector((r * 2) (r * 0.16) (r * 0.12)) "color" color)
+        hash-map("mesh" "cube" "scale" vector((r * 0.16) (r * 2) (r * 0.12)) "color" color)
+        hash-map("mesh" "cylinder" "rot" [1.5708 0 0] "scale" vector((r * 0.5) 0.12 (r * 0.5)) "color" '#3a4348')
+        hash-map("mesh" "sphere" "pos" vector(0 r 0.07) "scale" (r * 0.3) "color" '#d9643c')
+      =>: "pos"
+      =>: vector(x y 0.4)
+      =>: "rot"
+      =>: vector(0 0 (- turn))
+
+PLUGS =:: ['#ff5a4a', '#4ee07a', '#5a92ff']
+
+defn cabinet-parts(s id f):
+  =>:
+    case id:
+      "aim":
+        vector:
+          scope-face(0 1.52 0.62 0.46 hash-map("kind" 0 "a" f.x "b" (- f.y) "far" f.err))
+          wheel(-0.33 1.05 0.17 (f.x * 9) part-color(s id "turn" STEEL))
+          wheel(0.33 1.05 0.17 (f.y * 9) part-color(s id "tilt" STEEL))
+      "rust":
+        vector:
+          wheel(0 1.2 0.34 f.a if(f.done STEEL part-color(s id "wheel" '#a4532c')))
+      "wires":
+        concat:
+          mapcat(\(plug-view(s f _)) [0 1 2])
+          mapv(\(hash-map("mesh" "ring" "pos" vector(nth(SOCKET-X _) SOCKET-Y 0.33) "scale" 0.105 "color" nth(PLUGS _) "unlit" true)) [0 1 2])
+      "clutter":
+        vector:
+          hash-map("mesh" "leaf" "pos" [-0.12 1.24 0.32] "rot" [0 0 0.6] "scale" [0.7 0.5 0.4] "color" '#c98a35')
+          hash-map("mesh" "leaf" "pos" [0.16 1.2 0.33] "rot" [0 0 -0.8] "scale" [0.6 0.42 0.4] "color" '#b4642c')
+      "sway":
+        vector:
+          scope-face(-0.17 1.35 0.72 0.42 hash-map("kind" 1 "a" (f.x || 0) "far" f.err))
+          hash-map("group" vector(tube([0 0.17 0] [0.05 0.34 0.05] STEEL) hash-map("mesh" "sphere" "pos" [0 0.36 0] "scale" 0.12 "color" part-color(s id "brake" '#d9643c'))) "pos" [0.38 1.05 0.36] "rot" vector(((f.grip || 0) * 0.9) 0 0))
+      "phase":
+        vector:
+          scope-face(0 1.5 0.78 0.62 if(can-work?(s id) hash-map("kind" 2 "a" f.a "b" f.b "far" f.err) hash-map("kind" 2 "a" 0.9 "b" 0.8 "far" if(f.done 0 1.3))))
+          wheel(-0.33 1.02 0.12 (f.a * 7) part-color(s id "late" STEEL))
+          wheel(0.33 1.02 0.12 (f.b * 7) part-color(s id "loud" STEEL))
+
+defn plug-view(s f i):
+  p =: plug-at(f i)
+  c =: nth(PLUGS i)
+  =>:
+    vector:
+      tube([p.0 p.1 0.4] [0.12 0.2 0.12] if(lit?(s "wires" str("p" i)) '#fff1cc' c) "rot" [1.5708 0 0])
+      hash-map("ribbon" vector(p.0 p.1 0.48 (p.0 * 0.95) (p.1 - 0.12) 0.6 ((p.0 * 0.8) + ((i - 1) * 0.06)) (p.1 - 0.36) 0.56 ((i - 1) * 0.3) 0.72 0.34) "width" 0.05 "color" c)
+
+defn cabinet(s d):
+  f =: get(s.dishes d.id)
+  can =: can-work?(s d.id)
+  lamp =: cond(f.done CALM can WARM true '#4a3a34')
+  =>:
+    hash-map:
+      =>: "group"
+      vec:
+        concat:
+          vector:
+            cube([0 0.86 0] [1.24 1.72 0.6] '#3b474b')
+            cube([0 0.05 0] [1.4 0.1 0.8] '#22292c')
+            cube([0 1.76 0.03] [1.34 0.08 0.74] '#55636a')
+            cube([0 1.24 0.29] [1.12 0.92 0.03] '#20282c')
+            glow([0.5 1.9 0.2] 0.11 lamp)
+            tube([0.5 1.82 0.2] [0.09 0.08 0.09] '#22292c')
+          =>: cabinet-parts(s d.id f)
+      =>: "pos"
+      =>: vector(d.box.0 0 d.box.1)
+      =>: "rot"
+      =>: d.yaw
+
+defn cable-of(s d):
+  f =: get(s.dishes d.id)
+  a =: vector((d.box.0 - (d.out.0 * 0.4)) (d.box.1 - (d.out.1 * 0.4)))
+  mid =: vector((a.0 * 0.5) ((a.1 * 0.45) - 9))
+  pts =: mapcat(\(let([t (_ / 10) u (1 - t) x ((a.0 * u * u) + (2 * mid.0 * u * t)) z ((a.1 * u * u) + (2 * mid.1 * u * t) + (-15.5 * t * t))] [x 0.05 z])) range(11))
+  =>: hash-map("ribbon" vec(pts) "width" 0.16 "facing" [0 1 0] "color" if(f.done '#35c9b2' '#3b3f40') "shader" "cable" "params" hash-map("on" if(f.done f.swing 0)))
+
+# --- the hut, the screen, the desk, the radio
+
+defn screen-view(s):
+  =>:
+    vector:
+      cube([-3.6 3 -17.6] [0.35 6.4 0.35] '#39444a')
+      cube([3.6 3 -17.6] [0.35 6.4 0.35] '#39444a')
+      cube([0 6.3 -17.25] [9.2 9.2 0.3] '#1b2226')
+      hash-map("mesh" "face" "pos" [0 6.3 -17.08] "scale" [8.7 8.7 1] "unlit" true "texture" "plate" "fog" false)
+
+defn hut-view(s):
+  =>:
+    vector:
+      cube([9.5 0.1 -14] [5.4 0.2 3] '#4b3b2e')
+      cube([9.5 1.5 -15.5] [5.4 3 0.15] '#6b4c36')
+      cube([6.85 1.5 -14] [0.15 3 3] '#5d4331')
+      cube([12.15 1.5 -14] [0.15 3 3] '#5d4331')
+      cube([9.5 3.1 -13.9] [6 0.16 3.7] '#2f3c40')
+      cube([9.5 0.85 -14.3] [4.6 0.08 1.1] '#8a6a48')
+      cube([7.5 0.45 -14.3] [0.1 0.8 1] '#6b4c36')
+      cube([11.5 0.45 -14.3] [0.1 0.8 1] '#6b4c36')
+      cube([9.2 1.16 -14.2] [0.78 0.5 0.55] '#c9c4b4')
+      cube([9.1 1.16 -13.91] [0.5 0.36 0.03] if(s.oven.on '#ffcf70' '#1b1d1e') "unlit" true)
+      cube([9.49 1.16 -13.9] [0.12 0.36 0.03] '#33383a')
+      tube([10.5 1.0 -14.1] [0.18 0.22 0.18] '#d8d4c8')
+      tube([10.75 0.98 -14.3] [0.16 0.18 0.16] '#7aa6a0')
+      cube([8.1 1.02 -14.3] [0.5 0.28 0.36] '#9a5a3c')
+      glow([9.5 2.85 -13.6] 0.14 '#ffd59a')
+
+defn desk-view(s):
+  live =: contains?(hash-set("lever" "swing" "sift" "end") s.stage)
+  down =: contains?(hash-set("swing" "sift" "end") s.stage)
+  =>:
+    vector:
+      cube([0 0.45 -4.20] [2 0.9 0.8] '#3b474b')
+      cube([0 0.95 -4.18] [2.1 0.08 0.95] '#55636a')
+      cube([-0.62 1.01 -3.85] [0.3 0.06 0.24] '#20282c')
+      hash-map("group" vector(tube([0 0.14 0] [0.05 0.3 0.05] STEEL) hash-map("mesh" "sphere" "pos" [0 0.31 0] "scale" 0.13 "color" if((s.stage == "lever") '#ffb04d' part-color(s "desk" "lever" '#a04a34')) "unlit" (s.stage == "lever"))) "pos" [-0.62 1 -3.85] "rot" vector(if(down 0.75 -0.55) 0 0))
+      cube([0.42 1.06 -3.92] [0.5 0.2 0.3] '#20282c')
+      wheel-at([0.42 1.12 -3.74] 0.17 (s.dial * 30) if(live part-color(s "desk" "dial" STEEL) '#4b5457'))
+      glow([0 1.03 -3.90] 0.07 if((s.stage == "sift") WARM if(live CALM '#33302c')))
+
+defn wheel-at(p r turn color): assoc(wheel(0 0 r turn color) "pos" p)
+
+defn radio-view(s):
+  =>:
+    vector:
+      hash-map("mesh" "sphere" "pos" [-4.9 0.2 30.9] "scale" [2.6 1.5 2] "color" '#4b5450')
+      hash-map("mesh" "sphere" "pos" [-3.9 0.1 30.3] "scale" [1.4 0.9 1.2] "color" '#414a47')
+      cube([-4.6 0.24 32] [0.52 0.34 0.17] '#b5452f' "rot" 0.2)
+      hash-map("mesh" "cylinder" "pos" [-4.72 0.25 32.1] "rot" [1.5708 0.2 0] "scale" [0.2 0.03 0.2] "color" '#2a2523')
+      cube([-4.45 0.3 32.05] [0.13 0.07 0.05] if(s.radio.on '#ffd27a' '#2a2523') "unlit" true "rot" 0.2)
+      hash-map("ribbon" [-4.4 0.4 31.95 -4.15 1.1 31.85] "width" 0.02 "color" '#c9d0d0')
+
+defn lights(s):
+  glare =: if((s.stage == "burst") if((s.clock < HUSH) 0 1.6) 0.75)
+  dim =: if(((s.stage == "burst") && (s.clock < HUSH)) 0.05 1)
+  =>:
+    concat:
+      vector:
+        hash-map("light3d" [-0.45 -1 -0.55] "color" if((dim < 1) '#141a26' '#8298bd') "ambient" if((dim < 1) '#05070b' '#1f2b3d') "shadows" {"size" 1024 "distance" 45})
+        hash-map("light3d" true "pos" [0 6 -12] "color" if((s.stage == "burst") '#ffd0a0' '#7fb4c4') "range" 20 "energy" glare)
+        hash-map("light3d" true "pos" [9.5 2.6 -13.4] "color" '#ffb56a' "range" 8 "energy" (1.5 * dim))
+      =>: mapv(\(let([f get(s.dishes _.id)] hash-map("light3d" true "pos" on-box(_ 0 2.2 1.3) "color" if(f.done '#58dcc8' '#ffa860') "range" 6.5 "energy" (dim * if(f.done 0.8 if(can-work?(s _.id) (1.25 + (0.2 * sin((s.t * 3)))) 0.25)))))) STANDS)
+      =>: vector(hash-map("light3d" true "pos" [0 2.2 -2.8] "color" '#ffa860' "range" 6 "energy" (dim * if((s.stage == "lever") 1.6 0.5))))
+
+defn cam-now(s): merge(camera(s) {"fog" {"color" "#070d16" "near" 35 "far" 200}})
+
+defn world-view(s):
+  t =: target(s)
+  mid =: vector((sin(t.0) * cos(t.1)) sin(t.1) (cos(t.0) * cos(t.1)))
+  neb =: if(((s.stage == "burst") || (s.stage == "lever")) reveal(s) if((s.stage == "swing") (1 - ease-io((s.clock / 3))) 0))
+  hush =: if(((s.stage == "burst") && (s.clock < HUSH)) 1 0)
+  =>:
+    concat:
+      =>: vector(cam-now(s))
+      =>: lights(s)
+      vector:
+        hash-map("mesh" "sphere" "pos" eye(s) "scale" 700 "unlit" true "fog" false "shader" "night" "params" hash-map("from" eye(s) "mid" mid "neb" neb "hush" hush "slow" (since(s "slow") * beat-now(s nth(BEATS 0))) "fast" (since(s "fast") * beat-now(s nth(BEATS 1)))))
+        hash-map("mesh" "hills" "color" "#0a121b" "unlit" true "fog" false)
+        hash-map("mesh" "plane" "pos" [0 0 0] "scale" [340 1 340] "shader" "ground")
+        hash-map("meshes" TUFT-AT "mesh" "tuft" "rots" TUFT-ROT "scales" TUFT-SIZE "color" '#2c4030')
+      =>: mapv(\(cable-of(s _)) STANDS)
+      =>: mapcat(\(dish-view(s _)) STANDS)
+      =>: mapv(\(cabinet(s _)) STANDS)
+      =>: screen-view(s)
+      =>: hut-view(s)
+      =>: desk-view(s)
+      =>: radio-view(s)
+      =>: when(s.dishes.clutter.done [cat-at(on-box(STAND.clutter 1.5 0.32 0.3) (STAND.clutter.yaw + 0.3) s.t)])
+
+# --- what lies over the view
+
+HINTS =::
+  aim: 抓住兩個手輪拖動，把光點帶進圓圈
+  rust: 軸鏽死了。抓住手輪，左右來回撞鬆它
+  wires: 線插錯了。把插頭拖到同色的孔
+  clutter: 碗裡積滿落葉。按住滑鼠，把它們吹掉
+  sway: 煞車磨壞了。指針經過中間時，拉一下把手
+  phase: 它跟大家不同步。轉兩個旋鈕，把線解成一個圓
+
+defn near-dish(s): first(filter(\(hypot((s.at.0 - _.box.0) (s.at.1 - _.box.1)) < 4.2) STANDS))
+
+defn hint(s):
+  d =: near-dish(s)
+  f =: when(d get(s.dishes d.id))
+  kind =: when(s.over s.over.0)
+  =>:
+    cond:
+      (s.stage == "burst"): nil
+      (kind == "oven"): "微波爐還在轉。按一下關掉"
+      (kind == "radio"): "誰的收音機還開著。按一下關掉"
+      (d && not(f.done) && can-work?(s d.id)): get(HINTS d.id)
+      (d && not(f.done)): if(every?(\((_ == "phase") || get(s.dishes _).done) IDS) "還有東西在干擾。聽聽看，是哪裡傳來的" "這座要等其他五座都好了才能校準")
+      (s.stage == "lever"): "大螢幕前的控制台亮了。拉下把手，讓馬達接手"
+      (s.stage == "swing"): "換下一個目標……"
+      (s.stage == "sift"): if((s.found.slow || s.found.fast) "還有一個。繼續轉" "雜訊裡有東西在跳。抓住控制台的轉盤慢慢轉，讓它們排成直線")
+      (s.stage == "end"): when((s.clock < 14) "兩顆脈衝星都找到了。今晚可以收工了，想留下來聽一會兒也行")
+      (s.t < 14): "照片全是雜訊。去把亮橘燈的天線一座一座修好"
+      others-right?(s): "只剩六號了"
+      (right-count(s) == 5): "五座都好了，但還有東西在干擾。聽聽看"
+
+defn label(x y size text color & more): merge(hash-map("text" text "x" x "y" y "size" size "font" FONT "color" color "shadow" [0 2 "#000000c0"]) apply(hash-map more))
+
+defn tablet(s):
+  x =: W - 292
+  y =: H - 312
+  clean =: int((100 * (1 - noise(s))))
+  =>:
+    vector:
+      hash-map("rect" vector((x - 12) (y - 12) 288 308) "color" '#10171aee' "radius" 14)
+      hash-map("sprite" "plate" "x" x "y" y "w" 264 "h" 264)
+      label((x + 2) (y + 270) 17 if((s.stage == "swing") "轉向中" if(sifting?(s) str("脈衝星 " (if(s.found.slow 1 0) + if(s.found.fast 1 0)) " / 2") str("清楚 " clean "%"))) INK)
+      label((x + 262) (y + 270) 17 str("天線 " right-count(s) " / 6") DIM "align" "right")
+
+defn hand-view(s):
+  hot =: boolean(s.over)
+  =>: when(not(s.title) [hash-map("circle" vector(s.hand.0 s.hand.1 if(hot 5 2.5)) "color" if(hot '#ffd890' '#ffffff90'))])
+
+defn over-view(s):
+  text =: hint(s)
+  =>:
+    concat:
+      when((s.stage != "burst") tablet(s))
+      hand-view(s)
+      when((text && not(s.title)) [label(500 (H - 64) 24 text INK "align" "center")])
+      when(s.title title-view(s))
+
+defn title-view(s):
+  =>:
+    vector:
+      hash-map("rect" vector(0 0 W H) "color" '#05070dA0')
+      label((W / 2) 218 76 "靜 野" INK "align" "center")
+      label((W / 2) 316 24 "H U S H F I E L D" DIM "align" "center")
+      label((W / 2) 440 24 "按一下開始" WARM "align" "center")
+      label((W / 2) 486 19 "WASD 走路　滑鼠看四周　左鍵抓住發亮的東西" DIM "align" "center")
+
+defn play-view(s):
+  =>:
+    vec:
+      concat:
+        vector(plate-group(s))
+        world-view(s)
+        vector({"post" "bloom" "params" {"threshold" 0.62 "strength" 0.7 "radius" 0.8}})
+        over-view(s)
