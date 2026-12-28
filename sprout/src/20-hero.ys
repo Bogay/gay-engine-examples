@@ -14,7 +14,7 @@ HALF-W =: 5
 HALF-H =: 6.5
 
 defn new-hero():
-  =>: hash-map("vx" 0 "vy" 0 "facing" 1 "py" nil "hurt" 0 "frozen" 0 "anim" hash-map("name" "hero-idle" "t" 0))
+  =>: hash-map("vx" 0 "vy" 0 "facing" 1 "hurt" 0 "anim" hash-map("name" "hero-idle" "t" 0))
 
 # Where a lift is at time t, and how fast it moves: it eases out along its
 # path and back once per period.
@@ -28,20 +28,6 @@ defn lift-vel(l t):
   dk =: (0.5 * clojure::math/sin(lift-phase(l t))) * ((2 * clojure::math/PI) / l.period)
   vector: (l.path.0 * dk) (l.path.1 * dk)
 
-# The lift the hero stands on, if any: its velocity.
-defn under-lift(s b l):
-  p =: phys-body(s l.id)
-  when p:
-    top =: p.y - 3
-    feet =: b.y + HALF-H
-    when ((abs(feet - top) < 3) && (abs(b.x - p.x) < (24 + HALF-W))):
-      lift-vel: l s.lv.time
-
-defn lift-carry(s b ground):
-  if (ground && b):
-    then: first(keep(partial(under-lift s b) s.lv.lifts)) || vector(0 0)
-    else: vector(0 0)
-
 defn hero-anim(h ground):
   cond:
     (h.hurt > 0): "hero-hurt"
@@ -49,10 +35,6 @@ defn hero-anim(h ground):
     not(ground): "hero-fall"
     (abs(h.vx) > 10): "hero-run"
     else: "hero-idle"
-
-# A move that went nowhere while rising: the head hit a ceiling.
-defn bonked?(h b):
-  boolean: (h.vy < 0) && b && some?(h.py) && (b.y >= (h.py - 0.01))
 
 # One update of the hero: [state effects].
 defn hero-update(s in act):
@@ -66,21 +48,19 @@ defn hero-update(s in act):
   jump =: action-buffered?(act "jump" 0.12) && grace?(s "ground" 0.1)
   act =: if(jump action-consume(act "jump") act)
   s =: if(jump grace-end(s "ground") s)
-  vy =: if(bonked?(h b) 0 h.vy)
+  # A ceiling stops a rise. A wall beside the hero can report "up" too, so the
+  # body must also have risen slower than asked.
+  bonk =: (h.vy < 0) && get(phys-touching(s "hero") "up") && (b.vy > (h.vy + 1))
+  vy =: if(bonk 0 h.vy)
   vy =: if((ground && (vy > 0)) 60 vy)
   vy =: if(jump (- JUMP) vy)
   vy =: if((get(act.released "jump") && (vy < -120)) -120 vy)
   vy =: min((vy + (GRAVITY * dt)) FALL-MAX)
-  vy =: if((h.frozen > 0) 0 vy)
-  carry =: lift-carry(s b ground)
-  step =: vector(((vx * dt) + (carry.0 * dt)) ((vy * dt) + (carry.1 * dt)))
-  h2 =: merge(h hash-map("vx" vx "vy" vy "py" if(b b.y nil) "facing" if((dir == 0) h.facing dir) "hurt" max((h.hurt - dt) 0) "frozen" max((h.frozen - dt) 0)))
+  step =: vector((vx * dt) (vy * dt))
+  h2 =: merge(h hash-map("vx" vx "vy" vy "facing" if((dir == 0) h.facing dir) "hurt" max((h.hurt - dt) 0)))
   h3 =: assoc(h2 "anim" anim-step(anim-play(h2.anim hero-anim(h2 ground)) dt))
-  move =: phys-move("hero" step {"push" 1.5})
+  move =: phys-move("hero" step {"push" 1.5 "ride" true})
   fxs =: if(jump vector(move play-sound("jump" "volume" 0.7)) vector(move))
-  # Just put back at a checkpoint: stand still a moment. (A phys-move in the
-  # same update as a phys-set of "pos" would undo the set; see FRICTION.md.)
-  fxs =: if((h.frozen > 0) vector() fxs)
   =>: vector(assoc(s "hero" h3 "act" act) fxs)
 
 # Bounce off a slug.

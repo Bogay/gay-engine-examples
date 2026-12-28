@@ -75,11 +75,12 @@ needs a workaround in every game of this kind, **low** is polish.
    bug) ([#350](https://github.com/Bogay/ysengine/issues/350)). The mover starts from the collider's position, which `phys-set` doesn't update
    until the next step, so a respawn at a checkpoint (`phys-set pos`, then the usual
    `phys-move`) leaves the hero where it died. Workaround: skip the move for a few ticks
-   after a respawn (`frozen` in `src/20-hero.ys`).
+   after a respawn. The game now uses the engine's fix.
 7. **The character mover reports only "grounded"** (medium) ([#351](https://github.com/Bogay/ysengine/issues/351)). No ceiling hit (the game
-   compares positions to stop a jump under a ceiling), no carrying by moving platforms (the
-   game finds the lift under the feet and adds its velocity), no one-way platforms (planks
+   compared positions to stop a jump under a ceiling), no carrying by moving platforms (the
+   game found the lift under the feet and added its velocity), no one-way platforms (planks
    are solid). `games/tumble` passes a `step` option the mover doesn't read.
+   The game now uses the engine's ceiling and riding support.
 8. **No tiles-to-colliders helper** (medium) ([#352](https://github.com/Bogay/ysengine/issues/352)). Every tile platformer has to turn its tilemap
    into fixed bodies; Sprout merges each row's runs into boxes by hand (30 lines). A layer's
    tileset already says which tiles are `solid`.
