@@ -3,7 +3,9 @@
 # SIEVEHALL: a prototype. A hall whose floor is buried in numbers. You suck them up and carry
 # them to the chute each belongs in, then buy mouths, belts and sieves that do it for you.
 #   arrows / WASD  walk          Space (held)  suck up the numbers in front of you
-#   E              empty your load: into a chute, into a mouth, or on the floor
+#   E              hand in the top number of your load at a chute (a wrong one costs 2 coins),
+#                  tip all of it into a mouth, or put the top one down
+#   4              the lens: numbers near you show their colour
 #   B              lay belt behind you as you walk (on and off)
 #   0              100 coins, for trying the machines (a prototype's shortcut)
 #   1 mouth   2 sieve (again: its next rule)   F turn the sieve's arm   3 sweeper   X take up
@@ -14,7 +16,8 @@ H =: 16
 CAP =: 10
 SW =: 960
 SH =: 540
-PRICE =:: {belt: 1, inlet: 20, sift: 12, bot: 40}
+PRICE =:: {belt: 1, inlet: 20, sift: 12, bot: 40, lens: 30}
+GREY =: '#8d8a84'
 # The chutes stand in the row z = 0: which cell, and which kind of number it takes.
 CHUTES =: hash-map(4 "ev" 10 "od" 16 "pr" 21 "sq")
 RULES =: vector("sq" "pr" "ev" "od")
@@ -195,9 +198,9 @@ defn walk(s in):
       =>: assoc(s "p" hash-map("x" x "z" z "fx" (dx / len) "fz" (dz / len)))
 
 defn suck(s in):
-  if (key?(in "space") && zero?(mod(s.t 3)) && (count(s.load) < CAP)):
+  if (key?(in "space") && zero?(mod(s.t 6)) && (count(s.load) < CAP)):
     then:
-      hit =: near-pile(s (s.p.x + (s.p.fx * 0.8)) (s.p.z + (s.p.fz * 0.8)) 1.5)
+      hit =: near-pile(s (s.p.x + (s.p.fx * 0.8)) (s.p.z + (s.p.fz * 0.8)) 0.95)
       if hit:
         then:
           i =: hit.1
@@ -221,16 +224,24 @@ defn empty-load(s):
   m =: inlet-near(s)
   cond:
     empty?(s.load): s
-    c: give(s get(CHUTES c))
+    c: give-top(s get(CHUTES c))
     m: assoc(assoc-in(s vector("belt" m "q") into(get(s.belt m).q s.load)) "load" vector())
     belt?(s own(s)): tell(s "Not on the belt.")
-    else: assoc(reduce(\(put-on(_1 own(s) _2)) s s.load) "load" vector())
+    else: assoc(put-on(s own(s) peek(s.load)) "load" pop(s.load))
 
-defn give(s kind):
-  mine =: filterv(\(place(_) == kind) s.load)
-  s =: reduce(\(deliver(_1 kind _2)) s mine)
-  s =: assoc(s "load" filterv(\(place(_) != kind) s.load))
-  =>: if(empty?(mine) tell(s str("Nothing here is " get(NAME kind) ".")) s)
+# Only the number on top of your load can be handed in. A wrong one is thrown back and costs 2 coins.
+defn give-top(s kind):
+  n =: peek(s.load)
+  s =: assoc(s "load" pop(s.load))
+  if (place(n) == kind):
+    deliver: s kind n
+    tell: spit(ring(assoc(s "oops" (s.oops + 1) "coins" max(0 (s.coins - 2))) "pop" 0.45 0.6) own(s) n) str(n " is not " get(NAME kind) ". 2 coins lost.")
+
+# E held goes on handing in while the top number belongs here, and stops at one that doesn't.
+defn give-on(s):
+  c =: chute-near(s)
+  ok =: c && seq(s.load) && zero?(mod(s.t 8)) && (place(peek(s.load)) == get(CHUTES c))
+  =>: if(ok give-top(s get(CHUTES c)) s)
 
 defn pay(s what): assoc(s "coins" (s.coins - get(PRICE what)))
 defn can?(s what): s.coins >= get(PRICE what)
@@ -269,6 +280,12 @@ defn build-bot(s):
     assoc: pay(s "bot") "bots" conj(s.bots hash-map("x" s.p.x "z" s.p.z "load" vector() "tgt" nil "mode" "seek"))
     say: s str("A sweeper costs " PRICE.bot ".")
 
+defn build-lens(s):
+  cond:
+    s.lens: s
+    not(can?(s "lens")): tell(s str("The lens costs " PRICE.lens "."))
+    else: assoc(pay(s "lens") "lens" true "dirty" true)
+
 defn take-up(s):
   i =: own(s)
   b =: get(s.belt i)
@@ -298,7 +315,8 @@ defn lay(s):
       =>: if(joins assoc-in(s vector("belt" l "d") vector((cx(c) - cx(l)) (cz(c) - cz(l)))) s)
 
 defn keys-step(s in):
-  s =: if(tap?(in "e") empty-load(s) s)
+  s =: if(tap?(in "e") empty-load(s) if(key?(in "e") give-on(s) s))
+  s =: if(tap?(in "4") build-lens(s) s)
   s =: if(tap?(in "b") assoc(s "laying" not(s.laying) "last" -1) s)
   s =: if(tap?(in "1") build-inlet(s) s)
   s =: if(tap?(in "2") build-sift(s) s)
@@ -417,6 +435,7 @@ defn update(s in):
   s =: reduce(bot-step s range(count(s.bots)))
   s =: assoc(s "fly" filterv(\(_.t < 1) mapv(\(assoc(_ "t" (_.t + 0.1))) s.fly)))
   s =: if((not(s.won) && zero?(s.left) && zero?(busy(s))) ring(ring(ring(assoc(s "won" s.t) "ding" 1 0.6) "ding" 1.26 0.6) "ding" 1.5 0.6) s)
+  s =: if((s.lens && (own(s) != s.dig-at)) assoc(s "dirty" true) s)
   s =: if((s.dirty || (own(s) != s.dig-at)) assoc(s "dig" digits-view(near-tops(s)) "dig-at" own(s)) s)
   s =: if(s.dirty redraw(s) s)
   =>: if(seq(s.snd) apply(fx s map(\(hash-map("sound" _.0 "pitch" _.1 "volume" _.2)) take(3 s.snd))) s)
@@ -439,6 +458,10 @@ defn tile-color(s i):
 
 defn batch(items mesh color): hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) items)) "mesh" mesh "rots" mapv(\(_.3) items) "scales" mapv(\(_.4) items) "color" color)
 
+# Without the lens every number is the same dust grey. With it, those near you show what they are.
+defn near-you?(s i): (abs(cx(i) - int(floor(s.p.x))) <= 3) && (abs(cz(i) - int(floor(s.p.z))) <= 3)
+defn hue(s n): if(s.lens get(COLOR place(n)) GREY)
+defn hues-of(s i): map(\(if((s.lens && near-you?(s i)) get(COLOR place(_)) GREY)) stack(s i))
 defn lies-of(s i): map-indexed(\(conj(lie(i _1 _2) _2)) stack(s i))
 defn of-kind(all k): filterv(\(place(_.5) == k) all)
 
@@ -447,7 +470,8 @@ defn redraw(s):
   all =: mapcat(\(lies-of(s _)) range(W * H))
   cells =: range(W * H)
   floor-b =: hash-map("meshes" vec(mapcat(\(vector((cx(_) + 0.5) 0 (cz(_) + 0.5))) cells)) "mesh" "plane" "scale" 0.97 "colors" mapv(\(tile-color(s _)) cells))
-  draw =: vector(floor-b batch(of-kind(all "ev") "cube" COLOR.ev) batch(of-kind(all "od") "cube" COLOR.od) assoc(batch(of-kind(all "pr") "cube" COLOR.pr) "unlit" true) batch(of-kind(all "sq") "cylinder" COLOR.sq))
+  cubes =: assoc(dissoc(batch(all "cube" "white") "color") "colors" vec(mapcat(\(hues-of(s _)) cells)))
+  draw =: vector(floor-b cubes)
   =>: assoc(s "draw" draw "dirty" false "left" count(all))
 
 # The digits, cut as seven strokes: a top, b c right, d bottom, e f left, g middle.
@@ -485,9 +509,7 @@ defn near-tops(s):
   ok =: filter(\(in?(_.0 _.1) && seq(stack(s idx(_.0 _.1)))) cells)
   =>: map(\(vector(lie(_ (count(stack(s _)) - 1) peek(stack(s _))) peek(stack(s _)))) map(\(idx(_.0 _.1)) ok))
 
-defn block(n x y z):
-  k =: place(n)
-  =>: hash-map("mesh" if((k == "sq") "cylinder" "cube") "pos" vector(x y z) "scale" size-of(n) "color" get(COLOR k) "unlit" (k == "pr"))
+defn block(s n x y z): hash-map("mesh" "cube" "pos" vector(x y z) "scale" size-of(n) "color" hue(s n))
 
 defn belt-view(s i):
   b =: get(s.belt i)
@@ -499,7 +521,7 @@ defn belt-view(s i):
   arrow =: when(d hash-map("mesh" "cube" "pos" vector((x + (d.0 * slide)) 0.09 (z + (d.1 * slide))) "scale" vector(if(zero?(d.0) 0.5 0.12) 0.02 if(zero?(d.0) 0.12 0.5)) "color" "#59606e"))
   t =: when(b.item next-cell(b i))
   to =: if(t vector((t.0 - cx(i)) (t.1 - cz(i))) vector(0 0))
-  item =: when(b.item block(b.item (x + (to.0 * min(1 b.p))) (0.1 + (size-of(b.item) / 2)) (z + (to.1 * min(1 b.p)))))
+  item =: when(b.item block(s b.item (x + (to.0 * min(1 b.p))) (0.1 + (size-of(b.item) / 2)) (z + (to.1 * min(1 b.p)))))
   mouth =: when(b.inlet vector(hash-map("mesh" "cylinder" "pos" vector(x 0.3 z) "scale" vector(0.95 0.6 0.95) "color" "#3fd0c0") hash-map("mesh" "cylinder" "pos" vector(x 0.62 z) "scale" vector(0.7 0.04 0.7) "color" "#0c1014") hash-map("mesh" "cube" "pos" vector(x (0.7 + (min(24 count(b.q)) * 0.03)) z) "scale" vector(0.2 (0.02 + (min(24 count(b.q)) * 0.06)) 0.2) "color" "#3fd0c0" "unlit" true)))
   gate =: when((b.sift && d) vector(hash-map("mesh" "cube" "pos" vector(x 0.75 z) "scale" vector(if(zero?(d.0) 1 0.12) 0.14 if(zero?(d.0) 0.12 1)) "color" get(COLOR b.sift) "unlit" true) hash-map("mesh" "cube" "pos" vector((x - (d.1 * b.side * 0.5)) 0.4 (z + (d.0 * b.side * 0.5))) "scale" vector(0.14 0.8 0.14) "color" get(COLOR b.sift) "unlit" true)))
   =>: remove(nil? concat(vector(base arrow item) mouth gate))
@@ -523,7 +545,7 @@ defn chute-view(s i):
 defn you-view(s):
   p =: s.p
   yaw =: clojure::math/atan2(p.fx p.fz)
-  pack =: map-indexed(\(lit(part("cube" vector(0 (0.5 + (_1 * 0.13)) -0.32) vector(0.3 0.11 0.2) get(COLOR place(_2))))) s.load)
+  pack =: map-indexed(\(lit(part("cube" vector(0 (0.5 + (_1 * 0.13)) -0.32) vector(0.3 0.11 0.2) hue(s _2)))) s.load)
   body =: part("cylinder" vector(0 0.55 0) vector(0.5 1.1 0.5) "#e8e4d8")
   head =: part("sphere" vector(0 1.3 0) 0.46 "#f4f0e6")
   nozzle =: part("cube" vector(0 0.7 0.45) vector(0.16 0.16 0.6) if(s.laying "#3fd0c0" "#8a8f9c"))
@@ -538,7 +560,7 @@ defn bot-view(s b):
 defn fly-view(s f):
   tx =: or(f.tx s.p.x)
   tz =: or(f.tz s.p.z)
-  =>: block(f.n (f.x + ((tx - f.x) * f.t)) (0.4 + (1.2 * clojure::math/sin(f.t * 3.14))) (f.z + ((tz - f.z) * f.t)))
+  =>: block(s f.n (f.x + ((tx - f.x) * f.t)) (0.4 + (1.2 * clojure::math/sin(f.t * 3.14))) (f.z + ((tz - f.z) * f.t)))
 
 defn clock(t): str(quot(t 3600) ":" if((mod(quot(t 60) 60) < 10) "0" "") mod(quot(t 60) 60))
 defn label(text x y size color): hash-map("text" text "x" x "y" y "size" size "color" color)
@@ -549,14 +571,14 @@ defn hud(s):
   hint =:
     cond:
       (s.msg-t > 0): s.msg
-      (near && seq(s.load)): str("E gives the " get(NAME get(CHUTES near)) " numbers")
+      (near && seq(s.load)): str("E hands in your top number, " peek(s.load) ", as " get(NAME get(CHUTES near)) ". A wrong one costs 2.")
       (inlet-near(s) && seq(s.load)): "E tips your load into the mouth"
-      (count(s.load) >= CAP): "Full. Carry it to a chute, blue even, orange odd, gold prime, violet square."
+      (count(s.load) >= CAP): "Full. The top one goes first. Chutes, from the left, take even, odd, prime, square."
       s.laying: "Laying belt behind you. B stops."
-      else: "Space sucks up, E empties"
-  shop =: str("B belt " PRICE.belt "   1 mouth " PRICE.inlet "   2 sieve " PRICE.sift " (2 rule, F arm)   3 sweeper " PRICE.bot "   X take up")
+      else: "Space picks up the number in front of you. E hands in the top one, or puts it down."
+  shop =: str("B belt " PRICE.belt "   1 mouth " PRICE.inlet "   2 sieve " PRICE.sift " (2 rule, F arm)   3 sweeper " PRICE.bot "   4 lens " PRICE.lens "   X take up")
   a =: label(str("coins " s.coins) 16 12 2 "#ffd24a")
-  b =: label(str("load " count(s.load) "/" CAP "  " apply(str interpose(" " s.load))) 16 40 1 "#e8e4d8")
+  b =: label(str("load " count(s.load) "/" CAP "  " apply(str interpose(" " s.load)) if(seq(s.load) " < top" "")) 16 40 1 "#e8e4d8")
   c =: label(str("cleared " done " of " s.total "    " clock(or(s.won s.t))) 16 58 1 "#9aa3b5")
   d =: label(str("even " s.got.ev "   odd " s.got.od "   prime " s.got.pr "   square " s.got.sq "/9   thrown back " s.oops) 16 76 1 "#9aa3b5")
   e =: label(hint 16 (SH - 46) 1 "#f4f0e6")
