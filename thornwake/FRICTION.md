@@ -65,6 +65,7 @@ costs real time or needs a workaround in every game of this kind, **low** is pol
    (`src/50-cardview.ys`, `card-layout`): 1.5 and 1.9 ms with the same pixels. It works
    because a layout depends only on the text and the options, which is exactly what the
    engine could cache itself.
+   The game now uses the engine's own layout cache in `rich-layout`.
 2. **`data/` only reads JSON, and ignores YAML without a word** (medium)
    ([#387](https://github.com/Bogay/ysengine/issues/387)). The obvious home for cards is
    `data/cards.yaml` (scenes, prefabs, particles and the rest are YAML), but `env.data`

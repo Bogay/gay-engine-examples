@@ -32,7 +32,7 @@ soak test; its runs don't count).
 - **Rich text** everywhere: card text with live numbers (damage in green or red with
   strength, weak and vulnerable), the game's own tags (`[kw Poison]` keywords with
   tooltips, `[hp]`, `[gold]` icons), event stories with a typewriter, `[wave]` and
-  `[shake]`. Card layouts are cached (see FRICTION.md).
+  `[shake]`.
 - **The ui kit**: menus and buttons with keyboard and gamepad focus; the rest (the hand,
   the map, the deck grid, tooltips) is hand-drawn with `group` (scale for the lifted
   card, `clip` for the scrolling deck), `polyline` (the aiming arrow) and a repeating
