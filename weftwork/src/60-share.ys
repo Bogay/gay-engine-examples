@@ -170,6 +170,7 @@ defn take-guest(s):
 defn share-answers(s in):
   got =: get(fs-answer(in "guest") "bytes")
   s =: cond(got open-guest(s got) fs-error(in "guest") toast(s "That file can't be read") true s)
+  s =: link-answers(s in)
   s =: cond(fs-ok?(in "share") push-fx(s fs-offer("shared" SHARED gay-name(get(undo-doc(s.hist) "name")))) fs-error(in "share") toast(s "The file can't be written") true s)
   =>:
     cond:
@@ -189,7 +190,9 @@ defn license-words(id):
 defn share-view(s ui):
   d =: s.dialog
   o =: get(undo-doc(s.hist) "made-from")
-  r =: ui-center(vector(0 0 s.screen.0 s.screen.1) 480 380)
+  links =: some?(s.server)
+  busy =: boolean(s.writing || get(s.going "up"))
+  r =: ui-center(vector(0 0 s.screen.0 s.screen.1) 480 if(links 450 380))
   told =:
     cond:
       get(d "stuck"): "This graph can't be shared, but you can open one that somebody sent."
@@ -197,8 +200,17 @@ defn share-view(s ui):
       o: str("Made from " whose(o) if(get(o "license") "." ". Its file doesn't say that others may change it, so ask first."))
       else: "The graph goes into a file with its name, for others to open here."
   form =: not(get(d "same")) && not(get(d "stuck"))
-  ui =: ui-modal(ui "share" r {"title" "Share" "text" told "buttons" if(get(d "stuck") ["Open a file" "Close"] ["Save the file" "Open a file" "Close"])})
-  =>: if(form ui-on-top(ui \(share-form(s _ r))) ui)
+  words =: hash-map("save" "Save the file" "link" if(busy "Getting it…" "Get a link") "open" "Open a file" "close" "Close")
+  ui =: ui-modal(ui "share" r hash-map("title" "Share" "text" told "buttons" mapv(words share-buttons(s))))
+  ui =: if(form ui-on-top(ui \(share-form(s _ r))) ui)
+  =>: if(links ui-on-top(ui \(link-row(s _ r))) ui)
+
+# The dialog's buttons from left to right.
+defn share-buttons(s):
+  cond:
+    get(s.dialog "stuck"): vector("open" "close")
+    s.server: vector("save" "link" "open" "close")
+    else: vector("save" "open" "close")
 
 defn share-form(s ui r):
   x =: r.0 + 12
@@ -218,10 +230,11 @@ defn share-react(s ui):
   signed =: s.signed || hash-map()
   signed =: if(picked assoc(signed "license" picked) signed)
   signed =: if(ui-changed?(ui "share/author") assoc(signed "author" ui-value(ui "share/author" "")) signed)
-  s =: if((signed == s.signed) s push-fx(assoc(s "signed" signed) save-effect({"signed" signed})))
-  names =: if(get(s.dialog "stuck") ["open" "close"] ["save" "open" "close"])
-  case when(ui-modal-choice(ui "share") nth(names ui-modal-choice(ui "share"))):
+  s =: if((signed == s.signed) s keep-shares(assoc(s "signed" signed)))
+  s =: link-events(s ui)
+  case when(ui-modal-choice(ui "share") nth(share-buttons(s) ui-modal-choice(ui "share"))):
     'save': share-file(s)
+    'link': if((s.writing || get(s.going "up")) s make-link(s))
     'open': unless-dirty(assoc(s "dialog" nil) "Open a file" \(push-fx(_ fs-open-file("guest" [".gay"] "bytes"))))
     'close': assoc(s "dialog" nil)
     else: s
