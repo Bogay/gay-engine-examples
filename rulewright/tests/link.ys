@@ -1,0 +1,45 @@
+# A works shared by a link, and somebody's link opened. The answers are the server's
+# (the engine's creation-links plugin); a real one is in its own tests.
+AT =: "https://works.example"
+CODE =: "K7QX2M9ARTB4"
+fresh =: assoc(test-init(1) "server" AT)
+s0 =: merge(enter(fresh "small") {"title" "Two smelters" "signed" {"author" "Ann" "license" "CC-BY-4.0"} "page" "share"})
+mine =: relay(s0 add-machine(s0.data s0.layout "smelter" [7 9]))
+bytes =: pack-works(mine).bytes
+defn answer(s in): link-answers(assoc(s "out" nil) in)
+defn http(id a): hash-map("http" hash-map(str("creation-links/" id) a))
+defn done(id body): http(id {"ok" true "status" 200 "body" body})
+defn failed(id code): http(id {"ok" false "status" 400 "body" {"ok" false "code" code}})
+defn effects(s): mapv(\((get(_ "fs") || get(_ "http") || get(_ "secret"))) s.out)
+defn said(s): first(s.note)
+
+written =: make-link(mine)
+handled =: answer(written {"fs" {"link" {"ok" true}}})
+sent =: answer(handled {"fs" {"creation-links/upload" {"file" "h" "size" 9}}})
+linked =: answer(sent done("upload" {"ok" true "code" CODE}))
+refused =: \(said(answer(sent failed("upload" _))))
+
+card =: take-guest(open-guest(fresh bytes))
+resent =: make-link(assoc(card "out" nil))
+
+pasted =: fetch-link(assoc(fresh "out" nil) str(AT "/c/" CODE))
+came =: answer(pasted done("fetch" {"bytes" bytes}))
+from-page =: answer(assoc(fresh "param" CODE) {})
+
+going =: go-on(assoc(linked "out" nil) "delete" creation-link-delete(AT CODE))
+gone =: \(answer(going _))
+two =: assoc(linked "links" [{"code" CODE "title" "One"} {"code" "AAAABBBBCCCC"}])
+
+=>: check(
+  expect("a file is written, then sent" [effects(written) effects(handled) effects(sent)] [["write"] ["handle"] ["make" "post"]])
+  expect("the link is kept" [linked.links linked.writing get-in(linked ["going" "up"])] [[{"code" CODE "title" "Two smelters"}] nil nil])
+  expect("and saved" get-in(first(save-when-changed(sent linked)) ["save" "links"]) linked.links)
+  expect("the server's words" [refused("limit") refused("game")] [LINK-SAYS.limit UP-FAILED])
+  expect("somebody's works goes on as the file it came in" [effects(resent) get(first(resent.out) "path")] [["handle"] card.origin.path])
+  expect("a pasted link is fetched" [effects(pasted) came.page came.guest.file.title] [["get"] "guest" "Two smelters"])
+  expect("the page's button too" effects(from-page) ["get"])
+  expect("other text is no link" [fetch-link(fresh "https://other.example/c/K7QX2M9ARTB4") fetch-link(fresh works-line(mine)) fetch-link(dissoc(fresh "server") CODE)] [nil nil nil])
+  expect("a link that is gone" said(answer(pasted failed("fetch" "gone"))) LINK-SAYS.gone)
+  expect("deleting takes it from the list" [gone(done("delete" {"ok" true})).links gone(failed("delete" "gone")).links] [[] []])
+  expect("but not when nobody answered" gone(http("delete" {"ok" false "status" 0})).links linked.links)
+  expect("the page draws" every?(\(count(view(test-step(_ {}))) > 0) [mine dissoc(mine "server") sent linked two assoc(two "link-at" 5) assoc(mine "signed" nil)]) true))

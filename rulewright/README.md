@@ -95,6 +95,10 @@ you want to be known by and what others may do with it. You choose that last one
   Once you change it, your file says that it was made from theirs.
 - What can't stand is left out, and a works on the open land costs what it always costs.
 
+When the game is started with a server for links, the page also has **Get a link**. Your works goes to that
+server, and whoever has the link can open it, by pasting it with Ctrl+V or from the button on its page.
+There is no account to make. The page keeps the links you made, where you copy one again or delete it.
+
 ## The rules
 
 - A machine does one thing at a time. When it is free, it starts the **first rule that can run**.
@@ -215,6 +219,8 @@ gay shot rulewright --input out/big.jsonl --ticks 3000 --out out/big.png --profi
   order machines work in makes no difference, and the plugin needed no change.
 - **A shared works is a creation** (`src/70-share.ys`), the engine's `creation` plugin: the same data as the
   copied line, in a `.gay` file with a description. What comes in goes through the checks of a pasted works.
+- **Links** (`src/72-link.ys`) are the engine's `creation-links` plugin: the same file, sent to a server. The
+  key that deletes a link is made and kept by the engine, and the game never sees it.
 - **The rule panel** (`src/30-panel.ys`) is the engine's ui widgets with pictures drawn between them.
 
 `tools/rulewright_art.py` draws the item sheet. The font is Outfit (SIL Open Font License,
@@ -222,11 +228,15 @@ gay shot rulewright --input out/big.jsonl --ticks 3000 --out out/big.png --profi
 
 ## Running it
 
-It needs an engine with the `creation` plugin (main since December 2026).
+It needs an engine with the `creation-links` plugin (main since December 2026).
 
 ```bash
 gay run rulewright
 gay test rulewright
+
+# with links: in the engine's repository, the server on this computer
+ADMIN_KEY=choose-a-long-one gay-server run examples/server/creation-links
+gay run rulewright --server creation-links=http://127.0.0.1:7882
 ```
 
 [FRICTION.md](FRICTION.md) has what the engine made easy and hard.

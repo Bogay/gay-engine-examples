@@ -1,0 +1,135 @@
+!ys-0
+
+# A graph shared by a link (the engine's `creation-links` plugin): the file
+# that src/60-share.ys makes goes to a server, and whoever has its link opens
+# it here, by pasting it or from the button on its page (?param.creation=CODE).
+# There are no accounts. Whoever made a link can delete it from this computer.
+#
+# s.server is the server's address, nil for an app that was started without
+# one: then Share has no links. s.links are the links made here, {"code"
+# "title"}, the newest first, and s.link-at is the one that Share shows.
+# s.going holds what is under way by its name ("up" "get" "delete").
+
+LINK-FILE =: "user://shared/link.gay"
+MOST-LINKS =: 50
+
+LINK-SAYS =::
+  offline: "The server doesn't answer. Try again later"
+  hidden: "This graph was taken down there, so it can't go up again"
+  limit: "That is a lot of links for now. Try again later"
+  off: "The server takes no new graphs for now"
+  full: "The server has no room for new graphs"
+  too-big: "This graph is too large for a link. Save the file instead"
+  gone: "There is nothing under that link any more"
+UP-FAILED =: "The server can't take this graph. Save the file instead"
+GET-FAILED =: "That link can't be opened"
+
+defn link-start(server saved param):
+  kept =: get(saved "links")
+  links =: when(vector?(kept) filterv(\(map?(_) && string?(get(_ "code"))) kept))
+  =>: hash-map("server" server "links" (links || []) "link-at" 0 "going" {} "param" param)
+
+# What stays between two runs, besides the graphs themselves.
+defn keep-shares(s): push-fx(s save-effect(hash-map("signed" s.signed "links" s.links)))
+
+# Begin one thing with the server; `begun` is what the plugin gives.
+defn go-on(s name begun):
+  s =: assoc-in(s ["going" name] begun.0)
+  =>: reduce(push-fx s begun.1)
+
+# ---- a link for this graph ----
+
+defn make-link(s):
+  doc =: undo-doc(s.hist)
+  same =: get(s.dialog "same")
+  made =: when(not(same) pack-graph(s doc))
+  cond:
+    same: go-on(assoc(s "link-title" get-in(doc ["made-from" "title"])) "up" creation-link-upload(s.server get-in(doc ["made-from" "path"])))
+    nil?(get(s.signed "license")): toast(s "Choose what others may do with it first")
+    not(get(made "ok")): toast(s "The name of the graph or your own is too long")
+    else: push-fx(merge(s {"link-title" get(doc "name") "writing" true}) fs-write-bytes("link" LINK-FILE get(made "bytes")))
+
+defn link-made(s end):
+  if get(end "ok"):
+    then:
+      one =: hash-map("code" get(end "code") "title" s.link-title)
+      s =: keep-shares(merge(s {"links" vec(take(MOST-LINKS cons(one s.links))) "link-at" 0}))
+      # Share may be closed by now: it is where the link is.
+      =>: toast(if(s.dialog s open-share(s)) "Your link is ready. Copy it and send it to anyone")
+    else: toast(s (get(LINK-SAYS get(end "code")) || UP-FAILED))
+
+# ---- somebody's link ----
+
+# The graph under a link or a code, or nil when the text is neither.
+defn fetch-link(s text):
+  code =: when(s.server creation-link-code(s.server text))
+  =>: when(code go-on(toast(s "Getting the graph from its link") "get" creation-link-fetch(s.server code)))
+
+# Ctrl+V of a link, on the canvas or in Share, or nil when it is no such thing.
+defn paste-link(s ui act in):
+  here =: nil?(s.dialog) || (get(s.dialog "kind") == "share")
+  =>: when((act.paste && here && string?(get(in "paste")) && not(typing?(ui))) fetch-link(s get(in "paste")))
+
+# The answer takes a while, so what was drawn meanwhile is asked about now.
+defn link-got(s end):
+  if get(end "ok"):
+    then: unless-dirty(s "Open a graph" \(open-guest(_ get(end "bytes"))))
+    else: toast(s (get(LINK-SAYS get(end "code")) || GET-FAILED))
+
+# ---- deleting ----
+
+defn link-gone(s end code):
+  # One that is not there any more is as good as deleted.
+  if (get(end "ok") || (get(end "code") == "gone")):
+    then: toast(keep-shares(merge(s {"links" filterv(\(get(_ "code") != code) s.links) "link-at" 0})) "The link is deleted. Files that others saved stay with them")
+    else: toast(s get(LINK-SAYS "offline"))
+
+# ---- the answers ----
+
+defn link-step(s in name done):
+  was =: get(s.going name)
+  r fxs end =: creation-link-step(was in)
+  s =: if(was reduce(push-fx assoc-in(s ["going" name] when-not(end r)) fxs) s)
+  =>: if(end done(s end) s)
+
+defn link-answers(s in):
+  s =: if((s.param && s.server) (fetch-link(s s.param) || toast(s GET-FAILED)) s)
+  s =: assoc(s "param" nil)
+  s =:
+    cond:
+      fs-ok?(in "link"): go-on(assoc(s "writing" nil) "up" creation-link-upload(s.server LINK-FILE))
+      fs-error(in "link"): toast(assoc(s "writing" nil) "The file can't be written")
+      else: s
+  s =: link-step(s in "up" link-made)
+  s =: link-step(s in "get" link-got)
+  code =: get-in(s ["going" "delete" "code"])
+  =>: link-step(s in "delete" \(link-gone(_1 _2 code)))
+
+# ---- in the Share dialog ----
+
+defn shown-link(s): get(s.links mod(s.link-at max(1 count(s.links))))
+
+# The row over the dialog's buttons: the links made here, or what one is.
+defn link-row(s ui r):
+  x =: r.0 + 12
+  y =: (r.1 + r.3) - 122
+  one =: shown-link(s)
+  if nil?(one):
+    then: ui-label(ui "Whoever has the link can open the graph and pass it on.\nYou can delete it here later." x (y + 14) {"size" 13 "color" "dim"})
+    else:
+      many =: count(s.links) > 1
+      title =: get(one "title") || "A graph"
+      name =: str(if((count(title) > 30) str(subs(title 0 29) "…") title) if(many str(", link " (mod(s.link-at count(s.links)) + 1) " of " count(s.links)) ""))
+      ui =: ui-label(ui name x y {"size" 13})
+      ui =: ui-label(ui get(one "code") ((r.0 + r.2) - 12) y {"size" 13 "color" "dim" "align" "right"})
+      ui =: ui-button(ui "share/copy" vector(x (y + 22) 130 30) "Copy the link")
+      ui =: ui-button(ui "share/delete" vector((x + 138) (y + 22) 130 30) "Delete it" {"disabled" boolean(get(s.going "delete"))})
+      =>: if(many ui-button(ui "share/older" vector((x + 276) (y + 22) 130 30) "The one before") ui)
+
+defn link-events(s ui):
+  one =: shown-link(s)
+  cond:
+    ui-clicked?(ui "share/copy"): toast(push-fx(s hash-map("copy" creation-link-url(s.server get(one "code")))) "The link is copied")
+    ui-clicked?(ui "share/older"): assoc(s "link-at" (s.link-at + 1))
+    ui-clicked?(ui "share/delete"): go-on(s "delete" creation-link-delete(s.server get(one "code")))
+    else: s

@@ -1,0 +1,118 @@
+!ys-0
+
+# A works shared by a link (the engine's `creation-links` plugin): the file that
+# src/70-share.ys makes goes to a server, and whoever has its link opens it
+# here, by pasting it or from the button on its page (?param.creation=CODE).
+# There are no accounts. Whoever made a link can delete it from this computer.
+#
+# s.server is the server's address, nil for a game that was started without
+# one: then there are no links on the page. s.links are the links made here,
+# {"code" "title"}, the newest first. s.going holds what is under way by its
+# name ("up" "get" "delete").
+
+LINK-FILE =: "user://shared/link.gay"
+MOST-LINKS =: 50
+
+LINK-SAYS =::
+  offline: "The server doesn't answer. Try again later."
+  hidden: "This works was taken down there, so it can't go up again."
+  limit: "That is a lot of links for now. Try again later."
+  off: "The server takes no new works for now."
+  full: "The server has no room for new works."
+  too-big: "This works is too large for a link. Save the file instead."
+  gone: "There is nothing under that link any more."
+UP-FAILED =: "The server can't take this works. Save the file instead."
+GET-FAILED =: "That link can't be opened."
+
+defn link-start(server saved param):
+  links =: when(vector?(saved.links) filterv(\(map?(_) && string?(get(_ "code"))) saved.links))
+  =>: hash-map("server" server "links" (links || []) "link-at" 0 "going" {} "param" param)
+
+# Begin one thing with the server; `begun` is what the plugin gives.
+defn go-on(s name begun):
+  s =: assoc-in(s ["going" name] begun.0)
+  =>: reduce(push-fx s begun.1)
+
+# ---- a link for this works ----
+
+defn make-link(s):
+  if untouched?(s):
+    then: go-on(assoc(s "link-title" s.origin.title) "up" creation-link-upload(s.server s.origin.path))
+    else:
+      made =: pack-works(s)
+      cond:
+        not(made.ok): note(s "The title or the name is too long.")
+        (made.content == get(s.origin "content")): make-link(assoc(s "origin" dissoc(s.origin "touched")))
+        else: push-fx(merge(s {"link-title" s.title "writing" true}) fs-write-bytes("link" LINK-FILE made.bytes))
+
+defn link-made(s end):
+  if end.ok:
+    then:
+      one =: hash-map("code" end.code "title" s.link-title)
+      s =: merge(s {"links" vec(take(MOST-LINKS cons(one s.links))) "link-at" 0})
+      =>: note(s "Your link is ready. Copy it and send it to anyone." GO)
+    else: note(s (get(LINK-SAYS end.code) || UP-FAILED))
+
+# ---- somebody's link ----
+
+# The works under a link or a code, or nil when the text is neither.
+defn fetch-link(s text):
+  code =: when(s.server creation-link-code(s.server text))
+  =>: when(code go-on(note(s "Getting the works from its link…") "get" creation-link-fetch(s.server code)))
+
+defn link-got(s end): if(end.ok open-guest(assoc(s "note" nil) end.bytes) note(s (get(LINK-SAYS end.code) || GET-FAILED)))
+
+# ---- deleting ----
+
+defn link-gone(s end code):
+  # One that is not there any more is as good as deleted.
+  if (end.ok || (end.code == "gone")):
+    then: note(merge(s {"links" filterv(\(_.code != code) s.links) "link-at" 0}) "The link is deleted. Files that others saved stay with them." GO)
+    else: note(s LINK-SAYS.offline)
+
+# ---- the answers ----
+
+defn link-step(s in name done):
+  was =: get(s.going name)
+  r fxs end =: creation-link-step(was in)
+  s =: if(was reduce(push-fx assoc-in(s ["going" name] when-not(end r)) fxs) s)
+  =>: if(end done(s end) s)
+
+defn link-answers(s in):
+  s =: if((s.param && s.server) (fetch-link(s s.param) || note(s GET-FAILED)) s)
+  s =: assoc(s "param" nil)
+  s =:
+    cond:
+      fs-ok?(in "link"): go-on(assoc(s "writing" nil) "up" creation-link-upload(s.server LINK-FILE))
+      fs-error(in "link"): note(assoc(s "writing" nil) "The file can't be written.")
+      else: s
+  s =: link-step(s in "up" link-made)
+  s =: link-step(s in "get" link-got)
+  code =: get-in(s ["going" "delete" "code"])
+  =>: link-step(s in "delete" \(link-gone(_1 _2 code)))
+
+# ---- on the Share page ----
+
+defn link-row(ui s ready):
+  busy =: boolean((s.writing || get(s.going "up")))
+  at =: mod(s.link-at max(1 count(s.links)))
+  one =: get(s.links at)
+  ui =: ui-button(ui "link/make" [(PANEL-X + 220) 514 200 36] if(busy "Getting a link…" "Get a link") {"disabled" (busy || not(ready)) "color" '#ffd166'})
+  if nil?(one):
+    then: ui-draw(ui wrapped("Whoever has the link can open the works and pass it on. You can delete it here later." PANEL-X 562 14 SOFT))
+    else:
+      many =: count(s.links) > 1
+      name =: str(if(one.title quoted(cut(one.title 24)) "Your works") if(many str(", link " (at + 1) " of " count(s.links)) ""))
+      ui =: ui-draw(ui label(name PANEL-X 560 14 INK) label(one.code (PANEL-X + 296) 560 14 SOFT))
+      ui =: ui-button(ui "link/copy" [PANEL-X 582 130 30] "Copy the link")
+      ui =: ui-button(ui "link/delete" [(PANEL-X + 140) 582 130 30] "Delete it" {"disabled" boolean(get(s.going "delete"))})
+      =>: if(many ui-button(ui "link/older" [(PANEL-X + 280) 582 140 30] "The one before") ui)
+
+defn link-events(s ui):
+  one =: get(s.links mod(s.link-at max(1 count(s.links))))
+  cond:
+    ui-clicked?(ui "link/make"): make-link(s)
+    ui-clicked?(ui "link/copy"): note(assoc(s "copy" creation-link-url(s.server one.code)) "The link is copied." GO)
+    ui-clicked?(ui "link/older"): assoc(s "link-at" (s.link-at + 1))
+    ui-clicked?(ui "link/delete"): go-on(s "delete" creation-link-delete(s.server one.code))
+    else: s

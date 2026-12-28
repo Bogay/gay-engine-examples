@@ -34,6 +34,16 @@ first time. **Open a file** in the same dialog shows somebody else's graph befor
 pattern, who it says it is by, what they allow and what it was made from. A graph that you opened and
 didn't change goes on as the file it came in; once you change it, your file says whose it was made from.
 
+When Weftwork is started with a server for links, Share also has **Get a link**. The graph goes to that
+server, and whoever has the link can open it, by pasting it with Ctrl+V or from the button on its page.
+There is no account to make. Share keeps the links you made, where you copy one again or delete it.
+
+```bash
+# in the engine's repository: the server, on this computer
+ADMIN_KEY=choose-a-long-one gay-server run examples/server/creation-links
+gay run weftwork --server creation-links=http://127.0.0.1:7882
+```
+
 ## How it is made
 
 - **The weft plugin** (`plugins/weft/05-weft.ys`, with a `plugin.yaml`): the node types,
@@ -74,6 +84,8 @@ didn't change goes on as the file it came in; once you change it, your file says
 - **A shared graph is a creation** (`src/60-share.ys`), the engine's `creation` plugin with the graph's YAML
   in it. A stranger's graph is checked node by node (`sound-doc`) before the editor sees it, and one with
   more noise than the app can draw is refused (`too-noisy?`).
+- **Links** (`src/70-link.ys`) are the engine's `creation-links` plugin: the same file, sent to a server. The
+  key that deletes a link is made and kept by the engine, and the app never sees it.
 - **Widgets on the canvas.** The selected node's params are `ui-number`s and `ui-color`s
   between `ui-transform-begin` and `-end` with the canvas's pan, zoom and clip, so they
   are laid out in graph space, draw with the zoom and take the mouse mapped back.
@@ -106,7 +118,7 @@ editor's preview.
 
 ```bash
 gay run weftwork          # the app (saves go to weftwork/user/)
-gay test weftwork         # 2 files, 40 checks
+gay test weftwork         # its tests
 gay shot weftwork --out out/weftwork.png --ticks 2
 # the web export, from an engine checkout after scripts/build-web.sh (#355)
 gay bundle ../gay-engine-examples/weftwork --web --out ../gay-engine-examples/out/web

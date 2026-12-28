@@ -1,0 +1,56 @@
+!ys-0
+
+# A graph shared by a link, and somebody's link opened. The answers are the
+# server's (the engine's creation-links plugin), whose own tests run a real one.
+
+AT =: "https://works.example"
+CODE =: "K7QX2M9ARTB4"
+base =: merge(test-init(1) {"server" AT "out" [] "signed" {"author" "Ann" "license" "CC-BY-4.0"}})
+bytes =: get(pack-graph(base undo-doc(base.hist)) "bytes")
+shared =: open-share(base)
+
+defn answer(s in): link-answers(assoc(s "out" []) in)
+defn http(id a): hash-map("http" hash-map(str("creation-links/" id) a))
+defn done(id body): http(id {"ok" true "status" 200 "body" body})
+defn failed(id code): http(id {"ok" false "status" 400 "body" {"ok" false "code" code}})
+defn effects(s): mapv(\((get(_ "fs") || get(_ "http") || get(_ "secret") || "save")) s.out)
+defn said(s): get(last(get-in(s ["ui" "toasts"])) "text")
+defn kind(s): get(s.dialog "kind")
+
+written =: make-link(shared)
+handled =: answer(written {"fs" {"link" {"ok" true}}})
+sent =: answer(handled {"fs" {"creation-links/upload" {"file" "h" "size" 9}}})
+linked =: answer(sent done("upload" {"ok" true "code" CODE}))
+closed =: answer(assoc(sent "dialog" nil) done("upload" {"ok" true "code" CODE}))
+refused =: \(said(answer(sent failed("upload" _))))
+
+took =: take-guest(open-guest(base bytes))
+again =: make-link(assoc(open-share(took) "out" []))
+
+pasted =: fetch-link(base str(AT "/c/" CODE))
+came =: answer(pasted done("fetch" {"bytes" bytes}))
+drawn =: add-node(pasted "stripes" [0 0])
+from-page =: answer(assoc(base "param" CODE) {})
+pastes =: \(some?(paste-link(_ base.ui {"paste" true} hash-map("paste" CODE))))
+
+going =: go-on(assoc(linked "out" []) "delete" creation-link-delete(AT CODE))
+gone =: \(answer(going _))
+two =: assoc(linked "links" [{"code" CODE "title" "One"} {"code" "AAAABBBBCCCC"}])
+
+=>: check(
+  expect("a file is written, then sent" [effects(written) effects(handled) effects(sent)] [["write"] ["handle"] ["make" "post"]])
+  expect("the link is kept" [linked.links linked.writing get-in(linked ["going" "up"])] [[{"code" CODE "title" "Tartan"}] nil nil])
+  expect("and saved, with the author's name" get(first(linked.out) "save") {"signed" base.signed "links" linked.links})
+  expect("Share shows it, opened again if need be" [kind(linked) kind(closed)] ["share" "share"])
+  expect("the server's words" [refused("limit") refused("game")] [get(LINK-SAYS "limit") UP-FAILED])
+  expect("somebody's graph goes on as the file it came in" [effects(again) get(first(again.out) "path")] [["handle"] get-in(undo-doc(took.hist) ["made-from" "path"])])
+  expect("a licence is chosen first" make-link(assoc(shared "signed" nil)).out [])
+  expect("a pasted link is fetched and shown" [effects(pasted) kind(came)] [["get"] "guest"])
+  expect("what was drawn meanwhile isn't lost" kind(answer(drawn done("fetch" {"bytes" bytes}))) "discard")
+  expect("the page's button too" effects(from-page) ["get"])
+  expect("Ctrl+V works on the canvas and in Share" mapv(pastes [base shared assoc(base "dialog" {"kind" "rename"}) assoc(base "server" nil)]) [true true false false])
+  expect("other text is no link" [fetch-link(base "https://other.example/c/K7QX2M9ARTB4") fetch-link(base "a graph as YAML")] [nil nil])
+  expect("a link that is gone" said(answer(pasted failed("fetch" "gone"))) get(LINK-SAYS "gone"))
+  expect("deleting takes it from the list" [gone(done("delete" {"ok" true})).links gone(failed("delete" "gone")).links] [[] []])
+  expect("but not when nobody answered" gone(http("delete" {"ok" false "status" 0})).links linked.links)
+  expect("Share draws" every?(\(count(view(test-step(_ {}))) > 0) [shared sent linked two assoc(two "link-at" 5) open-share(took)]) true))
