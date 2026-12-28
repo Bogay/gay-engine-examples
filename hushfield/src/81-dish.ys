@@ -53,7 +53,7 @@ defn new-panel(j i):
       =>: "at"
       =>: on-dish(r a)
       =>: "kind"
-      =>: kind-of(j i)
+      =>: if((i < ring-count(j)) kind-of(j i) kind-of-2(j i))
       =>: "bolts"
       vector: bolt(-1 -1.18) bolt(1 -1.18) bolt(1 1.18) bolt(-1 1.18)
       =>: "in"
@@ -63,33 +63,35 @@ defn new-panel(j i):
       =>: "done"
       =>: nil
 
-defn new-panels(): into(hash-map() for([j range(RING-N) i range(ring-count(j))] let([p new-panel(j i)] vector(p.id p))))
+# The panels of a section: part 1 round +z, part 2 beside it.
+defn part-panels(j part): range((ring-count(j) * (part - 1)) (ring-count(j) * part))
+defn new-panels(part): into(hash-map() for([j range(RING-N) i part-panels(j part)] let([p new-panel(j i)] vector(p.id p))))
 PANEL-N =: reduce(+ 0 map(ring-count range(RING-N)))
 
 # Leaves lie in a drift on their panel: thick in the middle, each its own way.
-defn new-leaves(panels):
-  =>:
-    vec:
-      mapcat _ filter(\(_.kind == "leaves") vals(panels)):
-        fn(p):
-          pose =: panel-pose(p 0)
-          =>: map(\(leaf-on(p pose _)) range(56))
+defn new-leaves(panels): into(hash-map() map(\(let([p _ pose panel-pose(p 0)] vector(p.id mapv(fn([k] leaf-on(p pose k)) range(56))))) filter(\(_.kind == "leaves") vals(panels))))
 defn leaf-on(p pose k):
   n =: (p.j * 1000) + (int(((p.a + 2) * 90)) * 60) + k
   a =: roll-at(25 n) * TURN
   far =: roll-at(26 n)
   r =: 1.4 * far
   lie =: quat-from-euler(vector(((roll-at(27 n) - 0.5) * 0.9) (roll-at(28 n) * TURN) ((roll-at(29 n) - 0.5) * 0.9)))
-  =>: hash-map("id" p.id "p" placed(pose vector((r * cos(a)) (0.05 + (0.16 * (1 - far) * roll-at(30 n)) + (0.04 * r)) (r * sin(a)))) "q" quat-mul(pose.1 lie) "k" rem(k 3) "s" (0.3 + (0.2 * roll-at(33 n))) "r" 0)
+  =>: hash-map("p" placed(pose vector((r * cos(a)) (0.05 + (0.16 * (1 - far) * roll-at(30 n)) + (0.04 * r)) (r * sin(a)))) "q" quat-mul(pose.1 lie) "k" rem(k 3) "s" (0.3 + (0.2 * roll-at(33 n))) "r" 0)
 
 # The panels that are missing lie on the other side of the lamps, beside where
 # they belong.
 defn new-spares(panels): mapv(spare-of filter(\(_.kind == "gone") vals(panels)))
 defn spare-of(p):
   n =: ring-count(p.j)
-  i =: if((p.a > 0) n ((n * 6) - 1))
-  under =: vector(on-dish(ring-mid(p.j) panel-angle(p.j i) 0.05) quat-from-euler(far-turn(p.j i)))
-  =>: hash-map("p" placed(under [0 0.21 0]) "q" quat-mul(under.1 quat-axis-angle([0 1 0] (0.14 * if((p.a > 0) 1 -1)))) "j" p.j)
+  second =: p.a > (WEDGE / 2)
+  right =: if(second (p.a > WEDGE) (p.a > 0))
+  i =: if(second if(right (n * 2) (n - 1)) if(right n ((n * 6) - 1)))
+  under =:
+    cond:
+      second: vector(on-dish(ring-mid(p.j) panel-angle(p.j i)) quat-from-euler(vector(0 panel-angle(p.j i) 0)))
+      right: panel-pose(new-panel(p.j i) 0)
+      else: vector(on-dish(ring-mid(p.j) panel-angle(p.j i) 0.05) quat-from-euler(far-turn(p.j i)))
+  =>: hash-map("p" placed(under [0 0.21 0]) "q" quat-mul(under.1 quat-axis-angle([0 1 0] (0.14 * if(right 1 -1)))) "j" p.j)
 defn far-turn(j i): vector(((roll-at(31 j i) - 0.5) * 0.08) panel-angle(j i) ((roll-at(32 j i) - 0.5) * 0.08))
 
 # Where the ray from `at` along `dir` meets the dish.
@@ -105,13 +107,14 @@ defn panel-under(panels p):
   i =: when(((0 <= j) && (j < RING-N)) int(floor(((clojure::math/atan2(p.0 p.2) + (WEDGE / 2)) / (WEDGE / ring-count(j))))))
   =>: when(i get(panels str(j "-" i)))
 
-# You stay on the wedge and the round place in the middle.
-defn dish-kept(p):
+# You stay on the section, with what is done of the dish, and the round place in
+# the middle.
+defn dish-kept(p part):
   r =: max(0.001 hypot(p.0 p.1))
   to =: clamp(r 0 (RIM - 0.4))
   a =: clojure::math/atan2(p.0 p.1)
   most =: if((r < 4.6) 3.2 ((WEDGE / 2) + (0.9 / r)))
-  a =: clamp(a (- most) most)
+  a =: clamp(a (- most) if(((part == 2) && (r >= 4.6)) (most + WEDGE) most))
   =>: vector((to * sin(a)) (to * cos(a)))
 
 # --- meshes: a panel of each ring, seen from its middle, with an edge that hangs down
@@ -171,9 +174,9 @@ defn small-meshes():
 
 # A leaf that has dried: a point at each end, folded a little along its middle.
 defn oak-leaf():
-  wide =: vector(0 0.16 0.26 0.24 0.27 0.17 0)
-  at =: \(let([u (_1 / 6.0) w (_2 * nth(wide _1))] vector(w ((abs(w) * 0.45) + (0.5 * sq((u - 0.45)))) (u - 0.5))))
-  =>: hash-map("mesh-make" "dry-leaf" "positions" vec(mapcat(\(concat(at(_ -1) at(_ 0) at((_ + 1) 0) at(_ -1) at((_ + 1) 0) at((_ + 1) -1) at(_ 0) at(_ 1) at((_ + 1) 1) at(_ 0) at((_ + 1) 1) at((_ + 1) 0))) range(6))))
+  wide =: vector(0 0.1 0.18 0.24 0.27 0.275 0.255 0.22 0.17 0.115 0.06 0.02 0)
+  at =: \(let([u (_1 / 12.0) w (_2 * nth(wide _1))] vector(w ((abs(w) * 0.45) + (0.5 * sq((u - 0.45)))) (u - 0.5))))
+  =>: hash-map("mesh-make" "dry-leaf" "positions" vec(mapcat(\(concat(at(_ -1) at(_ 0) at((_ + 1) 0) at(_ -1) at((_ + 1) 0) at((_ + 1) -1) at(_ 0) at(_ 1) at((_ + 1) 1) at(_ 0) at((_ + 1) 1) at((_ + 1) 0))) range(12))))
 
 # What carries the panels, dark, half a metre under them.
 defn under-mesh():
@@ -183,4 +186,4 @@ defn under-mesh():
   tri =: for([i range(nr) j range(na)] let([a ((i * (na + 1)) + j) b (a + na + 1)] [a b (a + 1) (a + 1) b (b + 1)]))
   =>: hash-map("mesh-make" "under" "positions" vec(mapcat(identity for([i range((nr + 1)) j range((na + 1))] at(i j)))) "indices" vec(mapcat(identity tri)))
 
-defn dish-meshes(): into(mapv(panel-mesh range(RING-N)) small-meshes())
+defn dish-meshes(): vec(concat(mapv(panel-mesh range(RING-N)) small-meshes() garden-meshes()))

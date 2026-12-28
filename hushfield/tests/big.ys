@@ -1,0 +1,44 @@
+!ys-0
+
+# The first section of the big dish.
+start =: test-init(1)
+defn mouse(m): hash-map("mouse" merge({"x" 640 "y" 360 "dx" 0 "dy" 0} m))
+defn looking-at(s p):
+  e =: eye(s)
+  =>: merge(s hash-map("yaw" yaw-to(e p) "pitch" clojure::math/atan2((p.1 - e.1) hypot((p.0 - e.0) (p.2 - e.2)))))
+
+# The big dish by hand: click its card, look at a bolt, hold the button.
+on-dish-now =: test-step(start mouse({"pressed" true "down" true "x" 640 "y" 450}))
+at-bolt =: looking-at(on-dish-now nth(get(on-dish-now.panels "0-0").bolts 3))
+bolted =: reduce(fn([s _] test-step(s mouse({"down" true "locked" true}))) at-bolt range(90))
+left =: test-step(bolted {"pressed" ["t"]})
+
+
+# Every kind of trouble is met, and can be put right by hand.
+kinds =: set(map(\(_.kind) vals(on-dish-now.panels)))
+defn beside(s p): merge(s hash-map("at" vector((p.at.0 * 0.9) (p.at.2 * 0.9)) "floor" bowl-y((hypot(p.at.0 p.at.2) * 0.9))))
+defn first-of(kind): first(sort-by(\(_.id) filter(\(_.kind == kind) vals(on-dish-now.panels))))
+iced =: first-of("ice")
+at-ice =: looking-at(beside(on-dish-now iced) iced.at)
+thawed =: reduce(fn([s _] test-step(s mouse({"down" true "locked" true}))) at-ice range(60))
+stood =: first-of("up")
+at-up =: looking-at(beside(on-dish-now stood) v3-add(stood.at [0 0.8 0]))
+pushing =: test-step(at-up mouse({"pressed" true "down" true "locked" true}))
+pushed-down =: reduce(fn([s _] test-step(s mouse({"locked" true}))) pushing range(40))
+# Each bolt sits on its panel: its foot is as high as the panel is there.
+defn seated?(p):
+  pose =: panel-pose(p 0)
+  =>: every?(\(let([b first(bolt-pose(pose _ 1 0)) q placed(pose _.p)] (v3-dist(b q) < 0.001))) nth(SEATS p.j))
+
+# It plays itself, until the second section opens.
+big =: loop([s test-step(start {"pressed" ["f9" "2"]}) i 0] if(((i >= 9000) || (s.part == 2)) s recur(test-step(s {}) (i + 1))))
+
+=>: check(
+  expect("the dish has all kinds of trouble" kinds hash-set("plain" "leaves" "gone" "hatch" "ice" "up"))
+  expect("ice melts under the hand" get(thawed.panels iced.id).kind "plain")
+  expect("a standing panel can be pushed flat" vector(count(pushing.falling) get(pushed-down.panels first(pushing.falling)).kind pushed-down.falling) [1 "plain" []])
+  expect("bolts sit on their panels" every?(seated? vals(on-dish-now.panels)) true)
+  expect("holding the button turns a bolt home" (bolted.turned > 0) true)
+  expect("T goes back to the title" vector(left.title left.big) [true nil])
+  expect("each moment can be drawn" every?(\(count(play-view(_)) > 50) vector(on-dish-now thawed pushed-down bolted big)) true)
+  expect("it plays through to the second section" vector(big.big big.part big.stage big.fixed count(big.panels)) [true 2 "work" 0 90]))

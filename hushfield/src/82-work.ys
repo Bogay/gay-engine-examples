@@ -17,7 +17,8 @@ TOOLS =::
 - {from: 68, name: 寬頭電動扳手, secs: 0.08, round: 2.1,  crabs: 3,  say: 第三隻也醒了}
 
 defn done-count(s): s.fixed
-defn tool-of(n): last(filter(\(n >= _.from) TOOLS))
+defn tool-of(s): last(filter(\(s.fixed >= _.from) if((s.part == 2) TOOLS-2 TOOLS)))
+defn power?(s): (s.part == 2) || (s.fixed >= 8)
 
 # What the keeper left under the hatches, told in this order, wherever found.
 NOTES-LEFT =::
@@ -29,21 +30,28 @@ NOTES-LEFT =::
 - 一封沒封口的信：「給拿扳手的人。它聽見的東西還在原來的地方。鎖好以後，記得抬頭。」
 
 defn new-big(s):
-  panels =: new-panels()
+  panels =: new-panels(1)
+  s =: next-made(s)
   =>:
     merge s hash-map("panels" panels "lying" new-leaves(panels) "spares" new-spares(panels)):
-      =>: hash-map("big" true "hit" [0 0 0] "over" [nil nil] "title" false "flying" [] "fixed" 0 "turned" 0 "crabs" [] "carry" false "read" 0 "note" nil "stage" "work" "clock" 0 "t" 0 "at" [0 2.5] "yaw" 3.14159 "pitch" -0.12 "steps" 0 "floor" 0 "hot" {} "rings" {} "rows" {} "puffs" [] "pings" [] "falling" [] "arms" [] "tip" nil "whirl" 0 "kick" 0 "melting" false "said" -99 "dirty" true)
+      =>: hash-map("big" true "part" 1 "hatches" hatches-of(panels) "old-hatches" [] "vines" [] "racks" [] "before" {} "mid" nil "washing" false "pulling" false "hit" [0 0 0] "over" [nil nil] "title" false "flying" [] "fixed" 0 "turned" 0 "crabs" [] "carry" false "read" 0 "note" nil "stage" "work" "clock" 0 "t" 0 "at" [0 2.5] "yaw" 3.14159 "pitch" -0.12 "steps" 0 "floor" 0 "hot" {} "rings" {} "rows" {} "puffs" [] "pings" [] "falling" [] "arms" [] "tip" nil "whirl" 0 "kick" 0 "melting" false "said" -99 "dirty" true)
 
-defn ready?(p covers): nil?(p.done) && ((p.kind == "plain") || ((p.kind == "leaves") && zero?((get(covers p.id) || 0))))
+defn ready?(p covers): nil?(p.done) && ((p.kind == "plain") || (((p.kind == "leaves") || (p.kind == "moss")) && zero?((get(covers p.id) || 0))))
 
 # How many leaves lie on each panel.
-defn covers-of(s): frequencies(map(\(_.id) s.lying))
+defn covers-of(s): into(hash-map() map(\(vector(_ count(get(s.lying _)))) keys(s.lying)))
+defn hatches-of(panels): mapv(\(_.id) filter(\(_.kind == "hatch") vals(panels)))
+
+# The lists that all of it is drawn from, made again when some has gone.
+defn litter-of(lying):
+  all =: vec(mapcat(identity vals(lying)))
+  =>: hash-map("p" vec(mapcat(\(_.p) all)) "q" vec(mapcat(\(_.q) all)) "s" mapv(\(_.s) all) "k" mapv(\(_.k) all))
 
 defn big-step(s dt i):
   ray =: hand-ray(s i)
   hit =: dish-hit(ray.0 ray.1)
   near =: v3-dist(ray.0 hit) < REACH-2
-  s =: merge(s hash-map("hand" vector(i.x i.y) "hit" hit "near" near "driving" nil "blowing" false "melting" false))
+  s =: merge(s hash-map("hand" vector(i.x i.y) "hit" hit "near" near "driving" nil "blowing" false "melting" false "washing" false "pulling" false))
   s =: floor-now(kept-out(walk-step(s i dt)) dt)
   s =:
     cond:
@@ -51,6 +59,7 @@ defn big-step(s dt i):
       (s.stage != "work"): s
       else: hands-on(s dt i ray hit near)
   s =: puffs-step(flying-step(crabs-step(falls-step(s) dt) dt) dt)
+  s =: if((s.part == 2) birds-step(s dt) s)
   =>: rings-made(big-stage(tool-step(s dt) dt))
 
 defn hands-on(s dt i ray hit near):
@@ -60,8 +69,12 @@ defn hands-on(s dt i ray hit near):
   =>:
     cond:
       not(i.down): s
-      (i.press && (over.0 == "spare")): heard(merge(s hash-map("carry" true "spares" filterv(\(_ != over.1) s.spares))) hum("lever" "pitch" 1.3 "volume" 0.6))
+      (i.press && (over.0 == "spare")): heard(merge(s hash-map("carry" "panel" "spares" filterv(\(_ != over.1) s.spares))) hum("lever" "pitch" 1.3 "volume" 0.6))
       (i.press && (over.0 == "gap")): laid(s over.1)
+      (i.press && (over.0 == "nest")): nest-taken(s over.1)
+      (i.press && (over.0 == "rack")): nest-laid(s over.1)
+      (over.0 == "vine"): pulled(s over.1 dt)
+      (over.0 == "moss"): washed(s hit dt)
       (i.press && (over.0 == "hatch")): opened-hatch(s over.1)
       (i.press && (over.0 == "up")): pushed-over(s over.1)
       (over.0 == "ice"): melted(s over.1 dt)
@@ -73,34 +86,40 @@ defn hands-on(s dt i ray hit near):
 defn big-over(s ray p hit near):
   spare =: when(not(s.carry) first(filter(\((v3-dist(ray.0 _.p) < REACH-2) && (ray-gap(ray.0 ray.1 _.p) < 1.4)) s.spares)))
   stood =: standing-near(s ray)
+  rack =: when((s.carry == "nest") rack-near(s ray))
+  vine =: when((near && seq(s.vines) && not(s.carry)) vine-near(s hit))
   =>:
     cond:
       stood: vector("up" stood.id)
+      rack: vector("rack" rack)
       not(near): nil
-      (p && s.carry && (p.kind == "gone")): vector("gap" p.id)
+      (p && (s.carry == "panel") && (p.kind == "gone")): vector("gap" p.id)
+      (p && not(s.carry) && (p.kind == "nest")): vector("nest" p.id)
+      vine: vector("vine" vine.id)
       (p && (p.kind == "hatch") && nil?(p.done)): vector("hatch" p.id)
       (p && (p.kind == "ice")): vector("ice" p.id)
-      some(\(v3-dist(_.p hit) < 0.95) s.lying): vector("leaves")
+      some(fn([k] some(\(v3-dist(_.p hit) < if((s.part == 2) 0.62 0.95)) get(s.lying k))) keys-near(s hit)): vector(if((s.part == 2) "moss" "leaves"))
       (not(s.carry) && seq(bolts-near(s hit))): vector("bolt")
       spare: vector("spare" spare)
 
 defn laid(s id): heard(heated(merge(assoc-in(s ["panels" id "kind"] "plain") {"carry" false "dirty" true "kick" 0.6}) get(s.panels id).j 0.2) hum("brake" "volume" 0.8) hum("knock" "pitch" 0.7 "volume" 0.6))
 
-defn opened-hatch(s id): heard(merge(update-in(s ["panels" id] merge hash-map("kind" "plain" "open" s.t)) hash-map("note" nth(NOTES-LEFT s.read) "read" (s.read + 1) "noted" s.t "dirty" true)) hum("free" "volume" 0.6) hum("right" "bus" "clean" "volume" 0.35 "pitch" 0.75))
+defn opened-hatch(s id): heard(merge(update-in(s ["panels" id] merge hash-map("kind" "plain" "open" s.t)) hash-map("note" nth(if((s.part == 2) NOTES-2 NOTES-LEFT) s.read) "read" (s.read + 1) "noted" s.t "dirty" true)) hum("free" "volume" 0.6) hum("right" "bus" "clean" "volume" 0.35 "pitch" 0.75))
 
 defn blown(s hit dt):
   away =: \(v3-dist(_.p hit) < 0.95)
-  go =: filter(away s.lying)
+  ids =: keys-near(s hit)
+  go =: mapcat(\(filter(away get(s.lying _))) ids)
   dir =: facing(s)
   fly =: map-indexed(\(bit-blown(_2 dir (_1 + int((s.t * 60))))) go)
   s =: merge(s hash-map("blowing" true "flying" into(s.flying fly)))
-  =>: if(seq(go) heard(assoc(s "lying" vec(remove(away s.lying)) "dirty" true) hum("leaf" "pitch" (0.8 + (0.4 * roll-at(4 int((s.t * 60))))) "volume" 0.4)) s)
+  =>: if(seq(go) heard(assoc(s "lying" reduce(\(assoc(_1 _2 vec(remove(away get(_1 _2))))) s.lying ids) "dirty" true) hum("leaf" "pitch" (0.8 + (0.4 * roll-at(4 int((s.t * 60))))) "volume" 0.4)) s)
 
 defn flying-step(s dt): if(seq(s.flying) assoc(s "flying" filterv(\(_.age < 1.8) mapv(\(bit-step(_ dt)) s.flying))) s)
 
 # The loose bolts the tool reaches round the point: [[panel number] ...], nearest first.
 defn bolts-near(s hit):
-  tool =: tool-of(s.fixed)
+  tool =: tool-of(s)
   covers =: s.covers
   =>:
     vec:
@@ -113,7 +132,7 @@ defn panel-bolts(p hit round):
 
 # The tool turns the nearest one, a wide one all it reaches.
 defn driven(s hit dt):
-  tool =: tool-of(s.fixed)
+  tool =: tool-of(s)
   all =: bolts-near(s hit)
   now =: if((tool.round > 1) all take(1 all))
   =>: reduce(\(bolt-turned(_1 _2.0 _2.1 (dt / tool.secs))) assoc(s "driving" mapv(\(bolt-top(s _.0 _.1)) now)) now)
@@ -147,12 +166,12 @@ defn row-done(s j): heard(heated(assoc-in(s ["rows" j] s.t) j 1.8) hum("row" "bu
 
 defn panel-home(s id):
   n =: s.fixed + 1
-  tool =: tool-of(n)
+  tool =: tool-of(assoc(s "fixed" n))
   new =: tool.from == n
   s =: merge(assoc-in(s ["panels" id "done"] s.t) hash-map("fixed" n "clean" vector(id s.t)))
   p =: get(s.panels id)
   s =: assoc(heated(dusted(s p 1 0.4 0.9) p.j 1.4) "kick" 0.35)
-  s =: if(every?(\(get(s.panels _).done) nth(PANELS-AT p.j)) row-done(s p.j) s)
+  s =: if(every?(\(get(s.panels _).done) panels-at(s p.j)) row-done(s p.j) s)
   s =: heard(s hum("panel" "pitch" (nth(SCALE rem(n 6)) * 0.75) "volume" 0.75))
   s =: if(new heard(merge(s hash-map("say" tool.say "said" s.t)) hum("ready" "bus" "clean" "volume" 0.6)) s)
   =>: if((tool.crabs > count(s.crabs)) assoc(s "crabs" conj(s.crabs hash-map("at" on-dish(3 (0.5 * count(s.crabs)) 0) "way" 0 "k" count(s.crabs)))) s)
@@ -191,7 +210,10 @@ defn big-stage(s dt):
   t =: s.clock
   s =: merge(s hash-map("clock" (t + dt)))
   s =: if(contains?(hash-set("sweep" "burst") s.stage) eyes-over(s if((s.stage == "sweep") -0.06 0.24)) s)
-  s =: if((s.dirty || nil?(s.covers)) assoc(s "covers" covers-of(s) "masks" masks-of(s) "dirty" false) s)
+  s =: if((s.dirty || nil?(s.covers)) assoc(s "covers" covers-of(s) "litter" litter-of(s.lying) "masks" masks-of(s) "dirty" false) s)
+  =>: if((s.part == 2) second-stage(s t) first-stage(s t))
+
+defn first-stage(s t):
   past =: \((t < _) && (_ <= s.clock))
   =>:
     cond:
@@ -207,6 +229,7 @@ defn big-stage(s dt):
           past(8): heard(s set-bus("world" "volume" 0.4 "fade" 4))
           (t > 12): stage-to(s "after")
           else: s
+      ((s.stage == "after") && (t > 4.5)): heard(second-part(s) set-bus("world" "volume" 1 "fade" 2))
       else: s
 
 # The eyes turn by themselves to the whole of the dish, and then up.
@@ -218,4 +241,4 @@ defn eyes-over(s up):
 defn sky-spot(s): vector((clojure::math/atan2(s.at.0 s.at.1) + 3.14159) 0.46)
 
 # Which panels are right, a number for each ring with a bit for each panel.
-defn masks-of(s): mapv(fn([j] reduce(+ 0.0 map(\(if(get(s.panels str(j "-" _)).done pow(2 _) 0)) range(ring-count(j))))) range(RING-N))
+defn masks-of(s): mapv(fn([j] reduce(+ 0.0 map(\(if(get(s.panels str(j "-" (_ + (ring-count(j) * (s.part - 1))))).done pow(2 _) 0)) range(ring-count(j))))) range(RING-N))
