@@ -1,0 +1,130 @@
+!ys-0
+
+# The second version: one dish, 82 m across, that looks straight up, and you
+# walk on it. Its surface is y = r * r / 144. It is laid with 540 panels in
+# twelve rings; the ones you put right are a sixth of it, the wedge round +z.
+# A panel's place: ring `j`, number `i` round it, both counted from 0.
+
+CURVE =: 1 / 144.0
+TURN =: 6.2831853
+WEDGE =: TURN / 6
+INNER =: 5
+WIDE =: 3
+RING-N =: 12
+RIM =: INNER + (WIDE * RING-N)
+
+defn bowl-y(r): r * r * CURVE
+defn ring-count(j): j + 2            # panels of ring j in the wedge
+defn ring-mid(j): INNER + (WIDE * (j + 0.5))
+defn panel-angle(j i): ((i + 0.5) * (WEDGE / ring-count(j))) - (WEDGE / 2)
+defn on-dish(r a up=0): vector((r * sin(a)) (bowl-y(r) + up) (r * cos(a)))
+defn half-width(j): (ring-mid(j) * WEDGE * 0.5) / ring-count(j)
+
+# What a panel needs before its bolts: "plain" nothing, "leaves" blowing clean,
+# "gone" a panel to be fetched, "hatch" to be opened: there is something in it.
+HATCHES =: hash-set("1-1" "3-3" "5-1" "7-7" "9-3" "11-9")
+GONE =: hash-set("2-0" "4-4" "5-5" "6-2" "8-6" "8-1" "10-8" "10-4")
+defn kind-of(j i):
+  id =: str(j "-" i)
+  =>:
+    cond:
+      get(HATCHES id): "hatch"
+      get(GONE id): "gone"
+      (roll-at(21 j i) < 0.2): "leaves"
+      else: "plain"
+
+defn new-panel(j i):
+  a =: panel-angle(j i)
+  r =: ring-mid(j)
+  w =: half-width(j) - 0.3
+  bolt =: \(on-dish((r + _2) (a + ((_1 * w) / r)) 0.05))
+  =>:
+    hash-map:
+      =>: "id"
+      =>: str(j "-" i)
+      =>: "j"
+      =>: j
+      =>: "a"
+      =>: a
+      =>: "at"
+      =>: on-dish(r a)
+      =>: "kind"
+      =>: kind-of(j i)
+      =>: "bolts"
+      vector: bolt(-1 -1.18) bolt(1 -1.18) bolt(1 1.18) bolt(-1 1.18)
+      =>: "in"
+      vector: 0 0 0 0
+      =>: "tilt"
+      vector: ((roll-at(22 j i) - 0.5) * 0.13) ((roll-at(23 j i) - 0.5) * 0.13) (0.1 + (0.12 * roll-at(24 j i)))
+      =>: "done"
+      =>: nil
+
+defn new-panels(): into(hash-map() for([j range(RING-N) i range(ring-count(j))] let([p new-panel(j i)] vector(p.id p))))
+PANEL-N =: reduce(+ 0 map(ring-count range(RING-N)))
+
+defn leaf-on(p k x z): hash-map("id" p.id "p" vector(x (bowl-y(hypot(x z)) + 0.2 + (0.1 * roll-at(27 k))) z) "k" rem(k 3) "s" (0.7 + (0.5 * roll-at(28 k p.j))) "r" (k * 1.7))
+defn new-leaves(panels):
+  =>:
+    vec:
+      mapcat _ filter(\(_.kind == "leaves") vals(panels)):
+        fn(p):
+          for [k range(15)]:
+            let [a (roll-at(25 p.j int(((p.a + 2) * 1000)) k) * TURN) r (1.35 * sqrt(roll-at(26 p.j int(((p.a + 2) * 1000)) k)))]:
+              leaf-on: p k (p.at.0 + (r * cos(a))) (p.at.2 + (r * sin(a)))
+
+# The panels that are missing lie about near where they belong.
+defn new-spares(panels):
+  =>:
+    vec:
+      map _ filter(\(_.kind == "gone") vals(panels)):
+        fn(p):
+          x =: p.at.0 * 0.93
+          z =: (p.at.2 - 4.6) + if((p.j < 3) 8 0)
+          =>: vector(x (bowl-y(hypot(x z)) + 0.3) z)
+
+# Where the ray from `at` along `dir` meets the dish.
+defn dish-hit(at dir):
+  a =: CURVE * ((dir.0 * dir.0) + (dir.2 * dir.2))
+  b =: (2 * CURVE * ((at.0 * dir.0) + (at.2 * dir.2))) - dir.1
+  c =: (CURVE * ((at.0 * at.0) + (at.2 * at.2))) - at.1
+  t =: if((a < 0.00001) ((- c) / max(b 0.0001)) (((- b) + sqrt(max(0 ((b * b) - (4 * a * c))))) / (2 * a)))
+  =>: v3-add(at v3-scale(dir t))
+
+defn panel-under(panels p):
+  j =: int(floor(((hypot(p.0 p.2) - INNER) / WIDE)))
+  i =: when(((0 <= j) && (j < RING-N)) int(floor(((clojure::math/atan2(p.0 p.2) + (WEDGE / 2)) / (WEDGE / ring-count(j))))))
+  =>: when(i get(panels str(j "-" i)))
+
+# You stay on the wedge and the round place in the middle.
+defn dish-kept(p):
+  r =: max(0.001 hypot(p.0 p.1))
+  to =: clamp(r 0 (RIM - 0.4))
+  a =: clojure::math/atan2(p.0 p.1)
+  most =: if((r < 4.6) 3.2 ((WEDGE / 2) + (0.9 / r)))
+  a =: clamp(a (- most) most)
+  =>: vector((to * sin(a)) (to * cos(a)))
+
+# --- meshes: a panel of each ring, seen from its middle, with an edge that hangs down
+
+defn panel-mesh(j):
+  r0 =: ring-mid(j)
+  half =: ((WEDGE * 0.5) / ring-count(j)) - (0.03 / r0)
+  nx =: 4
+  nz =: 3
+  at =: fn([u v] let([r (r0 + ((v - 0.5) * (WIDE - 0.06))) a ((u - 0.5) * 2 * half)] vector((r * sin(a)) (bowl-y(r) - bowl-y(r0)) ((r * cos(a)) - r0) r a)))
+  top =: for([v range((nz + 1)) u range((nx + 1))] at((u / (nx + 0.0)) (v / (nz + 0.0))))
+  up =: \(v3-norm(vector((-2 * CURVE * _.3 * sin(_.4)) 1 (-2 * CURVE * _.3 * cos(_.4)))))
+  tri =: for([v range(nz) u range(nx)] let([k ((v * (nx + 1)) + u) m (k + nx + 1)] [k m (k + 1) (k + 1) m (m + 1)]))
+  ring =: vec(concat(map(\(vector(_ 0)) range(nx)) map(\(vector(nx _)) range(nz)) map(\(vector((nx - _) nz)) range(nx)) map(\(vector(0 (nz - _))) range(nz))))
+  edge =: mapv(\(at((_.0 / (nx + 0.0)) (_.1 / (nz + 0.0)))) ring)
+  base =: count(top)
+  n =: count(edge)
+  side =: for([k range(n)] let([a (base + (k * 2)) b (base + (rem((k + 1) n) * 2))] [a (a + 1) b b (a + 1) (b + 1)]))
+  =>: hash-map("mesh-make" str("panel-" j) "positions" vec(concat(mapcat(\(take(3 _)) top) mapcat(\(vector(_.0 _.1 _.2 _.0 (_.1 - 0.16) _.2)) edge))) "normals" vec(concat(mapcat(up top) mapcat(\(vector(_.0 0 _.2 _.0 0 _.2)) edge))) "indices" vec(concat(mapcat(identity tri) mapcat(identity side))))
+
+defn bolt-mesh():
+  pt =: \(let([a ((_ * TURN) / 6)] vector(cos(a) sin(a))))
+  side =: \(let([p pt(_) q pt((_ + 1))] [p.0 0 p.1 q.0 0 q.1 q.0 1 q.1 p.0 0 p.1 q.0 1 q.1 p.0 1 p.1 0 1 0 p.0 1 p.1 q.0 1 q.1]))
+  =>: hash-map("mesh-make" "bolt" "positions" vec(mapcat(side range(6))))
+
+defn dish-meshes(): conj(mapv(panel-mesh range(RING-N)) bolt-mesh())

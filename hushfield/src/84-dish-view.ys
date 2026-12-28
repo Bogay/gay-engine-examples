@@ -1,0 +1,269 @@
+!ys-0
+
+# The view on the big dish.
+
+PANELS-AT =: mapv(\(for([i range(ring-count(_))] str(_ "-" i))) range(RING-N))
+
+# The other five sixths: they never change until the end, one list a ring.
+defn far-ring(j):
+  n =: ring-count(j)
+  k =: mapv(\(_ + n) range((n * 5)))
+  as =: mapv(\(panel-angle(j _)) k)
+  =>:
+    hash-map:
+      =>: "at"
+      vec: mapcat(\(on-dish(ring-mid(j) _ 0.05)) as)
+      =>: "rots"
+      vec: mapcat(\(vector(((roll-at(31 j _) - 0.5) * 0.1) panel-angle(j _) ((roll-at(32 j _) - 0.5) * 0.1))) k)
+      =>: "flat"
+      vec: mapcat(\(vector(0 _ 0)) as)
+      =>: "gap"
+      # How far round it is from the wedge, 0 to 1: the way the crabs' work spreads.
+      =>: mapv(\(let([a abs(angle-diff(0 _))] ((a - (WEDGE / 2)) / (3.14159 - (WEDGE / 2))))) as)
+FAR =: mapv(far-ring range(RING-N))
+
+defn far-view(s j):
+  f =: nth(FAR j)
+  k =: cond((s.stage == "sweep") ((s.clock - 0.6) / SWEEP) contains?(hash-set("burst" "after") s.stage) 2 true -1)
+  lit =: if((k < 0) mapv(fn([_] 0) f.gap) mapv(\(clamp(((k - _) * 9) 0 1)) f.gap))
+  =>: hash-map("meshes" f.at "mesh" str("panel-" j) "rots" if((k > 1) f.flat f.rots) "color" "white" "unlit" true "shader" "steel" "params" merge(glow-params(s) hash-map("lit" lit)))
+
+defn glow-params(s):
+  =>:
+    cond:
+      (s.stage == "burst"): hash-map("hush" if((s.clock < HUSH) 1 0) "all" ease-io(((s.clock - HUSH) / 3)))
+      (s.stage == "after"): hash-map("hush" 0 "all" 1)
+      else: hash-map("hush" 0 "all" 0)
+
+# A panel of the wedge: [where turned how-right], or nil where there is none.
+defn panel-now(s id):
+  p =: get(s.panels id)
+  k =: if(p.done clamp(((s.t - p.done) * 7) 0 1) 0)
+  up =: (1 - k) * p.tilt.2
+  bump =: if((p.done && (k >= 1)) (-0.05 * exp((-9 * ((s.t - p.done) - 0.14)))) 0)
+  loose =: 1 - k
+  =>: when((p.kind != "gone") vector(vector(p.at.0 (p.at.1 + up + bump) p.at.2) vector((p.tilt.0 * loose) p.a (p.tilt.1 * loose)) (k * if(p.done (1 + (1.2 * exp((-3 * (s.t - p.done))))) 0))))
+
+defn near-ring(s j):
+  all =: vec(keep(\(panel-now(s _)) nth(PANELS-AT j)))
+  =>: when(seq(all) hash-map("meshes" vec(mapcat(first all)) "mesh" str("panel-" j) "rots" vec(mapcat(second all)) "color" "white" "unlit" true "shader" "steel" "params" merge(glow-params(s) hash-map("lit" mapv(last all)))))
+
+# Every bolt of the wedge, made again only when one has changed (`dirty`).
+defn bolts-draw(s):
+  all =: mapcat(fn([p] when((p.kind != "gone") map(\(vector(nth(p.bolts _) (nth(p.in _) >= 1) p)) range(4)))) vals(s.panels))
+  high =: \(let([b _.0 up if(_.2.done -0.02 if(_.1 (_.2.tilt.2 * 0.8) (_.2.tilt.2 + 0.16)))] vector(b.0 (b.1 + up) b.2)))
+  loose =: remove(second all)
+  home =: filter(second all)
+  =>: vector(vec(mapcat(high loose)) vec(mapcat(high home)))
+
+defn hatch-view(p):
+  =>:
+    hash-map:
+      =>: "group"
+      vector:
+        cube([0 0.13 0] [1.5 0.08 1.5] '#a8402a')
+        cube([0 0.2 0.35] [0.6 0.1 0.1] '#e8c27a')
+        cube([0 0.175 -0.2] [0.9 0.02 0.12] '#e8c27a')
+      =>: "pos"
+      =>: vector(p.at.0 (p.at.1 + p.tilt.2) p.at.2)
+      =>: "rot"
+      =>: vector((-1 * atan-slope(p)) p.a 0)
+defn atan-slope(p): clojure::math/atan((2 * CURVE * ring-mid(p.j)))
+
+# Under a missing panel: beams, and a rim that shows where it goes.
+defn gap-view(s p):
+  hot =: if(s.carry '#ffc860' '#6b4a2c')
+  w =: half-width(p.j) * 2
+  bar =: \(cube(_1 _2 hot "unlit" boolean(s.carry)))
+  =>:
+    hash-map:
+      =>: "group"
+      vector:
+        cube([0 -0.9 0] vector(w 0.05 WIDE) '#05070a')
+        cube([0 -0.5 0] vector(w 0.16 0.16) '#5a4a3c')
+        cube([0 -0.5 0] vector(0.16 0.16 WIDE) '#5a4a3c')
+        bar(vector(0 0.03 1.45) vector(w 0.06 0.06))
+        bar(vector(0 0.03 -1.45) vector(w 0.06 0.06))
+        bar(vector((w * 0.5) 0.03 0) vector(0.06 0.06 WIDE))
+        bar(vector((w * -0.5) 0.03 0) vector(0.06 0.06 WIDE))
+      =>: "pos"
+      =>: p.at
+      =>: "rot"
+      =>: vector((-1 * atan-slope(p)) p.a 0)
+
+defn spare-view(s p):
+  hot =: (s.over.0 == "spare") && (s.over.1 == p)
+  a =: clojure::math/atan2(p.0 p.2)
+  =>: cube(p [2.9 0.1 2.7] if(hot '#ffe2a8' '#a9b4b8') "rot" vector(-0.3 (a + 0.4) 0.1))
+
+defn crab-view(s c):
+  walk =: s.t * 16
+  leg =: \(let([x (if(even?(_) 1 -1) * 0.34) z ((quot(_ 2) - 1) * 0.2)] cube(vector(x (0.1 + (0.05 * abs(sin((walk + (_ * 2)))))) z) [0.34 0.05 0.06] '#2c363b' "rot" vector(0 0 (if(even?(_) -1 1) * 0.5)))))
+  =>:
+    hash-map:
+      =>: "group"
+      vec:
+        concat:
+          vector:
+            hash-map("mesh" "sphere" "pos" [0 0.24 0] "scale" [0.56 0.3 0.6] "color" '#e07a3a')
+            glow([-0.12 0.42 0.22] 0.09 '#7dffe8')
+            glow([0.12 0.42 0.22] 0.09 '#7dffe8')
+            cube([0 0.16 0.42] [0.1 0.1 0.34] '#8d989c')
+          =>: mapv(leg range(6))
+      =>: "pos"
+      =>: c.at
+      =>: "rot"
+      =>: vector(0 c.way 0)
+      =>: "scale"
+      =>: 1.15
+
+# The crabs of the end, a wave of them going round both ways.
+defn wave-view(s):
+  k =: (s.clock - 0.6) / SWEEP
+  =>:
+    when ((s.stage == "sweep") && (0 < k < 1)):
+      for [side [1 -1] j range(RING-N)]:
+        let [a (side * ((WEDGE / 2) + (k * (3.14159 - (WEDGE / 2))) + (0.04 * sin((j * 5)))))]:
+          crab-view: s hash-map("at" on-dish(ring-mid(j) a 0.1) "way" (a + (side * 1.57)))
+
+# The three legs that carry the eye of the dish, far above it.
+APEX =: 33
+defn leg-view(i):
+  a =: ((TURN * i) / 3) + 0.62
+  foot =: on-dish(RIM a)
+  =>:
+    vector:
+      hash-map("ribbon" vector(foot.0 foot.1 foot.2 (sin(a) * 2) APEX (cos(a) * 2)) "width" 1 "color" '#2b353b' "fog" false)
+      glow(v3-lerp(foot [0 33 0] 0.33) 0.3 '#ff6a4a')
+      glow(v3-lerp(foot [0 33 0] 0.66) 0.3 '#ff6a4a')
+LEGS =: vec(mapcat(leg-view range(3)))
+RIM-LAMPS =: vec(mapcat(\(on-dish(RIM ((TURN * _) / 48) 0.5)) range(48)))
+EDGE-LAMPS =: vec(mapcat(\(concat(on-dish((6 + (_ * 5)) ((WEDGE / 2) + (0.5 / (6 + (_ * 5)))) 0.35) on-dish((6 + (_ * 5)) (- ((WEDGE / 2) + (0.5 / (6 + (_ * 5))))) 0.35))) range(8)))
+
+defn tool-view(s):
+  f =: facing(s)
+  c =: cos(s.yaw)
+  n =: sin(s.yaw)
+  right =: vector(c 0 (- n))
+  e =: eye(s)
+  busy =: seq(s.driving) || s.blowing
+  kick =: if(busy (0.012 * sin((s.t * 120))) 0)
+  at =: v3-add(e v3-add(v3-scale(f (0.75 + kick)) v3-add(v3-scale(right 0.34) [0 -0.33 0])))
+  power =: s.fixed >= 8
+  wide =: s.fixed >= 24
+  =>:
+    if s.carry:
+      then: cube(v3-add(e v3-add(v3-scale(f 1.7) [0 -0.95 0])) [1.9 0.07 1.5] '#a9b4b8' "rot" vector((s.pitch * 0.4) s.yaw 0))
+      else:
+        hash-map:
+          =>: "group"
+          vec:
+            concat:
+              vector:
+                hash-map("mesh" "cylinder" "pos" [0 0 -0.12] "rot" [1.5708 0 0] "scale" vector(if(power 0.13 0.05) 0.4 if(power 0.13 0.05)) "color" if(power '#d98a2e' '#9aa6ab'))
+                hash-map("mesh" "cylinder" "pos" [0 0 -0.38] "rot" vector(1.5708 0 (s.t * if(busy 30 0))) "scale" vector(if(wide 0.24 0.09) 0.14 if(wide 0.24 0.09)) "color" '#3a4348')
+              =>: when(power [cube([0 -0.14 0] [0.07 0.24 0.09] '#2a3034' "rot" [0.2 0 0])])
+          =>: "pos"
+          =>: at
+          =>: "rot"
+          =>: vector((s.pitch + 0.12 + if((busy && not(power)) (0.25 * sin((s.t * 18))) 0)) (s.yaw + 0.1) 0)
+
+defn dish-lights(s):
+  dark =: (s.stage == "burst") && (s.clock < HUSH)
+  =>:
+    vector:
+      hash-map("light3d" [-0.5 -1 -0.35] "color" if(dark '#0a0d14' '#7f96bd') "ambient" if(dark '#030406' '#1d2836') "shadows" {"size" 1024 "distance" 40})
+      hash-map("light3d" true "pos" v3-add(eye(s) [0 0.4 0]) "color" '#ffcf9a' "range" 12 "energy" if(dark 0 1.1))
+      hash-map("light3d" true "pos" [0 3 0] "color" '#ffb56a' "range" 11 "energy" if(dark 0 1))
+
+defn dish-view-world(s):
+  mid =: if(s.mid vector((sin(s.mid.0) * cos(s.mid.1)) sin(s.mid.1) (cos(s.mid.0) * cos(s.mid.1))) vector(0 1 0.001))
+  g =: glow-params(s)
+  gaps =: filter(\(_.kind == "gone") vals(s.panels))
+  hatches =: filter(\(_.kind == "hatch") vals(s.panels))
+  =>:
+    concat:
+      vector: merge(camera(s) {"far" 480 "sky" {"top" "#0a1426" "horizon" "#24405c" "bottom" "#05080d"} "fog" {"color" "#0a121c" "near" 40 "far" 260}})
+      =>: dish-lights(s)
+      vector:
+        hash-map("mesh" "sphere" "pos" eye(s) "scale" 860 "unlit" true "fog" false "shader" "night" "params" hash-map("from" eye(s) "mid" mid "neb" g.all "hush" g.hush "slow" 0 "fast" 0))
+        hash-map("mesh" "hills" "pos" [0 -16 0] "scale" [2 3 2] "color" "#0a121b" "unlit" true "fog" false)
+        hash-map("mesh" "cylinder" "pos" [0 0.08 0] "scale" [10 0.2 10] "color" "#3b474b")
+        hash-map("mesh" "rim" "pos" [0 11.8 0] "rot" [1.5708 0 0] "scale" 41.3 "color" "#4a565b")
+        hash-map("meshes" RIM-LAMPS "mesh" "sphere" "scale" 0.22 "color" '#ffb46a' "unlit" true)
+        hash-map("meshes" EDGE-LAMPS "mesh" "sphere" "scale" 0.2 "color" if((s.stage == "work") '#ff8a3c' '#4de0c4') "unlit" true)
+      =>: mapv(\(far-view(s _)) range(RING-N))
+      =>: keep(\(near-ring(s _)) range(RING-N))
+      =>: when(seq(s.draw.0) [hash-map("meshes" s.draw.0 "mesh" "bolt" "scale" [0.1 0.1 0.1] "color" '#ff9a3c' "unlit" true)])
+      =>: when(seq(s.draw.1) [hash-map("meshes" s.draw.1 "mesh" "bolt" "scale" [0.085 0.06 0.085] "color" '#39c9b0' "unlit" (s.stage == "work"))])
+      =>: mapv(\(gap-view(s _)) gaps)
+      =>: mapv(hatch-view hatches)
+      =>: mapv(\(spare-view(s _)) s.spares)
+      =>: leaves-view(hash-map("bits" concat(s.lying s.flying)))
+      =>: mapv(\(crab-view(s _)) s.crabs)
+      =>: wave-view(s)
+      =>: LEGS
+      vector:
+        hash-map("mesh" "cylinder" "pos" [0 34 0] "scale" [6 3 6] "color" "#27323a" "fog" false)
+        glow([0 32.2 0] 0.7 if((sin((s.t * 2)) > 0.6) '#ff7a5a' '#4a1c16'))
+      =>: mapv(\(glow(_ 0.12 '#fff0c0')) s.driving)
+      =>: when((s.stage == "work") [tool-view(s)])
+
+defn chart-group(s):
+  g =: glow-params(s)
+  =>:
+    hash-map:
+      =>: "group"
+      vector: hash-map("rect" [0 0 W H] "shader" "chart" "params" hash-map("masks" s.masks "me" vector(s.at.0 s.at.1 (s.yaw + 3.14159)) "sweep" if((s.stage == "sweep") clamp(((s.clock - 0.6) / SWEEP) 0 1) if((s.stage == "work") 0 1)) "all" g.all "hush" g.hush))
+      =>: "into"
+      =>: hash-map("name" "plate" "size" 0.5)
+
+defn dish-hint(s):
+  =>:
+    cond:
+      ((s.stage == "burst") || (s.stage == "after")): when(((s.stage == "after") && (s.clock < 12)) "謝謝你把它鎖回來")
+      ((s.t - s.said) < 5): s.say
+      (s.stage != "work"): nil
+      s.carry: "放進缺一片的地方"
+      (s.over.0 == "gap"): "放下去"
+      (s.over.0 == "hatch"): "紅色的蓋子鬆了，按一下打開"
+      (s.over.0 == "spare"): "撿起這片面板"
+      (s.over.0 == "leaves"): "按住，把葉子吹掉"
+      (s.t < 9): "整座天線的螺絲都鬆了。先修好亮燈圍起來的這一區"
+      (s.fixed < 3): "看著發亮的螺絲，按住左鍵鎖緊"
+      ((PANEL-N - s.fixed) < 6): str("只剩 " (PANEL-N - s.fixed) " 片了。看右下角，還有雜訊的就是")
+
+defn dish-tablet(s):
+  x =: W - 292
+  y =: H - 312
+  =>:
+    vector:
+      hash-map("rect" vector((x - 12) (y - 12) 288 308) "color" '#10171aee' "radius" 14)
+      hash-map("sprite" "plate" "x" x "y" y "w" 264 "h" 264)
+      label((x + 2) (y + 270) 17 str("面板 " s.fixed " / " PANEL-N) INK)
+      label((x + 262) (y + 270) 17 str("螺絲 " s.turned) DIM "align" "right")
+
+defn note-view(text):
+  lines =: clojure::string/split-lines(text-wrap(text 620 {"font" "huninn" "size" 24}))
+  h =: 120 + (38 * count(lines))
+  y =: (H - h) / 2
+  =>:
+    concat:
+      vector:
+        hash-map("rect" [0 0 W H] "color" '#05070d80')
+        hash-map("rect" vector(270 y 740 h) "color" '#efe6cf' "radius" 4)
+        hash-map("text" "按一下收起來" "x" 640 "y" ((y + h) - 42) "size" 17 "font" FONT "color" '#9a8c70' "align" "center")
+      =>: map-indexed(\(hash-map("text" _2 "x" 330 "y" (y + 42 + (_1 * 38)) "size" 24 "font" FONT "color" '#3a3226')) lines)
+
+defn big-view(s):
+  text =: dish-hint(s)
+  =>:
+    vec:
+      concat:
+        vector: chart-group(s)
+        =>: dish-view-world(s)
+        =>: vector(hash-map("post" "bloom" "params" hash-map("threshold" 0.62 "strength" 0.7 "radius" 0.8)))
+        =>: when((s.stage == "work") dish-tablet(s))
+        =>: when(((s.stage == "work") && nil?(s.note)) hand-view(s))
+        =>: when((text && nil?(s.note)) vector(hash-map("rect" vector(150 (H - 72) 700 44) "color" '#0a1014b0' "radius" 10) label(500 (H - 64) 24 text INK "align" "center")))
+        =>: when(s.note note-view(s.note))

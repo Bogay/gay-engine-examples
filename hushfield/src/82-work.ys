@@ -1,0 +1,203 @@
+!ys-0
+
+# The work on the big dish. One button does it all: what the hand points at
+# decides what it does. Bolts turn while it is held, leaves fly, a hatch opens,
+# a panel is picked up and laid in a gap.
+
+REACH-2 =: 6.5
+
+# What you work with, by how many panels are right: seconds a bolt takes, how
+# far round the hand it works, and how many crabs help.
+TOOLS =::
+- {from: 0,  name: 扳手,        secs: 0.4,  round: 0.62, crabs: 0}
+- {from: 8,  name: 電動扳手,    secs: 0.13, round: 0.75, crabs: 0,  say: 找到一把電動扳手。按住不放，掃過去就好}
+- {from: 24, name: 寬頭電動扳手, secs: 0.1,  round: 1.95, crabs: 0,  say: 換上寬頭，一次鎖一整排}
+- {from: 40, name: 寬頭電動扳手, secs: 0.1,  round: 1.95, crabs: 1,  say: 維修蟹醒了一隻。牠會自己去鎖沒東西擋著的面板}
+- {from: 54, name: 寬頭電動扳手, secs: 0.09, round: 1.95, crabs: 2,  say: 又醒了一隻}
+- {from: 68, name: 寬頭電動扳手, secs: 0.08, round: 2.1,  crabs: 3,  say: 第三隻也醒了}
+
+defn done-count(s): s.fixed
+defn tool-of(n): last(filter(\(n >= _.from) TOOLS))
+
+# What the keeper left under the hatches, told in this order, wherever found.
+NOTES-LEFT =::
+- 值班日誌的最後一頁：「總部說這座天線不值錢了，春天會派人來拆。沒有人問過它聽見了什麼。」
+- 一張算式：「我問過了。拆下來賣廢鐵，夠付三年電費。但如果它本來就壞了，連拆的錢都不夠。」
+- 一雙磨破的手套，裡面塞著紙條：「所以我開始鬆螺絲。一天一區。」
+- 一張檢查表的影本：「不堪使用，不建議回收。」旁邊用鉛筆寫著：「我差點笑出來。」
+- 一罐備用螺絲：「每一顆我都只鬆三圈，一顆也沒丟。這樣有一天，你才鎖得完。」
+- 一封沒封口的信：「給拿扳手的人。它聽見的東西還在原來的地方。鎖好以後，記得抬頭。」
+
+defn new-big(s):
+  panels =: new-panels()
+  =>:
+    merge s hash-map("panels" panels "lying" new-leaves(panels) "spares" new-spares(panels)):
+      =>: hash-map("big" true "hit" [0 0 0] "over" [nil nil] "title" false "flying" [] "fixed" 0 "turned" 0 "crabs" [] "carry" false "read" 0 "note" nil "stage" "work" "clock" 0 "t" 0 "at" [0 2.5] "yaw" 3.14159 "pitch" -0.12 "steps" 0 "floor" 0 "said" -99 "dirty" true)
+
+defn ready?(p covers): nil?(p.done) && ((p.kind == "plain") || ((p.kind == "leaves") && zero?((get(covers p.id) || 0))))
+
+# How many leaves lie on each panel.
+defn covers-of(s): frequencies(map(\(_.id) s.lying))
+
+defn big-step(s dt i):
+  ray =: hand-ray(s i)
+  hit =: dish-hit(ray.0 ray.1)
+  near =: v3-dist(ray.0 hit) < REACH-2
+  s =: merge(s hash-map("hand" vector(i.x i.y) "hit" hit "near" near "driving" nil "blowing" false))
+  s =: walk-step(s i dt)
+  s =: assoc(s "floor" bowl-y(hypot(s.at.0 s.at.1)))
+  s =:
+    cond:
+      s.note: if(i.press heard(merge(s {"note" nil}) hum("plug" "volume" 0.5)) s)
+      (s.stage != "work"): s
+      else: hands-on(s dt i ray hit near)
+  s =: flying-step(crabs-step(s dt) dt)
+  =>: big-stage(s dt)
+
+defn hands-on(s dt i ray hit near):
+  p =: when(near panel-under(s.panels hit))
+  over =: big-over(s ray p hit near)
+  s =: assoc(s "over" over)
+  =>:
+    cond:
+      not(i.down): s
+      (i.press && (over.0 == "spare")): heard(merge(s hash-map("carry" true "spares" filterv(\(_ != over.1) s.spares))) hum("lever" "pitch" 1.3 "volume" 0.6))
+      (i.press && (over.0 == "gap")): laid(s over.1)
+      (i.press && (over.0 == "hatch")): opened-hatch(s over.1)
+      (over.0 == "leaves"): blown(s hit dt)
+      (over.0 == "bolt"): driven(s hit dt)
+      else: s
+
+# What the hand is over: ["bolt"], ["leaves"], ["gap" id], ["hatch" id] or ["spare" where].
+defn big-over(s ray p hit near):
+  spare =: when(not(s.carry) first(filter(\((v3-dist(ray.0 _) < REACH-2) && (ray-gap(ray.0 ray.1 _) < 1)) s.spares)))
+  =>:
+    cond:
+      not(near): nil
+      (p && s.carry && (p.kind == "gone")): vector("gap" p.id)
+      (p && (p.kind == "hatch") && nil?(p.done)): vector("hatch" p.id)
+      some(\(v3-dist(_.p hit) < 0.95) s.lying): vector("leaves")
+      (not(s.carry) && seq(bolts-near(s hit))): vector("bolt")
+      spare: vector("spare" spare)
+
+defn laid(s id): heard(merge(assoc-in(s ["panels" id "kind"] "plain") {"carry" false "dirty" true}) hum("brake" "volume" 0.8) hum("knock" "pitch" 0.7 "volume" 0.6))
+
+defn opened-hatch(s id): heard(merge(assoc-in(s ["panels" id "kind"] "plain") hash-map("note" nth(NOTES-LEFT s.read) "read" (s.read + 1) "noted" s.t "dirty" true)) hum("free" "volume" 0.6) hum("right" "bus" "clean" "volume" 0.35 "pitch" 0.75))
+
+defn blown(s hit dt):
+  away =: \(v3-dist(_.p hit) < 0.95)
+  go =: filter(away s.lying)
+  dir =: facing(s)
+  fly =: map-indexed(\(bit-blown(_2 dir (_1 + int((s.t * 60))))) go)
+  s =: merge(s hash-map("blowing" true "flying" into(s.flying fly)))
+  =>: if(seq(go) heard(assoc(s "lying" vec(remove(away s.lying)) "dirty" true) hum("leaf" "pitch" (0.8 + (0.4 * roll-at(4 int((s.t * 60))))) "volume" 0.4)) s)
+
+defn flying-step(s dt): if(seq(s.flying) assoc(s "flying" filterv(\(_.age < 1.8) mapv(\(bit-step(_ dt)) s.flying))) s)
+
+# The loose bolts the tool reaches round the point: [[panel number] ...], nearest first.
+defn bolts-near(s hit):
+  tool =: tool-of(s.fixed)
+  covers =: s.covers
+  =>:
+    vec:
+      map _ sort-by(first mapcat(\(panel-bolts(_ hit tool.round)) filter(\((v3-dist(_.at hit) < 4.2) && ready?(_ covers)) vals(s.panels)))):
+        \(vector(_.1 _.2))
+
+defn panel-bolts(p hit round):
+  for [k range(4) :when ((nth(p.in k) < 1) && (v3-dist(nth(p.bolts k) hit) < round))]:
+    vector: v3-dist(nth(p.bolts k) hit) p.id k
+
+# The tool turns the nearest one, a wide one all it reaches.
+defn driven(s hit dt):
+  tool =: tool-of(s.fixed)
+  all =: bolts-near(s hit)
+  now =: if((tool.round > 1) all take(1 all))
+  =>: reduce(\(bolt-turned(_1 _2.0 _2.1 (dt / tool.secs))) assoc(s "driving" mapv(\(nth(get(s.panels _.0).bolts _.1)) now)) now)
+
+SCALE =: vector(1 1.125 1.25 1.5 1.6667 2)
+defn bolt-turned(s id k by):
+  was =: get-in(s ["panels" id "in" k])
+  in =: min(1 (was + by))
+  s =: assoc-in(s ["panels" id "in" k] in)
+  =>: if(((in >= 1) && (was < 1)) bolt-home(s id) s)
+
+# A bolt is home: a click a little higher than the last of its panel. With the
+# fourth the panel drops flat.
+defn bolt-home(s id):
+  p =: get(s.panels id)
+  n =: count(filter(\(_ >= 1) p.in))
+  j =: rem((p.j * 2) 5)
+  s =: heard(merge(s hash-map("turned" (s.turned + 1) "dirty" true)) hum("bolt" "pitch" (nth(SCALE j) * (1 + (0.12 * n))) "volume" 0.5))
+  =>: if((n == 4) panel-home(s id) s)
+
+defn panel-home(s id):
+  n =: s.fixed + 1
+  tool =: tool-of(n)
+  new =: tool.from == n
+  s =: merge(assoc-in(s ["panels" id "done"] s.t) hash-map("fixed" n "clean" vector(id s.t)))
+  s =: heard(s hum("panel" "pitch" (nth(SCALE rem(n 6)) * 0.75) "volume" 0.75))
+  s =: if(new heard(merge(s hash-map("say" tool.say "said" s.t)) hum("ready" "bus" "clean" "volume" 0.6)) s)
+  =>: if((tool.crabs > count(s.crabs)) assoc(s "crabs" conj(s.crabs hash-map("at" on-dish(3 (0.5 * count(s.crabs)) 0) "way" 0 "k" count(s.crabs)))) s)
+
+# --- the crabs: each goes to the nearest panel that only wants its bolts, and
+# turns them one after another.
+CRAB-PACE =: 3.4
+defn crabs-step(s dt): if((s.stage == "work") reduce(\(crab-step(_1 _2 dt)) s range(count(s.crabs))) s)
+
+defn crab-step(s k dt):
+  c =: nth(s.crabs k)
+  p =: get(s.panels c.id)
+  taken =: set(map(\(_.id) s.crabs))
+  goal =: if((p && ready?(p s.covers)) p crab-goal(s c taken))
+  =>: if(goal assoc-in(crab-works(s goal c k dt) ["crabs" k "id"] goal.id) assoc-in(s ["crabs" k "id"] nil))
+
+# Not one that you are at yourself.
+defn crab-goal(s c taken):
+  mine =: vector(s.at.0 0 s.at.1)
+  free =: filter(\(ready?(_ s.covers) && not(contains?(taken _.id)) && (hypot((_.at.0 - mine.0) (_.at.2 - mine.2)) > 4.5)) vals(s.panels))
+  =>: when(seq(free) apply(min-key \(v3-dist(_.at c.at)) free))
+
+defn crab-works(s p c k dt):
+  n =: first(filter(\(nth(p.in _) < 1) range(4)))
+  to =: nth(p.bolts (n || 0))
+  d =: v3-sub(to c.at)
+  far =: v3-len(d)
+  =>:
+    if (far > 0.4):
+      then: update-in(s ["crabs" k] merge hash-map("at" v3-add(c.at v3-scale(d min(1 ((CRAB-PACE * dt) / far)))) "way" clojure::math/atan2(d.0 d.2)))
+      else: bolt-turned(s p.id n (dt / 0.55))
+
+# --- the end: the crabs do the other five sixths in one go, then the hush.
+SWEEP =: 7.5
+defn big-stage(s dt):
+  t =: s.clock
+  s =: merge(s hash-map("clock" (t + dt)))
+  s =: if(contains?(hash-set("sweep" "burst") s.stage) eyes-over(s if((s.stage == "sweep") -0.06 0.24)) s)
+  s =: if((s.dirty || nil?(s.covers)) assoc(s "covers" covers-of(s) "draw" bolts-draw(s) "masks" masks-of(s) "dirty" false) s)
+  past =: \((t < _) && (_ <= s.clock))
+  =>:
+    cond:
+      ((s.stage == "work") && (s.fixed == PANEL-N) && nil?(s.note)): heard(merge(stage-to(s "sweep") {"say" "這一區好了。剩下的，牠們一起來" }) hum("ready" "bus" "clean" "volume" 0.6))
+      (s.stage == "sweep"):
+        cond:
+          (t > (SWEEP + 1)): burst(merge(s hash-map("mid" sky-spot(s))))
+          ((1 < t < SWEEP) && (int((t * 14)) != int((s.clock * 14)))): heard(s hum("bolt" "pitch" (0.8 + (t * 0.16)) "volume" 0.35) hum("panel" "pitch" (0.7 + (t * 0.1)) "volume" 0.18))
+          else: s
+      (s.stage == "burst"):
+        cond:
+          past(HUSH): heard(s hum("chord" "bus" "clean" "volume" 1))
+          past(8): heard(s set-bus("world" "volume" 0.4 "fade" 4))
+          (t > 12): stage-to(s "after")
+          else: s
+      else: s
+
+# The eyes turn by themselves to the whole of the dish, and then up.
+defn eyes-over(s up):
+  way =: clojure::math/atan2(s.at.0 s.at.1)
+  =>: merge(s hash-map("yaw" (s.yaw + (0.035 * angle-diff(s.yaw way))) "pitch" (s.pitch + (0.035 * (up - s.pitch)))))
+
+# Where the picture stands in the sky: over the far side of the dish.
+defn sky-spot(s): vector((clojure::math/atan2(s.at.0 s.at.1) + 3.14159) 0.46)
+
+# Which panels are right, a number for each ring with a bit for each panel.
+defn masks-of(s): mapv(fn([j] reduce(+ 0.0 map(\(if(get(s.panels str(j "-" _)).done pow(2 _) 0)) range(ring-count(j))))) range(RING-N))
