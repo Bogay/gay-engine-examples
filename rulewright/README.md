@@ -235,7 +235,7 @@ gay run rulewright
 gay test rulewright
 
 # with links: in the engine's repository, the server on this computer
-ADMIN_KEY=choose-a-long-one gay-server run examples/server/creation-links
+ADMIN_KEY=choose-a-long-one gay-server run examples/server/gaymeroom
 gay run rulewright --server creation-links=http://127.0.0.1:7882
 ```
 
