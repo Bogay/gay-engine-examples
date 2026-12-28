@@ -22,6 +22,8 @@ defn half-width(j): (ring-mid(j) * WEDGE * 0.5) / ring-count(j)
 
 # What a panel needs before its bolts: "plain" nothing, "leaves" blowing clean,
 # "gone" a panel to be fetched, "hatch" to be opened: there is something in it.
+# The farther out, the worse the weather was: leaves near the middle, then
+# "ice" to be melted, and at the rim panels the wind has stood "up".
 HATCHES =: hash-set("1-1" "3-3" "5-1" "7-7" "9-3" "11-9")
 GONE =: hash-set("2-0" "4-4" "5-5" "6-2" "8-6" "8-1" "10-8" "10-4")
 defn kind-of(j i):
@@ -30,7 +32,9 @@ defn kind-of(j i):
     cond:
       get(HATCHES id): "hatch"
       get(GONE id): "gone"
-      (roll-at(21 j i) < 0.2): "leaves"
+      (j < 4): if((roll-at(21 j i) < 0.34) "leaves" "plain")
+      (j < 8): if((roll-at(21 j i) < 0.34) "ice" "plain")
+      (roll-at(21 j i) < 0.24): "up"
       else: "plain"
 
 defn new-panel(j i):
@@ -55,32 +59,38 @@ defn new-panel(j i):
       =>: "in"
       vector: 0 0 0 0
       =>: "tilt"
-      vector: ((roll-at(22 j i) - 0.5) * 0.13) ((roll-at(23 j i) - 0.5) * 0.13) (0.1 + (0.12 * roll-at(24 j i)))
+      vector: ((roll-at(22 j i) - 0.5) * 0.085) ((roll-at(23 j i) - 0.5) * 0.085) (0.05 + (0.07 * roll-at(24 j i)))
       =>: "done"
       =>: nil
 
 defn new-panels(): into(hash-map() for([j range(RING-N) i range(ring-count(j))] let([p new-panel(j i)] vector(p.id p))))
 PANEL-N =: reduce(+ 0 map(ring-count range(RING-N)))
 
-defn leaf-on(p k x z): hash-map("id" p.id "p" vector(x (bowl-y(hypot(x z)) + 0.2 + (0.1 * roll-at(27 k))) z) "k" rem(k 3) "s" (0.7 + (0.5 * roll-at(28 k p.j))) "r" (k * 1.7))
+# Leaves lie in a drift on their panel: thick in the middle, each its own way.
 defn new-leaves(panels):
   =>:
     vec:
       mapcat _ filter(\(_.kind == "leaves") vals(panels)):
         fn(p):
-          for [k range(15)]:
-            let [a (roll-at(25 p.j int(((p.a + 2) * 1000)) k) * TURN) r (1.35 * sqrt(roll-at(26 p.j int(((p.a + 2) * 1000)) k)))]:
-              leaf-on: p k (p.at.0 + (r * cos(a))) (p.at.2 + (r * sin(a)))
+          pose =: panel-pose(p 0)
+          =>: map(\(leaf-on(p pose _)) range(56))
+defn leaf-on(p pose k):
+  n =: (p.j * 1000) + (int(((p.a + 2) * 90)) * 60) + k
+  a =: roll-at(25 n) * TURN
+  far =: roll-at(26 n)
+  r =: 1.4 * far
+  lie =: quat-from-euler(vector(((roll-at(27 n) - 0.5) * 0.9) (roll-at(28 n) * TURN) ((roll-at(29 n) - 0.5) * 0.9)))
+  =>: hash-map("id" p.id "p" placed(pose vector((r * cos(a)) (0.05 + (0.16 * (1 - far) * roll-at(30 n)) + (0.04 * r)) (r * sin(a)))) "q" quat-mul(pose.1 lie) "k" rem(k 3) "s" (0.3 + (0.2 * roll-at(33 n))) "r" 0)
 
-# The panels that are missing lie about near where they belong.
-defn new-spares(panels):
-  =>:
-    vec:
-      map _ filter(\(_.kind == "gone") vals(panels)):
-        fn(p):
-          x =: p.at.0 * 0.93
-          z =: (p.at.2 - 4.6) + if((p.j < 3) 8 0)
-          =>: vector(x (bowl-y(hypot(x z)) + 0.3) z)
+# The panels that are missing lie on the other side of the lamps, beside where
+# they belong.
+defn new-spares(panels): mapv(spare-of filter(\(_.kind == "gone") vals(panels)))
+defn spare-of(p):
+  n =: ring-count(p.j)
+  i =: if((p.a > 0) n ((n * 6) - 1))
+  under =: vector(on-dish(ring-mid(p.j) panel-angle(p.j i) 0.05) quat-from-euler(far-turn(p.j i)))
+  =>: hash-map("p" placed(under [0 0.21 0]) "q" quat-mul(under.1 quat-axis-angle([0 1 0] (0.14 * if((p.a > 0) 1 -1)))) "j" p.j)
+defn far-turn(j i): vector(((roll-at(31 j i) - 0.5) * 0.08) panel-angle(j i) ((roll-at(32 j i) - 0.5) * 0.08))
 
 # Where the ray from `at` along `dir` meets the dish.
 defn dish-hit(at dir):
@@ -120,11 +130,57 @@ defn panel-mesh(j):
   base =: count(top)
   n =: count(edge)
   side =: for([k range(n)] let([a (base + (k * 2)) b (base + (rem((k + 1) n) * 2))] [a (a + 1) b b (a + 1) (b + 1)]))
-  =>: hash-map("mesh-make" str("panel-" j) "positions" vec(concat(mapcat(\(take(3 _)) top) mapcat(\(vector(_.0 _.1 _.2 _.0 (_.1 - 0.16) _.2)) edge))) "normals" vec(concat(mapcat(up top) mapcat(\(vector(_.0 0 _.2 _.0 0 _.2)) edge))) "indices" vec(concat(mapcat(identity tri) mapcat(identity side))))
+  under =: base + (2 * n)
+  below =: mapv(\(vector((under + _.0) (under + _.1) (under + _.2) (under + _.3) (under + _.4) (under + _.5))) tri)
+  =>: hash-map("mesh-make" str("panel-" j) "positions" vec(concat(mapcat(\(take(3 _)) top) mapcat(\(vector(_.0 _.1 _.2 _.0 (_.1 - 0.16) _.2)) edge) mapcat(\(vector(_.0 (_.1 - 0.16) _.2)) top))) "normals" vec(concat(mapcat(up top) mapcat(\(vector(_.0 0 _.2 _.0 0 _.2)) edge) mapcat(\(v3-scale(up(_) -1)) top))) "uvs" vec(concat(for([v range((nz + 1)) u range((nx + 1)) c [0 1]] if((c == 0) (u / (nx + 0.0)) (v / (nz + 0.0)))) mapcat(\(let([u (_.0 / (nx + 0.0)) v (_.1 / (nz + 0.0))] [u v u v])) ring) for([v range((nz + 1)) u range((nx + 1)) c [0 1]] if((c == 0) (u / (nx + 0.0)) (v / (nz + 0.0)))))) "indices" vec(concat(mapcat(identity tri) mapcat(identity side) mapcat(identity below))))
 
-defn bolt-mesh():
-  pt =: \(let([a ((_ * TURN) / 6)] vector(cos(a) sin(a))))
-  side =: \(let([p pt(_) q pt((_ + 1))] [p.0 0 p.1 q.0 0 q.1 q.0 1 q.1 p.0 0 p.1 q.0 1 q.1 p.0 1 p.1 0 1 0 p.0 1 p.1 q.0 1 q.1]))
-  =>: hash-map("mesh-make" "bolt" "positions" vec(mapcat(side range(6))))
+# A shape turned on a lathe: rings [radius height shade], `n` sides round, each
+# side flat, or round when `smooth`.
+defn lathe(name rings n smooth=true):
+  dirs =: mapv(\(let([a ((_ * TURN) / n)] vector(cos(a) sin(a)))) range((n + 1)))
+  half =: mapv(\(let([a (((_ + 0.5) * TURN) / n)] vector(cos(a) sin(a)))) range(n))
+  parts =: vec(for([k range((count(rings) - 1)) i range(n)] vector(nth(rings k) nth(rings (k + 1)) i)))
+  corner =: \(vector((_1.0 * _2.0) _1.1 (_1.0 * _2.1)))
+  facet =:
+    fn [[a b i]]:
+      let [d nth(dirs i) e nth(dirs (i + 1))]:
+        concat: corner(a d) corner(a e) corner(b e) corner(a d) corner(b e) corner(b d)
+  slant =:
+    fn [[a b i]]:
+      let [dy (b.1 - a.1) dr (b.0 - a.0) at fn([d] v3-norm(vector((d.0 * dy) (- dr) (d.1 * dy)))) d if(smooth nth(dirs i) nth(half i)) e if(smooth nth(dirs (i + 1)) nth(half i))]:
+        let [m at(d) n at(e)]: concat(m n n m n m)
+  tint =: fn([[a b i]] let([p vector(a.2 a.2 a.2 1) q vector(b.2 b.2 b.2 1)] concat(p p q p q q)))
+  =>: hash-map("mesh-make" name "positions" vec(mapcat(facet parts)) "normals" vec(mapcat(slant parts)) "colors" vec(mapcat(tint parts)))
 
-defn dish-meshes(): conj(mapv(panel-mesh range(RING-N)) bolt-mesh())
+# A hexagon head with its corners taken off, on a flange, and the thread below.
+THREAD =: vec(mapcat(\(let([y (-0.24 + (_ * 0.03))] vector(vector(0.03 y 0.35) vector(0.038 (y + 0.015) 0.8)))) range(8)))
+defn small-meshes():
+  =>:
+    vector:
+      lathe("bolt-head" [[0.088 0.02 0.75] [0.088 0.075 1] [0.07 0.09 1] [0.05 0.09 0.85] [0.044 0.082 0.6] [0 0.082 0.7]] 6 false)
+      lathe("bolt-foot" vec(concat(THREAD [[0.036 0 0.7] [0.108 0 0.7] [0.108 0.014 0.9] [0.085 0.022 1] [0 0.022 1]])) 14)
+      lathe("washer" [[0.108 0 1] [0.108 0.016 1] [0.15 0.012 1] [0.155 0 1]] 18)
+      lathe("socket" [[0 0.02 0.4] [0.085 0.02 0.4] [0.1 0 1] [0.115 0 1] [0.115 0.13 1] [0.06 0.17 0.8] [0.03 0.18 0.8]] 14)
+      lathe("nozzle" [[0.05 0 0.3] [0.15 0.01 1] [0.16 0.03 1] [0.09 0.3 0.9] [0.05 0.42 0.8]] 16)
+      lathe("motor" [[0 0 0.6] [0.05 0 0.7] [0.075 0.05 0.8] [0.105 0.07 1] [0.112 0.12 1] [0.1 0.125 0.6] [0.1 0.14 0.6] [0.112 0.145 1] [0.112 0.2 1] [0.1 0.205 0.6] [0.1 0.22 0.6] [0.112 0.225 1] [0.108 0.36 1] [0.07 0.4 0.8] [0 0.4 0.7]] 20)
+      lathe("stake" [[0.17 0 0.6] [0.17 0.03 0.7] [0.06 0.07 0.7] [0.035 0.09 1] [0.035 0.24 1] [0.075 0.27 0.9] [0.075 0.31 0.9] [0 0.31 0.6]] 12)
+      lathe("hub" [[0 0 0.5] [0.12 0 0.8] [0.15 0.03 1] [0.15 0.1 1] [0.09 0.15 0.9] [0.04 0.17 0.8]] 16)
+      hash-map("mesh-make" "decal" "positions" [-0.5 0 -0.5 0.5 0 -0.5 0.5 0 0.5 -0.5 0 0.5] "normals" [0 1 0 0 1 0 0 1 0 0 1 0] "uvs" [0 0 1 0 1 1 0 1] "indices" [0 1 2 0 2 3])
+      oak-leaf()
+      under-mesh()
+
+# A leaf that has dried: a point at each end, folded a little along its middle.
+defn oak-leaf():
+  wide =: vector(0 0.16 0.26 0.24 0.27 0.17 0)
+  at =: \(let([u (_1 / 6.0) w (_2 * nth(wide _1))] vector(w ((abs(w) * 0.45) + (0.5 * sq((u - 0.45)))) (u - 0.5))))
+  =>: hash-map("mesh-make" "dry-leaf" "positions" vec(mapcat(\(concat(at(_ -1) at(_ 0) at((_ + 1) 0) at(_ -1) at((_ + 1) 0) at((_ + 1) -1) at(_ 0) at(_ 1) at((_ + 1) 1) at(_ 0) at((_ + 1) 1) at((_ + 1) 0))) range(6))))
+
+# What carries the panels, dark, half a metre under them.
+defn under-mesh():
+  nr =: 10
+  na =: 60
+  at =: fn([i j] let([r (4.5 + (36.6 * (i / (nr + 0.0)))) a ((j * TURN) / na)] vector((r * sin(a)) (bowl-y(r) - 0.75) (r * cos(a)))))
+  tri =: for([i range(nr) j range(na)] let([a ((i * (na + 1)) + j) b (a + na + 1)] [a b (a + 1) (a + 1) b (b + 1)]))
+  =>: hash-map("mesh-make" "under" "positions" vec(mapcat(identity for([i range((nr + 1)) j range((na + 1))] at(i j)))) "indices" vec(mapcat(identity tri)))
+
+defn dish-meshes(): into(mapv(panel-mesh range(RING-N)) small-meshes())

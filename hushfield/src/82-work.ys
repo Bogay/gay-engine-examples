@@ -32,7 +32,7 @@ defn new-big(s):
   panels =: new-panels()
   =>:
     merge s hash-map("panels" panels "lying" new-leaves(panels) "spares" new-spares(panels)):
-      =>: hash-map("big" true "hit" [0 0 0] "over" [nil nil] "title" false "flying" [] "fixed" 0 "turned" 0 "crabs" [] "carry" false "read" 0 "note" nil "stage" "work" "clock" 0 "t" 0 "at" [0 2.5] "yaw" 3.14159 "pitch" -0.12 "steps" 0 "floor" 0 "said" -99 "dirty" true)
+      =>: hash-map("big" true "hit" [0 0 0] "over" [nil nil] "title" false "flying" [] "fixed" 0 "turned" 0 "crabs" [] "carry" false "read" 0 "note" nil "stage" "work" "clock" 0 "t" 0 "at" [0 2.5] "yaw" 3.14159 "pitch" -0.12 "steps" 0 "floor" 0 "hot" {} "rings" {} "rows" {} "puffs" [] "pings" [] "falling" [] "arms" [] "tip" nil "whirl" 0 "kick" 0 "melting" false "said" -99 "dirty" true)
 
 defn ready?(p covers): nil?(p.done) && ((p.kind == "plain") || ((p.kind == "leaves") && zero?((get(covers p.id) || 0))))
 
@@ -43,16 +43,15 @@ defn big-step(s dt i):
   ray =: hand-ray(s i)
   hit =: dish-hit(ray.0 ray.1)
   near =: v3-dist(ray.0 hit) < REACH-2
-  s =: merge(s hash-map("hand" vector(i.x i.y) "hit" hit "near" near "driving" nil "blowing" false))
-  s =: walk-step(s i dt)
-  s =: assoc(s "floor" bowl-y(hypot(s.at.0 s.at.1)))
+  s =: merge(s hash-map("hand" vector(i.x i.y) "hit" hit "near" near "driving" nil "blowing" false "melting" false))
+  s =: floor-now(kept-out(walk-step(s i dt)) dt)
   s =:
     cond:
       s.note: if(i.press heard(merge(s {"note" nil}) hum("plug" "volume" 0.5)) s)
       (s.stage != "work"): s
       else: hands-on(s dt i ray hit near)
-  s =: flying-step(crabs-step(s dt) dt)
-  =>: big-stage(s dt)
+  s =: puffs-step(flying-step(crabs-step(falls-step(s) dt) dt) dt)
+  =>: rings-made(big-stage(tool-step(s dt) dt))
 
 defn hands-on(s dt i ray hit near):
   p =: when(near panel-under(s.panels hit))
@@ -64,25 +63,30 @@ defn hands-on(s dt i ray hit near):
       (i.press && (over.0 == "spare")): heard(merge(s hash-map("carry" true "spares" filterv(\(_ != over.1) s.spares))) hum("lever" "pitch" 1.3 "volume" 0.6))
       (i.press && (over.0 == "gap")): laid(s over.1)
       (i.press && (over.0 == "hatch")): opened-hatch(s over.1)
+      (i.press && (over.0 == "up")): pushed-over(s over.1)
+      (over.0 == "ice"): melted(s over.1 dt)
       (over.0 == "leaves"): blown(s hit dt)
       (over.0 == "bolt"): driven(s hit dt)
       else: s
 
 # What the hand is over: ["bolt"], ["leaves"], ["gap" id], ["hatch" id] or ["spare" where].
 defn big-over(s ray p hit near):
-  spare =: when(not(s.carry) first(filter(\((v3-dist(ray.0 _) < REACH-2) && (ray-gap(ray.0 ray.1 _) < 1)) s.spares)))
+  spare =: when(not(s.carry) first(filter(\((v3-dist(ray.0 _.p) < REACH-2) && (ray-gap(ray.0 ray.1 _.p) < 1.4)) s.spares)))
+  stood =: standing-near(s ray)
   =>:
     cond:
+      stood: vector("up" stood.id)
       not(near): nil
       (p && s.carry && (p.kind == "gone")): vector("gap" p.id)
       (p && (p.kind == "hatch") && nil?(p.done)): vector("hatch" p.id)
+      (p && (p.kind == "ice")): vector("ice" p.id)
       some(\(v3-dist(_.p hit) < 0.95) s.lying): vector("leaves")
       (not(s.carry) && seq(bolts-near(s hit))): vector("bolt")
       spare: vector("spare" spare)
 
-defn laid(s id): heard(merge(assoc-in(s ["panels" id "kind"] "plain") {"carry" false "dirty" true}) hum("brake" "volume" 0.8) hum("knock" "pitch" 0.7 "volume" 0.6))
+defn laid(s id): heard(heated(merge(assoc-in(s ["panels" id "kind"] "plain") {"carry" false "dirty" true "kick" 0.6}) get(s.panels id).j 0.2) hum("brake" "volume" 0.8) hum("knock" "pitch" 0.7 "volume" 0.6))
 
-defn opened-hatch(s id): heard(merge(assoc-in(s ["panels" id "kind"] "plain") hash-map("note" nth(NOTES-LEFT s.read) "read" (s.read + 1) "noted" s.t "dirty" true)) hum("free" "volume" 0.6) hum("right" "bus" "clean" "volume" 0.35 "pitch" 0.75))
+defn opened-hatch(s id): heard(merge(update-in(s ["panels" id] merge hash-map("kind" "plain" "open" s.t)) hash-map("note" nth(NOTES-LEFT s.read) "read" (s.read + 1) "noted" s.t "dirty" true)) hum("free" "volume" 0.6) hum("right" "bus" "clean" "volume" 0.35 "pitch" 0.75))
 
 defn blown(s hit dt):
   away =: \(v3-dist(_.p hit) < 0.95)
@@ -112,29 +116,43 @@ defn driven(s hit dt):
   tool =: tool-of(s.fixed)
   all =: bolts-near(s hit)
   now =: if((tool.round > 1) all take(1 all))
-  =>: reduce(\(bolt-turned(_1 _2.0 _2.1 (dt / tool.secs))) assoc(s "driving" mapv(\(nth(get(s.panels _.0).bolts _.1)) now)) now)
+  =>: reduce(\(bolt-turned(_1 _2.0 _2.1 (dt / tool.secs))) assoc(s "driving" mapv(\(bolt-top(s _.0 _.1)) now)) now)
+
+defn bolt-top(s id k):
+  p =: get(s.panels id)
+  =>: first(bolt-pose(panel-pose(p s.t) nth(nth(SEATS p.j) k) nth(p.in k) k))
 
 SCALE =: vector(1 1.125 1.25 1.5 1.6667 2)
 defn bolt-turned(s id k by):
   was =: get-in(s ["panels" id "in" k])
   in =: min(1 (was + by))
   s =: assoc-in(s ["panels" id "in" k] in)
-  =>: if(((in >= 1) && (was < 1)) bolt-home(s id) s)
+  s =: heated(s get(s.panels id).j 0.05)
+  =>: if(((in >= 1) && (was < 1)) bolt-home(s id k) s)
 
 # A bolt is home: a click a little higher than the last of its panel. With the
 # fourth the panel drops flat.
-defn bolt-home(s id):
+defn bolt-home(s id k):
   p =: get(s.panels id)
+  pose =: panel-pose(p s.t)
+  seat =: nth(nth(SEATS p.j) k)
+  s =: pinged(s placed(pose seat.p) quat-mul(pose.1 seat.q))
   n =: count(filter(\(_ >= 1) p.in))
   j =: rem((p.j * 2) 5)
   s =: heard(merge(s hash-map("turned" (s.turned + 1) "dirty" true)) hum("bolt" "pitch" (nth(SCALE j) * (1 + (0.12 * n))) "volume" 0.5))
   =>: if((n == 4) panel-home(s id) s)
+
+# A whole ring of the wedge is right: light runs along it.
+defn row-done(s j): heard(heated(assoc-in(s ["rows" j] s.t) j 1.8) hum("row" "bus" "clean" "volume" 0.5 "pitch" nth(SCALE rem(j 6))))
 
 defn panel-home(s id):
   n =: s.fixed + 1
   tool =: tool-of(n)
   new =: tool.from == n
   s =: merge(assoc-in(s ["panels" id "done"] s.t) hash-map("fixed" n "clean" vector(id s.t)))
+  p =: get(s.panels id)
+  s =: assoc(heated(dusted(s p 1 0.4 0.9) p.j 1.4) "kick" 0.35)
+  s =: if(every?(\(get(s.panels _).done) nth(PANELS-AT p.j)) row-done(s p.j) s)
   s =: heard(s hum("panel" "pitch" (nth(SCALE rem(n 6)) * 0.75) "volume" 0.75))
   s =: if(new heard(merge(s hash-map("say" tool.say "said" s.t)) hum("ready" "bus" "clean" "volume" 0.6)) s)
   =>: if((tool.crabs > count(s.crabs)) assoc(s "crabs" conj(s.crabs hash-map("at" on-dish(3 (0.5 * count(s.crabs)) 0) "way" 0 "k" count(s.crabs)))) s)
@@ -173,7 +191,7 @@ defn big-stage(s dt):
   t =: s.clock
   s =: merge(s hash-map("clock" (t + dt)))
   s =: if(contains?(hash-set("sweep" "burst") s.stage) eyes-over(s if((s.stage == "sweep") -0.06 0.24)) s)
-  s =: if((s.dirty || nil?(s.covers)) assoc(s "covers" covers-of(s) "draw" bolts-draw(s) "masks" masks-of(s) "dirty" false) s)
+  s =: if((s.dirty || nil?(s.covers)) assoc(s "covers" covers-of(s) "masks" masks-of(s) "dirty" false) s)
   past =: \((t < _) && (_ <= s.clock))
   =>:
     cond:

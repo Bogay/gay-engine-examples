@@ -3,18 +3,74 @@
 # The big dish's shaders. A panel that is right shines, and carries its piece
 # of the picture, faintly; when everything is right the whole dish shows it.
 
+# A row of rivets a hand from the edge: `d` from it, `along` it.
+defshader-fn rivet(d along): smoothstep(0.034 0.02 length(vec2((d - 0.1) ((fract(along / 0.27) - 0.5) * 0.27))))
+
 defshader steel(uv color):
   lit =: param(float each)
   p =: world-pos.xz
+  m =: (uv - 0.5) * vec2(wide 2.94)
+  e =: (vec2(wide 2.94) * 0.5) - abs(m)
+  edge =: min(e.x e.y)
+  # Small things fade before they are too small to draw.
+  near =: saturate(0.035 / (fwidth(m.x) + fwidth(m.y) + 0.0001))
   grain =: (noise2(p * 1.3) * 0.5) + (noise2(p * 5) * 0.3) + (noise2(p * 23) * 0.2)
-  dull =: vec3(0.2 0.19 0.175) * (0.45 + (grain * 0.9))
-  bright =: vec3(0.52 0.58 0.62) * (0.8 + (grain * 0.25))
+  brushed =: (noise2(vec2((m.x * 3) (m.y * 90))) - 0.5) * near
+  dome =: max(rivet(e.x m.y) rivet(e.y m.x)) * near
+  shade =: max(rivet((e.x - 0.012) (m.y + 0.014)) rivet((e.y - 0.012) (m.x + 0.014))) * near
+  # Rust gathers at the edges and runs from them.
+  damp =: noise2(((p * 2.2) + 7)) + (0.45 * smoothstep(0.5 0 edge)) + (0.22 * noise2(p * 11)) + (0.14 * noise2(p * 37)) + -0.07 + (-0.42 * saturate(lit))
+  rust =: smoothstep(0.34 0.72 damp)
+  dull =: mix(vec3(0.2 0.2 0.195) vec3(0.25 0.125 0.06) (rust * 0.75)) * (0.55 + (grain * 0.75))
+  bright =: vec3(0.5 0.56 0.6) * (0.82 + (grain * 0.22)) * mix(vec3(1) vec3(0.75 0.6 0.5) (rust * 0.5))
+  k =: saturate(lit)
   look =: image("nebula" ((p / 86) + 0.5)).rgb
-  slant =: pow((1 - saturate(dot(world-normal view-dir))) 3)
-  shine =: sky(reflect((view-dir * -1) world-normal)) * (0.5 + (slant * 3)) * lit
-  c =: (mix(dull bright lit) * scene-light) + (shine * 0.6)
+  n =: normalize((world-normal + vec3((brushed * 0.12) 0 (brushed * 0.05))))
+  slant =: pow((1 - saturate(dot(n view-dir))) 4)
+  shine =: sky(reflect((view-dir * -1) n)) * (0.35 + (slant * 1.6)) * (0.18 + (0.82 * lit)) * (1 - (rust * 0.7))
+  c =: mix(dull bright k) * (1 + (brushed * 0.35)) * scene-light
+  c =: c * mix(0.5 1 smoothstep(0 0.05 edge)) * (1 - (shade * 0.45)) * (1 + (dome * 0.5))
+  c =: c + (shine * 0.6)
   c =: (c * (1 - (hush * 0.97))) + (look * lit * (0.1 + (all * 1.25)) * (0.75 + (0.25 * grain)))
   =>: vec4(c 1)
+
+# Bolts and tools: metal that shows the sky and has been used.
+defshader metal(uv color):
+  worn =: noise2(((world-pos.xz * 31) + (world-pos.y * 17)))
+  r =: reflect((view-dir * -1) world-normal)
+  slant =: pow((1 - saturate(dot(world-normal view-dir))) 3)
+  spec =: pow(saturate(dot(r normalize(vec3(0.3 1 0.2)))) 18)
+  c =: (color.rgb * scene-light * (0.75 + (worn * 0.4))) + (sky(r) * mix(color.rgb vec3(1) 0.4) * (0.5 + slant)) + (vec3(1 0.86 0.68) * scene-light * spec * 0.55)
+  =>: vec4((c * (1 - (hush * 0.95))) 1)
+
+# The light a loose bolt's ring throws on the panel, and the ring that runs
+# out from one that is home.
+defshader pool(uv color):
+  d =: length(uv - 0.5) * 2
+  f =: saturate(1 - d)
+  =>: vec4((color.rgb * f * f * 0.34) 1)
+defshader ping(uv color):
+  age =: param(float each)
+  d =: length(uv - 0.5) * 2
+  w =: smoothstep(0.16 0 abs(d - (0.12 + (0.8 * sqrt(age)))))
+  =>: vec4((color.rgb * w * (1 - age) * 0.8) 1)
+
+defshader puff(uv color):
+  d =: length(uv - 0.5) * 2
+  f =: smoothstep(1 0.1 d) * (0.6 + (0.8 * noise2(((uv * 4) + (world-pos.xz * 1.5)))))
+  =>: vec4(color.rgb (color.a * saturate(f)))
+
+# Ice on a panel. It goes in holes that grow, wet at their edges.
+defshader frost(uv color):
+  m =: (uv - 0.5) * vec2(wide 2.94)
+  thick =: (noise2(((m * 1.4) + 3.7)) * 0.55) + (noise2(((m * 4.5) + (world-pos.y * 5))) * 0.3) + (noise2(((m * 15) + (world-pos.y * 21))) * 0.15)
+  left =: thick - ((melt * 0.95) - 0.12)
+  crack =: smoothstep(0.03 0 abs(noise2(((m * 2.6) + 9)) - 0.5)) * 0.18
+  slant =: pow((1 - saturate(dot(world-normal view-dir))) 3)
+  bump =: normalize((world-normal + (vec3((noise2(m * 9) - 0.5) 0 (noise2(((m * 9) + 31)) - 0.5)) * 0.7)))
+  c =: (vec3(0.5 0.66 0.78) * scene-light * (0.55 + (thick * 0.7) + crack)) + (sky(reflect((view-dir * -1) bump)) * (0.5 + (slant * 1.5)))
+  wet =: smoothstep(0.1 0 left) * step(0.001 melt)
+  =>: vec4((c + (vec3(1 0.5 0.2) * wet * 0.25)) (smoothstep(0 0.07 left) * (0.62 + (0.33 * thick) + (slant * 0.2))))
 
 # The picture in your hand: the dish from above. A ring's panels that are right
 # are bits of its number in `masks`; there the picture is clear.

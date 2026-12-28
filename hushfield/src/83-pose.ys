@@ -1,0 +1,195 @@
+!ys-0
+
+# Where every panel and bolt of the big dish stands, how far it is turned in,
+# and the lists they are drawn from. A list belongs to one ring and is made
+# again only while something on that ring moves (`hot`).
+
+# The turn that lays something flat on the bowl, at `r` out and `a` round.
+defn slope-q(r a): quat-axis-angle(vector(cos(a) 0 (- sin(a))) (-1 * clojure::math/atan((2 * CURVE * r))))
+defn slope-at(p): slope-q(hypot(p.0 p.2) clojure::math/atan2(p.0 p.2))
+defn turned-up(v): quat-rotate(v [0 1 0])
+
+# The four bolts of a panel, measured from its middle: where, and lying how.
+defn seat-of(j sx sz):
+  r0 =: ring-mid(j)
+  r =: r0 + (1.18 * sz)
+  a =: (sx * (half-width(j) - 0.3)) / r0
+  q =: slope-q(r a)
+  =>: hash-map("p" vector((r * sin(a)) (bowl-y(r) - bowl-y(r0)) ((r * cos(a)) - r0)) "q" q "n" turned-up(q))
+SEATS =: mapv(fn([j] vector(seat-of(j -1 -1) seat-of(j 1 -1) seat-of(j 1 1) seat-of(j -1 1))) range(RING-N))
+
+# A panel the wind has lifted stands on its inner edge, and falls when pushed.
+STAND-UP =: 1.12
+FALL =: 0.42
+defn lean-of(p t):
+  =>:
+    cond:
+      p.land: let([u (t - p.land)] if((u < 0.26) (0.055 * sin((u * 12.08))) 0))
+      p.fall: STAND-UP * (1 - sq(clamp(((t - p.fall) / FALL) 0 1)))
+      (p.kind == "up"): STAND-UP
+      else: 0
+defn sq(x): x * x
+
+# [where turn] of a panel. It comes down as its bolts go in, and the last one
+# makes it bounce a little.
+defn panel-pose(p t):
+  k =: reduce(+ 0 p.in) * 0.25
+  loose =: if(p.done 0 (1 - (k * k)))
+  after =: if(p.done (t - p.done) 9)
+  hop =: if((after < 0.3) (0.035 * sin((after * 10.47)) * exp((-6 * after))) 0)
+  q =: quat-from-euler(vector((p.tilt.0 * loose) p.a (p.tilt.1 * loose)))
+  at =: vector(p.at.0 (p.at.1 + (p.tilt.2 * loose) + hop) p.at.2)
+  lean =: lean-of(p t)
+  =>:
+    if (abs(lean) > 0.0001):
+      then:
+        let [turn quat-axis-angle([1 0 0] (- lean)) edge [0 0 -1.42]]:
+          vector: v3-add(at quat-rotate(q v3-sub(edge quat-rotate(turn edge)))) quat-mul(q turn)
+      else: vector(at q)
+
+defn placed(pose p): v3-add(pose.0 quat-rotate(pose.1 p))
+
+# A bolt: three turns out it stands 8 cm proud, and it goes down as it turns.
+PROUD =: 0.085
+defn bolt-pose(pose seat in k):
+  =>:
+    vector:
+      placed(pose v3-add(seat.p v3-scale(seat.n (PROUD * (1 - in)))))
+      quat-mul(pose.1 quat-mul(seat.q quat-axis-angle([0 1 0] ((k * 0.7) - (in * 18.85)))))
+
+defn lit-of(s p i):
+  row =: get(s.rows p.j)
+  wave =: if(row let([u ((s.t - row) - (i * 0.05))] if((0 < u < 0.7) (1.6 * exp((-7 * u))) 0)) 0)
+  =>: if(p.done (1 + (1.1 * exp((-4 * (s.t - p.done)))) + wave) 0)
+
+defn ring-lists(s j):
+  ps =: filterv(\(_.kind != "gone") mapv(\(get(s.panels _)) nth(PANELS-AT j)))
+  poses =: mapv(\(panel-pose(_ s.t)) ps)
+  seats =: nth(SEATS j)
+  bolts =: vec(mapcat(fn([p pose] map(fn([k] let([seat nth(seats k) in nth(p.in k)] conj(bolt-pose(pose seat in k) placed(pose seat.p) quat-mul(pose.1 seat.q) in))) range(4))) ps poses))
+  open =: filterv(\(_.4 < 1) bolts)
+  =>:
+    hash-map:
+      =>: "at"
+      vec: mapcat(first poses)
+      =>: "rots"
+      vec: mapcat(second poses)
+      =>: "lit"
+      vec: map-indexed(\(lit-of(s _2 _1)) ps)
+      =>: "bolt-at"
+      vec: mapcat(first bolts)
+      =>: "bolt-rots"
+      vec: mapcat(second bolts)
+      =>: "ring-at"
+      vec: mapcat(\(_.2) bolts)
+      =>: "ring-rots"
+      vec: mapcat(\(_.3) bolts)
+      =>: "ring-colors"
+      =>: mapv(\(if((_.4 >= 1) '#2fb9a4' '#ff8a2a')) bolts)
+      =>: "pool-at"
+      vec: mapcat(\(_.2) open)
+      =>: "pool-rots"
+      vec: mapcat(\(_.3) open)
+
+PANELS-AT =: mapv(\(for([i range(ring-count(_))] str(_ "-" i))) range(RING-N))
+
+# Ring `j` moves for so many seconds more.
+defn heated(s j secs): assoc-in(s ["hot" j] max((s.t + secs) (get(s.hot j) || 0)))
+defn rings-made(s): reduce(\(if((nil?(get(_1.rings _2)) || ((get(_1.hot _2) || 0) >= (_1.t - 0.04))) assoc-in(_1 ["rings" _2] ring-lists(_1 _2)) _1)) s range(RING-N))
+
+# --- small things in the air: dust, steam
+
+defn puffs-at(s p n size speed grey):
+  k =: int((s.t * 60))
+  new =:
+    for [i range(n)]:
+      let [a (roll-at(41 i k) * TURN) v (speed * (0.5 + roll-at(42 i k)))]:
+        hash-map("p" v3-add(p vector((0.3 * cos(a)) 0.08 (0.3 * sin(a)))) "v" vector((v * cos(a)) (0.25 + (0.5 * roll-at(43 i k))) (v * sin(a))) "age" 0 "life" (0.6 + (0.7 * roll-at(44 i k))) "size" (size * (0.6 + roll-at(45 i k))) "grey" grey)
+  =>: assoc(s "puffs" vec(take-last(90 concat(s.puffs new))))
+
+# Dust from under all four edges of a panel.
+defn dusted(s p n size speed):
+  pose =: panel-pose(assoc(p "fall" nil "land" nil "kind" "plain") s.t)
+  w =: half-width(p.j)
+  =>: reduce(\(puffs-at(_1 placed(pose _2) n size speed 0.75)) s vector(vector(0 0 -1.5) vector(0 0 1.5) vector(w 0 0) vector((- w) 0 0)))
+
+defn puffs-step(s dt):
+  =>:
+    if seq(s.puffs):
+      then: assoc(s "puffs" filterv(\(_.age < _.life) mapv(\(merge(_ hash-map("p" v3-add(_.p v3-scale(_.v dt)) "v" v3-scale(_.v (1 - (2.6 * dt))) "age" (_.age + dt)))) s.puffs)))
+      else: s
+
+# Rings of light that run out from a bolt that has just come home.
+defn pinged(s p q): assoc(s "pings" conj(vec(take-last(24 s.pings)) hash-map("p" p "q" q "t" s.t)))
+
+# --- panels that stand up
+
+defn pushed-over(s id):
+  p =: get(s.panels id)
+  =>: heard(heated(merge(assoc-in(s ["panels" id "fall"] s.t) hash-map("falling" conj(s.falling id))) p.j (FALL + 0.5)) hum("creak" "volume" 0.5))
+
+defn falls-step(s): reduce(\(let([p get(_1.panels _2)] if(((_1.t - p.fall) >= FALL) landed(_1 p) _1))) s s.falling)
+defn landed(s p):
+  s =: update-in(s ["panels" p.id] merge {"kind" "plain" "fall" nil} hash-map("land" s.t))
+  s =: merge(s hash-map("falling" filterv(\(_ != p.id) s.falling) "kick" 1))
+  =>: heard(dusted(s p 5 0.75 2.6) hum("slam" "volume" 0.9 "pitch" (0.9 + (0.2 * roll-at(46 p.j int((s.t * 9)))))))
+
+# The panel standing in the way of the look, if any.
+defn standing-near(s ray):
+  middle =: \(v3-add(_.at [0 0.8 0]))
+  seen? =: \(let([m middle(_)] ((v3-dist(ray.0 m) < REACH-2) && (ray-gap(ray.0 ray.1 m) < 1.35) && (v3-dot(v3-sub(m ray.0) ray.1) > 0))))
+  =>: first(sort-by(\(v3-dist(ray.0 _.at)) filter(\((_.kind == "up") && nil?(_.fall) && seen?(_)) vals(s.panels))))
+
+# You don't walk through one, and you step down onto the beams of a gap.
+defn kept-out(s):
+  ups =: filter(\(_.kind == "up") vals(s.panels))
+  out =:
+    fn [at p]:
+      let [m vector((p.at.0 * 0.985) (p.at.2 * 0.985)) d hypot((at.0 - m.0) (at.1 - m.1))]:
+        if((d < 1.55) vector((m.0 + (((at.0 - m.0) / max(0.01 d)) * 1.55)) (m.1 + (((at.1 - m.1) / max(0.01 d)) * 1.55))) at)
+  =>: assoc(s "at" reduce(out s.at ups))
+
+defn floor-now(s dt):
+  r =: hypot(s.at.0 s.at.1)
+  p =: panel-under(s.panels vector(s.at.0 0 s.at.1))
+  down =: lerp((s.down || 0) if((p && (p.kind == "gone")) -0.42 0) min(1 (dt * 9)))
+  =>: merge(s hash-map("down" down "floor" (bowl-y(r) + down)))
+
+# --- ice
+
+ICE-SECS =: 0.75
+defn melted(s id dt):
+  p =: get(s.panels id)
+  now =: (p.melt || 0) + ((dt / ICE-SECS) * if((s.fixed >= 24) 1.6 1))
+  s =: assoc(s "melting" true)
+  s =: if((int((s.t * 14)) != int(((s.t - dt) * 14))) puffs-at(s s.hit 1 0.7 0.5 1) s)
+  =>:
+    if (now >= 1):
+      then: heard(puffs-at(update-in(s ["panels" id] merge {"kind" "plain" "melt" 1}) p.at 8 1.1 1.4 1) hum("glass" "volume" 0.6 "pitch" (0.9 + (0.2 * roll-at(47 p.j)))))
+      else: assoc-in(s ["panels" id "melt"] now)
+
+# --- the tool in your hands: a long pole whose end goes to what it works on
+
+defn hand-of(s):
+  f =: facing(s)
+  =>: v3-add(eye(s) v3-add(v3-scale(f 0.62) vector((0.36 * cos(s.yaw)) -0.4 (-0.36 * sin(s.yaw)))))
+
+defn tool-step(s dt):
+  f =: facing(s)
+  busy =: seq(s.driving) || s.blowing || s.melting
+  goal =:
+    cond:
+      seq(s.driving): v3-add(v3-scale(reduce(v3-add [0 0 0] s.driving) (1 / (count(s.driving) + 0.0))) vector(0 if((count(s.driving) > 1) 0.42 0.1) 0))
+      (s.blowing || s.melting): v3-add(eye(s) v3-scale(v3-sub(s.hit eye(s)) 0.72))
+      else: v3-add(eye(s) v3-add(v3-scale(f 1.75) vector((0.12 * cos(s.yaw)) -0.42 (-0.12 * sin(s.yaw)))))
+  # Held in the eye's own frame, so that it doesn't trail behind when you turn.
+  was =: s.tip || v3-sub(goal eye(s))
+  tip =: v3-lerp(was v3-sub(goal eye(s)) min(1 (dt * if(busy 26 11))))
+  arms =: if(seq(s.driving) mapv(\(hash-map("p" _ "t" s.t)) s.driving) filterv(\((s.t - _.t) < 0.16) s.arms))
+  =>: merge(s hash-map("tip" tip "arms" arms "whirl" ((s.whirl || 0) + (dt * if(busy 26 0))) "kick" max(0 ((s.kick || 0) - (dt * 3.2)))))
+
+defn quat-to(d):
+  d =: v3-norm(d)
+  side =: v3-cross([0 1 0] d)
+  l =: v3-len(side)
+  =>: if((l < 0.0001) quat-identity quat-axis-angle(v3-scale(side (1 / l)) clojure::math/atan2(l d.1)))

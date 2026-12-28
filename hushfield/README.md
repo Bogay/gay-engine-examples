@@ -7,7 +7,8 @@ motors take over, and two pulsars are found by their beat.
 
 The title offers a second version, made after the first felt short of things to do: one dish 82 m
 across, walked on, where one button tightens bolts, blows leaves away and lays panels, 90 panels in
-the one section that is built. Tools get wider, crabs come to help, six notes tell what happened to
+the one section that is built. Leaves lie near the middle, ice farther out, and at the rim the wind has
+stood panels up. Every bolt is placed from its panel's pose (`src/83-pose.ys`). Tools get wider, crabs come to help, six notes tell what happened to
 the station, and the same silence ends it. It asks whether a simple act repeated on something huge
 carries by itself (`src/81-dish.ys` to `src/85-dish-bot.ys`).
 
