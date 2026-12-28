@@ -127,19 +127,17 @@ Going back plays the same transition backwards.
 
 ## How a fade works
 
-The engine has no half-transparent group, so a fade walks every
-draw command and sets the **alpha** of each colour in it.
+A `group` takes an **alpha** from 0 to 1, so a fade is one number
+on the group that holds what fades.
 
 ```ys
-defn fade-cmd(a cmd):
-  cmd =: assoc(cmd "color" fade-color(cmd.color a))
-  if contains?(cmd "group"):
-    assoc(cmd "group" mapv(partial(fade-cmd a) cmd.group))
+defn faded(cmds a):
+  vector: hash-map("group" cmds "alpha" a)
 ```
 
 Notes:
-This is friction item 1 in FRICTION.md: a group opacity would make this a
-single number.
+The group is drawn as one picture, so shapes inside it don't show
+through each other.
 
 ---
 

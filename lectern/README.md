@@ -116,8 +116,7 @@ default (2560 x 1440). The PNGs and a PDF of them (with ImageMagick) go to `out/
   JetBrains Mono for code). Each command is tagged with its build. A laid out slide is
   kept in a cache by slide and theme, so a frame only draws.
 - **Showing** (`src/30-show.ys`): the transition draws both slides in groups (moved,
-  scaled, clipped); fades set the alpha of every colour, since a group has no opacity
-  (Bogay/ysengine#462).
+  scaled, clipped); a fade sets the `alpha` of a group.
 - **The presenter's screen** (`src/40-presenter.ys`): a `tui` layout in JetBrains Mono,
   with the real current and next slides scaled into its empty panels (their places come
   from the tui result's `areas`) and the notes in a proportional font.
