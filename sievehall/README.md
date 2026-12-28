@@ -1,11 +1,12 @@
 # Sievehall
 
 A prototype, to find out whether clearing a hall full of numbers feels good: first by hand, then
-with a line that sifts them. One hall, about ten minutes, one player.
+with a line that sifts them. One hall, one player.
 
-The floor is buried under some 680 numbers from 1 to 99. A chute takes whatever fits its rule, and the rarer rule pays more, the more so for a big number: even and
-odd 1 coin, a prime 2 and one more for every 8 in it, a square 6 and one more for every 4. So 13
-may go in as odd for 1, but is worth 3 as a prime, and 97 is worth 14. Every number is the same dust grey, so you read it; only a number of two digits is
+The hall is 72 cells by 48 and holds some 15,900 numbers from 1 to 999, heaped like hills up
+to nine high. You start in an open square in the middle, by the four chutes. A chute takes whatever fits its rule, and the rarer rule pays more, the more so for a big number: even and
+odd 1 coin, a prime 2 and one more for every 20 in it, a square 6 and one more for every 10. So
+13 may go in as odd for 1 or as a prime for 2, and 997 is worth 51 as a prime. Every number is the same dust grey, so you read it; only a number of two digits is
 the bigger block. The lens (4, 30 coins) shows the colour of those near you. A cleared cell
 shows the mosaic under the dust, and the hall grows lighter as it empties.
 
@@ -27,5 +28,9 @@ shows the mosaic under the dust, and the hall grows lighter as it empties.
 A belt's end beside a chute feeds it, and so does a sieve's arm that points at one. A chute
 throws back what does not belong in it.
 
-`tests/line.ys` holds the rules, and `tests/whole.ys` builds one trunk line with three sieves
-and two sweepers and lets it clear the hall untouched (about five and a half minutes).
+The numbers are drawn a chunk of 8 by 8 cells at a time: a number that moves redraws its own
+chunk, and at most two chunks are redrawn a tick. With a mouth and two sweepers at work the
+game's code takes about 0.6 ms a tick.
+
+`tests/line.ys` holds the rules, and `tests/whole.ys` lets a trunk line with three sieves and
+two sweepers work for a minute and checks that nothing is thrown back or lost.
