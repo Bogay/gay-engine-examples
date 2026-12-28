@@ -1,0 +1,574 @@
+!ys-0
+
+# SIEVEHALL: a prototype. A hall whose floor is buried in numbers. You suck them up and carry
+# them to the chute each belongs in, then buy mouths, belts and sieves that do it for you.
+#   arrows / WASD  walk          Space (held)  suck up the numbers in front of you
+#   E              empty your load: into a chute, into a mouth, or on the floor
+#   B              lay belt behind you as you walk (on and off)
+#   0              100 coins, for trying the machines (a prototype's shortcut)
+#   1 mouth   2 sieve (again: its next rule)   F turn the sieve's arm   3 sweeper   X take up
+# The hall is a grid of cells (W by H); a cell holds a stack of numbers, its top last.
+
+W =: 24
+H =: 16
+CAP =: 10
+SW =: 960
+SH =: 540
+PRICE =:: {belt: 1, inlet: 20, sift: 12, bot: 40}
+# The chutes stand in the row z = 0: which cell, and which kind of number it takes.
+CHUTES =: hash-map(4 "ev" 10 "od" 16 "pr" 21 "sq")
+RULES =: vector("sq" "pr" "ev" "od")
+SQ-AT =:: [[2, 2], [20, 3], [7, 9], [15, 12], [22, 13], [1, 12], [11, 5], [18, 8], [5, 14]]
+COLOR =:: {ev: '#4f8fd8', od: '#e08a3c', pr: '#ffd24a', sq: '#b06cf0'}
+NAME =:: {ev: even, od: odd, pr: prime, sq: square}
+
+defn idx(x z): x + (z * W)
+defn cx(i): mod(i W)
+defn cz(i): quot(i W)
+defn in?(x z): (x >= 0) && (x < W) && (z >= 0) && (z < H)
+defn prime-n?(n): (n > 1) && not(some(\(zero?(mod(n _))) range(2 n)))
+PRIMEV =: filterv(prime-n? range(2 100))
+PRIMES =: set(PRIMEV)
+SQUARES =: set(map(\(_ * _) range(1 10)))
+
+# Every number has one place: a square in the case, a prime in the gold chute, the rest by parity.
+defn place(n):
+  cond:
+    contains?(SQUARES n): "sq"
+    contains?(PRIMES n): "pr"
+    even?(n): "ev"
+    else: "od"
+
+defn worth(n):
+  k =: place(n)
+  =>: if((k == "sq") 10 if((k == "pr") 2 1))
+
+# ---- the hall as it begins ----
+
+defn rnd(seed): mod(((seed * 1103515245) + 12345) 2147483648)
+
+# Near the door small even numbers, in the far left corner a nest of primes, else anything.
+defn pick-n(x z r):
+  a =: mod(r 100)
+  b =: quot(r 100)
+  n =:
+    cond:
+      ((z >= 11) && (a < 70)): 2 * (1 + mod(b 20))
+      ((x < 6) && (z < 6) && (a < 60)): nth(PRIMEV mod(b count(PRIMEV)))
+      else: 1 + mod(b 99)
+  nest =: (x < 6) && (z < 6)
+  thin =: not(nest) && contains?(PRIMES n) && (mod(b 3) != 0)
+  m =: if(thin (n + 1) n)
+  =>: if(contains?(SQUARES m) (m + 2) m)
+
+defn gen-cell(acc i):
+  x =: cx(i)
+  z =: cz(i)
+  s1 =: rnd(acc.seed)
+  s2 =: rnd(s1)
+  s3 =: rnd(s2)
+  s4 =: rnd(s3)
+  free =: contains?(CHUTES i) || ((abs(x - 12) <= 1) && (z >= 13))
+  h =: if(free 0 (1 + mod(quot(s1 4096) if((z >= 11) 2 3))))
+  ns =: vec(take(h map(\(pick-n(x z quot(_ 256))) vector(s2 s3 s4))))
+  =>: hash-map("seed" s4 "cells" conj(acc.cells ns))
+
+defn first-cells():
+  made =: reduce(gen-cell hash-map("seed" 7 "cells" vector()) range(W * H)).cells
+  =>: reduce(plant made range(9))
+
+# One of each square lies at the bottom of a stack somewhere.
+defn plant(cells k):
+  at =: nth(SQ-AT k)
+  i =: idx(at.0 at.1)
+  =>: assoc(cells i vec(cons(((k + 1) * (k + 1)) get(cells i))))
+
+defn config()::
+  title: Sievehall
+  about: 'A hall buried in numbers. Suck them up, carry them to their chutes, then build a line that sifts them for you.'
+  width:: SW
+  height:: SH
+  tick-rate: 60
+  background: '#0b0c12'
+
+defn init(env):
+  s =::
+    t: 0
+    p: {x: 12.5, z: 14.5, fx: 0, fz: -1}
+    load: []
+    coins: 0
+    got: {ev: 0, od: 0, pr: 0, sq: 0}
+    case: []
+    belt: {}
+    bots: []
+    fly: []
+    laying: false
+    last: -1
+    oops: 0
+    dirty: true
+    msg: ''
+    msg-t: 0
+  s =: assoc(s "cells" first-cells() "belt" hash-map())
+  s =: assoc(s "total" reduce(+ 0 map(count s.cells)))
+  s =: redraw(assoc(s "dig" digits-view(near-tops(s)) "dig-at" own(s) "snd" vector()))
+  =>: fx(s hash-map("sound-make" "pop" "rate" 22050 "samples" tone(520 0.07)) hash-map("sound-make" "ding" "rate" 22050 "samples" tone(880 0.3)))
+
+# A sound with no file: a sine that dies away.
+defn tone(freq secs):
+  n =: int(22050 * secs)
+  =>: mapv(\(clojure::math/sin((_ * 6.2832 * freq) / 22050.0) * sqr(1 - (_ / (n * 1.0))) * 0.6) range(n))
+
+# Sounds asked for during a tick, played at its end: [name pitch volume].
+defn ring(s name pitch vol): assoc(s "snd" conj(s.snd vector(name pitch vol)))
+PITCH =:: {ev: 1, od: 1.12, pr: 1.5, sq: 2}
+
+# ---- cells ----
+
+defn stack(s i): get(s.cells i)
+defn belt?(s i): contains?(s.belt i)
+defn tell(s text): assoc(s "msg" text "msg-t" 150)
+
+defn put-on(s i n): assoc(assoc-in(s vector("cells" i) conj(stack(s i) n)) "dirty" true)
+defn take-top(s i): assoc(assoc-in(s vector("cells" i) pop(stack(s i))) "dirty" true)
+defn fly-to(s n x z tx tz): assoc(s "fly" conj(s.fly hash-map("n" n "x" x "z" z "tx" tx "tz" tz "t" 0)))
+
+# The nearest cell with numbers on it within r of a point, as [distance² index], or nil.
+defn near-pile(s x z r):
+  x0 =: max(0 int(floor(x - r)))
+  x1 =: min((W - 1) int(floor(x + r)))
+  z0 =: max(0 int(floor(z - r)))
+  z1 =: min((H - 1) int(floor(z + r)))
+  all =: for([zz range(z0 (z1 + 1)) xx range(x0 (x1 + 1))] vector((sqr((xx + 0.5) - x) + sqr((zz + 0.5) - z)) idx(xx zz)))
+  ok =: filter(\((_.0 <= (r * r)) && seq(stack(s _.1))) all)
+  =>: when(seq(ok) reduce(\(if((_1.0 <= _2.0) _1 _2)) ok))
+
+defn sqr(a): a * a
+
+# A number thrown out lands on a cell nearby that is neither belt nor chute, the emptiest first.
+defn spit(s i n):
+  x =: cx(i)
+  z =: cz(i)
+  all =: for([dz range(-2 3) dx range(-2 3)] vector((x + dx) (z + dz)))
+  ok =: filter(\(in?(_.0 _.1) && not(belt?(s idx(_.0 _.1))) && not(contains?(CHUTES idx(_.0 _.1)))) all)
+  best =: reduce(\(if((score(s n _1) <= score(s n _2)) _1 _2)) ok)
+  j =: idx(best.0 best.1)
+  =>: fly-to(put-on(s j n) n (x + 0.5) (z + 0.5) (best.0 + 0.5) (best.1 + 0.5))
+
+defn score(s n c): (count(stack(s idx(c.0 c.1))) * 10) + mod((((c.0 * 7) + (c.1 * 13)) + n + s.t) 10)
+
+defn deliver(s kind n):
+  s =: ring(assoc(s "coins" (s.coins + worth(n)) "got" assoc(s.got kind (get(s.got kind) + 1))) "ding" get(PITCH kind) 0.4)
+  =>: if((kind == "sq") assoc(s "case" conj(s.case n)) s)
+
+# A chute keeps what belongs in it and throws the rest back on the floor.
+defn offer(s i kind n):
+  if (place(n) == kind):
+    deliver: s kind n
+    spit: ring(assoc(s "oops" (s.oops + 1)) "pop" 0.45 0.5) i n
+
+# The chute beside a cell, if any.
+defn chute-by(i):
+  x =: cx(i)
+  z =: cz(i)
+  near =: filter(\(in?(_.0 _.1) && contains?(CHUTES idx(_.0 _.1))) vector(vector(x (z - 1)) vector((x - 1) z) vector((x + 1) z)))
+  =>: when(seq(near) idx(first(near).0 first(near).1))
+
+# ---- you ----
+
+defn key?(in k): boolean(get(in.keys k))
+defn tap?(in k): boolean(get(in.pressed k))
+defn own(s): idx(int(floor(s.p.x)) int(floor(s.p.z)))
+defn blocked?(x z): (x < 0.3) || (x > (W - 0.3)) || (z < 0.3) || (z > (H - 0.3)) || contains?(CHUTES idx(int(floor(x)) int(floor(z))))
+
+defn walk(s in):
+  dx =: if((key?(in "right") || key?(in "d")) 1 0) - if((key?(in "left") || key?(in "a")) 1 0)
+  dz =: if((key?(in "down") || key?(in "s")) 1 0) - if((key?(in "up") || key?(in "w")) 1 0)
+  if ((dx == 0) && (dz == 0)):
+    then: s
+    else:
+      len =: sqrt((dx * dx) + (dz * dz))
+      v =: (4.6 / 60) * if(seq(stack(s own(s))) 0.6 1)
+      nx =: s.p.x + ((dx / len) * v)
+      nz =: s.p.z + ((dz / len) * v)
+      x =: if(blocked?(nx s.p.z) s.p.x nx)
+      z =: if(blocked?(x nz) s.p.z nz)
+      =>: assoc(s "p" hash-map("x" x "z" z "fx" (dx / len) "fz" (dz / len)))
+
+defn suck(s in):
+  if (key?(in "space") && zero?(mod(s.t 3)) && (count(s.load) < CAP)):
+    then:
+      hit =: near-pile(s (s.p.x + (s.p.fx * 0.8)) (s.p.z + (s.p.fz * 0.8)) 1.5)
+      if hit:
+        then:
+          i =: hit.1
+          n =: peek(stack(s i))
+          s =: take-top(s i)
+          s =: ring(assoc(s "load" conj(s.load n)) "pop" (1.7 - (n / 99.0)) 0.5)
+          =>: fly-to(s n (cx(i) + 0.5) (cz(i) + 0.5) nil nil)
+        else: s
+    else: s
+
+defn chute-near(s):
+  near =: filter(\((sqr((cx(_) + 0.5) - s.p.x) + sqr((cz(_) + 0.5) - s.p.z)) < 3.2) keys(CHUTES))
+  =>: first(near)
+
+defn inlet-near(s):
+  near =: filter(\(get(s.belt _).inlet && ((sqr((cx(_) + 0.5) - s.p.x) + sqr((cz(_) + 0.5) - s.p.z)) < 2.6)) keys(s.belt))
+  =>: first(near)
+
+defn empty-load(s):
+  c =: chute-near(s)
+  m =: inlet-near(s)
+  cond:
+    empty?(s.load): s
+    c: give(s get(CHUTES c))
+    m: assoc(assoc-in(s vector("belt" m "q") into(get(s.belt m).q s.load)) "load" vector())
+    belt?(s own(s)): tell(s "Not on the belt.")
+    else: assoc(reduce(\(put-on(_1 own(s) _2)) s s.load) "load" vector())
+
+defn give(s kind):
+  mine =: filterv(\(place(_) == kind) s.load)
+  s =: reduce(\(deliver(_1 kind _2)) s mine)
+  s =: assoc(s "load" filterv(\(place(_) != kind) s.load))
+  =>: if(empty?(mine) tell(s str("Nothing here is " get(NAME kind) ".")) s)
+
+defn pay(s what): assoc(s "coins" (s.coins - get(PRICE what)))
+defn can?(s what): s.coins >= get(PRICE what)
+defn belt-new(): hash-map("d" nil "sift" nil "side" 1 "inlet" false "q" vector() "item" nil "p" 0)
+defn clear?(s i): empty?(stack(s i)) && not(contains?(CHUTES i))
+
+defn build-inlet(s):
+  i =: own(s)
+  cond:
+    not(can?(s "inlet")): tell(s str("A mouth costs " PRICE.inlet "."))
+    contains?(CHUTES i): s
+    belt?(s i): assoc-in(pay(s "inlet") vector("belt" i "inlet") true)
+    else: plough(assoc-in(pay(s "inlet") vector("belt" i) assoc(belt-new() "inlet" true)) i)
+
+# What lay where a belt is put down is shoved off to the cells beside it.
+defn plough(s i):
+  ns =: stack(s i)
+  =>: reduce(\(spit(_1 i _2)) assoc(assoc-in(s vector("cells" i) vector()) "dirty" true) ns)
+
+defn build-sift(s):
+  i =: own(s)
+  b =: get(s.belt i)
+  cond:
+    (nil?(b) || b.inlet): tell(s "A sieve stands on a belt.")
+    b.sift: assoc-in(s vector("belt" i "sift") nth(RULES mod((1 + count(take-while(\(_ != b.sift) RULES))) 4)))
+    not(can?(s "sift")): tell(s str("A sieve costs " PRICE.sift "."))
+    else: assoc-in(pay(s "sift") vector("belt" i "sift") "sq")
+
+defn flip-sift(s):
+  i =: own(s)
+  b =: get(s.belt i)
+  =>: if((b && b.sift) assoc-in(s vector("belt" i "side") (0 - b.side)) s)
+
+defn build-bot(s):
+  if can?(s "bot"):
+    assoc: pay(s "bot") "bots" conj(s.bots hash-map("x" s.p.x "z" s.p.z "load" vector() "tgt" nil "mode" "seek"))
+    say: s str("A sweeper costs " PRICE.bot ".")
+
+defn take-up(s):
+  i =: own(s)
+  b =: get(s.belt i)
+  if b:
+    then:
+      back =: PRICE.belt + if(b.inlet PRICE.inlet 0) + if(b.sift PRICE.sift 0)
+      held =: into(if(b.item vector(b.item) vector()) b.q)
+      =>: assoc(s "coins" (s.coins + back) "belt" dissoc(s.belt i) "load" into(s.load held))
+    else: s
+
+# Belt is laid cell by cell behind you: the cell you left points at the one you are in.
+defn lay(s):
+  c =: own(s)
+  l =: s.last
+  s =: assoc(s "last" c)
+  step =: abs(cx(c) - cx(l)) + abs(cz(c) - cz(l))
+  if (not(s.laying) || (c == l)):
+    then: s
+    else:
+      s =:
+        cond:
+          belt?(s c): s
+          contains?(CHUTES c): s
+          not(can?(s "belt")): tell(assoc(s "laying" false) "No coins for belt.")
+          else: plough(assoc-in(pay(s "belt") vector("belt" c) belt-new()) c)
+      joins =: belt?(s l) && belt?(s c) && (step == 1) && (get(s.belt c).d != vector((cx(l) - cx(c)) (cz(l) - cz(c))))
+      =>: if(joins assoc-in(s vector("belt" l "d") vector((cx(c) - cx(l)) (cz(c) - cz(l)))) s)
+
+defn keys-step(s in):
+  s =: if(tap?(in "e") empty-load(s) s)
+  s =: if(tap?(in "b") assoc(s "laying" not(s.laying) "last" -1) s)
+  s =: if(tap?(in "1") build-inlet(s) s)
+  s =: if(tap?(in "2") build-sift(s) s)
+  s =: if(tap?(in "f") flip-sift(s) s)
+  s =: if(tap?(in "3") build-bot(s) s)
+  # For trying the machines without earning them first: this is a prototype.
+  s =: if(tap?(in "0") assoc(s "coins" (s.coins + 100)) s)
+  =>: if(tap?(in "x") take-up(s) s)
+
+# ---- the line ----
+
+defn inlet-suck(s i):
+  b =: get(s.belt i)
+  if (b.inlet && zero?(mod((s.t + i) 5)) && (count(b.q) < 24)):
+    then:
+      hit =: near-pile(s (cx(i) + 0.5) (cz(i) + 0.5) 3.6)
+      if hit:
+        then:
+          j =: hit.1
+          n =: peek(stack(s j))
+          s =: take-top(s j)
+          s =: assoc-in(s vector("belt" i "q") conj(b.q n))
+          =>: fly-to(s n (cx(j) + 0.5) (cz(j) + 0.5) (cx(i) + 0.5) (cz(i) + 0.5))
+        else: s
+    else: s
+
+# Where the number on belt cell i goes next: [x z], or nil at the end of a belt.
+defn next-cell(b i):
+  n =: b.item
+  d =: b.d
+  x =: cx(i)
+  z =: cz(i)
+  side =: when((d && b.sift && (place(n) == b.sift)) vector((x - (d.1 * b.side)) (z + (d.0 * b.side))))
+  =>: if((side && in?(side.0 side.1)) side when(d vector((x + d.0) (z + d.1))))
+
+defn clear-item(s i): assoc-in(assoc-in(s vector("belt" i "item") nil) vector("belt" i "p") 0)
+
+defn move-on(s i b):
+  n =: b.item
+  t =: next-cell(b i)
+  j =: when(t idx(t.0 t.1))
+  by =: chute-by(i)
+  cond:
+    (nil?(t) && b.inlet && nil?(by)): s
+    (nil?(t) && by): offer(clear-item(s i) i get(CHUTES by) n)
+    nil?(t): spit(clear-item(s i) i n)
+    contains?(CHUTES j): offer(clear-item(s i) i get(CHUTES j) n)
+    not(belt?(s j)): put-on(clear-item(s i) j n)
+    nil?(get(s.belt j).item): assoc-in(assoc-in(clear-item(s i) vector("belt" j "item") n) vector("belt" j "p") 0)
+    else: s
+
+defn belt-step(s i):
+  s =: inlet-suck(s i)
+  b =: get(s.belt i)
+  cond:
+    (nil?(b.item) && b.inlet && seq(b.q)): assoc-in(assoc-in(assoc-in(s vector("belt" i "item") first(b.q)) vector("belt" i "q") vec(rest(b.q))) vector("belt" i "p") 0)
+    nil?(b.item): s
+    (b.p < 1): assoc-in(s vector("belt" i "p") (b.p + 0.06))
+    else: move-on(s i b)
+
+# ---- sweepers ----
+
+defn toward(b tx tz v):
+  dx =: tx - b.x
+  dz =: tz - b.z
+  len =: sqrt((dx * dx) + (dz * dz))
+  =>: if((len <= v) assoc(b "x" tx "z" tz) assoc(b "x" (b.x + ((dx / len) * v)) "z" (b.z + ((dz / len) * v))))
+
+defn near-inlet(s x z):
+  ins =: filter(\(get(s.belt _).inlet) keys(s.belt))
+  =>: when(seq(ins) reduce(\(if(((sqr(cx(_1) - x) + sqr(cz(_1) - z)) <= (sqr(cx(_2) - x) + sqr(cz(_2) - z))) _1 _2)) ins))
+
+# A sweeper fills up at the nearest pile no mouth reaches and empties into the nearest mouth. It needs no fuel.
+defn set-bot(s k nb): assoc-in(s vector("bots" k) nb)
+
+defn bot-haul(s k b home):
+  tx =: cx(home) + 0.5
+  tz =: cz(home) + 0.5
+  nb =: toward(b tx tz 0.06)
+  if ((nb.x == tx) && (nb.z == tz)):
+    assoc-in: assoc-in(s vector("belt" home "q") into(get(s.belt home).q b.load)) vector("bots" k) assoc(nb "load" vector() "mode" "seek" "tgt" nil)
+    set-bot: s k nb
+
+defn bot-seek(s k b home):
+  hit =: near-pile(s b.x b.z 40)
+  =>: if(hit set-bot(s k assoc(b "tgt" hit.1)) if(seq(b.load) set-bot(s k assoc(b "mode" "haul")) set-bot(s k toward(b (cx(home) + 1.5) (cz(home) + 1.5) 0.05))))
+
+defn bot-take(s k b):
+  tx =: cx(b.tgt) + 0.5
+  tz =: cz(b.tgt) + 0.5
+  nb =: toward(b tx tz 0.06)
+  if ((nb.x == tx) && (nb.z == tz) && zero?(mod(s.t 3))):
+    set-bot: take-top(s b.tgt) k assoc(nb "load" conj(b.load peek(stack(s b.tgt))))
+    set-bot: s k nb
+
+defn bot-step(s k):
+  b =: nth(s.bots k)
+  home =: near-inlet(s b.x b.z)
+  cond:
+    nil?(home): set-bot(s k toward(b (s.p.x + 0.8) (s.p.z + 0.8) 0.05))
+    (b.mode == "haul"): bot-haul(s k b home)
+    (count(b.load) >= 8): set-bot(s k assoc(b "mode" "haul"))
+    (nil?(b.tgt) || empty?(stack(s b.tgt))): bot-seek(s k b home)
+    else: bot-take(s k b)
+
+# ---- a tick ----
+
+defn left(s): reduce(+ 0 map(count s.cells))
+defn busy(s): count(s.load) + reduce(+ 0 map(\(count(_.load)) s.bots)) + reduce(+ 0 map(\(count(_.q) + if(_.item 1 0)) vals(s.belt)))
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + 1) "msg-t" max(0 (s.msg-t - 1)) "snd" vector())
+  s =: suck(walk(s in) in)
+  s =: lay(keys-step(s in))
+  s =: reduce(belt-step s sort(keys(s.belt)))
+  s =: reduce(bot-step s range(count(s.bots)))
+  s =: assoc(s "fly" filterv(\(_.t < 1) mapv(\(assoc(_ "t" (_.t + 0.1))) s.fly)))
+  s =: if((not(s.won) && zero?(s.left) && zero?(busy(s))) ring(ring(ring(assoc(s "won" s.t) "ding" 1 0.6) "ding" 1.26 0.6) "ding" 1.5 0.6) s)
+  s =: if((s.dirty || (own(s) != s.dig-at)) assoc(s "dig" digits-view(near-tops(s)) "dig-at" own(s)) s)
+  s =: if(s.dirty redraw(s) s)
+  =>: if(seq(s.snd) apply(fx s map(\(hash-map("sound" _.0 "pitch" _.1 "volume" _.2)) take(3 s.snd))) s)
+
+# ---- drawing ----
+
+defn jit(i k m): (mod(((i * 7919) + (k * 104729) + (m * 31)) 1000) / 1000.0) - 0.5
+defn size-of(n): if((n < 10) 0.34 0.46)
+# Where a number lies: [x y z yaw size].
+defn lie(i k n):
+  sz =: size-of(n)
+  =>: vector((cx(i) + 0.5 + (jit(i k 1) * 0.36)) ((k * 0.4) + (sz / 2)) (cz(i) + 0.5 + (jit(i k 2) * 0.36)) (jit(i k 3) * 0.7) sz)
+
+MOSAIC =:: ['#d8c9a0', '#7fb3a8', '#e0b060', '#c97a5a', '#8fa0c8']
+defn tile-color(s i):
+  x =: cx(i)
+  z =: cz(i)
+  ring =: int(floor(sqrt(sqr(x - 11.5) + sqr(z - 7.5))))
+  =>: if(clear?(s i) nth(MOSAIC mod((ring + if(even?(x + z) 0 2)) 5)) if(even?(x + z) '#3c362e' '#423b32'))
+
+defn batch(items mesh color): hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) items)) "mesh" mesh "rots" mapv(\(_.3) items) "scales" mapv(\(_.4) items) "color" color)
+
+defn lies-of(s i): map-indexed(\(conj(lie(i _1 _2) _2)) stack(s i))
+defn of-kind(all k): filterv(\(place(_.5) == k) all)
+
+# What changes only when a number moves is drawn again only then, and kept in the state.
+defn redraw(s):
+  all =: mapcat(\(lies-of(s _)) range(W * H))
+  cells =: range(W * H)
+  floor-b =: hash-map("meshes" vec(mapcat(\(vector((cx(_) + 0.5) 0 (cz(_) + 0.5))) cells)) "mesh" "plane" "scale" 0.97 "colors" mapv(\(tile-color(s _)) cells))
+  draw =: vector(floor-b batch(of-kind(all "ev") "cube" COLOR.ev) batch(of-kind(all "od") "cube" COLOR.od) assoc(batch(of-kind(all "pr") "cube" COLOR.pr) "unlit" true) batch(of-kind(all "sq") "cylinder" COLOR.sq))
+  =>: assoc(s "draw" draw "dirty" false "left" count(all))
+
+# The digits, cut as seven strokes: a top, b c right, d bottom, e f left, g middle.
+SEG =:: ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg']
+# A stroke's place in a digit [u v] and whether it lies across.
+STROKE =:: {a: [0, 1, true], g: [0, 0, true], d: [0, -1, true], b: [0.5, 0.5, false], c: [0.5, -0.5, false], f: [-0.5, 0.5, false], e: [-0.5, -0.5, false]}
+
+# The strokes of number n on top of a block lying at [x y z yaw size]: [x y z yaw across?] each.
+defn stroke-at(l u off ch):
+  st =: get(STROKE str(ch))
+  c =: clojure::math/cos(l.3)
+  sn =: clojure::math/sin(l.3)
+  lx =: off + (st.0 * u)
+  lz =: 0 - (st.1 * u)
+  =>: vector((l.0 + (lx * c) + (lz * sn)) (l.1 + (l.4 / 2) + 0.01) ((l.2 - (lx * sn)) + (lz * c)) l.3 st.2 u)
+
+defn digit-strokes(l digits k):
+  u =: l.4 * 0.2
+  off =: if((count(digits) == 1) 0 ((k - 0.5) * u * 1.9))
+  =>: map(\(stroke-at(l u off _)) nth(SEG nth(digits k)))
+
+defn strokes(l n):
+  digits =: if((n < 10) vector(n) vector(quot(n 10) mod(n 10)))
+  =>: mapcat(\(digit-strokes(l digits _)) range(count(digits)))
+
+defn digits-view(lies):
+  st =: vec(mapcat(\(strokes(_.0 _.1)) lies))
+  =>: hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) st)) "mesh" "cube" "rots" mapv(\(_.3) st) "scales" vec(mapcat(\(if(_.4 vector(_.5 0.01 (_.5 * 0.28)) vector((_.5 * 0.28) 0.01 _.5))) st)) "color" "#14161c" "unlit" true)
+
+# The numbers near enough to read: the top of each stack round you.
+defn near-tops(s):
+  x =: int(floor(s.p.x))
+  z =: int(floor(s.p.z))
+  cells =: for([dz range(-5 3) dx range(-5 6)] vector((x + dx) (z + dz)))
+  ok =: filter(\(in?(_.0 _.1) && seq(stack(s idx(_.0 _.1)))) cells)
+  =>: map(\(vector(lie(_ (count(stack(s _)) - 1) peek(stack(s _))) peek(stack(s _)))) map(\(idx(_.0 _.1)) ok))
+
+defn block(n x y z):
+  k =: place(n)
+  =>: hash-map("mesh" if((k == "sq") "cylinder" "cube") "pos" vector(x y z) "scale" size-of(n) "color" get(COLOR k) "unlit" (k == "pr"))
+
+defn belt-view(s i):
+  b =: get(s.belt i)
+  x =: cx(i) + 0.5
+  z =: cz(i) + 0.5
+  d =: b.d
+  slide =: mod((s.t * 0.05) 1) - 0.5
+  base =: hash-map("mesh" "cube" "pos" vector(x 0.04 z) "scale" vector(0.9 0.08 0.9) "color" "#262a33")
+  arrow =: when(d hash-map("mesh" "cube" "pos" vector((x + (d.0 * slide)) 0.09 (z + (d.1 * slide))) "scale" vector(if(zero?(d.0) 0.5 0.12) 0.02 if(zero?(d.0) 0.12 0.5)) "color" "#59606e"))
+  t =: when(b.item next-cell(b i))
+  to =: if(t vector((t.0 - cx(i)) (t.1 - cz(i))) vector(0 0))
+  item =: when(b.item block(b.item (x + (to.0 * min(1 b.p))) (0.1 + (size-of(b.item) / 2)) (z + (to.1 * min(1 b.p)))))
+  mouth =: when(b.inlet vector(hash-map("mesh" "cylinder" "pos" vector(x 0.3 z) "scale" vector(0.95 0.6 0.95) "color" "#3fd0c0") hash-map("mesh" "cylinder" "pos" vector(x 0.62 z) "scale" vector(0.7 0.04 0.7) "color" "#0c1014") hash-map("mesh" "cube" "pos" vector(x (0.7 + (min(24 count(b.q)) * 0.03)) z) "scale" vector(0.2 (0.02 + (min(24 count(b.q)) * 0.06)) 0.2) "color" "#3fd0c0" "unlit" true)))
+  gate =: when((b.sift && d) vector(hash-map("mesh" "cube" "pos" vector(x 0.75 z) "scale" vector(if(zero?(d.0) 1 0.12) 0.14 if(zero?(d.0) 0.12 1)) "color" get(COLOR b.sift) "unlit" true) hash-map("mesh" "cube" "pos" vector((x - (d.1 * b.side * 0.5)) 0.4 (z + (d.0 * b.side * 0.5))) "scale" vector(0.14 0.8 0.14) "color" get(COLOR b.sift) "unlit" true)))
+  =>: remove(nil? concat(vector(base arrow item) mouth gate))
+
+defn part(mesh pos scale color): hash-map("mesh" mesh "pos" pos "scale" scale "color" color)
+defn lit(m): assoc(m "unlit" true)
+
+defn chute-view(s i):
+  kind =: get(CHUTES i)
+  x =: cx(i) + 0.5
+  bob =: 0.12 * clojure::math/sin((s.t * 0.05) + i)
+  shape =: if((kind == "sq") "cylinder" "cube")
+  found =: map-indexed(\(lit(assoc(part("cylinder" vector(((x - 1.2) + (_1 * 0.3)) 1.75 0.2) vector(0.24 0.06 0.24) COLOR.sq) "rot" vector(1.57 0 0)))) s.case)
+  box =: part("cube" vector(x 0.7 0.5) vector(1.6 1.4 1) "#20232b")
+  top =: lit(part("cube" vector(x 1.42 0.5) vector(1.7 0.08 1.1) get(COLOR kind)))
+  hole =: part("cube" vector(x 0.5 1.02) vector(1 0.8 0.06) "#07080b")
+  sign =: lit(assoc(part(shape vector(x (2.3 + bob) 0.5) 0.6 get(COLOR kind)) "rot" (s.t * 0.02)))
+  lamp =: hash-map("light3d" true "pos" vector(x 1.6 1.6) "color" get(COLOR kind) "range" 4.5 "energy" 1.2)
+  =>: concat(vector(box top hole sign lamp) when((kind == "sq") found))
+
+defn you-view(s):
+  p =: s.p
+  yaw =: clojure::math/atan2(p.fx p.fz)
+  pack =: map-indexed(\(lit(part("cube" vector(0 (0.5 + (_1 * 0.13)) -0.32) vector(0.3 0.11 0.2) get(COLOR place(_2))))) s.load)
+  body =: part("cylinder" vector(0 0.55 0) vector(0.5 1.1 0.5) "#e8e4d8")
+  head =: part("sphere" vector(0 1.3 0) 0.46 "#f4f0e6")
+  nozzle =: part("cube" vector(0 0.7 0.45) vector(0.16 0.16 0.6) if(s.laying "#3fd0c0" "#8a8f9c"))
+  lamp =: hash-map("light3d" true "pos" vector(0 1.8 0.4) "color" "#fff2d8" "range" 6 "energy" 1.1)
+  =>: hash-map("group" vec(concat(vector(body head nozzle lamp) pack)) "pos" vector(p.x 0 p.z) "rot" yaw)
+
+defn bot-view(s b):
+  hull =: part("sphere" vector(0 0.3 0) vector(0.6 0.35 0.6) "#3fd0c0")
+  fill =: lit(part("cube" vector(0 (0.5 + (count(b.load) * 0.03)) 0) vector(0.2 (0.02 + (count(b.load) * 0.06)) 0.2) "#fff2d8"))
+  =>: hash-map("group" vector(hull fill) "pos" vector(b.x 0 b.z))
+
+defn fly-view(s f):
+  tx =: or(f.tx s.p.x)
+  tz =: or(f.tz s.p.z)
+  =>: block(f.n (f.x + ((tx - f.x) * f.t)) (0.4 + (1.2 * clojure::math/sin(f.t * 3.14))) (f.z + ((tz - f.z) * f.t)))
+
+defn clock(t): str(quot(t 3600) ":" if((mod(quot(t 60) 60) < 10) "0" "") mod(quot(t 60) 60))
+defn label(text x y size color): hash-map("text" text "x" x "y" y "size" size "color" color)
+
+defn hud(s):
+  done =: s.total - s.left
+  near =: chute-near(s)
+  hint =:
+    cond:
+      (s.msg-t > 0): s.msg
+      (near && seq(s.load)): str("E gives the " get(NAME get(CHUTES near)) " numbers")
+      (inlet-near(s) && seq(s.load)): "E tips your load into the mouth"
+      (count(s.load) >= CAP): "Full. Carry it to a chute, blue even, orange odd, gold prime, violet square."
+      s.laying: "Laying belt behind you. B stops."
+      else: "Space sucks up, E empties"
+  shop =: str("B belt " PRICE.belt "   1 mouth " PRICE.inlet "   2 sieve " PRICE.sift " (2 rule, F arm)   3 sweeper " PRICE.bot "   X take up")
+  a =: label(str("coins " s.coins) 16 12 2 "#ffd24a")
+  b =: label(str("load " count(s.load) "/" CAP "  " apply(str interpose(" " s.load))) 16 40 1 "#e8e4d8")
+  c =: label(str("cleared " done " of " s.total "    " clock(or(s.won s.t))) 16 58 1 "#9aa3b5")
+  d =: label(str("even " s.got.ev "   odd " s.got.od "   prime " s.got.pr "   square " s.got.sq "/9   thrown back " s.oops) 16 76 1 "#9aa3b5")
+  e =: label(hint 16 (SH - 46) 1 "#f4f0e6")
+  f =: label(shop 16 (SH - 24) 1 "#9aa3b5")
+  g =: when(s.won label(str("The hall is clear, in " clock(s.won) ".") 250 200 3 "#ffd24a"))
+  =>: vector(a b c d e f g)
+
+defn view(s):
+  glow =: (s.total - s.left) / (s.total * 1.0)
+  amb =: 0.34 + (0.3 * glow)
+  cam =: hash-map("camera3d" vector(s.p.x 10 (s.p.z + 6.2)) "target" vector(s.p.x 0 (s.p.z - 0.6)) "fov" 50 "fog" hash-map("color" "#0b0c12" "near" 14 "far" 30))
+  sun =: hash-map("light3d" vector(-0.4 -1 -0.5) "color" vector((0.35 + (0.5 * glow)) (0.33 + (0.45 * glow)) (0.3 + (0.3 * glow))) "ambient" vector(amb amb (amb * 1.15)))
+  walls =: hash-map("meshes" vector((W / 2) 1.5 -0.2 -0.2 1.5 (H / 2) (W + 0.2) 1.5 (H / 2)) "mesh" "cube" "scales" vector(W 3 0.4 0.4 3 H 0.4 3 H) "color" "#2a2c36")
+  things =: concat(mapcat(\(belt-view(s _)) keys(s.belt)) mapcat(\(chute-view(s _)) keys(CHUTES)) vector(you-view(s)) map(\(bot-view(s _)) s.bots) map(\(fly-view(s _)) s.fly))
+  =>: vec(remove(nil? concat(vector(cam sun walls) s.draw vector(s.dig) things hud(s))))
