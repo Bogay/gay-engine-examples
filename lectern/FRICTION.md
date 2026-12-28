@@ -49,9 +49,9 @@ Severity as in Sprout's log.
 
 1. **A group can't be drawn half transparent** (medium)
    ([#462](https://github.com/Bogay/ysengine/issues/462)). Crossfades, builds fading in and
-   the toast all need it. Lectern walks every command and rewrites each colour's alpha
-   (`fade-cmd`); overlapping shapes show through each other, and anything it doesn't know
-   to rewrite stays opaque.
+   the toast all need it. Lectern walked every command and rewrote each colour's alpha;
+   overlapping shapes showed through each other, and anything it didn't know to rewrite
+   stayed opaque. Lectern now uses the engine's group `alpha`.
 2. **No second window** (medium) ([#467](https://github.com/Bogay/ysengine/issues/467)).
    A presenter's screen is the reason presenter apps exist. The relay route works (and
    lets a phone be the presenter), but it takes a relay, two processes, two windows placed
