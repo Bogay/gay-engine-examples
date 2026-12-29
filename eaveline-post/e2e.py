@@ -7,6 +7,7 @@
 It uses up the requests an address has in a minute, so a second run has to wait for the next one.
 """
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -86,4 +87,18 @@ expect("far too long a one", status, 413)
 last = [call("POST", "/v1/towns", {"town": TOWNS["edo", 0]}) for _ in range(2)]
 expect("the eleventh in a minute has to wait", ([s for s, _, _ in last], last[1][2]["retry-after"] is not None), ([200, 429], True))
 expect("reading goes on", call("GET", f"/v1/towns/{codes['edo', 0]}")[0], 200)
+
+# The operator's part, when the server's key is given here too.
+KEY = os.environ.get("ADMIN_KEY")
+if KEY:
+    ops = {"authorization": f"Bearer {KEY}"}
+    (place, season), code = next(iter(codes.items()))
+    status, body, _ = call("GET", f"/admin/towns?search={code.lower()}", headers=ops)
+    rows = json.loads(body)["rows"]
+    expect("the operator finds a town", (status, [r["code"] for r in rows], PLACES[place] in rows[0]["place"]["en"]), (200, [code], True))
+    before = json.loads(call("GET", "/admin", headers=ops)[1])["overview"]["towns"]
+    status, _, _ = call("POST", "/admin/towns/do/delete", {"id": code}, ops)
+    after = json.loads(call("GET", "/admin", headers=ops)[1])["overview"]["towns"]
+    expect("taken out, with its letters", (status, before[0]["value"] - after[0]["value"], before[1]["value"] - after[1]["value"]), (200, 1, len(TOWNS[place, season])))
+    expect("nobody else may", call("GET", "/admin/towns", headers={"authorization": "Bearer wrong"})[0] in (401, 403), True)
 sys.exit(expect.failed)
