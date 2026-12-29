@@ -8,62 +8,42 @@
 # A number from 0 to 1 for place i, the same every run (k picks which one).
 defn chance(i k): mod((det-sin((i * 12.9898) + (k * 78.233)) * 4375.85) 1)
 
-# ---- the shapes, made from round lumps [centre radii colour rough]
+# ---- the shapes, round lumps that melt together
 
-# How finely they are made, near to far: [sides rings] and the distance in
-# metres where the next takes over.
-FINENESS =:: {near: [12, 8], mid: [8, 5], far: [5, 3]}
+# How finely they are made, near to far: metres to a triangle's side in a shape
+# one metre high, and the distance where the next takes over.
+FINENESS =:: {near: 0.07, mid: 0.11, far: 0.17}
 PLANT-LOD =:: {mid: 45, far: 160}
 
-defn ring-point(fine c r rough j i):
-  up =: 3.14159 * (j / fine.1)
-  a =: 6.28319 * (i / fine.0)
-  # Rough by the angle, so that all three finenesses have the same bumps.
-  seed =: 40 * (c.0 + c.1 + c.2)
-  k =: 1 + (rough * 0.5 * det-sin(((3 * a) + seed)) * det-sin(((4 * up) + seed)))
-  n =: vector((det-sin(up) * det-cos(a)) det-cos(up) (det-sin(up) * det-sin(a)))
-  =>: vector(v3-add(c v3-mul(v3-scale(n k) r)) v3-norm(v3-mul(n vector((1 / r.0) (1 / r.1) (1 / r.2)))))
+LEAF =:: [0.3, 0.5, 0.29]
+LEAF2 =:: [0.36, 0.56, 0.3]
+DARK =:: [0.2, 0.4, 0.31]
+BARK =:: [0.5, 0.4, 0.33]
+GREY =:: [0.73, 0.7, 0.68]
 
-defn lump(fine l):
-  c r color rough =: l
-  =>: hash-map(
-    "points" vec(for([j range((fine.1 + 1)) i range((fine.0 + 1))] ring-point(fine c r rough j i)))
-    "color" color)
+# An egg round `at`, its half sizes `r`.
+defn lump(at r color): vector("color" color vector("move" at vector("scale" r ["sphere" 1])))
 
-defn lump-indices(fine):
-  vec:
-    mapcat identity:
-      for [j range(fine.1) i range(fine.0)]:
-        a =: (j * (fine.0 + 1)) + i
-        b =: a + fine.0 + 1
-        =>: vector(a (a + 1) b b (a + 1) (b + 1))
-
-# One mesh from some lumps. With `flat` each side keeps its own light, as a
-# boulder's do.
-defn lumps-mesh(name fine flat lumps):
-  parts =: mapv(partial(lump fine) lumps)
-  indices =: lump-indices(fine)
-  points =: vec(mapcat(\(_.points) parts))
-  many =: count(first(parts).points)
-  mesh =: hash-map(
-    "mesh-make" name
-    "positions" vec(mapcat(first points))
-    "colors" vec(mapcat(fn([p] apply(concat repeat(many p.color))) parts))
-    "indices" vec(mapcat(fn([n] map(\(_ + (n * many)) indices)) range(count(parts)))))
-  =>: if(flat mesh assoc(mesh "normals" vec(mapcat(second points))))
-
-LEAF =:: [0.3, 0.5, 0.29, 1]
-LEAF2 =:: [0.36, 0.56, 0.3, 1]
-DARK =:: [0.2, 0.4, 0.31, 1]
-BARK =:: [0.5, 0.4, 0.33, 1]
-GREY =:: [0.73, 0.7, 0.68, 1]
+# A stem. A mesh too coarse for it gets a thicker one, or it would have holes.
+defn stem(cell a b r): vector("color" BARK vector("capsule" a max(r (cell * 0.6)) b max((r * 0.8) (cell * 0.6))))
 
 # Every shape is one metre high or so; a plant's size scales it.
-PLANT-MESHES =::
-  pine:: vector([[0 0.33 0] [0.035 0.42 0.035] BARK 0] [[-0.2 0.8 0.06] [0.3 0.12 0.27] LEAF 0.1] [[0.2 0.84 -0.05] [0.29 0.13 0.27] LEAF 0.1] [[0.02 0.92 0.02] [0.27 0.12 0.25] LEAF2 0.1])
-  cypress:: vector([[0 0.08 0] [0.03 0.14 0.03] BARK 0] [[0 0.55 0] [0.11 0.48 0.11] DARK 0.12])
-  bush:: vector([[-0.3 0.25 0] [0.42 0.4 0.4] LEAF 0.12] [[0.3 0.2 0.12] [0.4 0.34 0.38] LEAF2 0.12] [[0.05 0.3 -0.22] [0.36 0.36 0.34] DARK 0.12])
-  boulder:: vector([[0 0.2 0] [0.62 0.55 0.5] GREY 0.5] [[0.5 0.08 0.25] [0.3 0.26 0.28] GREY 0.5])
+defn pine(cell):
+  crown =: vector("smooth-union" 0.05 lump([-0.2 0.8 0.06] [0.3 0.12 0.27] LEAF) lump([0.2 0.84 -0.05] [0.29 0.13 0.27] LEAF) lump([0.02 0.92 0.02] [0.27 0.12 0.25] LEAF2))
+  =>: vector("smooth-union" 0.04 crown stem(cell [0 -0.05 0] [0 0.5 0] 0.045) stem(cell [0 0.5 0] [-0.17 0.74 0.05] 0.03) stem(cell [0 0.5 0] [0.17 0.77 -0.04] 0.03))
+
+defn cypress(cell): vector("smooth-union" 0.04 stem(cell [0 -0.05 0] [0 0.2 0] 0.035) lump([0 0.4 0] [0.12 0.34 0.12] DARK) lump([0 0.68 0] [0.085 0.36 0.085] DARK))
+
+defn bush(cell): vector("smooth-union" 0.08 lump([-0.3 0.25 0] [0.42 0.4 0.4] LEAF) lump([0.3 0.2 0.12] [0.4 0.34 0.38] LEAF2) lump([0.05 0.3 -0.22] [0.36 0.36 0.34] DARK))
+
+# Two rocks grown together, each what two leaning blocks have in common.
+defn boulder(cell):
+  block =: fn([size rot] vector("rotate" rot vector("box" size.0 size.1 size.2)))
+  rock =: fn([at size rot] vector("move" at vector("rotate" rot vector("intersect" block(size [0 0 0]) block(v3-scale(size 1.05) [0.6 0.5 0.7])))))
+  =>: vector("color" GREY vector("smooth-union" 0.06 rock([0 0.15 0] [1.15 1 0.95] [0.3 0.4 0.2]) rock([0.52 0.05 0.25] [0.6 0.55 0.55] [0.2 1.1 -0.4])))
+
+# How each is made, and how much coarser than FINENESS says: a wide one needs fewer triangles.
+PLANTS =: hash-map("pine" [pine 1] "cypress" [cypress 1] "bush" [bush 1.9] "boulder" [boulder 2.4])
 
 # ---- the shapes made by turning a line round: [height radius] from the top
 # down, in a box of one metre around 0
@@ -88,9 +68,15 @@ defn turned-fx():
 # The mesh a plant has at a distance.
 defn plant-mesh(name far): if((far == "near") name str(name " " far))
 
+# A boulder's sides each keep their own light, so its mesh has no normals.
 defn plants-fx():
-  one =: fn([name far] lumps-mesh(plant-mesh(name far) get(FINENESS far) (name == "boulder") get(PLANT-MESHES name)))
-  =>: concat(turned-fx() for([name keys(PLANT-MESHES) far keys(FINENESS)] one(name far)))
+  one =:
+    fn(name far):
+      solid coarser =: get(PLANTS name)
+      cell =: get(FINENESS far) * coarser
+      mesh =: assoc(shape/blend(solid(cell) hash-map("cell" cell)) "mesh-make" plant-mesh(name far))
+      =>: if((name == "boulder") dissoc(mesh "normals") mesh)
+  =>: concat(turned-fx() for([name keys(PLANTS) far keys(FINENESS)] one(name far)))
 
 # ---- where they stand
 

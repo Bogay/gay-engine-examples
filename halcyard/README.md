@@ -42,8 +42,8 @@ over to the islet in under six minutes, through the same controls a player has.
 - **The grass is one `meshes` command that never changes** but for one point ahead of the camera. The
   vertex shader puts each tuft at the nearest place that repeats, reads the ground's height there
   from an image (`assets/land.png`, 16 bits in two colours) and shrinks it away on sand and rock.
-- **Pines, cypresses, bushes and boulders** (`src/22-plants.ys`) are round lumps made in YS, each at
-  three finenesses that `lod` picks between. Where they stand is worked out at the start, in groves,
+- **Pines, cypresses, bushes and boulders** (`src/22-plants.ys`) are round lumps that melt together,
+  made with the `shape` plugin at three finenesses that `lod` picks between. Where they stand is worked out at the start, in groves,
   clear of the paths and the things.
 - **Shadows reach 420 m** in three cascades, so the hill's own shadow shows from the beach and
   the visitor's hat still has a sharp one.
