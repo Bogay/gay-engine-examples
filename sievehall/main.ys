@@ -100,11 +100,13 @@ defn plant(cells k):
 
 defn config()::
   title: Sievehall
+  engine: '0.8'
   about: 'A hall buried in numbers. Suck them up, carry them to their chutes, then build a line that sifts them for you.'
   width:: SW
   height:: SH
   tick-rate: 60
   background: '#0b0c12'
+  requires: [postfx]
 
 defn init(env):
   s =::
@@ -663,19 +665,12 @@ defn hud(s):
   cross =: label("+" ((SW / 2) - 4) ((SH / 2) - 8) 1 "#fff2d8")
   =>: vector(a b c d e f g aimed cross)
 
-# Shafts of light: each pixel looks 24 steps toward where the sun shows and gathers the open air it
-# finds there, less the farther off, so the piles between cut the light into beams.
-defshader shafts(uv color):
-  sun =: param(vec3)
-  p =: screen-pos((cam-pos + (sun * 500)))
-  c =: sample(uv)
-  step =: (p.xy - uv) / 24
-  # Each pixel starts its steps a little apart from its neighbours, which hides the steps as grain.
-  off =: fract((sin(dot(xy vec2(12.9898 78.233))) * 43758.5))
-  lit =: reduce(fn([acc i] (acc + (smoothstep(34 54 depth((uv + (step * (i + off))))) * (1 - (i / 24))))) 0 range(24))
-  near =: 1 - smoothstep(0 1.1 distance(uv p.xy))
-  glow =: if((p.z > 0) ((lit / 24) * near * power) 0)
-  =>: vec4((c.rgb + (vec3(1 0.74 0.4) * glow)) c.a)
+# Air thick enough for the pillars and piles to cut the sun into beams, dark corners between the
+# blocks, and smooth edges.
+EFFECTS =::
+  ao: {radius: 0.6, distance: 40}
+  shafts: {power: 0.75, density: 0.03, forward: 0.93}
+  fxaa: true
 
 defn view(s):
   glow =: (s.total - s.left) / (s.total * 1.0)
@@ -688,6 +683,5 @@ defn view(s):
   # Pillars far taller than the hall stand along its walls.
   piers =: hash-map("meshes" vec(concat(mapcat(\(vector(_ 24 -2.5 _ 24 (H + 2.5))) range(0 (W + 1) 12)) mapcat(\(vector(-2.5 24 _ (W + 2.5) 24 _)) range(12 H 12)))) "mesh" "cube" "texture" "stone" "scale" vector(3.4 48 3.4) "color" "#7a746a")
   things =: concat(mapcat(\(belt-view(s _)) keys(s.belt)) mapcat(\(chute-view(s _)) keys(CHUTES)) you-view(s) map(\(bot-view(s _)) s.bots) map(\(fly-view(s _)) s.fly))
-  rays =: hash-map("post" "shafts" "params" hash-map("sun" vector(0.77 0.41 0.49) "power" 1.1))
-  world =: vec(remove(nil? concat(vector(cam sun walls piers) apply(concat vals(s.draw)) s.dig things vector(rays))))
-  =>: vec(concat(vector(hash-map("group" world)) hud(s)))
+  world =: vec(remove(nil? concat(vector(cam sun walls piers) apply(concat vals(s.draw)) s.dig things)))
+  =>: vec(concat(vector(postfx/scene(world EFFECTS)) hud(s)))
