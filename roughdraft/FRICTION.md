@@ -84,12 +84,12 @@ Severity as in Sprout's log.
 2. **The Yarn box skips a line on a click anywhere** (medium)
    ([#424](https://github.com/Bogay/ysengine/issues/424)). Starting a drag in the tray or
    clicking a tab moved the dialogue on. The game hides presses outside the box from
-   `dlg-update`. Same issue: a translated line must repeat its speaker (`'TODO: ...'`, in
+   `dlg/update`. Same issue: a translated line must repeat its speaker (`'TODO: ...'`, in
    quotes because of the `: `), which the docs don't say; the first Chinese run had no name
    on any line.
 3. **The Yarn box lays its line out every frame** (medium)
    ([#425](https://github.com/Bogay/ysengine/issues/425)). 1.5 ms of the game's 2.2 ms per
-   update is `rich-layout` called from `dlg-view` for a line that hasn't changed. The rich
+   update is `rich-layout` called from `dlg/view` for a line that hasn't changed. The rich
    text docs recommend keeping the layout; the plugin doesn't.
 4. **No way to read where the music is** (medium for anything rhythmic)
    ([#426](https://github.com/Bogay/ysengine/issues/426)). The beat is counted from the

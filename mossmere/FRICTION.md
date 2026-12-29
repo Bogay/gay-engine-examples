@@ -71,12 +71,12 @@ costs real time or needs a workaround in every game of this kind, **low** is pol
    `run`, `shot` and `test` starts with `warning: plugin yarn was made for GAY Engine 0.1;
    this is 0.2.0, which may have changed what it uses`. The game author can't fix it, and a
    player sees it too.
-2. **The dialogue box only listens to its own keys** (medium) ([#395](https://github.com/Bogay/ysengine/issues/395)). `dlg-update`
+2. **The dialogue box only listens to its own keys** (medium) ([#395](https://github.com/Bogay/ysengine/issues/395)). `dlg/update`
    advances on Space, Enter, Z or a click (an undocumented `"next"` option changes that
    list) and moves between options on Up, Down, W and S, never the game's input actions:
    a gamepad can't pick an option and rebinds are ignored. Workaround (`as-dialogue-keys`
    in `src/50-play.ys`): turn the game's `use`, `up` and `down` actions into those keys
-   before calling `dlg-update`.
+   before calling `dlg/update`.
 3. **Translated lines keep Yarn's ASCII "Name: "** (low) ([#395](https://github.com/Bogay/ysengine/issues/395)). A Chinese
    translation naturally writes `雀兒：早安`, with a fullwidth colon; then no speaker is
    split off and the name isn't coloured. With `雀兒: 早安` it works, but in YAML that value

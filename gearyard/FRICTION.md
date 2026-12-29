@@ -68,5 +68,5 @@ graph of the engine's `anim-graph` plugin, and the band has its own (`animations
   from `init`, its retry and the fallback table are gone, and tests see real lengths.
 - The editor's Graphs tool draws both graphs and lights the robot's state while playing.
 
-One thing to know: a state only `ag-go` reaches is reported by `ag-check` as unreachable,
+One thing to know: a state only `ag/go` reaches is reported by `ag/check` as unreachable,
 so the win's dance is a trigger from any state (`from: '*'`) instead.

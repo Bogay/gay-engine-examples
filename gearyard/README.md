@@ -25,7 +25,7 @@ the same controls a player has, in about 15 seconds. The tests and the screensho
 - **Animation graphs** (the engine's `anim-graph` plugin): which clip plays when is data,
   `animations/robot.yaml`, not code. The game sets the robot's params (speed, on the ground,
   stride rate) and fires triggers (jump, the emotes, dance); the graph picks the states, and
-  `src/20-anim.ys` steps it (`ag-step`) and draws its layers (`ag-layers`) as the mesh's
+  `src/20-anim.ys` steps it (`ag/step`) and draws its layers (`ag/layers`) as the mesh's
   `anim: [[clip time weight] ...]`. Every change crossfades, an interrupted fade never snaps,
   and the HUD shows the blend as it happens. Open the editor's Graphs tool to see the graph.
 - **Walking eases into running**: the move state is a blend space on speed, Walking and
