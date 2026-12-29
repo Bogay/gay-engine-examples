@@ -1,0 +1,450 @@
+!ys-0
+
+# Podbinder: you are the scheduler of a small Kubernetes cluster. Pods wait in Pending until you bind
+# each to a node. A node takes a pod by its requests, but what the pod then uses is another matter,
+# and the users notice only what is slow or fails. The cluster is simulated here: nothing talks to a
+# real API server.
+
+SW =: 960
+SH =: 540
+DT =: 0.1
+LAST =: 300
+# The service level objective: 95 requests in a hundred, counted over the last two minutes.
+ALLOW =: 0.05
+SEP =:: ': '
+
+SVC =::
+  web: {req-cpu: 300, req-mem: 256, lim-cpu: 500, lim-mem: 512, cap: 50, tol: true, color: '#5aa9e6'}
+  api: {req-cpu: 500, req-mem: 512, lim-cpu: 800, lim-mem: 1024, cap: 40, color: '#7bc67b'}
+  db: {req-cpu: 1000, req-mem: 3072, lim-cpu: 2000, lim-mem: 4096, cap: 400, zone: a, color: '#d9a441'}
+  job: {req-cpu: 100, req-mem: 128, lim-cpu: 2000, lim-mem: 1024, job: true, tol: true, color: '#b07cd8'}
+
+defn config()::
+  title: Podbinder
+  about: 'You are the scheduler. Bind Pending pods to nodes and keep the error budget through a five minute peak.'
+  width:: SW
+  height:: SH
+  tick-rate: 60
+  background: '#10131a'
+
+defn node-new(name zone spot ready): hash-map("name" name "zone" zone "spot" spot "ready" ready "cpu" 4000 "mem" 8192 "boot" if(ready 0 8) "down" 0 "images" {})
+defn pod-new(id kind node phase): hash-map("id" id "svc" kind "node" node "phase" phase "left" 0 "restarts" 0 "work" 0 "since" 0 "lost" 0)
+defn pod-name(p): str(p.svc "-" p.id)
+
+defn init(env):
+  nodes =: vector(node-new("a1" "a" false true) node-new("b1" "b" false true) node-new("b2" "b" true true))
+  pods =: vector(pod-new(1 "db" "a1" "running") pod-new(2 "web" "a1" "running") pod-new(3 "web" "b1" "running") pod-new(4 "api" "a1" "running") pod-new(5 "api" "b1" "running"))
+  s =: hash-map("t" 0 "tick" 0 "rps" 60 "nodes" nodes "pods" pods "next" 6 "names" 1 "events" vector() "sel" nil "rules" {} "unlocked" false "bill" 0 "acc" vector(0 0) "win" vector() "hp" 1.0 "paused" false "over" nil "n" {} "stat" {} "ok" {} "good" 1.0 "scaled" -99)
+  =>: measure(note(s "Normal" "Started" "You are kube-scheduler. Pods in Pending wait for you."))
+
+# What the cluster is like
+
+defn kind(p): get(SVC p.svc)
+defn node-by(s name): first(filter(\((_.name == name)) s.nodes))
+defn on(s name): filterv(\((_.node == name)) s.pods)
+defn pending(s): filterv(\((_.phase == "pending")) s.pods)
+defn node-ready?(s name): boolean(get(node-by(s name) "ready"))
+defn serving?(s p): (p.phase == "running") && node-ready?(s p.node)
+defn total(xs): reduce(+ 0 xs)
+defn req-of(s n k): total(map(\(get(kind(_) k)) on(s n.name)))
+
+defn note(s type reason text): assoc(s "events" vec(take-last(7 conj(s.events vector(int(s.t) type reason text)))))
+
+# How busy a pod of a service is, from 0 to 1 and beyond: the requests a second that fall to it over
+# what one pod can serve.
+defn util(s p): (s.rps * 1.0) / (max(1 get(s.n p.svc 0)) * get(kind(p) "cap" 1))
+
+defn use-cpu(s p):
+  v =: kind(p)
+  r =:
+    cond:
+      (p.phase != "running"): 30
+      v.job: 1800
+      else: v.lim-cpu * (0.1 + (0.9 * min(1 util(s p))))
+  =>: r
+
+defn use-mem(s p):
+  v =: kind(p)
+  r =:
+    cond:
+      (p.phase != "running"): 40
+      v.job: 600
+      else: v.lim-mem * (0.4 + (0.5 * min(1 util(s p))))
+  =>: r
+
+# Why a node will not take a pod, in the scheduler's own words, or nil when it will.
+defn why-not(s p n):
+  v =: kind(p)
+  r =:
+    cond:
+      not(n.ready): "node(s) were not ready"
+      n.drain: "node(s) were unschedulable"
+      (n.spot && not(v.tol)): "node(s) had untolerated taint spot=true:NoSchedule"
+      (v.zone && (v.zone != n.zone)): "node(s) had volume node affinity conflict"
+      ((req-of(s n "req-cpu") + v.req-cpu) > n.cpu): "Insufficient cpu"
+      ((req-of(s n "req-mem") + v.req-mem) > n.mem): "Insufficient memory"
+      else: nil
+  =>: r
+
+defn fits(s p): filterv(\(nil?(why-not(s p _))) s.nodes)
+defn reasons(s p):
+  fr =: frequencies(remove(nil? map(\(why-not(s p _)) s.nodes)))
+  =>: str("0/" count(s.nodes) " nodes are available" SEP apply(str interpose(", " map(\(str(val(_) " " key(_))) fr))) ".")
+
+# Binding and evicting
+
+defn swap-pod(s p): assoc(s "pods" mapv(\(if((_.id == p.id) p _)) s.pods))
+defn swap-node(s n): assoc(s "nodes" mapv(\(if((_.name == n.name) n _)) s.nodes))
+
+defn bind(s p n):
+  why =: why-not(s p n)
+  cached =: get(n.images p.svc)
+  bound =: swap-node(swap-pod(s assoc(p "node" n.name "phase" "creating" "left" if(cached 1.0 4.0))) assoc-in(n vector("images" p.svc) true))
+  =>: if(why note(s "Warning" "FailedScheduling" str(pod-name(p) SEP why)) note(bound "Normal" "Scheduled" str("Successfully assigned " pod-name(p) " to " n.name if(cached "" ", pulling image"))))
+
+# An evicted pod is gone; its ReplicaSet or Job makes another, which waits in Pending.
+defn fresh(s p): assoc(pod-new(s.next p.svc nil "pending") "since" s.t)
+defn evict(s p why): note(assoc(s "pods" conj(filterv(\((_.id != p.id)) s.pods) fresh(s p)) "next" (s.next + 1)) "Normal" why str(pod-name(p) " from " p.node))
+
+defn buy(s zone spot):
+  name =: str(zone (s.names + 1) if(spot "s" ""))
+  full =: (count(s.nodes) >= 6)
+  =>: if(full note(s "Warning" "ScaleUpFailed" "max node group size reached (6)") note(assoc(s "nodes" conj(s.nodes node-new(name zone spot false)) "names" (s.names + 1)) "Normal" "TriggeredScaleUp" str("node " name " in zone " zone " is provisioning")))
+
+defn drain(s n): reduce(\(evict(_1 _2 "Evicted")) swap-node(s assoc(n "drain" true)) on(s n.name))
+
+# Traffic and what the script of the five minutes brings
+
+defn traffic(t):
+  base =:
+    cond:
+      (t < 100): 60
+      (t < 160): 60 + ((t - 100) * 4)
+      (t < 240): 300
+      else: max(120 (300 - ((t - 240) * 3)))
+  =>: base + (10 * clojure::math/sin(t / 7.0))
+
+defn due?(s at): (s.t >= at) && ((s.t - DT) < at)
+defn job(s n): reduce(\(assoc(_1 "pods" conj(_1.pods assoc(pod-new(_1.next "job" nil "pending") "since" _1.t)) "next" (_1.next + 1))) s range(n))
+defn has-db?(s n): boolean(some(\((_.svc == "db")) on(s n.name)))
+# The node that fails is the fullest one that is neither spot nor the database's.
+defn busiest(s): last(sort-by(\(count(on(s _.name))) filter(\((_.ready && not(_.spot) && not(has-db?(s _)))) s.nodes)))
+defn fail(s n): note(swap-node(s assoc(n "ready" false "down" 45)) "Warning" "NodeNotReady" str("node " n.name " stopped posting status"))
+defn reclaim(s): reduce(\(drain(_1 node-by(_1 _2.name))) s filter(\(_.spot) s.nodes))
+
+defn script(s):
+  r =:
+    cond:
+      due?(s 45): note(job(s 3) "Normal" "SuccessfulCreate" "CronJob report made 3 pods. They ask 100m and use far more.")
+      due?(s 100): note(s "Normal" "Traffic" "The evening peak begins. HPA will ask for more replicas.")
+      due?(s 150): note(assoc(s "unlocked" true) "Normal" "Unlocked" "Keys 1 2 3 turn on LeastAllocated, PodTopologySpread, Cluster Autoscaler.")
+      (due?(s 170) && busiest(s)): fail(s busiest(s))
+      due?(s 200): note(job(s 4) "Normal" "SuccessfulCreate" "CronJob report made 4 pods.")
+      due?(s 235): note(s "Warning" "SpotInterruption" "Spot nodes are reclaimed in 10 seconds.")
+      due?(s 245): note(reclaim(s) "Warning" "SpotReclaimed" "Spot nodes drained.")
+      else: s
+  =>: r
+
+# ReplicaSets and the autoscaler of pods
+
+defn want(s name):
+  r =:
+    cond:
+      (name == "web"): max(2 int(clojure::math/ceil(s.rps / 35.0)))
+      (name == "api"): max(2 int(clojure::math/ceil(s.rps / 28.0)))
+      else: 1
+  =>: r
+
+defn of(s name): filterv(\((_.svc == name)) s.pods)
+defn add-pod(s name): assoc(s "pods" conj(s.pods assoc(pod-new(s.next name nil "pending") "since" s.t)) "next" (s.next + 1))
+# Scaling down takes a Pending pod before a running one, and the newest first.
+defn drop-pod(s name):
+  gone =: last(sort-by(\(vector(if((_.phase == "pending") 1 0) _.id)) of(s name)))
+  =>: assoc(s "pods" filterv(\((_.id != gone.id)) s.pods))
+
+defn replicas(s name):
+  have =: count(of(s name))
+  need =: want(s name)
+  # Scaling down waits until the traffic is well under what the pods can take, or it would flap.
+  slack =: want(assoc(s "rps" (s.rps * 1.2)) name)
+  r =:
+    cond:
+      (have < need): add-pod(s name)
+      (have > slack): drop-pod(s name)
+      else: s
+  =>: r
+
+defn reconcile(s): reduce(replicas s ["web" "api" "db"])
+
+# Time passing for pods and nodes
+
+defn press(s name): get-in(s vector("stat" name "press") 1.0)
+
+defn pod-tick(s p):
+  left =: p.left - DT
+  r =:
+    cond:
+      (p.phase == "creating"): if((left <= 0) assoc(p "phase" "running" "left" 0) assoc(p "left" left))
+      (p.phase == "crash"): if((left <= 0) assoc(p "phase" "running" "left" 0) assoc(p "left" left))
+      ((p.phase == "running") && not(node-ready?(s p.node))): assoc(p "lost" (p.lost + DT))
+      ((p.phase == "running") && get(kind(p) "job")): assoc(p "work" (p.work + (DT / press(s p.node))))
+      else: p
+  =>: r
+
+defn finished?(p): get(kind(p) "job") && (p.work >= 25)
+defn lost?(p): p.lost >= 2
+
+defn node-tick(n):
+  r =:
+    cond:
+      (n.boot > 0): assoc(n "boot" (n.boot - DT) "ready" ((n.boot - DT) <= 0))
+      (n.down > 0): assoc(n "down" (n.down - DT) "ready" ((n.down - DT) <= 0))
+      else: n
+  =>: r
+
+defn timers(s):
+  s =: assoc(s "pods" mapv(\(pod-tick(s _)) s.pods) "nodes" mapv(node-tick s.nodes))
+  done =: filterv(finished? s.pods)
+  s =: assoc(s "pods" filterv(\(not(finished?(_))) s.pods) "bill" (s.bill - (15 * count(done))))
+  s =: if(seq(done) note(s "Normal" "Completed" str(count(done) " report job(s) done, 15 off the bill each")) s)
+  s =: reduce(\(evict(_1 _2 "NodeLost")) s filterv(lost? s.pods))
+  =>: assoc(s "nodes" filterv(\(not((_.drain && empty?(on(s _.name))))) s.nodes))
+
+# What the users get
+
+defn node-stat(s n):
+  ps =: on(s n.name)
+  cpu =: total(map(\(use-cpu(s _)) ps))
+  =>: hash-map("cpu-req" req-of(s n "req-cpu") "mem-req" req-of(s n "req-mem") "cpu" cpu "mem" total(map(\(use-mem(s _)) ps)) "press" max(1.0 (cpu / (n.cpu * 1.0))))
+
+# The share of a pod's requests that come back in time. A pod with more to do than it can serve drops
+# the rest. A node a little over its cores is only slower; from 115% on, more and more come back late.
+defn served(s p):
+  pr =: press(s p.node)
+  late =: min(1.0 max(0.0 (pr - 1.15)))
+  =>: min(1.0 (1.0 / util(s p))) * (1 - late)
+
+defn ok-of(s name):
+  ps =: filterv(\(serving?(s _)) of(s name))
+  =>: if(empty?(ps) 0.0 min(1.0 (total(map(\(served(s _)) ps)) / count(ps))))
+
+defn p99(s): int((40 * press-max(s "web") * press-max(s "web")) + (60 * press-max(s "api") * press-max(s "api")) + (20 * press-max(s "db")))
+defn press-max(s name): reduce(max 1.0 map(\(press(s _.node)) filter(\(serving?(s _)) of(s name))))
+
+defn account(s):
+  acc =: vector((s.acc.0 + (s.rps * DT)) (s.acc.1 + (s.rps * DT * (1 - s.good))))
+  turn =: int(s.t) != int(s.t - DT)
+  win =: if(turn vec(take-last(120 conj(s.win acc))) s.win)
+  all =: total(map(first win))
+  bad =: total(map(second win))
+  =>: assoc(s "acc" if(turn vector(0 0) acc) "win" win "hp" if((all > 0) (1 - (bad / (ALLOW * all))) s.hp))
+
+defn measure(s):
+  s =: assoc(s "n" frequencies(map(\(_.svc) filter(\(serving?(s _)) s.pods))))
+  s =: assoc(s "stat" into({} map(\(vector(_.name node-stat(s _))) s.nodes)))
+  # A request passes all three tiers, and the worst of them decides whether it comes back in time.
+  ok =: into({} map(\(vector(_ ok-of(s _))) ["web" "api" "db"]))
+  =>: assoc(s "ok" ok "good" min(get(ok "web") get(ok "api") get(ok "db")))
+
+# A node whose pods use more memory than it has kills the greediest of them.
+defn oom-node(s n):
+  over =: get-in(s vector("stat" n.name "mem") 0) > n.mem
+  p =: last(sort-by(\(use-mem(s _)) filter(\((_.phase == "running")) on(s n.name))))
+  dead =: when(p assoc(p "phase" "crash" "restarts" (p.restarts + 1) "left" min(40 (5 * (p.restarts + 1))) "work" 0))
+  =>: if((over && p) note(swap-pod(s dead) "Warning" "OOMKilling" str("Memory cgroup out of memory on " n.name SEP "killed " pod-name(p))) s)
+
+defn oom(s): reduce(oom-node s s.nodes)
+
+# The three rules you may switch on in the second half. They see requests, as the real ones do, not use.
+
+defn alloc(s n): req-of(s n "req-cpu") / (n.cpu * 1.0)
+defn same(s p n): count(filter(\((_.svc == p.svc)) on(s n.name)))
+defn score(s p n): vector(if(get(s.rules "2") same(s p n) 0) alloc(s n))
+
+defn auto-one(s p0):
+  p =: pod-by(s p0.id)
+  =>: if((p && seq(fits(s p))) bind(s p first(sort-by(\(score(s p _)) fits(s p)))) s)
+defn auto-bind(s): reduce(auto-one s pending(s))
+
+defn stuck(s): first(filter(\((empty?(fits(s _)) && ((s.t - _.since) > 5))) pending(s)))
+defn auto-scale(s):
+  p =: stuck(s)
+  ok =: p && ((s.t - s.scaled) > 10) && (count(s.nodes) < 6) && every?(\(_.ready) s.nodes)
+  =>: if(ok assoc(buy(s get(kind(p) "zone" "b") false) "scaled" s.t) s)
+
+defn auto(s):
+  beat =: int(s.t * 2) != int((s.t - DT) * 2)
+  s =: if((beat && get(s.rules "1")) auto-bind(s) s)
+  =>: if((beat && get(s.rules "3")) auto-scale(s) s)
+
+defn cost(s): total(map(\(if(_.spot 2 6)) s.nodes)) / 60.0
+
+defn finish(s):
+  r =:
+    cond:
+      ((s.hp <= 0) && (s.t > 5)): assoc(s "over" "breach")
+      (s.t >= LAST): assoc(s "over" "won")
+      else: s
+  =>: r
+
+defn step(s):
+  s =: assoc(s "t" (s.t + DT) "rps" traffic(s.t + DT) "bill" (s.bill + (cost(s) * DT)))
+  =>: finish(auto(oom(account(measure(timers(reconcile(script(s))))))))
+
+# Your hands
+
+NX =: 160
+NW =: 132
+NY =: 56
+PY =: 74
+
+defn pod-by(s id): first(filter(\((_.id == id)) s.pods))
+defn sel-pod(s): when((first(s.sel) == "pod") pod-by(s second(s.sel)))
+defn sel-node(s): when((first(s.sel) == "node") node-by(s second(s.sel)))
+defn chip-at(s n x y):
+  i =: (quot((y - (NY + 64)) 15) * 2) + quot((x - 4) 62)
+  =>: when((y >= (NY + 64)) get(on(s n.name) i))
+
+# After a bind the next Pending pod is in your hand, so a queue is one click a pod.
+defn next-pending(s): assoc(s "sel" when(seq(pending(s)) vector("pod" get(first(pending(s)) "id"))))
+
+defn click-node(s m):
+  i =: quot((m.x - NX) NW)
+  n =: get(s.nodes i)
+  p =: sel-pod(s)
+  hit =: when(n chip-at(s n (m.x - (NX + (i * NW))) m.y))
+  r =:
+    cond:
+      nil?(n): assoc(s "sel" nil)
+      (p && (p.phase == "pending")): next-pending(bind(s p n))
+      hit: assoc(s "sel" vector("pod" hit.id))
+      else: assoc(s "sel" vector("node" n.name))
+  =>: r
+
+defn click(s m):
+  row =: get(pending(s) quot((m.y - PY) 16))
+  r =:
+    cond:
+      ((m.x < 152) && (m.y >= PY) && (m.y < 336)): assoc(s "sel" when(row vector("pod" row.id)))
+      ((m.x >= NX) && (m.y >= NY) && (m.y < 336)): click-node(s m)
+      else: s
+  =>: r
+
+defn delete(s):
+  p =: sel-pod(s)
+  n =: sel-node(s)
+  r =:
+    cond:
+      (p && p.node): assoc(evict(s p "Killing") "sel" nil)
+      n: assoc(note(drain(s n) "Normal" "NodeDrain" str("node " n.name " cordoned and drained")) "sel" nil)
+      else: s
+  =>: r
+
+defn flip(s k): if(s.unlocked assoc-in(s vector("rules" k) not(get(s.rules k))) note(s "Warning" "Locked" "The automatic rules open at 2:30."))
+
+defn press-key(s k):
+  r =:
+    cond:
+      (k == "space"): assoc(s "paused" not(s.paused))
+      (k == "x"): delete(s)
+      (k == "a"): buy(s "a" false)
+      (k == "b"): buy(s "b" false)
+      (k == "s"): buy(s "b" true)
+      ((k == "1") || (k == "2") || (k == "3")): flip(s k)
+      else: s
+  =>: r
+
+defn hands(s in):
+  s =: reduce(press-key s keys(get(in "pressed" {})))
+  # The mouse comes in fractions of a pixel in a window or a browser.
+  m =: hash-map("x" int(get-in(in vector("mouse" "x") 0)) "y" int(get-in(in vector("mouse" "y") 0)))
+  =>: if(get-in(in vector("mouse" "pressed")) click(s m) s)
+
+defn update(s in):
+  again =: s.over && get-in(in vector("pressed" "r"))
+  s =: if(s.over s hands(assoc(s "tick" (s.tick + 1)) in))
+  run =: not(s.over) && not(s.paused) && zero?(mod(s.tick 6))
+  =>: if(again init(nil) if(run step(s) s))
+
+# The picture
+
+defn label(text x y color): hash-map("text" text "x" x "y" y "size" 1 "color" color)
+defn box(x y w h color): hash-map("rect" vector(x y w h) "color" color)
+defn frame(x y w h color): hash-map("rect" vector(x y w h) "color" color "fill" false "line" 1)
+defn clock(t): str(quot(int(t) 60) ":" if((mod(int(t) 60) < 10) "0" "") mod(int(t) 60))
+defn mi(m): if((m >= 1024) str((int((m / 1024.0) * 10) / 10.0) "Gi") str(int(m) "Mi"))
+defn pct(x): str(int(x * 100) "%")
+
+defn chip-color(s p):
+  r =:
+    cond:
+      (p.phase == "crash"): "#c0392b"
+      (p.node && not(node-ready?(s p.node))): "#555a66"
+      (p.phase == "creating"): "#3a4252"
+      else: get(kind(p) "color")
+  =>: r
+
+defn chip(s p x y w):
+  picked =: (sel-pod(s) && (get(sel-pod(s) "id") == p.id))
+  =>: vector(box(x y w 13 chip-color(s p)) when(picked frame((x - 1) (y - 1) (w + 2) 15 "#ffffff")) label(pod-name(p) (x + 3) (y + 3) if((p.phase == "creating") "#9aa3b5" "#10131a")))
+
+defn bar(x y w use req color):
+  =>: vector(box(x y w 8 "#232a38") box(x y (w * min(1.0 use)) 8 color) box((x + (w * min(1.0 req))) (y - 2) 2 12 "#ffffff"))
+
+defn node-view(s i n):
+  x =: NX + (i * NW)
+  st =: get(s.stat n.name {})
+  picked =: sel-node(s) && (get(sel-node(s) "name") == n.name)
+  state =:
+    cond:
+      (n.boot > 0): str("provisioning " int(n.boot))
+      n.drain: "draining"
+      not(n.ready): "NotReady"
+      n.spot: "spot"
+      else: "Ready"
+  cu =: get(st "cpu" 0) / (n.cpu * 1.0)
+  mu =: get(st "mem" 0) / (n.mem * 1.0)
+  head =: vector(box(x NY (NW - 4) 276 if(n.ready "#1a202c" "#2a1c1c")) when(picked frame(x NY (NW - 4) 276 "#ffffff")) label(str(n.name "  zone " n.zone) (x + 4) (NY + 4) "#e8e4d8") label(state (x + 4) (NY + 15) if((n.ready && not(n.drain)) "#8fd18f" "#e07a5f")))
+  bars =: concat(bar((x + 4) (NY + 30) 80 cu (get(st "cpu-req" 0) / (n.cpu * 1.0)) if((cu > 1) "#e74c3c" "#5aa9e6")) bar((x + 4) (NY + 46) 80 mu (get(st "mem-req" 0) / (n.mem * 1.0)) if((mu > 1) "#e74c3c" "#d9a441")) vector(label(str("c" pct(cu)) (x + 88) (NY + 30) "#9aa3b5") label(str("m" pct(mu)) (x + 88) (NY + 46) "#9aa3b5")))
+  chips =: mapcat(\(chip(s _2 (x + 4 + (mod(_1 2) * 62)) (NY + 64 + (quot(_1 2) * 15)) 58)) range() on(s n.name))
+  =>: concat(head bars chips)
+
+defn pending-view(s):
+  ps =: pending(s)
+  rows =: mapcat(\(concat(chip(s _2 8 (PY + (_1 * 16)) 60) vector(label(str(get(kind(_2) "req-cpu") "m " mi(get(kind(_2) "req-mem"))) 72 (PY + 3 + (_1 * 16)) "#9aa3b5")))) range() take(16 ps))
+  =>: concat(vector(label(str("Pending " count(ps)) 8 (NY + 4) "#e8e4d8")) rows)
+
+defn describe-pod(s p):
+  v =: kind(p)
+  where =: if(p.node str("Node " p.node) "Node <none>")
+  why =: if((p.phase == "pending") if(seq(fits(s p)) str("Fits on " apply(str interpose(" " map(\(_.name) fits(s p)))) ". Click a node to bind.") reasons(s p)) "")
+  extra =: str(if(v.zone str("Volume in zone " v.zone ". ") "") if(v.tol "Tolerates spot=true:NoSchedule. " "") if(v.job "Job, done after 25 s of a full core." ""))
+  =>: vector(str("Name " pod-name(p) "   Status " p.phase "   " where "   Restarts " p.restarts) str("Requests cpu " v.req-cpu "m memory " mi(v.req-mem) "   Limits cpu " v.lim-cpu "m memory " mi(v.lim-mem)) str("Usage    cpu " int(use-cpu(s p)) "m memory " mi(use-mem(s p))) extra why if(p.node "X deletes this pod. Its controller makes another, Pending." ""))
+
+defn describe-node(s n):
+  st =: get(s.stat n.name {})
+  =>: vector(str("Name " n.name "   zone " n.zone "   " if(n.spot "Taints spot=true:NoSchedule" "Taints <none>")) str("Allocatable cpu " n.cpu "m memory " mi(n.mem) "   Pods " count(on(s n.name))) str("Requests cpu " get(st "cpu-req" 0) "m memory " mi(get(st "mem-req" 0))) str("Usage    cpu " int(get(st "cpu" 0)) "m memory " mi(get(st "mem" 0))) str("Costs " if(n.spot 2 6) " a minute.") "X cordons and drains this node, then removes it.")
+
+defn describe(s):
+  lines =:
+    cond:
+      sel-pod(s): describe-pod(s sel-pod(s))
+      sel-node(s): describe-node(s sel-node(s))
+      else: vector("Click a Pending pod, then a node, to bind it." "The white mark on a bar is what the pods asked for. The fill is what they use." "A node over 100% cpu throttles every pod on it, and its users wait." "A buys a node in zone a, B in zone b, S a cheap spot node. X deletes." "Space pauses.")
+  =>: concat(vector(label("kubectl describe" 8 344 "#6f7a8f")) map(\(label(_2 8 (358 + (_1 * 13)) "#e8e4d8")) range() lines))
+
+defn event-line(i e): label(str(clock(e.0) " " e.2 " " subs(e.3 0 min(count(e.3) 96))) 8 (454 + (i * 12)) if((e.1 == "Warning") "#e07a5f" "#c8ccd4"))
+defn event-view(s): concat(vector(label("Events" 8 440 "#6f7a8f")) map(event-line range() reverse(s.events)))
+
+defn rule(s k name): str(k " " name " " if(get(s.rules k) "ON" "off"))
+
+defn top(s):
+  hp =: max(0.0 s.hp)
+  rules =: if(s.unlocked str(rule(s "1" "LeastAllocated") "   " rule(s "2" "TopologySpread") "   " rule(s "3" "Autoscaler")) "automatic rules open at 2:30")
+  =>: vector(label(str(clock(s.t) " / 5:00   " int(s.rps) " req/s   p99 " p99(s) " ms   ok " pct(s.good)) 8 8 "#e8e4d8") label("error budget" 8 26 "#9aa3b5") box(112 25 300 10 "#232a38") box(112 25 (300 * min(1.0 hp)) 10 if((hp > 0.3) "#8fd18f" "#e74c3c")) label(pct(hp) 420 26 "#e8e4d8") label(str("bill " int(s.bill) "   nodes " count(s.nodes)) 480 8 "#ffd24a") label(rules 480 26 "#9aa3b5") label(str("deploy   web " get(s.n "web" 0) "/" want(s "web") "   api " get(s.n "api" 0) "/" want(s "api") "   db " get(s.n "db" 0) "/1   ready/desired") 8 42 "#9aa3b5") when(s.paused label("PAUSED" 880 8 "#ffd24a")))
+
+defn end-view(s):
+  text =: if((s.over == "won") str("The peak is over and the SLO held. Bill " int(s.bill) ", budget left " pct(max(0.0 s.hp)) ".") str("SLO breached at " clock(s.t) ". The error budget of the last two minutes is spent."))
+  =>: when(s.over vector(box(180 200 600 70 "#000000") frame(180 200 600 70 "#ffd24a") label(text 196 218 "#ffffff") label("R starts again." 196 240 "#9aa3b5")))
+
+defn view(s): vec(remove(nil? concat(top(s) pending-view(s) mapcat(\(node-view(s _1 _2)) range() s.nodes) describe(s) event-view(s) end-view(s))))
