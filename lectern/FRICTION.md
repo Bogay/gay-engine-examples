@@ -29,8 +29,8 @@ Same machine as the others: Linux x86_64 cloud container, 4 cores, no GPU (lavap
   real fonts with real bold. Its layout cache makes a frame cheap.
 - **`tui` with live content inside.** The presenter's screen is one `tui` call; empty
   paragraphs with an `id` leave panels whose places come back in `areas`, and the real slides
-  are drawn into them as scaled, clipped groups. `tui-row` makes the list of slides
-  clickable. `tui-text(tui-buffer(...))` tests the screen as text.
+  are drawn into them as scaled, clipped groups. `tui/row` makes the list of slides
+  clickable. `tui/text(tui/buffer(...))` tests the screen as text.
 - **`group` with `scale` and `clip`** made thumbnails, the overview and push/cover/wipe
   transitions without any other feature.
 - **`fs-read` and `fs-watch`**: edit the talk in any editor and the slides follow, on the

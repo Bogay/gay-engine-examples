@@ -50,9 +50,9 @@ the names), columns (a map of lists), or a map with the records under one key.
 ## How it's built
 
 The engine's [`table` native plugin](https://github.com/Bogay/ysengine/blob/main/docs/table.md)
-does the data work in Rust, in the same update: `table-csv` reads CSV with the csv crate and
-types each column, `table-query` filters, searches and sorts into an index vector, and
-`table-page`, `table-stats`, `table-group`, `table-hist`, `table-xy` and `table-csv-out` page,
+does the data work in Rust, in the same update: `table/csv` reads CSV with the csv crate and
+types each column, `table/query` filters, searches and sorts into an index vector, and
+`table/page`, `table/stats`, `table/group`, `table/hist`, `table/xy` and `table/csv-out` page,
 summarise, chart and export from it. The app is YS (about 1,100 lines) and the prelude's ui
 kit: lists, dropdowns, text fields, tabs, scroll views and a status bar.
 

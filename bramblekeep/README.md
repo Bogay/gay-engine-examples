@@ -51,14 +51,14 @@ keeps every other key in the file (the waves).
 
 ## What it uses
 
-- **The nav plugin** (`requires: [nav]`): the map's walkable cells become a `nav-grid`
-  (mud costs 3), and one `nav-flow` toward the keep's four cells steers every walker
-  (`nav-step` each time a bug reaches a cell). Planting closes the cell with `nav-set`,
+- **The nav plugin** (`requires: [nav]`): the map's walkable cells become a `nav/grid`
+  (mud costs 3), and one `nav/flow` toward the keep's four cells steers every walker
+  (`nav/step` each time a bug reaches a cell). Planting closes the cell with `nav/set`,
   makes the flow field again and checks that every burrow and every bug still reaches
   the keep; the same test colours the plant under the mouse red when it would wall the
   keep off (`src/20-field.ys`).
-- **The spatial plugin** (`requires: [spatial]`): one `spatial-grid` of the bugs a step;
-  each plant asks `grid-near` who is in range, each thorn and seed who it hits, each spark
+- **The spatial plugin** (`requires: [spatial]`): one `spatial/grid` of the bugs a step;
+  each plant asks `spatial/near` who is in range, each thorn and seed who it hits, each spark
   who to jump to (`src/40-plants.ys`).
 - **Batching and culling**: the ground is one `tilemap` of only the cells in view, the
   plants, bugs, thorns and seeds are one `sprites` batch each (bugs off screen are left

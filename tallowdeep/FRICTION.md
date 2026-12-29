@@ -28,13 +28,13 @@ machine as the others: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe).
   braille canvas candle on the title, a list menu and popups with `area`. No layout code,
   no fonts, no art. The bitmap font is ASCII only, but borders, blocks and braille are
   drawn as shapes, so they join cleanly.
-- **`tui-text(tui-buffer(...))` in tests.** A test reads the screen as text: "the map
+- **`tui/text(tui/buffer(...))` in tests.** A test reads the screen as text: "the map
   shows you", "the title says depth 1 of 6".
 - **`grid-fov`** gave the field of view in one call, and `grid-flood` the reachable cells.
 - **`procgen/rooms` + `roll-on`** made each depth, the same for a saved run's depth when it
   is made again.
-- **The `nav` plugin.** One `nav-flow` toward you a turn moves every monster
-  (`nav-step`); with `"blocked"` set to the cells you haven't seen, the same call drives
+- **The `nav` plugin.** One `nav/flow` toward you a turn moves every monster
+  (`nav/step`); with `"blocked"` set to the cells you haven't seen, the same call drives
   auto-explore toward the edge of the known map. Moving from the prelude's `tilemap-flow`
   was a three-line change, with the same answers, and took the flow fields out of the
   profile.

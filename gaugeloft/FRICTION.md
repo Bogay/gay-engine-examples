@@ -33,7 +33,7 @@ cloud container, 4 cores, no GPU (lavapipe).
   nothing; `sys-cpu` and `sys-top` turn two samples into rates and are pure. The same code
   shows the live machine and the recorded feed, and the tests, shots and browser all use the
   feed.
-- **`tui-text(tui-buffer(...))` in tests**: "the token field hides it" is one check on the
+- **`tui/text(tui/buffer(...))` in tests**: "the token field hides it" is one check on the
   screen's text (`••••1234`).
 - **`http` answers in the input.** The gallery tour (`demos/tour.jsonl`) carries GitHub's
   answers on tick 5, so `shot` and `replay` show the Repos tab without the network, and a test

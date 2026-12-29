@@ -72,7 +72,7 @@ stops the game, but all three cost a rhythm game accuracy it would like to have.
    on a voice, or stopping one-shots by name, would do. Small; not filed.
 
 6. **Rendering music costs YS time.** A bar is about 40 parts, each a vector of samples that
-   comes back to YS from `synth-tone` and goes out again to `synth-mix` and `sound-make`:
+   comes back to YS from `synth/tone` and goes out again to `synth/mix` and `sound-make`:
    about 80 ms a bar. Spreading it over the title screen's ticks hides it. A synth call that
    renders a whole sequence (notes and times in, samples out) would skip the round trips.
    Not filed: fine for now.

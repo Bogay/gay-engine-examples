@@ -33,14 +33,14 @@ computers play, or throw two armies of 100 to 800 units at each other.
 
 ## What it uses
 
-- **The nav plugin** (`requires: [nav]`) for group pathfinding: one `nav-flow` field per
+- **The nav plugin** (`requires: [nav]`) for group pathfinding: one `nav/flow` field per
   goal (a cell, or the cells around a building), shared by every unit going there and
-  dropped when nobody asks for it. Units follow `nav-step` from cell to cell and keep their
+  dropped when nobody asks for it. Units follow `nav/step` from cell to cell and keep their
   next cell as a waypoint, so a crowd doesn't fight over the exact middle of a cell.
 - **The spatial plugin** (`requires: [spatial]`) for avoidance and targets: one grid of all
   units pushes overlapping units apart (half of them each tick), and one grid per side
-  answers "the nearest enemy in sight" with `grid-near`.
-- **Fog of war** with the nav plugin again: a side's sight is a `nav-flow` on an all-open
+  answers "the nearest enemy in sight" with `spatial/near`.
+- **Fog of war** with the nav plugin again: a side's sight is a `nav/flow` on an all-open
   grid from its units' and buildings' cells, cut off at their sight (`"max"`), every ten
   ticks; the fog is one `tilemap` over the map.
 - **Lockstep online play**: every human side's orders come from its own input

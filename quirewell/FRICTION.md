@@ -25,7 +25,7 @@ pasting. That is the one gap that stops this app being real for its own audience
 |---|---|
 | Size | 914 lines of YS in 5 files, 77 lines of tests, three seed notes in `data/seed.yaml`; the `markdown` plugin in the engine is 973 lines of Rust |
 | Load to first frame, headless (`shot`) | 0.98 s, 263 MB peak RSS (Huninn is a 4.5 MB font) |
-| Native plugin | `md-parse` of a 1,000-line note about 6 ms, `md-search` over it under 1 ms (desktop, release build) |
+| Native plugin | `md/parse` of a 1,000-line note about 6 ms, `md/search` over it under 1 ms (desktop, release build) |
 | A keystroke in the 1,000-line stress note (13,720 CJK characters) | about 12 ms: parse, layout of the changed block only, draw. Laying out the whole preview again took about 100 ms, so each block's layout is kept by its text and width |
 | Window under Xvfb, stress note open | 7.4 ms a tick, 55 frames a second; RSS 362 MB idle, 376 MB with the stress note, 381 MB after typing in it |
 | Replaying the tour (`shot --input demos/tour.jsonl`, 598 updates) | 2.4 ms an update |
@@ -97,8 +97,8 @@ Severity as in Sprout's log: **high** blocks or badly slows an app of this kind,
     starts a YAML comment, so `#"regex"` and `#{set}` had to be `re-pattern(...)` and `set([...])`;
     a mapping value starting with `{` or `[` is YAML flow, not code; a block that ends with a
     plain expression needs `=>:`; `(f(x))` inside a list calls the result; infix inside call
-    arguments needs its own parentheses. The table plugin's `table-row` arrived on main while
-    this was built and shadowed the app's own `table-row`; the lint's shadow warning caught it.
+    arguments needs its own parentheses. The table plugin's `table/row` arrived on main while
+    this was built and shadowed the app's own `table/row`; the lint's shadow warning caught it.
 
 ## Scored against the readiness audit (v2)
 

@@ -55,9 +55,9 @@ On Bogay/ysengine main at 8cdb7e4 (after 0.3.0), three more items here are answe
   the hat's choke stop is timed with the hat. The tests now check the decay lands at
   the end of the attack and the stop at the end of the gate on the note's own clock
   (tick time plus `"at"`), where before they allowed a tick either way.
-- **The synth plugin** (#673): the eight drums are made in the app with `synth-tone`,
-  `synth-sfx` and `synth-mix` (`src/36-drums.ys`), and a drum track's new Take control
-  plays a variant made with `synth-mutate`. The drum WAV files (and the numpy that made
+- **The synth plugin** (#673): the eight drums are made in the app with `synth/tone`,
+  `synth/sfx` and `synth/mix` (`src/36-drums.ys`), and a drum track's new Take control
+  plays a variant made with `synth/mutate`. The drum WAV files (and the numpy that made
   them) are gone; Reedloom ships no sound files. The first update, which makes the five
   drums of the default kit beside the synth waves, took 380 ms of YS in headless Chromium
   against 250 ms before; later takes are made one at a time when played.

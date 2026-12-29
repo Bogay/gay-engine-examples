@@ -17,7 +17,7 @@ the games: Linux x86_64 cloud container, 4 cores.
 ## What worked well
 
 - **The whole site is data and templates.** A post is a Markdown file with front matter,
-  the press kit is one YAML file, and adding either is a file and nothing else. md-page's
+  the press kit is one YAML file, and adding either is a file and nothing else. md/page's
   summary (the first paragraph) made the devlog index and the feed with no extra field.
 - **Export just worked.** `export-paths()` lists the pages, the crawler found the
   stylesheet, the screenshots and the feed, and a broken link in the credits (a YAML

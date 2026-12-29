@@ -101,7 +101,7 @@ thing every time.
 - `plugins/gitstat`: the process source (`plugin.yaml`, `gitstat.py`).
 - `src/30-screen.ys`: the state as tui trees: a chart, a bar chart, line gauges,
   sparklines, tables and a popup.
-- `src/40-keys.ys`: keys, clicks (`tui-hit`, `tui-row`), the wheel, the find and token fields.
+- `src/40-keys.ys`: keys, clicks (`tui/hit`, `tui/row`), the wheel, the find and token fields.
 - `src/50-record.ys`: W, the feed writer (`fs` to `user://`).
 
 ## Running and checking

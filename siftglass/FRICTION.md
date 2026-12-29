@@ -15,9 +15,9 @@ cloud container, no GPU (lavapipe).
 |---|---|
 | App size | 1,086 lines of YS (data 124, query 101, grid 153, chart 316, side panels 145, app 200, main 47), 19 checks in `tests/`; the `table` plugin is 2,000 lines of Rust with 9 unit tests, 2 YS tests and a fuzz case; 340 KB of fonts |
 | Open `weather.csv` (2,193 rows), headless | 5 updates in 16 ms, 3.2 ms an update, reading the file included |
-| Open a 12 MB CSV (200,000 rows, `--big 200000`), headless | 4 updates in 425 ms: `table-csv` is 0.3 s of it, then the index, the column summary and the chart's numbers |
+| Open a 12 MB CSV (200,000 rows, `--big 200000`), headless | 4 updates in 425 ms: `table/csv` is 0.3 s of it, then the index, the column summary and the chart's numbers |
 | The plugin on 200,000 rows | filter 12 ms, sort 28 to 40 ms, search 27 ms, stats 28 to 53 ms, group by month 32 ms, histogram 3 ms, a page of 30 rows 0.1 ms, writing 125,000 rows as CSV 72 ms (the whole table in docs/table.md) |
-| Scrolling and hovering a 200,000-row table | the same as a 20-row one: the grid asks `table-page` for the rows in sight only |
+| Scrolling and hovering a 200,000-row table | the same as a 20-row one: the grid asks `table/page` for the rows in sight only |
 | Web export (`bundle --web`, from an engine checkout) | 15 MB; ready 0.8 s after load on WebGL2 in headless Chromium; files, columns, sorting, the chart and Ctrl+V paste all work; only the JSON and YAML datasets (friction 3) |
 
 ## What worked well

@@ -25,7 +25,7 @@ In a browser, click the page once first: browsers start sound only after a click
   and a pad chord, each song with its own instruments as synth parameters. `order` plays
   the patterns one bar after another.
 - **The sound** (`src/10-songs.ys`): each pattern is rendered to one bar of samples with
-  `synth-tone`, `synth-sfx` and `synth-mix`, then made into a sound with `make-sound`. The
+  `synth/tone`, `synth/sfx` and `synth/mix`, then made into a sound with `make-sound`. The
   title screen renders the chosen song's bars one a tick while you look at the list (a
   bar takes about 80 ms).
 - **The chart** is worked out from the same bars, so it always matches the music: kicks in
