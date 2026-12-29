@@ -1,15 +1,20 @@
 !ys-0
 
-# Drawing: the sky (2D, behind), the 3D world (meshes, then the see-through
-# shadow, then billboards) and the HUD (2D, on top).
+# Drawing: the 3D world (meshes, then the see-through shadow, then billboards) under
+# a sky worked out from where the sun stands, and the HUD (2D, on top).
 
-defn sky-view():
-  vector:
-    hash-map("rect" [0 0 640 120] "color" "#5fa8d8")
-    hash-map("rect" [0 120 640 80] "color" "#7bbbe2")
-    hash-map("rect" [0 200 640 160] "color" "#a2d2ee")
-
-LIGHT =:: {light3d: [-0.45, -1, -0.35], color: '#fff6e8', ambient: '#6a7890'}
+# The sun: a low one on the title; in a run it goes down as the clock runs, and stays in the
+# dusk for who takes longer. Once the beacon is lit, night falls round it.
+SUN-START =: 30
+SUN-LAST =: -2
+defn sun(s):
+  run =: max(SUN-LAST (SUN-START - (s.t * 0.55)))
+  height =:
+    cond:
+      (s.scene == "title"): 9
+      (s.scene == "won"): min(run max(-8 (run - (s.won-t * 5))))
+      else: run
+  =>: hash-map("height" height "heading" 142 "haze" 0.005)
 
 # The water texture tiles (`repeat`) and scrolls (`offset`, in image pixels)
 # for waves.
@@ -65,12 +70,12 @@ defn trail-view(s):
 defn tufts-view():
   map: \(hash-map("billboard" "tuft" "pos" _ "w" 0.55 "pivot" [0.5 1] "lock" "y")) TUFTS
 
-defn cloud-view(t i):
+defn cloud-view(t color i):
   a =: (i * 0.628) + (t * 0.006)
   r =: 80 + (8 * rem(i 3))
-  =>: hash-map("billboard" "cloud" "pos" vector((15 + (r * det-cos(a))) (22 + (2 * rem(i 4))) (10 + (r * det-sin(a)))) "w" 18 "unlit" true)
+  =>: hash-map("billboard" "cloud" "pos" vector((15 + (r * det-cos(a))) (22 + (2 * rem(i 4))) (10 + (r * det-sin(a)))) "w" 18 "unlit" true "color" color)
 
-defn clouds-view(t): map(partial(cloud-view t) range(10))
+defn clouds-view(t color): map(partial(cloud-view t color) range(10))
 
 GULL-AT =:: [[6, 9, 4], [26, 13, 6], [24, 14, 22]]
 
@@ -86,17 +91,22 @@ defn beacon-view(lit t):
   w =: if(lit (3.2 + (0.4 * det-sin((t * 3)))) 0.9)
   =>: hash-map("billboard" "glow" "pos" vector(TOWER.x (GALLERY.top + 0.5) TOWER.z) "w" w "unlit" true "color" if(lit [1 1 1 1] [1 1 1 0.35]))
 
+# The lit beacon shines on the tower's top and the stacks below it.
+defn beacon-lamp(lit): when(lit hash-map("light3d" true "pos" vector(TOWER.x (GALLERY.top + 1.6) TOWER.z) "color" "#ffd890" "range" 16 "energy" 1.6))
+
 # The world from camera c. hero?: draw the hero (not on the title).
 defn world-view(s c hero? lit):
   t =: s.t
   solid =: concat(
-    vector(c LIGHT hash-map("mesh" "isle" "texture" "ground" "repeat" true) sea-view(t))
+    vector(c hash-map("mesh" "isle" "texture" "ground" "repeat" true) sea-view(t))
     map(stack-view STACKS) map(rock-view ROCKS) tower-view(lit)
     map(partial(plank-view s) PLATFORMS) mapcat(partial(cairn-view s) range(count(CAIRNS))))
   hero =: if((hero? && not(s.sink)) concat(hero-view(s) trail-view(s)) vector())
   shadow =: if(hero? shadow-view(s) nil)
-  =>: concat(sky-view() solid hero keep(identity vector(shadow))
-    tufts-view() kites-view(s) clouds-view(t) gulls-view(t) vector(beacon-view(lit t)))
+  light =: sun(s)
+  world =: concat(solid hero keep(identity vector(shadow beacon-lamp(lit)))
+    tufts-view() kites-view(s) clouds-view(t atmosphere/light(light).tint) gulls-view(t) vector(beacon-view(lit t)))
+  =>: vector(hash-map("group" atmosphere/scene(world light)))
 
 defn hud-view(s):
   icons =: map-indexed(fn([i g] hash-map("sprite" if(g "kite" "kite-got") "x" (16 + (i * 22)) "y" 12 "w" 16 "h" 24)) s.got)

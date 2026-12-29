@@ -38,6 +38,9 @@ The two rendering gaps below are fixed in the engine, and the game now uses the 
   water texture with `offset` instead of sliding the whole sea mesh.
 - **Sea haze** (#633): the camera's `fog` fades far water and stacks into the sky's
   colour, so the edge of the sea no longer shows as a hard line.
+- **A sky that follows the sun** (the `atmosphere` plugin): three flat rectangles, a fixed light and
+  the fog's hand-picked colour gave way to one call that takes the sun's height. Its haze is thinner
+  than that fog, so the sea now reaches over a kilometre out and the haze hides where it ends.
 
 - **The hero is a rigged model** (2026-12-23, engine 0.6): the group of shapes gave way to
   `assets/hero.glb`, drawn with the `toon` plugin and animated with `anim-graph`. Both
