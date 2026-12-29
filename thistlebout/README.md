@@ -15,7 +15,7 @@ times to win. Empty seats can be filled by the computer, so one player can fight
 | Kick (in the air: a downward kick) | G | period | B or Y |
 | Guard | H | slash | a shoulder button or trigger |
 
-On the seats screen, F, comma or a pad's A takes a seat, C adds the computer and X takes one
+On the seats screen, punch or jump takes a seat (F, comma or a pad's A), C adds the computer and X takes one
 away, Enter (or Start) fights, and P watches four computers fight. In a fight, B shows the
 hitboxes and Esc goes back to the seats; after it, R or Enter fights again.
 
@@ -40,8 +40,8 @@ hitboxes and Esc goes back to the seats; after it, R or Enter fights again.
   other. Knocked past the edges of the screen, a scrapper loses a life and drops back in from
   the sky, safe for a moment.
 - **Seats** (`src/10-controls.ys`, `35-seats.ys`): each seat is the keyboard's left half, its
-  right half, a gamepad by its id, or the computer. Gamepads are read pad by pad from
-  `input.pads`, since an action bound to `pad-a` is on when any pad presses it (FRICTION.md).
+  right half, a gamepad, or the computer. The engine's `couch` plugin seats whoever presses punch
+  or jump and keeps each player's actions apart; the keys are all in `input.yaml`.
 - **The computer** (`src/25-cpu.ys`) walks at the nearest scrapper, keeps a little apart, jabs
   and kicks when in reach (not every time it could), guards now and then, and jumps back to the
   arch when knocked off. Its whims come from a hash of the fight's clock, so a fight replays the

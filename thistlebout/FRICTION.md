@@ -8,16 +8,15 @@ gamepads.
 
 The questions the game answers: do the prelude's IK rigs carry fighters whose blows land where
 their limbs reach, and can two to four people play on one machine with keyboards and pads?
-**Yes to the rigs, and yes to the players with one gap.** `ik-two-bone` poses every limb of four
-fighters in well under a millisecond, and hitboxes taken from the IK's own end points feel
-right. The gap is input: actions can't be split by player, so each pad is read by hand (1
-below, ysengine #757).
+**Yes to both.** `ik-two-bone` poses every limb of four fighters in well under a millisecond,
+and hitboxes taken from the IK's own end points feel right. The players had one gap, input split
+by player, which the engine's `couch` plugin fills now (1 below).
 
 ## Numbers
 
 | What | Measured |
 |---|---|
-| Game size | 816 lines of YS in `main.ys` and `src/` (624 without comments and blank lines), 93 in tests; no images or sound files |
+| Game size | 778 lines of YS in `main.ys` and `src/` (591 without comments and blank lines), 97 in tests; no images or sound files |
 | Four computers fighting (1,500 updates) | 0.6 ms per update headless (release), view included: 16 IK limbs posed for the hits and again for the drawing each tick |
 | A whole fight of four computers | about 55 s of game time to the last life (11 knock-offs), 8 s headless |
 | Browser, headless Chromium (offscreen, `tools/web_check.mjs --press p --ticks 1500`) | ready 1.6 s on WebGL2, 1.3 s on WebGPU; 1.3 ms per update on WebGL2, 2.1 ms on WebGPU; the two renderers draw the same pixels |
@@ -43,14 +42,11 @@ below, ysengine #757).
 
 ## Friction
 
-1. **Actions can't be split by player** (ysengine #757). An action bound to `pad-a` is on
-   when *any* pad presses it, and `input-stick` reads the first pad pushed. Local
-   multiplayer needs one set of actions per pad, and per half of the keyboard. The game names
-   the keyboard halves as separate actions in `input.yaml` (`k1-left`, `k2-left`, ...) and
-   reads each pad's `buttons`, `pressed` and axes from `input.pads` by hand (`pad-control`),
-   with its own dead zone, so pads lose rebinding, `strength` and touch buttons. A
-   per-player view of the bindings (`input-actions-for(in binds {"pad" 2})`) would make this a
-   line.
+1. **Actions couldn't be split by player** (ysengine #757). *Fixed:* the engine's `couch`
+   plugin seats a player per pad and per part of the keyboard, each with their own actions.
+   The game dropped its own reading of `input.pads` (`pad-control`), and a pad's buttons are
+   ordinary bindings in `input.yaml` now, with rebinding and `strength`. Before, an action
+   bound to `pad-a` was on when *any* pad pressed it, so each pad was read by hand.
 
 2. **No gamepads to test with.** The container has none, so the pad path is tested by
    faking `input.pads` in `test-step` input (which works well: the input is plain data), and
@@ -72,6 +68,5 @@ below, ysengine #757).
 
 ## Workarounds in the game
 
-- `src/10-controls.ys` `pad-control`: each pad read by hand (1).
 - `src/30-fight.ys` `separate`: fighters push apart, since a blow reaches past a body and two
   fighters standing inside each other can't hit at all.
