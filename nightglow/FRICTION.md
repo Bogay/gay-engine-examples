@@ -28,7 +28,7 @@ software renderer it falls far short of that, and the time is outside YS and the
 
 ## What worked well
 
-- **The spatial plugin** did its job: one `spatial-grid` an update and a `grid-near` per
+- **The spatial plugin** did its job: one `spatial/grid` an update and a `spatial/near` per
   mote, ember, pulse and the wisp never showed up near the top of the profile.
 - **`sprites` batches with `regions`** drew 1,600 animated enemies of three kinds in one
   command.

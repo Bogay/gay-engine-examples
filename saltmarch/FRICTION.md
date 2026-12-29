@@ -29,12 +29,12 @@ fits about 250. The cost is plain YS per unit, not the plugins.
 
 ## What worked well
 
-- **The nav plugin's flow fields** are exactly what group movement needs: one `nav-flow` per
-  goal, shared by every unit going there, and a cheap `nav-step` per unit. Keeping fields in a
+- **The nav plugin's flow fields** are exactly what group movement needs: one `nav/flow` per
+  goal, shared by every unit going there, and a cheap `nav/step` per unit. Keeping fields in a
   map by goal key, dropping the ones nobody asked for each tick and making the missing ones
   after the step (at most 16 a tick) kept it to a handful of fields even with 800 units.
-  `nav-set` made buildings going up and coming down one line each.
-- **`nav-flow`'s `"max"` gave fog of war for free**: a multi-goal flow on an all-open grid
+  `nav/set` made buildings going up and coming down one line each.
+- **`nav/flow`'s `"max"` gave fog of war for free**: a multi-goal flow on an all-open grid
   from a side's units, cut off at their sight, is every cell they see. One field per sight
   distance, every ten ticks, never showed in the profile.
 - **The spatial plugin** answered "nearest enemy in sight" (one grid per side) and "who
@@ -61,7 +61,7 @@ Severity as in Sprout's log.
    ([#419](https://github.com/Bogay/ysengine/issues/419)). About 30 µs per unit per update for
    following a field, being pushed apart and looking for targets, with both plugins doing the
    searching. The game already pushes only half the units each tick, keeps each unit's next
-   waypoint instead of asking `nav-step` every tick, and gives each side its own grid. An RTS
+   waypoint instead of asking `nav/step` every tick, and gives each side its own grid. An RTS
    wants 500 to 1,000 or more; a native "crowd step" (follow the field, push apart, stay out
    of closed cells) would move the ceiling a long way.
 2. **The window is far slower than headless, and now I know why** (high if it holds on real

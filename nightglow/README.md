@@ -22,8 +22,8 @@ Rekindle (all your light back).
 
 ## What it uses
 
-- **The spatial plugin** (`requires: [spatial]`): one `spatial-grid` of the gloom an update;
-  each mote, ember and the pulse ask `grid-near` who they hit, and the wisp asks who
+- **The spatial plugin** (`requires: [spatial]`): one `spatial/grid` of the gloom an update;
+  each mote, ember and the pulse ask `spatial/near` who they hit, and the wisp asks who
   touches it (`src/30-fire.ys`).
 - **Batching**: the gloom, motes, shards and embers are one `sprites` command each; the
   ground is one repeating sprite.

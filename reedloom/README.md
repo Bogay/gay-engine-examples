@@ -46,9 +46,9 @@ click or a key.
 - **Drums** (`src/36-drums.ys`): eight one-shots made in the app with the engine's synth
   plugin (`requires: [synth]`): a kick is a sine gliding from 165 to 46 Hz plus a click
   of noise, a clap three bursts of filtered noise, a cowbell two square waves, each a
-  few `synth-tone` and `synth-sfx` parts added up with `synth-mix`. A drum track's
+  few `synth/tone` and `synth/sfx` parts added up with `synth/mix`. A drum track's
   **Take** (the slider, or *New take of this drum*) plays a variant: take 0 is the kit as
-  written, and take n nudges every part a little with `synth-mutate` and a seeded roll,
+  written, and take n nudges every part a little with `synth/mutate` and a seeded roll,
   the same on every machine. Each drum is made the first time a track needs it. There are no sound files at all.
 - **Notes** (`src/10-music.ys`): a step holds a scale degree; the song's root and scale
   turn it into semitones, and `2^(semitones/12)` is the pitch the voice plays at.

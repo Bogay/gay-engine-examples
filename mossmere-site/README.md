@@ -29,7 +29,7 @@ python3 tools/mossmere_site_shots.py      # retake the screenshots (GE=path/to/g
 
 ## What it uses
 
-- **`md-page`** (the markdown plugin) turns each post into HTML, a title, a summary
+- **`md/page`** (the markdown plugin) turns each post into HTML, a title, a summary
   (the first paragraph) and an outline. Its front matter goes through `yaml/load`. With
   `{"md-links" ""}`, a link to `the-people.md` becomes `the-people`. That works both on
   GitHub and on the site.

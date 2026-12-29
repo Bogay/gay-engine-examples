@@ -19,7 +19,7 @@ saves. Same machine as the other games: Linux x86_64 cloud container, 4 cores, n
 | Stress test: 240 full-grown plants, about 1,400 bugs on average and up to 1,700, first 40 s | **9.9 ms per update** headless, 9.75 ms of it YS; moving a bug 2.3 µs, a plant's turn 1 to 3 µs |
 | The same stress test before the bugs were split into maps of 8 keys or fewer | 22.8 ms per update ([#397](https://github.com/Bogay/ysengine/issues/397)) |
 | ...and before culling the bugs to the view and keeping the plants' batch | 33.4 ms per update |
-| The wall-off test on the mire (`nav-set`, `nav-flow`, `nav-dist` per burrow and bug) | 3.6 ms, once per cell the mouse enters with a plant picked ([#401](https://github.com/Bogay/ysengine/issues/401)) |
+| The wall-off test on the mire (`nav/set`, `nav/flow`, `nav/dist` per burrow and bug) | 3.6 ms, once per cell the mouse enters with a plant picked ([#401](https://github.com/Bogay/ysengine/issues/401)) |
 | Window (Xvfb, lavapipe), meadow and mire without bugs | 60 updates/s, tick 1.4 and 2.0 ms (F1) |
 | Window, stress test | about 20 updates/s; with F1 open 5/s, tick 256 ms of which YS 8 ms ([#408](https://github.com/Bogay/ysengine/issues/408)) |
 | Web export (`bundle --web`, 11 MB), headless Chromium, WebGL2 | ready 0.8 to 0.9 s; meadow 1.5 ms per tick at 60 fps; stress test 12.9 ms per tick (25 ms worst), 38 fps; WebGPU (SwiftShader) runs it too, at 10.4 ms per update unthrottled (review, `tools/web_check.mjs`) |
@@ -33,13 +33,13 @@ stress test falls far behind, and the time is neither YS nor the GPU.
 
 ## What worked well
 
-- **The nav plugin** is the whole of the bugs' pathfinding: one `nav-flow` toward the
-  keep's four cells, a `nav-step` when a bug reaches a cell, `nav-dist` for "first in
-  line" targeting, `nav-set` when a plant goes in or comes out. Routes for drawing are a
-  `nav-step` loop from each burrow. About 40 lines in all, and never near the top of the
+- **The nav plugin** is the whole of the bugs' pathfinding: one `nav/flow` toward the
+  keep's four cells, a `nav/step` when a bug reaches a cell, `nav/dist` for "first in
+  line" targeting, `nav/set` when a plant goes in or comes out. Routes for drawing are a
+  `nav/step` loop from each burrow. About 40 lines in all, and never near the top of the
   profile.
-- **The spatial plugin**: one `spatial-grid` of the bugs a step; plants, thorns, seeds and
-  sparks ask `grid-near`. Fast, and the index lists made damage-by-index easy.
+- **The spatial plugin**: one `spatial/grid` of the bugs a step; plants, thorns, seeds and
+  sparks ask `spatial/near`. Fast, and the index lists made damage-by-index easy.
 - **Scene files and prefabs as game data**: the ground is a tilemap layer the scene
   editor can paint, burrows and the keep are tagged entities, and the waves sit in the
   same file under the game's own key. The editor kept `waves`, `start` and `stress` when
