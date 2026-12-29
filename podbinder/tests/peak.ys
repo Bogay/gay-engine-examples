@@ -1,0 +1,26 @@
+!ys-0
+
+# The five minutes, played by nobody, by the three rules alone, and by a careful hand.
+
+s0 =: test-init(1)
+defn run(s n): test-run(s vec(repeat(n {})))
+idle =: run(s0 18000)
+ruled =: run(assoc(s0 "unlocked" true "rules" {"1" true "2" true "3" true}) 18000)
+
+# The careful hand looks at what pods use, not at what they ask: it binds a pod where the cores are
+# least used, counting pods still starting, keeps report jobs for a node with two cores to spare, and buys a node when all are busy.
+defn weight(p): if(get(kind(p) "job") 1800 500)
+defn coming(s n): total(map(weight filter(\((_.phase == "creating")) on(s n.name))))
+defn used(s n): (get-in(s vector("stat" n.name "cpu") 0) + coming(s n)) / (n.cpu * 1.0)
+defn room?(s p n): (used(s n) + (weight(p) / (n.cpu * 1.0))) < 0.95
+defn spots(s p): sort-by(\(used(s _)) filter(\(room?(s p _)) fits(s p)))
+defn place(s p): if(seq(spots(s p)) bind(s p first(spots(s p))) s)
+defn ready(s): filter(\(_.ready) s.nodes)
+defn tight?(s): ((total(map(\(used(s _)) ready(s))) / max(1 count(ready(s)))) > 0.6) && not(some(\((_.boot > 0)) s.nodes))
+defn hand(s):
+  s =: reduce(\(if(pod-by(_1 _2.id) place(_1 pod-by(_1 _2.id)) _1)) s pending(s))
+  =>: if((tight?(s) && (count(s.nodes) < 6)) buy(s if((count(filter(\((_.zone == "a")) s.nodes)) < 2) "a" "b") false) s)
+defn play(s n): reduce(\(hand(run(_1 30))) s range(n))
+careful =: play(s0 601)
+
+=>: check(expect("nobody binding, the budget is spent before the peak is over" idle.over "breach") expect("the rules alone do not live through the node that fails" ruled.over "breach") truthy("the rules alone reach the failure" \((_ > 165)) ruled.t) expect("a careful hand keeps the objective" careful.over "won") truthy("with budget to spare" \((_ > 0.5)) careful.hp))

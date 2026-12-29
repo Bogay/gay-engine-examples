@@ -1,0 +1,33 @@
+!ys-0
+
+# What the scheduler may and may not do.
+
+s0 =: test-init(1)
+defn run(s n): test-run(s vec(repeat(n {})))
+defn pod(s name): first(of(s name))
+a1 =: node-by(s0 "a1")
+b1 =: node-by(s0 "b1")
+b2 =: node-by(s0 "b2")
+waiting =: add-pod(add-pod(add-pod(s0 "api") "db") "job")
+api =: last(of(waiting "api"))
+db =: last(of(waiting "db"))
+report =: last(of(waiting "job"))
+
+bound =: bind(waiting api b1)
+# A node with 3800m asked for has no room for the 1000m of a database.
+defn pack(s _):
+  more =: add-pod(s "api")
+  =>: bind(more last(of(more "api")) node-by(more "a1"))
+full =: add-pod(reduce(pack s0 range(4)) "db")
+late =: last(of(full "db"))
+refused =: bind(full late node-by(full "a1"))
+gone =: evict(s0 pod(s0 "web") "Killing")
+# Thirteen api pods on one node use more memory than it has.
+defn crashed?(ps): boolean(some(\((_.restarts > 0)) ps))
+crowd =: oom(measure(reduce(\(assoc(_1 "pods" conj(_1.pods pod-new((100 + _2) "api" "b1" "running")))) assoc(s0 "rps" 600) range(13))))
+
+# A click on the first Pending row, then on node b1's body.
+holding =: test-step(waiting {"mouse" {"x" 40.5 "y" 326.25 "pressed" true}})
+clicked =: test-step(holding {"mouse" {"x" 588.5 "y" 250.75 "pressed" true}})
+
+=>: check(expect("a click on a Pending row picks the pod" holding.sel vector("pod" api.id)) expect("and a click on a node binds it there" get(pod-by(clicked api.id) "node") "b1") expect("and puts the next one in your hand" clicked.sel vector("pod" db.id)) expect("a pod that fits is bound and its image pulled" get(pod-by(bound api.id) "phase") "creating") expect("the database's volume keeps it in zone a" why-not(waiting db b1) "node(s) had volume node affinity conflict") expect("a spot node's taint keeps the api off it" why-not(waiting api b2) "node(s) had untolerated taint spot=true:NoSchedule") expect("a report job tolerates the taint" why-not(waiting report b2) nil) expect("requests decide what fits, not use" why-not(full late node-by(full "a1")) "Insufficient cpu") expect("a refused bind leaves the pod Pending" get(pod-by(refused late.id) "phase") "pending") expect("an evicted pod's controller makes another" count(pending(gone)) 1) expect("and the pod count stays" count(gone.pods) count(s0.pods)) truthy("a node out of memory kills a pod" crashed? crowd.pods))
