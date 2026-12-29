@@ -98,7 +98,7 @@ seat3 =: press(seat2 "e")
 
 mt =: hash-map("id" 7 "map" "ferry" "moss" "Rowan" "ember" "Wren" "status" "playing"
                "winner" nil "turns" [] "sums" [])
-on0 =: merge(s0 hash-map("online" merge(s0.online hash-map("signed" "Rowan"))))
+on0 =: cloud-open(merge(s0 hash-map("online" merge(s0.online hash-map("signed" "Rowan")))))
 on1 =: enter-match(on0 mt)
 on2 =: test-update(idle(on1 2) hash-map("pressed" ["e"]))
 sent =: first(filter(\(get(_ "id") == "turn") on2.1))
@@ -109,6 +109,17 @@ wren =: vector([hash-map("end" 0)] vector(hash-map("move" "ember-1" "to" at(10 2
 wren-sum =: match-sum(replay-actions(ferry apply(concat wren)))
 came =: idle(test-step(took hash-map("http" hash-map("match" hash-map("ok" true "status" 200 "body" assoc(mt "turns" wren "sums" [sent.body.sum wren-sum]))))) 120)
 gone =: test-step(came hash-map("http" hash-map("match" hash-map("ok" false "status" 401 "body" hash-map("error" "no token")))))
+# The record: asked for with the post's token, in a slot of its own.
+rec-asked =: first(filter(\(get(_ "id") == "cloud-save/pull") test-effects(merge(on0 hash-map("mode" "online")) {})))
+rec-kept =: test-step(test-step(merge(on0 hash-map("mode" "online")) {}) hash-map("http" hash-map("cloud-save/pull" hash-map("ok" true "status" 200 "body" hash-map("record-rowan" hash-map("version" 2 "at" 1 "data" hash-map("won" 4 "lost" 1 "drawn" 0)))))))
+rec-other =: cloud-open(assoc-in(rec-kept ["online" "signed"] "Wren"))
+rec-again =: cloud-open(assoc-in(rec-other ["online" "signed"] "Rowan"))
+# A win that wasn't sent before Rowan signed out is sent when they are back.
+won =: cloud-save-game(set-record(rec-kept hash-map("won" 5 "lost" 1 "drawn" 0)) hash-map("won" 5 "lost" 1 "drawn" 0) "record-rowan")
+won-back =: cloud-open(assoc-in(cloud-open(assoc-in(won ["online" "signed"] "Wren")) ["online" "signed"] "Rowan"))
+won-sent =: test-step(merge(won-back hash-map("mode" "online")) hash-map("http" hash-map("cloud-save/pull" hash-map("ok" true "status" 200 "body" hash-map("record-rowan" hash-map("version" 2 "at" 1 "data" hash-map("won" 4 "lost" 1 "drawn" 0)))))))
+# Typed in small letters: the post says how the name is written.
+typed =: signed-in(o-set(s0 "name" "rowan") hash-map("account" hash-map("name" "Rowan") "token" "t"))
 blank =: click(online-open(merge(s0 hash-map("mode" "online"))) 558 380)
 
 # --- the recorded match ------------------------------------------------------
@@ -151,6 +162,8 @@ watch =: idle(press(press(press(press(s0 "down") "down") "down") "enter") 4000)
   expect("the post has it" took.online.match.known 1)
   expect("Wren's turn plays here" [came.g.side came.g.round unit(came.g "ember-1").hex] [0 2 at(10 2)])
   expect("and the sums agree" came.online.match.bad nil)
+  expect("the record comes from the post" [rec-asked.url rec-asked.headers] ["http://127.0.0.1:8790/games/fernreach/saves?slot=record-rowan" {"Authorization" {"secret" "fernreach-post-Rowan"}}])
+  expect("each account has its own" [rec-kept.record.won rec-other.record.won rec-again.record.won] [4 0 4])
   expect("a lost token signs out" [gone.online.signed gone.online.screen] [nil "sign-in"])
   expect("a name and a password, please" blank.online.msg "A name and a password, please.")
   expect("one recorded match, on Cairn Steps" rec.map "cairn")
@@ -159,4 +172,6 @@ watch =: idle(press(press(press(press(s0 "down") "down") "down") "enter") 4000)
   truthy("tab picks a unit that can still act" some? tabbed.sel)
   truthy("and tab again the next one" \(_ != tabbed.sel) tabbed2.sel)
   expect("a still mouse in a window (0.0) hasn't moved" mouse-moved?(hash-map("mouse" hash-map("dx" 0.0 "dy" 0.0))) false)
+  expect("a win that wasn't sent is still here" [won-sent.record.won get-in(won-sent ["cloud-save" "meta" "record-rowan" "dirty"])] [5 true])
+  expect("the name as the post writes it" [typed.online.signed my-side(typed mt)] ["Rowan" 0])
   expect("a mouse that moved has" mouse-moved?(hash-map("mouse" hash-map("dx" 0.0 "dy" -1.5))) true))

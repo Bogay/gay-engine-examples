@@ -72,6 +72,7 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
    post could keep the saves, it has the accounts, a database and files, but cloud-save only
    speaks to examples/server/cloud-saves. So the won/lost record follows the cloud-saves account, not
    the player's post account; two players taking turns on one machine share one record.
+   *Solved:* cloud-save has a server half now, so the post keeps the record under its own accounts.
 
 4. **No push from the server, so the game polls.** The game asks for the match every 2.5 s
    while it waits for the other player. For play by turns that is fine (an answer is a few
