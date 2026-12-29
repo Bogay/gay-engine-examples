@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Make Halcyard's island heights, ground textures, icon and sounds.
+"""Make Halcyard's island heights, icon and sounds.
 
     python3 tools/halcyard_art.py halcyard
 
 Writes halcyard/data/heights-halcyard.json (the main island's height map:
 129 x 129 heights 8 m apart, in tenths of a metre, row after row along +z)
-and halcyard/assets/: the ground's tiling textures (sand, grass, rock), the
-icon, and the sounds (a sea loop, footsteps on sand and grass). Everything
-comes from fixed seeds, so running it again gives the same files.
+and in halcyard/assets/ the icon and the sounds (a sea loop, footsteps on
+sand and grass). Everything comes from fixed seeds, so running it again gives
+the same files. The game draws the ground's pictures itself, from the heights.
 """
 
 import json
@@ -76,51 +76,6 @@ def heights(path):
     return h
 
 
-def fine_heights(h):
-    """The heights every 2 m, on the same curve src/20-ground.ys draws."""
-    def along(a):
-        n = a.shape[1]
-        i = np.arange((n - 1) * 4 + 1)
-        j, k = i // 4, (i % 4) / 4
-        at = lambda d: a[:, np.clip(j + d, 0, n - 1)]
-        return (at(-1) * (2 * k**2 - k**3 - k) + at(0) * (3 * k**3 - 5 * k**2 + 2) + at(1) * (k + 4 * k**2 - 3 * k**3) + at(2) * (k**3 - k**2)) / 2
-    return along(along(h / 10).T).T
-
-
-def from_linear(v):
-    """The byte a shader reads back as v: images hold sRGB, shaders read linear light."""
-    v = np.clip(v, 0, 1)
-    return np.round(255 * np.where(v < 0.0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - 0.055)).astype("uint8")
-
-
-def maps(h):
-    """What the shaders know about the ground, a pixel every 2 m. land: the
-    height in 16 bits, (metres + 20) * 400, high byte in red and low in green.
-    lay: the way it faces in red and green, and in blue 0 to 1 from 9 m under
-    the sea to 3 m above it."""
-    fine = fine_heights(h)
-    deep = np.round((fine + 20) * 400).astype(int)
-    zero = np.zeros_like(deep)
-    Image.fromarray(np.dstack([deep // 256, deep % 256, zero]).astype("uint8")).save(OUT / "assets/land.png")
-    dz, dx = np.gradient(fine, 2.0)
-    up = 1 / np.sqrt(1 + dx**2 + dz**2)
-    lay = np.dstack([from_linear(0.5 - dx * up / 2), from_linear(0.5 - dz * up / 2), from_linear((fine + 9) / 12)])
-    Image.fromarray(lay).save(OUT / "assets/lay.png")
-
-
-def tile(base, spread, blur, seed, streak=1.0, size=256):
-    """A texture that tiles: filtered noise over a base colour."""
-    noise = np.random.default_rng(seed).random((size, size))
-    fy, fx = np.meshgrid(np.fft.fftfreq(size), np.fft.fftfreq(size), indexing="ij")
-    out = np.zeros((size, size))
-    for b, k in ((blur, 1.0), (blur * 5, 0.5)):
-        f = np.exp(-((fx * b) ** 2 + (fy * b * streak) ** 2))
-        n = np.real(np.fft.ifft2(np.fft.fft2(noise) * f))
-        out += k * (n - n.mean()) / n.std()
-    rgb = np.array(base) + out[..., None] * np.array(spread)
-    return Image.fromarray(np.clip(rgb, 0, 255).astype("uint8"))
-
-
 def icon(h):
     land = np.clip(h / 1200, 0, 1)[..., None]
     sea, sand, grass, stone = (np.array(c) for c in ((58, 134, 168), (226, 208, 158), (104, 148, 78), (196, 190, 176)))
@@ -162,6 +117,5 @@ def sounds():
 if __name__ == "__main__":
     OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "halcyard")
     h = heights(OUT / "data/heights-halcyard.json")
-    maps(h)
     icon(h)
     sounds()

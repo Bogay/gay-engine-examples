@@ -1,44 +1,49 @@
 !ys-0
 
-# The island as data. Everything about it comes from data/island-<id>.yaml
-# and the height map that file names; the code knows no place by name. It is
-# read at every start and data reload and kept out of the state, so a save
-# or a rewind never carries it. defonce: an edit to this file keeps it.
+# The island as data. An island is one map, its work (src/11-work.ys): the
+# island's own is put together from data/ and scenes/, and the code below
+# knows no place by name. It is read at every start and data reload and kept
+# out of the state, so a save or a rewind never carries it. defonce: an edit
+# to this file keeps it.
 
 defonce ISLAND: atom(hash-map())
+
+# Every island's height map: heights a side, metres between them, and metres
+# in one step of a height.
+MAP-W =: 129
+MAP-CELL =: 8
+MAP-UNIT =: 0.1
 
 # Heights a side of a chunk's own piece of the map: 8 squares of 8 m.
 MAP-SPAN =: 8
 
-defn island-load(env):
-  isle =: get(env.data "island-halcyard")
-  map =: get(env.data isle.heights)
-  unit =: map.unit
-  hs =: mapv(\(_ * unit) map.heights)
-  reset!: ISLAND merge(isle hash-map("map" hs "w" map.w "cell" map.cell "items" get(env.data "items")
-    "areas" vec(map-indexed(\(load-area(env _2 (_1 + 1))) isle.areas))))
-  reset!: ISLAND assoc(deref(ISLAND) "land" land-chunks())
-  reset!: ISLAND assoc(deref(ISLAND) "plants-at" plants-load())
+defn island-load(env): island-use(own-work(env))
+
+# Make a work the island to walk.
+defn island-use(work):
+  areas =: vec(map-indexed(\(load-area(work.rooms _2 (_1 + 1))) work.island.areas))
+  reset!: ISLAND merge(work.island hash-map("map" mapv(\(_ * MAP-UNIT) work.heights) "items" work.items "areas" areas))
+  swap!: ISLAND assoc "land" land-chunks() "maps" map-canvases(isle("map"))
+  swap!: ISLAND assoc "plants-at" plants-load()
   story-load:
-  # A number for what the data says, to tell a visit that it has changed.
-  reset!: ISLAND assoc(deref(ISLAND) "stamp" hash([isle isle("map") isle("areas") isle("items")]))
+  # A number for what the work says, to tell a visit that it has changed.
+  swap!: ISLAND assoc "stamp" hash(work)
 
 defn isle(key): get(deref(ISLAND) key)
 
 # The map's height at column i of row j; past its edge, the edge's.
 defn map-height(i j):
-  w =: isle("w")
-  =>: get(isle("map") ((clamp(j 0 (w - 1)) * w) + clamp(i 0 (w - 1))))
+  =>: get(isle("map") ((clamp(j 0 (MAP-W - 1)) * MAP-W) + clamp(i 0 (MAP-W - 1))))
 
 # The ground's height at world x, z, near enough to stand a stone on (the
 # drawn ground is curved between the map's heights, this is not).
-defn ground-at(x z): heightfield-height(isle("map") isle("w") isle("cell") x z)
+defn ground-at(x z): heightfield-height(isle("map") MAP-W MAP-CELL x z)
 
 defn on-ground(at): vector(at.0 ground-at(at.0 at.1) at.1)
 
 # The chunks with any land in them (or shallows: down to 4 m under).
 defn land-chunks():
-  n =: quot((isle("w") - 1) MAP-SPAN)
+  n =: quot((MAP-W - 1) MAP-SPAN)
   =>: vec(for([cz range(n) cx range(n) :when chunk-land?(cx cz)] vector(cx cz)))
 
 defn chunk-land?(cx cz):
