@@ -23,8 +23,9 @@ over to the islet in under six minutes, through the same controls a player has.
 
 - **The island is data.** `data/island-halcyard.yaml` names its height map, where a visitor
   lands, the places with a name and the autopilot's walk. The code knows no place by name.
-  `tools/halcyard_art.py` draws the height map (129 x 129 heights, 8 m apart), the two maps
-  of it that the shaders read and the sounds.
+  `tools/halcyard_art.py` draws the height map (129 x 129 heights, 8 m apart) and the sounds.
+  `src/11-work.ys` puts all of it, the rooms and the items too, into one map of plain data, the
+  island's *work*, and that is the only thing the game loads (`island-use`).
 - **Two grounds** (`src/20-ground.ys`). Every 64 m chunk with land in it has a coarse mesh,
   straight from the map, made at the start, so the whole island is always in sight. The chunks
   up to three away from the visitor also have a fine one, a height every 2 m on a smooth curve
@@ -37,11 +38,14 @@ over to the islet in under six minutes, through the same controls a player has.
   finds where `depth` bends, over a group with the world in it, so the words stay clean. The kinds
   of thing draw plain meshes; `styled` gives them their shader and the ruin's lamps.
 - **No texture paints the ground**: sand, grass and layered rock are worked out from the place, the
-  height and the slope. The slope comes from an image (`assets/lay.png`), so near and far chunks
+  height and the slope. The slope comes from an image (`lay`), so near and far chunks
   shade alike, and the sea reads the depth under it from the same one for its shallows and foam.
 - **The grass is one `meshes` command that never changes** but for one point ahead of the camera. The
   vertex shader puts each tuft at the nearest place that repeats, reads the ground's height there
-  from an image (`assets/land.png`, 16 bits in two colours) and shrinks it away on sand and rock.
+  from an image (`land`, 16 bits in two colours) and shrinks it away on sand and rock.
+- **Those two images are canvases** (`src/56-maps.ys`) that shaders draw once from the 129 x 129
+  heights, on the same curve the fine ground follows. So an island is numbers and words, with no
+  picture to make for it.
 - **Pines, cypresses, bushes and boulders** (`src/22-plants.ys`) are round lumps that melt together,
   made with the `shape` plugin at three finenesses that `lod` picks between. Where they stand is worked out at the start, in groves,
   clear of the paths and the things.
@@ -54,7 +58,8 @@ over to the islet in under six minutes, through the same controls a player has.
 - **The ruin is three scene files** (`scenes/ruin-hall.yaml`, `ruin-pool.yaml`,
   `ruin-chamber.yaml`) for the scene editor, which shows the open one as the ruin does
   (`src/80-editor.ys`): `slab`s are its solid stone, `lamp`s light it and each `thing` is one of
-  the story's, with its keys in `props`. The island file's `areas:` says where each room stands. A
+  the story's, with its keys in `props`. The island file's `areas:` says where each room stands in
+  its area, and the game puts the areas side by side away from the island. A
   visitor who goes down leaves the island's fine chunks behind; they are made again, in the dark
   of the stair, on the way up.
 - **A stone can be lost in a corner**, so there is a lever that puts it back. Without it the check
@@ -150,11 +155,10 @@ gay test halcyard
 gay script tools/make_input.ys out/walk.jsonl "1" "1 v" "10"
 gay shot halcyard --out out/halcyard.png --input out/walk.jsonl --ticks 21000 --state out/halcyard.json
 # In the browser (Chrome and its chromedriver; an engine with the browser's wasm packages): a
-# minute of the walk there and on the desktop must end in the same state. --settle lets the page
-# load the ground's textures first.
+# minute of the walk there and on the desktop must end in the same state.
 gay script tools/make_input.ys out/web-walk.jsonl "1" "1 v" "3600"
 gay test halcyard --web --input out/web-walk.jsonl --settle 6
 ```
 
-`tools/halcyard_art.py halcyard` makes the height map, its images, icon and sounds again. The font
+`tools/halcyard_art.py halcyard` makes the height map, icon and sounds again. The font
 is Outfit (SIL Open Font License, `assets/outfit-OFL.txt`).

@@ -1,0 +1,64 @@
+!ys-0
+
+# What the shaders know about the ground: two pictures of 513 x 513, a pixel
+# every 2 m, that the game draws from the heights, so an island brings
+# numbers and no pictures. Each is a canvas, drawn once.
+#
+#   map   129 x 129: the heights as they are, (metres + 20) * 400 as 16 bits,
+#         the high byte in red and the low one in green
+#   land  the same of the curve through them (src/20-ground.ys)
+#   lay   the way the ground faces in red and green, and in blue 0 to 1 from
+#         9 m under the sea to 3 m above it
+
+# A canvas keeps what a shader gives as sRGB; these get the byte back.
+defshader-fn code(v): if((v <= 0.0031308) (v * 12.92) ((1.055 * pow(v (1 / 2.4))) - 0.055))
+defshader-fn uncode(b): if((b <= 0.04045) (b / 12.92) pow(((b + 0.055) / 1.055) 2.4))
+
+defshader-fn raw-at(i):
+  c =: image("map" ((clamp(i 0 128) + 0.5) / 129))
+  =>: (((floor(((code(c.r) * 255) + 0.5)) * 256) + floor(((code(c.g) * 255) + 0.5))) / 400) - 20
+
+# The Catmull-Rom curve of src/20-ground.ys, along x and then along z.
+defshader-fn curve(a b c d k):
+  k2 =: k * k
+  k3 =: k2 * k
+  =>: ((a * ((2 * k2) - k3 - k)) + (b * (((3 * k3) - (5 * k2)) + 2)) + (c * ((k + (4 * k2)) - (3 * k3))) + (d * (k3 - k2))) * 0.5
+defshader-fn row-at(i k): curve(raw-at((i + vec2(-1 0))) raw-at(i) raw-at((i + vec2(1 0))) raw-at((i + vec2(2 0))) k)
+defshader-fn fine-at(q):
+  p =: clamp(q 0 512) / 4
+  i =: floor(p)
+  k =: p - i
+  =>: curve(row-at((i + vec2(0 -1)) k.x) row-at(i k.x) row-at((i + vec2(0 1)) k.x) row-at((i + vec2(0 2)) k.x) k.y)
+
+defshader land-map(uv color):
+  n =: floor((((fine-at(floor(xy)) + 20) * 400) + 0.5))
+  hi =: floor((n / 256))
+  =>: vec4(uncode((hi / 255)) uncode(((n - (hi * 256)) / 255)) 0 1)
+
+defshader lay-map(uv color):
+  p =: floor(xy)
+  h =: fine-at(p)
+  dx =: (fine-at((p + vec2(1 0))) - fine-at((p - vec2(1 0)))) / 4
+  dz =: (fine-at((p + vec2(0 1))) - fine-at((p - vec2(0 1)))) / 4
+  up =: 1 / sqrt((1 + (dx * dx) + (dz * dz)))
+  =>: vec4((0.5 - (dx * up * 0.5)) (0.5 - (dz * up * 0.5)) clamp(((h + 9) / 12) 0 1) 1)
+
+defn height-color(h):
+  n =: long((((h + 20) * 400) + 0.5))
+  =>: vector((quot(n 256) / 255.0) (rem(n 256) / 255.0) 0)
+
+MAP-DOTS =: vec(mapcat(\(vector(rem(_ MAP-W) quot(_ MAP-W) 1 1)) range((MAP-W * MAP-W))))
+
+defn shaded-map(name shader)::
+  canvas:: name
+  size: [513, 513]
+  background: black
+  draw:: vector({"rect" [0 0 513 513] "shader" shader})
+
+# The canvases of an island with these heights (metres), to draw before it.
+defn map-canvases(heights):
+  dots =: hash-map("rects" MAP-DOTS "colors" mapv(height-color heights))
+  =>: vector(
+    hash-map("canvas" "map" "size" vector(MAP-W MAP-W) "background" "black" "draw" vector(dots))
+    shaded-map("land" "land-map")
+    shaded-map("lay" "lay-map"))
