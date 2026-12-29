@@ -40,7 +40,7 @@ There is no account to make. Share keeps the links you made, where you copy one 
 
 ```bash
 # in the engine's repository: the server, on this computer
-ADMIN_KEY=choose-a-long-one gay-server run examples/server/creation-links
+ADMIN_KEY=choose-a-long-one gay-server run examples/server/gaymeroom
 gay run weftwork --server creation-links=http://127.0.0.1:7882
 ```
 
