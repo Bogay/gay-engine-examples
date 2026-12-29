@@ -25,8 +25,10 @@ Falling in the sea takes you back to the last cairn you touched (the flag turns 
   with vertex colours (sand, grass) and uvs for the ground texture, and as a fixed
   `mesh` body for physics. The sea is a `mesh-make` grid too. Both drawn grids have
   shared corners and uvs past 1, drawn with `repeat: true` so the ground and water
-  textures tile; the water scrolls with `offset`, and the camera's `fog` hazes the far
-  sea into the sky.
+  textures tile; the water scrolls with `offset`.
+- **The sky follows the sun**, with the engine's `atmosphere` plugin. `sun` in `src/50-view.ys` says
+  where it stands: it goes down as a run's clock goes on, stays in the dusk for who takes longer, and
+  once the beacon is lit night falls round it. The sky, the light and the haze come from that.
 - **Everything else is built-in shapes with textures**: stacks are cylinders wearing
   `rock`, floating rocks and planks are cubes (`rock`, `planks`), the lighthouse a cylinder
   in `stripes`.
