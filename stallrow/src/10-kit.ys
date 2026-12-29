@@ -52,20 +52,41 @@ defn box(mat x0 x1 y0 y1 z0 z1):
 # A flat piece that faces the front.
 defn panel(mat x0 x1 y0 y1 z): quad(mat [x0 y0 z] [x1 y0 z] [x1 y1 z] [x0 y1 z] 0 (x1 - x0) 0 (y1 - y0))
 
-# Round about the y axis at x, z: rings of [height radius] from the bottom up.
-defn turned(mat x z sides rings):
-  step =: 6.28319 / sides
-  at =: fn([ring i] vector((x + (ring.1 * cos(i * step))) ring.0 (z - (ring.1 * sin(i * step)))))
+# The quads of a mesh of the engine's `shape` plugin, all of one material, whose metres up go along the shape,
+# or `across` it, as boards lie on a hull. A mesh lists a quad's two triangles after each other.
+defn shape-quads(mat mesh across=false):
+  pos =: mesh.positions
+  nor =: mesh.normals
+  uvs =: mesh.uvs
+  is =: mesh.indices
+  n =: count(is)
+  m =: (mat * 16) + 0.5
+  one =:
+    fn(a b c d):
+      three =: fn([v] vec(mapcat(\(subvec(v (_ * 3) ((_ * 3) + 3))) [a b c d])))
+      uv =: \(let([u nth(uvs (_ * 2)) v nth(uvs ((_ * 2) + 1))] if(across vector(v (m + u)) vector(u (m + v)))))
+      =>: vector(three(pos) vec(mapcat(uv [a b c d])) three(nor))
   =>:
-    vec:
-      for [j range((count(rings) - 1)) i range(sides)]:
-        lo =: nth(rings j)
-        hi =: nth(rings (j + 1))
-        round =: 0.628 * max(lo.1 hi.1) * (10 / sides)
-        long =: p-dist([lo.0 lo.1] [hi.0 hi.1])
-        # v holds the height, unless that runs into the next material's 16.
-        v =: if(((lo.0 >= -0.5) && ((lo.0 + long) < 15.4)) lo.0 0)
-        =>: quad(mat at(lo i) at(lo (i + 1)) at(hi (i + 1)) at(hi i) (i * round) ((i + 1) * round) v (v + long))
+    loop [i 0, out []]:
+      if (i >= n):
+        then: out
+        else:
+          a =: nth(is i)
+          b =: nth(is (i + 1))
+          c =: nth(is (i + 2))
+          both =: ((i + 5) < n) && (nth(is (i + 3)) == a) && (nth(is (i + 4)) == c)
+          =>: recur((i + if(both 6 3)) conj(out one(a b c if(both nth(is (i + 5)) c))))
+
+# Round about the y axis at x, z: rings of [height radius] from the bottom up. Eight sides and more are
+# shaded smooth, fewer have edges: a lantern, a rock.
+ROUND-FROM =: 8
+defn turned(mat x z sides rings):
+  low =: rings.0.0
+  long =: apply(+ map(\(p-dist(_.0 _.1)) partition(2 1 rings)))
+  # v holds the height, unless that runs into the next material's 16.
+  from =: if(((low >= -0.5) && ((low + long) < 15.4)) low 0)
+  mesh =: shape/lathe(rings hash-map("sides" sides "caps" false "crease" if((sides < ROUND-FROM) 0 50) "uv-at" vector(0 from) "uv-scale" vector(1 min(1 (15.4 / long)))))
+  =>: shape-quads(mat if((x == 0 == z) mesh shape/move(mesh hash-map("pos" vector(x 0 z)))))
 
 # The same shape seen from behind: front and back change places.
 defn mirrored-quad(q):
@@ -73,19 +94,23 @@ defn mirrored-quad(q):
   t =: q.1
   at =: fn([i] vector(nth(p (i * 3)) nth(p ((i * 3) + 1)) (0 - nth(p ((i * 3) + 2)))))
   uv =: fn([i] vector(nth(t (i * 2)) nth(t ((i * 2) + 1))))
-  =>: vector(vec(concat(at(1) at(0) at(3) at(2))) vec(concat(uv(1) uv(0) uv(3) uv(2))))
+  # Turned over in z, so are the normals.
+  back =: fn([n] vec(mapcat(\(vector(nth(n (_ * 3)) nth(n ((_ * 3) + 1)) (0 - nth(n ((_ * 3) + 2))))) [1 0 3 2])))
+  out =: vector(vec(concat(at(1) at(0) at(3) at(2))) vec(concat(uv(1) uv(0) uv(3) uv(2))))
+  =>: if(get(q 2) conj(out back(q.2)) out)
 
 defn mirrored(quads): map(mirrored-quad quads)
 
 defn moved(quads x y z):
-  =>: map(fn([q] vector(vec(map-indexed(\(_2 + nth(vector(x y z) rem(_1 3))) q.0)) q.1)) quads)
+  =>: map(fn([q] assoc(q 0 vec(map-indexed(\(_2 + nth(vector(x y z) rem(_1 3))) q.0)))) quads)
 
 # A shape turned by a about the y axis, as a mesh's `rot` turns it.
 defn turned-by(quads a):
   c =: cos(a)
   s =: sin(a)
   at =: fn([p i] vector(((nth(p i) * c) + (nth(p (i + 2)) * s)) nth(p (i + 1)) ((nth(p (i + 2)) * c) - (nth(p i) * s))))
-  =>: map(fn([q] vector(vec(concat(at(q.0 0) at(q.0 3) at(q.0 6) at(q.0 9))) q.1)) quads)
+  all =: \(vec(concat(at(_ 0) at(_ 3) at(_ 6) at(_ 9))))
+  =>: map(fn([q] let([turned assoc(q 0 all(q.0))] if(get(q 2) assoc(turned 2 all(q.2)) turned))) quads)
 
 # The turn of something that rolls by `a` about its own z and stands at `yaw`.
 defn rolled(yaw a):
@@ -98,10 +123,12 @@ defn rolled(yaw a):
 # Two triangles a quad, for more quads than any piece has.
 SIDES =: vec(for([i range(2400) k [0 1 2 0 2 3]] ((i * 4) + k)))
 
-defn quads-mesh(name quads):
+defn quads-part(quads):
   quads =: vec(quads)
-  =>: hash-map(
-    "mesh-make" name
-    "positions" vec(mapcat(first quads))
-    "uvs" vec(mapcat(second quads))
-    "indices" subvec(SIDES 0 (6 * count(quads))))
+  part =: hash-map("positions" vec(mapcat(first quads)) "uvs" vec(mapcat(second quads)) "indices" subvec(SIDES 0 (6 * count(quads))))
+  =>: if(get(first(quads) 2) assoc(part "normals" vec(mapcat(\(_.2) quads))) part)
+
+# Flat sides alone need no normals. Beside smooth ones shape/join gives them theirs.
+defn quads-mesh(name quads):
+  parts =: vals(group-by(\(nil?(get(_ 2))) quads))
+  =>: assoc(if((count(parts) == 1) quads-part(first(parts)) shape/join(mapv(quads-part parts))) "mesh-make" name)
