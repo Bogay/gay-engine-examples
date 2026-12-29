@@ -31,6 +31,7 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 | Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | Season, light, rain, album | T, N, R, B. The light goes from a day that passes by itself (about seven minutes) to noon and to evening |
 | Drawing style | G or the seals on the right; each place remembers its own |
+| Look at the town as a model on a table | M: only the middle of the view is sharp, on saved pictures and postcards too; again for all of it |
 | Follow a resident | V or the seal 人; the view goes round when a roof hides them; again for the next one, W A S D to stop |
 | Walk through the town | C or the seal 歩: the view comes down to the street. W A S D walk, Shift hurries, a drag looks round, a click on the ground goes there; C or Esc goes back up |
 | Talk to somebody | on that walk: a click on who stands or walks nearby, and one more for what they say next. Most make small talk, some want something or know something. B opens the book of whom you have met, the arrows turn its pages; a click on somebody you haven't met opens help, a little more with each click |

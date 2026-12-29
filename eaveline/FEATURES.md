@@ -57,6 +57,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Undo, redo | `"1 ctrl+z"`, `"1 ctrl+y"` | the line is as before |
 | Season, light, rain | `"1 t"`, `"1 n"` (once noon, twice evening), `"1 r"`; other keys in between | the seals 春 時 晴 change too |
 | Drawing style, G or the seals on the right | the first town, `"1 g"` | the seal 影 is red, thick strokes and hot light |
+| A model on a table, M | the first town, `"1 m"` | the middle is sharp, what is nearer and farther blurs, the ink too; the sheet round it stays sharp |
 | Racks, in the Dong village only | the ring of a castle with the tool 0, `"1 @486,470"` first | racks hung with rice, inside them granaries over a pond |
 | Fish racks, on the turf farm only | the same with `"1 @794,470"` first | racks hung with split fish, inside them a boat drawn ashore |
 | Album, B; a hint by a click on a blank | `"1 b" "5"` | 52 places |
