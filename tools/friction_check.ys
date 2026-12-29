@@ -1,0 +1,121 @@
+#!/usr/bin/env -S gay script
+!ys-0
+
+# Check that every game's friction.yaml and FRICTION.md say the same.
+#
+#     gay script tools/friction_check.ys              every folder with a FRICTION.md
+#     gay script tools/friction_check.ys podbinder    only these
+#
+# FRICTION.md keeps the gaps as they were found. friction.yaml, beside it, says what
+# became of each one:
+#
+#     gaps:
+#     - gap: A short title
+#       at: "**How its entry starts in FRICTION.md"
+#       state: open            # open, solved, wont-do or not-a-gap
+#       refs: [123]            # issues and pull requests of Bogay/ysengine
+#       note: One line on how it was solved, or why it stays.
+#
+# An entry of the log is a numbered or `-` item under a heading that names friction
+# (Friction, Gaps, Bugs, Rough edges, What was missing, ...). Every entry needs one row whose `at` it
+# starts with, and every row an entry. Spaces and line ends count as one space.
+
+STATES =: set(["open" "solved" "wont-do" "not-a-gap"])
+NAMES =: /(?i)friction|missed|gaps?\b|rough edges|bugs|missing|awkward|stopped|stutter/
+OTHER =: /(?i)worked|numbers|scored/
+SEP =:: ': '
+
+defn tidy(text): trim(clojure::string/replace(text /\s+/ " "))
+
+# What a heading does to the walk: a section that names friction turns it on, and the
+# sections under it stay on unless they are about something else.
+defn heading(acc i lvl title):
+  acc =: assoc(acc "cur" nil)
+  cond:
+    (i == 0) && not(re-find(/^Friction$|missed/ title)): acc
+    acc.on && (lvl > acc.lvl) && not(re-find(OTHER title)): acc
+    else:
+      on =: boolean(re-find(NAMES title)) && not(re-find(/(?i)worked well/ title))
+      =>: assoc(acc "on" on "lvl" if(on lvl 9))
+
+defn walk(acc pair):
+  i =: first(pair)
+  line =: second(pair)
+  head =: re-find(/^(#{1,4}) (.*)/ line)
+  item =: re-find(/^(\d+\.|-) (.*)/ line)
+  cond:
+    head: heading(acc i count(second(head)) nth(head 2))
+    item && acc.on: assoc(acc "cur" count(acc.items) "items" conj(acc.items nth(item 2)))
+    acc.cur && (empty?(line) || clojure::string/starts-with?(line " ")):
+      update-in(acc ["items" acc.cur] str " " line)
+    else: assoc(acc "cur" nil)
+
+# The log's entries, each as one line of text.
+defn entries(md):
+  start =: hash-map("on" false "lvl" 9 "items" vector() "cur" nil)
+  lines =: clojure::string/split(md /\n/)
+  =>: mapv(tidy get(reduce(walk start map(vector range() lines)) "items"))
+
+defn once?(text part):
+  a =: clojure::string/index-of(text part)
+  =>: a && (a == clojure::string/last-index-of(text part))
+
+defn starts?(entry row): clojure::string/starts-with?(entry tidy(str(get(row "at"))))
+
+defn named(row): str("\"" get(row "gap") "\"")
+defn no-gap(row): when(not(string?(get(row "gap"))) "a row has no gap")
+defn bad-state(row): when(not(contains?(STATES get(row "state"))) str(named(row) " has the state " get(row "state")))
+defn bad-at(md row): when(not(once?(md tidy(str(get(row "at"))))) str(named(row) " has an at that is not in FRICTION.md exactly once"))
+defn bad-refs(row):
+  refs =: get(row "refs" vector())
+  =>: when(not(sequential?(refs) && every?(int? refs)) str(named(row) " has refs that are not a list of numbers"))
+defn row-problems(md row): remove(nil? vector(no-gap(row) bad-state(row) bad-at(md row) bad-refs(row)))
+
+defn entry-problem(rows entry):
+  n =: count(filter(\(starts?(entry _)) rows))
+  short =: subs(entry 0 min(60 count(entry)))
+  cond:
+    (n == 0): str("no row for the entry \"" short "\"")
+    (n > 1): str(n " rows for the entry \"" short "\"")
+    else: nil
+
+defn lone-row(found row):
+  when not(some(\(starts?(_ row)) found)):
+    str("\"" get(row "gap") "\" starts no entry under a friction heading")
+
+defn problems(md rows):
+  text =: tidy(md)
+  found =: entries(md)
+  by-row =: mapcat(\(row-problems(text _)) rows)
+  by-entry =: remove(nil? map(\(entry-problem(rows _)) found))
+  alone =: remove(nil? map(\(lone-row(found _)) rows))
+  =>: concat(by-row by-entry alone)
+
+# A folder's log and rows with what is wrong, or nil for a folder with no FRICTION.md.
+defn check(name):
+  asks:
+    logged =: ask(file-exists?("$name/FRICTION.md"))
+    has =: ask(file-exists?("$name/friction.yaml"))
+    md =: ask(read-file(if(logged "$name/FRICTION.md" "README.md")))
+    text =: ask(read-file(if(has "$name/friction.yaml" "README.md")))
+    rows =: if(has get(yaml/load(text) "gaps") nil)
+    bad =: if(has problems(md rows) vector("no friction.yaml beside FRICTION.md"))
+    =>: when(logged hash-map("name" name "rows" (rows || vector()) "bad" vec(bad)))
+
+defn tell(r):
+  doseq line r.bad:
+    warn: str(r.name SEP line)
+
+defn main(& _):
+  asks:
+    here =: ask(list-dir("."))
+    names =: if(empty?(ARGV) remove(\(re-find(/\./ _)) here) ARGV)
+    all =: map-asks(names check)
+    results =: remove(nil? all)
+    rows =: mapcat(\(get(_ "rows")) results)
+    bad =: count(mapcat(\(get(_ "bad")) results))
+    counts =: frequencies(map(\(get(_ "state")) rows))
+    doseq r results: tell(r)
+    say: str(count(results) " logs, " count(rows) " gaps" SEP join(", " map(\(str(get(counts _ 0) " " _)) sort(STATES))))
+    when (bad > 0):
+      exit: 1 "$bad problems"

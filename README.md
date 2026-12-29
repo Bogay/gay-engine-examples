@@ -15,8 +15,11 @@ main (or the rev a game's README names, if newer):
 cargo install --git https://github.com/Bogay/ysengine gay-engine --locked
 ```
 
-The friction logs keep the gaps as they were found; the issue each one links says how it was
-fixed.
+The friction logs keep the gaps as they were found. Beside each `FRICTION.md`, `friction.yaml`
+says what became of every gap: `open`, `solved`, `wont-do` or `not-a-gap`, with the engine's
+issue or pull request and a line on how. The gallery's page for a game lists its open gaps from
+it. Add a row when you add an entry to a log, and change a row's `state` when the engine
+answers it; `gay script tools/friction_check.ys` says where the two files differ.
 
 ## Tools
 
@@ -27,6 +30,7 @@ fixed.
 gay script tools/make_input.ys out/play.jsonl "30" "1 enter" "60 right"
 gay script tools/ys_infix_check.ys nightglow/main.ys nightglow/src/*.ys
 gay script --test tools/make_input.ys     # tools/make_input.test.yaml
+gay script tools/friction_check.ys        # every friction.yaml against its FRICTION.md
 ```
 
 A tool that makes a recording runs `tools/make_input.ys` with the `gay` on the PATH, or
