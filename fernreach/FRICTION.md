@@ -37,15 +37,15 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
   comparing `match-sum`. The tests drive all of it without a window, faked server answers
   included (`input.http` is plain data).
 - **gay-server made a real backend cheap.** The `auth` plugin gave sign up, sign in with a
-  password and API tokens (`auth-token-new`, `need-token`) with nothing to write; SQLite's
+  password and API tokens (`auth/token-new`, `auth/need-token`) with nothing to write; SQLite's
   primary key on (match, turn) makes two tries at the same turn impossible; `blob-put-text`
   and `blob-reply` keep and serve the finished matches' records. `gay-server test` and `lint`
   caught the same YS mistakes as the game's lint.
 - **Secrets keep the token out of everything.** `secret-set` and `http-secret` put the
   post's token in the Authorization header as the request goes out, never in the state, a
   save or a recording, so a test or a replay of an online match has nothing to leak.
-- **cloud-save was a few lines.** `cloud-save-start`, `cloud-save-game` when a match ends and
-  `cloud-save-step` each update in the online screens; the "pulled" event puts a newer record
+- **cloud-save was a few lines.** `cloud-save/start`, `cloud-save/game` when a match ends and
+  `cloud-save/step` each update in the online screens; the "pulled" event puts a newer record
   from another machine in the state.
 
 ## Friction
