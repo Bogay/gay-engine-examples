@@ -17,7 +17,44 @@ place was. An autopilot plays it all and times the engine on the way.
 
 On the title, Enter starts or goes on with the saved visit, N begins a new one, and **V watches a
 walk**: an autopilot goes round the whole island, through the ruin to the ending and
-over to the islet in under six minutes, through the same controls a player has.
+over to the islet in under six minutes, through the same controls a player has. **O opens the islands other people made.**
+
+## Islands from other people
+
+An island can be a file. O on the title lists the ones you have; "Open a file" takes a `.gay` file,
+shows a card with what the file says about itself, and "Land there" goes to it. Try it with
+[`examples/lagoon/Lagoon.gay`](examples/lagoon/Lagoon.gay).
+
+- Every island keeps a save of its own, so a visit to one never touches another. The × takes an
+  island off the list, with its save; twenty fit.
+- "Save its file" gives you the file again, as it came, to pass on.
+- A file holds numbers and words, never code. `src/28-check.ys` reads all of it before anything uses
+  it and refuses one that asks for too much, names what isn't there or sets a flag past its end.
+  Such a file only gives a line that says what is wrong.
+- The author's name on the card is what the file says. Nothing checks it.
+
+### An island of your own
+
+You make one in a copy of this folder:
+
+1. Copy `halcyard/` and draw the land: a grey picture from above, a kilometre a side, north at the
+   top. `tools/halcyard_heights.py` turns it into heights (it takes from -20 to 140 m; the sea is 0):
+
+   ```bash
+   cp -r halcyard myisland
+   python3 tools/halcyard_heights.py halcyard/examples/lagoon/heights.png myisland/data/heights-halcyard.json --low -9 --high 90
+   ```
+
+2. Write your own `data/island-halcyard.yaml` and `data/items.yaml`. Give the island another `id`, as
+   its flags and things start with it. [`examples/lagoon/`](examples/lagoon) is a small whole one: a
+   sign, three tablets, a harp and its string, a bridge and a walk for V. "Adding to the island" below
+   has the rest. An island needs no rooms (`areas: []`), no `dial` and no `walk`.
+3. Run it with `gay run myisland`, and save files while it runs.
+4. O on the title now has "Save this island": your name, what others may do with it, and the file.
+   When something in it would be refused, the page says what.
+
+What there is to build with is this game's own: its kinds of thing, its four plants and its
+look. A file can't bring new code, pictures or sounds. The land is always 129 x 129 heights.
 
 ## How it is made
 
@@ -25,7 +62,11 @@ over to the islet in under six minutes, through the same controls a player has.
   lands, the places with a name and the autopilot's walk. The code knows no place by name.
   `tools/halcyard_art.py` draws the height map (129 x 129 heights, 8 m apart) and the sounds.
   `src/11-work.ys` puts all of it, the rooms and the items too, into one map of plain data, the
-  island's *work*, and that is the only thing the game loads (`island-use`).
+  island's *work*, and that is the only thing the game loads. An island from a file is the same map,
+  packed with the engine's
+  [`creation` plugin](https://github.com/Bogay/ysengine/blob/main/docs/creation.md).
+- **Landing is spread out** (`src/52-landing.ys`): the heights, the plants a portion at a time, then
+  the ground's meshes, so the sea keeps moving on the way.
 - **Two grounds** (`src/20-ground.ys`). Every 64 m chunk with land in it has a coarse mesh,
   straight from the map, made at the start, so the whole island is always in sight. The chunks
   up to three away from the visitor also have a fine one, a height every 2 m on a smooth curve
@@ -144,8 +185,7 @@ that. The autopilot shows that they can for the way it goes.
 
 ## Running it
 
-It needs the engine's main branch with `cascades`, `image-repeat` and `mesh-heightfield`'s
-`border`, and for new data in a running visit the one that reloads data files (all after 0.6.0).
+It needs the engine's main branch, for the `shape` and `creation` plugins.
 
 ```bash
 gay run halcyard
