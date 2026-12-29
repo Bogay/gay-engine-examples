@@ -1,0 +1,86 @@
+!ys-0
+
+# Going from one island to another. s.isle says which one the state is about,
+# by its key in WORKS, and ISLAND holds the one that stands. They differ after
+# a choice on the islands' page, and also when the program was read again or a
+# rewind went back past a landing: then the state's one is made again.
+#
+# s.landing is {"key" "then" "stage"}: `then` is the scene to go on in. The
+# island is made a step an update (src/10-island.ys), then its far meshes.
+
+FAR-AT-ONCE =: 16
+
+# Files and saves are named by what is in the island's file, its `content`
+# hash with the letters that a file's name and a save slot take.
+defn key-of(content): clojure::string/replace(clojure::string/replace(clojure::string/replace(subs(content 7) "+" "-") "/" "_") "=" "")
+defn kept-path(key): str("user://islands/" key ".gay")
+defn save-slot(key): if((key == OWN) "main" str("isle-" key))
+
+# Leave for the island with this key: [s effects].
+defn sail(s key then="title"):
+  old =: concat(map(near-name keys(s.near)) map(far-name isle("land")))
+  s =: merge(dissoc(s "visitor" "walk" "pass" "spot" "toast" "want") hash-map("isle" key "near" {} "ready" false "sure" false "moved" {} "landing" hash-map("key" key "then" then "stage" "work")))
+  =>: apply(fx scene-go(s "landing") load-effect(save-slot(key)) map(\(hash-map("mesh-free" _)) old))
+
+# A visit that was under way is saved as it stands, to go on from there.
+defn land-again(s):
+  going =: contains?(set(["play" "pause"]) s.scene) && not(s.walk)
+  r =: sail(s s.isle if(going "play" "title"))
+  =>: if(going fx(r save-effect(save-data(s) save-slot(s.isle)) load-effect(save-slot(s.isle))) r)
+
+defn landing-update(s in):
+  l =: s.landing
+  s =: if(in.load assoc-in(s ["landing" "save"] vector(loaded-data(in save-slot(l.key)))) s)
+  case l.stage:
+    "work": landing-work(s in)
+    "grow": grow-on(s)
+    "meshes": meshes-on(s)
+    "end": if(s.landing.save landed(s) s)
+
+defn stage(s name): assoc-in(s ["landing" "stage"] name)
+
+# The island's data: known already, or in the file kept of it.
+defn landing-work(s in):
+  key =: s.landing.key
+  bytes =: file-in(in "isle")
+  got =: when(bytes work-of-file(bytes))
+  known =: get(deref(WORKS) key) || when((got && got.work && (key-of(got.file.content) == key)) got.work)
+  cond:
+    known:
+      do:
+        swap!: WORKS assoc key known
+        island-begin: key
+        stage: s "grow"
+    (bytes || fs-error(in "isle")): sail(assoc(s "note" "The file of that island is gone. Open it again to go on with the visit.") OWN)
+    s.landing.asked: s
+    else: fx(assoc-in(s ["landing" "asked"] true) fs-read-bytes("isle" kept-path(key)))
+
+defn grow-on(s):
+  # Another island was begun meanwhile (the program was read again).
+  cond:
+    (isle("key") != s.landing.key): stage(s "work")
+    island-step(): apply(fx assoc(stage(s "meshes") "far" 0) vector(phys-world({"dim" 3 "gravity" [0 -22 0]})))
+    else: s
+
+defn meshes-on(s):
+  land =: isle("land")
+  to =: min((s.far + FAR-AT-ONCE) count(land))
+  =>: apply(fx if((to < count(land)) assoc(s "far" to) stage(s "end")) mapv(far-mesh subvec(land s.far to)))
+
+# There: a visit begins, or goes on as its save says.
+defn landed(s):
+  l =: s.landing
+  flags =: start-flags()
+  s =: merge(dissoc(s "landing" "far") hash-map("save" first(l.save) "flags" flags "moved" moved-start(flags) "sun" sun-goal(flags) "stamp" isle("stamp") "want" when((l.then == "play") "play")))
+  =>: scene-go(s "title")
+
+defn landing-view(s):
+  more =: isle("growing")
+  jobs =: if(more count(more.jobs) 0)
+  =>: vector(
+    hash-map("rect" [0 0 960 540] "color" "#b9d3e6")
+    label("The boat is on its way" 480 236 28)
+    label(if((s.landing.stage == "grow") str(jobs " more squares of trees to grow") "nearly there") 480 280 16))
+
+# The scenes that an island has to stand for.
+defn adrift?(s): not(contains?(set(["landing" "room"]) s.scene)) && not(island-built?(s.isle))

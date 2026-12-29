@@ -1,0 +1,258 @@
+!ys-0
+
+# The islands' page: the ones this visitor has been to, a file from somebody
+# else, and the island of this folder as a file (the engine's `creation`
+# plugin). An opened file shows its card first, and nothing changes before
+# they land there.
+#
+# s.isles are the islands from files, the newest first, each {"key" "title"
+# "author"}; the slot "isles" keeps them, and user://islands/ their files.
+# s.card is the opened file while its card is up, s.note a line of words.
+
+GAME-ID =: "gay-engine-website.bogay.workers.dev/halcyard"
+TAKES =: hash-map("games" [GAME-ID] "kinds" {"island" 1})
+PACKED =: "user://shared/island.gay"
+MOST-ISLES =: 20
+
+LICENSES =::
+- [CC-BY-4.0, "Change and share it, naming me"]
+- [CC0-1.0, "Do anything with it"]
+- [none, "Only visit it"]
+
+UI-THEME =::
+  font: outfit
+  size: 15
+  text: '#282c49'
+  dim: '#8d877c'
+  bg: '#e9dcbd'
+  hover: '#dfcfa8'
+  press: '#cdb98c'
+  accent: '#b8573a'
+  focus: '#3aa0a8'
+  field: '#fffdf6'
+
+SAYS =::
+  too-big: "That file is too large to be an island."
+  damaged: "That file is damaged, or it is no .gay file."
+  not-creation: "There is no island in that file."
+  newer: "A newer Halcyard made that island. Update the game to open it."
+  game: "That file is for another game."
+  kind: "That file is from Halcyard, but it is no island."
+  files: "There is no island in that file."
+
+defn isles-start(env):
+  kept =: saved-data(env "isles")
+  ok =: \(map?(_) && string?(_.key) && string?(_.title))
+  =>: hash-map("isle" OWN "isles" if(vector?(kept) vec(take(MOST-ISLES filter(ok kept))) []) "ui" ui-new({"theme" UI-THEME "binds" {"confirm" ["enter" "pad-a"]}}))
+
+defn own-isle(): get(deref(WORKS) OWN).island
+
+# A stranger's words, short enough for their place, on one line.
+defn cut(words n):
+  one =: clojure::string/replace(str(words) /\s+/ " ")
+  =>: if((count(one) > n) str(subs(one 0 (n - 1)) "…") one)
+
+# ---- files in
+
+# {"file" what creation/open gave, without the data, "work" w} or {"problem" text}.
+defn work-of-file(bytes):
+  got =: creation/open(bytes TAKES)
+  if got.ok:
+    then: merge(work-of-json(got.data) hash-map("file" dissoc(got "data")))
+    else: hash-map("problem" get(SAYS got.code))
+
+defn open-file(s bytes):
+  got =: work-of-file(bytes)
+  cond:
+    not(got.file): assoc(s "note" got.problem)
+    got.problem: assoc(s "note" str("That island can't be walked. " cut(got.problem 90)))
+    else:
+      do:
+        swap!: WORKS assoc key-of(got.file.content) got.work
+        merge: s hash-map("note" nil "card" hash-map("file" got.file "bytes" bytes "key" key-of(got.file.content)))
+
+defn known-isle(s key): first(filter(\(_.key == key) s.isles))
+
+# To the card's island. Its file is kept first, for the next time.
+defn land-there(s):
+  c =: s.card
+  title =: cut((c.file.title || "an island") 40)
+  isles =: vec(cons(hash-map("key" c.key "title" title "author" when(c.file.author cut(c.file.author 40))) remove(\(_.key == c.key) s.isles)))
+  s =: merge(dissoc(s "card") {"isles" isles "note" nil})
+  =>: fx(sail(s c.key) fs-write-bytes("keep" kept-path(c.key) c.bytes) save-effect(isles "isles"))
+
+# Off the list, with its file and its visit.
+defn forget-isle(s key):
+  isles =: filterv(\(_.key != key) s.isles)
+  s =: merge(s hash-map("isles" isles "off" nil))
+  gone =: vector(save-effect(isles "isles") fs-delete("gone" kept-path(key)) save-effect(nil save-slot(key)))
+  =>: apply(fx if((s.isle == key) sail(s OWN) s) gone)
+
+# ---- files out
+
+defn pack-own(signed):
+  work =: get(deref(WORKS) OWN)
+  words =: filter(\(seq(_.1)) [["title" work.island.title] ["about" work.island.about] ["author" clojure::string/trim(str(signed.author))] ["license" when((signed.license != "none") signed.license)]])
+  =>: creation/pack(merge(hash-map("game" GAME-ID "kind" "island" "version" 1 "type" "json" "data" json/dump(work)) into({} map(vec words))))
+
+# What every disk takes as a file's name.
+defn file-name(title):
+  t =: clojure::string/trim(clojure::string/replace(str(title) /[\/\\:*?"<>|\x00-\x20]+/ " "))
+  t =: clojure::string/replace(t /^[. ]+|[. ]+$/ "")
+  =>: str(if(empty?(t) "An island" t) ".gay")
+
+defn save-own(s):
+  problem =: work-problem(get(deref(WORKS) OWN))
+  made =: when-not(problem pack-own(s.signed))
+  cond:
+    problem: assoc(s "note" str("Not ready. " cut(problem 100)))
+    not(made.ok): assoc(s "note" cut(made.why 100))
+    else: fx(s fs-write-bytes("pack" PACKED made.bytes))
+
+# The island someone stands on goes on as the file it came in.
+defn pass-on(s): fx(s fs-offer("offer" kept-path(s.isle) file-name(isle("title"))))
+
+# ---- the page
+
+LEFT =: 270
+defn panel-line(text y size opts={}): label(text 480 y size merge({"outline" nil} opts))
+PAPER =:: {rect: [240, 24, 480, 492], color: [0.99, 0.95, 0.86, 0.94]}
+
+# The island of this folder is offered as a file once it is somebody's own.
+defn makers?(): own-isle().id != "halcyard"
+
+defn isle-row(ui s i):
+  one =: get(s.isles i)
+  x =: LEFT + (quot(i 10) * 215)
+  y =: 122 + (rem(i 10) * 29)
+  ui =: ui-button(ui str("go/" one.key) [x y 180 26] cut(one.title 22) {"size" 14 "disabled" (one.key == s.isle)})
+  =>: ui-button(ui str("off/" one.key) [(x + 183) y 26 26] if((s.off == one.key) "?" "×") {"size" 14})
+
+defn list-page(ui s):
+  title =: own-isle().title
+  ui =: ui-draw(ui panel-line("Islands" 38 28) panel-line(if(s.off "Press ? to take it off the list, with the visit to it" "Every island keeps a save of its own") 424 14))
+  ui =: ui-button(ui "own" [LEFT 84 420 30] title {"disabled" (s.isle == OWN)})
+  ui =: reduce(\(isle-row(_1 s _2)) ui range(count(s.isles)))
+  ui =: if(s.note ui-draw(ui panel-line(text-wrap(s.note 430 {"font" "outfit" "size" 14}) 442 14 {"color" "#a3391f"})) ui)
+  ui =: ui-button(ui "open" [LEFT 478 130 28] "Open a file")
+  ui =: cond((s.isle != OWN) ui-button(ui "pass" [(LEFT + 145) 478 130 28] "Save its file") makers?() ui-button(ui "make" [(LEFT + 145) 478 130 28] "Save this island") true ui)
+  =>: ui-button(ui "back" [(LEFT + 290) 478 130 28] "Back")
+
+defn list-events(s ui):
+  has =: fn([what] some(\(when(ui-clicked?(ui str(what "/" _.key)) _.key)) s.isles))
+  go =: has("go")
+  off =: has("off")
+  cond:
+    go: sail(assoc(s "note" nil) go)
+    off: if((s.off == off) forget-isle(s off) assoc(s "off" off))
+    ui-clicked?(ui "own"): sail(assoc(s "note" nil) OWN)
+    ui-clicked?(ui "open"): fx(assoc(s "note" nil) fs-open-file("open" [".gay"] "bytes"))
+    ui-clicked?(ui "pass"): pass-on(s)
+    ui-clicked?(ui "make"): merge(s {"note" nil "signed" (s.signed || {})})
+    ui-clicked?(ui "back"): leave-page(s)
+    else: s
+
+defn leave-page(s): scene-go(merge(s {"off" nil "note" nil}) "title")
+
+# ---- the page: somebody's island
+
+defn license-words(id):
+  cond:
+    nil?(id): "Its file doesn't say whether others may change it."
+    (id == "CC0-1.0"): "Anyone may do anything with it."
+    (id == "CC-BY-4.0"): "Others may change and share it, naming its author."
+    else: str("Its licence is " cut(id 30) ".")
+
+defn paragraph(text y size): panel-line(text-wrap(text 420 hash-map("font" "outfit" "size" size)) y size)
+
+defn card-page(ui s):
+  f =: s.card.file
+  w =: get(deref(WORKS) s.card.key)
+  known =: known-isle(s s.card.key)
+  full =: not(known) && (count(s.isles) >= MOST-ISLES)
+  told =:
+    cond:
+      full: str("You keep " MOST-ISLES " islands. Take one off the list first.")
+      known: "You have been there. The visit goes on where you left it."
+      else: "It gets a save of its own. Your visit here stays as it is."
+  ui =:
+    ui-draw ui:
+      paragraph(cut((f.title || "An island without a name") 40) 60 28)
+      paragraph(str("It says it is by " cut((f.author || "nobody") 40) ". Nobody checked that.") 118 16)
+      paragraph(cut((f.about || "") 160) 170 16)
+      paragraph(str(count(w.island.things) " things on it" when(seq(w.island.areas) ", and more under it")) 250 15)
+      paragraph(license-words(f.license) 290 15)
+      paragraph(told 350 15)
+  ui =: ui-button(ui "land" [LEFT 430 200 36] "Land there" {"disabled" full})
+  =>: ui-button(ui "leave" [(LEFT + 220) 430 200 36] "Leave it")
+
+defn card-events(s ui):
+  cond:
+    ui-clicked?(ui "land"): land-there(s)
+    ui-clicked?(ui "leave"): dissoc(s "card")
+    else: s
+
+# ---- the page: this island as a file
+
+defn make-page(ui s):
+  ui =:
+    ui-draw ui:
+      paragraph(str("Save " cut(own-isle().title 40)) 44 26)
+      paragraph("Your name, as others should write it" 104 15)
+      paragraph("What others may do with it" 184 15)
+      paragraph("An island that you let others change can't be taken back later." 330 14)
+  ui =: ui-text-field(ui "author" [LEFT 128 420 34] str(s.signed.author) {"max" 40})
+  ui =: reduce(\(license-row(_1 s _2)) ui range(3))
+  ui =: if(s.note ui-draw(ui panel-line(text-wrap(s.note 430 {"font" "outfit" "size" 14}) 374 14 {"color" "#a3391f"})) ui)
+  ui =: ui-button(ui "save" [LEFT 430 200 36] "Save the file" {"disabled" not(s.signed.license)})
+  =>: ui-button(ui "leave" [(LEFT + 220) 430 200 36] "Back")
+
+defn license-row(ui s i):
+  row =: nth(LICENSES i)
+  =>: ui-button(ui str("license/" row.0) [LEFT (208 + (i * 38)) 420 32] row.1 {"color" if((s.signed.license == row.0) "#f0c46a" "#e9dcbd")})
+
+defn make-events(s ui):
+  picked =: first(filter(\(ui-clicked?(ui str("license/" _))) map(first LICENSES)))
+  s =: if(picked assoc-in(s ["signed" "license"] picked) s)
+  s =: if(ui-changed?(ui "author") assoc-in(s ["signed" "author"] ui-value(ui "author" "")) s)
+  cond:
+    ui-clicked?(ui "save"): save-own(s)
+    ui-clicked?(ui "leave"): dissoc(s "signed" "note")
+    else: s
+
+# ---- all of it
+
+defn isles-answers(s in):
+  s =: cond(file-in(in "open") open-file(s file-in(in "open")) fs-error(in "open") assoc(s "note" "That file can't be read.") true s)
+  s =: cond(fs-ok?(in "pack") fx(s fs-offer("offer" PACKED file-name(own-isle().title))) fs-error(in "pack") assoc(s "note" "The file can't be written.") true s)
+  cond:
+    fs-cancelled?(in "offer"): s
+    fs-error(in "offer"): assoc(s "note" "The file can't be saved.")
+    fs-ok?(in "offer"): assoc(s "note" "Saved. Send it to anyone.")
+    else: s
+
+# A read file's bytes as they came, base64.
+defn file-in(in id): get(fs-answer(in id) "bytes")
+
+# f of the state in an fx result, with that one's effects kept.
+defn then-fx(r f):
+  s effects =: fx-split(r)
+  =>: apply(fx f(s) effects)
+
+defn isles-update(s in):
+  s =: phys-sync(s in)
+  act =: input-actions(in s.binds s.act)
+  r =: isles-answers(merge(s hash-map("act" act "t" (s.t + in.dt))) in)
+  =>: then-fx(r \(isles-step(_ in act)))
+
+defn isles-step(s in act):
+  ui =: ui-begin(s.ui in)
+  ui =: ui-end(cond(s.card card-page(ui s) s.signed make-page(ui s) true list-page(ui s)))
+  s =: assoc(s "ui" ui)
+  cond:
+    (in.pressed.escape && not(ui-typing?(ui))): if((s.card || s.signed) dissoc(s "card" "signed" "note") leave-page(s))
+    s.card: card-events(s ui)
+    s.signed: make-events(s ui)
+    else: list-events(s ui)
+
+defn isles-view(s): concat(island-view(s title-cam(s)) vector(PAPER) ui-view(s.ui))

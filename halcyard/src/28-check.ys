@@ -1,0 +1,206 @@
+!ys-0
+
+# Whether a work that somebody else made can be walked: `work-problem` gives
+# nil, or in words the first thing that is wrong. Nothing of a stranger's file
+# goes further than this before all of it has been looked at. The island's own
+# work passes it too (tests/check.ys), so it holds for whoever starts from it.
+#
+# The shapes come first (the engine's `schema` plugin), then what they can't
+# say: names that nothing has, a flag set to more than it can be.
+
+defn ranged(a b): hash-map("type" "number" "min" a "max" b)
+defn whole(a b): hash-map("type" "int" "min" a "max" b)
+defn wording(n): hash-map("type" "string" "min" 1 "max" n)
+defn nums(n a b): hash-map("type" "list" "min" n "max" n "items" ranged(a b))
+defn many(n item): hash-map("type" "list" "max" n "items" item)
+defn maybe(shape): assoc(shape "optional" true)
+# A map with these keys and no others.
+defn exactly(keys): hash-map("type" "map" "keys" keys "extra" false)
+
+ID =: wording(48)
+COLOR =: wording(9)
+WHOLE =: whole(-1000 1000)
+FLAGS =: hash-map("type" "map" "min" 1 "max" 24 "values" WHOLE)
+GROUND =: nums(2 0 1024)
+TURN =: ranged(-720 720)
+
+# ---- the island
+
+PLANT =: exactly(hash-map("mesh" {"type" "string" "enum" vec(keys(PLANTS))} "every" ranged(6 1024) "from" ranged(-20 200) "to" ranged(-20 200)
+  "level" ranged(0 1) "grove" ranged(1 1000) "sparse" ranged(-10 10) "size" nums(2 0.2 30) "solid" maybe(ranged(0 1))))
+FLAG =: exactly(hash-map("max" whole(1 1000) "start" maybe(whole(0 1000))))
+ROOM-AT =: exactly(hash-map("scene" ID "at" nums(3 -60 60) "behind" maybe(FLAGS)))
+AREA-SHAPE =: exactly(hash-map("id" ID "arrive" exactly(hash-map("at" nums(2 -80 80) "look" TURN)) "rooms" assoc(many(12 ROOM-AT) "min" 1)))
+STEP =: hash-map("any-of" vector(
+  hash-map("type" "list" "min" 2 "max" 3 "items" ranged(0 4000))
+  exactly(hash-map("use" ID "until" FLAGS))))
+ANY-THING =:: {type: map, keys: {id: string, kind: string}}
+
+ISLAND-SHAPE =: exactly(hash-map(
+  "id" ID "title" wording(40) "about" maybe(wording(80))
+  "spawn" exactly(hash-map("at" GROUND "look" TURN))
+  "places" many(40 exactly(hash-map("id" ID "name" wording(40) "at" GROUND)))
+  "sun" exactly(hash-map("dial" maybe(ID) "from" TURN "step" TURN "height" ranged(5 85)))
+  "plants" many(8 PLANT)
+  "flags" {"type" "map" "max" 100 "values" FLAG}
+  "areas" many(8 AREA-SHAPE)
+  "ending" exactly(hash-map("when" FLAGS "text" wording(200)))
+  "things" many(200 ANY-THING)
+  "walk" many(400 STEP)))
+
+SPOT =: nums(3 -60 60)
+BOX =: nums(3 0.02 120)
+SLAB =: exactly(hash-map("id" ID "pos" SPOT "size" BOX "color" COLOR "rot" maybe(hash-map("any-of" vector(ranged(-7 7) nums(3 -7 7))))))
+LAMP =: exactly(hash-map("id" ID "pos" SPOT "scale" nums(3 0.02 10) "color" COLOR "range" ranged(0.1 100)))
+ROOM-SHAPE =: exactly(hash-map("slabs" many(300 SLAB) "lamps" many(8 LAMP) "things" many(200 ANY-THING)))
+
+WORK-SHAPE =: exactly(hash-map(
+  "island" ISLAND-SHAPE
+  "heights" hash-map("type" "list" "min" (MAP-W * MAP-W) "max" (MAP-W * MAP-W) "items" whole(-200 1400))
+  "rooms" {"type" "map" "max" 32 "values" ROOM-SHAPE}
+  "items" {"type" "map" "max" 40 "values" exactly(hash-map("name" wording(30) "color" COLOR))}))
+
+# ---- the things: what each kind has besides its place
+
+SOME-FLAGS =: assoc(FLAGS "min" 0)
+KIND-KEYS =::
+  stone:: hash-map("size" nums(3 0.1 40))
+  sign:: hash-map("text" wording(300))
+  pickup:: hash-map("item" ID)
+  dial:: hash-map("needs" ID "hours" whole(2 24) "start" whole(0 23) "answer" whole(0 23) "sets" SOME-FLAGS)
+  door:: hash-map("open" FLAGS)
+  gate:: hash-map("open" FLAGS)
+  passage:: hash-map("label" wording(40) "to" exactly(hash-map("area" whole(0 8) "at" maybe(GROUND) "look" maybe(TURN))))
+  tablet:: hash-map("text" wording(300))
+  lever:: hash-map("label" wording(40) "sets" FLAGS)
+  wheel:: hash-map("label" wording(40) "turns" ID "by" whole(-8 8) "max" whole(1 8))
+  block:: hash-map("grid" hash-map("type" "list" "min" 1 "max" 12 "items" wording(12)) "start" nums(2 0 11) "plate" nums(2 0 11))
+  pool:: hash-map("size" nums(2 0.5 40) "depth" ranged(0.1 10) "rise" ranged(0 10) "levels" whole(1 9) "start" whole(0 8) "raft" nums(2 -40 40) "dock" whole(0 8))
+  harp:: hash-map("needs" ID "sets" SOME-FLAGS "says" wording(200))
+  bridge:: hash-map("length" ranged(4 400) "up" FLAGS)
+
+defn thing-shape(thing room?):
+  own =: get(KIND-KEYS thing.kind)
+  place =: if(room? {"pos" SPOT} {"at" GROUND})
+  =>: when(own exactly(merge(hash-map("id" ID "kind" ID "turn" maybe(TURN) "behind" maybe(SOME-FLAGS)) place own)))
+
+# ---- the words for a problem
+
+defn told(who *what): str(who ":" " " apply(str what))
+
+defn misfit(where shape value):
+  p =: first(schema/check(shape value))
+  =>: when(p told(clojure::string/join(" " (where + p.path)) p.message))
+
+defn first-of(tests): some(\(when(_.0 _.1)) tests)
+
+ID-LIKE =: /^[a-z0-9][a-z0-9._-]*$/
+COLOR-LIKE =: /^#[0-9a-fA-F]{6}$/
+defn id?(v): some?(re-find(ID-LIKE v))
+defn color?(v): some?(re-find(COLOR-LIKE v))
+
+defn first-double(vs): some(fn([[v n]] when((n > 1) v)) frequencies(vs))
+
+# ---- what holds between them
+
+# A flag that only the game itself may name.
+defn games-own?(name): clojure::string/starts-with?(name "visitor.") || clojure::string/starts-with?(name "item.")
+
+# What is wrong with flags that a thing asks for or sets. Only a passage takes
+# a visitor to another area, and only the walk waits for one.
+defn flags-problem(flags who m walk=false):
+  bad =:
+    fn([name n]):
+      cond:
+        not(get(flags name)): told(who "there is no flag " name)
+        ((name == AREA) && not(walk)): told(who "only a passage goes to another area")
+        not((0 <= n <= get(flags name).max)): told(who "" name " goes from 0 to " get(flags name).max)
+  =>: some(bad m)
+
+defn thing-problem(flags items areas thing):
+  who =: thing.id
+  item =: thing.item || thing.needs
+  named =: when((item && not(get(items item))) told(who "there is no item " item))
+  wired =: some(\(flags-problem(flags who _)) keep(identity vector(thing.behind thing.sets thing.open thing.up)))
+  =>: named || wired || kind-problem(flags areas thing who)
+
+defn kind-problem(flags areas thing who):
+  case thing.kind:
+    "dial": when(((thing.start >= thing.hours) || (thing.answer >= thing.hours)) told(who "start and answer are hours of the dial, below " thing.hours))
+    "pool": when(((thing.start >= thing.levels) || (thing.dock >= thing.levels)) told(who "start and dock are levels, below " thing.levels))
+    "wheel": or(flags-problem(flags who hash-map(thing.turns thing.max)) when((thing.by == 0) told(who "by can't be 0")))
+    "passage":
+      first-of:
+        vector:
+          vector((thing.to.area > areas) told(who "there is no area " thing.to.area))
+          vector(((thing.to.area == 0) && not((thing.to.at && thing.to.look))) told(who "the way to the island says where, with at and look"))
+    "block": block-problem(thing who)
+    else: nil
+
+defn block-problem(thing who):
+  wide =: grid-w(thing)
+  on? =: \(int?(_1) && int?(_2) && grid-floor?(thing _1 _2))
+  =>:
+    first-of:
+      vector:
+        vector(some(\(count(_) != wide) thing.grid) told(who "the rows of the grid have one length"))
+        vector(some(\(re-find(/[^.#x]/ _)) thing.grid) told(who "the grid has only the three signs of a floor, a pillar and x"))
+        vector(not((on?(thing.start.0 thing.start.1) && on?(thing.plate.0 thing.plate.1))) told(who "start and plate are places on the floor of the grid"))
+
+# The plants' spots, which is what they cost, on any island at most this many.
+MOST-SPOTS =: 30000
+
+defn work-problem(work): misfit([] WORK-SHAPE work) || things-problem(work) || links-problem(work)
+
+defn things-problem(work):
+  one =:
+    fn([where thing room?]):
+      shape =: thing-shape(thing room?)
+      =>: if(shape misfit([where thing.id] shape thing) told(thing.id "there is no kind " thing.kind))
+  =>: some(\(one(["things" _ false])) work.island.things) || some(fn([[name room]] some(\(one([name _ true])) room.things)) work.rooms)
+
+defn links-problem(work):
+  isle =: work.island
+  items =: work.items
+  used =: mapcat(\(mapv(fn([r] r.scene) _.rooms)) isle.areas)
+  rooms =: vals(work.rooms)
+  things =: concat(isle.things mapcat(\(_.things) rooms))
+  own =: concat(keys(items) keys(isle.flags))
+  ids =: concat(mapv(\(_.id) things) mapv(\(_.id) isle.places) mapv(\(_.id) isle.areas))
+  thing-ids =: set(map(\(_.id) things))
+  given =: mapcat(\(keys((kind-ask(_ "flags") || {}))) things)
+  flags =: flags-of(count(isle.areas) isle.flags items things)
+  colors =: concat(map(\(_.color) vals(items)) mapcat(\(concat(map(fn([e] e.color) _.slabs) map(fn([e] e.color) _.lamps))) rooms))
+  spots =: reduce(+ 0 map(\(plant-side(_) * plant-side(_)) isle.plants))
+  lamps =: \(reduce(+ 0 map(fn([r] count(get(work.rooms r.scene).lamps)) _.rooms)))
+  height =: heightfield-height(work.heights MAP-W MAP-CELL isle.spawn.at.0 isle.spawn.at.1) * MAP-UNIT
+  bad-id =: first(remove(id? concat([isle.id] ids own keys(work.rooms) mapcat(\(mapv(fn([e] e.id) concat(_.slabs _.lamps))) rooms))))
+  wrong =:
+    first-of:
+      vector:
+        vector(bad-id str("a name is made of a-z 0-9 . _ and -, not " bad-id))
+        vector(first-double(ids) str("there are two of " first-double(ids)))
+        vector(first-double(used) str("the room " first-double(used) " is used twice"))
+        vector(some(\(not(get(work.rooms _))) used) str("there is no room " first(remove(\(get(work.rooms _)) used))))
+        vector(some(games-own? keys(isle.flags)) "flags, names with visitor. and item. are the game's own")
+        vector(first-double(concat(given keys(isle.flags))) str("flags, a thing has " first-double(concat(given keys(isle.flags))) " already"))
+        vector(some(\((_.start || 0) > _.max) vals(isle.flags)) "flags, one starts above its max")
+        vector(first(remove(color? colors)) str("a colour looks like \"#a89f90\", not " first(remove(color? colors))))
+        vector((count(things) > 200) "there are more than 200 things")
+        vector((spots > MOST-SPOTS) str("plants, their squares come to " spots ", more than " MOST-SPOTS "; make every larger"))
+        vector(some(\(_.size.0 > _.size.1) isle.plants) "plants, size is the least and the most")
+        vector(some(\(lamps(_) > 8) isle.areas) "an area has at most 8 lamps")
+        vector((height < 0.5) "spawn, that place is in the sea")
+        vector((isle.sun.dial && not(get(flags isle.sun.dial))) str("sun, there is no flag " isle.sun.dial))
+  wired =: some(\(thing-problem(flags items count(isle.areas) _)) things) || flags-problem(flags "ending" isle.ending.when)
+  behind =: some(\(flags-problem(flags "areas" (_.behind || {}))) mapcat(\(_.rooms) isle.areas))
+  step =: \(when(not(contains?(thing-ids _.use)) str("walk, there is no " _.use)) || flags-problem(flags "walk" _.until true))
+  =>: wrong || wired || behind || some(step filter(map? isle.walk))
+
+# ---- from a file's text
+
+# {"work" w} or {"problem" text}.
+defn work-of-json(text):
+  work =: try(json/load(text) catch(Exception e nil))
+  p =: if(map?(work) work-problem(work) "it can't be read")
+  =>: if(p {"problem" p} {"work" work})

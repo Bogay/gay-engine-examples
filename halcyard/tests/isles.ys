@@ -1,0 +1,93 @@
+!ys-0
+
+# An island from a file: its card, the landing, a visit with a save of its
+# own, and back. The engine's answers (fs, load) are given by hand.
+
+defn wait(s n): nth(iterate(\(test-step(_ hash-map())) s) n)
+defn until(s done? n): first(filter(\(done?(_)) take(n iterate(\(test-step(_ hash-map())) s))))
+s0 =: wait(test-init(1) 14)
+own =: get(deref(WORKS) OWN)
+
+# Another island: the same land without its ruin and with one tablet.
+theirs =: merge(own {"rooms" {} "items" {} "island" {
+  "id" "kelp" "title" "Kelp" "about" "A small one" "spawn" {"at" [545 762] "look" 0} "places" [] "plants" [get-in(own ["island" "plants" 3])]
+  "sun" {"from" 200 "step" 0 "height" 40} "flags" {} "areas" [] "walk" []
+  "ending" {"when" {"kelp.stone" 1} "text" "That was all."}
+  "things" [{"id" "kelp.stone" "kind" "tablet" "at" [548 758] "text" "Hello"}]}})
+defn packed(work kind="island" version=1): creation/pack(hash-map("game" GAME-ID "kind" kind "version" version "type" "json" "title" "Kelp" "author" "Ann" "license" "CC0-1.0" "data" json/dump(work))).bytes
+bytes =: packed(theirs)
+
+defn answer(s id a): test-step(s {"fs" hash-map(id a)})
+page =: test-step(s0 {"pressed" ["o"]})
+defn opened(b): answer(page "open" {"bytes" b "name" "x.gay"})
+card =: opened(bytes)
+key =: card.card.key
+
+# There: the landing asks for the visit's save, and grows the island.
+gone =: fx-split(land-there(card))
+sailing =: test-step(gone.0 {"load" hash-map(save-slot(key) nil)})
+there =: until(sailing \(_.scene == "title") 300)
+stands =: isle("title")
+title-there =: count(view(there))
+walking =: test-step(wait(there 20) {"pressed" ["enter"]})
+by-stone =: vector(549 ground-at(549 757) 757)
+near =: test-step(assoc(walking "physics" hash-map("bodies" hash-map("visitor" hash-map("pos" by-stone)))) {})
+read =: test-update(near {"pressed" ["f"]})
+walk-less =: test-step(wait(there 20) {"pressed" ["v"]})
+
+# The program is read again while they are there: the state's island is made
+# again, and the visit goes on.
+island-begin: OWN
+defn all-grown(): when-not(island-step() all-grown())
+all-grown:
+lost =: adrift?(read.0)
+found =: test-update(read.0 {})
+resumed =: until(test-step(found.0 {"load" hash-map(save-slot(key) read.0.save)}) \(_.scene == "play") 300)
+
+# In a new game only the file is there. Without it they come home.
+swap!: WORKS dissoc key
+fresh =: merge(page hash-map("isles" there.isles))
+asked =: test-update(fx-split(sail(fresh key)).0 {})
+reads =: test-step(asked.0 {"fs" {"isle" {"bytes" bytes}} "load" hash-map(save-slot(key) read.0.save)})
+back =: until(reads \(_.scene == "title") 300)
+swap!: WORKS dissoc key
+missing =: test-step(test-step(fx-split(sail(fresh key)).0 {}) {"fs" {"isle" {"error" "no"}}})
+other =: test-step(test-step(fx-split(sail(fresh key)).0 {}) {"fs" {"isle" {"bytes" packed(assoc-in(theirs ["island" "title"] "Not Kelp"))}}})
+home =: until(test-step(missing {"load" {"main" {"v" 1 "flags" {"halcyard.hand" 1} "at" [545 762] "yaw" 0}}}) \(_.scene == "title") 300)
+
+forgot =: fx-split(forget-isle(fresh key))
+said =: \(opened(_).note)
+crowd =: assoc(fresh "isles" mapv(\(hash-map("key" str("k" _) "title" str("Island " _))) range(20)))
+full =: test-step(crowd {"fs" {"open" {"bytes" bytes}}})
+made =: creation/open(pack-own({"author" " Bo " "license" "CC0-1.0"}).bytes TAKES)
+effect =: fn([fxs what] mapv(\(get(_ "path" get(_ "slot" get(_ what)))) filter(\(contains?(_ what)) fxs)))
+defn draws?(s): count(view(s)) > 1
+
+=>: check(
+  expect("O opens the page" page.scene "isles")
+  expect("a file shows its card first" [card.card.file.title card.card.file.author card.scene] ["Kelp" "Ann" "isles"])
+  expect("landing keeps the file and the list" [effect(gone.1 "fs") effect(gone.1 "save") map(\(_.title) gone.0.isles)] [[kept-path(key)] ["isles"] ["Kelp"]])
+  expect("and asks for the visit there" effect(gone.1 "load") [save-slot(key)])
+  expect("the save's name is one the engine takes" some?(re-matches(/isle-[A-Za-z0-9_-]{43}/ save-slot(key))) true)
+  expect("the other island stands" stands "Kelp")
+  expect("a new visit has its flags alone" there.flags {"visitor.area" 0 "kelp.stone" 0})
+  expect("Enter walks it" walking.scene "play")
+  expect("no walk to watch without one" walk-less.scene "title")
+  expect("its things work" [near.spot.move.label read.0.flags] ["Read the tablet" {"visitor.area" 0 "kelp.stone" 1}])
+  expect("its ending is told" read.0.toast.text "That was all.")
+  expect("the visit is saved under the island's own name" effect(read.1 "save") [save-slot(key)])
+  expect("the program read again is noticed" [lost found.0.scene effect(found.1 "save")] [true "landing" [save-slot(key)]])
+  expect("and the visit goes on" [resumed.flags isle("title")] [{"visitor.area" 0 "kelp.stone" 1} "Halcyard"])
+  expect("in a new game its file is read" effect(asked.1 "fs") [kept-path(key)])
+  expect("and the visit is there" [back.isle back.save.flags] [key {"visitor.area" 0 "kelp.stone" 1}])
+  expect("without the file they go home, and are told" [missing.isle string?(missing.note)] [OWN true])
+  expect("another file in its place is none" other.isle OWN)
+  expect("home has the visit left there" [home.isle home.save.flags] [OWN {"halcyard.hand" 1}])
+  expect("off the list go the file and the visit too" [forgot.0.isles forgot.1.1.fs effect(forgot.1 "save")] [[] "delete" ["isles" save-slot(key)]])
+  expect("other files are told apart" [said("aGk=") said(packed(theirs "song")) said(packed(theirs "island" 2))] [SAYS.damaged SAYS.kind SAYS.newer])
+  expect("one that breaks a rule stays closed, with the reason" clojure::string/includes?(said(packed(assoc(theirs "heights" []))) "heights") true)
+  expect("this folder's island comes out as a file that opens" [made.ok made.title made.author made.license some?(work-of-json(made.data).work)] [true "Halcyard" "Bo" "CC0-1.0" true])
+  expect("only a maker's own is offered" makers?() false)
+  expect("a title becomes a name that a disk takes" [file-name("a/b* c?") file-name("..")] ["a b c.gay" "An island.gay"])
+  expect("a state of an island that doesn't stand draws all the same" [(title-there > 2) draws?(there)] [true true])
+  expect("the pages draw" every?(draws? [page card full gone.0 assoc(page "signed" {}) crowd]) true))

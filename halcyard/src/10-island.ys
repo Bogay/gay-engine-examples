@@ -8,6 +8,10 @@
 
 defonce ISLAND: atom(hash-map())
 
+# The works read so far, {key work}: the game's own under OWN, and the ones
+# from files (src/52-landing.ys) under a name made from what is in them.
+defonce WORKS: atom(hash-map())
+
 # Every island's height map: heights a side, metres between them, and metres
 # in one step of a height.
 MAP-W =: 129
@@ -17,17 +21,39 @@ MAP-UNIT =: 0.1
 # Heights a side of a chunk's own piece of the map: 8 squares of 8 m.
 MAP-SPAN =: 8
 
-defn island-load(env): island-use(own-work(env))
+# The game's own island, all at once.
+defn island-load(env):
+  swap!: WORKS assoc OWN own-work(env)
+  island-begin: OWN
+  =>:
+    loop done island-step():
+      when-not done: recur(island-step())
 
-# Make a work the island to walk.
-defn island-use(work):
+# Make a work the island to walk. Growing its plants takes most of a second,
+# so it is done in steps: `island-begin`, then `island-step` until that says
+# true. In between ISLAND is no island to walk or draw.
+defn island-begin(key):
+  work =: get(deref(WORKS) key)
   areas =: vec(map-indexed(\(load-area(work.rooms _2 (_1 + 1))) work.island.areas))
-  reset!: ISLAND merge(work.island hash-map("map" mapv(\(_ * MAP-UNIT) work.heights) "items" work.items "areas" areas))
+  reset!: ISLAND merge(work.island hash-map("key" key "map" mapv(\(_ * MAP-UNIT) work.heights) "items" work.items "areas" areas))
   swap!: ISLAND assoc "land" land-chunks() "maps" map-canvases(isle("map"))
-  swap!: ISLAND assoc "plants-at" plants-load()
-  story-load:
-  # A number for what the work says, to tell a visit that it has changed.
-  swap!: ISLAND assoc "stamp" hash(work)
+  swap!: ISLAND assoc "growing" plants-begin()
+
+defn island-step():
+  more =: isle("growing")
+  cond:
+    not(more): true
+    seq(more.jobs): do(swap!(ISLAND assoc "growing" plants-step(more)) false)
+    else:
+      do:
+        swap!: ISLAND assoc "plants-at" plants-done(more) "growing" nil
+        story-load:
+        # A number for what the work says, to tell a visit that it has changed.
+        swap!: ISLAND assoc "stamp" hash(get(deref(WORKS) isle("key")))
+        identity: true
+
+# Is this the island that stands, all of it?
+defn island-built?(key): (isle("key") == key) && not(isle("growing"))
 
 defn isle(key): get(deref(ISLAND) key)
 

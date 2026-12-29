@@ -102,11 +102,13 @@ defn level-at(x z):
   dz =: ground-at(x (z + 3)) - ground-at(x (z - 3))
   =>: 6 / clojure::math/sqrt(((dx * dx) + (dz * dz) + 36))
 
-# A line of `plants:`: one spot in each square of `every` metres, kept where
-# the ground suits it and it stands in a grove (noise over `grove` metres).
-defn scatter(clear kind n):
+# A line of `plants:`, the nth: one spot in each square of `every` metres,
+# kept where the ground suits it and it stands in a grove (noise over `grove`
+# metres). Only the spots from `a` to before `b`.
+defn plant-side(kind): long((1024 / kind.every))
+defn scatter(clear kind n a b):
   step =: kind.every
-  side =: quot(1024 step)
+  side =: plant-side(kind)
   spot =:
     fn(i):
       k =: i + (n * 7919)
@@ -117,12 +119,31 @@ defn scatter(clear kind n):
       grove =: det-sin((x / kind.grove) + (n * 2.1)) + det-cos((z / kind.grove) + (n * 1.3)) + (chance(k 5) * 0.7)
       fits =: (kind.from < y < kind.to) && (grove > kind.sparse) && (level-at(x z) > kind.level) && clear?(clear x z size)
       =>: when(fits hash-map("mesh" kind.mesh "pos" vector(x (y - (0.03 * size)) z) "size" size "turn" (6.28 * chance(k 4)) "solid" kind.solid))
-  =>: vec(keep(spot range((side * side))))
+  =>: keep(spot range(a b))
 
-# {"beds" [a `meshes` command each kind] "by" {chunk/key plants}}
-defn plants-load():
-  clear =: keep-clear()
-  all =: vec(map-indexed(\(scatter(clear _2 (_1 + 1))) isle("plants")))
+# Growing them all, a portion of the spots at a time: "jobs" [[line a b]..]
+# still to do and "all" [plants] of each line so far.
+SPOTS =: 400
+MOST-PLANTS =: 8000
+
+defn plants-begin():
+  lines =: isle("plants")
+  jobs =: mapcat(fn([i] line-jobs(i get(lines i))) range(count(lines)))
+  =>: hash-map("clear" keep-clear() "jobs" vec(jobs) "all" mapv(\(do(_ vector())) lines))
+
+defn line-jobs(i kind):
+  n =: plant-side(kind) * plant-side(kind)
+  =>: map(\(vector(i _ min(n (_ + SPOTS)))) range(0 n SPOTS))
+
+defn plants-step(g):
+  i a b =: first(g.jobs)
+  room =: MOST-PLANTS - reduce(+ map(count g.all))
+  more =: take(max(room 0) scatter(g.clear get(isle("plants") i) (i + 1) a b))
+  =>: merge(g hash-map("jobs" subvec(g.jobs 1) "all" update-in(g.all [i] into more)))
+
+# {"beds" [a `meshes` command each line] "by" {chunk/key plants}}
+defn plants-done(g):
+  all =: g.all
   =>: hash-map("beds" mapv(bed filterv(seq all)) "by" group-by(\(chunk/key(_.pos.0 _.pos.2 CHUNK)) filter(\(_.solid) apply(concat all))))
 
 defn bed(plants)::
