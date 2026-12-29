@@ -16,7 +16,7 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
 | Game size | 162 lines of YS (33 more in tests), one model; 119 lines of Python to make the model |
 | The model | VRoid sample avatar: 17 materials, 17 base colour images (512 px), 41 morph targets on the face; 5.5 MB as kept here (17 MB as a VRM) |
 | Draws a frame | 17 parts and 17 outline parts from 2 mesh commands, the same 17 again into the inner-line image (looks 3 and 4), the stage, the HUD |
-| Per update, desktop headless (release, 1,100 updates turning, faces, sun, all four looks) | 0.16 ms of YS with the inner lines (0.07-0.09 without), view included; p95 0.35 ms. Most of it is the toon plugin building each part's params (`toon-params`, `toon-impl-look`). State 5 KB |
+| Per update, desktop headless (release, 1,100 updates turning, faces, sun, all four looks) | 0.16 ms of YS with the inner lines (0.07-0.09 without), view included; p95 0.35 ms. Most of it is the toon plugin building each part's params (`toon/params`, `impl-look`). State 5 KB |
 | GPU, headless `shot` (lavapipe, 1920 x 1080) | about 145 ms a frame on the software renderer with the inner lines (100 without), with sun shadows (4096); about 55 ms at 960 x 540 with 2048 shadows, the size it was first made at |
 | Browser, headless Chromium (`tools/web_check.mjs --wait 15000`, 600 updates) | ready 0.85 s on WebGL2, 0.7 s on WebGPU (the model fills in a few seconds later); 0.21 ms per update on WebGL2, 0.23 on WebGPU. The two draw the same frame (3 pixels differ); the desktop frame matches except along a few edges (129 pixels) |
 | Tests | 21 checks in `tests/celmere.ys`: turning, the sun's limits, looks, faces, blinking, moves, springs, the look, the parts each material gets |
@@ -24,7 +24,7 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
 ## What worked well
 
 - **The look is a plugin, and a game is small.** With the toon plugin the game says
-  which material gets which look (a map of names) and calls `toon-mesh`. Lit/shade step,
+  which material gets which look (a map of names) and calls `toon/mesh`. Lit/shade step,
   shade tint, rim, hair highlight, rounded face, ramp and outline all came out right on the
   first run, on the desktop and on both browser renderers.
 - **Parts by material name** fit how character models are made. VRoid names its materials
@@ -47,7 +47,7 @@ no GPU (lavapipe on the desktop, SwiftShader in Chromium).
   would not.
 - **The outline missed inner edges** (found after the first version, ysengine #971). Where a
   sleeve ends over the arm, the outline's rim is at the arm's depth and hidden. Fixed in the
-  toon plugin with `toon-edges`, a post pass over depth, normals and part tags.
+  toon plugin with `toon/edges`, a post pass over depth, normals and part tags.
 - **The outline splits at hard edges.** Where the mesh has split normals (the hair's ends, the
   skirt's pleats), pushing out along the normal opens small gaps in the outline. A smoothed
   normal per vertex (the usual fix, baked by tools) would close them; the engine has no
@@ -84,7 +84,7 @@ changed or added; 7 more checks in the tests.
   follow the head bone (one more joint in the same pick).
 - **`.vrm` files** still have to be renamed (`.glb`) for the engine to load them.
 - **Stray lines and a slow page** (fixed in the engine, ysengine #1190). In any window but
-  1920 x 1080 `toon-edges` drew thin lines round the eyes and temples, and lashes' clear parts got an
+  1920 x 1080 `toon/edges` drew thin lines round the eyes and temples, and lashes' clear parts got an
   outline. Her hair is 46 parts that share one list of vertices, and the engine kept a whole copy for
   each: 793,030 vertices posed a frame where 25,341 are drawn. In headless Chromium on WebGPU the draw
   took 250 to 300 ms of CPU a frame, and takes 8 to 10 now.

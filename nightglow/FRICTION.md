@@ -134,10 +134,10 @@ The night's veil, the pulse ring and the lance moved to the `sdf` plugin (Bogay/
   `smooth-union` was one op. The update costs the same in the stress test (4.6 to 5.5 ms
   against 4.5 to 4.6 on main, noise from run to run); the veil runs only in the view.
 - **One shader per structure:** the veil with 0 to 4 embers is five shapes, so five
-  `sdf-define`s, picked by the count. Fine at five; a variable number of lights would
+  `sdf/define`s, picked by the count. Fine at five; a variable number of lights would
   want an array param.
 - **`+[` vs `[`:** a shape at the start of a line needs `+[`; inside a call `+[` is the
-  `+` function and `sdf-define` fails with "not an sdf shape - #function[+]". The docs say
+  `+` function and `sdf/define` fails with "not an sdf shape - #function[+]". The docs say
   this, but the error doesn't point at the cause.
 - **The glow's tail shows** (Bogay/ysengine#637): `glow` fades as `0.6 exp(-d / glow)`, and the
   command's rect stops at 4 x glow past the shape. Blending is in linear light, so the

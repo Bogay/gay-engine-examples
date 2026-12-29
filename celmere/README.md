@@ -20,7 +20,7 @@ her hair and skirt swing as she moves.
 ## How it is drawn
 
 The whole look comes from the engine's **toon plugin** (`requires: [toon]`), and the game is
-about 160 lines of YS around it. `toon-mesh` (`src/10-model.ys`) draws the model `unlit` with
+about 160 lines of YS around it. `toon/mesh` (`src/10-model.ys`) draws the model `unlit` with
 a toon shader, with one look per material picked by the material's name:
 
 - **toon** for skin and clothes: one hard step from lit to shade, the shade a cooler tint of
@@ -31,13 +31,13 @@ a toon shader, with one look per material picked by the material's name:
 - **toon-face**: the face's normals are bent toward a ball round the head (`center`), so the
   shade line on the face is a soft round one instead of following the nose and cheeks.
 - **toon-ramp** (look 4): the lit-to-shade step comes from a small ramp image drawn on a
-  canvas (`toon-ramp-canvas`), three bands of colour.
+  canvas (`toon/ramp-canvas`), three bands of colour.
 - The eyes, brows, lashes and mouth keep the engine's plain drawing (`plain`).
 - **The outline** (looks 3 and 4) is the same mesh again, pushed out along its normals in the
   shader's vertex part and drawn with its front faces culled (`cull: front`), in one ink
   colour.
 - **Inner lines** (looks 3 and 4): the outline only shows where nothing of her is behind it,
-  so the sleeves' ends over her arms had no line. `toon-edges` draws her once more into an
+  so the sleeves' ends over her arms had no line. `toon/edges` draws her once more into an
   image of normals and part tags and inks, after drawing, where the depth jumps, the surface
   turns sharply or two parts meet (`DRESS` in `src/10-model.ys` gives skin, top, skirt, shoes
   and bow their own parts). The painted-on eyes, brows and mouth make no lines.
@@ -50,19 +50,19 @@ The **vrm plugin** (`requires: [vrm]`, which brings toon along) reads the file's
 extension, which a mesh pick with `"gltf" true` answers once (`src/15-avatar.ys`):
 
 - **Faces** are the avatar's expressions (`happy`, `relaxed`, `angry`, `sad`, `blink`), which
-  `vrm-face` turns into the face's morph targets (`Fcl_ALL_Joy` and the like), plus
+  `vrm/face` turns into the face's morph targets (`Fcl_ALL_Joy` and the like), plus
   `Fcl_ALL_Surprised`, which has no expression of its own. She blinks for 0.16 s every 3.7 s,
   except when the face closes her eyes itself.
 - **Moves** come from `assets/moves.glb`, six clips of Quaternius' Universal Animation
-  Library. The avatar has no clips; `vrm-retarget` plays them on her bone by humanoid bone (a
+  Library. The avatar has no clips; `vrm/retarget` plays them on her bone by humanoid bone (a
   draw's `retarget`).
-- **Her eyes and head** turn to the camera while it is in front of her (`vrm-look-angles`
-  from her neck, `vrm-look`), and back to straight ahead when it goes round behind.
+- **Her eyes and head** turn to the camera while it is in front of her (`vrm/look-angles`
+  from her neck, `vrm/look`), and back to straight ahead when it goes round behind.
 - **Hair and skirt** are the file's spring bones: each update steps them
-  (`vrm-spring-step`) from the joints the last update asked for and asks again at the next
+  (`vrm/spring-step`) from the joints the last update asked for and asks again at the next
   tick's pose. Turning her swings them. The face's ball follows her head bone, so the toon
   face stays round as she moves.
-- **Look 5** draws her with `vrm-toon`, from the file's own MToon settings (shade colours,
+- **Look 5** draws her with `vrm/toon`, from the file's own MToon settings (shade colours,
   edges, outline widths), next to the hand-picked looks 2 to 4.
 
 ## The model
