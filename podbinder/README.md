@@ -20,6 +20,11 @@ takes a pod by its requests, as the real scheduler does, and refuses in the sche
 another matter. On each node the white mark is what its pods asked for and the fill is what they
 use: a node over its cores throttles every pod on it.
 
+The map shows where the requests come from. Zone a stands at Taipei and zone b at Oregon, each
+request is a dot flying from a city to the zone that answers it (a zone's share is its share of
+the `web` pods that serve), and a red dot is one that fails or comes back late. Under each
+running pod a line shows how busy it is, red when it has more to do than it can serve.
+
 | Key | What it does |
 |---|---|
 | click | picks a pod or a node; with a Pending pod in hand, binds it to the node clicked |

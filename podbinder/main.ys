@@ -293,24 +293,26 @@ defn step(s):
 
 # Your hands
 
-NX =: 160
-NW =: 132
+NX =: 400
+NW =: 92
 NY =: 56
-PY =: 74
+PY =: 272
+
+# Nodes stand by zone, zone a first, so a zone's nodes are neighbours.
+defn shown(s): vec(sort-by(\(_.zone) s.nodes))
 
 defn pod-by(s id): first(filter(\((_.id == id)) s.pods))
 defn sel-pod(s): when((first(s.sel) == "pod") pod-by(s second(s.sel)))
 defn sel-node(s): when((first(s.sel) == "node") node-by(s second(s.sel)))
 defn chip-at(s n x y):
-  i =: (quot((y - (NY + 64)) 15) * 2) + quot((x - 4) 62)
-  =>: when((y >= (NY + 64)) get(on(s n.name) i))
+  =>: when((y >= (NY + 64)) get(on(s n.name) quot((y - (NY + 64)) 15)))
 
 # After a bind the next Pending pod is in your hand, so a queue is one click a pod.
 defn next-pending(s): assoc(s "sel" when(seq(pending(s)) vector("pod" get(first(pending(s)) "id"))))
 
 defn click-node(s m):
   i =: quot((m.x - NX) NW)
-  n =: get(s.nodes i)
+  n =: get(shown(s) i)
   p =: sel-pod(s)
   hit =: when(n chip-at(s n (m.x - (NX + (i * NW))) m.y))
   r =:
@@ -322,10 +324,10 @@ defn click-node(s m):
   =>: r
 
 defn click(s m):
-  row =: get(pending(s) quot((m.y - PY) 16))
+  row =: get(pending(s) ((quot((m.y - PY) 15) * 6) + quot((m.x - 8) 64)))
   r =:
     cond:
-      ((m.x < 152) && (m.y >= PY) && (m.y < 336)): assoc(s "sel" when(row vector("pod" row.id)))
+      ((m.x >= 8) && (m.x < 392) && (m.y >= PY) && (m.y < 334)): assoc(s "sel" when(row vector("pod" row.id)))
       ((m.x >= NX) && (m.y >= NY) && (m.y < 336)): click-node(s m)
       else: s
   =>: r
@@ -386,7 +388,10 @@ defn chip-color(s p):
 
 defn chip(s p x y w):
   picked =: (sel-pod(s) && (get(sel-pod(s) "id") == p.id))
-  =>: vector(box(x y w 13 chip-color(s p)) when(picked frame((x - 1) (y - 1) (w + 2) 15 "#ffffff")) label(pod-name(p) (x + 3) (y + 3) if((p.phase == "creating") "#9aa3b5" "#10131a")))
+  # The line under a running pod is how busy it is: full is all it can serve, red is more than that.
+  u =: if((serving?(s p) && not(get(kind(p) "job"))) util(s p) 0)
+  load =: when((u > 0) box(x (y + 11) (w * min(1.0 u)) 2 if((u > 1) "#ff3b30" "#ffffff")))
+  =>: vector(box(x y w 13 chip-color(s p)) load when(picked frame((x - 1) (y - 1) (w + 2) 15 "#ffffff")) label(pod-name(p) (x + 3) (y + 2) if((p.phase == "creating") "#9aa3b5" "#10131a")))
 
 defn bar(x y w use req color):
   =>: vector(box(x y w 8 "#232a38") box(x y (w * min(1.0 use)) 8 color) box((x + (w * min(1.0 req))) (y - 2) 2 12 "#ffffff"))
@@ -397,22 +402,79 @@ defn node-view(s i n):
   picked =: sel-node(s) && (get(sel-node(s) "name") == n.name)
   state =:
     cond:
-      (n.boot > 0): str("provisioning " int(n.boot))
+      (n.boot > 0): str("booting " int(n.boot))
       n.drain: "draining"
       not(n.ready): "NotReady"
       n.spot: "spot"
       else: "Ready"
   cu =: get(st "cpu" 0) / (n.cpu * 1.0)
   mu =: get(st "mem" 0) / (n.mem * 1.0)
-  head =: vector(box(x NY (NW - 4) 276 if(n.ready "#1a202c" "#2a1c1c")) when(picked frame(x NY (NW - 4) 276 "#ffffff")) label(str(n.name "  zone " n.zone) (x + 4) (NY + 4) "#e8e4d8") label(state (x + 4) (NY + 15) if((n.ready && not(n.drain)) "#8fd18f" "#e07a5f")))
-  bars =: concat(bar((x + 4) (NY + 30) 80 cu (get(st "cpu-req" 0) / (n.cpu * 1.0)) if((cu > 1) "#e74c3c" "#5aa9e6")) bar((x + 4) (NY + 46) 80 mu (get(st "mem-req" 0) / (n.mem * 1.0)) if((mu > 1) "#e74c3c" "#d9a441")) vector(label(str("c" pct(cu)) (x + 88) (NY + 30) "#9aa3b5") label(str("m" pct(mu)) (x + 88) (NY + 46) "#9aa3b5")))
-  chips =: mapcat(\(chip(s _2 (x + 4 + (mod(_1 2) * 62)) (NY + 64 + (quot(_1 2) * 15)) 58)) range() on(s n.name))
+  head =: vector(box(x NY (NW - 4) 276 if(n.ready "#1a202c" "#2a1c1c")) box(x NY (NW - 4) 3 get(ZONE-COLOR n.zone)) when(picked frame(x NY (NW - 4) 276 "#ffffff")) label(str(n.name " zone " n.zone) (x + 4) (NY + 6) "#e8e4d8") label(state (x + 4) (NY + 17) if((n.ready && not(n.drain)) "#8fd18f" "#e07a5f")))
+  bars =: concat(bar((x + 4) (NY + 30) 48 cu (get(st "cpu-req" 0) / (n.cpu * 1.0)) if((cu > 1) "#e74c3c" "#5aa9e6")) bar((x + 4) (NY + 46) 48 mu (get(st "mem-req" 0) / (n.mem * 1.0)) if((mu > 1) "#e74c3c" "#d9a441")) vector(label(str("c" int(cu * 100)) (x + 56) (NY + 30) "#9aa3b5") label(str("m" int(mu * 100)) (x + 56) (NY + 46) "#9aa3b5")))
+  chips =: mapcat(\(chip(s _2 (x + 4) (NY + 64 + (_1 * 15)) 80)) range() on(s n.name))
   =>: concat(head bars chips)
 
 defn pending-view(s):
   ps =: pending(s)
-  rows =: mapcat(\(concat(chip(s _2 8 (PY + (_1 * 16)) 60) vector(label(str(get(kind(_2) "req-cpu") "m " mi(get(kind(_2) "req-mem"))) 72 (PY + 3 + (_1 * 16)) "#9aa3b5")))) range() take(16 ps))
-  =>: concat(vector(label(str("Pending " count(ps)) 8 (NY + 4) "#e8e4d8")) rows)
+  rows =: mapcat(\(chip(s _2 (8 + (mod(_1 6) * 64)) (PY + (quot(_1 6) * 15)) 60)) range() take(24 ps))
+  =>: concat(vector(label(str("Pending " count(ps)) 8 258 "#e8e4d8")) rows)
+
+# The world, as rows of land from 76 north to 56 south: pairs of first and last column, of 64 columns.
+LAND =:: [[21,28, 11,17, 48,51], [3,7, 8,20, 23,28, 35,63], [3,15, 18,20, 23,24, 28,28, 33,62], [9,15, 18,21, 31,31, 33,56, 59,60], [10,22, 31,56], [10,19, 30,31, 34,35, 37,55, 57,57], [11,18, 31,53, 55,56], [12,14, 17,17, 29,53], [13,16, 18,18, 29,38, 39,42, 45,47, 48,51, 53,53], [16,17, 29,40, 45,46, 49,51, 53,54], [18,22, 30,40, 46,46, 50,52, 54,54], [18,23, 34,39, 50,53, 55,56], [18,25, 34,39, 51,52, 56,58], [18,25, 34,39, 40,40, 54,57], [19,24, 34,38, 40,40, 52,58], [19,23, 35,37, 52,59], [19,22, 35,36, 53,53, 56,58, 63,63], [19,20, 58,58, 62,62], [19,20], [19,19]]
+MX =: 8
+MY =: 60
+defn lon-x(lon): MX + (((lon + 180) / 360.0) * 384)
+defn lat-y(lat): MY + (((80 - lat) / 140.0) * 188)
+defn land-span(r span): mapcat(\(vector((MX + 1 + (_ * 6)) (MY + 2 + (r * 9.4)) 4 4)) range(first(span) (second(span) + 1)))
+defn land-row(r spans): mapcat(\(land-span(r _)) partition(2 spans))
+DOTS =: vec(mapcat(land-row range() LAND))
+
+# Where each zone stands on the map, and where the users are.
+ZONE-AT =:: {a: [121.5, 25, Taipei], b: [-120, 45, Oregon]}
+ZONE-COLOR =:: {a: '#e0b040', b: '#40c8d0'}
+CITIES =:: [[0, 51], [-74, 40], [-46, -23], [3, 6], [73, 19], [140, 36], [151, -34], [104, 1], [-118, 34], [-99, 19], [31, 30], [13, 52], [28, -26], [-58, -34]]
+
+defn rnd(seed): mod(((seed * 1103515245) + 12345) 2147483648) / 2147483648.0
+defn zone-up?(s z): boolean(some(\((_.ready && (_.zone == z))) s.nodes))
+defn web-in(s z): count(filter(\((serving?(s _) && (_.svc == "web") && (get(node-by(s _.node) "zone") == z))) s.pods))
+# The share of the users' requests that zone a answers: its share of the web pods that serve.
+defn share-a(s): if(zero?(get(s.n "web" 0)) 0.5 (web-in(s "a") / (get(s.n "web" 0) * 1.0)))
+
+ZONE-RGB =:: {a: [0.88, 0.69, 0.25], b: [0.25, 0.78, 0.82], bad: [1, 0.23, 0.19]}
+
+# One request on its way from a city to a zone, drawn as a head and two fading dots behind it:
+# [x y r colour] each. It is red when it will fail or come back late.
+defn flight-dot(city to u r rgb a):
+  x =: lon-x(city.0) + ((lon-x(to.0) - lon-x(city.0)) * u)
+  y =: (lat-y(city.1) + ((lat-y(to.1) - lat-y(city.1)) * u)) - (22 * clojure::math/sin(u * 3.1416))
+  =>: vector(x y r conj(rgb a))
+
+defn flight(s c k n):
+  city =: nth(CITIES c)
+  turn =: (s.t * 0.3) + (k / (n * 1.0)) + (c * 0.173)
+  u =: turn - int(turn)
+  id =: (int(turn) * 131) + (c * 17) + k
+  z =: if((rnd(id) < share-a(s)) "a" "b")
+  to =: get(ZONE-AT z)
+  rgb =: get(ZONE-RGB if((rnd(id + 7) < (1 - s.good)) "bad" z))
+  =>: vector(flight-dot(city to u 2.4 rgb 1) flight-dot(city to max(0 (u - 0.035)) 1.8 rgb 0.55) flight-dot(city to max(0 (u - 0.07)) 1.3 rgb 0.25))
+
+defn from-city(s c n): mapcat(\(flight(s c _ n)) range(n))
+
+defn flights(s):
+  n =: max(1 min(8 int(s.rps / 35)))
+  fs =: vec(mapcat(\(from-city(s _ n)) range(count(CITIES))))
+  =>: hash-map("circles" vec(mapcat(\(vector(_.0 _.1 _.2)) fs)) "colors" mapv(\(_.3) fs))
+
+defn zone-mark(s z):
+  at =: get(ZONE-AT z)
+  x =: lon-x(at.0)
+  y =: lat-y(at.1)
+  up =: zone-up?(s z)
+  beat =: 6 + (2 * clojure::math/sin(s.t * 4))
+  =>: vector(hash-map("circle" vector(x y beat) "color" if(up get(ZONE-COLOR z) "#ff3b30") "fill" false "line" 2) hash-map("circle" vector(x y 3) "color" if(up get(ZONE-COLOR z) "#ff3b30")) label(str("zone " z " " at.2) (x - if((z == "a") 96 16)) (y + 12) get(ZONE-COLOR z)) label(str(web-in(s z) " web") (x - if((z == "a") 96 16)) (y + 23) "#9aa3b5"))
+
+defn map-view(s): concat(vector(box(MX 56 384 196 "#131924") hash-map("rects" DOTS "color" "#33435e") hash-map("circles" vec(mapcat(\(vector(lon-x(_.0) lat-y(_.1) 2)) CITIES)) "color" "#6f7a8f") flights(s)) zone-mark(s "a") zone-mark(s "b"))
 
 defn describe-pod(s p):
   v =: kind(p)
@@ -430,7 +492,7 @@ defn describe(s):
     cond:
       sel-pod(s): describe-pod(s sel-pod(s))
       sel-node(s): describe-node(s sel-node(s))
-      else: vector("Click a Pending pod, then a node, to bind it." "The white mark on a bar is what the pods asked for. The fill is what they use." "A node over 100% cpu throttles every pod on it, and its users wait." "A buys a node in zone a, B in zone b, S a cheap spot node. X deletes." "Space pauses.")
+      else: vector("Click a Pending pod, then a node, to bind it. The dots on the map are requests on their way to a zone." "The white mark on a bar is what the pods asked for. The fill is what they use." "A node over 100% cpu throttles every pod on it, and its users wait." "A buys a node in zone a, B in zone b, S a cheap spot node. X deletes." "Space pauses.")
   =>: concat(vector(label("kubectl describe" 8 344 "#6f7a8f")) map(\(label(_2 8 (358 + (_1 * 13)) "#e8e4d8")) range() lines))
 
 defn event-line(i e): label(str(clock(e.0) " " e.2 " " subs(e.3 0 min(count(e.3) 96))) 8 (454 + (i * 12)) if((e.1 == "Warning") "#e07a5f" "#c8ccd4"))
@@ -447,4 +509,4 @@ defn end-view(s):
   text =: if((s.over == "won") str("The peak is over and the SLO held. Bill " int(s.bill) ", budget left " pct(max(0.0 s.hp)) ".") str("SLO breached at " clock(s.t) ". The error budget of the last two minutes is spent."))
   =>: when(s.over vector(box(180 200 600 70 "#000000") frame(180 200 600 70 "#ffd24a") label(text 196 218 "#ffffff") label("R starts again." 196 240 "#9aa3b5")))
 
-defn view(s): vec(remove(nil? concat(top(s) pending-view(s) mapcat(\(node-view(s _1 _2)) range() s.nodes) describe(s) event-view(s) end-view(s))))
+defn view(s): vec(remove(nil? concat(top(s) map-view(s) pending-view(s) mapcat(\(node-view(s _1 _2)) range() shown(s)) describe(s) event-view(s) end-view(s))))
