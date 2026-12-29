@@ -16,7 +16,7 @@ The rest of this log is the first build, on 0.2.0. Since then the engine gained 
 - Each chunk's visible faces are one `mesh-make` effect (corners, normals and a colour a
   corner) instead of boxes or a baked `.obj` file. `src/45-bake.ys`, the probe mesh and
   the box fallback are gone, and the browser draws the same meshes as the desktop.
-- `chunk-step` decides which chunks to make and drop; the game keeps its rings and Chebyshev
+- `chunk/step` decides which chunks to make and drop; the game keeps its rings and Chebyshev
   distance no more.
 - The draw distance starts at 4 chunks everywhere (it was 2 with boxes, 4 only on the
   desktop with baked files).

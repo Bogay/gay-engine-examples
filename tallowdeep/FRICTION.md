@@ -31,7 +31,7 @@ machine as the others: Linux x86_64 cloud container, 4 cores, no GPU (lavapipe).
 - **`tui-text(tui-buffer(...))` in tests.** A test reads the screen as text: "the map
   shows you", "the title says depth 1 of 6".
 - **`grid-fov`** gave the field of view in one call, and `grid-flood` the reachable cells.
-- **`procgen-rooms` + `roll-on`** made each depth, the same for a saved run's depth when it
+- **`procgen/rooms` + `roll-on`** made each depth, the same for a saved run's depth when it
   is made again.
 - **The `nav` plugin.** One `nav-flow` toward you a turn moves every monster
   (`nav-step`); with `"blocked"` set to the cells you haven't seen, the same call drives
