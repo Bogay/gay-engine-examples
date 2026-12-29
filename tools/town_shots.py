@@ -94,6 +94,8 @@ MORE = {
         **{f"{place}-stroll" if place else "stroll": (f"{place}/first" if place else "first", [("wait", 420), ("key", "c"), ("wait", 80), ("hold", "w", 60), ("wait", 20)])
            for place in ("", "taiwan", "europe", "venice", "yazd", "dong", "iceland", "reef", "santa", "planet")},
         **{style: ("first", [("key", "g")] * n + [("wait", 300)]) for n, style in enumerate(("poster", "litho", "gouache", "watercolour", "comic"), 1)},
+        **{f"{place}-model" if place else "model": (f"{place}/first" if place else "second", [("wait", 420), ("key", "m"), ("wait", 5)])
+           for place in ("", "taiwan", "europe", "venice", "yazd", "dong", "iceland", "reef", "santa", "planet")},
         "taiwan-litho": ("taiwan/first", [("key", "g"), ("wait", 300)]),
         "taiwan-tiles": ("taiwan/first", [("key", "h"), ("wait", 300), ("click", 119, 316), ("wait", 90)]),
     },
