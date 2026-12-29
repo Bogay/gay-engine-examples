@@ -155,6 +155,8 @@ The seal 町 puts down a town that is ready, first a small one, then a larger on
   slanted so that roofs meet at a corner. There is no model and no texture: the uvs say what a side
   is made of and where on it a pixel is, in metres, and one shader draws tiles, boards, paper,
   lattice and cloth from that.
+  What is round and the boats' hulls come from the engine's `shape` plugin and become quads too (`shape-quads`), so
+  that all a piece goes through stays the same.
 - **The print** (`src/55-look.ys`): two tones a colour with a watery grain, and
   an ink line from a `post` that finds where `depth` bends. The sky fades as a wiped block does,
   and rain is ruled across the sheet in thin lines. What is built, the leaves and the sky are drawn by shaders of
