@@ -32,9 +32,9 @@ all fixed in ysengine #762 (1 to 3 below).
   the input (real windows) or from the game's own drag code (one window), so every rule of the
   game (water, crossings, drying, herons) is written once and tested without a window
   manager.
-- **The `windows` plugin** has the box helpers the game needs: `window-overlap` finds the
-  crossings, `window-contains?` finds the water, `window-mouse` and `window-under-mouse` find
-  the mouse, and `window-open` / `window-set` / `window-place` / `window-shut` make the
+- **The `windows` plugin** has the box helpers the game needs: `window/overlap` finds the
+  crossings, `window/contains?` finds the water, `window/mouse` and `window/under-mouse` find
+  the mouse, and `window/open` / `window/set` / `window/place` / `window/shut` make the
   effects.
 - **`window-drag`** makes a borderless window draggable in one effect, on the desktop and on
   the browser desk.

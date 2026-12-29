@@ -97,7 +97,7 @@ away and the prop grows back. The props are in `src/25-props.ys`.
 - `src/23-sever.ys`: Sever's cut line, and which props are on it.
 - `src/24-ground.ys`: the mound as solid ground in a physics world, cut by Sever, its slabs
   as bodies, and undone when Still Hour winds the physics world back past the cut.
-- `src/26-tower.ys`: the watchtower (`structure-tower`), the force fields each spell
+- `src/26-tower.ys`: the watchtower (`structure/tower`), the force fields each spell
   starts, and where the mound's dummy stands once the mound is cut (a `phys-ray` down onto
   the ground that is left, not the uncut mound's height).
 - `particles/`: thirteen 3D particle files (`3d: true`).
@@ -114,7 +114,7 @@ vowels (#725), and from the friction below `cubic` and `back` eases (#733), `vfx
 (#735), `mesh-decal` (#736), `post: bloom` (#737), and a post inside a group (#739) and
 `depth`/`screen-pos` in post shaders (#741). Since 2026-12-11 it needs rev 77afa6c or later
 for real physics in Still Hour and Sever: physics time and rewind (#799, #805) and the
-slice plugin with `slice-terrain` (#808, #811).
+slice plugin with `slice/terrain` (#808, #811).
 
 ```bash
 gay run glimmerward      # play

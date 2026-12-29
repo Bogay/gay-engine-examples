@@ -169,9 +169,9 @@ post shaders (#741), built from the limits above.
 2026-12-11, engine 77afa6c: physics time scale and rewind (ysengine #799, #805), the slice
 plugin (#808) and its terrain helpers (#811), from the Small Magic gap plan.
 
-- The mound is now a solid (`slice-heightfield-solid`) that is fixed ground in a 3D physics
-  world. A Sever whose line crosses it cuts it with `slice-terrain`; the slab is a body
-  (`slice-piece-fx`) and the mound's ground is replaced by the part that stays. About 60
+- The mound is now a solid (`slice/heightfield-solid`) that is fixed ground in a 3D physics
+  world. A Sever whose line crosses it cuts it with `slice/terrain`; the slab is a body
+  (`slice/piece-fx`) and the mound's ground is replaced by the part that stays. About 60
   lines of YS in `src/24-ground.ys`.
 - Still Hour sends `phys-time 0` when the world stops, `phys-rewind` for the same 1.8 s the
   clock turns back, and `phys-time 1` when it goes on. The game records 4 s of physics. When

@@ -43,8 +43,8 @@ Without the server the title says the hall is closed and everything else works.
 
 ## What it uses
 
-- **The procgen plugin** (`requires: [procgen]`): `procgen-rooms` on a roll stream per run
-  and floor (`roll-on`), `procgen-scatter` for monsters and items, `grid-flood` for the
+- **The procgen plugin** (`requires: [procgen]`): `procgen/rooms` on a roll stream per run
+  and floor (`roll-on`), `procgen/scatter` for monsters and items, `grid-flood` for the
   stairs (the farthest cell from the start).
 - **Pathfinding**: one `tilemap-flow` field from the standing delvers' cells, rebuilt only
   when one of them changes cell; every monster reads it with `flow-step`.

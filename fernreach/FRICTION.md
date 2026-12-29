@@ -26,9 +26,9 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
 
 ## What worked well
 
-- **The hex plugin is the whole map.** `hex-from-offset` reads rows of letters, `hex-layout`,
-  `hex-to-pixel`, `hex-from-pixel` and `hex-corners` draw the board and pick the hex under the
-  mouse, `hex-line` finds the rock between an archer and its target, `hex-neighbor` moves the
+- **The hex plugin is the whole map.** `hex/from-offset` reads rows of letters, `hex/layout`,
+  `hex/to-pixel`, `hex/from-pixel` and `hex/corners` draw the board and pick the hex under the
+  mouse, `hex/line` finds the rock between an archer and its target, `hex/neighbor` moves the
   keyboard cursor. Nothing about hexes had to be worked out by hand.
 - **Rules as data in, data out** make everything else small. A match is its map and its list
   of actions; `apply-action` refuses an illegal one by returning the match unchanged. So undo
@@ -50,13 +50,13 @@ the seams: two account systems (3), polling (4), and two silent YS mistakes (2).
 
 ## Friction
 
-1. **The walk needed its own search** (ysengine #754). `hex-reachable` counts steps: it has
+1. **The walk needed its own search** (ysengine #754). `hex/reachable` counts steps: it has
    no costs (fernwood and hills cost 2) and no way to stop a walk next to an enemy (zone of
    control), and it doesn't say how each hex was reached, which the walk animation needs.
-   `hex-path` has costs but only for one goal. The game has its own Dijkstra (`reach` in
+   `hex/path` has costs but only for one goal. The game has its own Dijkstra (`reach` in
    `src/10-rules.ys`, about 30 lines, returning `{hex [cost from]}`). A costed reach with a
    stop rule belongs in the hex plugin.
-   The game now uses the engine's `hex-reach` and `hex-reach-path`.
+   The game now uses the engine's `hex/reach` and `hex/reach-path`.
 
 2. **Two silent YS mistakes** (ysengine #755). `update-in(g ["log"] conj(a))` reads like "conj
    a onto the log", but YS has no partial application: `conj(a)` is just `a`, a map, which
