@@ -103,7 +103,8 @@ defn first-double(vs): some(fn([[v n]] when((n > 1) v)) frequencies(vs))
 
 # ---- what holds between them
 
-# A flag that only the game itself may name.
+# A name that only the game itself may give, to a flag or to a thing, since a
+# thing's name is a flag's too.
 defn games-own?(name): clojure::string/starts-with?(name "visitor.") || clojure::string/starts-with?(name "item.")
 
 # What is wrong with flags that a thing asks for or sets. Only a passage takes
@@ -147,10 +148,14 @@ defn block-problem(thing who):
         vector(some(\(re-find(/[^.#x]/ _)) thing.grid) told(who "the grid has only the three signs of a floor, a pillar and x"))
         vector(not((on?(thing.start.0 thing.start.1) && on?(thing.plate.0 thing.plate.1))) told(who "start and plate are places on the floor of the grid"))
 
-# The plants' spots, which is what they cost, on any island at most this many.
+# The plants' spots, which is what they cost, on any island at most this many,
+# and the places of all the blocks' grids, which every update looks through.
 MOST-SPOTS =: 30000
+MOST-CELLS =: 600
 
-defn work-problem(work): misfit([] WORK-SHAPE work) || things-problem(work) || links-problem(work)
+defn work-problem(work): shapes-problem(work) || links-problem(work)
+
+defn shapes-problem(work): misfit([] WORK-SHAPE work) || things-problem(work)
 
 defn things-problem(work):
   one =:
@@ -173,6 +178,9 @@ defn links-problem(work):
   colors =: concat(map(\(_.color) vals(items)) mapcat(\(concat(map(fn([e] e.color) _.slabs) map(fn([e] e.color) _.lamps))) rooms))
   spots =: reduce(+ 0 map(\(plant-side(_) * plant-side(_)) isle.plants))
   lamps =: \(reduce(+ 0 map(fn([r] count(get(work.rooms r.scene).lamps)) _.rooms)))
+  cells =: reduce(+ 0 map(\(count(_.grid) * grid-w(_)) filter(\(_.kind == "block") things)))
+  mine =: first(filter(games-own? concat(ids given keys(isle.flags))))
+  spare =: first(remove(set(used) keys(work.rooms)))
   height =: heightfield-height(work.heights MAP-W MAP-CELL isle.spawn.at.0 isle.spawn.at.1) * MAP-UNIT
   bad-id =: first(remove(id? concat([isle.id] ids own keys(work.rooms) mapcat(\(mapv(fn([e] e.id) concat(_.slabs _.lamps))) rooms))))
   wrong =:
@@ -182,11 +190,13 @@ defn links-problem(work):
         vector(first-double(ids) str("there are two of " first-double(ids)))
         vector(first-double(used) str("the room " first-double(used) " is used twice"))
         vector(some(\(not(get(work.rooms _))) used) str("there is no room " first(remove(\(get(work.rooms _)) used))))
-        vector(some(games-own? keys(isle.flags)) "flags, names with visitor. and item. are the game's own")
+        vector(spare str("no area uses the room " spare))
+        vector(mine str("names with visitor. and item. are the game's own, as " mine " is"))
         vector(first-double(concat(given keys(isle.flags))) str("flags, a thing has " first-double(concat(given keys(isle.flags))) " already"))
         vector(some(\((_.start || 0) > _.max) vals(isle.flags)) "flags, one starts above its max")
         vector(first(remove(color? colors)) str("a colour looks like \"#a89f90\", not " first(remove(color? colors))))
         vector((count(things) > 200) "there are more than 200 things")
+        vector((cells > MOST-CELLS) str("the blocks' grids have " cells " places, more than " MOST-CELLS))
         vector((spots > MOST-SPOTS) str("plants, their squares come to " spots ", more than " MOST-SPOTS "; make every larger"))
         vector(some(\(_.size.0 > _.size.1) isle.plants) "plants, size is the least and the most")
         vector(some(\(lamps(_) > 8) isle.areas) "an area has at most 8 lamps")
@@ -199,8 +209,19 @@ defn links-problem(work):
 
 # ---- from a file's text
 
+# JSON may write 1 as 1.0, which is another key to a list or a set. The data
+# is only this deep and these numbers only this large once its shapes are known.
+defn whole-as-int(v):
+  cond:
+    float?(v): if(zero?(v - int(v)) int(v) v)
+    map?(v): into({} map(fn([[k x]] vector(k whole-as-int(x))) v))
+    sequential?(v): mapv(whole-as-int v)
+    else: v
+
 # {"work" w} or {"problem" text}.
 defn work-of-json(text):
-  work =: try(json/load(text) catch(Exception e nil))
-  p =: if(map?(work) work-problem(work) "it can't be read")
+  read =: try(json/load(text) catch(Exception e nil))
+  wrong =: if(map?(read) shapes-problem(read) "it can't be read")
+  work =: when-not(wrong whole-as-int(read))
+  p =: wrong || links-problem(work)
   =>: if(p {"problem" p} {"work" work})
