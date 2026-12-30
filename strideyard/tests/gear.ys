@@ -1,0 +1,73 @@
+!ys-0
+
+# What the small houses sell: each piece does its one job, and nothing comes loose from the mech.
+
+DT =: 1 / 60.0
+box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
+defn on(s id): assoc-in(s ["gear" "on" id] true)
+defn run(s n): vec(take(n iterate(\(test-idle(_ 1)) s)))
+duel =: test-idle(test-step(box {"pressed" ["b"]}) 40)
+
+# The scout stays near and leans the way it speeds up.
+flown =: run(box 900)
+near =: apply(max map(\(v3-dist(_.gear.scout.at chest(first(_.mechs)))) drop(120 flown)))
+marked =: last(run(duel 400))
+homing =: guided(marked DT hash-map("side" 0 "at" v3-add(chest(marked.foe) [0 0 -20]) "dir" v3-norm([0.2 0 1])))
+
+# The mite walks on the hull: its feet stay where they are while they stand.
+crawl =: run(on(box "mite") 600)
+defn foot-slide(a b): apply(max 0 for([i range(6) :when not((get-in(a [i "t"]) || get-in(b [i "t"])))] v3-dist(get(a i).at get(b i).at)))
+slides =: apply(max map(\(foot-slide(_1.gear.mite.feet _2.gear.mite.feet)) drop(1 crawl) drop(2 crawl)))
+hurt =: \(assoc-in(assoc(on(box _) "auto" false "hurt" {"a" 0 "side" 1}) ["mechs" 0 "balance"] 0.3))
+
+# The hook brings a foe that is far away nearer, and a tree too.
+far =: assoc(duel "auto" false)
+hooked =: run(test-step(far {"pressed" ["q"]}) 260)
+defn gap(s): away(first(s.mechs) s.foe)
+free =: run(far 260)
+lone =: run(test-step(assoc(box "auto" false) {"pressed" ["q"]}) 300)
+
+# The umbrella takes shells and no more.
+cover =: last(run(assoc(on(duel "shade") "auto" false) 60))
+c =: shade-at(first(cover.mechs) cover.gear.shade)
+way =: cover.gear.shade.way
+defn shell(from side): hash-map("at" from "side" side "gone" 0 "r" 0.14 "blast" 2.3 "speed" 150 "make" "rivet" "hit" false "dir" v3-norm(v3-sub(c from)))
+caught =: catch-shells(assoc(cover "shells" vector(shell(v3-add(c v3-scale(way 2)) 1) shell(v3-add(c v3-scale(way 2)) 0) shell(v3-add(c v3-scale(way -2)) 1))) DT)
+broken =: catch-shells(assoc(cover "shells" vec(repeat(40 shell(v3-add(c v3-scale(way 2)) 1)))) DT)
+
+# The clock: all it does is on the tick.
+ticking =: run(test-step(assoc(duel "auto" false) {"pressed" ["j"]}) 700)
+turns =: distinct(map(\(_.to) mapcat(\(_.gear.clocks) ticking)))
+gone =: last(run(last(ticking) 2000))
+
+# The jump.
+jumped =: run(test-step(assoc(box "auto" false) {"pressed" ["y"]}) 300)
+high =: apply(max map(\(get-in(_ ["mechs" 0 "leap" "rise"]) || 0) jumped))
+last-jump =: first(last(jumped).mechs)
+defn legs-off(s): let([m first(s.mechs)] apply(max for([i m.on] v3-dist(get-in(m ["legs" i "ankle"]) ankle-of(m get(m.feet i))))))
+night =: last(run(on(box "lamp") 200))
+lit =: run(test-step(on(box "lamp") {"pressed" ["i"]}) 1100)
+sway-most =: apply(max map(\(abs((v3-dist(_.gear.lamp.at pole-top(first(_.mechs))) - LINE))) rest(run(on(box "lamp") 300))))
+
+=>: check(
+  truthy(str("the scout stays with its mech " near) \(_ < 26) near)
+  expect("it marks a foe" marked.gear.scout.mark 1)
+  truthy("and a shell bends toward the mark" \(_ > v3-dot(v3-norm([0.2 0 1]) [0 0 1])) v3-dot(homing.dir [0 0 1]))
+  truthy(str("the mite's feet hold on to the hull " slides) \(_ < 0.0001) slides)
+  truthy("it gets about" \(_ > 1) v3-dist(crawl.200.gear.mite.at crawl.560.gear.mite.at))
+  truthy("it mends balance" pos? (first(last(run(hurt("mite") 200)).mechs).balance - first(last(run(hurt("scout") 200)).mechs).balance))
+  truthy(str("the hook pulls a foe in " gap(last(hooked)) " " gap(last(free))) \(_ > 3) (gap(last(free)) - gap(last(hooked))))
+  expect("and comes back" last(hooked).gear.hook nil)
+  expect("with nobody there it comes back too" last(lone).gear.hook nil)
+  truthy("the umbrella opens to a foe" \(_ > 0.8) cover.gear.shade.open)
+  expect("it takes the shell that comes from outside, not one's own or one from behind" count(caught.shells) 2)
+  truthy("too many and it shuts" \(_ < 0.3) last(run(broken 90)).gear.shade.open)
+  truthy("the clock's gun turns by whole minutes" \(_ < 0.0001) apply(max map(\(let([k ((_1 - _2) / MINUTE)] abs((k - floor((k + 0.5)))))) turns rest(turns))))
+  truthy("and hits" \(_ < 1) apply(min map(\(_.foe.balance || 1) ticking)))
+  expect("it runs down and folds" gone.gear.clocks [])
+  truthy(str("a mech of 80 tonnes jumps " high) \((_ > 3) && (_ < 14)) high)
+  truthy("its legs stay on" \(_ < 0.06) apply(max map(legs-off jumped)))
+  expect("it lands and stands" [last-jump.leap last-jump.down] [nil nil])
+  truthy("a lamp brings the night" \(_ > 0.99) night.dark)
+  truthy(str("the lantern hangs from its pole " sway-most) \(_ < 0.7) sway-most)
+  expect("a flare burns out" last(lit).gear.flares []))
