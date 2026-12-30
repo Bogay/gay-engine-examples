@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """python3 git-viewer/plugins/git/test_git.py: the plugin on repositories made here."""
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -64,19 +66,94 @@ class Git(unittest.TestCase):
         odd = next(f for f in files if f != "plain")
         self.assertEqual(plugin.op_diff(at | {"hash": h, "path": odd})["lines"][1], ["+", 0, 1, "1"])
 
-    def test_runs_nothing_the_repository_names(self):
-        ran = Path(self.tmp.name, "ran")
-        h = self.put("one", x__txt="1\n", __gitattributes="*.txt diff=evil\n")
-        for key in ("core.fsmonitor", "diff.external", "diff.evil.textconv", "diff.evil.command", "core.pager",
-                    "gpg.program", "core.editor"):
-            self.git("config", key, f"touch {ran}; true")
-        self.git("config", "log.showSignature", "true")
+    # Each trap is first set off by a plain git, so that a git that is itself careful
+    # (a wrapper on the PATH) skips the test rather than passing it.
+    def trap(self, *plain):
+        subprocess.run(["git", "-C", self.dir, *plain], capture_output=True, stdin=subprocess.DEVNULL,
+                       env={"PATH": os.environ["PATH"], "HOME": self.tmp.name, "GIT_CONFIG_NOSYSTEM": "1"})
+        if not self.ran.exists():
+            self.skipTest("this git doesn't run what the repository names")
+        self.ran.unlink()
+
+    def every_call(self, h, path):
         at = {"dir": self.dir}
-        for op in ("open", "log", "files", "touches"):
-            plugin.CALLS[op](at)
-        plugin.op_commit(at | {"hash": h})
-        self.assertEqual(len(plugin.op_diff(at | {"hash": h, "path": "x.txt"})["lines"]), 2)
-        self.assertFalse(ran.exists())
+        for op, args in (("open", {}), ("log", {}), ("files", {}), ("touches", {}), ("commit", {"hash": h}),
+                         ("diff", {"hash": h, "path": path})):
+            try:
+                plugin.CALLS[op](at | args)
+            except ValueError as e:
+                self.said.append(str(e))
+        self.assertFalse(self.ran.exists())
+
+    def set_trap(self, *keys):
+        self.ran, self.said = Path(self.tmp.name, "ran"), []
+        for key in keys:
+            self.git("config", key, f"touch {self.ran}; true")
+
+    def test_runs_nothing_the_config_names(self):
+        h = self.put("one", x__txt="1\n", __gitattributes="*.txt diff=evil\n")
+        self.set_trap("core.fsmonitor", "diff.external", "diff.evil.textconv", "diff.evil.command", "core.pager",
+                      "gpg.program", "core.editor")
+        self.git("config", "log.showSignature", "true")
+        self.trap("show", "--ext-diff", h)
+        self.every_call(h, "x.txt")
+        self.assertEqual(self.said, [])
+
+    def test_runs_nothing_a_submodule_names(self):
+        self.put("one", x="1\n")
+        outer, self.dir = self.dir, self.dir + "/sub"
+        os.makedirs(self.dir)
+        self.git("init", "-q", "-b", "main")
+        first = self.put("a", y="1\n")
+        second = self.put("b", y="2\n")
+        self.set_trap("diff.external")
+        self.dir = outer
+        for inner in (first, second):
+            self.git("update-index", "--add", "--cacheinfo", f"160000,{inner},sub")
+            self.git("commit", "-q", "-m", "move sub")
+        h = self.git("rev-parse", "HEAD").strip()
+        self.git("config", "diff.submodule", "diff")
+        self.trap("show", h)
+        self.every_call(h, "sub")
+        self.assertEqual(self.said, [])
+
+    def test_fetches_nothing(self):
+        h = self.put("one", x="1\n")
+        blob = self.git("rev-parse", "HEAD:x").strip()
+        self.set_trap()
+        for key, value in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"),
+                           ("remote.origin.promisor", "true"), ("remote.origin.url", f"ext::sh -c touch% {self.ran}"),
+                           ("protocol.ext.allow", "always")):
+            self.git("config", key, value)
+        Path(self.dir, ".git/objects", blob[:2], blob[2:]).unlink()
+        self.trap("show", h)
+        self.every_call(h, "x")
+        # A git that doesn't know GIT_NO_LAZY_FETCH.
+        with unittest.mock.patch.dict(plugin.ENV):
+            del plugin.ENV["GIT_NO_LAZY_FETCH"]
+            self.every_call(h, "x")
+        self.assertEqual(plugin.op_files({"dir": self.dir})["items"], [["x", 0]])
+
+    def test_an_old_head(self):
+        old = self.put("one", x="1\n")
+        for i in range(4):
+            self.put(f"new {i}", x=f"{i}\n")
+        self.git("checkout", "-q", old)
+        with unittest.mock.patch.object(plugin, "MOST", 2):
+            log = plugin.op_log({"dir": self.dir})["items"]
+            self.assertEqual([r[4] for r in log], ["new 3", "new 2", "one"])
+            self.assertEqual(plugin.op_touches({"dir": self.dir})["items"], [[0], [0], [0]])
+
+    def test_an_empty_commit(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "nothing")
+        self.assertEqual(plugin.op_files({"dir": self.dir})["items"], [])
+        self.assertEqual(plugin.op_touches({"dir": self.dir})["items"], [[]])
+
+    def test_many_long_branches(self):
+        h = self.put("one", x="1\n")
+        text = "".join(f"create refs/heads/{'b' * 200}{i} {h}\n" for i in range(1600))
+        subprocess.run(["git", "-C", self.dir, "update-ref", "--stdin"], input=text, text=True, check=True)
+        self.assertLess(len(json.dumps(plugin.op_open({"dir": self.dir}))), 200_000)
 
     def test_refuses(self):
         self.put("one", x="1\n")

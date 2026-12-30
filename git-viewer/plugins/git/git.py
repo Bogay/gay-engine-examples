@@ -4,6 +4,7 @@
 Only reading commands run, and nothing the repository's own config names
 (hooks, fsmonitor, external diffs, text filters) is started. Lists come in
 pages, {"items": [...], "next": n or null}, as an answer is at most 256 KB.
+It needs git 2.31 (--diff-merges).
 """
 import json
 import os
@@ -12,12 +13,17 @@ import subprocess
 import sys
 
 MOST = 6000  # commits read
+MORE = 1000  # of HEAD, when it is older than those
 PAGE = 180_000  # bytes of a page
 SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotepath=off",
         "-c", "log.showSignature=false", "-c", "protocol.allow=never"]
 ENV = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+       # No protocol, so nothing is fetched: this wins over the repository's protocol.*.allow,
+       # and gits before 2.45 don't know GIT_NO_LAZY_FETCH.
+       "GIT_ALLOW_PROTOCOL": "",
        "GIT_PAGER": "cat", "LC_ALL": "C.UTF-8"}
-PLAIN = ["--no-ext-diff", "--no-textconv", "--no-color"]
+# A diff inside a submodule would be a git of its own, without these.
+PLAIN = ["--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short"]
 GAME = os.environ.get("GAY_GAME_DIR", ".")
 seen = {}  # (kind, top, heads) -> a whole list, so that a page isn't a new git
 
@@ -70,7 +76,12 @@ def kept(kind, top, make):
     return seen[key]
 
 
-ORDER = ["log", "--topo-order", f"--max-count={MOST}", "HEAD", "--branches", "--remotes", "--tags"]
+def logged(top, *how):
+    """git log of the newest commits, and of HEAD's own when it is older than all of them."""
+    text = git(top, "log", "--topo-order", f"--max-count={MOST}", *how, "HEAD", "--branches", "--remotes", "--tags")
+    if git(top, "rev-parse", "HEAD").strip() not in text:
+        text += git(top, "log", "--topo-order", f"--max-count={MORE}", *how, "HEAD")
+    return text
 
 
 def op_open(args):
@@ -88,7 +99,7 @@ def op_open(args):
             refs.append({"kind": kind, "name": short, "hash": peeled or h})
     branch = git(top, "rev-parse", "--abbrev-ref", "HEAD").strip()
     return {"top": top, "name": os.path.basename(top), "head": head,
-            "branch": None if branch == "HEAD" else branch, "refs": refs[:1500]}
+            "branch": None if branch == "HEAD" else branch, "refs": page(refs[:1500], 0)["items"]}
 
 
 def op_log(args):
@@ -96,9 +107,9 @@ def op_log(args):
 
     def make():
         out = []
-        for line in git(top, *ORDER, "--format=%H%x00%P%x00%an%x00%cs%x00%s").split("\n")[:-1]:
+        for line in logged(top, "--format=%H%x00%P%x00%an%x00%cs%x00%s").split("\n")[:-1]:
             h, parents, who, at, title = line.split("\0", 4)
-            out.append([h, parents.split(), who[:60], at, title[:140]])
+            out.append([h, parents.split()[:60], who[:60], at, title[:140]])
         return out
     return page(kept("log", top, make), args.get("from"))
 
@@ -109,7 +120,7 @@ def files(top):
         if row:
             meta, path = row.split("\t", 1)
             size = meta.split()[3]
-            out.append([path, 0 if size == "-" else int(size)])
+            out.append([path, int(size) if size.isdigit() else 0])
     return out
 
 
@@ -124,7 +135,7 @@ def op_touches(args):
     def make():
         place = {f[0]: i for i, f in enumerate(kept("files", top, lambda: files(top)))}
         out = []
-        for word in git(top, *ORDER, "--no-renames", "--name-only", "-z", *PLAIN, "--format=%x01%H").split("\0"):
+        for word in logged(top, "--no-renames", "--name-only", "-z", *PLAIN, "--format=%x01%H").split("\0"):
             word = word.lstrip("\n")
             if re.fullmatch(r"\x01[0-9a-f]{40,64}", word):
                 out.append([])
@@ -145,7 +156,7 @@ def op_commit(args):
             changed.append({"path": path, "add": -1 if a == "-" else int(a), "del": -1 if d == "-" else int(d)})
     return {"hash": h, "who": who, "at": at, "body": body.strip()[:4000], "count": len(changed),
             "add": sum(max(0, c["add"]) for c in changed), "del": sum(max(0, c["del"]) for c in changed),
-            "files": changed[:800]}
+            "files": page(changed[:800], 0)["items"]}
 
 
 def op_diff(args):

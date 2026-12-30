@@ -8,7 +8,7 @@ its history. It never writes to the repository.
 gay run git-viewer --param dir=PATH/TO/A/REPOSITORY
 ```
 
-It needs `git` and `python3`. Without `dir` it opens the last repository again. In a browser, and
+It needs `git` 2.31 or newer and `python3`. Without `dir` it opens the last repository again. In a browser, and
 in `gay shot`, no program can run, so it shows a small made-up repository from
 `data/sample.json`.
 
@@ -30,8 +30,8 @@ in `gay shot`, no program can run, so it shows a small made-up repository from
 - `src/20-lanes.ys` gives each commit a row and each branch a lane; `src/30-pack.ys` packs the
   circles. `src/40-play.ys` has the keys and the replay, and the last three files draw.
 - `git.py` runs only commands that read. A repository's own settings can name programs, so it
-  turns off hooks, the file system monitor, external diffs and text filters, and it takes a commit
-  only as a full hash.
+  turns off hooks, the file system monitor, external diffs, text filters, diffs inside submodules
+  and every fetch, and it takes a commit only as a full hash.
 
 The look is a transport map. The straight lanes follow pvigier's article on
 [commit graph drawing](https://pvigier.github.io/2019/05/06/commit-graph-drawing-algorithms.html),
@@ -41,7 +41,7 @@ taken from them.
 
 ## Limits
 
-- It reads the newest 6,000 commits, and shows up to 400 files of a commit on the map.
+- It reads the newest 6,000 commits, with 1,000 more of the checked out one when that is older, and shows up to 400 files of a commit on the map.
 - A merge is compared with its first parent.
 - It has no search, no blame and no uncommitted changes.
 - It has run on Linux only.
@@ -53,6 +53,10 @@ gay test git-viewer                              # the graph, the circles, loadi
 python3 git-viewer/plugins/git/test_git.py       # git.py on repositories the test makes
 python3 tools/git_viewer_sample.py git-viewer/data/sample.json     # makes the sample again
 ```
+
+`test_git.py` first sets off each trap with a plain git. It skips the test when that git is a wrapper
+that drops such settings, so run it where `git` is git itself (a `python:3.12-bookworm` container has
+one).
 
 `gay run git-viewer --record out/v.jsonl` keeps git's answers in the recording, so
 `gay shot git-viewer --input out/v.jsonl` draws your own repository.
