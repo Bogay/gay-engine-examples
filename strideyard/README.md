@@ -17,7 +17,8 @@ pulls it up; the next click says where to throw it. H swaps the gun, R the arms,
 are, E brings the claws down, and V switches the lift off and on. The heavy box walks to the tree you click.
 
 C gets into the cockpit and out again. W S push the throttle lever, A D or a drag turn your eyes, and the
-upper body and the gun follow them. A click fires at what you clicked on, or sends the claw for that tree.
+upper body and the gun follow them. Two small screens beside the window show what a pilot can't see: on the left what is
+behind, turned round like a mirror, and on the right what the hands and feet do below. A click fires at what you clicked on, or sends the claw for that tree.
 
 B calls another mech that fights yours, and sends it away again. Click it to keep the aim on it; close by, the
 claw strikes too. Left to itself, your mech fights as well.
@@ -47,7 +48,7 @@ scout is from 青雀精工 and marks the other mech, and the mite from 蛻殼生
 yard stand nine rocks of six-sided columns, some with crystals on top. Left to itself the mech does the whole round: it drills a rock down piece by piece
 until the hopper is full, walks to the smelter by the dock town, and empties it there. Ore becomes steel for the town and coins for you, more of them when
 steel is short; crystals are kept. Click a rock or the smelter to send it there, or press E for the nearest rock (the smelter, once the hopper is
-full); W A S D takes over at any moment. In the cockpit the pilot leans over the instruments to watch the drills. A rock grows back after a while.
+full); W A S D takes over at any moment. A rock grows back after a while.
 
 Small silicon creatures live round those rocks and eat them. Folded up, one is a stone among stones; opened, it is a bunch of dark columns that walks on
 five blades. A hopper with ore in it wakes them: they gather round the mech, and now and then one jumps on its back and makes off with a piece. Feet and
@@ -150,6 +151,7 @@ makers side by side: put one together from the pieces of several there and take 
   where they take it. `tests/worker.ys` lets it cut, load and sell.
 - `src/35-farm-plan.ys` says where the field and its beds are, `src/97-farm.ys` is what grows and the work on it, and `src/98-farm-view.ys` how it looks. The ground
   under it is made level in `src/20-ground.ys`. `tests/farm.ys` sows, waters, picks and sells.
+- `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends ten pictures a second, and a picture is the yard drawn once more, small.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
   that slides into each. `src/68-ship-battery.ys` has the many small guns, and what may not be in their line.
