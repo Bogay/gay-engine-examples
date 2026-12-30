@@ -31,4 +31,5 @@ What a 3D prototype of some 9,000 lines showed about GAY Engine, on its main at 
 5. **A comment inside an expression of several lines is an error** (low), and the message doesn't speak of the comment.
 6. **`shape/lathe` closes its ends** (low). A ring made with it is a disc; `shape/extrude` with a hole makes the ring.
 7. **The prelude's `ik` is 2D only** (medium). A leg in 3D needs the same two-bone answer with a direction for the knee, so
-   `src/40-body.ys` has its own `knee-of`, and `along` in `src/60-view.ys` makes the matrix that lays a mesh along a bone.
+   `src/40-body.ys` had its own `knee-of`, and `along` in `src/60-view.ys` made the matrix that lays a mesh along a bone.
+   Both now call the engine's `ik-two-bone-3d` and `m4-along`.
