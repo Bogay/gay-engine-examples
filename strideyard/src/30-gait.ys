@@ -19,12 +19,17 @@ defn hyp(x z): sqrt((x * x) + (z * z))
 # What these parts can do with these settings. Everything about the walk comes from here.
 #   heft    1 is about 50 tonnes; T a step's seconds, dwell the pause after it
 #   air     how many feet may be off the ground at once; turns: how many rounds till every leg has stepped
+#   strain  1 is all that the legs can carry; past it they sag, and near 3 they can't take a step (power 0)
 #   stance  how long a foot stands while the others step, so top speed is stride / stance
 defn tune(m k):
   c =: chassis-of(m)
   p =: part-of(m)
   n =: count(m.on)
-  mass =: (c.mass + (n * p.mass)) * k.weight
+  g =: gun-of(m)
+  top =: if(m.lift g.mass g.real)
+  own =: c.mass + (n * p.mass) + top
+  strain =: own / (n * p.carry)
+  mass =: own * k.weight
   heft =: sqrt(mass / 50.0)
   t =: (0.5 * pow(heft 0.8)) / k.tempo
   dwell =: (0.1 * heft) / k.tempo
@@ -33,7 +38,8 @@ defn tune(m k):
   stance =: (turns * (t + dwell)) - t
   stride =: reach-of(m) * (0.5 - (0.08 * c.splay)) * k.stride
   far =: apply(max map(\(hyp(rest-of(m.kind m.part _).0 rest-of(m.kind m.part _).1)) m.on))
-  =>: hash-map("mass" mass "heft" heft "t" t "dwell" dwell "air" int(air) "turns" int(turns) "stance" stance "stride" stride
+  =>: hash-map("mass" mass "own" own "heft" heft "t" t "dwell" dwell "air" int(air) "turns" int(turns) "stance" stance "stride" stride
+        "strain" strain "sag" clamp((1.3 - (0.3 * strain)) 0.2 1) "power" clamp(((3 - strain) / 1.6) 0 1)
         "speed" ((0.88 * stride) / stance) "spin" min((1.3 / heft) ((0.8 * stride) / (stance * far))))
 
 # ---- steering: from "go that way" to a speed and a turn, no faster than the legs can follow ----
@@ -46,13 +52,16 @@ defn steer(m u want dt):
   aim =: if(go? clojure::math/atan2(want.0 want.1) m.yaw)
   off =: wrap-angle(aim - m.yaw)
   face =: max(0 clojure::math/cos(off))
-  v =: if(go? (u.speed * min(1 len) * (0.12 + (0.88 * face * face)) * m.slack) 0)
+  hard =: hyp(m.kick.0 m.kick.1)
+  slow =: max(0 (hard - (18 * dt)))
+  kick =: if((hard > 0) v3-scale(m.kick (slow / hard)) m.kick)
+  v =: if(go? (u.speed * u.power * min(1 len) * (0.12 + (0.88 * face * face)) * m.slack) 0)
   a =: (u.speed * dt) / (0.55 * u.heft)
   vx =: toward(m.vx (if(go? (want.0 / len) 0) * v) a)
   vz =: toward(m.vz (if(go? (want.1 / len) 0) * v) a)
-  w =: toward(m.w clamp((off * 2) (- u.spin) u.spin) ((u.spin * dt) / (0.35 * u.heft)))
-  =>: assoc(m "vx" vx "vz" vz "w" w "aim" aim
-        "x" clamp((m.x + (vx * dt)) -68 68) "z" clamp((m.z + (vz * dt)) -68 68) "yaw" (m.yaw + (w * dt)))
+  w =: toward(m.w clamp((off * 2 * u.power) (- u.spin) u.spin) ((u.spin * dt) / (0.35 * u.heft)))
+  =>: assoc(m "vx" vx "vz" vz "w" w "aim" aim "kick" kick
+        "x" clamp((m.x + ((vx + kick.0) * dt)) -68 68) "z" clamp((m.z + ((vz + kick.1) * dt)) -68 68) "yaw" (m.yaw + (w * dt)))
 
 # Where leg i's foot would rest if the body were where it will be in `ahead` seconds.
 defn home(m i ahead):
@@ -140,6 +149,19 @@ defn choose(m k u):
   wants =: filterv(\(get(needs _) > least) m.on)
   =>: reduce(partial(may-lift k u needs) m sort-by(\(- get(needs _)) wants))
 
+# A shot shoves the whole mech: its feet plough through the ground with it, and none lifts until it stops.
+defn plough(m hs foot dt):
+  by =: v3((m.kick.0 * dt) 0 (m.kick.1 * dt))
+  at =: v3-add(foot.at by)
+  =>: if(foot.step
+        assoc(foot "at" at "flat" v3-add(foot.flat by) "step" assoc(foot.step "from" v3-add(foot.step.from by)))
+        assoc(foot "at" put-foot(hs [at.0 at.2]) "flat" put-foot(hs [at.0 at.2]) "up" ground-up(hs at.0 at.2)))
+
+defn sliding?(m): hyp(m.kick.0 m.kick.1) > 0.3
+
 defn walk(m u k hs dt):
+  moved =: if(sliding?(m) into({} map(\(vector(_ plough(m hs get(m.feet _) dt))) m.on)) m.feet)
+  m =: assoc(m "feet" moved)
   feet =: reduce(\(assoc(_1 _2 move-foot(m u k hs _2 dt))) m.feet m.on)
-  =>: choose(assoc(m "feet" feet) k u)
+  m2 =: assoc(m "feet" feet)
+  =>: if(sliding?(m) m2 choose(m2 k u))

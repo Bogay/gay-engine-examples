@@ -7,12 +7,13 @@
 #   1 2 3 4    two, four, eight legs, all three            L  other legs
 #   X          take a leg off (again: another)             Z  put them back
 #   G          show what the walk is thinking              K  IK only, for comparison
+#   Click      fire at that spot (or Space)                H  other gun     V  its lift on and off
 #   F          slow motion     drag: turn the camera       wheel: nearer, farther
 
 defn config()::
   title: Strideyard
   engine: '0.8'
-  about: 'Mechs with two, four and eight legs walk rough ground with one piece of code. Change their weight, their stride and their legs.'
+  about: 'A four-legged mech carries a gun far too big for it, held up by antigravity. Fire it, or switch the lift off and see which legs can bear it.'
   width: 960
   height: 540
   tick-rate: 60
@@ -23,10 +24,10 @@ defn config()::
 
 KINDS =:: [two, four, eight]
 
-defn mechs-for(mode part hs):
+defn mechs-for(mode part gun lift hs):
   if (mode == 3):
-    then: vector(new-mech("two" part -20 0 hs) new-mech("four" part 0 0 hs) new-mech("eight" part 22 0 hs))
-    else: vector(new-mech(get(KINDS mode) part 0 0 hs))
+    then: vector(new-mech("two" part gun lift -20 0 hs) new-mech("four" part gun lift 0 0 hs) new-mech("eight" part gun lift 22 0 hs))
+    else: vector(new-mech(get(KINDS mode) part gun lift 0 0 hs))
 
 defn rnd01(i): clojure::math/sin(i * 127.1) * 43758.5453
 defn frac(v): v - floor(v)
@@ -40,19 +41,32 @@ defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) rang
 
 defn init(env):
   hs =: heights-of(1)
-  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 0 "part" "std" "auto" true "marks" false
-         "raw" false "slow" false "heights" hs "mechs" mechs-for(0 "std" hs) "trees" trees-on(hs) "dust" [] "prints" [] "shake" 0 "t" 0
-         "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.26 "dist" 26})
-  =>: apply(fx s concat(all-meshes() vector(ground-fx(hs) thump-sound())))
+  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "lift" true "target" nil "manual" false "demo" 3 "press" nil "shells" [] "waves" [] "auto" true "marks" false
+         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" true hs) "trees" trees-on(hs) "dust" [] "prints" [] "shake" 0 "t" 0
+         "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
+  =>: apply(fx s concat(all-meshes() vector(ground-fx(hs)) sounds()))
 
-# A thump: a low note that falls, with a scrape of noise in front.
-defn thump-sound():
-  =>: hash-map("sound-make" "thump" "rate" 11025 "samples" mapv(thump-at range(4400)))
-defn thump-at(i):
+# Sounds made of a falling note and noise. fall: how quick the note drops, dull: how much the noise is smoothed.
+defn thud(name secs hz fall die hiss dull):
+  n =: int(secs * 11025)
+  noise =: reductions(\(lerp(_1 ((2 * frac(rnd01(_2))) - 1) dull)) 0 range(1 n))
+  =>: hash-map("sound-make" name "rate" 11025 "samples" vec(map-indexed(partial(thud-at hz fall die hiss secs) noise)))
+
+defn thud-at(hz fall die hiss secs i v):
   t =: i / 11025.0
-  low =: clojure::math/sin(330 * 0.6 * (1 - clojure::math/exp(t * -9))) * clojure::math/exp(t * -11)
-  hiss =: ((2 * frac(rnd01(i))) - 1) * clojure::math/exp(t * -45) * 0.35
-  =>: (low * 0.8) + hiss
+  note =: clojure::math/sin((6.2832 * (hz / fall) * (1 - clojure::math/exp((- (t * fall))))))
+  =>: clamp((((0.8 * note) + (hiss * v)) * clojure::math/exp((- (t * die))) * min(1 ((secs - t) * 20))) -1 1)
+
+# A hum that climbs or sinks: the lift coming on and going out.
+defn hum(name from to secs):
+  =>: hash-map("sound-make" name "rate" 11025 "samples" mapv(partial(hum-at from to secs) range(int(secs * 11025))))
+defn hum-at(from to secs i):
+  t =: i / 11025.0
+  turns =: (from * t) + (((to - from) * t * t) / (2 * secs))
+  =>: 0.4 * clojure::math/sin((6.2832 * turns)) * min(1 (t * 12) ((secs - t) * 5))
+
+defn sounds():
+  vector: thud("thump" 0.4 52 9 11 0.35 1) thud("boom" 1.6 95 5 2.6 2.4 0.16) thud("shot" 0.4 160 14 12 0.9 0.6) hum("lift-on" 60 240 1.1) hum("lift-off" 240 38 0.8)
 
 # ---- where to go ----
 
@@ -83,7 +97,82 @@ defn steer-keys(s in):
 
 defn go-mech(s want dt m):
   r =: if(s.auto wander(s m dt) vector(m want))
-  =>: step-mech(r.0 assoc(s.knobs "raw" s.raw) r.1 s.heights dt)
+  aimed =: if(s.manual r.0 pick-target(s r.0 dt))
+  goal =: if(s.manual s.target aimed.pick)
+  =>: step-mech(aimed assoc(s.knobs "raw" s.raw) r.1 goal s.heights dt)
+
+# Left to itself, a mech looks for a tree to shoot at every few seconds.
+defn pick-target(s m dt):
+  wait =: (get(m "wait") || 2.5) - dt
+  near =: filterv(\(good-tree?(m _)) s.trees)
+  tree =: if(empty?(near) nil get(near mod(int((s.t * 7)) count(near))))
+  =>: if(((wait <= 0) && tree) assoc(m "wait" 6 "pick" v3-add(tree.at [0 1.5 0]) "order" true) assoc(m "wait" max(0 wait)))
+
+defn good-tree?(m tree):
+  d =: hyp((tree.at.0 - m.x) (tree.at.2 - m.z))
+  side =: wrap-angle(clojure::math/atan2((tree.at.0 - m.x) (tree.at.2 - m.z)) - m.yaw)
+  =>: not(tree.down) && (d > 30) && (d < 62) && (abs(side) < 1.9)
+
+# ---- shells: they fly along the barrel until they meet the ground ----
+
+defn new-shell(m):
+  hash-map("at" m.fired.at "dir" m.fired.dir "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" gun-of(m).blast "hit" false)
+
+# In short strides, so that a quick shell doesn't pass through a hill.
+defn fly(hs dt b): reduce((fn [b i] fly-on(hs ((170 * dt) / 4) b)) b range(4))
+defn fly-on(hs far b):
+  at =: v3-add(b.at v3-scale(b.dir far))
+  g =: ground(hs at.0 at.2)
+  =>: if(b.hit b if((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) assoc(b "at" at "gone" (b.gone + far))))
+
+defn puffs(at n fast r life a): mapv(partial(cloud at n fast r life a) range(n))
+defn cloud(at n fast r life a i):
+  w =: (i * 6.2832) / n
+  v =: fast * (0.6 + (0.6 * frac(rnd01((i + at.0)))))
+  =>: hash-map("at" v3-add(at [0 0.3 0]) "v" vector((v * clojure::math/sin(w)) (fast * 0.35 * frac(rnd01((i + 9 + at.2)))) (v * clojure::math/cos(w))) "r" r "age" 0 "life" life "a" a)
+
+defn wave-of(at push r fire): hash-map("at" at "push" push "r" r "fire" fire "age" 0)
+
+defn down-by(waves tree):
+  hit =: first(filter(\(_.fire && (hyp((_.at.0 - tree.at.0) (_.at.2 - tree.at.2)) < _.r)) waves))
+  =>: if((hit && not(tree.down))
+        assoc(tree "down" true "rot" vector(1.45 clojure::math/atan2((tree.at.0 - hit.at.0) (tree.at.2 - hit.at.2)) 0))
+        tree)
+
+# Everything a shot does to the yard: [state effects...].
+defn after-shots(s dt):
+  shots =: filterv(\(_.fired) s.mechs)
+  fell =: filterv(\(_.fell) s.mechs)
+  flown =: mapv(partial(fly s.heights dt) concat(s.shells map(new-shell shots)))
+  hits =: filterv(\(_.hit) flown)
+  big =: filterv(giant? shots)
+  under =: \(put-foot(s.heights vector(_.fired.at.0 _.fired.at.2)))
+  new =: vec(concat(map(\(wave-of(_.at (0.09 * _.blast) _.blast true)) hits)
+           map(\(wave-of(under(_) 1.1 0 false)) big) map(\(wave-of(put-foot(s.heights vector(_.x _.z)) 0.6 0 false)) fell)))
+  slide =: filterv(sliding? s.mechs)
+  whirl =: filterv(\(giant?(_) && (abs(_.vhead) > 0.5)) s.mechs)
+  clouds =: concat(mapcat(\(puffs(_.at if((_.blast > 5) 18 6) (_.blast * 1.5) (_.blast * 0.4) 1.3 0.5)) hits)
+              mapcat(\(puffs(under(_) 14 12 2.2 1 0.35)) big)
+              mapcat(\(puffs(put-foot(s.heights vector(_.x _.z)) 22 11 1.8 1.2 0.5)) fell)
+              mapcat((fn [m] map(\(first(puffs(get-in(m ["feet" _ "at"]) 1 2 1.3 0.8 0.4))) m.on)) slide)
+              mapcat(\(blown(s _)) whirl))
+  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) hits)
+  s2 =: assoc(s "shells" filterv(\(not(_.hit) && (_.gone < 260)) flown)
+          "waves" filterv(\(_.age < 3) concat(map(\(assoc(_ "age" (_.age + dt))) s.waves) new))
+          "dust" vec(take-last(150 concat(s.dust clouds))) "prints" vec(take-last(60 concat(s.prints scars)))
+          "trees" if(empty?(hits) s.trees mapv(partial(down-by new) s.trees))
+          "shake" max(s.shake if((empty?(big) && empty?(fell)) 0 0.55) if(some(\(_.blast > 5) hits) 0.3 0)))
+  =>: concat(vector(s2)
+        if(empty?(shots) [] [if(empty?(big) {"sound" "shot" "volume" 0.5} {"sound" "boom"})])
+        if(empty?(hits) [] [{"sound" "boom" "pitch" 0.7 "volume" 0.45}])
+        if(empty?(fell) [] [{"sound" "boom" "pitch" 0.55}]))
+
+# The wind of a big gun that swings lifts sand on the side it moves to.
+defn blown(s m):
+  a =: m.head + (s.t * 9)
+  p =: put-foot(s.heights vector((m.x + (11 * clojure::math/sin(a))) (m.z + (11 * clojure::math/cos(a)))))
+  k =: m.vhead * 5
+  =>: vector(hash-map("at" p "v" vector((k * clojure::math/cos(a)) 0.6 (- (k * clojure::math/sin(a)))) "r" 1.1 "age" 0 "life" 0.9 "a" 0.22))
 
 defn landed(m): filterv(\(_.landed) map(\(get(m.feet _)) m.on))
 
@@ -91,7 +180,7 @@ defn puff(m u foot): mapv(partial(grain m u foot) range(5))
 defn grain(m u foot i):
     a =: (i * 1.257) + foot.at.0
     v =: 1.3 * sqrt(u.heft)
-    =>: hash-map("at" v3-add(foot.at vector((0.6 * clojure::math/sin(a)) 0.15 (0.6 * clojure::math/cos(a)))) "v" vector((v * clojure::math/sin(a)) 0.8 (v * clojure::math/cos(a))) "r" (0.7 * part-of(m).thick * 1.6) "age" 0 "life" 0.7)
+    =>: hash-map("at" v3-add(foot.at vector((0.6 * clojure::math/sin(a)) 0.15 (0.6 * clojure::math/cos(a)))) "v" vector((v * clojure::math/sin(a)) 0.8 (v * clojure::math/cos(a))) "r" (0.7 * part-of(m).thick * 1.6) "age" 0 "life" 0.7 "a" 0.3)
 
 defn print-of(m foot):
   hash-map("at" v3-add(foot.at [0 0.04 0]) "rot" vector(foot.up.2 0 (- foot.up.0)) "r" (part-of(m).thick * 2.1))
@@ -107,7 +196,7 @@ defn after-steps(s dt):
   hits =: vec(for([m s.mechs foot landed(m)] {"m" m "foot" foot "r" (part-of(m).thick * 1.9)}))
   heft =: if(empty?(hits) 0 apply(max map(\(tune(_.m s.knobs).heft) hits)))
   dust =: filterv(\(_.age < _.life) mapv(partial(age dt) s.dust))
-  s2 =: assoc(s "dust" vec(take-last(90 concat(dust mapcat(\(puff(_.m tune(_.m s.knobs) _.foot)) hits))))
+  s2 =: assoc(s "dust" vec(take-last(150 concat(dust mapcat(\(puff(_.m tune(_.m s.knobs) _.foot)) hits))))
           "prints" vec(take-last(60 concat(s.prints map(\(print-of(_.m _.foot)) hits))))
           "trees" if(empty?(hits) s.trees mapv(partial(crush hits) s.trees))
           "shake" max((s.shake * (1 - (dt * 9))) min(0.22 (0.05 * heft * heft))))
@@ -115,7 +204,8 @@ defn after-steps(s dt):
 
 defn follow(s in dt):
   n =: count(s.mechs)
-  mid =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) [0 0 0] s.mechs) (1.0 / n))
+  up =: if((s.gun == "giant") 2.5 0)
+  mid =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) vector(0 (up * n) 0) s.mechs) (1.0 / n))
   c =: s.cam
   held =: s.drag && in.mouse.down
   =>: assoc(c "at" v3-lerp(c.at mid min(1 (dt * 3)))
@@ -148,14 +238,53 @@ defn panel(ui s):
   ui =: ui-toggle(ui "marks" [16 408 204 22] "顯示它在想什麼" s.marks)
   ui =: ui-toggle(ui "raw" [16 434 204 22] "只用 IK（比較用）" s.raw)
   ui =: ui-toggle(ui "slow" [16 460 204 22] "慢動作" s.slow)
-  =>: ui-button(ui "reset" [16 498 204 28] "全部重來")
+  =>: gun-panel(ui-button(ui "reset" [16 498 204 28] "全部重來") s)
+
+defn gun-panel(ui s):
+  ui =: ui-button(ui "gun" [700 132 240 26] str("換砲塔：" get-in(GUNS [s.gun "name"])))
+  ui =: ui-button(ui "fire" [700 164 116 48] "開火" {"color" "#b8401e" "disabled" (tune(first(s.mechs) s.knobs).strain > 2)})
+  =>: ui-button(ui "lift" [824 164 116 48] if(s.lift "關反重力" "開反重力") {"color" if(s.lift "#1e6f92" "#2c3442") "disabled" (s.gun != "giant")})
 
 defn next-part(p): get({"std" "bird" "bird" "heavy" "heavy" "std"} p)
 
-defn rebuild(s): assoc(s "mechs" mechs-for(s.mode s.part s.heights) "dust" [] "prints" [])
+# How far off the camera stands, to have it all in view.
+defn far-for(mode gun): if((gun == "giant") if((mode == 3) 74 46) if((mode == 3) 44 26))
+
+defn rebuild(s): assoc(s "mechs" mechs-for(s.mode s.part s.gun s.lift s.heights) "dust" [] "prints" [])
 
 # New legs on the mech where it stands: only the data changes, and the walk is worked out again.
 defn swap-part(s part): assoc(s "part" part "mechs" mapv(\(settle(assoc(_ "part" part) s.heights)) s.mechs))
+
+defn swap-gun(s gun):
+  =>: assoc(s "gun" gun "lift" true "cam" assoc(s.cam "dist" far-for(s.mode gun))
+        "mechs" mapv(\(assoc(_ "gun" gun "lift" true "float" 1 "vfloat" 0 "back" 0 "load" 0 "order" false)) s.mechs))
+
+defn set-lift(s on): assoc(s "lift" on "mechs" mapv(\(assoc(_ "lift" on)) s.mechs) "hum" if(on "lift-on" "lift-off"))
+
+# Fires once the barrel has come round. A mech whose legs have given way can't aim, and forgets it.
+defn order-fire(s): assoc(s "mechs" mapv(\(assoc(_ "order" (tune(_ s.knobs).strain <= 2))) s.mechs))
+
+# ---- aiming with the mouse or a finger: a tap fires, a drag turns the camera ----
+
+defn over-yard?(m): (m.x > 236) && not((m.x > 688) && (m.y < 222))
+
+# Where the line from the eye through the pointer meets the ground.
+defn point-at(s x y):
+  ray =: cam3-ray(camera(s) x y SW SH)
+  hit =: first(filter(\(under?(s ray _)) range(4 190 1.5)))
+  =>: ray3-at(ray (hit || 90))
+defn under?(s ray t):
+  p =: ray3-at(ray t)
+  =>: p.1 <= ground(s.heights p.0 p.2)
+
+defn point(s in):
+  m =: in.mouse
+  press =: if(m.pressed if(over-yard?(m) [m.x m.y] nil) s.press)
+  tap =: m.released && s.press && (hyp((m.x - s.press.0) (m.y - s.press.1)) < 7)
+  hover =: s.manual && not(m.down) && over-yard?(m) && not(zero?(hyp(m.dx m.dy)))
+  s2 =: assoc(s "press" press)
+  s3 =: if((tap || hover) assoc(s2 "target" point-at(s m.x m.y) "manual" true) s2)
+  =>: if(tap order-fire(s3) s3)
 
 defn drop-leg(m):
   n =: count(m.on)
@@ -176,11 +305,14 @@ defn flip(s ui in id key):
 
 defn commands(s ui in):
   mode =: first(filter(\(asked?(ui in str("mode" _) str((_ + 1)))) range(4)))
-  s =: if(mode rebuild(assoc(s "mode" mode "cam" assoc(s.cam "dist" if((mode == 3) 44 26)))) s)
+  s =: if(mode rebuild(assoc(s "mode" mode "cam" assoc(s.cam "dist" far-for(mode s.gun)))) s)
   s =: if(asked?(ui in "part" "l") swap-part(s next-part(s.part)) s)
   s =: if(asked?(ui in "off" "x") assoc(s "mechs" mapv(drop-leg s.mechs)) s)
   s =: if(asked?(ui in "back" "z") assoc(s "mechs" mapv(\(all-legs(_ s.heights)) s.mechs)) s)
-  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
+  s =: if(asked?(ui in "gun" "h") swap-gun(s if((s.gun == "giant") "twin" "giant")) s)
+  s =: if((asked?(ui in "lift" "v") && (s.gun == "giant")) set-lift(s not(s.lift)) s)
+  s =: if(asked?(ui in "fire" "space") order-fire(s) s)
+  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
 
 # The ground changed under them: feet, trees and mesh are put on it again.
 defn new-ground(s):
@@ -195,9 +327,13 @@ defn update(s in):
   moved =: knobs.rough != s.knobs.rough
   s2 =: commands(if(moved new-ground(s1) s1) ui in)
   want =: steer-keys(s2 in)
-  s3 =: assoc(s2 "auto" (s2.auto && (hyp(want.0 want.1) == 0.0)) "drag" if(in.mouse.pressed (in.mouse.x > 236) s2.drag))
+  s3 =: assoc(s2 "auto" (s2.auto && (hyp(want.0 want.1) == 0.0)) "drag" if(in.mouse.pressed over-yard?(in.mouse) s2.drag))
+  s3 =: point(s3 in)
   dt =: in.dt * if(s3.slow 0.25 1)
   s4 =: assoc(s3 "mechs" mapv(partial(go-mech s3 want dt) s3.mechs) "t" (s3.t + dt))
   s5 =: assoc(s4 "cam" follow(s4 in in.dt))
-  out =: after-steps(s5 dt)
+  stepped =: after-steps(assoc(s5 "hum" nil) dt)
+  shot =: after-shots(first(stepped) dt)
+  heard =: concat(rest(stepped) rest(shot) if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  out =: vec(cons(first(shot) heard))
   =>: apply(fx if(moved conj(out ground-fx(s5.heights)) out))

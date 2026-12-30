@@ -48,13 +48,40 @@ defn draw-leg(m i):
       piston(a b l.side (p.thick * 0.13)))
 
 defn draw-mech(m):
-  root =: m4-apply(m.mat [-0.7 2.2 -0.6])
-  mid =: v3-lerp(root m4-apply(m.mat [-0.7 3.9 -0.6]) 0.5)
-  =>: into(vector(
+  g =: gun-of(m)
+  t =: turret-mat(m)
+  root =: m4-apply(t g.root)
+  mid =: v3-lerp(root m4-apply(t g.mast) 0.5)
+  =>: vec(concat(vector(
         hash-map("mesh" str("hull-" m.kind) "matrix" m.mat)
-        hash-map("mesh" str("tower-" m.kind) "matrix" m4-mul(m.mat m4-compose([0 0.8 0] vector(0 (m.head - m.yaw) 0))))
-        hash-map("ribbon" vec(concat(root mid m.tip)) "width" 0.06 "color" "#20242c"))
-      mapcat(\(draw-leg(m _)) m.on))
+        hash-map("mesh" str(m.gun "-" m.kind) "matrix" t)
+        hash-map("ribbon" vec(concat(root mid m.tip)) "width" if(giant?(m) 0.12 0.06) "color" "#20242c"))
+      if(giant?(m) concat(draw-barrel(m t) draw-lift(m)) [])
+      if((m.back > 0.94) muzzle-flash(m) [])
+      mapcat(\(draw-leg(m _)) m.on)))
+
+defn draw-barrel(m t):
+  pts =: barrel(m)
+  up =: m4-apply-dir(t [0 1 0])
+  =>: map(\(hash-map("mesh" str("barrel-" _) "matrix" along(get(pts _) get(pts inc(_)) up))) range(SECTIONS))
+
+# What holds the gun up: a core that glows while it does, and rings that rise from the hull to the gun.
+defn draw-lift(m):
+  h =: floating(m)
+  at =: \(m4-apply(m.mat v3(0 (0.95 + (_ * h)) 0)))
+  f =: m.float
+  ring =: \(hash-map("mesh" "cylinder" "pos" at(_1) "rot" vector(m.rx m.yaw m.rz) "scale" vector((_2 * 2) 0.05 (_2 * 2)) "color" vector(0.25 0.8 1 (0.35 * f)) "unlit" true "blend" "add"))
+  =>: if((f < 0.05) []
+        vector(hash-map("mesh" "sphere" "pos" at(0.5) "scale" (h * 0.8) "color" "#bff4ff" "unlit" true)
+          hash-map("mesh" "sphere" "pos" at(0.5) "scale" (h * 1.6) "color" vector(0.2 0.7 1 (0.35 * f)) "unlit" true "blend" "add")
+          ring(0.2 1.9) ring(0.5 1.5) ring(0.8 1.9)
+          hash-map("light3d" true "pos" at(0.5) "color" "#5fd8ff" "range" 11 "energy" (1.6 * f))))
+
+defn muzzle-flash(m):
+  z =: muzzle(m)
+  r =: if(giant?(m) 1 0.22)
+  ball =: \(hash-map("mesh" "sphere" "pos" v3-add(z.at v3-scale(z.dir (_1 * r))) "scale" (_2 * r) "color" _3 "unlit" true "blend" "add"))
+  =>: vector(ball(1.5 5 "#ffd890") ball(4 3.4 "#ff9a40") ball(6 2 "#ff7020") hash-map("light3d" true "pos" z.at "color" "#ffb060" "range" (40 * r) "energy" 3))
 
 # ---- what the walk is thinking: standing feet, where each wants to be, the ground that carries it ----
 
@@ -89,8 +116,40 @@ defn camera(s):
   low =: ground(s.heights eye.0 eye.2) + 1.2
   =>: assoc(o "camera3d" vector(eye.0 max(low eye.1) eye.2) "fov" 42 "far" 260 "sky" SKY "fog" {"near" 60 "far" 190})
 
+# Trees bend away from a blast as its wave goes by, and with the wind of a big gun that swings round.
+defn bend(s tree):
+  waves =: map(\(wave-at(_ tree.at)) s.waves)
+  swing =: map(\(swing-at(_ tree.at)) s.mechs)
+  b =: reduce(v3-add [0 0 0] concat(waves swing))
+  l =: turn2((- tree.rot.1) b.0 b.2)
+  =>: if(tree.down tree.rot vector((tree.rot.0 + l.1) tree.rot.1 (tree.rot.2 - l.0)))
+
+defn wave-at(w at):
+  dx =: at.0 - w.at.0
+  dz =: at.2 - w.at.2
+  far =: max(1 hyp(dx dz))
+  late =: w.age - (far / 45)
+  k =: if((late < 0) 0 (w.push * clojure::math/exp((late * -2.2)) * clojure::math/cos((late * 7)) * clojure::math/exp((far / -26))))
+  =>: v3(((dx / far) * k) 0 ((dz / far) * k))
+
+defn swing-at(m at):
+  dx =: at.0 - m.x
+  dz =: at.2 - m.z
+  far =: max(1 hyp(dx dz))
+  k =: if((giant?(m) && (far < 34)) (m.vhead * 0.3 * (1 - (far / 34))) 0)
+  =>: v3(((dz / far) * k) 0 ((- (dx / far)) * k))
+
 defn trees(s):
-  hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "tree" "rots" vec(mapcat(\(_.rot) s.trees)) "scales" mapv(\(_.size) s.trees))
+  still =: empty?(s.waves) && not-any?(\(giant?(_) && (abs(_.vhead) > 0.02)) s.mechs)
+  =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "tree" "rots" vec(mapcat(if(still \(_.rot) partial(bend s)) s.trees)) "scales" mapv(\(_.size) s.trees))
+
+defn shells(s):
+  vec(mapcat(draw-shell s.shells))
+
+defn draw-shell(b):
+  tail =: v3-sub(b.at v3-scale(b.dir min(b.gone (b.r * 14))))
+  =>: vector(hash-map("mesh" "sphere" "pos" b.at "scale" (b.r * 1.6) "color" "#fff0c0" "unlit" true)
+        hash-map("ribbon" vec(concat(tail b.at)) "widths" vector(0 (b.r * 1.8)) "color" "#ffa040" "blend" "add"))
 
 defn prints(s):
   if empty?(s.prints):
@@ -102,11 +161,19 @@ defn dust(s):
   if empty?(s.dust):
     then: vector()
     else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.dust)) "mesh" "sphere" "scales" mapv(\(_.r * (0.4 + _.age)) s.dust)
-                   "colors" mapv(\(vector(0.86 0.76 0.6 (0.3 * (1 - (_.age / _.life))))) s.dust) "unlit" true))
+                   "colors" mapv(\(vector(0.86 0.76 0.6 (_.a * (1 - (_.age / _.life))))) s.dust) "unlit" true))
+
+defn bursts(s):
+  vec(mapcat(\(ball-of-fire(_ (_.age / 0.45))) filter(\(_.age < 0.45) s.waves)))
+defn ball-of-fire(w t):
+  if w.fire:
+    then: vector(hash-map("mesh" "sphere" "pos" w.at "scale" (w.r * (0.5 + t)) "color" vector(1 0.55 0.18 (0.9 * (1 - t))) "unlit" true "blend" "add")
+            hash-map("light3d" true "pos" v3-add(w.at [0 2 0]) "color" "#ff9a50" "range" (w.r * 3) "energy" (3 * (1 - t))))
+    else: vector()
 
 defn world(s):
   vec: concat(vector(camera(s) {"light3d" [-0.55 -1 -0.5] "color" "#fff0d6" "ambient" "#66738c" "shadows" {"distance" 90 "size" 2048 "cascades" 2}} {"mesh" "yard" "pos" [-80 0 -80] "color" "#a98a62"} trees(s))
-    mapcat(draw-mech s.mechs) prints(s) dust(s)
+    mapcat(draw-mech s.mechs) prints(s) dust(s) shells(s) bursts(s)
     if(s.marks mapcat(\(draw-marks(_ s.heights tune(_ s.knobs))) s.mechs) []))
 
 # ---- the panel ----
@@ -123,13 +190,14 @@ defn facts(s):
   air =: count(filter(\(get-in(m ["feet" _ "step"])) m.on))
   =>: vector(
         label(str(chassis-of(m).name "　" part-of(m).name) 700 18 "#ffffff" 18)
-        label(str(int(u.mass) " 噸　最快 " fixed1((u.speed * 3.6)) " km/h") 700 44 "#dfe6ee" 14)
+        label(str(int(u.own) " 噸　最快 " fixed1((u.speed * u.power * 3.6)) " km/h") 700 44 "#dfe6ee" 14)
         label(str("一步 " fixed1(u.stride) " 公尺　" fixed1((u.t + u.dwell)) " 秒") 700 64 "#dfe6ee" 14)
+        label(str("腿的負擔 " int((100 * u.strain)) "%" if((u.strain > 2) "　撐不住" "")) 700 104 if((u.strain > 1.3) "#ff9a70" "#dfe6ee") 14)
         label(str("同時離地最多 " u.air " 隻　現在 " air " 隻") 700 84 "#dfe6ee" 14))
 
 defn hud(s):
-  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 100] "color" "#10141cb0"}
+  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 214] "color" "#10141cb0"}
       label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui)
-      vector(label("WASD 走　拖曳轉鏡頭　滾輪遠近" 700 514 "#ffffffd0" 14)))
+      vector(label("點地面開火　WASD 走　拖曳轉鏡頭　滾輪遠近" 640 514 "#ffffffd0" 14)))
 
 defn view(s): vec(concat(world(s) hud(s)))

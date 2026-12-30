@@ -50,7 +50,7 @@ defn ride-of(m u k):
   side =: abs((l.out.0 * r))
   front =: abs((l.out.1 * r)) + (u.stride * 0.5)
   most =: sqrt(max(1 (sq(r * 0.94) - (sq(side) + sq(front)))))
-  =>: min((r * c.ride * k.stand) most) + (part-of(m).ankle - l.hip.1)
+  =>: min((r * c.ride * k.stand * u.sag) most) + (part-of(m).ankle - l.hip.1)
 
 defn body(m u k hs dt):
   pl =: plane-of(m)
@@ -58,11 +58,12 @@ defn body(m u k hs dt):
   r =: reach-of(m)
   w =: 8.5 / u.heft
   q =: turn2((- m.yaw) m.vx m.vz)
-  speed =: q.1 / max(0.1 u.speed)
+  speed =: clamp((q.1 / max(0.1 u.speed)) -1.2 1.2)
   hit =: apply(+ map(\(if(get-in(m ["feet" _ "landed"]) 1 0)) m.on)) / count(m.on)
   side-hit =: apply(+ map(\(if(get-in(m ["feet" _ "landed"]) foot-side(m _) 0)) m.on)) / count(m.on)
   # Faster means a little lower, as anything that braces itself.
   hy =: (pl.0 + ride-of(m u k)) - (0.05 * r * abs(speed))
+  hy =: max(hy (ground(hs m.x m.z) + 1.1))
   y =: spring(m.y (m.vy - (hit * 1.5 * u.heft)) hy w 0.55 dt)
   rx =: spring(m.rx m.vrx ((- clojure::math/atan2(pl.2 1)) + ((speed - m.lean) * 0.2)) w 0.45 dt)
   rz =: spring(m.rz (m.vrz - (side-hit * 0.16 * u.heft)) (clojure::math/atan2(pl.1 1) * 0.9) w 0.45 dt)
@@ -130,26 +131,13 @@ defn knee-of(hip ankle l1 l2 pole):
   side =: v3-norm(v3-sub(pole v3-scale(dir v3-dot(pole dir))))
   =>: hash-map("knee" v3-add(hip v3-add(v3-scale(dir a) v3-scale(side h))) "ankle" v3-add(hip v3-scale(dir far)) "side" side)
 
-# ---- what hangs loose ----
-
-# Where the aerial's tip would be if it were stiff.
-MAST =:: [-0.7, 3.7, -0.6]
-
-# The turret turns ahead of the body, toward where the mech means to go, at a speed its weight allows.
-defn loose(m u dt):
-  goal =: m.yaw + wrap-angle(m.aim - m.yaw)
-  h =: spring(m.head m.vhead (m.head + wrap-angle(goal - m.head)) (5 / u.heft) 0.62 dt)
-  top =: m4-apply(m.mat MAST)
-  pull =: v3-sub(v3-scale(v3-sub(top m.tip) 130) v3-scale(m.vtip 2.6))
-  v2 =: v3-add(m.vtip v3-scale(pull dt))
-  =>: assoc(m "head" h.0 "vhead" h.1 "tip" v3-add(m.tip v3-scale(v2 dt)) "vtip" v2)
-
 # ---- a mech ----
 
-defn new-mech(kind part x z hs):
+defn new-mech(kind part gun lift x z hs):
   on =: vec(range(count(get-in(CHASSIS [kind "legs"]))))
-  m =: hash-map("kind" kind "part" part "on" on "near" neighbours(kind part on) "x" x "z" z "cx" x "cz" z "yaw" 0 "w" 0 "vx" 0 "vz" 0 "aim" 0
-         "y" 0 "vy" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "sx" 0 "vsx" 0 "sz" 0 "vsz" 0 "lean" 0 "slack" 1 "head" 0 "vhead" 0
+  m =: hash-map("kind" kind "part" part "gun" gun "lift" lift "kick" [0 0 0] "on" on "near" neighbours(kind part on) "x" x "z" z "cx" x "cz" z "yaw" 0 "w" 0 "vx" 0 "vz" 0 "aim" 0
+         "y" 0 "vy" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "sx" 0 "vsx" 0 "sz" 0 "vsz" 0 "lean" 0 "slack" 1 "head" 0 "vhead" 0 "el" 0 "vel" 0
+         "wy" 0 "vwy" 0 "wp" 0 "vwp" 0 "back" 0 "load" 0 "float" if(lift 1 0) "vfloat" 0 "fell" false "order" false
          "feet" {} "way" 0 "hold" 0.6)
   =>: settle(m hs)
 
@@ -158,8 +146,9 @@ defn settle(m hs):
   feet =: into({} mapv(\(vector(_ fresh-foot(m hs _))) m.on))
   m2 =: assoc(m "feet" feet "near" neighbours(m.kind m.part m.on))
   m3 =: join-up(assoc(m2 "y" (plane-of(m2).0 + ride-of(m2 tune(m2 KNOBS) KNOBS))))
-  =>: assoc(m3 "tip" m4-apply(m3.mat MAST) "vtip" [0 0 0])
+  =>: assoc(m3 "tip" m4-apply(turret-mat(m3) gun-of(m3).mast) "vtip" [0 0 0])
 
-defn step-mech(m k want hs dt):
+# goal: the point the gun is to look at, or nil for straight ahead.
+defn step-mech(m k want goal hs dt):
   u =: tune(m k)
-  =>: loose(body(walk(steer(m u want dt) u k hs dt) u k hs dt) u dt)
+  =>: gun(body(walk(steer(m u want dt) u k hs dt) u k hs dt) u goal hs dt)
