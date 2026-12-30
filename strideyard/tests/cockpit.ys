@@ -1,0 +1,42 @@
+!ys-0
+
+# In the seat: the eyes go where the walk puts the cabin, the lever drives, and what the pilot looks at is aimed at.
+
+s0 =: test-idle(test-init(1) 30)
+box =: test-run(s0 [{"pressed" ["5"]} {}])
+seat =: test-run(box [{"pressed" ["c"]} {}])
+defn gap(s): v3-dist(s.pilot.eye m4-apply(cabin-mat(first(s.mechs)) [0 0 0]))
+defn far(a b): hyp((a.mechs.0.x - b.mechs.0.x) (a.mechs.0.z - b.mechs.0.z))
+
+ride =: vec(take(60 iterate(\(test-idle(_ 5)) seat)))
+driven =: test-run(seat repeat(70 {"keys" ["w"]}))
+later =: test-idle(driven 180)
+stopped =: test-idle(test-run(later repeat(90 {"keys" ["s"]})) 60)
+looked =: test-idle(test-run(seat repeat(40 {"keys" ["d"]})) 200)
+press =: \(hash-map("mouse" hash-map("x" _1 "y" _2 "down" _3 "pressed" _3 "released" not(_3))))
+tapped =: test-run(looked [press(560 250 true) press(560 250 false)])
+fired =: test-idle(tapped 90)
+out =: test-step(later {"pressed" ["c"]})
+pick =: first(for([y range(300 440 12) x range(200 700 12) :when some?(get-in(use-arms(assoc(seat "target" [30 0 30]) x y) [0 "mechs" 0 "errand"]))] [x y]))
+defn drawn(s): set(map(\(_.mesh) view(s)))
+
+# Every body and every gun has a seat.
+defn seats(keys): test-idle(test-run(s0 vec(concat(mapcat(\(vector({"pressed" vector(_)} {})) keys) [{"pressed" ["c"]}]))) 80)
+all =: mapv(seats [["1"] ["2"] ["3"] ["4"] ["2" "h"] ["2" "h" "h"] ["5" "l" "l"]])
+
+=>: check(
+  truthy("the seat goes with the cabin" \(_ < 0.001) apply(max map(gap ride)))
+  truthy("a step shakes the pilot, but not out of the seat" \((_ > 0.005) && (_ < 0.23)) apply(max map(\(v3-len(_.pilot.off)) ride)))
+  expect("the room is drawn, and the hull part it stands for is not" [contains?(drawn(seat) "cockpit") contains?(drawn(seat) "torso-box") contains?(drawn(box) "torso-box")] [true false true])
+  truthy("W pushes the lever, and it stays" \(_ > 0.9) later.throttle)
+  truthy("the mech walks with it" \(_ > 3) far(driven later))
+  truthy("S pulls it back" zero? stopped.throttle)
+  truthy("and the mech stops" \(_ < 0.05) hyp(stopped.mechs.0.vx stopped.mechs.0.vz))
+  truthy("D turns the eyes to the right" \(_ < -0.7) wrap-angle(looked.pilot.to.0 - seat.pilot.to.0))
+  truthy("and the upper body follows" \(_ < 0.15) abs(wrap-angle(looked.mechs.0.head - looked.pilot.to.0)))
+  truthy("a tap on the ground is aimed at" \(_ < 0.15) abs(wrap-angle(fired.mechs.0.head - eyes-to(fired.pilot.eye tapped.target).0)))
+  truthy("and fired at" \(_ > 0) (count(fired.waves) + count(fired.shells) + fired.mechs.0.back))
+  truthy("a tap on a tree sends the claw for it" some? pick)
+  expect("out again, all is as before" [out.inside out.throttle contains?(drawn(out) "torso-box")] [false 0 true])
+  expect("every body has a seat with a view" mapv(\(contains?(drawn(_) "cockpit")) all) vec(repeat(7 true)))
+  truthy("and nobody sits in the ground" \(_ > 2) apply(min map(\(_.pilot.eye.1 - ground(_.heights _.pilot.eye.0 _.pilot.eye.2)) all))))

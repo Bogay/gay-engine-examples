@@ -178,6 +178,11 @@ defn draw-goal(m hs u i):
 SKY =:: {top: '#5d8fb8', horizon: '#e9d7b8', bottom: '#8a7a68'}
 
 defn camera(s):
+  if s.inside:
+    then: assoc(cockpit-camera(first(s.mechs) s.pilot) "far" 260 "sky" SKY "fog" {"near" 60 "far" 190})
+    else: orbit-camera(s)
+
+defn orbit-camera(s):
   c =: s.cam
   jolt =: v3((s.shake * clojure::math/sin(s.t * 71)) (s.shake * clojure::math/sin(s.t * 83)) 0)
   o =: cam3-orbit(v3-add(c.at jolt) c.yaw c.pitch c.dist)
@@ -241,9 +246,16 @@ defn ball-of-fire(w t):
             hash-map("light3d" true "pos" v3-add(w.at [0 2 0]) "color" "#ff9a50" "range" (w.r * 3) "energy" (3 * (1 - t))))
     else: vector()
 
+# From the seat: the pilot's own arms, legs and gun, and the room round them.
+defn inside-out(s):
+  m =: first(s.mechs)
+  skip =: hidden-part(m)
+  own =: filterv(\(not(skip && (_.mesh == skip)) && not(_.ribbon)) draw-mech(s.heights m))
+  =>: concat(own mapcat(partial(draw-mech s.heights) rest(s.mechs)) draw-cockpit(s.mechs s.pilot tune(m s.knobs) s.throttle))
+
 defn world(s):
   vec: concat(vector(camera(s) {"light3d" [-0.55 -1 -0.5] "color" "#fff0d6" "ambient" "#66738c" "shadows" {"distance" 90 "size" 2048 "cascades" 2}} {"mesh" "yard" "pos" [-80 0 -80] "color" "#a98a62"} trees(s))
-    mapcat(partial(draw-mech s.heights) s.mechs) prints(s) dust(s) shells(s) bursts(s)
+    if(s.inside inside-out(s) mapcat(partial(draw-mech s.heights) s.mechs)) prints(s) dust(s) shells(s) bursts(s)
     if(s.marks mapcat(\(draw-marks(_ s.heights tune(_ s.knobs))) s.mechs) []))
 
 # ---- the panel ----
@@ -273,7 +285,29 @@ defn facts(s):
 
 defn steps-of(m): count(filter(\(get-in(m ["feet" _ "step"])) m.on))
 
-defn hud(s):
+defn hud(s): if(s.inside cockpit-hud(s) yard-hud(s))
+
+# On the glass: a cross where the eyes point, a ring where the gun would hit now, and names on the instruments.
+defn cockpit-hud(s):
+  m =: first(s.mechs)
+  cam =: camera(s)
+  z =: if(can-fire?(m) muzzle(m) nil)
+  hit =: if(z cam3-project(cam v3-add(z.at v3-scale(z.dir 60)) SW SH) nil)
+  a =: cabin-mat(m)
+  name =: (fn [b] named(cam a b))
+  p =: s.pilot
+  =>: vec(concat(
+        vector({"rect" [470 269 7 2] "color" "#ffffffc0"} {"rect" [483 269 7 2] "color" "#ffffffc0"} {"rect" [479 260 2 7] "color" "#ffffffc0"} {"rect" [479 273 2 7] "color" "#ffffffc0"})
+        if(hit vector(hash-map("circle" vector(hit.0 hit.1 13) "color" if((m.load > 0) "#ff9a4dd0" "#8ff0b0d0") "fill" false "line" 2)) [])
+        if((p.on > 1.1) mapcat(name cockpit-bars(m tune(m s.knobs))) [])
+        if((p.on < 0.5) vector(hash-map("rect" vector(0 0 SW SH) "color" vector(0.02 0.025 0.03 (1 - (p.on * 2))))) [])
+        ui-view(s.ui) vector(label("點地面開火　拖曳轉頭　W S 油門　A D 轉身　C 下車" 330 16 "#ffffffd0" 13))))
+
+defn named(cam a b):
+  at =: cam3-project(cam m4-apply(a v3(-0.285 (b.1 - 0.341) 0.89)) SW SH)
+  =>: if(at vector(label(b.0 at.0 (at.1 - 6) "#9fe8c0" 11)) [])
+
+defn yard-hud(s):
   vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 282] "color" "#10141cb0"}
       label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui)
       vector(label(hint(s) 560 514 "#ffffffd0" 14)))

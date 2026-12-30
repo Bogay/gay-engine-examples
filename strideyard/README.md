@@ -16,6 +16,9 @@ Click the ground and the gun turns to it and fires (Space fires again). Click a 
 pulls it up; the next click says where to throw it. H swaps the gun, R the arms, N how many there
 are, E brings the claws down, and V switches the lift off and on. The heavy box walks to the tree you click.
 
+C gets into the cockpit and out again. W S push the throttle lever, A D or a drag turn your eyes, and the
+upper body and the gun follow them. A click fires at what you clicked on, or sends the claw for that tree.
+
 ## How it works
 
 - `src/10-parts.ys` is data: where a chassis has its hips, and how long, heavy and thick a leg is.
@@ -41,11 +44,16 @@ are, E brings the claws down, and V switches the lift off and on. The heavy box 
 - `src/48-train.ys` is the centipede: eleven two-legged mechs in a row. The head steers and the others are
   pulled along its path. A foot steps more readily when the one behind it has just come down, and from that
   the waves along the legs come. Five links share the weight of the gun, so it walks even without the lift.
+- `src/55-cockpit.ys` is the seat. The cockpit is a room of its own that hangs on the part with the window,
+  while that part of the hull is left out. It has no movement of its own: the walk, the springs and the shots
+  move the cabin, the pilot's head and the charm on the window lag behind it on springs, and the instruments
+  read the numbers that the walk uses.
 - The view only draws the pose that these worked out.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
-`tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms and `tests/wheels.ys` drives.
+`tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms `tests/wheels.ys` drives
+and `tests/cockpit.ys` sits in every one of them.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).

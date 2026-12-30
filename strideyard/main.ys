@@ -10,6 +10,7 @@
 #   G          show what the walk is thinking              K  IK only, for comparison
 #   Click      fire at that spot (or Space); on a tree close by: arms pull it up, and the next click throws it
 #                                                          H  other gun     V  its lift on and off
+#   C          get in and out: W S push the throttle, A D or a drag turn your eyes, and the gun follows them
 #   F          slow motion     drag: turn the camera       wheel: nearer, farther
 
 defn config()::
@@ -47,7 +48,7 @@ defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) rang
 
 defn init(env):
   hs =: heights-of(1)
-  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "shells" [] "waves" [] "auto" true "marks" false
+  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "inside" false "pilot" nil "throttle" 0 "shells" [] "waves" [] "auto" true "marks" false
          "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
   =>: apply(fx s concat(all-meshes() vector(ground-fx(hs)) sounds()))
@@ -101,6 +102,39 @@ defn steer-keys(s in):
   f =: turn2(s.cam.yaw side (- up))
   n =: max(1 hyp(f.0 f.1))
   =>: vector((f.0 / n) (f.1 / n))
+
+# From the seat, W and S push the throttle lever and it stays there. The mech goes where the pilot looks.
+defn lever-way(s): vector((s.throttle * clojure::math/sin(s.pilot.to.0)) (s.throttle * clojure::math/cos(s.pilot.to.0)))
+
+defn hands-on(s in ui):
+  if not(s.inside):
+    then: s
+    else:
+      k =: \(if((get(in.keys _1) || get(in.keys _2)) 1 0))
+      push =: (k("w" "up") - k("s" "down")) - ((0.15 * clamp(in.mouse.wheel -3 3)) / max(0.001 in.dt))
+      side =: k("a" "left") - k("d" "right")
+      held =: s.drag && in.mouse.down
+      turn =: (side * 1.3 * in.dt) + if(held (in.mouse.dx * 0.0035) 0)
+      lift =: if(held (in.mouse.dy * 0.0035) 0)
+      moved =: (abs(turn) + abs(lift)) > 0
+      # Letting it walk by itself again takes the lever back to nothing.
+      slid =: if(ui-clicked?(ui "auto") 0 ui-value(ui "throttle" s.throttle))
+      s2 =: assoc(s "throttle" clamp((slid + (push * 0.9 * in.dt)) 0 1) "manual" (s.manual || moved))
+      =>: if(moved assoc(s2 "pilot" assoc(s.pilot "to" vector((s.pilot.to.0 + turn) (s.pilot.to.1 + lift)))) s2)
+
+# What the pilot looks at without being told: the hand that is at work, or ahead while nobody has aimed yet.
+defn watched(s):
+  m =: first(s.mechs)
+  a =: first(filter(at-work? m.arms))
+  =>: cond((a && claw?(a)) last(a.pts) hand-goal(s m) true not(s.manual) true true nil)
+
+defn in-seat(s dt):
+  if s.inside:
+    then:
+      =>: assoc(s "pilot" sit(first(s.mechs) s.pilot watched(s) s.shake s.t dt))
+    else: s
+
+defn get-in-out(s): if(s.inside assoc(s "inside" false "throttle" 0) assoc(s "inside" true "throttle" 0 "drag" false "manual" false "pilot" new-pilot(first(s.mechs))))
 
 # ---- one tick ----
 
@@ -324,11 +358,11 @@ defn follow(s in dt):
   up =: if(get-in(GUNS [s.gun "float"]) 2.5 0)
   mid =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) vector(0 (up * n) 0) s.mechs) (1.0 / n))
   c =: s.cam
-  held =: s.drag && in.mouse.down
+  held =: s.drag && in.mouse.down && not(s.inside)
   =>: assoc(c "at" v3-lerp(c.at mid min(1 (dt * 3)))
         "yaw" if(held (c.yaw - (in.mouse.dx * 0.006)) c.yaw)
         "pitch" if(held clamp((c.pitch + (in.mouse.dy * 0.005)) 0.03 1.4) c.pitch)
-        "dist" clamp((c.dist * (1 + (0.1 * clamp(in.mouse.wheel -3 3)))) 9 90))
+        "dist" if(s.inside c.dist clamp((c.dist * (1 + (0.1 * clamp(in.mouse.wheel -3 3)))) 9 90)))
 
 # ---- the panel and the keys ----
 
@@ -339,7 +373,21 @@ defn slide(ui id y name k lo hi):
 defn mode-button(mode ui i):
   ui-button(ui str("mode" i) vector((16 + (i * 34.4)) 42 32 28) get(["兩腳" "四腳" "八腳" "蜈蚣" "箱型" "全部"] i) {"color" if((mode == i) "#b85a1e" "#2c3442")})
 
-defn panel(ui s):
+# In the seat only what a pilot needs is left on the glass.
+defn cockpit-panel(ui s):
+  m =: first(s.mechs)
+  ui =: ui-button(ui "inside" [840 12 104 30] "下車")
+  ui =: ui-button(ui "part" [16 12 150 26] str("換腿：" get-in(PARTS [s.part "name"])))
+  ui =: ui-button(ui "arm" [16 44 104 26] str("手：" get-in(ARMS [s.arm "name"])))
+  ui =: ui-button(ui "hands" [124 44 42 26] str(s.hands " 隻") {"disabled" (s.arm == "none")})
+  ui =: ui-slider(ui-label(ui "油門" 16 482) "throttle" [56 480 180 24] s.throttle {"min" 0 "max" 1 "step" 0.05})
+  ui =: ui-toggle(ui "auto" [16 510 140 22] "自己走" s.auto)
+  ui =: ui-button(ui "smash" [716 480 96 48] "砸下去" {"disabled" not(some(claw? m.arms))})
+  =>: ui-button(ui "fire" [824 480 120 48] "開火" {"color" "#b8401e" "disabled" not(some(can-fire? s.mechs))})
+
+defn panel(ui s): if(s.inside cockpit-panel(ui s) yard-panel(ui s))
+
+defn yard-panel(ui s):
   k =: s.knobs
   half =: \(vector(if(_1 122 16) _2 98 28))
   ui =: reduce(partial(mode-button s.mode) ui range(6))
@@ -355,7 +403,8 @@ defn panel(ui s):
   ui =: ui-toggle(ui "marks" [16 408 204 22] "顯示它在想什麼" s.marks)
   ui =: ui-toggle(ui "raw" [16 434 204 22] "只用 IK（比較用）" s.raw)
   ui =: ui-toggle(ui "slow" [16 460 204 22] "慢動作" s.slow)
-  =>: gun-panel(ui-button(ui "reset" [16 498 204 28] "全部重來") s)
+  ui =: ui-button(ui "reset" half(false 498) "全部重來")
+  =>: gun-panel(ui-button(ui "inside" half(true 498) "坐進去" {"color" "#1e6f92"}) s)
 
 defn gun-panel(ui s):
   ui =: ui-button(ui "gun" [700 132 240 26] str("換砲塔：" get-in(GUNS [s.gun "name"])))
@@ -386,7 +435,12 @@ defn far-for(mode gun):
   big =: get-in(GUNS [gun "float"])
   =>: cond((mode == ALL) if(big 74 44) (mode == TRAIN) 60 true if(big 46 28))
 
-defn rebuild(s): assoc(s "mechs" mechs-for(s.mode s.part s.gun s.arm s.hands s.lift s.heights) "dust" [] "prints" [] "thrown" [])
+# The trees that are held or in the air when a mech goes: they fall where they are.
+defn let-fall(s):
+  held =: filterv(\(holds?(_) || (_.do == "swing")) mapcat(\(_.arms) s.mechs))
+  =>: vec(concat(s.thrown mapv(\(hash-map("tree" _.tree "v" [0 0 0] "turn" 0 "way" 0)) held)))
+
+defn rebuild(s): assoc(s "mechs" mechs-for(s.mode s.part s.gun s.arm s.hands s.lift s.heights) "dust" [] "prints" [] "thrown" let-fall(s))
 
 # New legs on the mech where it stands: only the data changes, and the walk is worked out again.
 defn swap-part(s part): assoc(s "part" part "mechs" mapv(\(keep-arms(_ settle(assoc(_ "part" part) s.heights))) s.mechs))
@@ -404,10 +458,8 @@ defn fit-arms(s before):
 
 # A tree that an arm still held is lost with the arm, so it drops first.
 defn swap-arm(s arm):
-  held =: filterv(\(holds?(_) || (_.do == "swing")) mapcat(\(_.arms) s.mechs))
-  drops =: mapv(\(hash-map("tree" _.tree "v" [0 0 0] "turn" 0 "way" 0)) held)
   put =: \(assoc(with-parts(_ s.gun arm) "hands" s.hands))
-  =>: assoc(s "arm" arm "thrown" vec(concat(s.thrown drops)) "mechs" mapv(\(assoc(put(_) "arms" new-arms(put(_)))) s.mechs))
+  =>: assoc(s "arm" arm "thrown" let-fall(s) "mechs" mapv(\(assoc(put(_) "arms" new-arms(put(_)))) s.mechs))
 
 defn set-lift(s on): assoc(s "lift" on "mechs" mapv(\(assoc(_ "lift" on)) s.mechs) "hum" if(on "lift-on" "lift-off"))
 
@@ -429,7 +481,7 @@ defn use-arms(s x y):
   hit =: if((held || empty?(arms)) nil first(sort-by(\(_.2) mapcat(partial(clicked-trees s ray) arms))))
   fetch =: if((hit || held || (s.mode == TRAIN)) nil first(sort-by(\(_.2) mapcat(partial(clicked-errand s ray) range(count(s.mechs))))))
   =>: cond(
-        fetch vector(update-in(s ["mechs" fetch.0] assoc "errand" fetch.1 "smash" false) true)
+        fetch vector(assoc(update-in(s ["mechs" fetch.0] assoc "errand" fetch.1 "smash" false) "throttle" 0) true)
         held vector(assoc-in(s conj(held "throw") s.target) true)
         hit vector(update-in(s hit.0 reach-tree s.trees hit.1) true)
         true vector(s false))
@@ -452,24 +504,32 @@ defn clicked-errand(s ray k):
 
 # ---- aiming with the mouse or a finger: a tap fires, a drag turns the camera ----
 
-defn over-yard?(m): (m.x > 236) && not((m.x > 688) && (m.y < 290))
+defn over-yard?(s m): if(s.inside ((m.y < 472) && (m.y > if((m.x < 176) 76 46))) over-ground?(m))
+defn over-ground?(m): (m.x > 236) && not((m.x > 688) && (m.y < 290))
 
 # Where the line from the eye through the pointer meets the ground.
 defn point-at(s x y):
   ray =: cam3-ray(camera(s) x y SW SH)
   hit =: first(filter(\(under?(s ray _)) range(4 190 1.5)))
   =>: ray3-at(ray (hit || 90))
+# Where the pilot's eyes meet the ground: what the gun goes for.
+defn along-eyes(s):
+  ray =: ray3(s.pilot.eye from-angles(s.pilot.to.0 s.pilot.to.1))
+  =>: ray3-at(ray (first(filter(\(under?(s ray _)) range(4 190 2))) || 90))
+
 defn under?(s ray t):
   p =: ray3-at(ray t)
   =>: p.1 <= ground(s.heights p.0 p.2)
 
 defn point(s in):
   m =: in.mouse
-  press =: if(m.pressed if(over-yard?(m) [m.x m.y] nil) s.press)
+  press =: if(m.pressed if(over-yard?(s m) [m.x m.y] nil) s.press)
   tap =: m.released && s.press && (hyp((m.x - s.press.0) (m.y - s.press.1)) < 7)
-  hover =: s.manual && not(m.down) && over-yard?(m) && not(zero?(hyp(m.dx m.dy)))
+  hover =: s.manual && not(s.inside) && not(m.down) && over-yard?(s m) && not(zero?(hyp(m.dx m.dy)))
   s2 =: assoc(s "press" press)
   s3 =: if((tap || hover) assoc(s2 "target" point-at(s m.x m.y) "manual" true) s2)
+  # The pilot looks at what was tapped, and the gun follows the eyes.
+  s3 =: if((tap && s.inside) assoc(s3 "pilot" assoc(s.pilot "to" eyes-to(s.pilot.eye s3.target))) s3)
   used =: if(tap use-arms(s3 m.x m.y) vector(s3 true))
   =>: if(used.1 used.0 order-fire(used.0))
 
@@ -516,12 +576,14 @@ defn update(s in):
   s1 =: flip(flip(flip(flip(assoc(s "ui" ui "knobs" knobs) ui in "marks" "g") ui in "raw" "k") ui in "slow" "f") ui in "auto" "t")
   moved =: knobs.rough != s.knobs.rough
   s2 =: commands(if(moved new-ground(s1) s1) ui in)
-  want =: steer-keys(s2 in)
-  s3 =: assoc(s2 "auto" (s2.auto && (hyp(want.0 want.1) == 0.0)) "drag" if(in.mouse.pressed over-yard?(in.mouse) s2.drag))
+  s2 =: hands-on(if(asked?(ui in "inside" "c") get-in-out(s2) s2) in ui)
+  want =: if(s2.inside lever-way(s2) steer-keys(s2 in))
+  s3 =: assoc(s2 "auto" (s2.auto && (hyp(want.0 want.1) == 0.0)) "drag" if(in.mouse.pressed over-yard?(s2 in.mouse) s2.drag))
   s3 =: point(s3 in)
+  s3 =: if((s3.inside && s3.manual) assoc(s3 "target" along-eyes(s3)) s3)
   dt =: in.dt * if(s3.slow 0.25 1)
   s4 =: assoc(s3 "mechs" if((s3.mode == TRAIN) go-train(s3 want dt) mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
-  s5 =: assoc(s4 "cam" follow(s4 in in.dt))
+  s5 =: in-seat(assoc(s4 "cam" follow(s4 in in.dt)) dt)
   stepped =: after-steps(assoc(s5 "hum" nil) dt)
   worked =: work-arms(first(stepped) dt)
   shot =: after-shots(first(worked) dt)
