@@ -1,0 +1,216 @@
+!ys-0
+
+# Small silicon creatures that live round the mine and live on ore. Folded up, one is a stone among stones; opened, it is a bunch of
+# columns on five blades. The smell of a hopper wakes them: they come and stand round the mech, and now and then one leaps on its back
+# and makes off with a piece. They gnaw at the rocks too, and warm themselves at the smelter while it is hot. Feet send them running,
+# and one that is hit goes to pieces: the crystal inside it lies there for whoever comes by.
+# Each decides only every so often, in turn, and its feet walk by the rule that everything here walks by.
+
+BROOD =: 7
+BLADES =: 5
+HATCH-EVERY =: 25
+THEFT-EVERY =: 9
+LEAP-TIME =: 0.75
+GNAW =: 7
+
+# Holes in the ground round the mine, that they come out of and run back to.
+defn hole-at(k):
+  a =: 1.3 + (k * 0.55)
+  far =: 21 + (4 * frac(rnd01((k + 610))))
+  =>: vector((MINE-AT.0 + (far * clojure::math/sin(a))) (MINE-AT.1 + (far * clojure::math/cos(a))))
+HOLES =: vec(take(BROOD filter(\(not(built-on?(_.0 _.1)) && not(on-road?(_.0 _.1)) && not(on-rail?(_.0 _.1))) mapv(hole-at range(11)))))
+
+defn new-creature(hs id):
+  p =: get(HOLES mod(id count(HOLES)))
+  yaw =: id * 1.9
+  u =: hash-map("id" id "kind" "creature" "side" 2 "hp" TROOPS.creature.hp "x" p.0 "z" p.1 "y" ground(hs p.0 p.1) "yaw" yaw "v" 0 "size" (1.15 + (0.35 * frac(rnd01((id + 640))))) "open" 0 "do" "rock" "t" 0 "to" p "food" nil "carry" nil "fat" 0)
+  =>: assoc(u "feet" mapv(\(hash-map("at" blade-home(hs u _) "t" nil)) range(BLADES)))
+defn new-brood(hs): hash-map("units" mapv(partial(new-creature hs) range(BROOD)) "drops" [] "chips" [] "born" BROOD "hatch" HATCH-EVERY "said" 0 "theft" 4 "tick" 0)
+
+# ---- its feet ----
+
+defn blade-home(hs u i):
+  q =: turn2((u.yaw + (i * 1.25664) + 0.6283) 0 (1.5 * u.size))
+  f =: turn2(u.yaw 0 (u.v * 0.1))
+  =>: put-foot(hs vector((u.x + q.0 + f.0) (u.z + q.1 + f.1)))
+defn step-blade(hs u dt feet i):
+  f =: get(feet i)
+  if f.t:
+    then:
+      t =: f.t + (dt / 0.13)
+      spot =: blade-home(hs u i)
+      p =: v3-lerp(f.from spot t)
+      =>: assoc(feet i if((t >= 1) hash-map("at" spot "t" nil) hash-map("t" t "from" f.from "at" v3(p.0 (p.1 + (0.5 * u.size * clojure::math/sin((t * 3.14159)))) p.2))))
+    else:
+      q =: turn2((u.yaw + (i * 1.25664) + 0.6283) 0 (1.5 * u.size))
+      off =: hyp(((u.x + q.0) - f.at.0) ((u.z + q.1) - f.at.2))
+      calm =: nil?(get(feet mod((i + 1) BLADES)).t) && nil?(get(feet mod((i + 4) BLADES)).t)
+      =>: if(((off > (0.42 * u.size)) && calm) assoc(feet i hash-map("at" f.at "from" f.at "t" 0)) feet)
+
+# ---- what it wants ----
+
+defn asleep?(u): (u.do == "rock") || ((u.do == "bask") && u.there) || (u.do == "gnaw")
+defn off-from(u x z): hyp((u.x - x) (u.z - z))
+defn edge-of(x z r u):
+  d =: max(0.1 off-from(u x z))
+  =>: vector((x + (r * ((u.x - x) / d))) (z + (r * ((u.z - z) / d))))
+# A mech with something in its hopper can be smelt from far off, and so can one that drills.
+defn smells?(s m): (m.tool == "drill") && not(m.down) && ((count(load-of(s)) > 0) || some(biting? m.arms))
+
+defn set-on(u do to food=nil): assoc(u "do" do "to" to "food" food "t" 0 "there" false)
+defn go-home(u): set-on(u "home" get(HOLES mod(u.id count(HOLES))))
+
+defn wish(s u):
+  m =: first(s.mechs)
+  luck =: frac(rnd01((s.t + (u.id * 7.7))))
+  far =: off-from(u m.x m.z)
+  near =: smells?(s m) && (far < 42) && nil?(u.carry)
+  a =: (u.id * 2.4) + (s.t * 0.05)
+  ring =: vector((m.x + (9.5 * clojure::math/sin(a))) (m.z + (9.5 * clojure::math/cos(a))))
+  =>: case(u.do
+        "rock" cond((near && (u.t > 1)) set-on(u "come" ring) ((s.mine.heat > 0.4) && (luck < 0.1) && nil?(u.carry)) set-on(u "bask" edge-of(SMELTER-AT.0 SMELTER-AT.1 (SMELTER-R + 2.5) u)) ((luck < 0.015) && nil?(u.carry)) graze(s u) true u)
+        "come" cond(not(near) go-home(u) ((s.brood.theft <= 0) && (count(load-of(s)) > 0) && (far < 15)) set-on(u "stalk" ring) true assoc(u "to" ring))
+        "stalk" if(near u go-home(u))
+        "graze" if(plenty?(s.mine u.food) u go-home(u))
+        "bask" if((s.mine.heat < 0.05) go-home(u) u)
+        "flee" if((u.t > 1.4) if((near && (luck < 0.6)) set-on(u "come" ring) go-home(u)) u)
+        u)
+# They leave at least half of a rock, so that the mine is never eaten up.
+defn plenty?(n i): left-in(n i) > (0.5 * apply(+ map(\(_.most) get(ROCKS i).cols)))
+defn graze(s u):
+  left =: filterv(partial(plenty? s.mine) range(count(ROCKS)))
+  i =: if(empty?(left) nil apply(min-key partial(rock-far u) left))
+  =>: if(nil?(i) u let([p get(ROCKS i)] set-on(u "graze" edge-of(p.x p.z (p.r + 1) u) i)))
+
+# ---- a tick of one: it runs, or folds up and stays ----
+
+defn run-on(s u dt):
+  dx =: u.to.0 - u.x
+  dz =: u.to.1 - u.z
+  d =: max(0.01 hyp(dx dz))
+  there =: d < 1
+  fast =: case(u.do "home" if(u.carry 7.5 4) "flee" 9 "stalk" 7 "come" clamp(d 1.5 6.5) 3.5)
+  w =: reduce(partial(round-one u [u.to.0 u.to.1]) vector((dx / d) (dz / d)) if((off-from(u MINE-AT.0 MINE-AT.1) < 24) ROUND-THESE []))
+  off =: wrap-angle(clojure::math/atan2(w.0 w.1) - u.yaw)
+  yaw =: if(there u.yaw wrap-angle(u.yaw + clamp((off * 8) (-7 * dt) (7 * dt))))
+  v =: u.v + clamp((if((there || asleep?(u)) 0 (fast * max(0.2 clojure::math/cos(clamp(off -1.5 1.5))))) - u.v) (dt * -30) (dt * 22))
+  p =: if((v < 0.05) vector(u.x u.z) beside-houses(s.town (u.x + (clojure::math/sin(yaw) * v * dt)) (u.z + (clojure::math/cos(yaw) * v * dt)) u.size))
+  open =: u.open + clamp((if(asleep?(u) 0 1) - u.open) (dt * -1.4) (dt * 4))
+  u2 =: assoc(u "x" p.0 "z" p.1 "yaw" yaw "v" v "open" open "there" there "y" lerp(u.y ground(s.heights p.0 p.1) min(1 (dt * 14))))
+  =>: if(((open < 0.05) && nil?(some(\(_.t) u.feet))) u2 assoc(u2 "feet" reduce(partial(step-blade s.heights u2 dt) u2.feet range(BLADES))))
+
+# In the air on its way to the hopper or down from it.
+defn hop-on(s u dt):
+  k =: min(1 (u.t / LEAP-TIME))
+  to =: if((u.do == "leap") v3-add(hopper-mouth(first(s.mechs)) [0 -0.2 0]) u.down)
+  p =: v3-add(v3-lerp(u.from to k) v3(0 (9 * k * (1 - k)) 0))
+  =>: assoc(u "x" p.0 "y" p.1 "z" p.2 "yaw" (u.yaw + (dt * 3)) "open" 1 "there" false "feet" hung-feet(assoc(u "x" p.0 "y" p.1 "z" p.2)))
+defn hung-feet(u): mapv(\(let([q turn2((u.yaw + (_ * 1.25664) + 0.6283) 0 (1.1 * u.size))] hash-map("at" v3((u.x + q.0) (u.y - (0.2 * u.size)) (u.z + q.1)) "t" nil))) range(BLADES))
+defn spot-behind(s m far):
+  q =: turn2(m.head 0 far)
+  =>: vector((m.x + q.0) (m.z + q.1))
+
+# [the creature, what it took: "load", "rock" or nil].
+defn live(s dt u0):
+  m =: first(s.mechs)
+  u =: assoc(u0 "t" (u0.t + dt))
+  u =: if((mod((s.brood.tick + (u.id * 5)) 14) == 0) wish(s u) u)
+  =>: cond(
+        (u.do == "leap") if((u.t < LEAP-TIME) vector(hop-on(s u dt) nil)
+                           let([full (count(load-of(s)) > 0) q spot-behind(s m -11)]
+                             vector(assoc(hop-on(s u dt) "do" "off" "t" 0 "from" v3(u.x u.y u.z) "down" put-foot(s.heights q) "carry" if(full last(load-of(s)) nil)) if(full "load" nil))))
+        (u.do == "off") if((u.t < LEAP-TIME) vector(hop-on(s u dt) nil) vector(go-home(assoc(u "y" ground(s.heights u.x u.z) "feet" mapv(\(hash-map("at" blade-home(s.heights u _) "t" nil)) range(BLADES)))) nil))
+        true on-foot(s m u dt))
+
+# What it carried is eaten in its sleep, and it grows by that.
+defn on-foot(s m u dt):
+  q =: spot-behind(s m -6)
+  u2 =: run-on(s if((u.do == "stalk") assoc(u "to" q) u) dt)
+  =>: cond(
+        ((u.do == "stalk") && (off-from(u2 q.0 q.1) < 2.5)) if((s.brood.theft > 0) vector(set-on(u2 "come" u2.to) nil) vector(assoc(u2 "do" "leap" "t" 0 "from" v3(u2.x (u2.y + 1) u2.z)) "leap"))
+        ((u.do == "graze") && u2.there) vector(assoc(u2 "do" "gnaw" "t" 0) nil)
+        ((u.do == "gnaw") && (u.t > GNAW)) if(plenty?(s.mine u.food) vector(assoc(go-home(u2) "carry" "ore" "food" u.food) "rock") vector(go-home(u2) nil))
+        ((u.do == "home") && u2.there) vector(set-on(u2 "rock" u2.to) nil)
+        ((u.do == "rock") && u.carry && (u.t > 12)) vector(assoc(u2 "carry" nil "t" 0 "fat" min(3 (u.fat + 1)) "size" min(2 (u.size * 1.12))) nil)
+        true vector(u2 nil))
+
+# ---- fright and death ----
+
+# A foot that comes down close by, or a burst further off, sends it running. A fist that strikes counts like a burst.
+defn frights(s stamps): vec(concat(map(\(vector(_.0.0 _.0.2 6)) stamps) map(\(vector(_.at.0 _.at.2 (8 + (4 * _.blast)))) s.bursts)))
+defn startled(scares u):
+  if ((u.do == "leap") || (u.do == "off") || (u.do == "flee")):
+    then: u
+    else:
+      by =: first(filter(\(off-from(u _.0 _.1) < _.2) scares))
+      # One that sleeps wakes only for what comes down right beside it.
+      close =: by && (not(asleep?(u)) || (off-from(u by.0 by.1) < (0.75 * by.2)))
+      =>: if(close let([to edge-of(by.0 by.1 (by.2 + 9) u)] assoc(u "do" "flee" "to" to "t" 0 "food" nil)) u)
+
+defn fists(s): for([m s.mechs a m.arms :when ((a.part == "claw") && (a.do == "strike"))] hash-map("at" last(a.pts) "side" 0 "blast" 1.2))
+defn hit-by(blows stamps u): if((u.do == "leap") u hurt-troop(blows stamps u))
+
+# What is left of one: chips that fly, and what it was made of.
+defn pieces-of(hs u):
+  n =: 1 + u.fat
+  kinds =: concat(repeat(n "gem") if(u.carry [u.carry] []))
+  =>: vec(map-indexed((fn [i k] let([a ((i * 2.4) + u.id) p v3(u.x (u.y + 1) u.z)] hash-map("at" p "v" v3((3 * clojure::math/sin(a)) (6 + i) (3 * clojure::math/cos(a))) "kind" k "age" 0 "spin" a))) kinds))
+defn chips-of(u): mapv(\(let([a (_ * 0.9)] hash-map("at" v3((u.x + (0.6 * clojure::math/sin(a))) (u.y + 1 + (0.1 * _)) (u.z + (0.6 * clojure::math/cos(a)))) "v" v3(((3 + mod(_ 3)) * clojure::math/sin(a)) (4 + mod((_ * 3) 5)) ((3 + mod(_ 3)) * clojure::math/cos(a))) "age" 0 "spin" a "size" (u.size * (0.5 + (0.12 * mod(_ 3))))))) range(8))
+defn fall-on(hs dt p):
+  v =: v3-sub(p.v v3(0 (16 * dt) 0))
+  at =: v3-add(p.at v3-scale(v dt))
+  low =: ground(hs at.0 at.2) + 0.25
+  =>: if(((at.1 <= low) && (v.1 < 0)) assoc(p "age" (p.age + dt) "at" v3(at.0 low at.2) "v" if((v.1 < -4) v3((v.0 * 0.4) (v.1 * -0.35) (v.2 * 0.4)) [0 0 0]))
+        assoc(p "age" (p.age + dt) "at" at "v" v "spin" (p.spin + (dt * 5))))
+
+# A tap on one that is in reach of a claw brings the claw down on it: [state was-it-one].
+defn tap-creature(s x y):
+  m =: first(s.mechs)
+  ray =: cam3-ray(camera(s) x y SW SH)
+  on =: first(filter(\((off-from(_ m.x m.z) < 12) && (near-line(ray _.x (_.y + 1) _.z) < 1.8)) s.brood.units))
+  if (on && some(claw? m.arms) && not(long?(s.mode))):
+    then:
+      mark =: v3(on.x (on.y + 0.6) on.z)
+      =>: vector(assoc(s "mechs" assoc(s.mechs 0 assoc(m "arms" mapv(\(if((claw?(_) && ((_.do == "rest") || (_.do == "drill"))) strike(_ mark) _)) m.arms)))) true)
+    else: vector(s false)
+
+# ---- all of them, a tick later: [state sounds...] ----
+
+defn taken-up?(s m room p): (p.age > 0.8) && (hyp((p.at.0 - m.x) (p.at.2 - m.z)) < 7) && not(m.down) && ((p.kind == "gem") || room)
+
+defn step-brood(s dt):
+  b =: s.brood
+  m =: first(s.mechs)
+  stamps =: stamps-of(s)
+  lived =: mapv(partial(live s dt) b.units)
+  took =: filterv(second lived)
+  blows =: concat(s.bursts fists(s))
+  scares =: frights(s stamps)
+  units =: mapv(first lived)
+  units =: if((empty?(blows) && empty?(stamps)) units mapv(\(startled(scares hit-by(blows stamps _))) units))
+  dead =: filterv(\(not(alive?(_))) units)
+  units =: if(empty?(dead) units filterv(alive? units))
+  hatch =: if((count(units) < BROOD) (b.hatch - dt) HATCH-EVERY)
+  born =: hatch <= 0
+  units =: if(born conj(units new-creature(s.heights b.born)) units)
+  room =: (m.tool == "drill") && not(full?(s))
+  got =: filterv(partial(taken-up? s m room) b.drops)
+  got =: if((count(got) > 1) subvec(got 0 1) got)
+  drops =: if(empty?(got) b.drops filterv(\(_ != first(got)) b.drops))
+  drops =: filterv(\(_.age < 60) mapv(\(if(((_.v.1 == 0) && (_.age > 1)) assoc(_ "age" (_.age + dt)) fall-on(s.heights dt _))) vec(concat(drops mapcat(partial(pieces-of s.heights) dead)))))
+  chips =: filterv(\(_.age < 1.8) mapv(partial(fall-on s.heights dt) vec(concat(b.chips mapcat(chips-of dead)))))
+  stolen =: some(\(_.1 == "load") took)
+  gnawed =: filterv(\(_.1 == "rock") took)
+  mine =: reduce(gnaw-off s.mine map(\(_.0.food) gnawed))
+  mine =: if(empty?(got) mine assoc(mine "bits" vec(concat(mine.bits map(\(hash-map("from" _.at "kind" _.kind "to" if((m.tool == "drill") "hopper" "pocket") "t" 0 "spin" _.spin)) got)))))
+  s2 =: assoc(s "mine" mine "brood" hash-map("units" units "drops" drops "chips" chips "born" if(born (b.born + 1) b.born) "hatch" if(born HATCH-EVERY hatch) "tick" (b.tick + 1) "said" if(stolen 4 max(0 (b.said - dt))) "theft" if(some(\(_.1 == "leap") took) THEFT-EVERY (b.theft - dt)))
+          "dust" if(empty?(dead) s.dust vec(take-last(150 concat(s.dust mapcat(\(puffs(body-at(_) 6 3 0.6 0.8 0.5)) dead))))))
+  s2 =: if((stolen && (count(load-of(s2)) > 0)) assoc-in(s2 ["gear" "mine"] vec(butlast(load-of(s2)))) s2)
+  near =: some(\(hyp((_.x - s.cam.at.0) (_.z - s.cam.at.2)) < 90) dead)
+  =>: vec(concat(vector(s2) if(near [{"sound" "chime" "pitch" 0.9 "volume" 0.7}] []) if(stolen [{"sound" "chime" "pitch" 1.6 "volume" 0.4} {"sound" "thump" "pitch" 1.6 "volume" 0.4}] [])))
+
+# A gnawed rock loses a piece like a drilled one, but nothing flies.
+defn gnaw-off(n i):
+  left =: get-in(n ["rocks" i "left"])
+  j =: first(filter(\(get(left _) > 0) reverse(range(count(left)))))
+  =>: if(nil?(j) n assoc-in(assoc-in(n ["rocks" i "rest"] 0) ["rocks" i "left" j] (get(left j) - 1)))
