@@ -68,3 +68,42 @@ save("drift", grey(0.72 + 0.28 * c - 0.3 * line, (0.95, 0.93, 1)))
 pit = np.clip(np.sin(xx * np.pi / 16) * np.sin(yy * np.pi / 16 + 0.9 * np.sin(xx * np.pi / 64)) * 3 - 1.9, 0, 1)
 ridge = 0.5 + 0.5 * np.sin(yy * np.pi / 4 + 2 * np.sin(xx * np.pi / 64))
 save("moult", grey(0.98 - 0.22 * c - 0.42 * pit - 0.1 * ridge, (0.98, 1, 0.94)))
+
+# ---- surfaces from the paint shop, for any part of any maker ----
+
+
+def keep(name, rgb):
+    im = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype("uint8"))
+    im.quantize(48).save(f"strideyard/assets/surface-{name}.png", optimize=True)
+
+
+def mix(a, b, k):
+    return a * (1 - k[..., None]) + b * k[..., None]
+
+
+# rust: more rust than paint, in two depths, with pits.
+r = np.clip((cloud() - 0.33) * 7, 0, 1)
+deep = np.clip((cloud() - 0.52) * 9, 0, 1)
+rust = np.stack([0.66 + 0.2 * noise(50), 0.36 + 0.14 * noise(50), 0.2 + 0.08 * noise(50)], -1)
+rgb = mix(mix(grey(0.8 - 0.2 * noise(30)), rust, r), rust * 0.5, deep)
+keep("rust", rgb * (1 - 0.35 * (noise(90) > 0.8))[..., None])
+# camo: four flat tones in blots.
+a, b, d = cloud(), cloud(), cloud()
+v = np.full((N, N), 0.97)
+v = np.where(a > 0.52, 0.74, v)
+v = np.where(b > 0.56, 0.52, v)
+v = np.where(d > 0.61, 0.34, v)
+keep("camo", grey(v - 0.05 * noise(60), (1, 1, 0.94)))
+# carbon: a dark twill, each strand rounded.
+u, w = (xx % 32) / 32, (yy % 32) / 32
+over = ((xx // 32 + yy // 32) % 2) == 0
+strand = np.where(over, np.sin(np.pi * w), np.sin(np.pi * u))
+keep("carbon", grey(0.17 + 0.3 * strand ** 0.7 * np.where(over, 1, 0.62) + 0.04 * (((xx + yy) % 8) < 2), (0.94, 0.97, 1.06)))
+# stripe: broad slanting bands, worn.
+band = ((xx + yy) % 128) < 64
+wear = np.clip((noise(24) * 0.6 + noise(70) * 0.4 - 0.78) * 14, 0, 1)
+keep("stripe", mix(grey(np.where(band, 0.95, 0.16) - 0.1 * cloud()), grey(np.full((N, N), 0.5)), wear))
+# steel: no paint, brushed one way.
+brush = np.asarray(Image.fromarray((noise(120) * 255).astype("uint8")).resize((N, N)).filter(ImageFilter.BoxBlur(0))).astype(float) / 255
+lines = np.repeat(rng.random((N, 1)), N, 1) * 0.6 + np.roll(np.repeat(rng.random((N, 1)), N, 1), 1, 0) * 0.4
+keep("steel", grey(0.62 + 0.24 * lines + 0.06 * brush, (0.94, 0.98, 1.05)))
