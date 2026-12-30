@@ -1,0 +1,138 @@
+!ys-0
+
+# The paint shop at the end of the makers' street. A mech stands in its booth, and each kind of part gets a colour and a surface of
+# its own. What is picked is seen at once and paid for afterwards; walking out leaves it as it was.
+#
+# A scheme is plain data that can be saved and handed on: {"hull" {"color" "sky" "surface" "camo"} "legs" {"color" "#aa3322"}}. It
+# says which kind of part gets what, by id or value, so it fits any mech of any maker.
+
+SLOTS =:: [hull, arms, legs, gun]
+SLOT-NAMES =:: {all: 全部, hull: 機身, arms: 手臂, legs: 腿, gun: 砲塔}
+# What a mesh belongs to, by how its name begins.
+SLOT-OF =:: {hull: hull, torso: hull, giant: gun, twin: gun, rings: gun, arm: arms, finger: arms, sickle: arms, edge: arms, palm: arms, tine: arms, guard: arms, ram: arms, saw: arms, thigh: legs, shin: legs, foot: legs, pad: legs, wheel: legs}
+PAINTS =:: {white: '#f2f0ea', sand: '#d8b06a', yellow: '#f0b820', orange: '#ea6a1c', red: '#c8281e', pink: '#ee8aa8', purple: '#7a4ec8', blue: '#2a5cc8', sky: '#58b4e8', green: '#4a9a44', olive: '#7a7c3a', black: '#3e434d'}
+PAINT-ORDER =:: [white, sand, yellow, orange, red, pink, purple, blue, sky, green, olive, black]
+SURFACE-NAMES =:: {rust: 鏽蝕, camo: 迷彩, carbon: 碳纖維, stripe: 斜紋, steel: 裸鋼}
+SURFACE-ORDER =:: [rust, camo, carbon, stripe, steel]
+COLOR-COSTS =: 8
+SURFACE-COSTS =: 20
+
+# ---- a scheme ----
+
+SLOT-SHAPE =:: {type: map, optional: true, keys: {color: {type: string, max: 24, optional: true}, surface: {type: string, max: 24, optional: true}}}
+SCHEME-SHAPE =: hash-map("type" "map" "keys" into({} mapv(\(vector(_ SLOT-SHAPE)) SLOTS)))
+defn scheme?(p): empty?(schema/check(SCHEME-SHAPE p))
+defn hex?(c): boolean(re-matches(/#[0-9a-fA-F]{6}/ c))
+# What of a scheme this game knows: a later one may say more. The rest stays as the maker built it, and {} for what is no scheme.
+defn known-paint(p):
+  one =: (fn [q] let([c get(q "color") f get(q "surface")] merge(if((c && (get(PAINTS c) || hex?(c))) hash-map("color" c) {}) if((f && get(SURFACE-NAMES f)) hash-map("surface" f) {}))))
+  =>: if(scheme?(p) into({} filter(\(seq(_.1)) mapv(\(vector(_ one(get(p _)))) filter(\(get(p _)) SLOTS)))) {})
+# These slots with something else in them: kind is "color" or "surface", id nil takes it off.
+defn repaint(p slots kind id):
+  one =: (fn [q k] let([was (get(q k) || {}) now if(id assoc(was kind id) dissoc(was kind))] if(seq(now) assoc(q k now) dissoc(q k))))
+  =>: reduce(one p slots)
+# What going from one scheme to another costs; to take paint off is free.
+defn paint-costs(was now):
+  new =: (fn [kind price] (price * count(filter(\(let([v get-in(now [_ kind])] (v && (v != get-in(was [_ kind]))))) SLOTS))))
+  =>: new("color" COLOR-COSTS) + new("surface" SURFACE-COSTS)
+
+# What each slot's meshes are drawn with: [what the colour is multiplied by, texture], either may be nil.
+defn finish-of(p coat slot):
+  q =: get(p slot)
+  c =: get(q "color")
+  =>: vector(if(c mapv(\((0.1 + (2.1 * pow((_ / 255.0) 1.5)))) take(3 color-rgba((get(PAINTS c) || c)))) coat) if(get(q "surface") str("surface-" get(q "surface")) nil))
+defn slot-of(mesh): get(SLOT-OF re-find(/^[a-z]+/ mesh) "hull")
+defn finished(looks c):
+  look =: get(looks slot-of(c.mesh))
+  d =: if(look.0 assoc(c "color" on-coat(look.0 c.color)) c)
+  =>: if(look.1 assoc(d "texture" look.1 "color" (d.color || "#ffffff")) d)
+# What is worn now: while it is being picked, that.
+defn paint-now(s): s.mall.draft || s.purse.paint
+# The player's mech as it is drawn, with the paint that was bought.
+defn draw-own(s m):
+  coat =: get(COAT-TINTS get-in(s.purse ["wears" "coat"]))
+  p =: paint-now(s)
+  all =: draw-mech(s.heights m)
+  if (coat || seq(p)):
+    then:
+      looks =: into({} mapv(\(vector(_ finish-of(p coat _))) SLOTS))
+      =>: mapv(\(if(_.texture finished(looks _) _)) all)
+    else: all
+
+# ---- in the booth ----
+
+defn at-paint?(s): s.mall.at == PAINTER
+# The kinds of part that this mech has and that take paint: a tentacle doesn't.
+defn slots-on(s):
+  arm? =: (fn [m] some(\(rigid?(_)) m.arms))
+  gun? =: \(armed?(_) && not(gun-of(_).torso))
+  =>: filterv(\(case(_ "arms" some(arm? s.mechs) "gun" some(gun? s.mechs) true)) SLOTS)
+# What is picked now, as slots. After a change of machine the one that was picked may be gone.
+defn slot-picked(s): if(some(\(_ == s.mall.slot) slots-on(s)) s.mall.slot "all")
+defn picked-slots(s): if((slot-picked(s) == "all") slots-on(s) [slot-picked(s)])
+defn paint-owed(s): if(s.mall.draft paint-costs((s.purse.paint || {}) s.mall.draft) 0)
+defn try-paint(s kind id):
+  p =: repaint((paint-now(s) || {}) picked-slots(s) kind id)
+  =>: assoc(s "mall" assoc(s.mall "draft" if((p == (s.purse.paint || {})) nil p) "sprayed" s.t))
+defn pay-paint(s):
+  owed =: paint-owed(s)
+  =>: if((s.mall.draft && (s.purse.coins >= owed)) assoc(s "purse" assoc(s.purse "coins" (s.purse.coins - owed) "paint" s.mall.draft) "mall" assoc(s.mall "draft" nil)) s)
+defn paint-commands(s ui):
+  hit =: \(ui-clicked?(ui str(_1 _2)))
+  slot =: first(filter(partial(hit "slot-") cons("all" SLOTS)))
+  color =: first(filter(partial(hit "paint-") cons("none" PAINT-ORDER)))
+  face =: first(filter(partial(hit "surface-") cons("none" SURFACE-ORDER)))
+  =>: cond(
+        slot assoc(s "mall" assoc(s.mall "slot" slot))
+        color try-paint(s "color" if((color == "none") nil color))
+        face try-paint(s "surface" if((face == "none") nil face))
+        ui-clicked?(ui "paint-pay") pay-paint(s)
+        ui-clicked?(ui "paint-undo") assoc(s "mall" assoc(s.mall "draft" nil))
+        true s)
+
+defn paint-panel(ui0 s):
+  slot =: slot-picked(s)
+  there =: set(cons("all" slots-on(s)))
+  has =: (fn [kind id] let([q (paint-now(s) || {})] every?(\(get-in(q [_ kind]) == id) picked-slots(s))))
+  row =: (fn [ui0 ids x y w h draw] reduce((fn [ui k] draw(ui get(ids k) vector((x + (k * w)) y (w - 4) h))) ui0 range(count(ids))))
+  ui1 =: row(ui0 vec(cons("all" SLOTS)) 250 356 64 24 (fn [ui id r] ui-button(ui str("slot-" id) r get(SLOT-NAMES id) {"color" if((id == slot) "#c8561e" "#2c3548") "size" 13 "disabled" not(contains?(there id))})))
+  ui2 =: row(ui-button(ui1 "paint-none" [250 386 50 24] "原色" {"color" if(has("color" nil) "#1e5a6a" "#2c3548") "size" 13}) PAINT-ORDER 304 386 32 24 (fn [ui id r] ui-button(ui str("paint-" id) r if(has("color" id) "●" "") {"color" get(PAINTS id) "size" 13})))
+  ui3 =: row(ui-button(ui2 "surface-none" [250 416 50 24] "原樣" {"color" if(has("surface" nil) "#1e5a6a" "#2c3548") "size" 13}) SURFACE-ORDER 304 416 77 24 (fn [ui id r] ui-button(ui str("surface-" id) r get(SURFACE-NAMES id) {"color" if(has("surface" id) "#1e5a6a" "#2c3548") "size" 13})))
+  owed =: paint-owed(s)
+  =>: if(s.mall.draft
+        ui-button(ui-button(ui3 "paint-pay" [250 446 220 28] if((owed > 0) str("就這樣，付 " owed " 錢") "就這樣") {"color" "#8a5a24" "disabled" (owed > s.purse.coins)}) "paint-undo" [476 446 90 28] "不要了" {"color" "#2c3548"})
+        ui3)
+PAINT-CARD =:: [236, 322, 460, 160]
+defn paint-hud(s):
+  vector: hash-map("rect" PAINT-CARD "color" "#10141ce0") hash-map("rect" vector(236 322 4 160) "color" "#ff8a5a") label("三層漆行" 252 332 "#ff8a5a" 17) label(str("錢 " s.purse.coins) 400 335 "#dfe6ee" 13) label(str("每處 顏色 " COLOR-COSTS "　表面 " SURFACE-COSTS) 448 336 "#9fb0c0" 11)
+
+# ---- how it looks: a round floor, two masts with a sledge of nozzles each, and the drums beside one of them ----
+
+# Beside the mast that is farther from the ways to the shops.
+DRUM-X =: -13.2
+# A flat round slab with its foot in the ground.
+defn booth-floor(r h color): vector(shape/lathe(vector(vector(-0.3 r) vector((h - 0.06) r) vector(h (r - 0.08))) {"sides" 40 "color" color "crease" 0.5}) {})
+defn paint-booth():
+  drum =: (fn [k] let([z ((k * 2.3) - 4.6)] vector(rod(0.95 2.4 BONE v3(DRUM-X 1.4 z) "y") rod(1.0 0.3 CHAR v3(DRUM-X 0.3 z) "y") rod(1.0 0.18 CHAR v3(DRUM-X 2.5 z) "y") bent-pipe(vector(DRUM-X 2.6 z) vector(DRUM-X 3.6 z) vector((DRUM-X + 1.6) 3.6 (z * 0.25)) 0.09 CHAR))))
+  mast =: (fn [k] vector(boxy(1.7 0.9 2.4 0.2 CHAR v3((k * BOOTH-X) 0.45 0)) boxy(0.8 13.4 1.0 0.14 BONE v3((k * BOOTH-X) 7 0)) boxy(0.24 12.4 0.3 0.04 CHAR-LOW v3((k * (BOOTH-X - 0.5)) 7 0)) boxy(1.1 0.5 1.4 0.1 SAFETY v3((k * BOOTH-X) 2.0 0)) boxy(1.3 0.8 1.6 0.16 CHAR v3((k * BOOTH-X) 13.9 0)) boxy(0.5 0.4 5.0 0.08 CHAR v3((k * BOOTH-X) 14.1 -2.6))))
+  =>: vec(concat(vector(booth-floor(8.4 0.2 CHAR) booth-floor(7.5 0.26 CHAR-LOW) boxy(21.8 0.6 0.7 0.12 BONE [0 14.1 -5.0]) boxy(2.6 0.5 12.6 0.1 CHAR v3((DRUM-X - 0.1) 0.2 0))) mapcat(drum range(5)) mast(1) mast(-1)))
+defn paint-booth-lit(): vector(hoop-of(0.22 7.95 0.07 PURE) boxy(16 0.08 0.2 0.02 PURE [0 13.78 -5.0]))
+# A sledge: its nozzles point to -x.
+defn paint-sledge():
+  =>: vec(concat(vector(boxy(0.9 1.5 1.7 0.14 CHAR [0 0 0]) boxy(0.5 0.3 1.9 0.06 SAFETY [0 0.9 0])) mapcat(\(vector(rod(0.13 0.9 BONE v3(-0.8 _ 0) "x") rod(0.2 0.2 CHAR v3(-1.2 _ 0) "x"))) [-0.45 0 0.45])))
+defn paint-meshes(): vector(name-mesh("shop-paint" paint-booth()) name-mesh("shop-paint-lit" paint-booth-lit()) name-mesh("paint-sledge" paint-sledge()))
+
+# For a moment after something was picked the nozzles spray.
+SPRAYS =: 1.4
+defn draw-paint-shop(s):
+  p =: get(STORES PAINTER)
+  mat =: m4-compose(v3(p.x s.mall.floor p.z) vector(0 p.yaw 0))
+  # Before the first pick there is no time of one.
+  ago =: if(s.mall.sprayed (s.t - s.mall.sprayed) 99)
+  on =: ago < SPRAYS
+  tone =: let([q (paint-now(s) || {}) slot first(picked-slots(s)) c get-in(q [slot "color"])] ((c && (get(PAINTS c) || c)) || "#e8ecf0"))
+  high =: (fn [k] (5.5 + (if(at-paint?(s) 3.6 0.4) * clojure::math/sin(((s.t * if(on 2.6 0.5)) + k)))))
+  drops =: (fn [k] mapv((fn [i] let([u frac(((i * 0.37) + (s.t * 2.2))) out (1.4 + (u * 6))] hash-map("mesh" "sphere" "pos" m4-apply(mat v3((k * (BOOTH-X - out)) (high(k) + (0.5 * (mod(i 3) - 1)) + (0.5 * u * clojure::math/sin((i * 2.1)))) (u * 1.6 * clojure::math/sin((i * 1.7))))) "scale" (0.08 + (u * 0.32)) "color" tone))) range(9)))
+  sledge =: (fn [k] painted("paint-sledge" m4-mul(mat m4-compose(v3((k * (BOOTH-X - 0.7)) high(k) 0) vector(0 if((k > 0) 0 3.1416) 0)))))
+  drums =: mapv((fn [k] hash-map("mesh" "cylinder" "matrix" m4-mul(mat m4-compose(v3(DRUM-X 1.6 ((k * 2.3) - 4.6)) [0 0 0] [1.96 0.7 1.96])) "color" get(PAINTS get(["red" "yellow" "green" "sky" "purple"] k)))) range(5))
+  =>: vec(concat(vector(painted("shop-paint" mat) hash-map("mesh" "shop-paint-lit" "matrix" mat "color" "#ff9a6a" "unlit" true) sledge(1) sledge(-1)) drums if(on into(drops(1) drops(-1)) [])))

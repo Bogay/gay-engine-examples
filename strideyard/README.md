@@ -70,6 +70,9 @@ floating slabs and a ribbed husk. What only that house makes turns slowly on a t
 so does a click on one; close by, a card shows a coat of the house's paint, a charm for the cockpit and a trim for the hull, for coins and a few crystals. What is
 bought once can be put on and taken off for nothing, and every machine you drive wears it.
 
+Across the street is a booth where a mech has its paint changed. Hull, arms, legs and gun each get a colour out of twelve and a surface: rust, camouflage,
+carbon fibre, stripes or bare steel. What is picked shows at once, and is paid for afterwards; walking out leaves it as it was.
+
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
 its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
@@ -158,6 +161,8 @@ makers side by side: put one together from the pieces of several there and take 
   under it is made level in `src/20-ground.ys`. `tests/farm.ys` sows, waters, picks and sells.
 - `src/36-mall-plan.ys` says where the makers' street and its shops are, `src/99-mall.ys` is what they sell and how a visit goes, and `src/99-mall-view.ys` how
   shops, paint and trims look. What is owned and worn lies in the purse (`s.purse.owns`, `s.purse.wears`). `tests/mall.ys` walks there and buys.
+- `src/99-paint.ys` is the paint booth. A paint scheme is plain data by kind of part (`{"legs" {"color" "red" "surface" "carbon"}}`), so it fits any mech; `known-paint`
+  takes out what this game doesn't know. `tests/paint.ys` has one tried, paid for and left.
 - `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends five pictures a second, and a picture is the yard drawn once more, small.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
@@ -180,7 +185,7 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
-- `assets/skin-*.png` is the makers' paint, made by `tools/strideyard_skins.py`.
+- `assets/skin-*.png` is the makers' paint and `assets/surface-*.png` the booth's surfaces, both made by `tools/strideyard_skins.py`.
 - `src/71-debris.ys` is what becomes of a block that breaks, `src/77-weather.ys` the day and the sand, `src/78-salvage.ys` and `src/80-maw.ys` the
   machines that eat wrecks, and `src/81-fort.ys` the outpost.
 - `src/83-halo.ys` lets what shines spread its light, and nothing else.
