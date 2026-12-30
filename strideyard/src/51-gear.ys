@@ -12,8 +12,9 @@ SHOPS =::
   clock: {house: 準點鐘錶行, name: 鐘砲, says: 放在地上，指針走一圈就開一砲, color: "#e0a040"}
   lamp: {house: 守夜燈具, name: 守夜燈, says: 點起來天就黑，燈跟著瞄準的地方照, color: "#ffd98a"}
   jet: {house: 跳蚤背具, name: 噴射背包, says: 再重也能跳一下，落在對手旁邊會震倒他, color: "#ff8a3c"}
+  maw: {house: 鐵胃回收, name: 壓碎機, says: 把附近的殘骸吊起來壓成鋼塊，再丟出去砸人, color: "#58c8e6"}
 
-defn new-gear(): hash-map("on" {"scout" true} "scout" nil "mite" nil "hook" nil "shade" nil "clocks" [] "lamp" nil "flares" [] "heard" [])
+defn new-gear(): hash-map("on" {"scout" true} "scout" nil "mite" nil "hook" nil "shade" nil "clocks" [] "lamp" nil "maw" nil "flares" [] "heard" [])
 defn carries?(s id): boolean(get-in(s ["gear" "on" id]))
 
 # The part of a mech that its gear is fastened to.
@@ -304,8 +305,13 @@ defn hooks-now?(s dt):
 
 defn mended(m z dt): if((z && z.mends && not(m.down)) assoc(m "balance" min(1 ((m.balance || 1) + (dt * 0.1)))) m)
 
-defn work-gear(s0 dt):
-  s1 =: assoc-in(s0 ["gear" "heard"] [])
+# The jet and the crusher both go on the back: whichever is put on takes the other's place.
+defn one-pack(was s):
+  =>: if(not(carries?(s "jet") && carries?(s "maw")) s assoc-in(s ["gear" "on" if(carries?(was "jet") "jet" "maw")] false))
+
+defn work-gear(s00 dt):
+  s0 =: if(carries?(s00 "maw") step-maw(assoc-in(s00 ["gear" "heard"] []) dt) if(s00.gear.maw assoc-in(s00 ["gear" "maw"] nil) s00))
+  s1 =: if(carries?(s0 "maw") s0 assoc-in(s0 ["gear" "heard"] []))
   s2 =: if((carries?(s1 "hook") && hooks-now?(s1 dt)) throw-hook(s1) s1)
   s3 =: if(s2.gear.hook step-hook(s2 dt) s2)
   m =: first(s3.mechs)
@@ -318,17 +324,21 @@ defn work-gear(s0 dt):
   =>: if((scout && (scout.mark == 1)) light-and-jump(assoc(s5 "shells" mapv(partial(guided s5 dt) s5.shells)) dt) light-and-jump(s5 dt))
 
 # The buttons and keys of the gear. A hook needs a mech that can be pulled.
-defn gear-commands(s ui in):
+defn gear-commands(was ui in):
+  s =: was
   s =: reduce((fn [s id] if(ui-clicked?(ui str("gear-" id)) assoc-in(s ["gear" "on" id] not(carries?(s id))) s)) s keys(dissoc(SHOPS "clock")))
   s =: if((asked?(ui in "throw" "q") && duels?(s)) throw-hook(assoc-in(s ["gear" "on" "hook"] true)) s)
   s =: if(asked?(ui in "clock" "j") put-clock(s) s)
   s =: if(asked?(ui in "flare" "i") fire-flare(s) s)
-  =>: if((asked?(ui in "jump" "y") && duels?(s)) leap(assoc-in(s ["gear" "on" "jet"] true)) s)
+  s =: if((asked?(ui in "jump" "y") && duels?(s)) leap(assoc-in(s ["gear" "on" "jet"] true)) s)
+  s =: one-pack(was s)
+  =>: if((asked?(ui in "bale" ";") && carries?(s "maw")) throw-bale(s) s)
 
 defn gear-panel(ui s):
   on =: \(hash-map("color" if(carries?(s _) "#b85a1e" "#2c3442")))
-  one =: (fn [ui id x y] ui-button(ui str("gear-" id) vector(x y 118 25) get(SHOPS id).name on(id)))
-  ui =: one(one(one(one(one(one(ui "scout" 700 384) "mite" 822 384) "shade" 700 412) "hook" 822 412) "lamp" 700 440) "jet" 822 440)
+  one =: (fn [ui id x y] ui-button(ui str("gear-" id) vector(x y 76 25) get(SHOPS id).name on(id)))
+  ui =: one(one(one(one(one(one(one(ui "scout" 700 384) "mite" 782 384) "shade" 864 384) "hook" 700 412) "lamp" 782 412) "jet" 864 412) "maw" 700 440)
+  ui =: ui-button(ui "bale" [782 440 158 25] if(s.gear.maw str("丟鋼塊（" s.gear.maw.bales " 塊）") "丟鋼塊") {"disabled" not(s.gear.maw && (s.gear.maw.bales > 0))})
   ui =: ui-button(ui "clock" [700 474 118 26] "放一座鐘砲")
   ui =: ui-button(ui "throw" [822 474 118 26] if((s.gear.hook && (s.gear.hook.do != "back")) "放開繩子" "射出繩鉤") {"disabled" not(duels?(s))})
   =>: ui-button(ui-button(ui "flare" [700 502 118 26] "打照明彈") "jump" [822 502 118 26] "起跳" {"disabled" not(duels?(s))})

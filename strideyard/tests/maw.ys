@@ -1,0 +1,52 @@
+!ys-0
+
+# The crusher on a mech's back: it lifts wrecks from where they lie, makes bales of them, and throws them.
+
+s0 =: test-idle(test-init(1) 30)
+defn with-pack(s): test-idle(assoc-in(s ["gear" "on" "maw"] true) 1)
+defn wreck(s id a far kind="tank"):
+  m =: first(s.mechs)
+  q =: turn2(a 0 far)
+  =>: assoc(new-troop(s.heights kind 1 id (m.x + q.0) (m.z + q.1) a) "dead" 20)
+defn lying(s us): assoc-in(s ["salvage" "heaps"] us)
+
+box =: with-pack(test-idle(test-step(s0 {"pressed" ["5"]}) 30))
+fed =: lying(box vector(wreck(box 900 1 14) wreck(box 901 3 18 "car") wreck(box 902 4 60)))
+held =: test-idle(fed 130)
+eaten =: test-idle(fed 420)
+# (without the machines on wheels, which would take the others)
+filled =: test-idle(lying(assoc-in(box ["salvage" "eaters"] []) mapv(\(wreck(box (900 + _) _ 15)) range(5))) 900)
+hurt-one =: test-idle(assoc-in(fed ["mechs" 0 "balance"] 0.3) 280)
+unhurt =: test-idle(assoc-in(box ["mechs" 0 "balance"] 0.3) 280)
+
+# On its way a wreck never jumps, and it ends in the mouth of a mech that walks on.
+way =: vec(take(140 iterate(\(test-idle(_ 1)) test-idle(fed 105))))
+flown =: mapv(\(let([z _.gear.maw] if(z.food chewed(first(_.mechs) z) nil))) way)
+hop =: apply(max for([pair partition(2 1 flown) :when (first(pair) && second(pair) && (first(pair).id == second(pair).id))] v3-dist(v3(first(pair).x first(pair).y first(pair).z) v3(second(pair).x second(pair).y second(pair).z))))
+
+# Thrown at a foe, it hits and takes balance.
+foe =: test-idle(assoc(test-step(box {"pressed" ["b"]}) "auto" false "manual" false) 40)
+ready =: assoc-in(foe ["gear" "maw" "wait"] 0)
+thrown =: test-step(ready {"pressed" [";"]})
+mine =: \(filter((fn [b] (b.look == "bale")) _.shells))
+defn landing(s): let([to chest(s.foe) hits filterv(\(_.look == "bale") s.bursts)] if(empty?(hits) nil v3-dist(first(hits).at to)))
+near-hit =: first(keep(landing take(240 iterate(\(test-idle(assoc(_ "foe" thrown.foe) 1)) thrown))))
+
+# One pack at a time.
+jet =: test-step(box {"pressed" ["y"]})
+again =: with-pack(assoc-in(jet ["gear" "on" "jet"] false))
+bodies =: mapv(\(let([s with-pack(test-idle(test-step(s0 {"pressed" vector(str(_))}) 10))] vector(count(draw-gear(s)) s.gear.maw.bales))) range(1 9))
+
+=>: check(
+  expect("it starts with two bales" box.gear.maw.bales 2)
+  truthy("the nearest wreck hangs under the ring" some? held.gear.maw.food)
+  expect("and no longer lies there" count(held.salvage.heaps) 2)
+  expect("two near ones become two bales, the far one stays" [eaten.gear.maw.bales count(eaten.salvage.heaps)] [4 1])
+  expect("it holds four and leaves the rest" [filled.gear.maw.bales count(filled.salvage.heaps)] [4 3])
+  truthy("eating mends balance" \(_ > 0.15) (first(hurt-one.mechs).balance - first(unhurt.mechs).balance))
+  truthy(str("a wreck never jumps on its way, at most " hop " m a tick") \(_ < 0.7) hop)
+  expect("a key throws one" [thrown.gear.maw.bales count(mine(thrown))] [1 1])
+  truthy(str("it comes down " near-hit " m from the foe's chest") \(_ && (_ < 4.5)) near-hit)
+  expect("the jet takes its place" [carries?(jet "jet") carries?(jet "maw") jet.gear.maw] [true false nil])
+  expect("and the other way round" [carries?(again "jet") carries?(again "maw")] [false true])
+  expect("every body can wear it" every?(\((_.0 > 8) && (_.1 == 2)) bodies) true))

@@ -36,10 +36,11 @@ sickles and cannons whose acid stays on the ground, and the caterpillar (8), whi
 from its tail to its head, and every ring works out where it is on it. It has six real legs in front and five pairs of
 prolegs, and the rings between them run on rollers.
 
-Seven small things go with any mech. Five small houses make one each: 長纜索具 a hook on a rope (Q) that drags the
+Eight small things go with any mech. Six small houses make one each: 長纜索具 a hook on a rope (Q) that drags the
 other mech or a tree in, or pulls you to where it bit; 半晴傘行 an umbrella that stops shells and folds when it has had
 too many; 準點鐘錶行 a clock that stands on the ground (J), turns by whole minutes and fires once a round; 守夜燈具 a
-lantern on a pole, which brings the night with it, and flares (I); 跳蚤背具 a pack that makes 80 tonnes jump (Y). The
+lantern on a pole, which brings the night with it, and flares (I); 跳蚤背具 a pack that makes 80 tonnes jump (Y). 鐵胃回收 makes a crusher
+for the back, in the jet pack's place: its ring lifts wrecks close by, the drums press them into bales, and a bale can be thrown (;). The
 scout is from 青雀精工 and marks the other mech, and the mite from 蛻殼生技 walks on the hull and mends balance.
 
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
