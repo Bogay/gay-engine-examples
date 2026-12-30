@@ -42,10 +42,10 @@ too many; 準點鐘錶行 a clock that stands on the ground (J), turns by whole 
 lantern on a pole, which brings the night with it, and flares (I); 跳蚤背具 a pack that makes 80 tonnes jump (Y). The
 scout is from 青雀精工 and marks the other mech, and the mite from 蛻殼生技 walks on the hull and mends balance.
 
-0 calls the battleship that the yard was dug for, and sends it away again. The hull is rock's, the guns wren's and the
+0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
 its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
-the mech you fight, its big ones at the ground you click. A button changes who the camera follows.
+the mech you fight, its big ones, 77 metres of barrel, at the ground you click. A button changes the view: the ship, the ship from beside the mech, or the mech.
 
 Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
 and stands more, wren gets faster, rivet hits harder and drift hangs lighter. The one you fight has a level too.
@@ -94,7 +94,10 @@ makers side by side: put one together from the pieces of several there and take 
 - A level changes the numbers by `GROWTH` (`src/10-parts.ys`) and puts a kit on the part, a mesh of its own from
   `src/57-levels.ys`. The part itself is the same for all three.
 - `src/51-gear.ys` and `src/62-lamp-jet.ys` have what the small houses sell, and `src/61-gear-view.ys` how it is drawn.
-- `src/63-ship.ys` is the ship. Each engine keeps its own height over the ground under it, and the hull lies on what they
+- `src/31-land.ys` is the land round the yard, 3.5 kilometres in a coarse grid that the yard's fine one lies in, and
+  `src/66-land-view.ys` what stands on it: woods, the cranes that built the ship, and a town.
+- `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
+- `src/63-ship.ys` is the ship. It is worked out at a fifth of its size and slower, and shown five times as large. Each engine keeps its own height over the ground under it, and the hull lies on what they
   come to. Its feet step by the same rule as a mech's, and its guns are the mechs' guns with the same code.
 - `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
 - `src/58-cabins.ys` has a cockpit for every house.

@@ -4,15 +4,15 @@
 
 box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
 # [the last state, what each tick had of the ship]: all the states whole would take a gigabyte.
-defn slim(s): hash-map("ship" assoc(s.ship "guns" mapv(\(hash-map("seat" _.seat "fired" _.fired)) s.ship.guns)) "heights" s.heights)
+defn slim(s): hash-map("ship" assoc(s.ship "guns" mapv(\(hash-map("seat" _.seat "fired" _.fired)) s.ship.guns)) "heights" small-ground(s.heights))
 defn go-on(a _): let([s test-idle(a.0 1)] vector(s conj(a.1 slim(s))))
 defn run(s n): reduce(go-on vector(s vector(slim(s))) range(n))
 called =: test-step(box {"pressed" ["0"]})
-flown =: run(called 1400)
+flown =: run(called 1700)
 flight =: flown.1
-sank =: run(test-step(flown.0 {"pressed" ["9"]}) 1400)
+sank =: run(test-step(flown.0 {"pressed" ["9"]}) 2400)
 sinking =: sank.1
-rising =: run(test-step(sank.0 {"pressed" ["9"]}) 700).1
+rising =: run(test-step(sank.0 {"pressed" ["9"]}) 1150).1
 
 defn clear-of(s): s.ship.y - ground(s.heights s.ship.x s.ship.z)
 defn tilt(b): max(abs(b.rx) abs(b.rz))
@@ -22,7 +22,7 @@ defn least(f ss): apply(min map(f ss))
 # How far a foot that stands moves between two ticks, and how far the ship goes meanwhile.
 defn stood(a b): for([i range(SHIP-LEGS) :when ((get(a.feet i).do == "stand") && (get(b.feet i).do == "stand"))] v3-dist(get(a.feet i).at get(b.feet i).at))
 slides =: apply(max 0 mapcat(\(stood(_1.ship _2.ship)) sinking drop(1 sinking)))
-walked =: drop(800 sinking)
+walked =: drop(1350 sinking)
 
 # Two feet beside each other that are both in the air.
 defn both-up(b): filterv(\((get(b.feet _).do == "step") && some(partial(up? b) beside-foot(_))) range(SHIP-LEGS))
@@ -58,7 +58,7 @@ defn tightest(s):
         apply(min for([i range((SHIP-LEGS - 2))] between(get(all i) get(all (i + 2)))))
         apply(min for([i range(0 SHIP-LEGS 2)] between(get(all i) get(all (i + 1))))))
 defn every-nth(n ss): keep-indexed(\(if((mod(_1 n) == 0) _2 nil)) ss)
-looked =: mapv(tightest every-nth(12 concat(take-last(60 flight) sinking rising)))
+looked =: mapv(tightest every-nth(20 concat(take-last(60 flight) sinking rising)))
 defn room(k): apply(min map(\(get(_ k)) looked))
 
 foe =: test-idle(test-step(flown.0 {"pressed" ["b"]}) 40)
@@ -78,15 +78,20 @@ defn barrel-room(b):
 defn look-to(a _):
   s =: a.0
   t =: s.ship.t * 0.35
-  at =: v3((s.ship.x + (26 * clojure::math/sin(t))) 0 (s.ship.z + (26 * clojure::math/cos(t))))
+  at =: v3(((BIG * s.ship.x) + (130 * clojure::math/sin(t))) 0 ((BIG * s.ship.z) + (130 * clojure::math/cos(t))))
   n =: test-idle(assoc(s "manual" true "target" at) 6)
   =>: vector(n conj(a.1 barrel-room(n.ship)))
 swept =: reduce(look-to vector(flown.0 []) range(190)).1
 closest =: apply(min swept)
 
+# A click far off: the big guns shoot there, whatever is in the way of their barrels.
+told =: test-idle(assoc(flown.0 "manual" true "target" [60 0 -170]) 1)
+defn hits-of(s): map(\(hyp((_.at.0 - 60) (_.at.2 + 170))) filter(\(_.blast > 20) s.bursts))
+salvo =: mapcat(hits-of take(900 iterate(\(test-idle(_ 1)) ship-told(told flown.0))))
+
 gone =: test-step(flown.0 {"pressed" ["0"]})
 
-up =: drop(600 flight)
+up =: drop(1000 flight)
 low =: map(clear-of walked)
 =>: check(
   expect("nothing is there until it is called, and it leaves when it is told" [some?(box.ship) some?(called.ship) some?(gone.ship)] [false true false])
@@ -110,5 +115,6 @@ low =: map(clear-of walked)
   truthy(str("a leg keeps clear of the ones beside it, by " room(2)) \(_ > 0) room(2))
   truthy(str("and of the one across, by " room(3)) \(_ > 0) room(3))
   truthy(str("its barrels keep clear of the engines, the tower and the deck, by " closest) \(_ > 0) closest)
+  truthy(str("a shell of its big guns lands where it was told to " vec(salvo)) \(some(\(_ < 25) _)) salvo)
   truthy("its small guns shoot at the foe by themselves" some? some(\(some(\((_.seat.0 != 0) && _.fired) _.ship.guns)) battle))
   expect("and at nothing when there is no foe" some(\(some(\(_.fired) _.ship.guns)) flight) nil))

@@ -48,9 +48,6 @@ defn mechs-for(mode part gun arm hands lift hs):
     (mode == ALL): vector(new-hands("two" part gun arm hands lift -20 0 hs) new-hands("four" part gun arm hands lift 0 0 hs) new-hands("eight" part gun arm hands lift 22 0 hs))
     else: vector(new-hands((get({4 "box" 6 "bug"} mode) || get(KINDS mode)) part gun arm hands lift 0 0 hs))
 
-defn rnd01(i): clojure::math/sin(i * 127.1) * 43758.5453
-defn frac(v): v - floor(v)
-
 defn plant(hs i):
   x =: (frac(rnd01(i + 1)) * 150) - 75
   z =: (frac(rnd01(i + 300)) * 150) - 75
@@ -61,9 +58,9 @@ defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) rang
 defn init(env):
   hs =: heights-of(1)
   s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
-         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "dust" [] "prints" [] "shake" 0 "t" 0
+         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
-  =>: dress(apply(fx s concat(all-meshes() vector(ground-fx(hs)) sounds())))
+  =>: dress(apply(fx s concat(all-meshes() land-meshes() vector(ground-fx(hs) land-fx()) sounds())))
 
 # Sounds made of a falling note and noise. fall: how quick the note drops, dull: how much the noise is smoothed.
 defn thud(name secs hz fall die hiss dull):
@@ -339,7 +336,7 @@ defn after-shots(s dt):
               mapcat(\(blown(s _)) whirl))
   scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on) && not(_.pool)) hits))
   pools =: filterv(\(_.age < _.life) concat(map(\(assoc(_ "age" (_.age + dt))) s.pools) map(partial(pool-of s.heights) filter(\(_.pool) hits))))
-  s2 =: assoc(s "pools" vec(take-last(10 pools)) "bursts" hits "shells" filterv(\(not(_.hit) && (_.gone < 260)) flown)
+  s2 =: assoc(s "pools" vec(take-last(10 pools)) "bursts" hits "shells" filterv(\(not(_.hit) && (_.gone < (_.reach || 260))) flown)
           "waves" filterv(\(_.age < 3) concat(map(\(assoc(_ "age" (_.age + dt))) s.waves) new))
           "dust" vec(take-last(150 concat(s.dust clouds))) "prints" vec(take-last(60 concat(s.prints scars)))
           "trees" if(empty?(hits) s.trees mapv(partial(down-by new) s.trees))
@@ -451,13 +448,13 @@ defn follow(s in dt):
   up =: if(get-in(GUNS [s.gun "float"]) 2.5 0)
   foe =: if(s.foe vector(s.foe.x (s.foe.y * 0.9) s.foe.z) nil)
   all =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) vector(0 (up * n) 0) s.mechs) (1.0 / n))
-  mid =: cond((s.ship && s.watch) v3(s.ship.x (s.ship.y * 0.8) s.ship.z) foe v3-lerp(all foe 0.42) true all)
+  mid =: cond((s.ship && (s.watch == "ship")) v3((BIG * s.ship.x) (BIG * s.ship.y * 0.85) (BIG * s.ship.z)) foe v3-lerp(all foe 0.42) true all)
   c =: s.cam
   held =: s.drag && in.mouse.down && not(s.inside)
   =>: assoc(c "at" v3-lerp(c.at mid min(1 (dt * 3)))
         "yaw" if(held (c.yaw - (in.mouse.dx * 0.006)) c.yaw)
         "pitch" if(held clamp((c.pitch + (in.mouse.dy * 0.005)) 0.03 1.4) c.pitch)
-        "dist" if(s.inside c.dist clamp((c.dist * (1 + (0.1 * clamp(in.mouse.wheel -3 3)))) 9 if(s.ship 130 90))))
+        "dist" if(s.inside c.dist clamp((c.dist * (1 + (0.1 * clamp(in.mouse.wheel -3 3)))) 9 if((s.ship && (s.watch == "ship")) 1300 160))))
 
 # ---- the panel and the keys ----
 
@@ -658,7 +655,10 @@ defn over-ground?(m): (m.x > 236) && not((m.x > 688) && (m.y < 354))
 defn point-at(s x y):
   ray =: cam3-ray(camera(s) x y SW SH)
   hit =: first(filter(\(under?(s ray _)) range(4 190 1.5)))
-  =>: ray3-at(ray (hit || 90))
+  # Further out it is enough to look every so often, and closer once the ray has gone under.
+  far =: if((hit || not(s.ship)) hit first(filter(\(under?(s ray _)) take(120 iterate(\(_ * 1.022) 190)))))
+  hit =: if((far && not(hit)) first(filter(\(under?(s ray _)) range((far * 0.976) (far * 1.01) (far * 0.003)))) hit)
+  =>: ray3-at(ray (hit || far || 90))
 # Where the pilot's eyes meet the ground: what the gun goes for.
 defn along-eyes(s):
   ray =: ray3(s.pilot.eye from-angles(s.pilot.to.0 s.pilot.to.1))
