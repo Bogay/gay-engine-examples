@@ -55,7 +55,7 @@ shoots at them, and so do the ship and the clock turrets. When the last one is b
 There is a town by the yard, and all of it can come down. Shells stop at its walls, so it is cover too; a mech goes through the houses, the
 troops drive round them, and the fuel tanks blow up. Start over puts it up again.
 
-The minus key brings a fortress up out of the sand north of the yard, and sends it under again. Three masts outside of it carry a shield: no shell gets in
+The minus key brings an outpost up out of the sand north of the yard, and sends it under again. Three masts outside of it carry a shield: no shell gets in
 while two of them stand, but feet do. Four guns stand on its towers, and over its keep floats one that nothing holds. It shoots at the ship when that is there.
 When both blocks of the core inside the keep are broken, the rest goes up. Left to itself your mech goes for the masts, then for the guns, then through the
 gate. Troops that are called while it is up come out of that gate.

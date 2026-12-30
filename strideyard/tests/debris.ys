@@ -1,0 +1,54 @@
+!ys-0
+
+# Pieces of a broken house: the blast throws them, by how hard and how near it was; they bounce, stop at walls, lie still, and get up again.
+
+start =: test-init(1)
+hs =: start.heights
+town =: start.town
+h =: get(town.houses 5)
+defn middling(vs): apply(+ vs) / count(vs)
+defn speed(blast away):
+  at =: block-at(h 0)
+  =>: middling(mapv(\(v3-len(_.vel)) bits-of(h vector(blow-of(assoc(fuel-burst(v3-add(at v3(0 0 (- away)))) "blast" blast))) 0)))
+
+# A block that has lost its hold, with a blast at its foot and without.
+defn dropped(blows): whole-of(h blows 12)
+side =: v3-add(block-at(h 12) [-4 -2 0])
+thrown =: dropped(vector(blow-of(assoc(fuel-burst(side) "blast" 8))))
+calm =: dropped([])
+
+# One bit alone on open ground, thrown up and along: [piece ticks bounces].
+bit =: hash-map("kind" "bit" "at" v3(0 (ground(hs 0 20) + 6) 20) "vel" [6 2 0] "rot" [1 0.4 0.7] "spin" [2 0 -3] "size" 1 "coat" [1 1 1])
+defn on(r _): if((r.0.do == "rest") r let([p fly-piece(hs town [] 0.016667 r.0)] vector(p (r.1 + 1) (r.2 + if(((r.0.vel.1 < 0) && (p.vel.1 > 0.5)) 1 0)) max(r.3 (ground(hs p.at.0 p.at.2) - p.at.1)))))
+settled =: reduce(on vector(bit 0 0 -9) range(600))
+stay =: at-rest(hs settled.0)
+
+# At a wall that stands: it comes back.
+door =: block-at(h 0)
+at-wall =: assoc(bit "at" v3-add(door v3(0 0 -5)) "vel" [0 3 14])
+back =: reduce((fn [p _] fly-piece(hs town [] 0.016667 p)) at-wall range(30))
+
+# What lies there: a blast beside it lifts it, one far off doesn't, and a foot kicks it.
+littered =: assoc(town "rubble" vector(stay))
+defn after(blow): step-debris(hs littered vector(blow) 0.016667 [] [])
+defn off(d): v3-add(stay.at v3(d 0 0))
+shell-near =: after(blow-of(assoc(fuel-burst(off(-3)) "blast" 4)))
+shell-far =: after(blow-of(assoc(fuel-burst(off(-40)) "blast" 4)))
+foot-near =: after(stamp-blow(vector(off(-1.5) 1 0)))
+crowd =: step-debris(hs assoc(town "pieces" vec(repeat(200 bit))) [] 0.016667 [] [])
+
+=>: check(
+  truthy(str("a bigger blast throws them faster, " fixed1(speed(9 4)) " against " fixed1(speed(2 4)) " m a second") \(_) (speed(9 4) > (1.5 * speed(2 4))))
+  truthy(str("and a nearer one too, " fixed1(speed(5 2)) " against " fixed1(speed(5 7))) \(_) (speed(5 2) > (1.5 * speed(5 7))))
+  truthy(str("a whole block is pushed away as it comes down, " fixed1(thrown.vel.0) " m a second") \(_ > 2) (thrown.vel.0 - calm.vel.0))
+  truthy(str("a bit bounces, " settled.2 " times") \(_ >= 1) settled.2)
+  expect("and comes to rest" settled.0.do "rest")
+  truthy(str("after " settled.1 " ticks, " fixed1((settled.0.at.0 - 0)) " m on") \(_ < 400) settled.1)
+  truthy("it never sinks into the ground" \(_ <= 0) settled.3)
+  truthy("a wall sends it back" \(_ < 0) back.vel.2)
+  expect("no bit is inside a wall" walled?(town back.at) false)
+  expect("a blast beside it lifts what lies there" [count(shell-near.pieces) count(shell-near.rubble) shell-near.changed] [1 0 true])
+  truthy("away from it and up" \((_.0 > 0) && (_.1 > 0)) get-in(shell-near.pieces [0 "vel"]))
+  expect("one far off leaves it" [count(shell-far.pieces) count(shell-far.rubble) shell-far.changed] [0 1 false])
+  expect("a foot kicks it" count(foot-near.pieces) 1)
+  expect("of too many the oldest lie down" [count(crowd.pieces) (count(crowd.rubble) - count(town.rubble))] [160 40]))

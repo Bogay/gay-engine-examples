@@ -1,0 +1,98 @@
+!ys-0
+
+# What becomes of a block that breaks: pieces that fly as hard as they were pushed, bounce, slide and come to rest, and that
+# the next blast, or a foot beside them, sends off again.
+# A piece is a "bit", or a whole block (its `kind`) that has lost its hold and goes to bits where it lands.
+# A blow is [where, how far it reaches, how hard, is it a foot?, which way it was going]; how hard is 99 when nothing stands it.
+
+GRAVITY =: 18
+# A bit's middle over the ground when it lies, for one of size 1, and how much of its speed is left after a bounce: up, and along.
+BIT-UP =: 0.17
+BOUNCE =:: [0.34, 0.66]
+MOST-PIECES =: 160
+# How many bits a block goes to; how heavy a whole one is beside a bit.
+INTO =:: {fortgun: 5, fortmain: 9}
+HEAVY =: 0.5
+
+# How fast something at `at` is thrown, and where to, by one blow: away from it, a little up, and along with what struck it.
+defn kick(at blow):
+  d =: v3-sub(at blow.0)
+  far =: v3-len(d)
+  soft =: blow.2 == 99
+  reach =: if(soft (blow.1 + 1.5) (blow.1 * 1.9))
+  fast =: if(soft 3.4 min(24 (5.4 * sqrt(blow.2))))
+  k =: 1 - (far / reach)
+  =>: if((k <= 0) [0 0 0] v3-add(v3-scale(v3-norm(v3-add(v3-norm(v3-add(d [0.001 0.001 0])) [0 0.45 0])) (fast * k)) v3-scale((blow.4 || [0 0 0]) k)))
+defn pushed(blows at): reduce(\(v3-add(_1 kick(at _2))) [0 0 0] blows)
+
+# How it turns: it rolls the way it goes.
+defn rolling(v k a): v3((v.2 * k) (3 * (a - 0.5) * k) (v.0 * -1 * k))
+
+defn bits-of(h blows i):
+  at =: block-at(h i)
+  =>: mapv((fn [k]
+        let([a frac(rnd01((i * 7) + k + at.0)) b frac(rnd01((i * 11) + k + at.2)) p v3-add(at v3((2.4 * (a - 0.5)) (1.2 * (k - 1)) (2.4 * (b - 0.5)))) push pushed(blows p) loose (1.5 + (0.25 * v3-len(push)))
+             vel v3-add(v3-scale(push (0.75 + (0.5 * a))) v3((loose * 2 * (b - 0.5)) (loose * b) (loose * 2 * (a - 0.5))))]
+          hash-map("kind" "bit" "at" p "vel" vel "rot" v3((a * 6) (b * 6) 0) "spin" rolling(vel 0.7 b) "size" (0.8 + (0.7 * b)) "coat" h.coat))) range(3))
+
+defn whole-of(h blows i):
+  at =: block-at(h i)
+  a =: frac(rnd01(i + h.at.0))
+  vel =: v3-add(v3-scale(pushed(blows at) HEAVY) v3((1.6 * (a - 0.5)) 0 (1.6 * (frac((a * 3)) - 0.5))))
+  =>: hash-map("kind" get(h.kinds i) "at" at "vel" vel "rot" v3(0 h.turn 0) "spin" v3-add(rolling(vel 0.14 a) v3((0.8 * (frac((a * 5)) - 0.5)) 0 (0.8 * (frac((a * 7)) - 0.5)))) "size" 1 "coat" h.coat)
+
+# What a whole block goes to when it lands: the harder it comes down, the further the bits jump.
+defn shards(hs p):
+  n =: get(INTO p.kind 3)
+  hard =: abs(p.vel.1)
+  =>: mapv((fn [k]
+        let([a frac(rnd01(k + p.at.0)) b frac(rnd01(k + p.at.2)) way (((k + a) * 6.28318) / n) out (hard * (0.18 + (0.3 * b))) wide if((n > 3) (n * 0.45) 1)
+             x (p.at.0 + (wide * clojure::math/sin(way))) z (p.at.2 + (wide * clojure::math/cos(way))) vel v3(((p.vel.0 * 0.6) + (out * clojure::math/sin(way))) (hard * (0.15 + (0.25 * a))) ((p.vel.2 * 0.6) + (out * clojure::math/cos(way))))]
+          hash-map("kind" "bit" "at" v3(x (ground(hs x z) + 0.4) z) "vel" vel "rot" v3((a * 6) (b * 6) 0) "spin" rolling(vel 0.7 b) "size" (1 + b) "coat" p.coat))) range(n))
+
+# To the nearest half turn, so that it comes to lie on one of its two broad sides.
+defn flat-of(a): 3.14159 * floor(((a / 3.14159) + 0.5))
+defn turned-flat(rot k): v3(lerp(rot.0 flat-of(rot.0) k) rot.1 lerp(rot.2 flat-of(rot.2) k))
+
+# One piece a tick later. Quick enough it jumps again when it lands; else it slides, turns flat and stops. `do`: "land" for a whole block that is down, "rest" for a bit that has stopped.
+defn fly-piece(hs town blows dt p):
+  bit =: p.kind == "bit"
+  vel =: if(empty?(blows) p.vel v3-add(p.vel v3-scale(pushed(blows p.at) if(bit 1 HEAVY))))
+  vel =: v3-sub(vel v3(0 (GRAVITY * dt) 0))
+  at =: v3-add(p.at v3-scale(vel dt))
+  # A bit doesn't go through a wall that stands: it comes back from it.
+  wall =: bit && ((abs(vel.0) + abs(vel.2)) > 1) && walled?(town at) && not(walled?(town p.at))
+  at =: if(wall v3(p.at.0 at.1 p.at.2) at)
+  vel =: if(wall v3((vel.0 * -0.35) vel.1 (vel.2 * -0.35)) vel)
+  low =: ground(hs at.0 at.2) + if(bit (BIT-UP * p.size) 1.2)
+  rot =: v3-add(p.rot v3-scale(p.spin dt))
+  =>: cond(
+        ((at.1 > low) || (vel.1 > 0)) assoc(p "at" at "vel" vel "rot" rot)
+        not(bit) assoc(p "at" at "vel" vel "do" "land")
+        (vel.1 < -2.6) assoc(p "at" v3(at.0 low at.2) "vel" v3((vel.0 * BOUNCE.1) (vel.1 * -1 * BOUNCE.0) (vel.2 * BOUNCE.1)) "rot" rot "spin" v3-scale(p.spin 0.6))
+        true let([slow (1 - min(1 (dt * 4))) v v3((vel.0 * slow) 0 (vel.2 * slow)) r turned-flat(p.rot min(1 (dt * 9)))]
+          assoc(p "at" v3(at.0 low at.2) "vel" v "rot" r "spin" [0 0 0] "do" if(((hyp(v.0 v.2) < 0.5) && ((abs(r.0 - flat-of(r.0)) + abs(r.2 - flat-of(r.2))) < 0.2)) "rest" nil))))
+
+# As it lies there, in the list that is drawn once.
+defn at-rest(hs p): hash-map("at" v3(p.at.0 (ground(hs p.at.0 p.at.2) + (BIT-UP * p.size)) p.at.2) "rot" turned-flat(p.rot 1) "size" p.size "coat" p.coat)
+
+# What lies there and is pushed hard enough gets up again.
+STIRS =: 1.6
+defn stirred(blows r):
+  v =: pushed(blows r.at)
+  =>: if((v3-len(v) < STIRS) nil assoc(r "kind" "bit" "vel" v3-scale(v (1.3 / r.size)) "spin" rolling(v 0.8 frac(rnd01(r.at.0)))))
+defn near-blow?(blows r): boolean(some(\((abs((_.0.0 - r.at.0)) < (_.1 * 2)) && (abs((_.0.2 - r.at.2)) < (_.1 * 2))) blows))
+
+# All of them: {pieces, rubble, whether what lies there has changed, the whole blocks that came down}.
+defn step-debris(hs t blows dt broken fallen):
+  up =: if((empty?(blows) || empty?(t.rubble)) [] filterv(some? mapv(\(if(near-blow?(blows _) stirred(blows _) nil)) t.rubble)))
+  lies =: if(empty?(up) t.rubble let([went set(map(\(_.at) up))] filterv(\(not(contains?(went _.at))) t.rubble)))
+  moved =: mapv(partial(fly-piece hs t blows dt) t.pieces)
+  down =: filterv(\(_.do == "land") moved)
+  still =: filterv(\(_.do == "rest") moved)
+  flying =: vec(concat(if((empty?(down) && empty?(still)) moved filterv(\(nil?(_.do)) moved)) mapcat(partial(shards hs) down) up broken fallen))
+  # When there are too many, the oldest lie down at once.
+  over =: max(0 (count(flying) - MOST-PIECES))
+  rests =: concat(still take(over flying))
+  same =: empty?(up) && empty?(rests)
+  =>: hash-map("pieces" if((over > 0) subvec(flying over) flying) "rubble" if(same t.rubble vec(take-last(240 concat(lies map(partial(at-rest hs) rests))))) "changed" not(same) "down" down)
