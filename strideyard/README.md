@@ -145,6 +145,11 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
 - `assets/skin-*.png` is the makers' paint, made by `tools/strideyard_skins.py`.
+- `src/71-debris.ys` is what becomes of a block that breaks, `src/77-weather.ys` the day and the sand, `src/78-salvage.ys` and `src/80-maw.ys` the
+  machines that eat wrecks, and `src/81-fort.ys` the outpost.
+- `src/83-halo.ys` lets what shines spread its light, and nothing else.
+- `src/84-shots.ys` has the shells, `src/85-arms-work.ys` what the arms do to the trees, `src/86-commands.ys` the panel and the keys and
+  `src/87-aim.ys` the mouse. `main.ys` puts them all in order, once a tick.
 - The view only draws the pose that these worked out.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and

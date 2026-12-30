@@ -1,0 +1,83 @@
+!ys-0
+
+# ---- shells: they fly along the barrel until they meet the ground ----
+
+defn new-shells(m):
+  g =: shot-of(m)
+  n =: g.shots || 1
+  make =: if(g.torso last(get-in(m ["arms" m.using "make"])) nil)
+  one =: hash-map("at" m.fired.at "side" side-of(m) "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" g.blast "speed" (g.speed || 170) "make" make "pool" g.pool "hit" false)
+  =>: mapv(\(assoc(one "dir" v3-norm(v3-add(m.fired.dir spread(m.fired.dir n _))))) range(n))
+# The first of a handful goes straight, and the others round it.
+defn spread(dir n i):
+  a =: i * (6.28318 / max(1 (n - 1)))
+  side =: v3-norm(v3-cross([0 1 0] dir))
+  =>: if((i == 0) [0 0 0] v3-add(v3-scale(side (0.05 * clojure::math/cos(a))) v3-scale(v3-cross(dir side) (0.03 * clojure::math/sin(a)))))
+
+# In short strides, so that a quick shell doesn't pass through a hill.
+defn fly(hs town mechs dt b): reduce((fn [b i] fly-on(hs town mechs ((b.speed * dt) / 4) b)) b range(4))
+defn fly-on(hs town mechs far b):
+  at =: v3-add(b.at v3-scale(b.dir far))
+  # One that was lobbed bends down as it goes.
+  b =: if(b.fall assoc(b "dir" v3-sub(b.dir v3(0 (b.fall * far) 0))) b)
+  g =: ground(hs at.0 at.2)
+  on =: if(b.hit nil met(mechs b.side at 0))
+  # The shield of the outpost stops what comes in from outside, and lets its own out. A `fuse` lets a shell burst in the air.
+  stop =: (town.ward && (b.side != 1) && in-ward?(town.ward at) && not(in-ward?(town.ward b.at))) || (b.fuse && (b.gone >= b.fuse))
+  =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) cond(stop assoc(b "at" at "hit" true "wall" true "ward" not(b.fuse)) (at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) walled?(town at) assoc(b "at" at "hit" true "wall" true) true assoc(b "at" at "gone" (b.gone + far))))
+
+# Acid stays where it was spat, and whoever stands in it loses balance every half second.
+POOL-LIFE =: 5
+defn pool-of(hs b): hash-map("at" put-foot(hs vector(b.at.0 b.at.2)) "rot" let([n ground-up(hs b.at.0 b.at.2)] vector(n.2 0 (- n.0))) "r" b.pool "side" b.side "age" 0 "life" POOL-LIFE)
+defn soaks(mechs pools dt): for([k range(count(mechs)) p pools :when soaked?(get(mechs k) p dt)] vector(k [0 0 1] (0.012 * p.r) chest(get(mechs k)) true))
+defn soaked?(m p dt): not(m.down) && (side-of(m) != p.side) && (hyp((m.x - p.at.0) (m.z - p.at.2)) < (p.r + 1.6)) && (floor((p.age * 2)) != floor(((p.age - dt) * 2)))
+
+defn puffs(at n fast r life a): mapv(partial(cloud at n fast r life a) range(n))
+defn cloud(at n fast r life a i):
+  w =: (i * 6.2832) / n
+  v =: fast * (0.6 + (0.6 * frac(rnd01((i + at.0)))))
+  =>: hash-map("at" v3-add(at [0 0.3 0]) "v" vector((v * clojure::math/sin(w)) (fast * 0.35 * frac(rnd01((i + 9 + at.2)))) (v * clojure::math/cos(w))) "r" r "age" 0 "life" life "a" a)
+
+defn wave-of(at push r fire): hash-map("at" at "push" push "r" r "fire" fire "age" 0)
+
+defn down-by(waves tree):
+  hit =: first(filter(\(_.fire && (hyp((_.at.0 - tree.at.0) (_.at.2 - tree.at.2)) < _.r)) waves))
+  =>: if((hit && not(tree.down))
+        assoc(tree "down" true "rot" vector(1.45 clojure::math/atan2((tree.at.0 - hit.at.0) (tree.at.2 - hit.at.2)) 0))
+        tree)
+
+# Everything a shot does to the yard: [state effects...].
+defn after-shots(s dt):
+  shots =: filterv(\(_.fired) s.mechs)
+  fell =: filterv(\(_.fell) s.mechs)
+  flown =: mapv(partial(fly s.heights s.town s.mechs dt) concat(s.shells mapcat(new-shells shots)))
+  hits =: filterv(\(_.hit) flown)
+  big =: filterv(giant? shots)
+  under =: \(put-foot(s.heights vector(_.fired.at.0 _.fired.at.2)))
+  new =: vec(concat(map(\(assoc(wave-of(_.at (0.09 * _.blast) _.blast true) "acid" some?(_.pool))) filter(\(not(_.quiet)) hits))
+           map(\(wave-of(under(_) 1.1 0 false)) big) map(\(wave-of(put-foot(s.heights vector(_.x _.z)) 0.6 0 false)) fell)))
+  slide =: filterv(sliding? s.mechs)
+  whirl =: filterv(\(giant?(_) && (abs(_.vhead) > 0.5)) s.mechs)
+  clouds =: concat(mapcat(\(puffs(_.at if((_.blast > 5) 18 6) (_.blast * 1.5) (_.blast * 0.4) 1.3 0.5)) hits)
+              mapcat(\(puffs(under(_) 14 12 2.2 1 0.35)) big)
+              mapcat(\(puffs(put-foot(s.heights vector(_.x _.z)) 22 11 1.8 1.2 0.5)) fell)
+              mapcat((fn [m] map(\(first(puffs(get-in(m ["feet" _ "at"]) 1 2 1.3 0.8 0.4))) m.on)) slide)
+              mapcat(\(blown(s _)) whirl))
+  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on) && not(_.wall) && not(_.pool)) hits))
+  pools =: filterv(\(_.age < _.life) concat(map(\(assoc(_ "age" (_.age + dt))) s.pools) map(partial(pool-of s.heights) filter(\(_.pool) hits))))
+  s2 =: assoc(s "pools" vec(take-last(10 pools)) "bursts" hits "sparks" vec(concat(filter(\(_.age < 0.25) map(\(assoc(_ "age" (_.age + dt))) s.sparks)) map(\(hash-map("at" _.at "r" (0.6 + (0.5 * _.blast)) "age" 0)) filter(\(_.quiet) hits)))) "shells" filterv(\(not(_.hit) && (_.gone < (_.reach || 260))) flown)
+          "waves" filterv(\(_.age < 3) concat(map(\(assoc(_ "age" (_.age + dt))) s.waves) new))
+          "dust" vec(take-last(150 concat(s.dust clouds))) "prints" vec(take-last(60 concat(s.prints scars)))
+          "trees" if(empty?(hits) s.trees mapv(partial(down-by new) s.trees))
+          "shake" max(s.shake if((empty?(big) && empty?(fell)) 0 0.55) if(some(\(_.blast > 5) hits) 0.3 0)))
+  =>: concat(vector(s2)
+        if(empty?(shots) [] [if(empty?(big) {"sound" "shot" "volume" 0.5} {"sound" "boom"})])
+        if(empty?(hits) [] [{"sound" "boom" "pitch" 0.7 "volume" 0.45}])
+        if(empty?(fell) [] [{"sound" "boom" "pitch" 0.55}]))
+
+# The wind of a big gun that swings lifts sand on the side it moves to.
+defn blown(s m):
+  a =: m.head + (s.t * 9)
+  p =: put-foot(s.heights vector((m.x + (11 * clojure::math/sin(a))) (m.z + (11 * clojure::math/cos(a)))))
+  k =: m.vhead * 5
+  =>: vector(hash-map("at" p "v" vector((k * clojure::math/cos(a)) 0.6 (- (k * clojure::math/sin(a)))) "r" 1.1 "age" 0 "life" 0.9 "a" 0.22))

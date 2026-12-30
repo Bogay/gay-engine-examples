@@ -1,0 +1,59 @@
+!ys-0
+
+# ---- aiming with the mouse or a finger: a tap fires, a drag turns the camera ----
+
+# Not where a button is, or a tap on it would fire at the ground behind it as well.
+defn over-yard?(s m): not(ui-over?(s.ui)) && if(s.inside ((m.y < 472) && (m.y > if((m.x < 176) 138 46))) over-ground?(m))
+defn over-ground?(m): (m.x > 236) && (m.x < 688)
+
+# Where the line from the eye through the pointer meets the ground.
+defn point-at(s x y):
+  ray =: cam3-ray(camera(s) x y SW SH)
+  hit =: first(filter(\(under?(s ray _)) range(4 190 1.5)))
+  # Further out it is enough to look every so often, and closer once the ray has gone under.
+  far =: if((hit || not(s.ship)) hit first(filter(\(under?(s ray _)) take(120 iterate(\(_ * 1.022) 190)))))
+  hit =: if((far && not(hit)) first(filter(\(under?(s ray _)) range((far * 0.976) (far * 1.01) (far * 0.003)))) hit)
+  =>: ray3-at(ray (hit || far || 90))
+# Where the pilot's eyes meet the ground: what the gun goes for.
+defn along-eyes(s):
+  ray =: ray3(s.pilot.eye from-angles(s.pilot.to.0 s.pilot.to.1))
+  =>: ray3-at(ray (first(filter(\(under?(s ray _)) range(4 190 2))) || 90))
+
+defn under?(s ray t):
+  p =: ray3-at(ray t)
+  =>: p.1 <= ground(s.heights p.0 p.2)
+
+defn point(s in):
+  m =: in.mouse
+  press =: if(m.pressed if(over-yard?(s m) [m.x m.y] nil) s.press)
+  # While the camera is with the trucks a click is no order.
+  tap =: m.released && s.press && (s.watch != "trade") && (hyp((m.x - s.press.0) (m.y - s.press.1)) < 7)
+  hover =: s.manual && (s.watch != "trade") && not(s.inside) && not(s.lock) && not(m.down) && over-yard?(s m) && not(zero?(hyp(m.dx m.dy)))
+  s2 =: assoc(s "press" press)
+  # A tap on the other mech keeps the aim on it until something else is tapped or the pilot looks away.
+  foe? =: tap && on-foe?(s m.x m.y)
+  s3 =: if((tap || hover) assoc(s2 "target" if(foe? chest(s.foe) point-at(s m.x m.y)) "manual" true "lock" boolean(foe?)) s2)
+  # The pilot looks at what was tapped, and the gun follows the eyes.
+  s3 =: if((tap && s.inside) assoc(s3 "pilot" assoc(s.pilot "to" eyes-to(s.pilot.eye s3.target))) s3)
+  close =: foe? && some(\(away(_ s.foe) < 9) s.mechs)
+  s3 =: if(close order-smash(s3) s3)
+  used =: if((tap && not(foe?)) use-arms(s3 m.x m.y) vector(s3 not(tap)))
+  =>: if(used.1 used.0 order-fire(used.0))
+
+defn on-foe?(s x y):
+  if s.foe:
+    then:
+      ray =: cam3-ray(camera(s) x y SW SH)
+      to =: v3-sub(chest(s.foe) ray3-at(ray 0))
+      way =: v3-sub(ray3-at(ray 1) ray3-at(ray 0))
+      along =: v3-dot(to way)
+      =>: (along > 0) && (v3-len(v3-sub(to v3-scale(way along))) < (2.6 + (along * 0.025)))
+    else: false
+
+# With the aim kept on the other one, the target goes where it goes, and the pilot's eyes too.
+defn hold-aim(s):
+  if (s.lock && s.foe):
+    then:
+      c =: chest(s.foe)
+      =>: if(s.inside assoc(s "target" c "pilot" assoc(s.pilot "to" eyes-to(s.pilot.eye c))) assoc(s "target" c))
+    else: if((s.inside && s.manual) assoc(s "target" along-eyes(s)) s)
