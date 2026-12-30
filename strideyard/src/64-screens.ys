@@ -21,26 +21,38 @@ defn body-mat(m): if(armed?(m) turret-mat(m) m.mat)
 defn working-at(m):
   ends =: mapv(\(last(_.pts)) filter(\(seq(_.pts)) take(2 m.arms)))
   =>: if(seq(ends) v3-scale(reduce(v3-add ends) (1 / count(ends))) nil)
-# How far before the seat and behind it the cameras are, past whatever each body carries there.
-CAMERAS =:: {seat: [1.7, 2.3], torso: [3.1, 4.2], twin: [2.6, 3], giant: [3.4, 6], rings: [3, 5], mantis: [2.4, 5], none: [4.4, 3]}
-# The one for the hands never looks back, so ahead is always up in its picture.
-defn eye-of(m id):
+# How far before the seat and behind it the cameras are, past whatever each body carries there, and how high that before it is:
+# with the great gun it hangs under the barrel.
+CAMERAS =:: {seat: [1.7, 2.3], torso: [3.1, 4.2], twin: [2.6, 3], giant: [2.6, 6, -4.1], rings: [3, 5], mantis: [2.4, 5], none: [4.4, 3]}
+# That behind a train is on its last link, out from under its gun. The one for the hands looks down and ahead, and leans only a
+# little to the side: ahead is always up in its picture, and the feet stay in it when the arms reach far out.
+defn eye-of(s id):
+  m =: first(s.mechs)
   seat =: m4-apply(cabin-mat(m) [0 0 0])
   yaw =: cabin-yaw(m)
   f =: v3(clojure::math/sin(yaw) 0 clojure::math/cos(yaw))
   out =: get(CAMERAS m.gun [2.5 3])
-  if (id == "back"):
-    then: vector(v3-add(seat v3-add(v3-scale(f (- out.1)) [0 0.9 0])) v3-add(seat v3-add(v3-scale(f (-10 - out.1)) [0 -1.4 0])) 66)
+  cond:
+    ((id == "back") && long?(s.mode)):
+      tail =: last(s.mechs)
+      g =: v3((- clojure::math/sin(tail.yaw)) 0 (- clojure::math/cos(tail.yaw)))
+      from =: v3-add(v3(tail.x tail.y tail.z) v3-add(v3-scale(g 3) [0 0.7 0]))
+      =>: vector(from v3-add(from v3-add(v3-scale(g 10) [0 -1.6 0])) 66)
+    (id == "back"): vector(v3-add(seat v3-add(v3-scale(f (- out.1)) [0 0.9 0])) v3-add(seat v3-add(v3-scale(f (-10 - out.1)) [0 -1.4 0])) 66)
     else:
-      at =: working-at(m) || v3-add(v3(m.x (seat.1 - 3) m.z) v3-scale(f 2.5))
-      from =: v3-add(seat v3-add(v3-scale(f out.0) [0 0.5 0]))
-      =>: vector(from v3-add(at v3-scale(f max(0.4 (0.6 - v3-dot(v3-sub(at from) f))))) 66 v3-add(f [0 1 0]))
+      from =: v3-add(seat v3-add(v3-scale(f out.0) v3(0 get(out 2 0.5) 0)))
+      to =: v3-sub((working-at(m) || v3(m.x (seat.1 - 3) m.z)) from)
+      side =: v3(f.2 0 (- f.0))
+      down =: max(3 (- to.1))
+      ahead =: clamp((v3-dot(to f) + 0.4) (0.15 * down) (0.4 * down))
+      across =: clamp(v3-dot(to side) (-0.3 * down) (0.3 * down))
+      =>: vector(from v3-add(from v3-add(v3-scale(f ahead) v3-add(v3-scale(side across) v3(0 (- down) 0)))) 86 v3-add(f [0 1 0]))
 
 # The yard as the camera shows it. So small a picture leaves out what is too far to make out and how trees bend, and the one for the hands, which
 # looks at the ground, also what flies or drives by.
 defn picture-of(s id):
   m =: first(s.mechs)
-  e =: eye-of(m id)
+  e =: eye-of(s id)
   far =: if((id == "back") 90 30)
   near? =: (fn [at] (hyp((m.x - at.0) (m.z - at.1)) < far))
   cam =: merge(camera(s) hash-map("camera3d" e.0 "target" e.1 "up" (e.3 || [0 1 0]) "fov" e.2 "near" 0.1))
