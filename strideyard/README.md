@@ -59,6 +59,11 @@ other saws through it, then it takes the branches off, lifts the log over its he
 town, which pays for them. Trees that lie about after a fight will do as well. Click a tree or the sawmill to send it there, or press E for the nearest tree (the
 sawmill, once the rack is full); W A S D takes over. A small tree grows beside every stump. What the big mech carried waits for it at home.
 
+] gives the small one other tools, for the round field east of the yard: a drum of tines that breaks the ground, a hand that sows and picks, and a crate on its
+back. Left to itself it sows what is bare, picks what is ripe and brings a full crate to the cold store at the field's edge, which pays for it. H picks the crop:
+冷光麥 is quick, 扇菜 is slow and brings the most, 沙瓜 is between them. Nothing grows dry: the long arm that turns over the field waters what it passes, and
+stands still in a sand storm. Click a patch or the store to send it there, or press E for the nearest patch.
+
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
 its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
@@ -143,6 +148,8 @@ makers side by side: put one together from the pieces of several there and take 
   gun and the ring gun. `tests/tops.ys` checks that every hull and gun has its meshes and its lamps.
 - `src/95-worker.ys` is the small machine's work and the sawmill, `src/96-worker-view.ys` how both look. Its hands follow points on the wood, and the wood goes
   where they take it. `tests/worker.ys` lets it cut, load and sell.
+- `src/35-farm-plan.ys` says where the field and its beds are, `src/97-farm.ys` is what grows and the work on it, and `src/98-farm-view.ys` how it looks. The ground
+  under it is made level in `src/20-ground.ys`. `tests/farm.ys` sows, waters, picks and sells.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
   that slides into each. `src/68-ship-battery.ys` has the many small guns, and what may not be in their line.

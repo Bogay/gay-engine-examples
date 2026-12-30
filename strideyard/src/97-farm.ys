@@ -1,0 +1,209 @@
+!ys-0
+
+# The field, and what the small machine does there when it has the farming tools on. It breaks the ground of a patch with a drum of
+# tines and drops seeds behind it, all in one go. The arm over the field turns and waters what it passes, and what is wet grows.
+# What is ripe it picks and puts in the crate on its back, and a full crate goes to the cold store, which pays for it.
+
+# id, name, seconds to grow while wet, what it brings, how much of a patch it fills when it is ripe.
+CROPS =:: {grain: {name: 冷光麥, grows: 60, price: 5}, melon: {name: 沙瓜, grows: 85, price: 8}, fan: {name: 扇菜, grows: 110, price: 11}}
+CROP-IDS =:: [grain, melon, fan]
+IN-CRATE =: 12
+TILLING =: 1.7
+PICKING =: 1.5
+# When in the picking the hand has it, and when it lets go of it over the crate.
+HAS-IT =: 0.42
+LETS-GO =: 0.8
+# The arm goes round once in this time. It is two arms, so a patch is watered twice as often, and stays wet for a while.
+ARM-ROUND =: 64
+STAYS-WET =: 40
+FARM-STANDS =: 1.7
+
+# A field that has been worked for a while: every ring has its own crop, and here and there a patch is bare.
+defn new-farm(hs):
+  bed =: (fn [i] let([r frac(rnd01((i + 700)))] if((r < 0.2) {"crop" nil "grow" 0 "wet" 0} hash-map("crop" get(CROP-IDS get-in(BEDS [i "ring"])) "grow" min(1 (1.25 * r)) "wet" r))))
+  =>: farm-on(hash-map("on" false "beds" mapv(bed range(count(BEDS))) "sow" "grain" "order" nil "job" nil "act" nil "crate" [] "fly" [] "turn" 0.6 "beat" 0 "pour" 0 "sold" 0 "glow" 0) hs)
+defn farm-on(f hs): assoc(f "floor" ground(hs FARM-AT.0 FARM-AT.1) "store" (0.1 + apply(max map(\(let([q turn2(_ 0 3)] ground(hs (STORE-AT.0 + q.0) (STORE-AT.1 + q.1)))) range(6)))))
+
+defn farming?(s): s.farm.on && worker?(first(s.mechs))
+defn work-act(s): if(s.farm.on s.farm.act s.wood.act)
+defn ripe?(b): boolean(b.crop) && (b.grow >= 1)
+defn wants?(b): nil?(b.crop) || ripe?(b)
+defn bed-far(m i): hyp((get(BEDS i).x - m.x) (get(BEDS i).z - m.z))
+defn crate-full?(s): count(s.farm.crate) >= IN-CRATE
+
+# ---- what it is to do ----
+
+# Ripe ones before bare ones, unless a bare one is much nearer.
+defn nearest-bed(s m):
+  all =: filterv(\(let([b get(s.farm.beds _)] (nil?(b.crop) || (ripe?(b) && not(crate-full?(s)))))) range(count(BEDS)))
+  =>: if(empty?(all) nil apply(min-key \((bed-far(m _) + if(ripe?(get(s.farm.beds _)) 0 4))) all))
+defn tend(i): hash-map("do" "tend" "bed" i)
+defn farm-valid?(s o):
+  =>: cond(nil?(o) false (o.do == "store") (count(s.farm.crate) > 0) true let([b get(s.farm.beds o.bed)] (nil?(b.crop) || (ripe?(b) && not(crate-full?(s))))))
+defn next-farm(s m):
+  i =: if(crate-full?(s) nil nearest-bed(s m))
+  =>: cond(i tend(i) (count(s.farm.crate) > 0) {"do" "store"} true nil)
+
+# As set-wood-job (src/95-worker.ys). Whichever tools are off have no job.
+defn set-work-job(s led):
+  if not(farming?(s)):
+    then: set-wood-job(if(s.farm.job assoc(s "farm" assoc(s.farm "job" nil "order" nil)) s) led)
+    else:
+      m =: first(s.mechs)
+      f =: s.farm
+      on =: not(m.down)
+      order =: if((on && not(led) && farm-valid?(s f.order)) f.order nil)
+      job =: cond(f.act f.job not(on) nil order order (led || not(s.auto)) nil farm-valid?(s f.job) f.job true next-farm(s m))
+      # What it has picked it still puts in the crate.
+      stop =: f.act && (led || not(on)) && not(f.act.got)
+      =>: assoc(s "farm" assoc(f "order" order "job" if(stop nil job) "act" if(stop nil f.act)))
+
+defn farm-spot(job): if((job.do == "store") vector(STORE-AT.0 STORE-AT.1 (STORE-R + 2.5)) let([p get(BEDS job.bed)] vector(p.x p.z FARM-STANDS)))
+defn farm-there?(m job): let([p farm-spot(job)] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + if((job.do == "store") 1 0.3))))
+defn work-way(s m):
+  f =: s.farm
+  =>: cond(not(f.on) wood-way(s m) f.act vector(m [0 0] f.act.at) f.job way-to(m farm-spot(f.job) 1) true nil)
+
+# ---- a tap and the keys ----
+
+defn told-farm(s o): assoc(s "farm" assoc(s.farm "order" o "job" o) "manual" false "target" nil "throttle" 0 "lock" false)
+defn tap-farm(s x y):
+  ray =: cam3-ray(camera(s) x y SW SH)
+  off =: \(near-line(ray get(BEDS _).x (s.farm.floor + 0.4) get(BEDS _).z))
+  i =: apply(min-key off range(count(BEDS)))
+  =>: cond(
+        s.farm.act vector(s true)
+        ((off(i) < 1.6) && farm-valid?(s tend(i))) vector(told-farm(s tend(i)) true)
+        (off(i) < 1.6) vector(s true)
+        ((near-line(ray STORE-AT.0 (s.farm.store + 1.8) STORE-AT.1) < 3.6) && (count(s.farm.crate) > 0)) vector(told-farm(s {"do" "store"}) true)
+        true vector(s false))
+defn tap-work(s x y): if(s.farm.on tap-farm(s x y) tap-wood(s x y))
+
+defn farm-commands(s ui in):
+  m =: first(s.mechs)
+  f =: s.farm
+  s =: if(asked?(ui in "crop" "h") assoc(s "farm" assoc(f "sow" next-crop(f.sow))) s)
+  go =: asked?(ui in "tend" "e")
+  i =: if(go nearest-bed(s m) nil)
+  =>: cond(
+        f.act s
+        ((ui-clicked?(ui "store") || (go && crate-full?(s))) && (count(f.crate) > 0)) told-farm(s {"do" "store"})
+        i told-farm(s tend(i))
+        true s)
+defn next-crop(id): get(CROP-IDS mod((index-of-crop(id) + 1) count(CROP-IDS)))
+defn index-of-crop(id): first(filter(\(get(CROP-IDS _) == id) range(count(CROP-IDS))))
+# The other tools. What is on the back waits with the tools that carried it.
+defn swap-kit(s): let([s2 drop-farm(drop-work(s))] assoc(s2 "farm" assoc(s2.farm "on" not(s2.farm.on) "order" nil "job" nil) "wood" assoc(s2.wood "order" nil "job" nil)))
+defn work-commands(s0 ui in):
+  s =: if(asked?(ui in "kit" "]") swap-kit(s0) s0)
+  =>: if(s.farm.on farm-commands(s ui in) wood-commands(s ui in))
+
+# ---- the work itself ----
+
+defn begin-farm(s m):
+  job =: s.farm.job
+  ready =: job && (job.do == "tend") && farm-there?(m job)
+  p =: if(ready get(BEDS job.bed) nil)
+  yaw =: if(ready bearing-to(m [p.x p.z]) 0)
+  if (ready && (abs(wrap-angle(yaw - m.head)) < 0.35) && (hyp(m.vx m.vz) < 0.3)):
+    then:
+      b =: get(s.farm.beds job.bed)
+      act =: hash-map("do" if(ripe?(b) "pick" "till") "bed" job.bed "t" 0 "face" way-of(yaw) "at" v3(p.x s.farm.floor p.z) "crop" if(ripe?(b) b.crop s.farm.sow) "got" false)
+      =>: assoc(s "farm" assoc(s.farm "act" act))
+    else: s
+
+# Where both hands go, as hand-marks (src/95-worker.ys). d: to the patch, w: along it, to the right.
+defn marks-farming(m a):
+  d =: a.face
+  w =: vector((- d.1) d.0)
+  at =: (fn [k out up] v3((a.at.0 + ((w.0 * k) - (d.0 * out))) (a.at.1 + up) (a.at.2 + ((w.1 * k) - (d.1 * out)))))
+  if (a.do == "till"):
+    then:
+      u =: clamp((a.t / TILLING) 0 1)
+      # The drum goes over the patch and back again, and the other hand drops the seeds behind it.
+      k =: 0.62 * clojure::math/sin((u * 6.2831853))
+      =>: vector(at((-0.15 + k) 0.2 0.72) at((0.35 + k) 0.45 (0.85 + (0.12 * clojure::math/sin((a.t * 21))))) v3(w.0 0 w.1))
+    else:
+      u =: clamp((a.t / PICKING) 0 1)
+      over =: m4-apply(turret-mat(m) [0.62 1.95 -0.35])
+      low =: at(0.1 0.3 0.75)
+      down =: v3-add(low v3(0 (1.1 * (1 - smooth((u / 0.3)))) 0))
+      =>: vector(nil if((u < HAS-IT) down v3-lerp(low over smooth(((u - HAS-IT) / (LETS-GO - HAS-IT))))) v3(w.0 0 w.1))
+
+# A place in the crate, seen from the body: two rows of three, and as many on top.
+defn crate-place(i): v3((0.33 * (mod(i 3) - 1)) (1.3 + (0.27 * quot(i 6))) (-1.18 - (0.36 * mod(quot(i 3) 2))))
+
+defn set-bed(s i b): assoc(s "farm" assoc-in(s.farm ["beds" i] b))
+defn farm-acted(s a): assoc(s "farm" assoc(s.farm "act" a))
+defn into-crate(f crop): assoc(f "act" nil "job" nil "order" nil "crate" conj(f.crate crop))
+
+# One tick of it: [state sounds...].
+defn farm-work(s m a0 dt):
+  a =: assoc(a0 "t" (a0.t + dt))
+  till =: a.do == "till"
+  dirt =: till && (mod(s.t 0.12) < dt)
+  s1 =: if(dirt dusted(s mapv(\(assoc(_ "dark" true)) puffs(v3-add(m.arms.0.mark [0 -0.5 0]) 2 1.4 0.14 0.6 0.7))) s)
+  noise =: if((till && (mod(s.t 0.25) < dt)) [{"sound" "grind" "volume" 0.18 "pitch" 0.8}] [])
+  =>: cond(
+        (till && (a.t >= TILLING))
+          let([b hash-map("crop" a.crop "grow" 0.04 "wet" get(s.farm.beds a.bed).wet) s2 set-bed(s1 a.bed b)]
+            vector(assoc(s2 "farm" assoc(s2.farm "act" nil "job" nil "order" nil)) {"sound" "thump" "pitch" 1.8 "volume" 0.2}))
+        (not(till) && not(a.got) && (a.t >= (PICKING * HAS-IT)))
+          vector(farm-acted(set-bed(s1 a.bed hash-map("crop" nil "grow" 0 "wet" get(s.farm.beds a.bed).wet)) assoc(a "got" true)) {"sound" "whoosh" "volume" 0.2 "pitch" 1.5})
+        (not(till) && (a.t >= PICKING)) vector(assoc(s1 "farm" into-crate(s1.farm a.crop)) {"sound" "thump" "pitch" 2 "volume" 0.25})
+        true vec(cons(farm-acted(s1 a) noise)))
+
+# Left in the middle of it: what is picked is in the crate.
+defn drop-farm(s):
+  a =: s.farm.act
+  =>: cond(nil?(a) s a.got assoc(s "farm" into-crate(s.farm a.crop)) true farm-acted(s nil))
+
+# ---- the cold store ----
+
+defn store-hatch(s): v3((STORE-AT.0 + 1.2) (s.farm.store + 1.5) (STORE-AT.1 - 2.3))
+defn fill-store(s m dt):
+  f =: s.farm
+  moved =: mapv(\(assoc(_ "t" (_.t + (dt / 0.7)))) f.fly)
+  there =: filterv(\(_.t >= 1) moved)
+  paid =: apply(+ mapv(\(get-in(CROPS [_.crop "price"])) there))
+  give =: farming?(s) && f.job && (f.job.do == "store") && (count(f.crate) > 0) && (f.pour <= 0) && farm-there?(m f.job)
+  i =: count(f.crate) - 1
+  kept =: filterv(\(_.t < 1) moved)
+  f2 =: assoc(f "fly" if(give conj(kept hash-map("from" m4-apply(turret-mat(m) crate-place(i)) "crop" get(f.crate i) "t" 0)) kept)
+          "crate" if(give vec(butlast(f.crate)) f.crate) "pour" if(give 0.2 max(0 (f.pour - dt))) "sold" (f.sold + count(there)) "glow" if(empty?(there) max(0 (f.glow - dt)) 1))
+  =>: if((empty?(f.fly) && not(give) && (f.glow <= 0) && (f.pour <= 0)) vector(s)
+        vec(cons(assoc(s "farm" f2 "purse" update-in(s.purse ["coins"] \(_ + paid))) if(empty?(there) [] [{"sound" "thump" "pitch" 1.7 "volume" 0.25}]))))
+
+# ---- what grows ----
+
+# The arm stops in a storm. The beds are looked at twice a second.
+defn grow-farm(s dt):
+  f =: s.farm
+  beat =: f.beat + dt
+  turn =: f.turn + if(s.weather.storm 0 ((dt * 6.2831853) / ARM-ROUND))
+  if (beat < 0.5):
+    then: assoc(s "farm" assoc(f "beat" beat "turn" turn))
+    else:
+      was =: f.turn - ((beat * 6.2831853) / ARM-ROUND)
+      =>: assoc(s "farm" assoc(f "beat" 0 "turn" turn "beds" mapv(partial(grown-bed was turn beat) f.beds range(count(f.beds)))))
+defn grown-bed(was turn secs b i):
+  # Either end of the arm waters, so half a turn is as good as none.
+  passed =: mod((get(BEDS i).a - was) 3.14159265) < (turn - was)
+  wet =: if(passed 1 max(0 (b.wet - (secs / STAYS-WET))))
+  =>: assoc(b "wet" wet "grow" if((b.crop && (b.wet > 0)) min(1 (b.grow + (secs / get-in(CROPS [b.crop "grows"])))) b.grow))
+
+# ---- a tick later: [state sounds...] ----
+
+defn step-farm(s0 dt):
+  s =: grow-farm(s0 dt)
+  m =: first(s.mechs)
+  if not(farming?(s)):
+    then: if((worker?(m) && m.kit) vector(assoc(s "mechs" assoc(s.mechs 0 dissoc(m "kit")))) fill-store(s m dt))
+    else:
+      s =: if((not(s.farm.act) && not(m.down)) begin-farm(s m) s)
+      a =: s.farm.act
+      m =: assoc-in(assoc(with-hands(s m a dt) "kit" "farm") ["arms" 1 "shut"] boolean((a && (a.do == "pick") && (a.t > (PICKING * (HAS-IT - 0.08))) && (a.t < (PICKING * LETS-GO)))))
+      s =: assoc(s "mechs" assoc(s.mechs 0 m))
+      worked =: if(a farm-work(s m a dt) vector(s))
+      stored =: fill-store(first(worked) m dt)
+      =>: vec(concat(stored rest(worked)))
