@@ -6,14 +6,14 @@ SH =: 540
 # ---- drawing a mech from the pose that src/40-body.ys worked out: nothing is decided here ----
 
 # A matrix with +y from a to b, and +z as near to `front` as it can be.
-defn along(a b front):
+defkernel along(a b front):
   y =: v3-norm(v3-sub(b a))
   z =: v3-norm(v3-sub(front v3-scale(y v3-dot(front y))))
   x =: v3-cross(y z)
   =>: vector(x.0 x.1 x.2 0 y.0 y.1 y.2 0 z.0 z.1 z.2 0 a.0 a.1 a.2 1)
 
-defn wide(m k): vec(concat(map(\(_ * k) take(4 m)) subvec(m 4 8) map(\(_ * k) subvec(m 8 12)) subvec(m 12)))
-defn longer(m k): vec(concat(take(4 m) map(\(_ * k) subvec(m 4 8)) subvec(m 8)))
+defkernel wide(m k): vector((m.0 * k) (m.1 * k) (m.2 * k) (m.3 * k) m.4 m.5 m.6 m.7 (m.8 * k) (m.9 * k) (m.10 * k) (m.11 * k) m.12 m.13 m.14 m.15)
+defkernel longer(m k): vector(m.0 m.1 m.2 m.3 (m.4 * k) (m.5 * k) (m.6 * k) (m.7 * k) m.8 m.9 m.10 m.11 m.12 m.13 m.14 m.15)
 
 # A piston between two points: a thick sleeve on one end and a thin rod that slides out of it.
 defn piston(a b front r):
@@ -25,7 +25,7 @@ defn piston(a b front r):
         hash-map("mesh" "cylinder" "matrix" rod-at((r * 1.1) far mid(0.5)) "color" "#d8dde4"))
 
 # A point on the back of a bone, a share t of the way along it.
-defn behind(a b side t r):
+defkernel behind(a b side t r):
   m =: along(a b side)
   =>: v3-sub(v3-lerp(a b t) v3-scale(vector(m.8 m.9 m.10) r))
 
@@ -84,7 +84,7 @@ defn loose-leg(m l):
         if(m.lift vector(glow(l.knee 0.34) glow(v3-lerp(l.hip l.knee 0.02) 0.3) glow(v3-lerp(l.knee l.ankle 0.97) 0.24)) [])
         if((m.lift && ((part-of(m).level || 1) > 1)) mapv(\(hash-map("mesh" "halo" "matrix" longer(wide(along(_ v3-add(_ v3-sub(l.knee l.hip)) l.side) 1.3) 1.3))) if((part-of(m).level == 3) vector(l.knee v3-lerp(l.hip l.knee 0.5) v3-lerp(l.knee l.ankle 0.5)) vector(l.knee))) [])))
 
-defn wheel-at(foot l):
+defkernel wheel-at(foot l):
   a =: foot.yaw
   t =: foot.turn || 0
   up =: vector((- (clojure::math/sin(a) * clojure::math/sin((- t)))) clojure::math/cos(t) (- (clojure::math/cos(a) * clojure::math/sin((- t)))))
@@ -176,14 +176,14 @@ defn draw-pool(p):
               hash-map("mesh" "cylinder" "pos" v3-add(p.at [0 0.14 0]) "rot" p.rot "scale" vector((p.r * 1.5 * k) 0.06 (p.r * 1.3 * k)) "color" "#c4f04e" "unlit" true)) mapv(bubble range(5))))
 
 # Three fingers round the wrist, that lean in as the claw shuts.
-defn finger-at(low hand grip i):
+defkernel finger-at(low hand grip i):
   w =: i * 2.0944
   out =: m4-apply-dir(low vector(clojure::math/sin(w) 0 clojure::math/cos(w)))
   on =: v3(low.4 low.5 low.6)
   root =: v3-add(v3-sub(hand v3-scale(on 0.45)) v3-scale(out 0.62))
   =>: along(root v3-add(root v3-add(on v3-scale(out (0.55 - (grip * 0.75))))) out)
 
-defn draw-chain(m a):
+defkernel draw-chain(m a):
   p =: get(ARMS a.part)
   n =: range(p.links)
   turned =: \(vector(clojure::math/atan2(hyp(_.0 _.2) _.1) clojure::math/atan2(_.0 _.2) 0))
@@ -323,6 +323,9 @@ defn swing-at(m at):
   k =: if((far < 34) (m.vhead * 0.3 * (1 - (far / 34))) 0)
   =>: v3(((dz / far) * k) 0 ((- (dx / far)) * k))
 
+# The turns of all trees, bent by the waves and the feet of the big ones.
+defkernel tree-rots(s big trees): mapcat((fn [t] bend(s big t)) trees)
+
 defn trees(s0):
   # Beside the mech's feet the eye is low, and a tree right before it would hide everything.
   eye =: if((s0.ship && (s0.watch == "up")) camera(s0).camera3d nil)
@@ -332,7 +335,7 @@ defn trees(s0):
   s =: assoc(s "waves" vec(take(6 sort-by(\(- (_.push * clojure::math/exp((_.age * -1.5)))) filter(\((_.age < 2.4) && (_.push > 0.04)) s.waves)))))
   s =: assoc(s "waves" mapv(\(assoc(_ "ends" (26 * clojure::math/log((_.push / 0.01))))) s.waves))
   still =: empty?(s.waves) && empty?(big)
-  =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "pine" "rots" vec(mapcat(if(still \(_.rot) partial(bend s big)) s.trees)) "scales" mapv(\(_.size) s.trees))
+  =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "pine" "rots" if(still vec(mapcat(\(_.rot) s.trees)) tree-rots(s big s.trees)) "scales" mapv(\(_.size) s.trees))
 
 defn shells(s):
   vec(mapcat(draw-shell s.shells))
@@ -361,7 +364,7 @@ defn dust(s0):
   s =: assoc(s0 "dust" clouds(s0))
   =>: dust-of(s)
 
-defn dust-of(s):
+defkernel dust-of(s):
   if empty?(s.dust):
     then: vector()
     else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.dust)) "mesh" "sphere" "scales" mapv(\(_.r * (0.4 + _.age)) s.dust)
