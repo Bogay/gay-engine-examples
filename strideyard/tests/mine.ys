@@ -1,0 +1,63 @@
+!ys-0
+
+# A mech with drills takes rocks apart, brings the pieces to the smelter, and gets paid for them.
+
+s0 =: test-idle(test-init(1) 20)
+geared =: test-step(s0 {"pressed" ["="]})
+total =: \(apply(+ mapv(partial(left-in _.mine) range(count(ROCKS)))))
+held =: \((count(load-of(_)) + count(_.mine.bits)))
+defn by-rock(s i): let([p get(ROCKS i)] mine-put(assoc-in(s ["mine" "job"] nil) (p.x + p.r + 5) p.z -1.5708))
+defn mine-put(s x z yaw): assoc(s "mechs" vector(assoc(settle(assoc(first(s.mechs) "x" x "z" z "yaw" yaw "aim" yaw "head" yaw "wy" yaw "vx" 0 "vz" 0) s.heights) "way" 0)))
+
+# Alone it drills by itself until the hopper is full, and every piece that left a rock is on its way or in the hopper.
+near =: by-rock(geared 0)
+steps =: vec(take(17 iterate(\(test-idle(_ 60)) near)))
+full =: last(steps)
+kept? =: every?(\((total(near) - total(_)) == held(_)) filter(\(not(_.mine.job.do == "deliver")) steps))
+
+# At the smelter it empties the hopper.
+ready =: assoc-in(mine-put(full (SMELTER-AT.0 + 9.5) SMELTER-AT.1 -1.5708) ["gear" "mine"] vec(concat(["gem" "gem"] repeat(10 "ore"))))
+ready =: assoc-in(ready ["trade" "stock" 0 0] 20)
+paid =: test-idle(ready 330)
+same-time =: test-idle(assoc-in(ready ["gear" "mine"] []) 330)
+
+# Walking by hand stops the work, and nobody walks through a rock.
+led =: test-step(steps.3 {"keys" ["w"]})
+into =: last(take(200 iterate(\(let([m first(_.mechs)] test-step(assoc-in(_ ["cam" "yaw"] 1.5708) {"keys" ["w"]}))) near)))
+gap =: hyp((first(into.mechs).x - ROCKS.0.x) (first(into.mechs).z - ROCKS.0.z)) - (ROCKS.0.r + 2.6)
+
+# The key by a rock, and a tap on one from afar.
+still =: assoc(near "auto" false "cam" assoc(near.cam "at" v3(ROCKS.0.x 3 ROCKS.0.z)))
+keyed =: test-step(still {"pressed" ["e"]})
+spot =: cam3-project(camera(still) v3(ROCKS.1.x (still.mine.foot.1 + 1.6) ROCKS.1.z) SW SH)
+defn mouse-on(p down pressed released): hash-map("mouse" hash-map("x" p.0 "y" p.1 "dx" 0 "dy" 0 "wheel" 0 "down" down "pressed" pressed "released" released))
+tapped =: test-step(test-step(still mouse-on(spot true true false)) mouse-on(spot false false true))
+sent =: test-step(assoc-in(still ["gear" "mine"] vec(repeat(12 "ore"))) {"pressed" ["e"]})
+
+# Left alone, a rock grows back.
+cut-down =: assoc-in(full ["mine" "rocks" 0] {"left" [0 0 0 0 0 0 0] "now" [0 0 0 0 0 0 0] "rest" 0})
+grown-back =: reduce((fn [n _] step-rocks(n 0.1)) cut-down.mine range(2200))
+
+# Off again, and the claws are back.
+off =: test-step(geared {"pressed" ["="]})
+bodies =: mapv(\(let([s test-idle(test-step(geared {"pressed" vector(str(_))}) 20)] vector(first(s.mechs).tool count(draw-mine(s))))) range(1 9))
+
+=>: check(
+  expect("it brings a body with claws, and drills on them" [geared.mode mapv(\(made-of(_.make.2).root) first(geared.mechs).arms)] [BOX ["drill" "drill"]])
+  expect("it starts with the nearest rock" steps.1.mine.job.rock nearest-rock(near.mine first(near.mechs)))
+  truthy("both drills are at work" \(_ > 0) apply(max mapv((fn [s] count(filter(biting? first(s.mechs).arms))) steps)))
+  expect("and never at one column" every?(\(let([cols keep(\(_.col) first(_.mechs).arms)] (count(cols) == count(distinct(cols))))) steps) true)
+  expect("nothing is lost on the way" kept? true)
+  expect("it ends with a full hopper" [count(load-of(full)) full.mine.job.do] [12 "deliver"])
+  expect("the smelter takes it all" [count(load-of(paid)) count(paid.mine.bits)] [0 0])
+  expect("crystals are kept" paid.purse.crystals 2)
+  truthy(str("and the ore is paid for with " paid.purse.coins " coins") \((_ >= 60) && (_ <= 200)) paid.purse.coins)
+  truthy("the town has more steel than without it" \(_ > 6) (paid.trade.stock.0.0 - same-time.trade.stock.0.0))
+  expect("walking stops the work" [led.mine.job led.auto] [nil false])
+  truthy(str("a rock is not walked through, " gap " m between") \(_ > -0.1) gap)
+  expect("the key takes the nearest rock" keyed.mine.job.rock nearest-rock(near.mine first(near.mechs)))
+  expect("a tap takes the one under it and fires nothing" [tapped.mine.order first(tapped.mechs).order] [{"do" "dig" "rock" 1} false])
+  expect("full, the key goes to the smelter" sent.mine.job {"do" "deliver"})
+  expect("a rock grows back whole" get(grown-back.rocks 0) new-rock(ROCKS.0))
+  expect("off, the fingers are back" [first(off.mechs).tool made-of(first(first(off.mechs).arms).make.2).root] [nil "rock"])
+  expect("a train carries no drill, and every body can be drawn" mapv(first bodies) ["drill" "drill" "drill" nil "drill" nil "drill" nil]))

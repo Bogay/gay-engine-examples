@@ -36,12 +36,18 @@ sickles and cannons whose acid stays on the ground, and the caterpillar (8), whi
 from its tail to its head, and every ring works out where it is on it. It has six real legs in front and five pairs of
 prolegs, and the rings between them run on rollers.
 
-Eight small things go with any mech. Six small houses make one each: 長纜索具 a hook on a rope (Q) that drags the
+Nine small things go with any mech. Seven small houses make one each: 長纜索具 a hook on a rope (Q) that drags the
 other mech or a tree in, or pulls you to where it bit; 半晴傘行 an umbrella that stops shells and folds when it has had
 too many; 準點鐘錶行 a clock that stands on the ground (J), turns by whole minutes and fires once a round; 守夜燈具 a
 lantern on a pole, which brings the night with it, and flares (I); 跳蚤背具 a pack that makes 80 tonnes jump (Y). 鐵胃回收 makes a crusher
 for the back, in the jet pack's place: its ring lifts wrecks close by, the drums press them into bales, and a bale can be thrown (;). The
 scout is from 青雀精工 and marks the other mech, and the mite from 蛻殼生技 walks on the hull and mends balance.
+
+深脈礦具 makes the mining gear (=): drills in place of the claws' fingers and a hopper on the back, in the same place as the other packs. West of the
+yard stand nine rocks of six-sided columns, some with crystals on top. Left to itself the mech does the whole round: it drills a rock down piece by piece
+until the hopper is full, walks to the smelter by the dock town, and empties it there. Ore becomes steel for the town and coins for you, more of them when
+steel is short; crystals are kept. Click a rock or the smelter to send it there, or press E for the nearest rock (the smelter, once the hopper is
+full); W A S D takes over at any moment. In the cockpit the pilot leans over the instruments to watch the drills. A rock grows back after a while.
 
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
