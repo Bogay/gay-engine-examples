@@ -2,46 +2,61 @@
 
 # The ship that the yard was dug for: 66 metres long, and left when its bow was done and its stern was not.
 # It goes in two ways. On its lift six engines each keep their own height over the ground under them, and the hull
-# lies on what they come to. With the lift off it sinks onto 22 legs, and they walk by the rule every mech walks by:
-# a foot goes when it is far from where it should be and none beside it is in the air.
+# lies on what they come to. With the lift off it stops, unfolds its legs from bow to stern, and only then sinks: a foot
+# bears it from when it touches the ground. The legs walk by the rule every mech walks by: a foot goes when it is far
+# from where it should be and none beside it is in the air. Nothing goes through anything else: the engines hang above
+# the room the legs need, and a leg folds against the belly, inside of the engines' beams (tests/ship.ys measures it).
 # Its guns are the guns of the mechs, with the same code.
 
 HIGH =: 25
-STAND =: 11.5
-SHIP-LEGS =: 22
-SHIP-UP =: 8.5
-SHIP-LOW =: 10.5
+STAND =: 12.5
+SHIP-LEGS =: 18
+SHIP-UP =: 6.6
+SHIP-LOW =: 8.2
 
-# Where the engines hang, and where the guns stand: [gun, place].
-ENGINES =:: [[-10.5, -3.2, 19], [10.5, -3.2, 19], [-11, -3.2, 0], [11, -3.2, 0], [-10.5, -3.2, -20], [10.5, -3.2, -20]]
+# Where the engines hang, and where the guns stand: [gun, place, the way it looks at rest, how far it turns from there].
+ENGINES =:: [[-13, 1.6, 11], [13, 1.6, 11], [-13, 1.6, -4], [13, 1.6, -4], [-13, 1.6, -19], [13, 1.6, -19]]
 TURRETS =::
-- [giant, [0, 1.6, 18.5]]
-- [rings, [0, 1.6, -20]]
-- [twin, [-5.6, 1.3, 6]]
-- [twin, [5.6, 1.3, 6]]
-- [twin, [-5.6, 1.3, -10]]
-- [twin, [5.6, 1.3, -10]]
+- [giant, [0, 1.6, 18.5], 0, 2.5]
+- [rings, [0, 1.6, -20], 3.14159, 2.4]
+- [twin, [-5.6, 1.3, 6], -1.2, 4]
+- [twin, [5.6, 1.3, 6], 1.2, 4]
+- [twin, [-5.6, 1.3, -15.5], -1.9, 4]
+- [twin, [5.6, 1.3, -15.5], 1.9, 4]
 
-defn ship-hip(i):
-  side =: if(even?(i) -1 1)
-  =>: v3((side * 6.2) -3 (22 - (4.4 * quot(i 2))))
+defn leg-side(i): if(even?(i) -1 1)
+defn ship-hip(i): v3((leg-side(i) * 5.9) -4 (16 - (5 * quot(i 2))))
+# Every other foot stands further out, so two beside each other can pass without touching.
+defn foot-out(i): if(even?(quot(i 2) + i) 8.2 4.8)
 defn ship-home(b i):
   h =: ship-hip(i)
-  q =: turn2(b.yaw (h.0 + (if(even?(i) -1 1) * 6.5)) h.2)
+  q =: turn2(b.yaw (h.0 + (leg-side(i) * foot-out(i))) h.2)
   =>: vector((b.x + q.0) (b.z + q.1))
-# Folded, its bones slide into themselves and the foot is drawn up under the belly.
-defn ship-fold(b i): m4-apply(b.mat v3-add(ship-hip(i) v3((if(even?(i) -1 1) * -1.6) -3.6 0)))
-defn ship-reach(b): lerp(1 0.46 smooth(((b.lift - 0.3) / 0.5)))
+
+# How far a leg is unfolded, 0 to 1: the ones at the bow go first. Folded, its bones slide into themselves and the foot
+# is under the belly; unfolded it hangs as it is going to stand.
+defn unfolded(b i): smooth(clamp(((b.out * 1.9) - (0.9 * (quot(i 2) / 8.0))) 0 1))
+defn leg-size(b i): lerp(0.6 1 unfolded(b i))
+defn ship-hang(b i):
+  u =: unfolded(b i)
+  =>: m4-apply(b.mat v3-add(ship-hip(i) v3((leg-side(i) * lerp(-2 foot-out(i) u)) lerp(-4.5 -7.6 u) 0)))
+
+# The joints of a leg: [hip, knee, ankle], and the way its knee points.
+defn ship-leg(b i):
+  n =: leg-size(b i)
+  hip =: m4-apply(b.mat ship-hip(i))
+  k =: knee-of(hip v3-add(get(b.feet i).at [0 0.9 0]) (SHIP-UP * n) (SHIP-LOW * n) m4-apply-dir(b.mat v3((leg-side(i) * 0.8) 1 0)))
+  =>: assoc(k "hip" hip "size" n)
 
 defn ship-mat(b): m4-compose(v3(b.x b.y b.z) vector(b.rx b.yaw b.rz))
 
 defn new-ship(hs):
-  b =: hash-map("x" -30 "z" -58 "y" 60 "vy" -3 "yaw" 1.2 "w" 0 "go" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "on" true "lift" 1 "t" 0 "mat" m4-translate([0 0 0]))
+  b =: hash-map("x" -30 "z" -58 "y" 60 "vy" -3 "yaw" 1.2 "w" 0 "go" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "on" true "lift" 1 "out" 0 "t" 0 "mat" m4-translate([0 0 0]))
   b =: assoc(b "mat" ship-mat(b))
-  b =: assoc(b "feet" mapv(\(hash-map("at" ship-fold(b _) "do" "fold" "t" 0)) range(SHIP-LEGS)) "guns" mapv(partial(new-turret hs) TURRETS))
+  b =: assoc(b "feet" mapv(\(hash-map("at" ship-hang(b _) "do" "fold" "t" 0)) range(SHIP-LEGS)) "guns" mapv(partial(new-turret hs) TURRETS))
   =>: ride-guns(b)
 
-defn new-turret(hs spec): assoc(new-hands("four" "std" spec.0 "none" 2 true 0 0 hs) "seat" spec.1 "dips" -0.62 "wait" (2 + (3 * share01(spec.1.2))))
+defn new-turret(hs spec): assoc(new-hands("four" "std" spec.0 "none" 2 true 0 0 hs) "seat" spec.1 "rest" spec.2 "most" spec.3 "dips" -0.62 "head" (1.2 + spec.2) "wy" (1.2 + spec.2) "wait" (2 + (3 * share01(spec.1.2))))
 defn ride-guns(b): assoc(b "guns" mapv(\(let([mat m4-mul(b.mat m4-translate(_.seat)) at m4-apply(b.mat _.seat)] assoc(_ "mat" mat "yaw" b.yaw "x" at.0 "y" at.1 "z" at.2))) b.guns))
 
 # ---- where it goes: round the yard for ever, a leg's pace or an engine's ----
@@ -63,24 +78,36 @@ defn foot-off(b feet i):
   home =: ship-home(b i)
   =>: hyp((at.0 - home.0) (at.2 - home.1))
 
+# How far ahead of its place a foot is, and how far ahead the next one may go without crossing the two beside it.
+defn foot-ahead(b feet i):
+  at =: get(feet i).at
+  home =: ship-home(b i)
+  =>: ((at.0 - home.0) * clojure::math/sin(b.yaw)) + ((at.2 - home.1) * clojure::math/cos(b.yaw))
+defn next-ahead(b feet i):
+  front =: if((i > 1) (foot-ahead(b feet (i - 2)) + 2.4) 9)
+  behind =: if((i < (SHIP-LEGS - 2)) (foot-ahead(b feet (i + 2)) - 2.4) -9)
+  =>: max(min((0.8 * b.go) front) behind)
+
 defn ship-foot(b hs dt feet i):
   f =: get(feet i)
   home =: ship-home(b i)
-  ahead =: turn2(b.yaw 0 (1.0 * b.go))
+  ahead =: turn2(b.yaw 0 next-ahead(b feet i))
   spot =: put-foot(hs vector((home.0 + ahead.0) (home.1 + ahead.1)))
-  low =: b.lift < 0.4
   near =: beside-foot(i)
   all-down =: every?(\(get(feet _).do == "stand") near)
   off =: foot-off(b feet i)
   # One that is further off goes first, or the feet between two busy ones would never go.
   first-in =: every?(\(foot-off(b feet _) <= (off + 0.7)) near)
+  hang =: ship-hang(b i)
+  low =: ground(hs hang.0 hang.2)
   =>: assoc(feet i cond(
-        (not(low) && (f.do != "fold")) assoc(f "do" "fold" "landed" false)
-        ((f.do == "fold") && low) hash-map("do" "reach" "at" f.at)
-        (f.do == "fold") assoc(f "at" near-by(f.at ship-fold(b i) (dt * (16 + (b.go * 8)))) "landed" false)
-        (f.do == "reach") if((v3-dist(f.at spot) < 0.3) hash-map("do" "stand" "at" spot "landed" true) assoc(f "at" near-by(f.at spot (dt * 9))))
+        ((b.lift > 0.12) && b.on && (f.do != "fold")) assoc(f "do" "fold" "landed" false)
+        ((f.do == "fold") && not(b.on) && (b.lift < 0.5) && (hang.1 <= low)) hash-map("do" "stand" "at" v3(hang.0 low hang.2) "landed" true)
+        ((f.do == "fold") && (b.lift <= 0) && (abs(b.vy) < 0.6)) hash-map("do" "reach" "at" f.at)
+        (f.do == "fold") assoc(f "at" near-by(f.at hang (dt * (16 + (b.go * 8)))) "landed" false)
+        (f.do == "reach") if((v3-dist(f.at spot) < 0.3) hash-map("do" "stand" "at" spot "landed" true) assoc(f "at" near-by(f.at spot (dt * 4))))
         (f.do == "step") ship-stride(f spot hs dt)
-        ((off > 2.1) && all-down && first-in) hash-map("do" "step" "at" f.at "from" f.at "t" 0)
+        ((off > 1.4) && all-down && first-in) hash-map("do" "step" "at" f.at "from" f.at "t" 0)
         true assoc(f "landed" false)))
 
 defn near-by(a b most):
@@ -91,7 +118,7 @@ defn near-by(a b most):
 defn ship-stride(f spot hs dt):
   t =: f.t + (dt / 1.2)
   p =: v3-lerp(f.from spot swing-far(t))
-  =>: if((t >= 1) hash-map("do" "stand" "at" spot "landed" true) assoc(f "t" t "at" v3(p.0 (p.1 + (2.6 * swing-high(t))) p.2)))
+  =>: if((t >= 1) hash-map("do" "stand" "at" spot "landed" true) assoc(f "t" t "at" v3(p.0 (p.1 + (1.9 * swing-high(t))) p.2)))
 
 # ---- the hull lies on its engines, or on its feet, and on both while it changes from one to the other ----
 
@@ -107,18 +134,21 @@ defn under-engine(b hs e):
 
 defn step-hull(b hs dt):
   t =: b.t + dt
-  lift =: clamp((b.lift + (dt * if(b.on 0.24 -0.22))) 0 1)
+  # Down: stop, unfold, sink. Up: rise, fold, go.
+  still =: b.go < 0.2
+  out =: clamp((b.out + (dt * cond((not(b.on) && still) 0.3 (b.on && (b.lift > 0.6)) -0.3 true 0))) 0 1)
+  lift =: clamp((b.lift + (dt * cond(b.on 0.24 (b.out >= 1) -0.24 true 0))) 0 1)
   k =: smooth(lift)
   way =: ship-course(b)
   off =: wrap-angle(clojure::math/atan2(way.0 way.1) - b.yaw)
   # On its feet it waits for the one that is furthest behind.
   worst =: if((lift <= 0) apply(max map(partial(foot-off b b.feet) range(SHIP-LEGS))) 0)
-  # It stands still until all of it is in the air, or all its feet are down.
-  pace =: cond((lift > 0.85) 4.6 ((lift <= 0) && (standing(b) > if((b.go > 0) 9 16))) (1.7 * clamp(((6.5 - worst) / 2.5) 0.1 1)) true 0)
-  go =: b.go + clamp((pace - b.go) (dt * -0.9) (dt * 0.6))
+  # It stands still until all its legs are folded, or all its feet are down.
+  pace =: cond((b.on && (lift > 0.85) && (out <= 0)) 4.6 ((lift <= 0) && (standing(b) > if((b.go > 0) 9 16))) (1.4 * clamp((3.4 - worst) 0.1 1)) true 0)
+  go =: b.go + clamp((pace - b.go) (dt * -1.4) (dt * 0.6))
   w =: b.w + clamp(((clamp((off * 0.3) -0.085 0.085) * (go / 4.6)) - b.w) (dt * -0.03) (dt * 0.03))
   yaw =: b.yaw + (w * dt)
-  moved =: assoc(b "t" t "lift" lift "go" go "w" w "yaw" yaw "x" (b.x + (go * dt * clojure::math/sin(yaw))) "z" (b.z + (go * dt * clojure::math/cos(yaw))))
+  moved =: assoc(b "t" t "lift" lift "out" out "go" go "w" w "yaw" yaw "x" (b.x + (go * dt * clojure::math/sin(yaw))) "z" (b.z + (go * dt * clojure::math/cos(yaw))))
   air =: lies-on(mapv(partial(under-engine moved hs) ENGINES))
   legs =: filterv(\(get(b.feet _).do == "stand") range(SHIP-LEGS))
   feet =: if((count(legs) > 6) lies-on(mapv(\(vector(vector((ship-hip(_).0 * 2) ship-hip(_).2) get(b.feet _).at.1)) legs)) air)
@@ -136,14 +166,50 @@ defn turret-goal(s m):
   big =: giant?(m)
   =>: cond((s.foe && not(s.foe.down) && not(big)) chest(s.foe) (s.manual && s.target) s.target s.foe chest(s.foe) true nil)
 
+# What a barrel must stay above: [x, z, how wide, how high]. The engines, the other guns, the deck and the bare ribs.
+IN-THE-WAY =: vec(concat(mapv(\(vector(_.0 _.2 3.5 (_.1 + 1.15))) ENGINES) mapv(\(vector(_.1.0 _.1.2 1.6 3.9)) drop(2 TURRETS)) mapv(\(vector(0 _ 6.5 1.5)) [27 18 9 0 -9 -18]) vector([0 -28 6.5 3.4])))
+# With room to spare, because a barrel bends and lifts late.
+THICK =:: {giant: 2.2, rings: 2.6, twin: 0.8}
+
+# How low the barrel may point where it is looking now. Beside a thing in its way it begins to rise already.
+# The guns turn, so it counts where the barrel will be in a moment too.
+defn cleared(b m): max(clear-at(b m m.head) clear-at(b m (m.head + (0.5 * m.vhead))) clear-at(b m (m.head + m.vhead)))
+defn clear-at(b m head):
+  g =: gun-of(m)
+  a =: head - b.yaw
+  sin =: clojure::math/sin(a)
+  cos =: clojure::math/cos(a)
+  hold =: m.seat.1 + 0.8 + if(giant?(m) 1.5 0) + g.trunnion.1
+  over =: (fn [w]
+    let([dx (w.0 - m.seat.0) dz (w.1 - m.seat.2) along ((dx * sin) + (dz * cos)) beside abs((dx * cos) - (dz * sin)) far (min((along + w.2) (g.trunnion.2 + g.long)) - g.trunnion.2)]
+      if(((far < 0.3) || ((along - w.2) > (g.trunnion.2 + g.long)) || (hyp(dx dz) < 0.1)) -0.62
+         lerp(max(-0.62 clojure::math/atan2(((w.3 + get(THICK m.gun)) - hold) far)) -0.62 clamp((((beside - w.2) - get(THICK m.gun)) / 5) 0 1)))))
+  =>: apply(max -0.62 map(over IN-THE-WAY))
+
+# A gun turns only as far from its rest as the tower lets it, and never the short way round through the tower.
+defn trained(b m goal):
+  rest =: b.yaw + m.rest
+  now =: wrap-angle(m.head - rest)
+  want =: if(goal wrap-angle(clojure::math/atan2((goal.0 - m.x) (goal.2 - m.z)) - rest) 0)
+  free =: abs(want) <= m.most
+  to =: clamp(want (- m.most) m.most)
+  direct =: goal && free && (abs((to - now)) < 2.8)
+  a =: rest + now + clamp((to - now) -1 1)
+  =>: if(direct vector(goal true) vector(v3((m.x + (60 * clojure::math/sin(a))) (m.y + 5) (m.z + (60 * clojure::math/cos(a)))) false))
+
 defn step-turret(s dt m):
+  b =: s.ship
   goal =: turret-goal(s m)
   own =: not(giant?(m)) && some?(s.foe) && not(s.foe.down)
   wait =: m.wait - dt
   shoot =: own && (wait <= 0)
   miss =: if(own v3((3 * (share01(s.t) - 0.5)) 0 (3 * (share01((s.t + 5)) - 0.5))) [0 0 0])
-  m2 =: assoc(m "wait" if(shoot (3.5 + (3 * share01((s.t + m.seat.2)))) wait) "order" (m.order || shoot) "kick" [0 0 0])
-  =>: gun-on(m2 {"own" 4000 "strain" 0} if(goal v3-add(goal miss) nil) s.heights dt)
+  aim =: trained(b m if(goal v3-add(goal miss) nil))
+  order =: m.order || shoot
+  m2 =: assoc(m "wait" if(shoot (3.5 + (3 * share01((s.t + m.seat.2)))) wait) "order" (order && aim.1) "kick" [0 0 0] "dips" cleared(b m))
+  done =: gun-on(m2 {"own" 4000 "strain" 0} aim.0 s.heights dt)
+  # An order for a side it can't reach waits until the ship has turned.
+  =>: if((order && not(aim.1)) assoc(done "order" true) done)
 
 # A click on the ground is an order for its big guns too.
 defn ship-told(s was):

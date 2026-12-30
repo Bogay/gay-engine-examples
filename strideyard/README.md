@@ -44,7 +44,7 @@ scout is from 青雀精工 and marks the other mech, and the mite from 蛻殼生
 
 0 calls the battleship that the yard was dug for, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
-its turns. 9 switches the lift off: it sinks, unfolds 22 legs and walks, and 9 again takes it up. Its small guns shoot at
+its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
 the mech you fight, its big ones at the ground you click. A button changes who the camera follows.
 
 Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
