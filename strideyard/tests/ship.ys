@@ -1,0 +1,60 @@
+!ys-0
+
+# The ship: on its lift it keeps off the ground, with the lift off it walks, and it changes from one to the other.
+
+box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
+# [the last state, what each tick had of the ship]: all the states whole would take a gigabyte.
+defn slim(s): hash-map("ship" assoc(s.ship "guns" mapv(\(hash-map("seat" _.seat "fired" _.fired)) s.ship.guns)) "heights" s.heights)
+defn go-on(a _): let([s test-idle(a.0 1)] vector(s conj(a.1 slim(s))))
+defn run(s n): reduce(go-on vector(s vector(slim(s))) range(n))
+called =: test-step(box {"pressed" ["0"]})
+flown =: run(called 1400)
+flight =: flown.1
+sank =: run(test-step(flown.0 {"pressed" ["9"]}) 1400)
+sinking =: sank.1
+rising =: run(test-step(sank.0 {"pressed" ["9"]}) 700).1
+
+defn clear-of(s): s.ship.y - ground(s.heights s.ship.x s.ship.z)
+defn tilt(b): max(abs(b.rx) abs(b.rz))
+defn most(f ss): apply(max map(f ss))
+defn least(f ss): apply(min map(f ss))
+
+# How far a foot that stands moves between two ticks, and how far the ship goes meanwhile.
+defn stood(a b): for([i range(SHIP-LEGS) :when ((get(a.feet i).do == "stand") && (get(b.feet i).do == "stand"))] v3-dist(get(a.feet i).at get(b.feet i).at))
+slides =: apply(max 0 mapcat(\(stood(_1.ship _2.ship)) sinking drop(1 sinking)))
+walked =: drop(800 sinking)
+
+# Two feet beside each other that are both in the air.
+defn both-up(b): filterv(\((get(b.feet _).do == "step") && some(partial(up? b) beside-foot(_))) range(SHIP-LEGS))
+defn up?(b i): get(b.feet i).do == "step"
+
+defn reaches(b i):
+  hip =: m4-apply(b.mat ship-hip(i))
+  =>: v3-dist(hip get(b.feet i).at) / (SHIP-UP + SHIP-LOW)
+stretched =: apply(max mapcat(\(map(partial(reaches _.ship) range(SHIP-LEGS))) walked))
+
+foe =: test-idle(test-step(flown.0 {"pressed" ["b"]}) 40)
+battle =: run(foe 500).1
+gone =: test-step(flown.0 {"pressed" ["0"]})
+
+up =: drop(600 flight)
+low =: map(clear-of walked)
+=>: check(
+  expect("nothing is there until it is called, and it leaves when it is told" [some?(box.ship) some?(called.ship) some?(gone.ship)] [false true false])
+  truthy(str("on its lift it keeps over the ground, at least " least(clear-of up)) \(_ > 17) least(clear-of up))
+  truthy(str("and it doesn't fly off, at most " most(clear-of up)) \(_ < 36) most(clear-of up))
+  truthy("it leans, but only a little" \(_ < 0.2) most(\(tilt(_.ship)) up))
+  truthy("it stays in the yard" \(_ < 75) most(\(hyp(_.ship.x _.ship.z)) up))
+  truthy("and gets somewhere" \(_ > 20) hyp((last(flight).ship.x - called.ship.x) (last(flight).ship.z - called.ship.z)))
+  truthy("all its feet are folded while it hovers" identity every?(\(_.do == "fold") last(flight).ship.feet))
+  truthy(str("with the lift off it stands on its legs, at " apply(max low)) \(_ < 17) apply(max low))
+  truthy("without lying on the sand" \(_ > 7) apply(min low))
+  truthy("and walks" \(_ > 1) last(sinking).ship.go)
+  truthy(str("most of its feet stand, at least " least(\(standing(_.ship)) walked)) \(_ > 10) least(\(standing(_.ship)) walked))
+  truthy(str("a foot that stands doesn't move " slides) \(_ < 0.001) slides)
+  expect("feet beside each other are never in the air together" count(mapcat(\(both-up(_.ship)) sinking)) 0)
+  truthy(str("its legs are long enough for every step " stretched) \(_ < 1) stretched)
+  truthy("it rises again when the lift comes on" \(_ > 17) clear-of(last(rising)))
+  truthy("and folds its feet" identity every?(\(_.do == "fold") last(rising).ship.feet))
+  truthy("its small guns shoot at the foe by themselves" some? some(\(some(\((_.seat.0 != 0) && _.fired) _.ship.guns)) battle))
+  expect("and at nothing when there is no foe" some(\(some(\(_.fired) _.ship.guns)) flight) nil))

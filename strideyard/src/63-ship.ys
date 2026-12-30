@@ -1,0 +1,183 @@
+!ys-0
+
+# The ship that the yard was dug for: 66 metres long, and left when its bow was done and its stern was not.
+# It goes in two ways. On its lift six engines each keep their own height over the ground under them, and the hull
+# lies on what they come to. With the lift off it sinks onto 22 legs, and they walk by the rule every mech walks by:
+# a foot goes when it is far from where it should be and none beside it is in the air.
+# Its guns are the guns of the mechs, with the same code.
+
+HIGH =: 25
+STAND =: 11.5
+SHIP-LEGS =: 22
+SHIP-UP =: 8.5
+SHIP-LOW =: 10.5
+
+# Where the engines hang, and where the guns stand: [gun, place].
+ENGINES =:: [[-10.5, -3.2, 19], [10.5, -3.2, 19], [-11, -3.2, 0], [11, -3.2, 0], [-10.5, -3.2, -20], [10.5, -3.2, -20]]
+TURRETS =::
+- [giant, [0, 1.6, 18.5]]
+- [rings, [0, 1.6, -20]]
+- [twin, [-5.6, 1.3, 6]]
+- [twin, [5.6, 1.3, 6]]
+- [twin, [-5.6, 1.3, -10]]
+- [twin, [5.6, 1.3, -10]]
+
+defn ship-hip(i):
+  side =: if(even?(i) -1 1)
+  =>: v3((side * 6.2) -3 (22 - (4.4 * quot(i 2))))
+defn ship-home(b i):
+  h =: ship-hip(i)
+  q =: turn2(b.yaw (h.0 + (if(even?(i) -1 1) * 6.5)) h.2)
+  =>: vector((b.x + q.0) (b.z + q.1))
+# Folded, its bones slide into themselves and the foot is drawn up under the belly.
+defn ship-fold(b i): m4-apply(b.mat v3-add(ship-hip(i) v3((if(even?(i) -1 1) * -1.6) -3.6 0)))
+defn ship-reach(b): lerp(1 0.46 smooth(((b.lift - 0.3) / 0.5)))
+
+defn ship-mat(b): m4-compose(v3(b.x b.y b.z) vector(b.rx b.yaw b.rz))
+
+defn new-ship(hs):
+  b =: hash-map("x" -30 "z" -58 "y" 60 "vy" -3 "yaw" 1.2 "w" 0 "go" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "on" true "lift" 1 "t" 0 "mat" m4-translate([0 0 0]))
+  b =: assoc(b "mat" ship-mat(b))
+  b =: assoc(b "feet" mapv(\(hash-map("at" ship-fold(b _) "do" "fold" "t" 0)) range(SHIP-LEGS)) "guns" mapv(partial(new-turret hs) TURRETS))
+  =>: ride-guns(b)
+
+defn new-turret(hs spec): assoc(new-hands("four" "std" spec.0 "none" 2 true 0 0 hs) "seat" spec.1 "dips" -0.62 "wait" (2 + (3 * share01(spec.1.2))))
+defn ride-guns(b): assoc(b "guns" mapv(\(let([mat m4-mul(b.mat m4-translate(_.seat)) at m4-apply(b.mat _.seat)] assoc(_ "mat" mat "yaw" b.yaw "x" at.0 "y" at.1 "z" at.2))) b.guns))
+
+# ---- where it goes: round the yard for ever, a leg's pace or an engine's ----
+
+defn ship-course(b):
+  far =: max(1 hyp(b.x b.z))
+  # Along a circle of 34 metres, and back to it from outside or inside.
+  in =: clamp(((far - 34) / 20) -1 1)
+  =>: vector((((- b.z) / far) - ((b.x / far) * in)) ((b.x / far) - ((b.z / far) * in)))
+
+defn standing(b): count(filter(\(_.do == "stand") b.feet))
+
+# ---- the feet ----
+
+defn beside-foot(i): filterv(\((_ >= 0) && (_ < SHIP-LEGS)) vector((i - 2) (i + 2) if(even?(i) (i + 1) (i - 1))))
+
+defn foot-off(b feet i):
+  at =: get(feet i).at
+  home =: ship-home(b i)
+  =>: hyp((at.0 - home.0) (at.2 - home.1))
+
+defn ship-foot(b hs dt feet i):
+  f =: get(feet i)
+  home =: ship-home(b i)
+  ahead =: turn2(b.yaw 0 (1.0 * b.go))
+  spot =: put-foot(hs vector((home.0 + ahead.0) (home.1 + ahead.1)))
+  low =: b.lift < 0.4
+  near =: beside-foot(i)
+  all-down =: every?(\(get(feet _).do == "stand") near)
+  off =: foot-off(b feet i)
+  # One that is further off goes first, or the feet between two busy ones would never go.
+  first-in =: every?(\(foot-off(b feet _) <= (off + 0.7)) near)
+  =>: assoc(feet i cond(
+        (not(low) && (f.do != "fold")) assoc(f "do" "fold" "landed" false)
+        ((f.do == "fold") && low) hash-map("do" "reach" "at" f.at)
+        (f.do == "fold") assoc(f "at" near-by(f.at ship-fold(b i) (dt * (16 + (b.go * 8)))) "landed" false)
+        (f.do == "reach") if((v3-dist(f.at spot) < 0.3) hash-map("do" "stand" "at" spot "landed" true) assoc(f "at" near-by(f.at spot (dt * 9))))
+        (f.do == "step") ship-stride(f spot hs dt)
+        ((off > 2.1) && all-down && first-in) hash-map("do" "step" "at" f.at "from" f.at "t" 0)
+        true assoc(f "landed" false)))
+
+defn near-by(a b most):
+  d =: v3-sub(b a)
+  far =: v3-len(d)
+  =>: if((far <= most) b v3-add(a v3-scale(d (most / far))))
+
+defn ship-stride(f spot hs dt):
+  t =: f.t + (dt / 1.2)
+  p =: v3-lerp(f.from spot swing-far(t))
+  =>: if((t >= 1) hash-map("do" "stand" "at" spot "landed" true) assoc(f "t" t "at" v3(p.0 (p.1 + (2.6 * swing-high(t))) p.2)))
+
+# ---- the hull lies on its engines, or on its feet, and on both while it changes from one to the other ----
+
+# [height, slope to the front, slope to the side] of points [[side front] height].
+defn lies-on(pts):
+  n =: max(1 count(pts))
+  mean =: apply(+ 0 map(second pts)) / n
+  slope =: (fn [k] (apply(+ 0 map(\(get(_.0 k) * (_.1 - mean)) pts)) / max(1 apply(+ 0 map(\(sq(get(_.0 k))) pts)))))
+  =>: vector(mean slope(1) slope(0))
+defn under-engine(b hs e):
+  q =: turn2(b.yaw e.0 e.2)
+  =>: vector(vector(e.0 e.2) ground(hs (b.x + q.0) (b.z + q.1)))
+
+defn step-hull(b hs dt):
+  t =: b.t + dt
+  lift =: clamp((b.lift + (dt * if(b.on 0.24 -0.22))) 0 1)
+  k =: smooth(lift)
+  way =: ship-course(b)
+  off =: wrap-angle(clojure::math/atan2(way.0 way.1) - b.yaw)
+  # On its feet it waits for the one that is furthest behind.
+  worst =: if((lift <= 0) apply(max map(partial(foot-off b b.feet) range(SHIP-LEGS))) 0)
+  # It stands still until all of it is in the air, or all its feet are down.
+  pace =: cond((lift > 0.85) 4.6 ((lift <= 0) && (standing(b) > if((b.go > 0) 9 16))) (1.7 * clamp(((6.5 - worst) / 2.5) 0.1 1)) true 0)
+  go =: b.go + clamp((pace - b.go) (dt * -0.9) (dt * 0.6))
+  w =: b.w + clamp(((clamp((off * 0.3) -0.085 0.085) * (go / 4.6)) - b.w) (dt * -0.03) (dt * 0.03))
+  yaw =: b.yaw + (w * dt)
+  moved =: assoc(b "t" t "lift" lift "go" go "w" w "yaw" yaw "x" (b.x + (go * dt * clojure::math/sin(yaw))) "z" (b.z + (go * dt * clojure::math/cos(yaw))))
+  air =: lies-on(mapv(partial(under-engine moved hs) ENGINES))
+  legs =: filterv(\(get(b.feet _).do == "stand") range(SHIP-LEGS))
+  feet =: if((count(legs) > 6) lies-on(mapv(\(vector(vector((ship-hip(_).0 * 2) ship-hip(_).2) get(b.feet _).at.1)) legs)) air)
+  sway =: k * ((0.9 * clojure::math/sin(t * 0.5)) + (0.4 * clojure::math/sin(t * 1.13)))
+  y =: spring(b.y b.vy (lerp((feet.0 + STAND) (air.0 + HIGH) k) + sway) 0.9 0.75 dt)
+  rx =: spring(b.rx b.vrx ((lerp(feet.1 (air.1 * 0.4) k) * -1) + (k * 0.012 * clojure::math/sin(t * 0.43))) 1.1 0.5 dt)
+  # In the air it banks into a turn.
+  rz =: spring(b.rz b.vrz (lerp(feet.2 (air.2 * 0.3) k) + (k * ((w * -1.3) + (0.014 * clojure::math/sin(t * 0.61))))) 1.0 0.45 dt)
+  =>: let([c assoc(moved "y" y.0 "vy" y.1 "rx" rx.0 "vrx" rx.1 "rz" rz.0 "vrz" rz.1)] assoc(c "mat" ship-mat(c)))
+
+# ---- its guns ----
+
+# The small ones shoot at the foe by themselves. The two big ones wait to be told where.
+defn turret-goal(s m):
+  big =: giant?(m)
+  =>: cond((s.foe && not(s.foe.down) && not(big)) chest(s.foe) (s.manual && s.target) s.target s.foe chest(s.foe) true nil)
+
+defn step-turret(s dt m):
+  goal =: turret-goal(s m)
+  own =: not(giant?(m)) && some?(s.foe) && not(s.foe.down)
+  wait =: m.wait - dt
+  shoot =: own && (wait <= 0)
+  miss =: if(own v3((3 * (share01(s.t) - 0.5)) 0 (3 * (share01((s.t + 5)) - 0.5))) [0 0 0])
+  m2 =: assoc(m "wait" if(shoot (3.5 + (3 * share01((s.t + m.seat.2)))) wait) "order" (m.order || shoot) "kick" [0 0 0])
+  =>: gun-on(m2 {"own" 4000 "strain" 0} if(goal v3-add(goal miss) nil) s.heights dt)
+
+# A click on the ground is an order for its big guns too.
+defn ship-told(s was):
+  =>: if((s.ship && s.manual && s.target && not(s.foe) && (s.target != was.target)) assoc(s "ship" assoc(s.ship "guns" mapv(\(assoc(_ "order" true)) s.ship.guns))) s)
+
+defn step-ship(s dt):
+  b =: step-hull(s.ship s.heights dt)
+  b =: assoc(b "feet" reduce(partial(ship-foot b s.heights dt) b.feet range(SHIP-LEGS)))
+  b =: ride-guns(b)
+  b =: assoc(b "guns" mapv(partial(step-turret s dt) b.guns))
+  shots =: filterv(\(_.fired) b.guns)
+  down =: filterv(\(_.landed) b.feet)
+  blown =: if(((b.lift > 0.3) && (mod(s.t 0.12) < dt)) mapcat(partial(wash b s) range(count(ENGINES))) [])
+  trod =: mapv(\(hash-map("foot" hash-map("at" _.at "yaw" b.yaw) "r" 2.2)) down)
+  heard =: vec(concat(if(some(giant? shots) [{"sound" "boom"}] if(empty?(shots) [] [{"sound" "shot" "volume" 0.35}])) if(empty?(down) [] [{"sound" "thump" "pitch" 0.55 "volume" 0.8}])))
+  =>: assoc(s "ship" b "shells" vec(concat(s.shells mapcat(new-shells shots)))
+        "dust" vec(take-last(150 concat(s.dust blown mapcat(\(puffs(_.at 9 5 1.4 1 0.4)) down))))
+        "trees" if(empty?(trod) s.trees mapv(partial(crush trod) s.trees))
+        "waves" vec(concat(s.waves map(\(wave-of(_.at 0.3 0 false)) down)))
+        "shake" max(s.shake cond(some(giant? shots) 0.5 empty?(down) 0 true 0.12))
+        "gear" assoc(s.gear "heard" vec(concat(s.gear.heard heard))))
+
+# The sand that an engine blows away from under it.
+defn wash(b s i):
+  p =: under-engine(b s.heights get(ENGINES i))
+  q =: turn2(b.yaw p.0.0 p.0.1)
+  a =: (s.t * 9.7) + i
+  =>: vector(hash-map("at" v3((b.x + q.0 + (3 * clojure::math/sin(a))) (p.1 + 0.4) (b.z + q.1 + (3 * clojure::math/cos(a)))) "v" v3((9 * clojure::math/sin(a)) 0.8 (9 * clojure::math/cos(a))) "r" 1.3 "age" 0 "life" 1.3 "a" 0.28))
+
+defn call-ship(s): if(s.ship assoc(s "ship" nil "watch" false) assoc(s "ship" new-ship(s.heights) "watch" true "cam" assoc(s.cam "dist" 100 "pitch" 0.12)))
+defn ship-commands(s ui in):
+  s =: if(asked?(ui in "ship" "0") call-ship(s) s)
+  s =: if((s.ship && asked?(ui in "ship-lift" "9")) assoc(s "ship" assoc(s.ship "on" not(s.ship.on)) "hum" if(s.ship.on "lift-off" "lift-on")) s)
+  =>: if((s.ship && ui-clicked?(ui "watch")) assoc(s "watch" not(s.watch) "cam" assoc(s.cam "dist" if(s.watch far-for(s.mode s.gun) 100))) s)
+defn ship-panel(ui s):
+  ui =: ui-button(ui "ship" [246 8 96 26] if(s.ship "請戰艦離開" "叫戰艦來") {"color" if(s.ship "#2c3442" "#5a3a8c")})
+  =>: if(s.ship ui-button(ui-button(ui "ship-lift" [348 8 96 26] if(s.ship.on "關掉引擎" "發動引擎") {"color" if(s.ship.on "#1e6f92" "#2c3442")}) "watch" [450 8 96 26] if(s.watch "看機甲" "看戰艦")) ui)
