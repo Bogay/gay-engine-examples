@@ -180,6 +180,9 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/84-shots.ys` has the shells, `src/85-arms-work.ys` what the arms do to the trees, `src/86-commands.ys` the panel and the keys and
   `src/87-aim.ys` the mouse. `main.ys` puts them all in order, once a tick.
 - The view only draws the pose that these worked out.
+- Functions that work out numbers for many things in every tick (legs, ground, shells, falling blocks, trucks) are marked `defkernel`, which
+  makes them several times faster (the engine's docs/kernels.md). Leave a function of a line or two as `defn`: it gains nothing by itself, and
+  is fast anyway where a kernel calls it.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
