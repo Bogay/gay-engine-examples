@@ -65,6 +65,11 @@ back. Left to itself it sows what is bare, picks what is ripe and brings a full 
 冷光麥 is quick, 扇菜 is slow and brings the most, 沙瓜 is between them. Nothing grows dry: the long arm that turns over the field waters what it passes, and
 stands still in a sand storm. Click a patch or the store to send it there, or press E for the nearest patch.
 
+The makers have a street west of the yard, one shop each, built the way they build: a hall of plates, three slender fins, a yard of beams under a crane,
+floating slabs and a ribbed husk. What only that house makes turns slowly on a table in front. The ' key sends your mech, big or small, to the nearest shop, and
+so does a click on one; close by, a card shows a coat of the house's paint, a charm for the cockpit and a trim for the hull, for coins and a few crystals. What is
+bought once can be put on and taken off for nothing, and every machine you drive wears it.
+
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
 its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
@@ -151,7 +156,9 @@ makers side by side: put one together from the pieces of several there and take 
   where they take it. `tests/worker.ys` lets it cut, load and sell.
 - `src/35-farm-plan.ys` says where the field and its beds are, `src/97-farm.ys` is what grows and the work on it, and `src/98-farm-view.ys` how it looks. The ground
   under it is made level in `src/20-ground.ys`. `tests/farm.ys` sows, waters, picks and sells.
-- `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends ten pictures a second, and a picture is the yard drawn once more, small.
+- `src/36-mall-plan.ys` says where the makers' street and its shops are, `src/99-mall.ys` is what they sell and how a visit goes, and `src/99-mall-view.ys` how
+  shops, paint and trims look. What is owned and worn lies in the purse (`s.purse.owns`, `s.purse.wears`). `tests/mall.ys` walks there and buys.
+- `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends five pictures a second, and a picture is the yard drawn once more, small.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
   that slides into each. `src/68-ship-battery.ys` has the many small guns, and what may not be in their line.
