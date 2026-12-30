@@ -1,0 +1,53 @@
+!ys-0
+
+# The creatures of the mine: what wakes them, what they take, what frightens them, and what is left of one.
+
+s0 =: test-idle(test-init(1) 5)
+defn parked-at(s x z): assoc(s "auto" false "mechs" vector(settle(assoc(first(s.mechs) "x" x "z" z "vx" 0 "vz" 0) s.heights)))
+defn only(s u): assoc(s "brood" assoc(s.brood "units" vector(u) "hatch" 99 "theft" 0))
+one =: assoc(first(s0.brood.units) "x" -20 "z" 0 "y" ground(s0.heights -20 0))
+geared =: parked-at(test-step(s0 {"pressed" ["="]}) -8 0)
+
+# It smells what is in a hopper, comes, leaps and makes off with a piece.
+loaded =: assoc-in(only(geared one) ["gear" "mine"] ["ore" "gem" "ore"])
+seen =: vec(take(24 iterate(\(test-idle(_ 30)) loaded)))
+did =: set(map(\(first(_.brood.units).do) seen))
+thief =: last(seen)
+empty-one =: test-idle(only(geared one) 300)
+
+# Its feet stand still while they stand, and it never jumps.
+ticks =: vec(take(300 iterate(\(test-idle(_ 1)) loaded)))
+blades =: \(first(_.brood.units).feet)
+slip =: apply(max 0 for([k range(299) i range(5) :let [a get(blades(get(ticks k)) i) b get(blades(get(ticks (k + 1))) i) u first(get(ticks (k + 1)).brood.units) w first(get(ticks k).brood.units)] :when not(a.t || b.t || (u.do == "leap") || (u.do == "off") || (w.do == "off"))] v3-dist(a.at b.at)))
+
+# A burst breaks it, and its crystal can be picked up without a hopper.
+near-me =: only(parked-at(s0 -8 0) assoc(one "x" -12 "carry" "ore"))
+burst =: first(rest(vector(0 first(step-brood(assoc(near-me "bursts" vector(hash-map("at" v3(-12 near-me.brood.units.0.y 0) "side" 0 "blast" 3))) 0.016)))))
+later =: test-idle(assoc(burst "bursts" []) 240)
+
+# A foot close by sends an awake one away. A tap brings a claw down on it.
+awake =: assoc(one "do" "come" "open" 1)
+ran =: startled(vector([-22 0 6]) awake)
+claws =: only(parked-at(test-step(s0 {"pressed" ["="]}) -14 0) assoc(awake "x" -20 "do" "still" "to" [-20 0]))
+spot =: cam3-project(camera(claws) v3(-20 (one.y + 1) 0) SW SH)
+struck-at =: tap-creature(claws spot.0 spot.1)
+smashed =: test-idle(struck-at.0 70)
+
+# Left alone for five minutes they neither eat up the mine nor get lost.
+long =: reduce((fn [s _] first(step-brood(assoc(s "t" (s.t + 0.05)) 0.05))) s0 range(6000))
+left =: apply(+ mapv(partial(left-in long.mine) range(count(ROCKS))))
+whole =: apply(+ mapv(partial(left-in s0.mine) range(count(ROCKS))))
+
+=>: check(
+  expect("they all sleep at first" [count(s0.brood.units) every?(\(_.open < 0.1) s0.brood.units)] [7 true])
+  truthy(str("it comes, leaps and runs, " did) \(every?(_ ["leap" "home"])) did)
+  expect("and one piece is gone" [count(load-of(thief)) some?(first(thief.brood.units).carry)] [2 true])
+  expect("an empty hopper draws nobody" first(empty-one.brood.units).do "rock")
+  truthy(str("feet that stand don't slide, at most " slip) \(_ < 0.001) slip)
+  expect("a burst leaves a crystal and what it carried" [count(burst.brood.units) mapv(\(_.kind) burst.brood.drops)] [0 ["gem" "ore"]])
+  expect("the crystal is picked up, the ore stays without a hopper" [later.purse.crystals mapv(\(_.kind) later.brood.drops)] [1 ["ore"]])
+  expect("a foot close by sends it off" ran.do "flee")
+  expect("a tap on it is an order" struck-at.1 true)
+  expect("and the claw breaks it" count(smashed.brood.units) 0)
+  truthy(str("the mine is still there, " left " of " whole) \(_ >= (0.45 * whole)) left)
+  truthy("and nobody strays" \(_ < 75) apply(max mapv(\(off-from(_ -45 0)) long.brood.units))))

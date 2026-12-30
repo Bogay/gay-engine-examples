@@ -49,6 +49,11 @@ until the hopper is full, walks to the smelter by the dock town, and empties it 
 steel is short; crystals are kept. Click a rock or the smelter to send it there, or press E for the nearest rock (the smelter, once the hopper is
 full); W A S D takes over at any moment. In the cockpit the pilot leans over the instruments to watch the drills. A rock grows back after a while.
 
+Small silicon creatures live round those rocks and eat them. Folded up, one is a stone among stones; opened, it is a bunch of dark columns that walks on
+five blades. A hopper with ore in it wakes them: they gather round the mech, and now and then one jumps on its back and makes off with a piece. Feet and
+bangs send them running. Click one and the claw comes down on it: what it had eaten falls out, with the crystal it grew, and a mech that walks over it picks
+it up. New ones come out of the ground after a while.
+
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
 its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
