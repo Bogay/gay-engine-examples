@@ -117,7 +117,7 @@ defn davit-foot(m crew): m4-apply(cabin-mat(m) let([p get-in(roof-spots(m) ["rop
 # ---- asked for: in, out, or done with it at once ----
 
 defn in-there(s): assoc(s "inside" true "throttle" 0 "drag" false "manual" false "crew" nil "pilot" new-pilot(first(s.mechs)))
-defn out-there(s at): assoc(s "inside" false "throttle" 0 "crew" merge((s.crew || {"yaw" 0 "step" 0 "by" "none" "out" 0 "open" 0}) hash-map("foot" true "at" foot-point(s.heights at) "p" 0.0)))
+defn out-there(s at): assoc(s "inside" false "auto" false "throttle" 0 "manual" false "target" nil "lock" false "crew" merge((s.crew || {"yaw" 0 "step" 0 "by" "none" "out" 0 "open" 0}) hash-map("foot" true "called" false "at" foot-point(s.heights at) "p" 0.0 "goal" nil "stuck" 0 "pace" 0)))
 # Away from the mech, so many metres from where the lift comes down.
 defn aside(s crew far):
   m =: first(s.mechs)
@@ -137,21 +137,24 @@ defn with-view(s crew):
 defn board(s):
   m =: first(s.mechs)
   c =: s.crew
-  new =: with-view(s merge({"yaw" 0 "step" 0 "out" 0 "open" 0 "wait" 0} lift-by(s m)))
+  new =: with-view(s merge({"yaw" 0 "step" 0 "out" 0 "open" 0} lift-by(s m)))
   =>: cond(
         (boards?(s) && (c.dir > 0)) in-there(s)
         boards?(s) out-there(s aside(s c 3.5))
         s.inside assoc(s "throttle" 0 "crew" merge(new hash-map("p" way-end(new) "dir" -1 "yaw" cabin-yaw(m))))
-        (nil?(c) && worker?(m)) in-there(s)
+        ((nil?(c) && worker?(m)) || comes?(s)) in-there(s)
+        ((mech-gap(s) > CALLED) && not(c.called)) assoc(s "crew" assoc(c "called" true) "manual" false)
         true assoc(s "watch" false "crew" merge(new hash-map("p" 0.0 "dir" 1 "from" if(c c.at aside(s new 5)) "yaw" (get((c || {}) "yaw") || 0)))))
 
 # ---- the mech's part: it comes when it is far off, and then holds still ----
 
+# From how far off getting in starts at once. Farther away the pilot calls it, and may walk about until it is there.
 CALLED =: 13
-defn comes?(s): let([c s.crew m first(s.mechs)] ((c.dir > 0) && zero?(c.p) && (c.wait < 25) && (hyp((c.from.0 - m.x) (c.from.2 - m.z)) > CALLED)))
+defn mech-gap(s): let([c s.crew m first(s.mechs)] if((c && c.foot) hyp((c.at.0 - m.x) (c.at.2 - m.z)) 0))
+defn comes?(s): boolean((s.crew && s.crew.called && (mech-gap(s) > CALLED)))
 defn board-way(s m0):
   m =: assoc(m0 "errand" nil)
-  =>: if(comes?(s) way-to(m vector(s.crew.from.0 s.crew.from.2 (CALLED - 3)) 4) vector(m [0 0] nil))
+  =>: if(comes?(s) way-to(m vector(s.crew.at.0 s.crew.at.2 (CALLED - 3)) 4) vector(m [0 0] nil))
 
 # ---- a tick ----
 
@@ -163,17 +166,17 @@ defn lift-ready?(s):
 
 defn step-board(s dt):
   s =: tend-hands(s dt)
-  =>: cond(nil?(s.crew) s s.crew.foot step-foot(s dt) true step-crew(s dt))
+  =>: cond(nil?(s.crew) s s.crew.foot let([s step-stroll(s dt)] if((s.crew.called && not(comes?(s))) board(s) s)) true step-crew(s dt))
 
 defn step-crew(s dt):
   c =: s.crew
   m =: first(s.mechs)
   top =: way-end(c)
-  held =: if((c.dir > 0) (((c.p == 1.0) && not(lift-ready?(s))) || comes?(s)) ((c.p == top) && not(lift-ready?(s))))
+  held =: if((c.dir > 0) ((c.p == 1.0) && not(lift-ready?(s))) ((c.p == top) && not(lift-ready?(s))))
   far =: c.p + (c.dir * crew-pace(s) * dt)
   # It stops at the end of each stretch, where it may have to wait.
   p =: cond(held c.p (c.dir > 0) min(far inc(way-part(c))) true max(far way-part(c)))
-  k =: assoc(c "p" p "wait" (c.wait + dt) "out" min(1 (c.out + (dt * 1.5)))
+  k =: assoc(c "p" p "out" min(1 (c.out + (dt * 1.5)))
          "from" if(((c.dir < 0) && (c.p > 1) && (p <= 1)) aside(s c 3.5) c.from)
          "open" clamp((c.open + (dt * if((p > 1.4) 2.5 -2.5))) 0 1)
          "step" if(held 0 (c.step + (dt * (WALKS / STRIDE))))
@@ -182,22 +185,12 @@ defn step-crew(s dt):
   =>: cond(
         (m.down && (c.p > 1) && not(s.inside)) out-there(s crew-at(s))
         ((c.dir > 0) && (p >= top)) in-there(s)
-        ((c.dir < 0) && (p <= 0)) assoc(out-there(next c.from) "auto" false)
+        ((c.dir < 0) && (p <= 0)) out-there(next c.from)
         true next)
-
-# On the ground the pilot keeps out of the way of the feet.
-defn step-foot(s dt):
-  c =: s.crew
-  near =: apply(min-key \(hyp((_.x - c.at.0) (_.z - c.at.2))) s.mechs)
-  off =: v3((c.at.0 - near.x) 0 (c.at.2 - near.z))
-  runs =: (v3-len(off) < 7) && (hyp(near.vx near.vz) > 0.6)
-  way =: level-dir(v3-add(off [0.001 0 0]))
-  =>: assoc(s "crew" merge(c hash-map("at" foot-point(s.heights if(runs v3-add(c.at v3-scale(way (dt * 1.3 * WALKS))) c.at)) "out" max(0 (c.out - (dt * 1.5))) "open" max(0 (c.open - (dt * 2.5)))
-        "step" if(runs (c.step + (dt * 1.3 * (WALKS / STRIDE))) 0) "yaw" if(runs (c.yaw + (wrap-angle(clojure::math/atan2(way.0 way.2) - c.yaw) * min(1 (dt * 9)))) c.yaw))))
 
 # The hand that lifts is told where to be, and lets go of it afterwards.
 defn tend-hands(s dt):
-  c =: if((boards?(s) && (s.crew.by == "hand") && not(comes?(s))) s.crew nil)
+  c =: if((boards?(s) && (s.crew.by == "hand")) s.crew nil)
   m =: first(s.mechs)
   one =: (fn [i a] cond(
            (c && (i == c.arm)) assoc(a "do" "palm" "mark" hand-for(m c lift-at(m c s.heights clamp(c.p 1 2))) "flat" min(1 ((a.flat || 0) + (dt * 3))))
@@ -210,7 +203,6 @@ defn tend-hands(s dt):
 defn still-boards(was s):
   same =: every?(\(get(was _) == get(s _)) ["mode" "gun" "arm" "hands" "part"])
   =>: cond(
-        ui-clicked?(s.ui "reset") assoc(s "crew" nil)
         not(boards?(s)) s
         same s
         s.inside assoc(s "crew" nil)

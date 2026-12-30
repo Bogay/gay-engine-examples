@@ -1,0 +1,52 @@
+!ys-0
+
+# On foot: the pilot walks, runs, goes where the ground is tapped, buys in the makers' street, and nothing solid lets a person through.
+
+s0 =: test-idle(test-init(1) 5)
+key =: (fn [s k] test-step(s {"pressed" [k]}))
+held =: (fn [s ks n] test-run(s repeat(n hash-map("keys" ks))))
+hand =: \(first(_.mechs))
+out =: test-idle(reduce(key s0 ["5" "c" "c" "c" "c"]) 60)
+off =: (fn [a b] hyp((a.crew.at.0 - b.crew.at.0) (a.crew.at.2 - b.crew.at.2)))
+put-at =: (fn [s x z] assoc(s "crew" assoc(s.crew "at" foot-point(s.heights v3(x 0 z)) "goal" nil "pace" 0)))
+
+walked =: held(out ["w"] 60)
+ran =: held(out ["w" "shift"] 60)
+halted =: test-idle(walked 60)
+drags =: (fn [s] test-run(s [{"mouse" {"x" 500 "y" 250 "down" true "pressed" true}} {"mouse" {"x" 520 "y" 250 "dx" 20 "down" true}} {"mouse" {"x" 520 "y" 250 "released" true}}]))
+tap-on =: (fn [s x y] test-run(s vector(hash-map("mouse" hash-map("x" x "y" y "down" true "pressed" true)) hash-map("mouse" hash-map("x" x "y" y "released" true)))))
+told =: tap-on(out 480 200)
+got-there =: test-idle(told 400)
+
+# The foot that is down stays where it is, at a walk and at a run.
+slip =: (fn [pace] let([k run-share(pace) at (fn [u] (step-foot-at(1 u k).2 + (u * stride-long(k))))] apply(max mapv(\(abs((at(_) - at(0)))) mapv(\(_ * on-sand(k)) [0.2 0.5 0.8])))))
+
+# To the shops, and into things.
+visiting =: test-idle(assoc(put-at(out -38 -30) "purse" {"coins" 100 "crystals" 1}) 2)
+sent =: key(visiting "'")
+there =: test-idle(sent 700)
+bought =: take-ware(there get(MAKES there.mall.at) get(FOR-SALE 0))
+rock =: first(ROCKS)
+into-rock =: vec(take(80 iterate(\(test-idle(_ 5)) assoc(put-at(out (rock.x + 7) rock.z) "crew" assoc(put-at(out (rock.x + 7) rock.z).crew "goal" vector((rock.x - 7) rock.z))))))
+rock-gap =: apply(min mapv(\(hyp((_.crew.at.0 - rock.x) (_.crew.at.2 - rock.z)) - rock.r) into-rock))
+first-house =: first(s0.town.houses)
+by-house =: beside-houses(s0.town (first-house.at.0 + 1) first-house.at.2 4)
+at-block =: vec(take(80 iterate(\(test-idle(_ 5)) let([s put-at(out by-house.0 by-house.1)] assoc(s "crew" assoc(s.crew "goal" vector(first-house.at.0 first-house.at.2)))))))
+in-wall? =: (fn [s] walled?(s.town v3(s.crew.at.0 (first-house.at.1 + 1) s.crew.at.2)))
+back-in =: vec(take(60 iterate(\(test-idle(_ 20)) key(put-at(out 20 20) "c"))))
+
+=>: check(
+  expect("W moves the pilot and not the mech" [(off(out walked) > 2) (hyp((hand(out).x - hand(walked).x) (hand(out).z - hand(walked).z)) < 0.3)] [true true])
+  truthy("a run is twice as fast" \(_ > 1.9) (off(out ran) / off(out walked)))
+  truthy("standing still is standing still" \(_ < 0.001) off(halted test-idle(halted 30)))
+  truthy(str("the foot on the ground doesn't slide " slip(2.8) " " slip(7)) \(_ < 0.0001) max(slip(2.8) slip(7)))
+  truthy("a tap on the ground goes there" \(_ < 0.6) hyp((got-there.crew.at.0 - told.crew.goal.0) (got-there.crew.at.2 - told.crew.goal.1)))
+  expect("and fires nothing" [told.manual told.target got-there.crew.goal] [false nil nil])
+  expect("a drag turns the camera and is no tap" [(drags(out).cam.yaw != out.cam.yaw) drags(out).crew.goal] [true nil])
+  expect("' walks to a shop, and its card is up" [some?(sent.mall.go) there.mall.at] [true sent.mall.go])
+  truthy("the mech isn't sent along" \(_ < 0.5) hyp((hand(there).x - hand(visiting).x) (hand(there).z - hand(visiting).z)))
+  expect("what is bought there is the player's" bought.purse.coins 60)
+  truthy(str("nobody walks through a rock " rock-gap) \(_ > 0.3) rock-gap)
+  expect("or into a house" some(in-wall? at-block) nil)
+  truthy("but goes up to it" \(_ > 2) hyp((last(at-block).crew.at.0 - by-house.0) (last(at-block).crew.at.2 - by-house.1)))
+  expect("C goes back in from where one is" last(back-in).inside true))

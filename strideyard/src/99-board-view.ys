@@ -29,13 +29,19 @@ defn person-limbs():
 # ---- how it holds itself: hips, feet and hands, in its own space, with the ground at 0 and the front at +z ----
 
 STRIDE =: 1.4
+# From a walk (0) to a run (1): longer strides, and less of each on the ground.
+defn run-share(pace): clamp(((pace - 3) / 3.5) 0 1)
+defn stride-long(k): lerp(STRIDE 2.6 k)
+defn on-sand(k): lerp(0.55 0.3 k)
 # The foot on the ground goes back as fast as the body goes forward, so it stays where it is.
-defn step-foot-at(side u):
-  =>: if((u < 0.55) vector((side * 0.1) 0 (0.385 - (1.4 * u)))
-        let([k ((u - 0.55) / 0.45)] vector((side * 0.1) (0.17 * clojure::math/sin((k * 3.1416))) (-0.385 + (0.77 * smooth(k))))))
-defn pose-walk(step):
-  swing =: (fn [side u] vector((side * 0.27) (0.98 + (0.05 * clojure::math/sin((u * 6.2832)))) (0.06 + (0.24 * clojure::math/cos((u * 6.2832))))))
-  =>: hash-map("hip" (0.86 + (0.025 * clojure::math/cos((step * 12.566)))) "lean" 0.1 "feet" vector(step-foot-at(-1 frac(step)) step-foot-at(1 frac((step + 0.5)))) "hands" vector(swing(-1 (step + 0.5)) swing(1 step)))
+defn step-foot-at(side u k=0):
+  d =: on-sand(k)
+  a =: 0.5 * d * stride-long(k)
+  =>: if((u < d) vector((side * 0.1) 0 (a - (stride-long(k) * u)))
+        let([w ((u - d) / (1 - d))] vector((side * 0.1) (lerp(0.17 0.42 k) * clojure::math/sin((w * 3.1416))) ((2 * a * smooth(w)) - a))))
+defn pose-walk(step k=0):
+  swing =: (fn [side u] vector((side * 0.27) (lerp(0.98 1.08 k) + (0.05 * clojure::math/sin((u * 6.2832)))) (lerp(0.06 0.14 k) + (0.24 * clojure::math/cos((u * 6.2832))))))
+  =>: hash-map("hip" (0.86 + (0.025 * clojure::math/cos((step * 12.566)))) "lean" lerp(0.1 0.26 k) "feet" vector(step-foot-at(-1 frac(step) k) step-foot-at(1 frac((step + 0.5)) k)) "hands" vector(swing(-1 (step + 0.5)) swing(1 step)))
 POSE-STAND =:: {hip: 0.9, lean: 0, feet: [[-0.12, 0, 0], [0.12, 0, 0.03]], hands: [[-0.27, 0.86, 0.06], [0.27, 0.86, 0.08]]}
 # On the palm, a hand on each of the fingers beside it.
 POSE-PALM =:: {hip: 0.84, lean: 0.05, feet: [[-0.13, 0, -0.08], [0.13, 0, 0.12]], hands: [[-0.44, 0.96, 0.16], [0.44, 0.96, 0.16]]}
@@ -51,7 +57,8 @@ defn crew-pose(s):
   going =: c.step > 0
   p =: c.p
   =>: cond(
-        ((c.foot || (p < 1)) && going) pose-walk(c.step)
+        (c.foot && going) pose-walk(c.step run-share((c.pace || 0)))
+        ((p < 1) && going) pose-walk(c.step)
         (c.foot || (p <= 1)) if(((c.by == "rope") && (p >= 1)) POSE-ROPE POSE-STAND)
         (c.by == "steps") pose-climb(c.step)
         (p <= 2) if((c.by == "hand") POSE-PALM POSE-ROPE)
