@@ -1,0 +1,52 @@
+!ys-0
+
+# Where the railway lies (src/75-rail.ys runs on it): one closed line past the three towns, outside of the ring road, and
+# across it at two places. In the yard the ground itself is raised under it, so a foot that comes down there stands on the bank.
+
+# Every nth of them.
+defn take-every(n xs): keep-indexed((fn [i x] if((mod(i n) == 0) x nil)) xs)
+
+RAIL-WAY =:: [[-110, 91], [110, 91], [180, 75], [235, 10], [250, -60], [250, -150], [243, -185], [215, -198], [140, -166], [60, -150], [-60, -150], [-140, -166], [-215, -198], [-243, -185], [-250, -150], [-250, -60], [-235, 10], [-180, 75]]
+LINES =: count(RAIL-WAY)
+RAIL-WAY-LONG =: mapv(\(hyp((get-in(RAIL-WAY [_ 0]) - get-in(RAIL-WAY [mod((_ + 1) LINES) 0])) (get-in(RAIL-WAY [_ 1]) - get-in(RAIL-WAY [mod((_ + 1) LINES) 1])))) range(LINES))
+RAIL-WAY-FROM =: vec(reductions(+ 0 RAIL-WAY-LONG))
+LOOP =: last(RAIL-WAY-FROM)
+defn corner-line(p0):
+  p =: mod(p0 LOOP)
+  i =: count(filter(\(_ <= p) RAIL-WAY-FROM)) - 1
+  k =: (p - get(RAIL-WAY-FROM i)) / get(RAIL-WAY-LONG i)
+  a =: get(RAIL-WAY i)
+  b =: get(RAIL-WAY mod((i + 1) LINES))
+  =>: vector(lerp(a.0 b.0 k) lerp(a.1 b.1 k))
+# Every two metres of it. Its corners are the mean of what lies 30 metres before and after.
+TIES =: int(LOOP / 2)
+RAILS =: mapv((fn [i] let([all map(\(corner-line(((i * (LOOP / TIES)) + (_ * 6)))) range(-5 6))] vector((apply(+ map(first all)) / 11) (apply(+ map(second all)) / 11)))) range(TIES))
+NEAR-RAILS =: vec(take-every(3 RAILS))
+defn on-rail?(x z): (hyp(x z) < 335) && some(\((hyp((_.0 - x) (_.1 - z)) < 8)) NEAR-RAILS)
+
+# How high the rails lie: the mean of the ground 40 metres to both sides, and a little above it. At a crossing they are as low as the road.
+defn unrubbled(rough x z): if(((abs(x) < HALF) && (abs(z) < HALF)) height-at(rough x z true) plain-at(x z))
+defn rail-heights(rough):
+  low =: mapv(\(unrubbled(rough _.0 _.1)) RAILS)
+  sums =: vec(reductions(+ 0 concat(low low low)))
+  =>: mapv((fn [i]
+        let([k (i + TIES) mean ((get(sums (k + 13)) - get(sums (k - 12))) / 25) p get(RAILS i) gate apply(min map(\(hyp((_.0 - p.0) (_.1 - p.1))) CROSSINGS))]
+          (mean + 0.34 + (0.53 * smooth(((gate - 8) / 45)))))) range(TIES))
+CROSSINGS =:: [[-196.5, -189.1], [196.5, -189.1]]
+
+# The nodes of the yard's grid that are the bank: {node height}.
+defn bank-of(rough):
+  highs =: rail-heights(rough)
+  =>: into({} for([k range(TIES) :let [p get(RAILS k)] :when ((abs(p.0) < (HALF - 4)) && (abs(p.1) < (HALF - 4))) i (range -1 3) j (range -1 3)
+        :let [a (int((p.0 + HALF) / CELL) + i) b (int((p.1 + HALF) / CELL) + j)]
+        :when (hyp((((a * CELL) - HALF) - p.0) (((b * CELL) - HALF) - p.1)) < 3.3)] vector(((b * N) + a) (get(highs k) - 0.3))))
+
+# x, height, z at p metres along it. `highs` is what rail-heights gave.
+defn rail-at(highs p):
+  k =: (mod(p LOOP) * TIES) / LOOP
+  i =: mod(int(k) TIES)
+  j =: mod((i + 1) TIES)
+  t =: k - int(k)
+  a =: get(RAILS i)
+  b =: get(RAILS j)
+  =>: v3(lerp(a.0 b.0 t) lerp(get(highs i) get(highs j) t) lerp(a.1 b.1 t))

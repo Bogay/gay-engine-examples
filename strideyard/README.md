@@ -58,6 +58,10 @@ Two more towns lie 250 metres out, and a ring road joins the three. The dock tow
 by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
 The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town.
 
+A railway goes round the three towns as well. One train of six wagons stops at each, where a crane rides along it and takes loads off and puts others on.
+Where the line crosses the road, the trucks wait at the gates. Shells break the rails: the train stops before the gap and waits until it is mended,
+or leaves the line when it is too close to stop. Its guard wagon shoots at the raiders.
+
 Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
 and stands more, wren gets faster, rivet hits harder and drift hangs lighter. The one you fight has a level too.
 
@@ -121,6 +125,9 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/73-trade.ys` is the road, the trucks and what the towns make, need and build. A truck has no route: it always goes on round the ring, leaves a
   load where it is scarcer than at the other town that needs it, and takes what is made there. Where a truck is follows from one number, how
   far along the road it is, and its trailers are the same number a little less. `src/74-trade-view.ys` draws it.
+- `src/32-tracks.ys` is where the railway lies, `src/75-rail.ys` the train, the cranes and the gates, and `src/76-rail-view.ys` draws them. The
+  crane is one number that goes from 0 to 1 for every load: where the hook is and whose the load is are both read from it, so what is seen is what
+  is done. The wheels, the rods and the puffs of smoke come from how far the train has gone.
 - `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
@@ -131,7 +138,7 @@ makers side by side: put one together from the pieces of several there and take 
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
 `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
-`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, and `tests/bench.ys` checks that a
+`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, `tests/rail.ys` the train for five, and `tests/bench.ys` checks that a
 part's joints stay where the bones end.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).

@@ -1,0 +1,73 @@
+!ys-0
+
+# The railway: the line is even and clear, the train and its crane do the work, crossings close in time, and shells break the line.
+
+start =: test-init(1)
+DT =: 0.05
+defn on-line(s): assoc(first(step-rail(first(step-trade(assoc(s "mechs" [] "shells" [] "dust" []) DT)) DT)) "t" (s.t + DT) "bursts" [])
+defn later(s n): reduce((fn [s _] on-line(s)) s range(n))
+
+highs =: start.rail.highs
+steep =: apply(max map(\(abs(get(highs _) - get(highs mod((_ + 1) TIES))) / 2) range(TIES)))
+over =: mapv(\(let([p get(RAILS _)] (get(highs _) - ground(start.heights p.0 p.1)))) range(TIES))
+# No block of a house within what the engine and the crane's legs need.
+in-way =: count(filter((fn [i] let([c car-at(highs (i * 2) 2 nil 1)] some((fn [x] let([q on-car(c x 2 0)] walled?(start.town q))) [-4.1 -2 0 2 4.1]))) range(int(LOOP / 2))))
+
+# Five minutes: what is on the wagons, and whether a truck is ever where the train is.
+defn truck-near(s): apply(min 999 for([u s.trade.trucks p u.parts c s.rail.cars] let([q turn2((- c.3) (p.0 - c.0) (p.2 - c.2))] hyp(max(0 (abs(q.0) - 2.1)) max(0 (abs(q.1) - 8))))))
+defn goods(s): apply(+ 0 concat(flatten(s.trade.stock) map(\(if(_ _.n 0)) s.rail.bays) mapcat(\(map((fn [b] if(b b.n 0)) _.bays)) s.trade.trucks) map(\(if(_.job LOAD 0)) s.rail.cranes)))
+defn look(a _):
+  s =: later(a.0 5)
+  =>: vector(s min(a.1 truck-near(s)) if(s.rail.stand conj(a.2 s.rail.to) a.2) into(a.3 for([b s.rail.bays :when b] vector(s.rail.to b.good))) max(a.4 s.rail.v) (a.5 + if(s.rail.off 1 0)))
+day =: reduce(look vector(start 999 set([]) set([]) 0 0) range(1200))
+
+# The crane neither makes nor loses anything: a whole stop with the towns' own work left out.
+defn only-crane(a _): let([w step-crane(a.0 0 get(HALTS 0) a.1 a.2 DT)] vector(w.0 w.1 w.2 (a.3 || w.3)))
+c0 =: get(start.rail.cranes 0)
+before =:: [[60, 20, 40], [30, 60, 15], [15, 40, 60]]
+bays0 =:: [{good: 1, n: 10}, null, {good: 2, n: 10}, null, null, {good: 0, n: 10}]
+stop =: reduce((fn [a i] if(a.3 a only-crane(a i))) vector(c0 bays0 before false) range(1200))
+defn sum-of(bays stock): apply(+ concat(flatten(stock) map(\(if(_ _.n 0)) bays)))
+
+# A gap far ahead: it stops, waits until the line is whole, and goes on. One right before it: it leaves the line.
+defn cut(s far): assoc(s "bursts" vector(hash-map("at" let([q rail-at(highs (s.rail.p + far))] v3(q.0 q.1 q.2)) "side" 1 "blast" 3 "on" nil)))
+running =: later(assoc-in(start ["rail" "to"] 2) 320)
+seen =: on-line(cut(running 110))
+waits =: later(seen 150)
+goes-on =: later(seen 900)
+caught =: later(on-line(cut(running 12)) 40)
+anew =: later(caught 700)
+
+# Fuel on the train goes off with it, and the guard shoots at raiders.
+fuel =: assoc-in(running ["rail" "bays" 0] {"good" 2 "n" 10})
+gone-off =: on-line(cut(fuel -30))
+foe-at =: on-car(get(running.rail.cars 1) 60 0 0)
+raid =: assoc(running "troops" hash-map("units" vector(new-troop(running.heights "tank" 1 900 foe-at.0 foe-at.2 0)) "since" 0))
+shots =: reduce((fn [a _] let([r step-rail(assoc(a.0 "shells" [] "mechs" []) DT)] vector(first(r) (a.1 + count(first(r).shells))))) vector(raid 0) range(60))
+
+# Someone on the line: it stops.
+one-there =: rail-at(highs (running.rail.p + 80))
+defn blocked(s): first(step-rail(assoc(s "mechs" vector(merge(first(start.mechs) {"x" one-there.0 "z" one-there.2})) "bursts" []) DT))
+held =: reduce((fn [s _] blocked(s)) running range(200))
+
+=>: check(
+  truthy(str("the line is never steep, " steep) \(_ < 0.1) steep)
+  truthy(str("the ground doesn't cover it, " apply(min over)) \(_ > 0) apply(min over))
+  expect("no house stands in the way" in-way 0)
+  truthy(str("trucks and train never meet, " day.1 " m") \(_ > 1) day.1)
+  expect("it stops at all three towns" day.2 set([0 1 2]))
+  truthy(str("and carries every good, " pr-str(day.3)) \(set(map(second _)) == set([0 1 2])) day.3)
+  truthy(str("it reaches " day.4 " m/s") \(_ > 20) day.4)
+  expect("and never leaves the line by itself" day.5 0)
+  expect("the crane gets done" stop.3 true)
+  expect("and loses nothing" sum-of(stop.1 stop.2) sum-of(bays0 before))
+  expect("food came off, and steel went on" get(stop.1 0).good 0)
+  expect("a shell breaks the line" (count(seen.rail.broken) > 0) true)
+  expect("the train stands before the gap" vector((waits.rail.v < 0.1) waits.rail.off) [true nil])
+  expect("the line is mended" count(goes-on.rail.broken) 0)
+  expect("and it goes on" (goes-on.rail.p != waits.rail.p) true)
+  truthy("a gap right before it throws it off" map? caught.rail.off)
+  expect("a new train comes" anew.rail.off nil)
+  expect("fuel goes off" (count(gone-off.shells) > 0) true)
+  truthy(str("the guard shoots, " shots.1) \(_ >= 1) shots.1)
+  truthy("the train stops for a mech" \(_ < 0.1) held.rail.v))

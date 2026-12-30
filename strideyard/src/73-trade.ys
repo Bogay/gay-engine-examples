@@ -10,7 +10,7 @@ WARES =:: [鋼材, 食糧, 燃油]
 TOWNS =:: [{name: 船塢鎮, at: [0, 67]}, {name: 青苗鎮, at: [-212, -128]}, {name: 黑井鎮, at: [212, -128]}]
 FULL =: 99
 YIELD =: 0.9
-NEEDS =: 0.2
+NEEDS =: 0.3
 LOAD =: 10
 # What a block costs, and how long after the last hit the builders come out.
 BRICKS =: 2
@@ -39,7 +39,6 @@ defn road-at(p):
   b =: get(ROAD mod((i + 1) SPOTS))
   =>: vector(lerp(a.0 b.0 (k - i)) lerp(a.1 b.1 (k - i)))
 defn way-off(x z): apply(min map(\(hyp((_.0 - x) (_.1 - z))) take-every(3 ROAD)))
-defn take-every(n xs): keep-indexed((fn [i x] if((mod(i n) == 0) x nil)) xs)
 defn on-road?(x z): way-off(x z) < 7
 
 # The nodes of the yard's grid under the road: there is no rubble on it.
@@ -81,12 +80,15 @@ defn posed(hs u):
   =>: assoc(u "parts" parts "x" c.0 "y" c.1 "z" c.2 "yaw" c.3 "rx" c.4 "rz" 0)
 
 # At a town: a trailer is emptied where its load is wanted more than at the other town that needs it, and an empty one takes what is made here.
+defn drops?(stock here b):
+  mine =: get-in(stock [here b.good])
+  =>: (b.good != here) && (mine < (FULL - 9)) && (mine <= (get-in(stock [(3 - here - b.good) b.good]) + LOAD))
+defn takes?(stock here): get-in(stock [here here]) > (2 * LOAD)
 defn deal(stock here bays):
   drop =: (fn [a i]
-    let([b get(bays i) there (3 - here - if(b b.good here)) mine get-in(a.0 [here if(b b.good here)])]
-      if((some?(b) && (b.good != here) && (mine < (FULL - 9)) && (mine <= (get-in(a.0 [there b.good]) + LOAD)))
-        vector(update-in(a.0 [here b.good] \(_ + b.n)) assoc(a.1 i nil)) a)))
-  take-on =: (fn [a i] if((nil?(get(a.1 i)) && (get-in(a.0 [here here]) > (2 * LOAD))) vector(update-in(a.0 [here here] \(_ - LOAD)) assoc(a.1 i hash-map("good" here "n" LOAD))) a))
+    let([b get(bays i)]
+      if((some?(b) && drops?(a.0 here b)) vector(update-in(a.0 [here b.good] \(_ + b.n)) assoc(a.1 i nil)) a)))
+  take-on =: (fn [a i] if((nil?(get(a.1 i)) && takes?(a.0 here)) vector(update-in(a.0 [here here] \(_ - LOAD)) assoc(a.1 i hash-map("good" here "n" LOAD))) a))
   =>: reduce(take-on reduce(drop vector(stock bays) [0 1]) [0 1])
 
 # One truck a tick later, with the stock: [truck, stock]. It keeps behind the one before it, and waits for a mech that stands in its way.
@@ -94,7 +96,7 @@ defn step-truck(s dt all stock u):
   gap =: ahead-by(u.p get(STOPS u.to) u.dir)
   gap =: if((gap > (RING - 6)) 0 gap)
   others =: map(\(ahead-by(u.p _.p u.dir) - LONG) filter(\((_.dir == u.dir) && (_.n != u.n) && alive?(_)) all))
-  free =: max(0 apply(min gap others))
+  free =: max(0 apply(min gap gate-room(s u) others))
   eye =: road-at((u.p + (u.dir * 9)))
   blocked =: some(\(hyp((_.x - eye.0) (_.z - eye.1)) < 7) if(s.foe conj(s.mechs s.foe) s.mechs))
   goal =: if((blocked || (u.wait > 0)) 0 min(FAST sqrt((6 * free))))
@@ -108,7 +110,7 @@ defn step-truck(s dt all stock u):
 
 # ---- the towns' work ----
 
-defn new-trade(hs): hash-map("stock" [[60 20 40] [30 60 15] [15 40 60]] "trucks" mapv(partial(new-truck hs) range(TRUCKS)) "build" 0 "lost" 0)
+defn new-trade(hs): hash-map("stock" [[60 30 40] [40 60 35] [35 40 60]] "trucks" mapv(partial(new-truck hs) range(TRUCKS)) "build" 0 "lost" 0)
 
 defn on-roads(hs): assoc(new-trade(hs) "road" road-of(hs))
 
@@ -170,12 +172,20 @@ defn truck-marks(s):
 # ---- looking at it ----
 
 # What the button shows one after another: a truck on its way, then the towns, then the mech again.
-VIEWS =:: [看車隊, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看機甲]
-SEEN =:: [null, 2, 1, 0]
+VIEWS =:: [看車隊, 看火車, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看機甲]
+SEEN =:: [null, null, 2, 1, 0]
 defn watched-truck(s): first(filter(alive? s.trade.trucks)) || first(s.trade.trucks)
 defn trade-eye(s):
   town =: get(SEEN s.seen)
-  =>: if(town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
+  =>: cond(town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) (s.seen == 1) on-car(get(s.rail.cars 1) 0 3 0) true let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
+# Beside the train and behind its engine, on the side away from the town.
+defn beside-rail(s):
+  c =: get(s.rail.cars 1)
+  k =: s.cam
+  at =: trade-eye(s)
+  out =: k.dist * clojure::math/cos(k.pitch)
+  p =: on-car(c (-0.62 * out) 0 (-0.78 * out))
+  =>: hash-map("camera3d" v3(p.0 max((at.1 + (k.dist * clojure::math/sin(k.pitch))) (ground(s.heights p.0 p.2) + 1.5)) p.2) "target" at "fov" 48 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" HAZE)
 # Behind a truck the camera goes over the road as well, or a house would stand before it.
 defn behind-truck(s):
   u =: watched-truck(s)
@@ -187,6 +197,7 @@ defn trade-commands(s ui in):
   on =: s.watch == "trade"
   n =: if(on ((s.seen || 0) + 1) 0)
   =>: if(not(asked?(ui in "trade" ",")) s
-        cond((n > 3) see(assoc(s "seen" 0) false)
+        cond((n >= count(SEEN)) see(assoc(s "seen" 0) false)
           (n == 0) assoc(s "watch" "trade" "seen" 0 "cam" assoc(s.cam "dist" 34 "pitch" 0.3))
+          (n == 1) assoc(s "seen" 1 "cam" assoc(s.cam "dist" 60 "pitch" 0.5))
           true assoc(s "seen" n "cam" assoc(s.cam "dist" 95 "pitch" 0.45))))
