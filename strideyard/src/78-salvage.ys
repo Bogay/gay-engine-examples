@@ -1,0 +1,125 @@
+!ys-0
+
+# Salvage: 鐵胃回收 sends out two machines that eat the wrecks a fight leaves behind. One drives up to a wreck, lifts it with its ring, pulls it
+# between its drums and carries what is left as a bale of steel. With four bales, or nothing left to eat, it goes home to the
+# dock town, where the bales become steel that puts houses up again. So a fight before the town pays for a part of its damage.
+# They drive as the troops do (src/69-troops.ys), and can be shot and stepped on like them.
+
+EATERS =: 2
+BALES =: 4
+# How much steel a bale is, and how long one wreck takes.
+BALE =: 5
+EAT =: 3.2
+BITE =: 7.2
+HEAPS =: 12
+MOUTH =:: [0, 1.1, 3.2]
+
+# Two free places near the dock town, off the road and the line, and far enough from the houses to turn round.
+defn roomy?(p): every?((fn [k] let([q turn2((k * 0.7854) 0 7)] not(built-on?((p.0 + q.0) (p.1 + q.1)) || on-road?((p.0 + q.0) (p.1 + q.1)) || on-rail?((p.0 + q.0) (p.1 + q.1))))) range(8))
+YARDS =: vec(take(EATERS filter(roomy? sort-by(\(hyp((_.0 - 0) (_.1 - 88))) for([x (range -48 49 16) z (range 22 111 11)] vector(x z))))))
+
+defn new-eater(hs n):
+  at =: get(YARDS n)
+  =>: assoc(new-troop(hs "eater" 0 (9000 + n) at.0 at.1 3.14159) "n" n "id" str("eater" n) "do" "home" "food" nil "t" 0 "bales" 0 "work" 0 "turn" 0 "slow" 0 "round" 0 "was" at)
+defn new-salvage(hs): hash-map("eaters" mapv(partial(new-eater hs) range(EATERS)) "heaps" [] "tick" 0 "eaten" 0)
+
+defn salvage-of(s): get(s.salvage "eaters") || []
+# A wreck that has lain for a while belongs to nobody any more.
+defn left-behind(s gone): if(empty?(gone) s assoc(s "salvage" assoc(s.salvage "heaps" vec(take-last(HEAPS concat(s.salvage.heaps gone))))))
+defn wreck-of(s id): first(filter(\(_.id == id) s.salvage.heaps))
+
+# ---- what it does next ----
+
+defn best-heap(s u):
+  taken =: set(map(\(_.food) filter(\(_.n != u.n) salvage-of(s))))
+  free =: filterv(\(not(contains?(taken _.id)) && (hyp(_.x _.z) < 300)) s.salvage.heaps)
+  =>: if(empty?(free) nil apply(min-key \(hyp((_.x - u.x) (_.z - u.z))) free))
+
+# It waits before the line while a train comes near it, or stands there.
+defn train-near?(s u):
+  q =: turn2(u.yaw 0 9)
+  x =: u.x + q.0
+  z =: u.z + q.1
+  c =: s.rail.cars.0
+  comes =: (hyp((c.0 - x) (c.2 - z)) < 110) && (s.rail.v > 1)
+  =>: (comes || some(\(hyp((_.0 - x) (_.2 - z)) < 15) s.rail.cars)) && on-rail?(x z) && not(on-rail?(u.x u.z))
+
+# Every THINK ticks: where to, whom to give way to, and whether it is stuck.
+defn plan(s u):
+  heap =: if(((u.do == "home") || (u.do == "go")) if((u.bales < BALES) best-heap(s u) nil) nil)
+  do =: cond(((u.do == "eat") || (u.do == "unload")) u.do heap "go" ((u.bales > 0) || (u.do == "go")) "back" true u.do)
+  home =: get(YARDS u.n)
+  moved =: hyp((u.x - u.was.0) (u.z - u.was.1))
+  slow =: if((((do == "go") || (do == "back")) && (moved < 0.8) && not(u.hold)) (u.slow + 1) 0)
+  # Stuck behind something: for a while it goes another way.
+  around =: if((slow > 5) 9 max(0 (u.round - 1)))
+  aim =: if((do == "go") vector(heap.x heap.z) home)
+  a =: u.yaw + 1.9 + frac(rnd01((s.t + u.n)))
+  to =: cond((slow > 5) vector((u.x + (16 * clojure::math/sin(a))) (u.z + (16 * clojure::math/cos(a)))) (around > 0) u.to true aim)
+  others =: concat(map(\(vector(_.x _.z 8)) if(s.foe conj(s.mechs s.foe) s.mechs)) for([o concat(s.trade.trucks salvage-of(s)) :when (alive?(o) && (o.id != u.id)) p (o.parts || vector(vector(o.x 0 o.z)))] vector(p.0 p.2 7)))
+  =>: assoc(u "do" do "food" if((do == "go") heap.id if((do == "eat") u.food nil)) "to" to "round" around "slow" if((slow > 5) 0 slow) "was" vector(u.x u.z) "push" pushed-by(u others) "hold" train-near?(s u))
+
+defn facing(u p): wrap-angle(clojure::math/atan2((p.0 - u.x) (p.1 - u.z)) - u.yaw)
+
+# On its way it drives like the others; before a wreck it stops and turns to it where it stands.
+defn roll-out(s u dt):
+  heap =: if((u.do == "go") wreck-of(s u.food) nil)
+  close =: heap && (u.round == 0) && (hyp((heap.x - u.x) (heap.z - u.z)) < BITE)
+  parked =: (u.do == "home") || (u.do == "unload") || (u.do == "eat") || u.hold
+  =>: cond(
+        parked assoc(u "v" 0 "w" 0)
+        close let([off facing(u vector(heap.x heap.z)) w clamp((off * 2.5) -1 1)] assoc(u "v" (u.v * max(0 (1 - (dt * 8)))) "yaw" wrap-angle(u.yaw + (w * dt)) "do" if((abs(off) < 0.06) "eat" "go") "t" 0))
+        true drive-troop(s.heights s.town u nil dt))
+
+# [the machine, how much steel it leaves in the town, the wreck it has finished].
+defn eat-on(s u dt):
+  t =: u.t + dt
+  home =: get(YARDS u.n)
+  =>: cond(
+        ((u.do == "eat") && nil?(wreck-of(s u.food))) vector(assoc(u "do" "home" "food" nil) 0 nil)
+        ((u.do == "eat") && (t >= EAT)) vector(assoc(u "do" "home" "food" nil "t" 0 "bales" (u.bales + 1)) 0 u.food)
+        (u.do == "eat") vector(assoc(u "t" t) 0 nil)
+        ((u.do == "back") && (u.round == 0) && (hyp((home.0 - u.x) (home.1 - u.z)) < 4)) vector(assoc(u "do" "unload" "t" 0) 0 nil)
+        ((u.do == "unload") && (u.bales == 0)) vector(assoc(u "do" "home") 0 nil)
+        ((u.do == "unload") && (t > 1.1)) vector(assoc(u "t" 0 "bales" (u.bales - 1)) BALE nil)
+        (u.do == "unload") vector(assoc(u "t" t) 0 nil)
+        true vector(u 0 nil))
+
+defn step-eater(s tick bursts stamps dt u0):
+  if not(alive?(u0)):
+    then: if((u0.dead > 25) vector(new-eater(s.heights u0.n) 0 nil) vector(step-wreck(s.heights dt u0) 0 nil))
+    else:
+      u =: if((mod((tick + (u0.n * 11)) THINK) == 0) plan(s u0) u0)
+      r =: eat-on(s roll-out(s u dt) dt)
+      u =: r.0
+      work =: u.work + clamp((if((u.do == "eat") 1 0) - u.work) (dt * -1.2) (dt * 1.8))
+      u =: assoc(u "work" work "turn" mod((u.turn + (dt * (0.4 + (9 * work)))) 628.318))
+      =>: vector(if((empty?(bursts) && empty?(stamps)) u hurt-troop(bursts stamps u)) r.1 r.2)
+
+# A tick later: [state effects...].
+defn step-salvage(s dt):
+  a =: s.salvage
+  tick =: a.tick + 1
+  stamps =: stamps-of(s)
+  out =: mapv(partial(step-eater s tick s.bursts stamps dt) a.eaters)
+  eaten =: set(keep(\(get(_ 2)) out))
+  steel =: apply(+ map(second out))
+  now =: mapv(first out)
+  lost =: filterv(\(_.dead == 0) now)
+  done =: filterv(\(contains?(eaten _.food)) a.eaters)
+  s2 =: assoc(s "salvage" assoc(a "eaters" now "tick" tick "heaps" if(empty?(eaten) a.heaps filterv(\(not(contains?(eaten _.id))) a.heaps)) "eaten" (a.eaten + count(eaten)))
+          "trade" if((steel > 0) update-in(s.trade ["stock" 0 0] \(min(FULL (_ + steel)))) s.trade)
+          "waves" if(empty?(lost) s.waves vec(concat(s.waves map(\(wave-of(body-at(_) 0.15 3.4 true)) lost))))
+          "dust" if(empty?(done) s.dust vec(take-last(150 concat(s.dust mapcat(\(puffs(on-eater(_ MOUTH) 5 2.5 0.7 1.0 0.45)) done))))))
+  near =: some(\(hyp((_.x - s.cam.at.0) (_.z - s.cam.at.2)) < 110) done)
+  =>: concat(vector(s2) if(empty?(lost) [] [{"sound" "boom" "pitch" 1.1 "volume" 0.5}]) if(near [{"sound" "thump" "pitch" 0.6 "volume" 0.5} {"sound" "creak" "pitch" 0.5 "volume" 0.6}] []))
+
+# What the raiders may shoot at of them.
+defn salvage-marks(s):
+  m =: first(s.mechs)
+  =>: map(\(vector(_.id body-at(_) 1)) filter(\(alive?(_) && (hyp((_.x - m.x) (_.z - m.z)) < 130)) salvage-of(s)))
+
+# A place on it: across, up, along.
+defn on-eater(u p):
+  q =: turn2(u.yaw p.0 p.2)
+  =>: v3((u.x + q.0) ((u.y + p.1) - (p.2 * clojure::math/sin(u.rx))) (u.z + q.1))

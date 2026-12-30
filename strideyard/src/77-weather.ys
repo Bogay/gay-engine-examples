@@ -1,0 +1,178 @@
+!ys-0
+
+# The time of day and the weather. A day takes six minutes, a little more of it light than dark, and it can be turned on to the next
+# morning, noon, evening or night. Now and then a wall of sand comes over the plain: whoever is in it sees no further than it lets
+# them, so every gun reaches less far, trucks drive slower and the mill turns faster. Nothing else has to know about it.
+
+DAY =: 360
+# The hours the button turns to, as parts of a day.
+HOURS =:: [0.27, 0.5, 0.735, 0.95]
+# A storm in seconds: when its wall is here, when it begins to thin out, and when it is over.
+WALL =: 22
+THIN =: 92
+CLEAR =: 112
+WALL-FAR =: 1100
+
+defn new-weather(): hash-map("hour" 0.38 "goal" nil "storm" nil "next" 240 "dust" 0 "spun" 0 "blown" 0 "from" 0.9 "many" 0)
+
+# How high the sun is: 1 at noon, below 0 at night.
+defn sun-up(hour): (clojure::math/sin((6.28318 * (hour - 0.25))) + 0.22) / 1.22
+defn night-of(s): clamp((0.4 - (sun-up(s.weather.hour) * 3)) 0 1)
+defn dust-at(t): smooth(clamp(((t - 14) / 8) 0 1)) * (1 - smooth(clamp(((t - THIN) / 20) 0 1)))
+# How far anybody sees, of what they see on a clear day.
+defn sight(s): 1 - (0.62 * s.weather.dust)
+defn seen-from?(s x z at far): (s.weather.dust < 0.05) || (hyp((at.0 - x) (at.2 - z)) < (far * sight(s)))
+
+defn call-storm(w): assoc(w "storm" 0 "from" (6.28318 * frac(rnd01((w.many + 3)))) "many" (w.many + 1) "next" (230 + (150 * frac(rnd01((w.many + 40))))))
+
+# The clock runs, or it is turned on to its goal.
+defn wind-on(w dt):
+  h =: w.hour + ((dt / DAY) * if(w.goal 26 1))
+  =>: if((w.goal && (h >= w.goal)) assoc(w "hour" mod(w.goal 1) "goal" nil) if(w.goal assoc(w "hour" h) assoc(w "hour" mod(h 1))))
+
+# A tick later: [state effects...].
+defn step-weather(s dt):
+  w =: wind-on(s.weather dt)
+  w =: cond(w.storm assoc(w "storm" if((w.storm > CLEAR) nil (w.storm + dt))) (w.next <= 0) call-storm(w) true assoc(w "next" (w.next - dt)))
+  # Called off in the middle of it, the air still takes a while to clear.
+  dust =: w.dust + clamp((if(w.storm dust-at(w.storm) 0) - w.dust) (dt * -0.25) (dt * 0.25))
+  slow =: if(short?(get(s.trade.stock 1) 1) 0.3 1)
+  blown =: w.blown + dt
+  gust =: (dust > 0.1) && (int((blown / 1.3)) != int((w.blown / 1.3)))
+  beat =: nil?(w.sky) || (int((blown * 15)) != int((w.blown * 15)))
+  sky =: if(beat sky-now(assoc(s "weather" assoc(w "dust" dust))) w.sky)
+  s2 =: assoc(s "weather" assoc(w "dust" dust "sky" sky "blown" blown "spun" mod((w.spun + (dt * 0.7 * slow * (1 + (3 * dust)))) 628.318)))
+  =>: if(gust vector(s2 hash-map("sound" "wind" "volume" (0.5 * dust) "pitch" (0.8 + (0.4 * frac(rnd01(blown)))))) vector(s2))
+
+# ---- the button and the keys ----
+
+defn next-hour(h): first(filter(\(_ > (h + 0.004)) conj(HOURS 1.27)))
+defn weather-commands(s ui in):
+  w =: s.weather
+  w =: if((asked?(ui in "hour" ".") && not(w.goal)) assoc(w "goal" next-hour(w.hour)) w)
+  =>: assoc(s "weather" if(asked?(ui in "storm" "/") if(w.storm assoc(w "storm" if((w.storm < THIN) (if((w.storm < WALL) CLEAR THIN) + 0.0) w.storm)) call-storm(w)) w))
+
+defn two-digits(n): str(if((n < 10) "0" "") n)
+defn time-of(w): let([m int((mod(w.hour 1) * 1440))] str(two-digits(quot(m 60)) ":" two-digits((mod(m 60) - mod(m 10)))))
+defn weather-panel(ui s):
+  w =: s.weather
+  ui =: ui-button(ui "hour" [246 66 96 24] str(time-of(w) if(w.goal " …" "")) {"color" color-mix("#8a5a24" "#1c2c50" night-of(s))})
+  =>: ui-button(ui "storm" [246 94 96 24] cond(not(w.storm) "叫沙塵暴" (w.storm < THIN) "讓風停" true "風要停了") {"color" if(w.storm "#7a4a18" "#2c3442")})
+
+# ---- what it looks like ----
+
+SAND-TOP =:: {top: '#a57a4a', horizon: '#c79a62', bottom: '#8a6238'}
+DUSK =:: {top: '#40508a', horizon: '#f08a4a', bottom: '#6a4a40'}
+NIGHT =:: {top: '#070b16', horizon: '#1c2536', bottom: '#0c0d12'}
+# 1 while the sun stands on the horizon.
+defn dusk-of(s): clamp((1 - (abs((sun-up(s.weather.hour) - 0.08)) / 0.32)) 0 1)
+
+# What is seen at the edge of sight is the sky's own colour, so the sky is all that has to turn to sand.
+# It is asked for several times in a picture and changes slowly, so it is worked out fifteen times a second.
+defn sky-of(s): s.weather.sky || sky-now(s)
+defn sky-now(s):
+  k =: dusk-of(s)
+  d =: s.weather.dust
+  one =: (fn [id]
+    let([clear color-mix(color-mix(get(SKY id) get(DUSK id) k) get(NIGHT id) s.dark) sand color-mix(get(SAND-TOP id) get(NIGHT id) (0.86 * s.dark))]
+      vector(id if((d > 0) color-mix(clear sand d) clear))))
+  =>: into({} map(one ["top" "horizon" "bottom"]))
+
+defn haze-of(s):
+  d =: s.weather.dust
+  =>: if((d <= 0) HAZE hash-map("near" lerp(HAZE.near 2 min(1 (d * 1.4))) "far" (HAZE.far * clojure::math/exp((d * -3.1)))))
+
+# The sun goes over from one side to the other, and at night the moon does. Where one takes over from the other, both are dark.
+defn sun-of(s):
+  h =: s.weather.hour
+  up =: sun-up(h)
+  a =: (6.28318 * (h - 0.25)) + if((up < 0) 3.14159 0)
+  day =: clamp((up * 5) 0 1)
+  k =: dusk-of(s)
+  veil =: 1 - (0.7 * s.weather.dust)
+  =>: hash-map("light3d" v3((-0.8 * clojure::math/cos(a)) (- max(0.24 abs(clojure::math/sin(a)))) -0.45)
+        "color" color-mix(color-mix("#fff0d6" "#ff9a50" k) "#7d9cf4" if((up < 0) 1 s.dark))
+        "energy" (veil * lerp(day (0.24 * clamp((abs(up) * 6) 0 1)) s.dark))
+        "ambient" color-mix(color-mix(color-mix("#66738c" "#6a5a70" k) "#1e2840" s.dark) color-mix("#8a6a48" "#241c18" s.dark) s.weather.dust)
+        "shadows" if((s.ship || (s.cam.dist > 95)) {"distance" 900 "size" 2048 "cascades" 4} {"distance" 110 "size" 2048 "cascades" 2}))
+
+defn weather-meshes():
+  =>: vector(
+        name-mesh("sand-streak" vector(boxy(0.035 0.035 3.4 0.01 [1 1 1] [0 0 0])))
+        name-mesh("billow" vec(for([k range(9) :let [a (k * 2.4) r if((k == 0) 0.8 (0.36 + (0.2 * frac(rnd01((k + 60)))))) out if((k == 0) 0 0.62) y if((k == 0) 0 (0.75 * (frac(rnd01((k + 80))) - 0.35)))]]
+          vector(shape/lathe(mapv(\(vector((- (r * clojure::math/cos((_ * 0.5236)))) max(0.005 (r * clojure::math/sin((_ * 0.5236)))))) range(7)) {"sides" 10 "color" [1 1 1] "crease" 80}) hash-map("pos" v3((out * clojure::math/sin(a)) y (out * clojure::math/cos(a))))))))
+        name-mesh("headlight" vec(for([k range(8) :let [a (k / 8.0) b ((k + 1) / 8.0) c ((1 - a) * (1 - a))]] vector(shape/lathe(vector(vector(a (0.02 + (a * 0.15))) vector(b (0.02 + (b * 0.15)))) {"sides" 14 "color" vector(c c c) "caps" false}) {"rot" [1.5708 0 0]}))))
+        name-mesh("street-lamp" vector(boxy(0.7 0.5 0.7 0.1 CHAR-LOW [0 0.2 0]) boxy(0.24 6.2 0.3 0.05 CHAR [0 3.2 0]) boxy(0.3 0.5 0.36 0.05 SAFETY [0 1.5 0]) boxy(0.22 0.2 2.2 0.05 CHAR [0 6.3 0.9]) boxy(0.44 0.24 1.0 0.06 BONE [0 6.34 1.6])))
+        name-mesh("street-glow" vector(boxy(0.34 0.08 0.86 0.02 [1 0.78 0.42] [0 6.2 1.6]))))
+
+# Wind that swells and dies away; one follows the other before it is over.
+defn gust-sound():
+  n =: 11025 * 3
+  noise =: reductions(\(lerp(_1 ((2 * frac(rnd01(_2))) - 1) 0.07)) 0 range(1 n))
+  =>: hash-map("sound-make" "wind" "rate" 11025 "samples" vec(map-indexed((fn [i v] clamp((v * 2.4 * clojure::math/sin(((3.14159 * i) / n))) -1 1)) noise)))
+
+# The wall: round heads of sand in five rows, the lowest in front. [across, up, back, how big, which way round].
+HEADS =: vec(for([r range(5) i range(17) :let [n ((r * 17) + i)]]
+  vector((((i - 8) * 118) + (70 * (frac(rnd01((n + 500))) - 0.5)) + (r * 23)) ((r * 52) - 10) ((r * 34) + (60 * frac(rnd01((n + 700))))) ((92 - (r * 9)) + (26 * frac(rnd01((n + 900))))) (n * 1.3))))
+defn draw-wall(s):
+  w =: s.weather
+  far =: WALL-FAR * (1 - (w.storm / WALL))
+  c =: s.cam.at
+  on =: filterv(\((_.2 + far) > (_.3 + 10)) HEADS)
+  spot =: (fn [h] let([q turn2(w.from h.0 (far + h.2))] v3((c.0 + q.0) (h.1 + (6 * clojure::math/sin((w.blown + h.4)))) (c.2 + q.1))))
+  tint =: (fn [h] let([k ((0.5 + (h.1 / 420)) * lerp(1 0.16 s.dark))] vector((0.86 * k) (0.6 * k) (0.36 * k) 1)))
+  =>: if(empty?(on) [] vector(hash-map("mesh" "billow" "meshes" vec(mapcat(spot on)) "rots" vec(mapcat(\(vector(0.3 (_.4 + (w.blown * 0.12)) 0.2)) on)) "scales" mapv(\(_.3) on) "colors" mapv(tint on))))
+
+# Sand that flies by: every streak goes through a box round what is looked at, and comes in again on the other side.
+STREAKS =: mapv((fn [i] vector((90 * frac(rnd01((i + 1100)))) (13 * frac(rnd01((i + 1200)))) (90 * frac(rnd01((i + 1300)))) (30 + (26 * frac(rnd01((i + 1400))))))) range(44))
+defn draw-streaks(s):
+  w =: s.weather
+  c =: s.cam.at
+  spot =: (fn [p] let([q turn2(w.from (p.0 - 45) (45 - mod((p.2 + (w.blown * p.3)) 90)))] v3((c.0 + q.0) ((c.1 - 4) + p.1 + clojure::math/sin(((w.blown * 2) + p.0))) (c.2 + q.1))))
+  =>: vector(hash-map("mesh" "sand-streak" "meshes" vec(mapcat(spot STREAKS)) "rot" vector(0 w.from 0) "color" vector(0.9 0.68 0.42 (0.4 * w.dust * lerp(1 0.35 s.dark))) "unlit" true))
+
+# ---- lights that go on in the dark ----
+
+# A lamp beside the road, before and behind every stop and between: [x, y, z, way round].
+defn lamp-at(p side):
+  c =: road-at(p)
+  e =: road-at((p + 1))
+  yaw =: clojure::math/atan2((e.0 - c.0) (e.1 - c.1))
+  q =: turn2(yaw (side * 4.6) 0)
+  =>: vector((c.0 + q.0) (c.1 + q.1) (yaw + (side * -1.5708)))
+defn in-street?(l): some(\((hyp((_.0 - l.0) (_.1 - l.1)) < (1.2 + (BLOCK * 0.5 * max(_.3 _.4))))) STREET)
+LAMPS =: vec(keep((fn [p] first(filter(\(not(in-street?(_) || on-rail?(_.0 _.1))) map(partial(lamp-at p) if(even?(int((p / 13))) [1 -1] [-1 1]))))) for([stop STOPS k (range -4 5)] (stop + (k * 13)))))
+# They are put on the ground with the road, which is made again when the ground is.
+defn lamps-on(hs): mapv(\(vector(_.0 ground(hs _.0 _.1) _.1 _.2)) LAMPS)
+
+defn headlights(name-scale at rot k): if(empty?(at) [] vector(hash-map("mesh" "headlight" "meshes" vec(mapcat(identity at)) "rots" vec(mapcat(identity rot)) "scale" name-scale "color" vector(1 0.85 0.55 (0.16 * k)) "unlit" true "blend" "add")))
+
+defn draw-lights(s):
+  c =: s.cam.at
+  k =: s.dark
+  lamps =: s.trade.lamps
+  posts =: hash-map("mesh" "street-lamp" "meshes" vec(mapcat(\(take(3 _)) lamps)) "rots" vec(mapcat(\(vector(0 _.3 0)) lamps)) "color" "#ffffff")
+  glow =: assoc(posts "mesh" "street-glow" "unlit" true "color" if((k > 0.25) "#ffffff" "#4a4238"))
+  off =: \(hyp((_.0 - c.0) (_.2 - c.2)))
+  if (k < 0.25):
+    then: vector(posts glow)
+    else:
+      trucks =: filterv(alive? s.trade.trucks)
+      cabs =: mapv(\(first(_.parts)) trucks)
+      cars =: if(s.troops filterv(\(alive?(_) && (_.kind != "crab")) s.troops.units) [])
+      ahead =: (fn [p up out] let([q turn2(p.3 0 out)] v3((p.0 + q.0) (p.1 + up) (p.2 + q.1))))
+      near =: take(3 sort-by(off filter(\(off(_) < 120) cabs)))
+      lit =: take(4 sort-by(off filter(\(off(_) < 130) lamps)))
+      m =: first(s.mechs)
+      e =: s.rail.cars.0
+      =>: concat(vector(posts glow hash-map("light3d" true "pos" v3(m.x (m.y + 5) m.z) "color" "#ffc890" "range" 26 "energy" (1.3 * k)))
+            headlights(15 mapv(\(ahead(_ 1.2 1.8)) cabs) mapv(\(vector((_.4 + 0.05) _.3 0)) cabs) k)
+            headlights(9 mapv(\(v3(_.x (_.y + 0.9) _.z)) cars) mapv(\(vector((_.rx + 0.05) _.yaw 0)) cars) k)
+            headlights(34 vector(ahead(e 2.2 10.2)) vector(vector((e.4 + 0.03) e.3 0)) k)
+            for([p near] hash-map("light3d" ahead([0 0 0 p.3] -0.22 1) "pos" ahead(p 1.5 2) "cone" 0.6 "color" "#ffdca0" "range" 40 "energy" (9 * k)))
+            if((off(e) < 160) vector(hash-map("light3d" ahead([0 0 0 e.3] -0.16 1) "pos" ahead(e 3 10.5) "cone" 0.6 "color" "#ffcf90" "range" 70 "energy" (12 * k))) [])
+            for([p lit :let [q turn2(p.3 0 1.6)]] hash-map("light3d" true "pos" v3((p.0 + q.0) (p.1 + 5.8) (p.2 + q.1)) "color" "#ffc070" "range" 19 "energy" (1.8 * k))))
+
+defn draw-weather(s):
+  w =: s.weather
+  =>: concat(draw-lights(s) if((w.storm && (w.storm < WALL)) draw-wall(s) []) if((w.dust > 0.08) draw-streaks(s) []))

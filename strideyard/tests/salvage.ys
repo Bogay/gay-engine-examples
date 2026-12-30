@@ -1,0 +1,55 @@
+!ys-0
+
+# The machines that eat wrecks: they find them wherever a fight left them, get round houses, trucks and the train, and come home with steel.
+
+start =: test-init(1)
+hs =: start.heights
+defn wreck(n x z): assoc(new-troop(hs get(["tank" "car" "crab"] mod(n 3)) 1 (900 + n) x z (n * 1.0)) "dead" 20)
+defn quiet-tick(s dt):
+  a =: assoc(s "bursts" [] "mechs" [] "shells" [] "dust" [])
+  b =: first(step-rail(first(step-trade(a dt)) dt))
+  =>: assoc(first(step-salvage(b dt)) "t" (s.t + dt))
+
+# Wrecks on all sides of the town, some far out: they are all eaten within five minutes.
+PLACES-OF =:: [[-60, 90], [20, 30], [-20, 20], [60, 80], [90, -20], [-100, 10], [0, -60], [40, 100], [-50, 30], [130, 60]]
+field =: assoc(start "salvage" assoc(start.salvage "heaps" vec(map-indexed(\(wreck(_1 _2.0 _2.1)) PLACES-OF))))
+# How far a machine stands in a house, and how close it comes to a truck or the engine.
+defn in-wall(s u): let([p beside-houses(s.town u.x u.z 1.2)] hyp((p.0 - u.x) (p.1 - u.z)))
+defn clear-of(s u): apply(min 999 map(\(hyp((_.0 - u.x) (_.2 - u.z))) concat(mapcat(\(_.parts) s.trade.trucks) s.rail.cars)))
+defn watch-on(a _):
+  s =: reduce((fn [s _] quiet-tick(s 0.05)) a.0 range(10))
+  us =: salvage-of(s)
+  =>: vector(s max(a.1 apply(max map(partial(in-wall s) us))) min(a.2 apply(min map(partial(clear-of s) us))) max(a.3 apply(max map(\(_.bales) us))) if((empty?(s.salvage.heaps) && nil?(a.4)) s.t a.4) (a.5 + count(filter(\(some?(_.dead)) us))) min(a.6 hyp((us.0.x - us.1.x) (us.0.z - us.1.z))))
+out =: reduce(watch-on vector(field 0 999 0 nil 0 999) range(600))
+end =: out.0
+
+# What a bale is worth: the same town with and without the machines.
+lazy =: assoc(first(step-salvage(assoc(field "bursts" []) 0.05)) "salvage" assoc(field.salvage "heaps" []))
+defn unload(s): reduce((fn [s _] first(step-salvage(assoc(s "bursts" [] "mechs" []) 0.05))) s range(60))
+full =: unload(assoc-in(lazy ["salvage" "eaters" 0] assoc(lazy.salvage.eaters.0 "do" "back" "bales" 2)))
+
+# A wreck that was left behind waits for them; only the newest are kept.
+heaped =: left-behind(start mapv(\(wreck(_ 0 0)) range(20)))
+
+# A shell of the raiders breaks one, its own side's does not, and later another one comes.
+u =: field.salvage.eaters.0
+shot =: (fn [side] first(step-salvage(assoc(field "bursts" vector(hash-map("at" v3(u.x (u.y + 1) u.z) "blast" 8 "side" side))) 0.05)))
+broken =: shot(1)
+later =: reduce((fn [s _] first(step-salvage(assoc(s "bursts" []) 0.1))) broken range(262))
+
+=>: check(
+  expect("there are two places to stand" count(YARDS) 2)
+  expect("every wreck is eaten" count(end.salvage.heaps) 0)
+  truthy(str("in " out.4 " seconds") \(_ && (_ < 290)) out.4)
+  expect("and counted" end.salvage.eaten 10)
+  truthy(str("none drives through a house, at most " out.1 " m into it") \(_ < 0.6) out.1)
+  truthy(str("trucks and the train are kept clear of, by " out.2 " m") \(_ > 2.6) out.2)
+  truthy(str("and they of each other, by " out.6 " m") \(_ > 4) out.6)
+  expect("none is lost on the way" out.5 0)
+  truthy(str("one carries up to " out.3 " bales") \((_ > 1) && (_ <= BALES)) out.3)
+  expect("at the end both are at home and empty" mapv(\(vector(_.do _.bales)) end.salvage.eaters) [["home" 0] ["home" 0]])
+  expect("two bales are ten steel" (full.trade.stock.0.0 - lazy.trade.stock.0.0) (2 * BALE))
+  expect("only the newest wrecks are kept" mapv(\(_.id) heaped.salvage.heaps) vec(range(908 920)))
+  expect("a shell of the others breaks one" broken.salvage.eaters.0.dead 0)
+  expect("one of its own side doesn't" get(shot(0).salvage.eaters.0 "dead") nil)
+  expect("another one comes later" alive?(later.salvage.eaters.0) true))

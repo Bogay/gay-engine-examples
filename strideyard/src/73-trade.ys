@@ -99,7 +99,8 @@ defn step-truck(s dt all stock u):
   free =: max(0 apply(min gap gate-room(s u) others))
   eye =: road-at((u.p + (u.dir * 9)))
   blocked =: some(\(hyp((_.x - eye.0) (_.z - eye.1)) < 7) if(s.foe conj(s.mechs s.foe) s.mechs))
-  goal =: if((blocked || (u.wait > 0)) 0 min(FAST sqrt((6 * free))))
+  blocked =: blocked || some(\(alive?(_) && (hyp((_.x - eye.0) (_.z - eye.1)) < 7)) salvage-of(s))
+  goal =: if((blocked || (u.wait > 0)) 0 min((FAST * (1 - (0.4 * s.weather.dust))) sqrt((6 * free))))
   v =: max(0 (u.v + clamp((goal - u.v) (-12 * dt) (4 * dt))))
   u2 =: posed(s.heights assoc(u "v" v "p" mod((u.p + (u.dir * v * dt)) RING) "roll" (u.roll + ((v * dt) / 0.45)) "wait" max(0 (u.wait - dt))))
   =>: cond(
@@ -112,7 +113,7 @@ defn step-truck(s dt all stock u):
 
 defn new-trade(hs): hash-map("stock" [[60 30 40] [40 60 35] [35 40 60]] "trucks" mapv(partial(new-truck hs) range(TRUCKS)) "build" 0 "lost" 0)
 
-defn on-roads(hs): assoc(new-trade(hs) "road" road-of(hs))
+defn on-roads(hs): assoc(new-trade(hs) "road" road-of(hs) "lamps" lamps-on(hs))
 
 defn short?(goods i): boolean(some(\((_ != i) && (get(goods _) <= 0)) range(3)))
 defn work(dt i goods):
@@ -172,12 +173,13 @@ defn truck-marks(s):
 # ---- looking at it ----
 
 # What the button shows one after another: a truck on its way, then the towns, then the mech again.
-VIEWS =:: [看車隊, 看火車, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看機甲]
-SEEN =:: [null, null, 2, 1, 0]
+VIEWS =:: [看車隊, 看火車, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看回收車, 看機甲]
+SEEN =:: [null, null, 2, 1, 0, null]
 defn watched-truck(s): first(filter(alive? s.trade.trucks)) || first(s.trade.trucks)
+defn watched-eater(s): first(filter(\(alive?(_) && (_.do != "home")) s.salvage.eaters)) || first(s.salvage.eaters)
 defn trade-eye(s):
   town =: get(SEEN s.seen)
-  =>: cond(town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) (s.seen == 1) on-car(get(s.rail.cars 1) 0 3 0) true let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
+  =>: cond((s.seen == 5) body-at(watched-eater(s)) town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) (s.seen == 1) on-car(get(s.rail.cars 1) 0 3 0) true let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
 # Beside the train and behind its engine, on the side away from the town.
 defn beside-rail(s):
   c =: get(s.rail.cars 1)
@@ -185,14 +187,14 @@ defn beside-rail(s):
   at =: trade-eye(s)
   out =: k.dist * clojure::math/cos(k.pitch)
   p =: on-car(c (-0.62 * out) 0 (-0.78 * out))
-  =>: hash-map("camera3d" v3(p.0 max((at.1 + (k.dist * clojure::math/sin(k.pitch))) (ground(s.heights p.0 p.2) + 1.5)) p.2) "target" at "fov" 48 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" HAZE)
+  =>: hash-map("camera3d" v3(p.0 max((at.1 + (k.dist * clojure::math/sin(k.pitch))) (ground(s.heights p.0 p.2) + 1.5)) p.2) "target" at "fov" 48 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" haze-of(s))
 # Behind a truck the camera goes over the road as well, or a house would stand before it.
 defn behind-truck(s):
   u =: watched-truck(s)
   c =: s.cam
   p =: road-at((u.p - (u.dir * (6 + (c.dist * clojure::math/cos(c.pitch))))))
   at =: trade-eye(s)
-  =>: hash-map("camera3d" v3(p.0 max((at.1 + (c.dist * clojure::math/sin(c.pitch))) (ground(s.heights p.0 p.1) + 1.5)) p.1) "target" at "fov" 42 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" HAZE)
+  =>: hash-map("camera3d" v3(p.0 max((at.1 + (c.dist * clojure::math/sin(c.pitch))) (ground(s.heights p.0 p.1) + 1.5)) p.1) "target" at "fov" 42 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" haze-of(s))
 defn trade-commands(s ui in):
   on =: s.watch == "trade"
   n =: if(on ((s.seen || 0) + 1) 0)
@@ -200,4 +202,5 @@ defn trade-commands(s ui in):
         cond((n >= count(SEEN)) see(assoc(s "seen" 0) false)
           (n == 0) assoc(s "watch" "trade" "seen" 0 "cam" assoc(s.cam "dist" 34 "pitch" 0.3))
           (n == 1) assoc(s "seen" 1 "cam" assoc(s.cam "dist" 60 "pitch" 0.5))
+          (n == 5) assoc(s "seen" 5 "cam" assoc(s.cam "dist" 24 "pitch" 0.35))
           true assoc(s "seen" n "cam" assoc(s.cam "dist" 95 "pitch" 0.45))))

@@ -17,6 +17,8 @@ TROOPS =::
   crab: {name: 四腳砲車, speed: 5, grip: 4, spin: 0.9, near: 88, round: 0.12, range: 150, wait: 4.4, blast: 3, miss: 0.035, hp: 2.4, size: 1.9, up: 2.5, long: 2.2, quick: 0.9, lob: true}
   # A truck of the towns (src/73-trade.ys): it has no gun, but it can be hit like the others.
   truck: {name: 貨車, hp: 4, size: 2.6}
+  # What eats the wrecks (src/78-salvage.ys).
+  eater: {name: 回收車, speed: 11, grip: 5, spin: 1.1, near: 0, range: 0, blast: 0, hp: 5, size: 2.9}
 SQUAD =:: [tank, car, crab, car, tank, car, tank, crab]
 NEXT-WAVE =: 6
 WRECK =: 16
@@ -89,14 +91,18 @@ defn next-wave(s):
 defn marks-for(s side):
   others =: map(\(vector(_.id body-at(_) 1)) troops-of(s (1 - side)))
   mech =: if((side == 1) first(s.mechs) s.foe)
-  =>: vec(concat(if((side == 1) concat(truck-marks(s) rail-marks(s)) []) if((mech && not(mech.down)) vector(vector("mech" v3(mech.x (mech.y * 0.5) mech.z) 3)) []) others))
+  =>: vec(concat(if((side == 1) concat(truck-marks(s) salvage-marks(s) rail-marks(s)) []) if((mech && not(mech.down)) vector(vector("mech" v3(mech.x (mech.y * 0.5) mech.z) 3)) []) others))
 
 defn mark-off(u k): hyp((k.1.0 - u.x) (k.1.2 - u.z))
+
+defn pushed-by(u friends):
+  =>: reduce((fn [a o] let([x (u.x - o.0) z (u.z - o.1) d max(0.1 hyp(x z))]
+        if(((d < o.2) && (d > 0.1)) vector((a.0 + ((x / d) * (o.2 - d))) (a.1 + ((z / d) * (o.2 - d)))) a))) [0 0] friends)
 
 defn think(s marks friends mid u):
   k =: kind-of(u)
   # The longer the wave goes on, the closer they come, or they would hide from each other behind the houses for ever.
-  near =: k.near * clamp((1.2 - ((s.t - s.troops.since) / 60)) 0.4 1)
+  near =: k.near * sight(s) * clamp((1.2 - ((s.t - s.troops.since) / 60)) 0.4 1)
   # A howitzer goes for the big one first, and the others for what is nearest.
   best =: if(empty?(marks) nil apply(min-key \(mark-off(u _) - if(((_.0 == "mech") && k.lob) 60 0)) marks))
   jit =: frac(rnd01((s.t + u.id))) - 0.5
@@ -104,9 +110,7 @@ defn think(s marks friends mid u):
   to =: if(best vector((best.1.0 + (near * clojure::math/sin(way))) (best.1.2 + (near * clojure::math/cos(way))))
            vector((mid.0 + (18 * clojure::math/sin(u.id))) (mid.1 + (18 * clojure::math/cos(u.id)))))
   # Two that come close to each other give way, and all of them to a mech.
-  push =: reduce((fn [a o] let([x (u.x - o.0) z (u.z - o.1) d max(0.1 hyp(x z))]
-            if(((d < o.2) && (d > 0.1)) vector((a.0 + ((x / d) * (o.2 - d))) (a.1 + ((z / d) * (o.2 - d)))) a))) [0 0] friends)
-  =>: assoc(u "mark" if(best best.0 nil) "to" to "near" near "push" push "circle" if((frac(rnd01((s.t + (u.id * 3)))) < 0.06) (- u.circle) u.circle))
+  =>: assoc(u "mark" if(best best.0 nil) "to" to "near" near "push" pushed-by(u friends) "circle" if((frac(rnd01((s.t + (u.id * 3)))) < 0.06) (- u.circle) u.circle))
 
 # ---- driving ----
 
@@ -230,7 +234,7 @@ defn step-troops(s dt):
       friends =: (fn [u] concat(for([o t.units :when (alive?(o) && (o.id != u.id) && (hyp((o.x - u.x) (o.z - u.z)) < 9))] vector(o.x o.z (1.6 + kind-of(o).size + kind-of(u).size))) for([m s.mechs] vector(m.x m.z 9))))
       one =: (fn [i u]
         if(not(alive?(u)) vector(step-wreck(s.heights dt u) nil)
-          let([u2 if((mod((tick + (i * 3)) THINK) == 0) think(s get(marks u.side) friends(u) vector(m.x m.z) u) u) goal if(u2.mark get-in(where [u.side u2.mark]) nil)]
+          let([u2 if((mod((tick + (i * 3)) THINK) == 0) think(s get(marks u.side) friends(u) vector(m.x m.z) u) u) mark if(u2.mark get-in(where [u.side u2.mark]) nil) goal if((mark && seen-from?(s u.x u.z mark kind-of(u).range)) mark nil)]
             aim-and-fire(s drive-troop(s.heights s.town u2 goal dt) goal dt))))
       moved =: vec(map-indexed(one t.units))
       fired =: vec(keep(second moved))
@@ -247,7 +251,7 @@ defn step-troops(s dt):
               "waves" vec(concat(s.waves map(\(wave-of(body-at(_) 0.15 3.4 true)) fell)))
               "dust" vec(take-last(150 concat(s.dust mapcat(\(puffs(body-at(_) 7 5 1 1.1 0.5)) fell) map(\(hash-map("at" v3-add(body-at(_) [0 0.6 0]) "v" [0.5 3.4 0.3] "r" 0.8 "age" 0 "life" 2.4 "a" 0.5 "dark" true)) smoky)))))
       big =: some(\(not(_.quiet)) fired)
-      =>: concat(vector(if((calm > NEXT-WAVE) next-wave(s2) s2))
+      =>: concat(vector(left-behind(if((calm > NEXT-WAVE) next-wave(s2) s2) filterv(\(_.dead && (_.dead >= WRECK)) units)))
             if(empty?(fell) [] [{"sound" "boom" "pitch" 1.2 "volume" 0.5}])
             if(empty?(fired) [] vector(hash-map("sound" "shot" "pitch" if(big 0.8 1.7) "volume" if(big 0.35 0.16)))))
 
@@ -255,7 +259,8 @@ defn step-troops(s dt):
 
 defn nearest-troop(s side x z):
   all =: troops-of(s side)
-  =>: if(empty?(all) nil body-at(apply(min-key \(hyp((_.x - x) (_.z - z))) all)))
+  best =: if(empty?(all) nil body-at(apply(min-key \(hyp((_.x - x) (_.z - z))) all)))
+  =>: if((best && seen-from?(s x z best 170)) best nil)
 
 # Left to itself, a mech shoots at the nearest one every few seconds.
 defn hunt(s m dt):

@@ -58,6 +58,12 @@ Two more towns lie 250 metres out, and a ring road joins the three. The dock tow
 by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
 The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town.
 
+A day takes six minutes, and the period key turns it on to the next morning, noon, evening or night. In the dark the towns' lamps and all headlights
+go on. Now and then, or with the slash key, a wall of sand comes over the plain. In it nobody sees far, so all guns that aim for themselves reach less far, and trucks slow down.
+
+鐵胃回收 has two machines that eat the wrecks a fight leaves: they lift one with a ring, pull it between their drums, and bring it home to the dock town as bales
+of steel, which put houses up again. They can be shot as well.
+
 A railway goes round the three towns as well. One train of six wagons stops at each, where a crane rides along it and takes loads off and puts others on.
 Where the line crosses the road, the trucks wait at the gates. Shells break the rails: the train stops before the gap and waits until it is mended,
 or leaves the line when it is too close to stop. Its guard wagon shoots at the raiders.
