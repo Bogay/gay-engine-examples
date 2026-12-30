@@ -8,7 +8,9 @@ defn floating(m): if(giant?(m) (1.5 * m.float) 0)
 
 
 defn turret-mat(m):
-  m4-mul(m.mat m4-compose(vector(0 (0.8 + floating(m)) 0) vector(if(giant?(m) 0 (- m.el)) (m.head - m.yaw) 0)))
+  if gun-of(m).torso:
+    then: m4-mul(m.mat m4-compose(vector(0 (0.8 + m.jar) (m.back * -0.25)) vector((m.jar * 0.35) (m.head - m.yaw) 0)))
+    else: m4-mul(m.mat m4-compose(vector(0 (0.8 + floating(m)) 0) vector(if(giant?(m) 0 (- m.el)) (m.head - m.yaw) 0)))
 
 defn from-angles(y p): vector((clojure::math/sin(y) * clojure::math/cos(p)) clojure::math/sin(p) (clojure::math/cos(y) * clojure::math/cos(p)))
 
@@ -26,7 +28,20 @@ defn bend-on(m t one pts i):
   dir =: m4-apply-dir(t from-angles((share * (m.wy - m.head)) (m.el + (share * (m.wp - m.el)))))
   =>: conj(pts v3-add(last(pts) v3-scale(dir one)))
 
-defn muzzle(m):
+# The arms that shoot, by number. A torso fires them in turn; `using` is the one whose turn it was.
+defn cannons(m): filterv(\(get-in(m ["arms" _ "part"]) == "cannon") range(count(m.arms)))
+defn next-cannon(m):
+  all =: cannons(m)
+  =>: first(concat(filter(\(_ > m.using) all) all))
+
+defn muzzle(m): if(gun-of(m).torso arm-muzzle(m) gun-muzzle(m))
+
+defn arm-muzzle(m):
+  pts =: get-in(m ["arms" m.using "pts"])
+  dir =: v3-norm(v3-sub(get(pts 2) get(pts 1)))
+  =>: hash-map("at" v3-add(get(pts 2) v3-scale(dir 1.2)) "dir" dir)
+
+defn gun-muzzle(m):
   g =: gun-of(m)
   t =: turret-mat(m)
   =>: if(giant?(m)
@@ -81,7 +96,15 @@ defn gun-on(m u goal hs dt):
           "back" back "load" max(0 (m.load - dt)) "fired" nil)
   m3 =: aerial(m2 dt)
   ready =: (abs(off) < 0.04) && (abs((to.1 - e.0)) < 0.04) && (m2.load == 0)
-  =>: if((m.order && ready) shoot(m3 u goal) m3)
+  =>: if((m.order && ready) fire(m3 u goal) m3)
+
+defn fire(m u goal):
+  i =: if(gun-of(m).torso next-cannon(m) 0)
+  =>: if(i kick-arm(shoot(assoc(m "using" i) u goal)) assoc(m "order" false))
+
+# The arm that fired is thrown back by its own shot.
+defn kick-arm(m):
+  =>: if(gun-of(m).torso update-in(m ["arms" m.using "vh"] v3-add v3-scale(m.fired.dir -26)) m)
 
 defn fall(y v dt):
   v2 =: v - (16 * dt)

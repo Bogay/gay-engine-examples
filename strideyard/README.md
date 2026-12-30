@@ -2,16 +2,19 @@
 
 A small prototype, made to answer one question: can one piece of code walk any mech, whatever legs it
 is built from, and look right without physics? Mechs with two, four and eight legs wander over rough
-ground, and so does a centipede. They carry guns far too big for them, and arms that pull up trees. Sliders change their weight, stride, tempo and stance; buttons swap their legs or take one off.
+ground, and so do a centipede and a heavy box with a claw and a cannon for arms. They carry guns far too
+big for them, and two, four or six arms that pull up trees. Any of them can go on wheels instead of legs.
+Sliders change their weight, stride, tempo and stance; buttons swap their parts or take a leg off.
 
     gay run strideyard
 
-W A S D walks, 1 2 3 pick the legs, 4 is the centipede and 5 shows the first three. L swaps the leg part, X takes a leg off, Z puts
+W A S D walks, 1 2 3 pick the legs, 4 is the centipede, 5 the heavy box and 6 shows
+the first three. L swaps the leg part (wheels come last), X takes a leg off, Z puts
 them back. G shows what the walk is thinking, K leaves only the IK for comparison, F is slow motion.
 
 Click the ground and the gun turns to it and fires (Space fires again). Click a tree close by and an arm
-pulls it up; the next click says where to throw it. H swaps the gun, R the arms, and V switches the lift
-off and on.
+pulls it up; the next click says where to throw it. H swaps the gun, R the arms, N how many there
+are, E brings the claws down, and V switches the lift off and on. The heavy box walks to the tree you click.
 
 ## How it works
 
@@ -29,6 +32,12 @@ off and on.
 - `src/47-arms.ys` lays an arm link by link from its root. Each link is told which way to point from where it
   is, follows with a spring that is slower toward the tip, and can't bend past its joint. Near a tree the
   way to point goes round it, so the arm coils by itself, and it only pulls once it is wound far enough.
+  A claw or a cannon is a rigid arm: two bones to a hand that a spring drives. Where an arm goes, how many
+  there are and what they hold is data, so the same code moves two of them or six.
+- A wheel is a leg part that rolls. It stays under its hip, points the way its hip is going and turns as far
+  as it has gone, so no part of the code says which wheels steer.
+- The box's upper body is a gun part that turns at the waist and has the arms on it. Its chassis is marked
+  `hard`: slow to start, quick to stop, with a jolt at every step.
 - `src/48-train.ys` is the centipede: eleven two-legged mechs in a row. The head steers and the others are
   pulled along its path. A foot steps more readily when the one behind it has just come down, and from that
   the waves along the legs come. Five links share the weight of the gun, so it walks even without the lift.
@@ -36,7 +45,7 @@ off and on.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
-neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree
-and `tests/train.ys` walks the centipede.
+neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
+`tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms and `tests/wheels.ys` drives.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).

@@ -42,7 +42,7 @@ defn draw-leg(m i):
   sole =: v3-sub(l.ankle v3-scale(up p.ankle))
   kind =: if((chassis-of(m).splay > 0) "pad-" "foot-")
   =>: into(vector(
-        hash-map("mesh" str(kind m.part) "matrix" along(sole l.ankle v3(face.0 0 face.1))))
+        if(p.pace draw-wheel(foot l) hash-map("mesh" str(kind m.part) "matrix" along(sole l.ankle v3(face.0 0 face.1)))))
       if(p.loose loose-leg(m l) into(if(m.link vector() piston(a b l.side (p.thick * 0.13))) vector(
         hash-map("mesh" str("thigh-" m.part) "matrix" along(l.hip l.knee l.side))
         hash-map("mesh" str("shin-" m.part) "matrix" along(l.knee l.ankle l.side))))))
@@ -55,7 +55,34 @@ defn loose-leg(m l):
   =>: vec(concat(vector(one(l.hip l.knee (0.3 * gap)) one(l.hip l.knee 0.75) one(l.knee l.ankle 0.27) one(l.knee l.ankle (0.76 * gap)))
         if(m.lift vector(glow(l.knee 0.34) glow(v3-lerp(l.hip l.knee 0.02) 0.3) glow(v3-lerp(l.knee l.ankle 0.97) 0.24)) [])))
 
-defn draw-arm(m a):
+defn draw-wheel(foot l):
+  a =: foot.yaw
+  t =: foot.turn || 0
+  up =: vector((- (clojure::math/sin(a) * clojure::math/sin((- t)))) clojure::math/cos(t) (- (clojure::math/cos(a) * clojure::math/sin((- t)))))
+  front =: vector((clojure::math/sin(a) * clojure::math/cos(t)) (- clojure::math/sin(t)) (clojure::math/cos(a) * clojure::math/cos(t)))
+  =>: hash-map("mesh" "wheel" "matrix" along(l.ankle v3-add(l.ankle up) front))
+
+defn draw-arm(m a): if(rigid?(a) draw-bones(m a) draw-chain(m a))
+
+defn draw-bones(m a):
+  p =: arm-of(a)
+  shoulder =: get(a.pts 0)
+  elbow =: get(a.pts 1)
+  hand =: get(a.pts 2)
+  low =: along(elbow hand a.bend)
+  =>: into(vector(hash-map("mesh" "arm-up" "matrix" longer(along(shoulder elbow a.bend) (p.up / ARMS.claw.up)))
+             hash-map("mesh" str("arm-" a.part) "matrix" low))
+        if((a.part == "claw") mapv(partial(finger low hand a.grip) range(3)) []))
+
+# Three fingers round the wrist, that lean in as the claw shuts.
+defn finger(low hand grip i):
+  w =: i * 2.0944
+  out =: m4-apply-dir(low vector(clojure::math/sin(w) 0 clojure::math/cos(w)))
+  on =: v3(low.4 low.5 low.6)
+  root =: v3-add(v3-sub(hand v3-scale(on 0.45)) v3-scale(out 0.62))
+  =>: hash-map("mesh" "finger" "matrix" along(root v3-add(root v3-add(on v3-scale(out (0.55 - (grip * 0.75))))) out))
+
+defn draw-chain(m a):
   p =: get(ARMS a.part)
   n =: range(p.links)
   turned =: \(vector(clojure::math/atan2(hyp(_.0 _.2) _.1) clojure::math/atan2(_.0 _.2) 0))
@@ -234,26 +261,27 @@ defn facts(s):
   # Of a centipede: what the whole train weighs, and the link that bears most.
   all =: if(train? tunes(s.mechs s.knobs) vector(u0))
   most =: \(apply(_1 map(_2 all)))
-  u =: assoc(u0 "own" if((s.mode == 4) u0.own most(+ \(_.own))) "speed" if(train? most(min train-speed) u0.speed) "power" if(train? 1 u0.power) "strain" most(max \(_.strain))
+  u =: assoc(u0 "own" if((s.mode == 5) u0.own most(+ \(_.own))) "speed" if(train? most(min train-speed) u0.speed) "power" if(train? 1 u0.power) "strain" most(max \(_.strain))
          "air" if(train? quot(apply(+ map(\(count(_.on)) s.mechs)) 3) u0.air))
   air =: apply(+ map(\(steps-of(_)) if(train? s.mechs vector(m))))
   =>: vector(
         label(str(chassis-of(m).name "　" part-of(m).name) 700 18 "#ffffff" 18)
         label(str(int(u.own) " 噸　最快 " fixed1((u.speed * u.power * 3.6)) " km/h") 700 44 "#dfe6ee" 14)
-        label(str("一步 " fixed1(u.stride) " 公尺　" fixed1((u.t + u.dwell)) " 秒") 700 64 "#dfe6ee" 14)
+        label(if(rolls?(m) "用滾的，不踏步" str("一步 " fixed1(u.stride) " 公尺　" fixed1((u.t + u.dwell)) " 秒")) 700 64 "#dfe6ee" 14)
         label(str("腿的負擔 " int((100 * u.strain)) "%" if((u.strain > 2) "　撐不住" "")) 700 104 if((u.strain > 1.3) "#ff9a70" "#dfe6ee") 14)
-        label(str("同時離地最多 " u.air " 隻　現在 " air " 隻") 700 84 "#dfe6ee" 14))
+        label(if(rolls?(m) str(apply(+ map(\(count(_.on)) if(train? s.mechs vector(m)))) " 個輪子，全部著地") str("同時離地最多 " u.air " 隻　現在 " air " 隻")) 700 84 "#dfe6ee" 14))
 
 defn steps-of(m): count(filter(\(get-in(m ["feet" _ "step"])) m.on))
 
 defn hud(s):
-  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 250] "color" "#10141cb0"}
+  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 282] "color" "#10141cb0"}
       label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui)
       vector(label(hint(s) 560 514 "#ffffffd0" 14)))
 
 defn hint(s):
   =>: cond(
-        some(\(some(holds? _.arms)) s.mechs) "點一個地方，觸手把樹丟過去　WASD 走　拖曳轉鏡頭"
+        some(\(some(holds? _.arms)) s.mechs) "點一個地方，把樹丟過去　WASD 走　拖曳轉鏡頭"
+        (s.gun == "torso") "點樹，爪子會走過去拿　點地面開火　E 砸　WASD 走"
         (s.arm != "none") "點近處的樹，觸手拔起來　點遠處開火　WASD 走"
         true "點地面開火　WASD 走　拖曳轉鏡頭　滾輪遠近")
 

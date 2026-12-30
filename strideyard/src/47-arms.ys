@@ -10,22 +10,75 @@ defn link-long(p i): lerp(p.link.0 p.link.1 share-of(p i))
 defn link-thick(p i): lerp(p.thick.0 p.thick.1 share-of(p i))
 defn full-length(p): apply(+ map(partial(link-long p) range(p.links)))
 
+defn arm-of(a): get(ARMS a.part)
+defn rigid?(a): boolean(arm-of(a).rigid)
+
+# What the arms are bolted to: the hull, or the body that turns above it.
+defn arm-mat(m): if(gun-of(m).torso turret-mat(m) m.mat)
+
 defn new-arm(part at out side):
   p =: get(ARMS part)
-  =>: hash-map("part" part "at" at "out" v3-norm(out) "side" side "do" "rest" "since" 0 "tree" nil
-        "dirs" vec(repeat(p.links v3(0 -1 0))) "vels" vec(repeat(p.links [0 0 0])) "pts" [])
+  a =: hash-map("part" part "at" at "out" v3-norm(out) "side" side "do" "rest" "since" 0 "tree" nil "pts" [])
+  =>: if(p.rigid
+        assoc(a "vh" [0 0 0] "grip" 0)
+        assoc(a "dirs" vec(repeat(p.links v3(0 -1 0))) "vels" vec(repeat(p.links [0 0 0]))))
 
+# The arms are a number of places. Each pair after the first sits lower and farther back, and any part fits any place.
 defn new-arms(m):
-  a =: chassis-of(m).arm
-  pair =: if((m.arm == "none") [] mapv(\(new-arm(m.arm vector((a.0 * _) a.1 a.2) vector(_ 0.35 0.3) _)) [-1 1]))
+  n =: if((m.arm == "none") 0 m.hands)
   feel =: if((m.look == "head") mapv(\(new-arm("feeler" vector((0.55 * _) 0.35 2.3) vector((0.5 * _) 0.5 1) _)) [-1 1]) [])
-  =>: mapv(partial(first-pose m) vec(concat(pair feel)))
+  =>: mapv(partial(first-pose m) vec(concat(map(partial(arm-at m) range(n)) feel)))
+
+defn arm-at(m i):
+  side =: if((mod(i 2) == 0) -1 1)
+  row =: quot(i 2)
+  base =: if(gun-of(m).torso [2.55 1.75 0.3] chassis-of(m).arm)
+  pair =: get-in(ARMS [m.arm "pair"])
+  # A mixed set swaps sides from row to row.
+  part =: if(pair get(pair mod((i + row + 1) 2)) m.arm)
+  =>: new-arm(part vector((side * (base.0 + (0.15 * row))) (base.1 - (0.75 * row)) (base.2 - (1.25 * row))) vector(side 0.35 0.3) side)
 
 # A new arm starts in the pose it rests in, not on its way there.
-defn first-pose(m a):
-  p =: get(ARMS a.part)
-  dirs =: mapv(\(if(m.lift m4-apply-dir(m.mat rest-dir(a p 0 _)) [0 -1 0])) range(p.links))
-  =>: assoc(a "dirs" dirs "pts" vec(reductions(\(v3-add(_1 _2)) m4-apply(m.mat a.at) map(\(v3-scale(get(dirs _) link-long(p _))) range(p.links)))))
+defn first-pose(m a): if(rigid?(a) pose-rigid(m a m4-apply(arm-mat(m) rest-hand(m a))) pose-chain(m a))
+
+defn pose-chain(m a):
+  p =: arm-of(a)
+  dirs =: mapv(\(if(m.lift m4-apply-dir(arm-mat(m) rest-dir(a p 0 _)) [0 -1 0])) range(p.links))
+  =>: assoc(a "dirs" dirs "pts" vec(reductions(\(v3-add(_1 _2)) m4-apply(arm-mat(m) a.at) map(\(v3-scale(get(dirs _) link-long(p _))) range(p.links)))))
+
+# ---- arms of two bones: a spring moves the hand, and the same IK as a leg's finds the elbow ----
+
+# Where a hand is when it has nothing to do. A cannon points where its body looks.
+defn rest-hand(m a):
+  p =: arm-of(a)
+  if (a.part == "cannon"):
+    then: v3-add(v3-add(a.at vector((a.side * 0.35) (p.up * -0.86) (p.up * -0.35))) v3-scale(from-angles(0 m.el) p.low))
+    else: v3-add(a.at vector((a.side * 0.75) (p.up * -1.05) (p.low * 0.72)))
+
+defn pose-rigid(m a hand):
+  p =: arm-of(a)
+  mat =: arm-mat(m)
+  shoulder =: m4-apply(mat a.at)
+  pole =: m4-apply-dir(mat vector((a.side * 0.5) -0.7 -1))
+  k =: knee-of(shoulder hand p.up p.low pole)
+  =>: assoc(a "pts" vector(shoulder k.knee k.ankle) "bend" k.side)
+
+# c: where the hand is wanted, or nil.
+defn lay-rigid(m a c dt):
+  p =: arm-of(a)
+  home =: m4-apply(arm-mat(m) rest-hand(m a))
+  root =: first(a.pts)
+  # A hand can't be told to go farther than the arm is long.
+  goal =: if(c v3-add(root shorter(v3-sub(c root) ((p.up + p.low) * 0.98))) home)
+  w =: p.quick * cond((a.do == "strike") 2 c 1.1 true 1)
+  hand =: last(a.pts)
+  sp =: mapv(\(spring(get(hand _) get(a.vh _) get(goal _) w 0.62 dt)) range(3))
+  shut =: if(((a.do == "rest") || (a.do == "reach")) 0 1)
+  =>: assoc(pose-rigid(m a mapv(first sp)) "vh" mapv(second sp) "grip" (a.grip + ((shut - a.grip) * min(1 (dt * 9)))))
+
+defn shorter(v most):
+  l =: v3-len(v)
+  =>: if((l > most) v3-scale(v (most / l)) v)
 
 # ---- which way a link should point ----
 
@@ -58,7 +111,7 @@ defn goal-dir(m a p t c limp i at):
   cond:
     limp: v3(0 -1 0)
     c: coil-dir(c a.r a.side at)
-    else: m4-apply-dir(m.mat rest-dir(a p t i))
+    else: m4-apply-dir(arm-mat(m) rest-dir(a p t i))
 
 # ---- laying the chain ----
 
@@ -93,10 +146,12 @@ defn laid(d before y):
   =>: vector((way.0 * k) y (way.2 * k))
 
 # One tick of an arm. c: the middle of what it goes round, or nil.
-defn lay-arm(m a c t hs dt):
+defn lay-arm(m a c t hs dt): if(rigid?(a) lay-rigid(m a c dt) lay-chain(m a c t hs dt))
+
+defn lay-chain(m a c t hs dt):
   p =: get(ARMS a.part)
   limp =: not(m.lift) && (p.real > 0)
-  start =: hash-map("dir" m4-apply-dir(m.mat a.out) "pts" vector(m4-apply(m.mat a.at)) "dirs" [] "vels" [])
+  start =: hash-map("dir" m4-apply-dir(arm-mat(m) a.out) "pts" vector(m4-apply(arm-mat(m) a.at)) "dirs" [] "vels" [])
   r =: reduce(partial(lay m a p t c limp hs dt) start range(p.links))
   =>: assoc(a "pts" r.pts "dirs" r.dirs "vels" r.vels)
 
@@ -109,8 +164,27 @@ defn wound(c pts): abs(apply(+ 0 map(\(wrap-angle(turn-at(c _2) - turn-at(c _1))
 
 defn middle(pts): v3-scale(reduce(v3-add [0 0 0] pts) (1.0 / max(1 count(pts))))
 
-# How far from its root an arm can still get right round a tree.
-defn arm-reach(a): full-length(get(ARMS a.part)) * 0.6
+# Has it really got the tree: is the coil wound far enough, or the claw round the trunk?
+defn gripped?(a c): if(rigid?(a) (v3-dist(last(a.pts) c) < 0.5) (wound(c touching(a c)) > GRIP))
+# The middle of what holds the tree, or nil if nothing does.
+defn holding-at(a c):
+  if rigid?(a):
+    then: last(a.pts)
+    else:
+      pts =: touching(a c)
+      =>: if((count(pts) > 3) middle(pts) nil)
+
+# A coil goes round a tree low down, a claw takes it higher up. Returns how far above its foot.
+defn hold-high(a tree): tree.size * if(rigid?(a) 1.9 0.75)
+
+# How far from its root, over the ground, an arm can still take a tree.
+defn arm-reach(a tree):
+  p =: arm-of(a)
+  if p.rigid:
+    then:
+      up =: first(a.pts).1 - (tree.at.1 + hold-high(a tree))
+      =>: sqrt(max(0 (sq(((p.up + p.low) * 0.93)) - sq(up))))
+    else: full-length(p) * 0.6
 
 # ---- what an arm does with a tree: reach, pull, hold, swing, let go ----
 
@@ -128,15 +202,16 @@ defn step-arm(m a trees t hs dt):
         (a.do == "pull") pull-up(m a trees tree t hs dt)
         (a.do == "hold") hold-up(m a trees tree t hs dt)
         (a.do == "swing") swing-it(m a trees tree t hs dt)
+        ((a.do == "wind") || (a.do == "strike")) strike-at(m a trees t hs dt)
         true vector(lay-arm(m a nil t hs dt) trees nil nil))
 
 defn reach-for(m a trees tree t hs dt):
-  c =: v3-add(tree.at v3(0 (0.75 * tree.size) 0))
+  c =: v3-add(tree.at v3(0 hold-high(a tree) 0))
   b =: lay-arm(m a c t hs dt)
   far =: hyp((tree.at.0 - first(b.pts).0) (tree.at.2 - first(b.pts).2))
   =>: cond(
-        (tree.down || (far > (arm-reach(a) + 1.5)) || (b.since > 6)) vector(assoc(act(b "rest") "tree" nil) trees nil nil)
-        ((wound(c touching(b c)) > GRIP) && (b.since > 0.8)) vector(assoc(act(b "pull") "c" c "vc" [0 0 0] "off" v3-sub(c middle(touching(b c)))) trees nil "grip")
+        (tree.down || (far > (arm-reach(a tree) + 1.5)) || (b.since > 6)) vector(assoc(act(b "rest") "tree" nil) trees nil nil)
+        (gripped?(b c) && (b.since > 0.8)) vector(assoc(act(b "pull") "c" c "vc" [0 0 0] "off" v3-sub(c holding-at(b c))) trees nil "grip")
         true vector(b trees nil nil))
 
 # The arm carries the place it goes round, and the tree goes where the coil is.
@@ -144,9 +219,9 @@ defn carry-tree(m a trees tree goal w t hs dt):
   sp =: mapv(\(spring(get(a.c _) get(a.vc _) get(goal _) w 0.85 dt)) range(3))
   c =: mapv(first sp)
   b =: lay-arm(m a c t hs dt)
-  pts =: touching(b c)
-  mid =: if((count(pts) > 3) v3-add(middle(pts) a.off) c)
-  at =: v3-sub(mid v3(0 (0.75 * tree.size) 0))
+  held =: holding-at(b c)
+  mid =: if(held v3-add(held a.off) c)
+  at =: v3-sub(mid v3(0 hold-high(a tree) 0))
   v =: v3-scale(v3-sub(at tree.at) (1 / max(0.001 dt)))
   lean =: v3(clamp((v.2 * 0.03) -0.5 0.5) tree.rot.1 clamp((v.0 * -0.03) -0.5 0.5))
   tree2 =: assoc(tree "at" at "down" true "rot" v3-lerp(tree.rot lean min(1 (dt * 6))))
@@ -156,14 +231,14 @@ defn pull-up(m a trees tree t hs dt):
   # It strains first, and then the roots give.
   up =: if((a.since < 0.55) (0.25 * clojure::math/sin((a.since * 40)) * a.since) 4.5)
   foot =: put-foot(hs [a.c.0 a.c.2])
-  r =: carry-tree(m a trees tree v3(a.c.0 (foot.1 + (0.75 * tree.size) + up) a.c.2) 5 t hs dt)
+  r =: carry-tree(m a trees tree v3(a.c.0 (foot.1 + (hold-high(a tree) + up)) a.c.2) 5 t hs dt)
   b =: r.0
   =>: cond(
         (a.since > 1.3) vector(act(b "hold") r.1 nil nil)
         ((a.since >= 0.55) && ((a.since - dt) < 0.55)) vector(b r.1 nil "root")
         true vector(b r.1 nil nil))
 
-defn hold-place(m a): m4-apply(m.mat vector((a.side * 7) 5.5 4))
+defn hold-place(m a): m4-apply(arm-mat(m) if(rigid?(a) v3-add(a.at vector((a.side * 1.4) 2.4 3.6)) vector((a.side * 7) 5.5 4)))
 
 defn hold-up(m a trees tree t hs dt):
   r =: carry-tree(m a trees tree hold-place(m a) 3 t hs dt)
@@ -193,6 +268,26 @@ defn let-go(m a trees tree v t hs dt):
   =>: vector(assoc(lay-arm(m act(a "rest") nil t hs dt) "tree" nil "throw" nil) trees thrown if((v3-len(v) > 1) "throw" "drop"))
 
 defn holds?(a): boolean(((a.do == "hold") || (a.do == "pull")))
+
+# ---- a blow: back and up, then down and forward ----
+# Whatever the fist meets on its way flies off as fast as the fist was moving.
+
+defn strike(a mark): assoc(act(a "wind") "mark" mark "hit" false)
+
+defn strike-at(m a trees t hs dt):
+  mat =: arm-mat(m)
+  mark =: a.mark || m4-apply(mat v3-add(a.at vector((a.side * -0.6) -6 3.2)))
+  goal =: if((a.do == "wind") m4-apply(mat v3-add(a.at vector((a.side * 1.2) 3.6 -2.4))) mark)
+  b =: lay-arm(m a goal t hs dt)
+  fist =: last(b.pts)
+  met =: if((a.do == "strike") first(filter(\(in-the-way?(fist get(trees _))) range(count(trees)))) nil)
+  ground? =: (a.do == "strike") && not(a.hit) && ((fist.1 - ground(hs fist.0 fist.2)) < 1.3)
+  thrown =: if(met hash-map("tree" met "v" v3-add(shorter(v3(b.vh.0 0 b.vh.2) 24) [0 7 0]) "turn" 6 "way" clojure::math/atan2(b.vh.0 b.vh.2)) nil)
+  trees2 =: if(met assoc-in(trees [met "down"] true) trees)
+  next =: cond(((a.do == "wind") && (a.since > 0.5)) act(b "strike") ((a.do == "strike") && (a.since > 0.7)) act(b "rest") true b)
+  =>: vector(if((ground? || met) assoc(next "hit" true) next) trees2 thrown if(ground? "slam" if(met "knock" nil)))
+
+defn in-the-way?(fist tree): not(tree.down) && (hyp((fist.0 - tree.at.0) (fist.2 - tree.at.2)) < 1.7) && (fist.1 < (tree.at.1 + (3.6 * tree.size)))
 
 # ---- trees in the air ----
 

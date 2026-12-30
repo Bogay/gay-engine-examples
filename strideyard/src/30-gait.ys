@@ -28,7 +28,7 @@ defn tune(m k):
   # A centipede's links share the gun among them: `bears` names it, `share` is this one's part.
   g =: get(GUNS (m.bears || m.gun))
   h =: get(ARMS m.arm)
-  top =: if(m.lift (g.mass * m.share) (g.real * m.share)) + (2 * if(m.lift h.mass h.real))
+  top =: if(m.lift (g.mass * m.share) (g.real * m.share)) + ((m.hands || 2) * if(m.lift h.mass h.real))
   own =: c.mass + (n * p.mass) + top
   strain =: own / (n * if(m.lift p.carry (p.fallen || p.carry)))
   mass =: own * k.weight
@@ -40,9 +40,12 @@ defn tune(m k):
   stance =: (turns * (t + dwell)) - t
   stride =: reach-of(m) * (0.5 - (0.08 * c.splay)) * k.stride
   far =: apply(max map(\(hyp(rest-of(m.kind m.part _).0 rest-of(m.kind m.part _).1)) m.on))
-  =>: hash-map("mass" mass "own" own "heft" heft "t" t "dwell" dwell "air" int(air) "turns" int(turns) "stance" stance "stride" stride
+  u =: hash-map("mass" mass "own" own "heft" heft "t" t "dwell" dwell "air" int(air) "turns" int(turns) "stance" stance "stride" stride
         "strain" strain "sag" clamp((1.3 - (0.3 * strain)) 0.2 1) "power" clamp(((3 - strain) / 1.6) 0 1)
         "speed" ((0.88 * stride) / stance) "spin" min((1.3 / heft) ((0.8 * stride) / (stance * far))))
+  =>: if(p.pace assoc(u "stride" 0.1 "speed" (p.pace / heft) "spin" (1.5 / heft)) u)
+
+defn rolls?(m): boolean(part-of(m).pace)
 
 # ---- steering: from "go that way" to a speed and a turn, no faster than the legs can follow ----
 
@@ -51,14 +54,17 @@ defn toward(a b most): a + clamp((b - a) (- most) most)
 defn steer(m u want dt):
   len =: hyp(want.0 want.1)
   go? =: len > 0.05
-  aim =: if(go? clojure::math/atan2(want.0 want.1) m.yaw)
+  # Standing, it shuffles round only when the body above the waist has turned too far.
+  aim =: cond(go? clojure::math/atan2(want.0 want.1) (gun-of(m).torso && (abs(wrap-angle(m.head - m.yaw)) > 1)) m.head true m.yaw)
   off =: wrap-angle(aim - m.yaw)
   face =: max(0 clojure::math/cos(off))
-  hard =: hyp(m.kick.0 m.kick.1)
-  slow =: max(0 (hard - (18 * dt)))
-  kick =: if((hard > 0) v3-scale(m.kick (slow / hard)) m.kick)
+  push =: hyp(m.kick.0 m.kick.1)
+  slow =: max(0 (push - (18 * dt)))
+  kick =: if((push > 0) v3-scale(m.kick (slow / push)) m.kick)
   v =: if(go? (u.speed * u.power * min(1 len) * (0.12 + (0.88 * face * face)) * m.slack) 0)
-  a =: (u.speed * dt) / (0.55 * u.heft)
+  hard =: chassis-of(m).hard
+  slowing =: v < (hyp(m.vx m.vz) - 0.05)
+  a =: (u.speed * dt) / (cond((hard && slowing) 0.14 hard 0.9 rolls?(m) 0.9 true 0.55) * u.heft)
   vx =: toward(m.vx (if(go? (want.0 / len) 0) * v) a)
   vz =: toward(m.vz (if(go? (want.1 / len) 0) * v) a)
   w =: toward(m.w clamp((off * 2 * u.power) (- u.spin) u.spin) ((u.spin * dt) / (0.35 * u.heft)))
@@ -159,14 +165,45 @@ defn plough(m hs foot dt):
         assoc(foot "at" at "flat" v3-add(foot.flat by) "step" assoc(foot.step "from" v3-add(foot.step.from by)))
         assoc(foot "at" put-foot(hs [at.0 at.2]) "flat" put-foot(hs [at.0 at.2]) "up" ground-up(hs at.0 at.2)))
 
+# Every wheel stays under its hip, points the way its own hub is going, and turns as far as it has rolled.
+# So any number of them works, a turn on the spot too, with nobody saying which wheel steers.
+defn wheels-on(m hs dt): assoc(m "feet" into({} mapv(\(vector(_ roll-one(m hs dt _))) m.on)))
+
+defn roll-one(m hs dt i):
+  foot =: get(m.feet i)
+  p =: home(m i 0)
+  dx =: p.0 - foot.at.0
+  dz =: p.1 - foot.at.2
+  far =: hyp(dx dz)
+  on? =: far > (0.25 * dt)
+  way =: if(on? clojure::math/atan2(dx dz) foot.yaw)
+  # Rolling backwards is nearer than turning right round.
+  off =: wrap-angle(way - foot.yaw)
+  back =: abs(off) > 1.75
+  yaw =: foot.yaw + clamp(if(back wrap-angle(off + 3.14159265) off) (-7 * dt) (7 * dt))
+  y =: rest-height(hs p yaw part-of(m).ankle)
+  at =: vector(p.0 y p.1)
+  =>: assoc(foot "at" at "flat" at "up" [0 1 0] "yaw" yaw "turn" ((foot.turn || 0) + ((if(back -1 1) * far) / part-of(m).ankle)))
+
+# How low a wheel of radius r can sit at p: the ground before and behind may hold it up.
+defn rest-height(hs p yaw r):
+  s =: 0.6 * r
+  a =: s * clojure::math/sin(yaw)
+  b =: s * clojure::math/cos(yaw)
+  over =: ground(hs (p.0 + a) (p.1 + b))
+  under =: ground(hs (p.0 - a) (p.1 - b))
+  =>: max(ground(hs p.0 p.1) (over - (0.2 * r)) (under - (0.2 * r)))
+
 defn sliding?(m): hyp(m.kick.0 m.kick.1) > 0.3
 
 defn walk(m u k hs dt):
   m2 =: tread(m u k hs dt)
-  =>: if(sliding?(m) m2 choose(m2 k u))
+  =>: if((rolls?(m) || sliding?(m)) m2 choose(m2 k u))
 
 # Moves the feet that are on their way, and starts none.
-defn tread(m u k hs dt):
+defn tread(m u k hs dt): if(rolls?(m) wheels-on(m hs dt) step-on(m u k hs dt))
+
+defn step-on(m u k hs dt):
   moved =: if(sliding?(m) into({} map(\(vector(_ plough(m hs get(m.feet _) dt))) m.on)) m.feet)
   m =: assoc(m "feet" moved)
   feet =: reduce(\(assoc(_1 _2 move-foot(m u k hs _2 dt))) m.feet m.on)
