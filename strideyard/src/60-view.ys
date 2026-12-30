@@ -286,7 +286,7 @@ defn camera(s):
 defn orbit-camera(s):
   c =: s.cam
   jolt =: v3((s.shake * clojure::math/sin(s.t * 71)) (s.shake * clojure::math/sin(s.t * 83)) 0)
-  o =: cam3-orbit(v3-add(c.at jolt) c.yaw c.pitch c.dist)
+  o =: cam3-orbit(v3-add(c.at jolt) c.yaw (c.pitch + (c.over || 0)) c.dist)
   eye =: o.camera3d
   low =: ground(s.heights eye.0 eye.2) + 1.2
   =>: assoc(o "camera3d" vector(eye.0 max(low eye.1) eye.2) "fov" 42 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" HAZE)
@@ -294,19 +294,22 @@ defn orbit-camera(s):
 # Trees bend away from a blast as its wave goes by, and with the wind of a big gun that swings round.
 defn bend(s big tree): if(tree.down tree.rot bent-tree(s big tree))
 defn bent-tree(s big tree):
-  waves =: map(\(wave-at(_ tree.at)) s.waves)
-  swing =: map(\(swing-at(_ tree.at)) big)
-  b =: reduce(v3-add [0 0 0] concat(waves swing))
-  l =: turn2((- tree.rot.1) b.0 b.2)
+  w =: reduce(partial(wave-on tree.at.0 tree.at.2) [0 0] s.waves)
+  b =: reduce(\(let([q swing-at(_2 tree.at)] vector((_1.0 + q.0) (_1.1 + q.2)))) w big)
+  l =: turn2((- tree.rot.1) b.0 b.1)
   =>: vector((tree.rot.0 + l.1) tree.rot.1 (tree.rot.2 - l.0))
 
-defn wave-at(w at):
-  dx =: at.0 - w.at.0
-  dz =: at.2 - w.at.2
+# `b` and what the wave w adds to it: nothing before it comes, or past where it still bends anything.
+defn wave-on(x z b w):
+  dx =: x - w.at.0
+  dz =: z - w.at.2
   far =: max(1 hyp(dx dz))
   late =: w.age - (far / 45)
-  k =: if((late < 0) 0 (w.push * clojure::math/exp((late * -2.2)) * clojure::math/cos((late * 7)) * clojure::math/exp((far / -26))))
-  =>: v3(((dx / far) * k) 0 ((dz / far) * k))
+  if ((late < 0) || (far > w.ends)):
+    then: b
+    else:
+      k =: (w.push * clojure::math/exp((late * -2.2)) * clojure::math/cos((late * 7)) * clojure::math/exp((far / -26))) / far
+      =>: vector((b.0 + (dx * k)) (b.1 + (dz * k)))
 
 defn swing-at(m at):
   dx =: at.0 - m.x
@@ -322,6 +325,7 @@ defn trees(s0):
   big =: filterv(\(giant?(_) && (abs(_.vhead) > 0.02)) s.mechs)
   # What a wave does to a tree has died down after two seconds, and of many only the strongest are seen.
   s =: assoc(s "waves" vec(take(6 sort-by(\(- (_.push * clojure::math/exp((_.age * -1.5)))) filter(\((_.age < 2.4) && (_.push > 0.04)) s.waves)))))
+  s =: assoc(s "waves" mapv(\(assoc(_ "ends" (26 * clojure::math/log((_.push / 0.01))))) s.waves))
   still =: empty?(s.waves) && empty?(big)
   =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "tree" "rots" vec(mapcat(if(still \(_.rot) partial(bend s big)) s.trees)) "scales" mapv(\(_.size) s.trees))
 

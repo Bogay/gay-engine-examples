@@ -445,6 +445,12 @@ defn after-steps(s dt):
           "shake" max((s.shake * (1 - (dt * 9))) min(0.22 (0.05 * heft * heft))))
   =>: if(empty?(hits) vector(s2) vector(s2 hash-map("sound" "thump" "volume" min(1 (0.3 * heft)) "pitch" clamp((1.3 / sqrt(heft)) 0.6 1.7))))
 
+# How much steeper the eye must look to see over the houses that stand between it and what it follows.
+defn climb(town c): first(filter(\(((c.pitch + _) >= 1.35) || open-view?(town c (c.pitch + _))) (range 0 1.6 0.15)))
+defn open-view?(town c pitch):
+  way =: v3((clojure::math/sin(c.yaw) * clojure::math/cos(pitch)) clojure::math/sin(pitch) (clojure::math/cos(c.yaw) * clojure::math/cos(pitch)))
+  =>: not(some(\(walled?(town v3-add(c.at v3-scale(way _)))) (range 5 (c.dist + 3) 3)))
+
 defn follow(s in dt):
   n =: count(s.mechs)
   up =: if(get-in(GUNS [s.gun "float"]) 2.5 0)
@@ -453,7 +459,8 @@ defn follow(s in dt):
   mid =: cond((s.watch == "trade") trade-eye(s) (s.ship && (s.watch == "ship")) v3((BIG * s.ship.x) (BIG * s.ship.y * 0.85) (BIG * s.ship.z)) foe v3-lerp(all foe 0.42) true all)
   c =: s.cam
   held =: s.drag && in.mouse.down && not(s.inside)
-  =>: assoc(c "at" v3-lerp(c.at mid min(1 (dt * 3)))
+  over =: if((not(s.watch) && not(s.inside)) climb(s.town c) 0)
+  =>: assoc(c "over" lerp((c.over || 0) over min(1 (dt * 5))) "at" v3-lerp(c.at mid min(1 (dt * 3)))
         "yaw" if(held (c.yaw - (in.mouse.dx * 0.006)) c.yaw)
         "pitch" if(held clamp((c.pitch + (in.mouse.dy * 0.005)) 0.03 1.4) c.pitch)
         "dist" if(s.inside c.dist clamp((c.dist * (1 + (0.1 * clamp(in.mouse.wheel -3 3)))) 9 if((s.ship && (s.watch == "ship")) 1300 160))))
@@ -755,8 +762,14 @@ defn new-ground(s):
   foe =: if(s.foe settle(assoc(s.foe "vx" 0 "vz" 0 "down" nil) hs) nil)
   =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "trade" assoc(s.trade "road" road-of(hs)) "rail" relaid(assoc(s.rail "ways" nil) s.knobs.rough) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
 
-defn update(s in):
-  ui =: ui-end(panel(ui-begin(s.ui in) s))
+# While nobody presses anything, the panel is made at every fourth tick, and in between it stays as it was.
+defn calm-hands?(in): empty?(in.pressed) && empty?(in.released) && not(in.mouse.down || in.mouse.pressed || in.mouse.released)
+defn panel-of(s in):
+  =>: if((s.calm && calm-hands?(in) && (mod((in.tick || 0) 4) > 0)) merge(s.ui {"events" [] "effects" []}) ui-end(panel(ui-begin(s.ui in) s)))
+
+defn update(s0 in):
+  ui =: panel-of(s0 in)
+  s =: assoc(s0 "calm" calm-hands?(in))
   =>: dress(if(s.bench at-bench(s in ui) play(s in ui)))
 
 NEW-BENCH =:: {at: 0, age: 0, yaw: 0.4, pitch: 0.1, dist: 20, turn: true, show: all, hold: false, who: rock, level: 1}
