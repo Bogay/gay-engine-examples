@@ -47,6 +47,10 @@ engines drift's; its stern was never finished, and the insects have a nest in it
 its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
 the mech you fight, its big ones, 77 metres of barrel, at the ground you click. Four guns under its keel shoot at what is below it, and a row along each rail at what is further out. A button changes the view: the ship, the ship from beside the mech, or the mech.
 
+O calls troops: two squads of eight small vehicles, one with your mech and one against it. Cars circle what they shoot at, tanks stop for
+their shot, and howitzers on four legs lob shells from far back. A shell close by breaks them, and so does a foot on top. Left to itself your mech
+shoots at them, and so do the ship and the clock turrets. When the last one is broken the next wave comes.
+
 Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
 and stands more, wren gets faster, rivet hits harder and drift hangs lighter. The one you fight has a level too.
 
@@ -101,6 +105,9 @@ makers side by side: put one together from the pieces of several there and take 
   that slides into each. `src/68-ship-battery.ys` has the many small guns, and what may not be in their line.
 - `src/63-ship.ys` is the ship. It is worked out at a fifth of its size and slower, and shown five times as large. Each engine keeps its own height over the ground under it, and the hull lies on what they
   come to. Its feet step by the same rule as a mech's, and its guns are the mechs' guns with the same code.
+- `src/69-troops.ys` is the troops: a scout car, a tank and a walking howitzer, eight on each side (key `O`). Each looks for a mark and a
+  place to go only every 24 ticks, in turn. When all of the others are broken the next ones come. `src/70-troops-view.ys` draws them, one
+  batch for each part of a kind.
 - `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
@@ -111,7 +118,7 @@ makers side by side: put one together from the pieces of several there and take 
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
 `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
-`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/bench.ys` checks that a
+`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/troops.ys` lets the squads fight, and `tests/bench.ys` checks that a
 part's joints stay where the bones end.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).

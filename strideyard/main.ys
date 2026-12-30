@@ -57,7 +57,7 @@ defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) rang
 
 defn init(env):
   hs =: heights-of(1)
-  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
+  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "troops" nil "sparks" [] "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
          "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
   =>: dress(apply(fx s concat(all-meshes() land-meshes() vector(ground-fx(hs) land-fx()) sounds())))
@@ -155,7 +155,7 @@ defn go-mech(s want dt m):
   m =: if((led || (tree && tree.down)) assoc(m "errand" nil) m)
   duel =: if((opp && not(led) && not(m.errand)) fight(m opp s.t dt) nil)
   r =: cond(duel if(s.manual vector(m duel.1) duel) (m.errand && not(led)) run-errand(m tree) s.auto wander(s m dt) true vector(m want))
-  aimed =: squat(if((s.manual || duel) r.0 pick-target(s r.0 dt)) s dt)
+  aimed =: squat(if((s.manual || duel) r.0 hunt(s pick-target(s r.0 dt) dt)) s dt)
   # A body with a waist looks at what its hands are doing.
   goal =: hand-goal(s r.0) || cond(s.manual s.target duel duel.2 true aimed.pick)
   =>: step-mech(aimed assoc(s.knobs "raw" s.raw) r.1 goal s.heights dt)
@@ -194,7 +194,7 @@ defn keep-apart(s):
 # Shots, claws and thrown trees that met a body in this tick: [state effects...].
 defn trade-blows(s dt):
   faded =: if(s.hurt assoc(s "hurt" update-in(s.hurt ["a"] \(_ * (1 - min(1 (dt * 2.6)))))) s)
-  all =: if(s.foe vec(concat(blows(s.mechs s.bursts s.thrown s.trees) soaks(s.mechs s.pools dt))) [])
+  all =: if((s.foe || s.troops) vec(concat(blows(s.mechs s.bursts s.thrown s.trees) soaks(s.mechs s.pools dt))) [])
   if empty?(all):
     then: vector(faded)
     else:
@@ -293,6 +293,8 @@ defn spread(dir n i):
 defn fly(hs mechs dt b): reduce((fn [b i] fly-on(hs mechs ((b.speed * dt) / 4) b)) b range(4))
 defn fly-on(hs mechs far b):
   at =: v3-add(b.at v3-scale(b.dir far))
+  # One that was lobbed bends down as it goes.
+  b =: if(b.fall assoc(b "dir" v3-sub(b.dir v3(0 (b.fall * far) 0))) b)
   g =: ground(hs at.0 at.2)
   on =: if(b.hit nil met(mechs b.side at 0))
   =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) if((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) assoc(b "at" at "gone" (b.gone + far))))
@@ -336,7 +338,7 @@ defn after-shots(s dt):
               mapcat(\(blown(s _)) whirl))
   scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on) && not(_.pool)) hits))
   pools =: filterv(\(_.age < _.life) concat(map(\(assoc(_ "age" (_.age + dt))) s.pools) map(partial(pool-of s.heights) filter(\(_.pool) hits))))
-  s2 =: assoc(s "pools" vec(take-last(10 pools)) "bursts" hits "shells" filterv(\(not(_.hit) && (_.gone < (_.reach || 260))) flown)
+  s2 =: assoc(s "pools" vec(take-last(10 pools)) "bursts" hits "sparks" vec(concat(filter(\(_.age < 0.25) map(\(assoc(_ "age" (_.age + dt))) s.sparks)) map(\(hash-map("at" _.at "r" (0.6 + (0.5 * _.blast)) "age" 0)) filter(\(_.quiet) hits)))) "shells" filterv(\(not(_.hit) && (_.gone < (_.reach || 260))) flown)
           "waves" filterv(\(_.age < 3) concat(map(\(assoc(_ "age" (_.age + dt))) s.waves) new))
           "dust" vec(take-last(150 concat(s.dust clouds))) "prints" vec(take-last(60 concat(s.prints scars)))
           "trees" if(empty?(hits) s.trees mapv(partial(down-by new) s.trees))
@@ -741,7 +743,8 @@ defn commands(s ui in):
   s =: if((asked?(ui in "lift" "v") && lifts?(s)) set-lift(s not(s.lift)) s)
   s =: if(asked?(ui in "fire" "space") order-fire(s) s)
   s =: ship-commands(gear-commands(s ui in) ui in)
-  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "ship" nil "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
+  s =: if(asked?(ui in "troops" "o") if(s.troops assoc(s "troops" nil) call-troops(s)) s)
+  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
 
 # The ground changed under them: feet, trees and mesh are put on it again.
 defn new-ground(s):
@@ -775,7 +778,8 @@ defn play(s0 in ui):
   stepped =: after-steps(both(assoc(s5 "hum" nil)) dt)
   worked =: work-arms(first(stepped) dt)
   shot =: after-shots(first(worked) dt)
-  fought =: trade-blows(first(shot) dt)
-  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  drove =: step-troops(first(shot) dt)
+  fought =: trade-blows(first(drove) dt)
+  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
   out =: vec(cons(parted(first(fought)) heard))
   =>: apply(fx if(moved conj(out ground-fx(s5.heights)) out))

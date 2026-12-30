@@ -292,12 +292,13 @@ defn orbit-camera(s):
   =>: assoc(o "camera3d" vector(eye.0 max(low eye.1) eye.2) "fov" 42 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" HAZE)
 
 # Trees bend away from a blast as its wave goes by, and with the wind of a big gun that swings round.
-defn bend(s big tree):
+defn bend(s big tree): if(tree.down tree.rot bent-tree(s big tree))
+defn bent-tree(s big tree):
   waves =: map(\(wave-at(_ tree.at)) s.waves)
   swing =: map(\(swing-at(_ tree.at)) big)
   b =: reduce(v3-add [0 0 0] concat(waves swing))
   l =: turn2((- tree.rot.1) b.0 b.2)
-  =>: if(tree.down tree.rot vector((tree.rot.0 + l.1) tree.rot.1 (tree.rot.2 - l.0)))
+  =>: vector((tree.rot.0 + l.1) tree.rot.1 (tree.rot.2 - l.0))
 
 defn wave-at(w at):
   dx =: at.0 - w.at.0
@@ -319,6 +320,8 @@ defn trees(s0):
   eye =: if((s0.ship && (s0.watch == "up")) camera(s0).camera3d nil)
   s =: if(eye assoc(s0 "trees" filterv(\(hyp((_.at.0 - eye.0) (_.at.2 - eye.2)) > 14) s0.trees)) s0)
   big =: filterv(\(giant?(_) && (abs(_.vhead) > 0.02)) s.mechs)
+  # What a wave does to a tree has died down after two seconds, and of many only the strongest are seen.
+  s =: assoc(s "waves" vec(take(6 sort-by(\(- (_.push * clojure::math/exp((_.age * -1.5)))) filter(\((_.age < 2.4) && (_.push > 0.04)) s.waves)))))
   still =: empty?(s.waves) && empty?(big)
   =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "tree" "rots" vec(mapcat(if(still \(_.rot) partial(bend s big)) s.trees)) "scales" mapv(\(_.size) s.trees))
 
@@ -353,7 +356,7 @@ defn dust-of(s):
   if empty?(s.dust):
     then: vector()
     else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.dust)) "mesh" "sphere" "scales" mapv(\(_.r * (0.4 + _.age)) s.dust)
-                   "colors" mapv(\(vector(0.86 0.76 0.6 (_.a * (1 - (_.age / _.life))))) s.dust) "unlit" true))
+                   "colors" mapv(\(let([c if(_.dark 0.14 1)] vector((0.86 * c) (0.76 * c) (0.6 * c) (_.a * (1 - (_.age / _.life)))))) s.dust) "unlit" true))
 
 defn bursts(s):
   vec(mapcat(\(ball-of-fire(_ (_.age / 0.45))) filter(\(_.age < 0.45) s.waves)))
@@ -372,7 +375,7 @@ defn inside-out(s):
 
 defn world(s):
   vec: concat(vector(camera(s) sun-of(s) {"mesh" "yard" "pos" [-150 0 -150] "color" "#a98a62"} trees(s)) draw-land(s)
-    if(s.inside inside-out(s) mapcat(partial(draw-mech s.heights) s.mechs)) if(s.foe draw-mech(s.heights s.foe) []) draw-gear(s) draw-ship(s) prints(s) mapcat(draw-pool s.pools) dust(s) shells(s) bursts(s)
+    if(s.inside inside-out(s) mapcat(partial(draw-mech s.heights) s.mechs)) if(s.foe draw-mech(s.heights s.foe) []) draw-gear(s) draw-ship(s) draw-troops(s) prints(s) mapcat(draw-pool s.pools) dust(s) shells(s) bursts(s)
     if(s.marks mapcat(\(draw-marks(_ s.heights tune(_ s.knobs))) s.mechs) []))
 
 # ---- the panel ----
@@ -459,7 +462,7 @@ defn named(cam a b ink):
 defn yard-hud(s):
   vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 346] "color" "#10141cb0"} {"rect" [688 360 264 174] "color" "#10141cb0"} label("隨身裝備" 700 364 "#dfe6ee" 14)
       label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui) fight-hud(s)
-      gear-hud(s) vector(label(hint(s) 250 514 "#ffffffd0" 14)))
+      gear-hud(s) troops-hud(s) vector(label(hint(s) 250 514 "#ffffffd0" 14)))
 
 defn hint(s):
   =>: cond(
