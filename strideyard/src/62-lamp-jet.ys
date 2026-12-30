@@ -1,0 +1,152 @@
+!ys-0
+
+# Two more small houses: one sells light, so there is a night to use it in, and one sells a jump.
+
+# ---- the lamp: a lantern that hangs from a pole and is always late, and a beam that isn't ----
+
+defn pole-top(m): m4-apply(top-of(m) if(gun-of(m).torso [1.9 6.0 -0.9] [0 if(giant?(m) 6.4 3.2) -0.8]))
+defn pole-foot(m): m4-apply(top-of(m) if(gun-of(m).torso [1.9 3.2 -0.9] [0 if(giant?(m) 4.0 0.8) -0.8]))
+LINE =: 1.1
+
+defn new-lamp(m): hash-map("at" v3-sub(pole-top(m) [0 LINE 0]) "v" [0 0 0] "way" m4-apply-dir(m.mat [0 0 1]))
+defn step-lamp(s m z0 dt):
+  z =: z0 || new-lamp(m)
+  top =: pole-top(m)
+  v =: v3-scale(v3-add(z.v [0 (dt * -18) 0]) (1 - (dt * 0.9)))
+  hung =: v3-add(top v3-scale(v3-norm(v3-sub(v3-add(z.at v3-scale(v dt)) top)) LINE))
+  goal =: cond(s.foe chest(s.foe) (s.manual && s.target) s.target true nil)
+  # With nothing to look at it sweeps the ground in front.
+  a =: if(m.head m.head m.yaw) + (0.5 * clojure::math/sin(s.t * 0.6))
+  want =: if(goal v3-norm(v3-sub(goal hung)) v3-norm(v3(clojure::math/sin(a) -0.3 clojure::math/cos(a))))
+  =>: hash-map("at" hung "v" held-in(v3-scale(v3-sub(hung z.at) (1 / max(0.001 dt))) 14) "way" v3-norm(v3-lerp(z.way want min(1 (dt * 5)))))
+
+# A flare goes up, opens a small parachute, and lights the yard until it is down.
+defn fire-flare(s):
+  at =: pole-top(first(s.mechs))
+  =>: assoc(s "gear" assoc(s.gear "flares" vec(take-last(3 conj(s.gear.flares hash-map("at" at "v" [1.5 30 1] "age" 0)))) "heard" conj(s.gear.heard {"sound" "whoosh" "pitch" 0.8})))
+FLARE =: 14
+defn step-flare(hs dt f):
+  up =: f.v.1 > 0
+  v =: if(up v3-add(f.v [0 (dt * -20) 0]) v3((1.6 * clojure::math/sin(f.age * 1.7)) max(-1.5 (f.v.1 - (dt * 3))) (1.2 * clojure::math/cos(f.age * 1.1))))
+  =>: assoc(f "at" v3-add(f.at v3-scale(v dt)) "v" v "age" (f.age + dt) "over" ((f.age > FLARE) || (f.at.1 < ground(hs f.at.0 f.at.2))))
+
+defn shine(f): clamp((f.age * 4) 0 1) * clamp(((FLARE - f.age) * 0.7) 0 1) * (0.9 + (0.1 * clojure::math/sin(f.age * 31)))
+
+# ---- the jump: it crouches, burns, falls, and burns again just before the ground ----
+
+CROUCH =: 0.24
+BURN =: 0.5
+defn thrust(u): 13 + (15 / max(0.7 u.heft))
+
+defn leap(s):
+  m =: first(s.mechs)
+  =>: if((m.down || m.leap) s
+        assoc(s "mechs" assoc(s.mechs 0 assoc(m "errand" nil "leap" {"t" 0 "v" 0 "rise" 0 "burn" 0})) "gear" assoc(s.gear "heard" conj(s.gear.heard {"sound" "whoosh" "pitch" 0.6}))))
+
+defn step-leap(m0 u k want hs dt):
+  l =: m0.leap
+  t =: l.t + dt
+  crouch =: t < CROUCH
+  first-burn =: not(crouch) && (t < (CROUCH + BURN))
+  # The second burn starts when it would else hit the ground too hard.
+  brake =: not(crouch) && not(first-burn) && (l.v < -4.5) && ((l.v * l.v) > (2 * 15 * max(0.1 (l.rise - 0.4))))
+  a =: cond(crouch 0 first-burn thrust(u) brake 15 true -13)
+  v =: l.v + (a * dt)
+  rise =: if(crouch 0 max(0 (l.rise + (v * dt))))
+  far =: hyp(want.0 want.1)
+  speed =: if(crouch 0 (7.5 * min(1 far)))
+  vx =: lerp(m0.vx if((far > 0.05) ((want.0 / far) * speed) 0) min(1 (dt * 3)))
+  vz =: lerp(m0.vz if((far > 0.05) ((want.1 / far) * speed) 0) min(1 (dt * 3)))
+  m =: assoc(m0 "x" clamp((m0.x + (vx * dt)) -68 68) "z" clamp((m0.z + (vz * dt)) -68 68) "vx" vx "vz" vz "w" 0)
+  feet =: if(crouch m.feet into({} mapv(\(vector(_ hung-foot(m get(m.feet _) hs max(0 (rise - (0.07 * reach-of(m)))) _))) m.on)))
+  m =: assoc(m "feet" feet)
+  over =: not(first-burn) && not(crouch) && (rise <= 0) && (v <= 0)
+  low =: if(crouch smooth((t / CROUCH)) max(0 (1 - (rise * 0.9))))
+  q =: turn2((- m.yaw) vx vz)
+  soft =: \(_1 + ((_2 - _1) * min(1 (dt * 9))))
+  y =: (plane-of(m).0 + ride-of(m u k) + rise) - (0.24 * reach-of(m) * low)
+  m2 =: join-up(assoc(m "y" y "vy" v "rx" soft(m.rx (q.1 * 0.045)) "rz" soft(m.rz (q.0 * -0.045)) "vrx" 0 "vrz" 0 "sx" soft(m.sx 0) "sz" soft(m.sz 0) "vsx" 0 "vsz" 0))
+  burn =: soft(l.burn if((first-burn || brake) 1 0))
+  m3 =: assoc(m2 "leap" hash-map("t" t "v" v "rise" rise "burn" burn "lean" vector(q.0 q.1)))
+  =>: if(over set-down(m3 hs) m3)
+
+defn hung-foot(m foot hs high i):
+  p =: put-foot(hs home(m i 0))
+  =>: assoc(foot "at" v3(p.0 (p.1 + high) p.2) "flat" p "up" [0 1 0] "yaw" m.yaw "rest" 0 "landed" false "step" if((high > 0) hash-map("t" 0.5 "from" p "to" [p.0 p.2] "yaw" m.yaw "yaw1" m.yaw "lift" 1) nil))
+
+defn set-down(m hs):
+  feet =: into({} mapv(\(vector(_ assoc(fresh-foot(m hs _) "landed" true "turn" (get-in(m ["feet" _ "turn"]) || 0)))) m.on))
+  =>: assoc(join-up(assoc(m "feet" feet)) "leap" nil "fell" true "vy" -7 "vjar" (m.vjar - 12) "struck-ground" true)
+
+# Whoever stands close to where it comes down is knocked over the harder the closer.
+defn quake(s):
+  m =: first(s.mechs)
+  d =: if(s.foe away(m s.foe) 99)
+  s2 =: assoc(s "mechs" assoc(s.mechs 0 assoc(m "struck-ground" false)))
+  =>: cond(not(m.struck-ground) s ((d < 9) && not(s.foe.down)) assoc(s2 "foe" struck(s.foe v3-sub(chest(s.foe) chest(m)) (0.62 * (1 - (d / 14))) 80)) true s2)
+
+defn jumps-now?(s dt):
+  m =: first(s.mechs)
+  =>: carries?(s "jet") && s.auto && not(s.manual) && some?(s.foe) && not(s.foe.down) && (away(m s.foe) > 9) && (mod((s.t + 4) 11) < dt)
+
+# ---- both of them, once a tick ----
+
+defn light-and-jump(s dt):
+  m =: first(s.mechs)
+  lamp =: if(carries?(s "lamp") step-lamp(s m s.gear.lamp dt) nil)
+  flares =: filterv(\(not(_.over)) mapv(partial(step-flare s.heights dt) s.gear.flares))
+  s2 =: assoc(s "gear" assoc(s.gear "lamp" lamp "flares" flares) "dark" (s.dark + clamp((max(if(lamp 1 0) night-of(s)) - s.dark) (dt * -0.7) (dt * 0.7))))
+  =>: quake(if(jumps-now?(s2 dt) leap(s2) s2))
+
+# ---- what they look like ----
+
+LAMPBLACK =:: [0.02, 0.02, 0.024]
+ORANGE =:: [0.75, 0.2, 0.02]
+WHITE =:: [0.75, 0.74, 0.7]
+
+defn lamp-meshes():
+  bar =: \(rod(0.03 0.62 LAMPBLACK v3((0.3 * clojure::math/sin(_)) 0 (0.3 * clojure::math/cos(_))) "y"))
+  =>: vector(
+        name-mesh("gear-lantern" vec(concat(vector(vector(turned-part([[0.3 0.36] [0.36 0.4] [0.55 0.12] [0.62 0.1] [0.66 0.02]] 6 LAMPBLACK) {}) vector(turned-part([[-0.4 0.3] [-0.32 0.38] [-0.28 0.34] [-0.28 0]] 6 LAMPBLACK) {}) rod(0.05 0.2 BRASS [0 0.72 0] "y")) mapv(\(bar((_ * 1.0472))) range(6)))))
+        name-mesh("gear-beam" vector(vector(shape/lathe([[0 0.01] [1 0.2]] {"sides" 20 "color" [1 1 1] "caps" false}) {}))))
+
+defn jet-mesh():
+  side =: \(vector(
+              vector(turned-part([[-0.95 0.3] [-0.8 0.44] [0.6 0.44] [0.9 0.24] [1.0 0.02]] 14 ORANGE) hash-map("pos" v3((_ * 0.62) 0 0)))
+              rod(0.46 0.2 WHITE v3((_ * 0.62) 0.2 0) "y") boxy(0.16 1.0 0.16 0.04 STEEL v3((_ * 1.14) -0.1 0)) rod(0.14 0.3 DARK v3((_ * 1.14) -0.6 0) "x")))
+  =>: name-mesh("gear-jet" vec(concat(vector(boxy(0.6 1.1 0.5 0.12 WHITE [0 0.05 0.1]) boxy(1.7 0.2 0.3 0.05 DARK [0 0.45 0.3])) side(-1) side(1))))
+defn nozzle-mesh(): name-mesh("gear-nozzle" vector(vector(turned-part([[0 0.2] [-0.2 0.24] [-0.62 0.42] [-0.6 0.36] [-0.2 0.12]] 14 DARK) {}) rod(0.3 0.08 ORANGE [0 -0.1 0] "y")))
+defn flame-mesh(): name-mesh("gear-flame" vector(vector(shape/lathe([[0 0.1] [0.18 0.34] [0.45 0.28] [1 0.01]] {"sides" 12 "color" [1 1 1]}) {})))
+defn lamp-jet-meshes(): vec(concat(lamp-meshes() vector(jet-mesh() nozzle-mesh() flame-mesh())))
+
+# Cones of three lengths in one another, so the light thins out as it goes.
+defn beam(eye way far): hash-map("mesh" "gear-beam" "matrix" wide(longer(along(eye v3-add(eye way) [0.1 1 0.2]) far) far) "color" [1 0.8 0.45 0.035] "unlit" true "blend" "add")
+
+defn draw-lamp(m z):
+  top =: pole-top(m)
+  up =: v3-norm(v3-sub(top z.at))
+  eye =: v3-add(z.at v3-scale(z.way 0.4))
+  =>: vector(strut(pole-foot(m) top 1.3) hash-map("ribbon" vec(concat(top v3-add(z.at v3-scale(up 0.7)))) "width" 0.05 "color" "#20242c")
+        mesh-at("gear-lantern" along(z.at v3-add(z.at up) [0.1 0.1 1])) hash-map("mesh" "sphere" "pos" z.at "scale" 0.44 "color" "#fff0c0" "unlit" true)
+        beam(eye z.way 7) beam(eye z.way 14) beam(eye z.way 23)
+        hash-map("light3d" z.way "pos" eye "cone" 0.62 "color" "#ffe0a0" "range" 70 "energy" 3.5)
+        hash-map("light3d" true "pos" z.at "color" "#ffc870" "range" 13 "energy" 1.6))
+
+defn draw-flare(dark f):
+  k =: shine(f)
+  open =: clamp(((f.age - 1.5) * 2) 0 1)
+  ball =: hash-map("mesh" "sphere" "pos" f.at "scale" (0.7 + (0.5 * k)) "color" "#fff6d8" "unlit" true)
+  glow =: hash-map("mesh" "sphere" "pos" f.at "scale" (3.4 * k) "color" [1 0.75 0.4 0.3] "unlit" true "blend" "add")
+  cloth =: hash-map("mesh" "gear-dome" "pos" v3-add(f.at [0 2.6 0]) "scale" (1.3 * max(0.05 open)) "color" [0.95 0.9 0.8 0.8])
+  =>: vector(ball glow hash-map("light3d" true "pos" f.at "color" "#ffe2b0" "range" 80 "energy" (lerp(1 4.5 dark) * k)) if((open > 0) cloth ball))
+
+defn jet-mat(m): shifted(top-of(m) if(gun-of(m).torso [0 2.3 -2.75] vector(0 1.0 (get({"four" -3 "eight" -3.8} m.kind) || -1.8))))
+defn draw-jet(m t):
+  mat =: jet-mat(m)
+  l =: m.leap || {"burn" 0 "lean" [0 0]}
+  lean =: l.lean || [0 0]
+  one =: (fn [s] m4-mul(shifted(mat v3((s * 0.62) -0.95 0)) m4-compose([0 0 0] vector((lean.1 * 0.05) 0 (lean.0 * -0.05)))))
+  fire =: (fn [s long w c] hash-map("mesh" "gear-flame" "matrix" m4-mul(one(s) m4-compose([0 -0.5 0] [3.14159 0 0] vector((w * l.burn) (long * l.burn * (0.85 + (0.3 * share01((t * 60) + s)))) (w * l.burn)))) "color" c "unlit" true "blend" "add"))
+  =>: vec(concat(vector(mesh-at("gear-jet" mat) mesh-at("gear-nozzle" one(-1)) mesh-at("gear-nozzle" one(1)))
+        if((l.burn > 0.05) vector(fire(-1 3.6 1.3 "#ff7a20") fire(1 3.6 1.3 "#ff7a20") fire(-1 1.8 0.8 "#ffe9b0") fire(1 1.8 0.8 "#ffe9b0")
+          hash-map("light3d" true "pos" m4-apply(mat [0 -2 0]) "color" "#ff9a40" "range" 16 "energy" (4 * l.burn))) [])))

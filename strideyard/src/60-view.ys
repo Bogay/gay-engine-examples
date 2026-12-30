@@ -1,0 +1,479 @@
+!ys-0
+
+SW =: 960
+SH =: 540
+
+# ---- drawing a mech from the pose that src/40-body.ys worked out: nothing is decided here ----
+
+# A matrix with +y from a to b, and +z as near to `front` as it can be.
+defn along(a b front):
+  y =: v3-norm(v3-sub(b a))
+  z =: v3-norm(v3-sub(front v3-scale(y v3-dot(front y))))
+  x =: v3-cross(y z)
+  =>: vector(x.0 x.1 x.2 0 y.0 y.1 y.2 0 z.0 z.1 z.2 0 a.0 a.1 a.2 1)
+
+defn wide(m k): vec(concat(map(\(_ * k) take(4 m)) subvec(m 4 8) map(\(_ * k) subvec(m 8 12)) subvec(m 12)))
+defn longer(m k): vec(concat(take(4 m) map(\(_ * k) subvec(m 4 8)) subvec(m 8)))
+
+# A piston between two points: a thick sleeve on one end and a thin rod that slides out of it.
+defn piston(a b front r):
+  m =: along(a b front)
+  far =: v3-dist(a b)
+  mid =: \(v3-lerp(a b _))
+  rod-at =: \(assoc(longer(wide(m _1) _2) 12 _3.0 13 _3.1 14 _3.2))
+  =>: vector(hash-map("mesh" "cylinder" "matrix" rod-at((r * 2) (far * 0.56) mid(0.28)) "color" "#50555f")
+        hash-map("mesh" "cylinder" "matrix" rod-at((r * 1.1) far mid(0.5)) "color" "#d8dde4"))
+
+# A point on the back of a bone, a share t of the way along it.
+defn behind(a b side t r):
+  m =: along(a b side)
+  =>: v3-sub(v3-lerp(a b t) v3-scale(vector(m.8 m.9 m.10) r))
+
+defn draw-leg(m i):
+  p =: part-of(m)
+  l =: get(m.legs i)
+  foot =: get(m.feet i)
+  a =: behind(l.hip l.knee l.side 0.2 (p.thick * 0.55))
+  b =: behind(l.knee l.ankle l.side 0.42 (p.thick * 0.42))
+  face =: turn2(foot.yaw 0 1)
+  # A foot in the air hangs a little, toe down.
+  hang =: if(foot.step (0.5 * clojure::math/sin(foot.step.t * 3.14159265)) 0)
+  up =: v3-norm(v3-add(foot.up v3(((- face.0) * hang * -1) 0 (face.1 * hang))))
+  sole =: v3-sub(l.ankle v3-scale(up p.ankle))
+  kind =: if((chassis-of(m).splay > 0) "pad-" "foot-")
+  make =: leg-make(m i)
+  =>: cond((m.pointed && (m.part == "stub")) draw-talon(m l sole make.0) p.loose conj(loose-leg(m l) hash-map("mesh" str(kind m.part) "matrix" along(sole l.ankle v3(face.0 0 face.1))))
+        true vec(concat(if(p.pace made-part(m "wheel" make.2 wheel-at(foot l)) made-part(m str(kind m.part) make.2 along(sole l.ankle v3(face.0 0 face.1))))
+          made-part(m str("thigh-" m.part) make.0 along(l.hip l.knee l.side)) made-part(m str("shin-" m.part) make.1 along(l.knee l.ankle l.side))
+          if((m.link || not(lit?(m make.0))) [] knee-sinew(make.0 a b l.side p.thick)))))
+
+# Under a ring without legs: two rollers on rods that slide out of the belly, down to the ground wherever that is.
+defn draw-rollers(hs m):
+  if (m.link == 0):
+    then: vector()
+    else: vec(mapcat(partial(roller hs m) [-1 1]))
+defn roller(hs m s):
+  root =: m4-apply(m.mat v3((s * 0.62) -0.45 0))
+  low =: put-foot(hs vector(root.0 root.2))
+  hub =: v3-add(low [0 (ROLLER + 0.02) 0])
+  side =: m4-apply-dir(m.mat [1 0 0])
+  way =: turn2(m.yaw 0 1)
+  turn =: m.roll || 0
+  up =: v3-add(v3(0 clojure::math/cos(turn) 0) v3((way.0 * clojure::math/sin(turn)) 0 (way.1 * clojure::math/sin(turn))))
+  =>: conj(piston(v3-add(hub v3-scale(side (s * 0.3))) v3-add(root v3-scale(side (s * 0.3))) v3(way.0 0 way.1) 0.11)
+        hash-map("mesh" "roller" "matrix" along(hub v3-add(hub up) v3-cross(side up))))
+
+# A real leg of a caterpillar: a thigh, and one long point from the knee to the ground.
+defn draw-talon(m l sole make):
+  =>: conj(made-part(m "thigh-stub" make along(l.hip l.knee l.side)) hash-map("mesh" "talon" "matrix" longer(along(l.knee sole l.side) v3-dist(l.knee sole))))
+
+defn knee-sinew(make a b side t):
+  aside =: \(v3-add(_1 v3-scale(v3-norm(v3-cross(v3-sub(b a) side)) (_2 * t * 0.26))))
+  =>: case(brand(make)
+        "rock" piston(a b side (t * 0.13))
+        "wren" mapcat(\(piston(aside(a _) aside(b _) side (t * 0.06))) [-1 1])
+        "rivet" spring-at(a b side)
+        [])
+
+# A leg of plates that hang in the air, with a light where a joint would be. Without the lift they lie closer together.
+defn loose-leg(m l):
+  gap =: if(m.lift 1 0.86)
+  one =: \(hash-map("mesh" "plate" "matrix" along(v3-lerp(_1 _2 _3) v3-lerp(_1 _2 (_3 + 0.01)) l.side)))
+  glow =: \(hash-map("mesh" "sphere" "pos" _1 "scale" _2 "color" "#7fe4ff" "unlit" true))
+  =>: vec(concat(vector(one(l.hip l.knee (0.3 * gap)) one(l.hip l.knee 0.75) one(l.knee l.ankle 0.27) one(l.knee l.ankle (0.76 * gap)))
+        if(m.lift vector(glow(l.knee 0.34) glow(v3-lerp(l.hip l.knee 0.02) 0.3) glow(v3-lerp(l.knee l.ankle 0.97) 0.24)) [])
+        if((m.lift && ((part-of(m).level || 1) > 1)) mapv(\(hash-map("mesh" "halo" "matrix" longer(wide(along(_ v3-add(_ v3-sub(l.knee l.hip)) l.side) 1.3) 1.3))) if((part-of(m).level == 3) vector(l.knee v3-lerp(l.hip l.knee 0.5) v3-lerp(l.knee l.ankle 0.5)) vector(l.knee))) [])))
+
+defn wheel-at(foot l):
+  a =: foot.yaw
+  t =: foot.turn || 0
+  up =: vector((- (clojure::math/sin(a) * clojure::math/sin((- t)))) clojure::math/cos(t) (- (clojure::math/cos(a) * clojure::math/sin((- t)))))
+  front =: vector((clojure::math/sin(a) * clojure::math/cos(t)) (- clojure::math/sin(t)) (clojure::math/cos(a) * clojure::math/cos(t)))
+  =>: along(l.ankle v3-add(l.ankle up) front)
+
+defn draw-arm(m a): if(rigid?(a) draw-bones(m a) draw-chain(m a))
+
+# A part of a maker's arm, in its paint, and what glows on it.
+defn made-part(m name make at):
+  k =: brand(make)
+  g =: level-of(make)
+  lit =: lit?(m make)
+  one =: \(hash-map("mesh" _ "matrix" at "texture" str("skin-" k) "repeat" true "filter" "linear" "color" get-in(LIVERY [k (g - 1)])))
+  body =: vector(one(str(name "-" k)))
+  body =: if((glows?(make) && (name != "sickle") && lit) conj(body hash-map("mesh" str("glow-" name "-" k) "matrix" at "unlit" true)) body)
+  =>: if(((g == 1) || contains?(NO-KIT name)) body
+        vec(concat(body mapv(\(one(str("kit" _ "-" name "-" k))) range(2 (g + 1)))
+          if(((g == 3) && lit) vector(hash-map("mesh" str("glow-kit3-" name "-" k) "matrix" at "unlit" true)) []))))
+
+# The colour that a house's paint is given at each level: the best of each is seen from afar.
+LIVERY =:: {rock: ["#ffffff", "#d3dbe4", "#6f7886"], wren: ["#ffffff", "#cfe3ff", "#5f7fb0"], rivet: ["#ffffff", "#ffe0b0", "#ff9a78"], drift: ["#ffffff", "#ffd9f2", "#ff9fc4"], moult: ["#ffffff", "#ffe08c", "#ff9a9a"]}
+NO-KIT =: set(["pile" "blade" "edge"])
+GLOWS =: set(["wren" "drift" "moult"])
+
+defn glows?(make): contains?(GLOWS brand(make))
+defn lit?(m make): nil?(m) || m.lift || (brand(make) != "drift")
+
+defn draw-bones(m a):
+  p =: arm-of(a)
+  shoulder =: get(a.pts 0)
+  elbow =: get(a.pts 1)
+  hand =: get(a.pts 2)
+  up =: along(shoulder elbow a.bend)
+  low =: along(elbow hand a.bend)
+  =>: cond(
+        (a.old && (a.part == "cannon")) vector(hash-map("mesh" "old-arm-up" "matrix" longer(up (p.up / MAKERS.rock.up))) hash-map("mesh" "old-arm-cannon" "matrix" low))
+        a.old vec(concat(vector(hash-map("mesh" "old-arm-up" "matrix" up) hash-map("mesh" "old-arm-claw" "matrix" low))
+                mapv(\(hash-map("mesh" "old-finger" "matrix" finger-at(low hand a.grip _))) range(3))))
+        (a.part == "claw") vec(concat(made-part(m "arm-up" a.make.0 up) made-part(m "arm-claw" a.make.1 low) draw-hand(m a low hand)
+                if(lit?(m a.make.0) sinew(a.make.0 a up low) [])))
+        true vec(concat(made-part(m "arm-up" a.make.0 longer(up (p.up / get(MAKERS a.make.0).up))) made-part(m "arm-cannon" a.make.1 low) if(lit?(m a.make.0) sinew(a.make.0 a up low) []))))
+
+# What bends the elbow, drawn between two points on the bones, so it is as long as the bend makes it.
+defn sinew(make a up low):
+  p =: arm-of(a)
+  on =: \(m4-apply(up vector(_1 (_2 * p.up) _3)))
+  under =: \(m4-apply(low vector(_1 (_2 * p.low) _3)))
+  =>: case(brand(make)
+        "rock" piston(on(0 0.24 -0.6) under(0 0.3 -0.72) a.bend 0.15)
+        "wren" mapcat(\(piston(on((_ * 0.3) 0.55 -0.42) under((_ * 0.24) 0.2 -0.44) a.bend 0.055)) [-1 1])
+        "rivet" spring-at(on(0 0.2 -0.62) under(0 0.26 -0.72) a.bend)
+        "moult" mapcat(\(sinew-of(on((_ * 0.22) 0.35 -0.4) under((_ * 0.2) 0.22 -0.42))) [-1 1])
+        orbit(low a.since))
+
+defn spring-at(a b front):
+  =>: vector(hash-map("mesh" "coil" "matrix" longer(along(a b front) v3-dist(a b))) last(piston(a b front 0.12)))
+
+# Two rings that turn round nothing.
+defn orbit(low t):
+  at =: vector(low.12 low.13 low.14)
+  =>: vector(hash-map("mesh" "halo" "pos" at "rot" vector((t * 1.7) (t * 0.9) 0)) hash-map("mesh" "halo" "pos" at "scale" 0.74 "rot" vector(1.2 (t * -1.3) (t * 2.1)))
+        hash-map("mesh" "sphere" "pos" at "scale" (0.5 + (0.05 * clojure::math/sin(t * 5))) "color" "#c9a8ff" "unlit" true))
+
+defn draw-hand(m a low hand):
+  at =: assoc(low 12 hand.0 13 hand.1 14 hand.2)
+  on =: \(m4-mul(at m4-translate(v3(0 _ 0))))
+  t =: a.since
+  =>: case(made-of(a.make.2).root
+        "ram" concat(made-part(m "ram" a.make.2 at) made-part(m "pile" a.make.2 on(cond((a.do == "wind") (-0.6 * min(1 (t * 1.4))) (a.do == "strike") if(a.hurt 1.1 (min(1 (t * 5)) - 0.6)) true 0))))
+        "saw" concat(made-part(m "saw" a.make.2 at) made-part(m "blade" a.make.2 m4-mul(on(0.55) m4-compose([0 0 0] vector((t * if((a.do == "rest") 3 38)) 0 0)))))
+        "sickle" concat(made-part(m "sickle" a.make.2 at) made-part(m "edge" a.make.2 m4-mul(on(0.5) m4-compose([0 0 0] vector((-2.55 * folded(a)) 0 0)))))
+        mapcat(\(made-part(m "finger" a.make.2 finger-at(low hand a.grip _))) range(3)))
+
+# How far a sickle is folded back: all the way at rest, and it springs open in a tenth of a second.
+defn folded(a):
+  t =: a.since
+  =>: cond((a.do == "wind") 1.08 (a.do == "strike") max(0 (1 - (t * 11))) true min(1 (0.1 + (t * 3))))
+
+# A strand of muscle between two bones, thick in its middle.
+defn sinew-of(a b): vector(hash-map("mesh" "sinew" "matrix" longer(along(a b [0 0 1]) v3-dist(a b))))
+
+# Acid on the ground, that thins out, with bubbles in it.
+defn draw-pool(p):
+  k =: min(1 (p.age * 5)) * min(1 ((p.life - p.age) * 0.8))
+  bubble =: (fn [i] hash-map("mesh" "sphere" "pos" v3-add(p.at v3((p.r * 0.7 * k * clojure::math/sin(i * 2.4)) 0.1 (p.r * 0.6 * k * clojure::math/cos(i * 3.1)))) "scale" (0.5 * k * abs(clojure::math/sin((p.age * (1.2 + (i * 0.3))) + i))) "color" "#e2ff8c" "unlit" true))
+  =>: vec(concat(vector(hash-map("mesh" "cylinder" "pos" v3-add(p.at [0 0.1 0]) "rot" p.rot "scale" vector((p.r * 2 * k) 0.06 (p.r * 1.8 * k)) "color" "#8fd22c" "unlit" true)
+              hash-map("mesh" "cylinder" "pos" v3-add(p.at [0 0.14 0]) "rot" p.rot "scale" vector((p.r * 1.5 * k) 0.06 (p.r * 1.3 * k)) "color" "#c4f04e" "unlit" true)) mapv(bubble range(5))))
+
+# Three fingers round the wrist, that lean in as the claw shuts.
+defn finger-at(low hand grip i):
+  w =: i * 2.0944
+  out =: m4-apply-dir(low vector(clojure::math/sin(w) 0 clojure::math/cos(w)))
+  on =: v3(low.4 low.5 low.6)
+  root =: v3-add(v3-sub(hand v3-scale(on 0.45)) v3-scale(out 0.62))
+  =>: along(root v3-add(root v3-add(on v3-scale(out (0.55 - (grip * 0.75))))) out)
+
+defn draw-chain(m a):
+  p =: get(ARMS a.part)
+  n =: range(p.links)
+  turned =: \(vector(clojure::math/atan2(hyp(_.0 _.2) _.1) clojure::math/atan2(_.0 _.2) 0))
+  tip =: last(a.pts)
+  =>: vec(concat(vector(hash-map("meshes" vec(mapcat(\(get(a.pts _)) n)) "mesh" "arm-link" "rots" vec(mapcat(turned a.dirs))
+          "scales" vec(mapcat(\(vector((link-thick(p _) * 1.5) link-long(p _) (link-thick(p _) * 1.5))) n))))
+        if((m.lift && (p.real > 0)) vector(hash-map("mesh" "sphere" "pos" tip "scale" (link-thick(p (p.links - 1)) * 2) "color" "#7fe4ff" "unlit" true)) [])))
+
+defn draw-mech(hs m):
+  =>: vec(concat(if(made-hull?(m) made-part(m str("hull-" (m.look || m.kind)) body-make(m "hull") m.mat) vector(hash-map("mesh" str("hull-" (m.look || m.kind)) "matrix" m.mat)))
+      if(armed?(m) draw-gun(m hs) [])
+      mapcat(partial(draw-arm m) m.arms)
+      if(m.bare draw-rollers(hs m) mapcat(\(draw-leg(m _)) m.on))))
+
+defn draw-gun(m hs):
+  g =: gun-of(m)
+  t =: turret-mat(m)
+  root =: m4-apply(t g.root)
+  mid =: v3-lerp(root m4-apply(t g.mast) 0.5)
+  =>: vec(concat(if(g.torso made-part(m str("torso-" (m.look || m.kind)) body-make(m "torso") t) vector(hash-map("mesh" str(m.gun "-" (m.look || m.kind)) "matrix" t)))
+      vector(hash-map("ribbon" vec(concat(root mid m.tip)) "width" if(giant?(m) 0.12 0.06) "color" "#20242c"))
+      if(g.rings draw-rings(m t hs) if(giant?(m) draw-barrel(m t) []))
+      if(giant?(m) draw-lift(m) [])
+      if((m.back > 0.94) muzzle-flash(m) [])))
+
+# The rings hang along the line where a barrel would be. A shot throws them forward one after another,
+# and without the lift they drop to the ground.
+defn draw-rings(m t hs):
+  pts =: barrel(m)
+  up =: m4-apply-dir(t [0 1 0])
+  =>: vec(mapcat(partial(ring-at m hs up pts) range(5)))
+
+defn ring-at(m hs up pts i):
+  s =: (0.5 + (i * 0.8)) + (m.back * 0.35 * clojure::math/sin((i - (m.back * 9))))
+  j =: int(clamp(s 0 3))
+  a =: get(pts j)
+  b =: get(pts inc(j))
+  p =: v3-lerp(a b (s - j))
+  low =: ground(hs p.0 p.2) + 0.5
+  at =: v3(p.0 max(low lerp(low p.1 m.float)) p.2)
+  dir =: v3-norm(v3-lerp([0 1 0] v3-norm(v3-sub(b a)) min(1 (m.float + 0.02))))
+  k =: 1.25 - (0.09 * i)
+  =>: concat(vector(hash-map("mesh" "hoop" "matrix" longer(wide(along(at v3-add(at dir) v3-add(up [0.01 0 0.01])) k) k)))
+        if((m.float > 0.5) vector(hash-map("mesh" "sphere" "pos" at "scale" (0.5 * k) "color" "#8fe8ff" "unlit" true)) []))
+
+defn draw-barrel(m t):
+  pts =: barrel(m)
+  up =: m4-apply-dir(t [0 1 0])
+  =>: map(\(hash-map("mesh" str("barrel-" _) "matrix" along(get(pts _) get(pts inc(_)) up))) range(SECTIONS))
+
+# What holds the gun up: a core that glows while it does, and rings that rise from the hull to the gun.
+defn draw-lift(m):
+  h =: floating(m)
+  at =: \(m4-apply(m.mat v3(0 (0.95 + (_ * h)) 0)))
+  f =: m.float
+  ring =: \(hash-map("mesh" "cylinder" "pos" at(_1) "rot" vector(m.rx m.yaw m.rz) "scale" vector((_2 * 2) 0.05 (_2 * 2)) "color" vector(0.25 0.8 1 (0.35 * f)) "unlit" true "blend" "add"))
+  =>: if((f < 0.05) []
+        vector(hash-map("mesh" "sphere" "pos" at(0.5) "scale" (h * 0.8) "color" "#bff4ff" "unlit" true)
+          hash-map("mesh" "sphere" "pos" at(0.5) "scale" (h * 1.6) "color" vector(0.2 0.7 1 (0.35 * f)) "unlit" true "blend" "add")
+          ring(0.2 1.9) ring(0.5 1.5) ring(0.8 1.9)
+          hash-map("light3d" true "pos" at(0.5) "color" "#5fd8ff" "range" 11 "energy" (1.6 * f))))
+
+defn muzzle-flash(m):
+  z =: muzzle(m)
+  r =: if(giant?(m) 1 0.22)
+  ball =: \(hash-map("mesh" "sphere" "pos" v3-add(z.at v3-scale(z.dir (_1 * r))) "scale" (_2 * r) "color" _3 "unlit" true "blend" "add"))
+  =>: vector(ball(1.5 5 "#ffd890") ball(4 3.4 "#ff9a40") ball(6 2 "#ff7020") hash-map("light3d" true "pos" z.at "color" "#ffb060" "range" (40 * r) "energy" 3))
+
+# ---- what the walk is thinking: standing feet, where each wants to be, the ground that carries it ----
+
+defn disc(p r color): hash-map("mesh" "cylinder" "pos" v3(p.0 (p.1 + 0.12) p.2) "scale" vector((r * 2) 0.04 (r * 2)) "color" color "unlit" true)
+
+defn bearing(m i): clojure::math/atan2((get-in(m ["feet" i "at" 0]) - m.x) (get-in(m ["feet" i "at" 2]) - m.z))
+
+defn draw-marks(m hs u):
+  down =: filterv(\(not(get-in(m ["feet" _ "step"]))) m.on)
+  round =: sort-by(partial(bearing m) down)
+  pts =: mapv(\(v3-add(get-in(m ["feet" _ "at"]) [0 0.3 0])) round)
+  c =: turn2(m.yaw m.sx m.sz)
+  goals =: mapcat(partial(draw-goal m hs u) m.on)
+  ring =: if((count(pts) > 1) vector(hash-map("ribbon" vec(apply(concat conj(pts first(pts)))) "width" 0.14 "color" "#ffe08a" "facing" [0 1 0])) [])
+  =>: vec(concat(goals ring vector(disc(put-foot(hs vector((m.x + c.0) (m.z + c.1))) 0.35 "#ffffff"))))
+
+defn draw-goal(m hs u i):
+  foot =: get(m.feet i)
+  =>: if(foot.step
+        vector(disc(put-foot(hs foot.step.to) 0.6 "#ff8a3c"))
+        vector(disc(put-foot(hs home(m i (u.stance / 2))) 0.42 "#7fd4ff80") disc(foot.at 0.75 "#5ee08aa0")))
+
+# ---- the yard ----
+
+SKY =:: {top: '#5d8fb8', horizon: '#e9d7b8', bottom: '#8a7a68'}
+
+# The air is thick with sand: near things stand out from it and the hills go pale.
+HAZE =:: {near: 150, far: 3000}
+defn camera(s):
+  if s.inside:
+    then: assoc(cockpit-camera(first(s.mechs) s.pilot get(SWAYS s.sway).0) "far" 3600 "sky" sky-of(s) "fog" haze-of(s))
+    else: if(((s.watch == "trade") && (s.seen < 2)) if((s.seen == 0) behind-truck(s) beside-rail(s)) if((s.ship && (s.watch == "up")) merge(upward(s) {"near" 0.4 "far" 3600 "sky" sky-of(s) "fog" haze-of(s)}) orbit-camera(s)))
+
+defn orbit-camera(s):
+  c =: s.cam
+  jolt =: v3((s.shake * clojure::math/sin(s.t * 71)) (s.shake * clojure::math/sin(s.t * 83)) 0)
+  o =: cam3-orbit(v3-add(c.at jolt) c.yaw (c.pitch + (c.over || 0)) c.dist)
+  eye =: o.camera3d
+  low =: ground(s.heights eye.0 eye.2) + 1.2
+  =>: assoc(o "camera3d" vector(eye.0 max(low eye.1) eye.2) "fov" 42 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" haze-of(s))
+
+# Trees bend away from a blast as its wave goes by, and with the wind of a big gun that swings round.
+defn bend(s big tree): if(tree.down tree.rot bent-tree(s big tree))
+defn bent-tree(s big tree):
+  w =: reduce(partial(wave-on tree.at.0 tree.at.2) [0 0] s.waves)
+  b =: reduce(\(let([q swing-at(_2 tree.at)] vector((_1.0 + q.0) (_1.1 + q.2)))) w big)
+  l =: turn2((- tree.rot.1) b.0 b.1)
+  =>: vector((tree.rot.0 + l.1) tree.rot.1 (tree.rot.2 - l.0))
+
+# `b` and what the wave w adds to it: nothing before it comes, or past where it still bends anything.
+defn wave-on(x z b w):
+  dx =: x - w.at.0
+  dz =: z - w.at.2
+  far =: max(1 hyp(dx dz))
+  late =: w.age - (far / 45)
+  if ((late < 0) || (far > w.ends)):
+    then: b
+    else:
+      k =: (w.push * clojure::math/exp((late * -2.2)) * clojure::math/cos((late * 7)) * clojure::math/exp((far / -26))) / far
+      =>: vector((b.0 + (dx * k)) (b.1 + (dz * k)))
+
+defn swing-at(m at):
+  dx =: at.0 - m.x
+  dz =: at.2 - m.z
+  far =: max(1 hyp(dx dz))
+  k =: if((far < 34) (m.vhead * 0.3 * (1 - (far / 34))) 0)
+  =>: v3(((dz / far) * k) 0 ((- (dx / far)) * k))
+
+defn trees(s0):
+  # Beside the mech's feet the eye is low, and a tree right before it would hide everything.
+  eye =: if((s0.ship && (s0.watch == "up")) camera(s0).camera3d nil)
+  s =: if(eye assoc(s0 "trees" filterv(\(hyp((_.at.0 - eye.0) (_.at.2 - eye.2)) > 14) s0.trees)) s0)
+  big =: filterv(\(giant?(_) && (abs(_.vhead) > 0.02)) s.mechs)
+  # What a wave does to a tree has died down after two seconds, and of many only the strongest are seen.
+  s =: assoc(s "waves" vec(take(6 sort-by(\(- (_.push * clojure::math/exp((_.age * -1.5)))) filter(\((_.age < 2.4) && (_.push > 0.04)) s.waves)))))
+  s =: assoc(s "waves" mapv(\(assoc(_ "ends" (26 * clojure::math/log((_.push / 0.01))))) s.waves))
+  still =: empty?(s.waves) && empty?(big)
+  =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "tree" "rots" vec(mapcat(if(still \(_.rot) partial(bend s big)) s.trees)) "scales" mapv(\(_.size) s.trees))
+
+defn shells(s):
+  vec(mapcat(draw-shell s.shells))
+
+# How big a shell is drawn, its colour and its tail's.
+SHELLS =:: {rock: [1.6, "#fff0c0", "#ffa040"], wren: [1, "#d8fffb", "#40e8e0"], rivet: [1.2, "#ffd0a0", "#e05a20"], drift: [5, "#d9c2ff", "#9a5cff"], moult: [3.4, "#d4ff6a", "#7fb82a"], clock: [1.3, "#ffe9a8", "#e0a040"], bale: [1.8, "#2c2a2c", "#ff8a3c"], main: [1.3, "#e8fbff", "#50c0ff"]}
+
+defn draw-shell(b):
+  tail =: v3-sub(b.at v3-scale(b.dir min(b.gone (b.r * 14))))
+  look =: get(SHELLS (b.look || if(b.make brand(b.make)))) || SHELLS.rock
+  =>: vector(if((b.look == "bale") hash-map("mesh" "bale" "pos" b.at "rot" vector((b.gone * 0.2) (b.gone * 0.13) 0)) hash-map("mesh" "sphere" "pos" b.at "scale" (b.r * look.0) "color" look.1 "unlit" true))
+        hash-map("ribbon" vec(concat(tail b.at)) "widths" vector(0 (b.r * 1.8)) "color" look.2 "blend" "add"))
+
+defn prints(s):
+  if empty?(s.prints):
+    then: vector()
+    else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.prints)) "mesh" "cylinder" "rots" vec(mapcat(\(_.rot) s.prints))
+                   "scales" vec(mapcat(\(vector(_.r 0.03 _.r)) s.prints)) "color" "#4a3a2c60" "unlit" true))
+
+# A cloud never comes in at the window: from the seat it would be a wall.
+defn clouds(s):
+  eye =: if(s.inside s.pilot.eye nil)
+  =>: if(eye filterv(\(v3-dist(_.at eye) > (3 + (_.r * 1.2))) s.dust) s.dust)
+
+defn dust(s0):
+  s =: assoc(s0 "dust" clouds(s0))
+  =>: dust-of(s)
+
+defn dust-of(s):
+  if empty?(s.dust):
+    then: vector()
+    else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.dust)) "mesh" "sphere" "scales" mapv(\(_.r * (0.4 + _.age)) s.dust)
+                   "colors" mapv(\(let([c if(_.dark 0.14 1)] vector((0.86 * c) (0.76 * c) (0.6 * c) (_.a * (1 - (_.age / _.life)))))) s.dust) "unlit" true))
+
+defn bursts(s):
+  vec(mapcat(\(ball-of-fire(_ (_.age / 0.45))) filter(\(_.age < 0.45) s.waves)))
+defn ball-of-fire(w t):
+  if w.fire:
+    then: vector(hash-map("mesh" "sphere" "pos" w.at "scale" (w.r * (0.5 + t)) "color" if(w.acid vector(0.5 0.9 0.15 (0.7 * (1 - t))) vector(1 0.55 0.18 (0.9 * (1 - t)))) "unlit" true "blend" "add")
+            hash-map("light3d" true "pos" v3-add(w.at [0 2 0]) "color" if(w.acid "#a8ff50" "#ff9a50") "range" (w.r * 3) "energy" (3 * (1 - t))))
+    else: vector()
+
+# From the seat: the pilot's own arms, legs and gun, and the room round them.
+defn inside-out(s):
+  m =: first(s.mechs)
+  skip =: hidden-part(m)
+  own =: filterv(\(not(skip && _.mesh && clojure::string/includes?(_.mesh skip)) && not(_.ribbon)) draw-mech(s.heights m))
+  =>: concat(own mapcat(partial(draw-mech s.heights) rest(s.mechs)) draw-cockpit(s.mechs s.pilot tune(m s.knobs) s.throttle))
+
+defn world(s):
+  vec: concat(vector(camera(s) sun-of(s) {"mesh" "yard" "pos" [-150 0 -150] "color" "#a98a62"} trees(s)) draw-land(s) draw-town(s) draw-trade(s) draw-rail(s) draw-salvage(s) draw-fort(s) draw-weather(s)
+    if(s.inside inside-out(s) mapcat(partial(draw-mech s.heights) s.mechs)) if(s.foe draw-mech(s.heights s.foe) []) draw-gear(s) draw-ship(s) draw-troops(s) prints(s) mapcat(draw-pool s.pools) dust(s) shells(s) bursts(s)
+    if(s.marks mapcat(\(draw-marks(_ s.heights tune(_ s.knobs))) s.mechs) []))
+
+# ---- the panel ----
+
+defn label(t x y color size): hash-map("text" t "x" x "y" y "size" size "color" color "font" "ui")
+
+defn fixed1(n):
+  v =: int(floor((n * 10) + 0.5))
+  =>: str(quot(v 10) "." mod(v 10))
+
+defn facts(s):
+  m =: first(s.mechs)
+  train? =: boolean(m.link)
+  u0 =: tune(m s.knobs)
+  # Of a centipede: what the whole train weighs, and the link that bears most.
+  all =: if(train? tunes(s.mechs s.knobs) vector(u0))
+  most =: \(apply(_1 map(_2 all)))
+  u =: assoc(u0 "own" if((s.mode == 5) u0.own most(+ \(_.own))) "speed" cond((m.kind == "grub") crawl-speed(u0) train? most(min train-speed) true u0.speed) "power" if(train? 1 u0.power) "strain" most(max \(_.strain))
+         "air" if(train? quot(apply(+ map(\(count(_.on)) s.mechs)) 3) u0.air))
+  # A caterpillar's step is one wave.
+  u =: if((m.kind == "grub") assoc(u "stride" HITCH "t" (HITCH / max(0.05 crawl-speed(u0))) "dwell" 0 "air" 12) u)
+  air =: apply(+ map(\(steps-of(_)) if(train? s.mechs vector(m))))
+  =>: vector(
+        label(str(chassis-of(m).name "　" part-of(m).name) 700 18 "#ffffff" 18)
+        label(str(int(u.own) " 噸　最快 " fixed1((u.speed * u.power * 3.6)) " km/h") 700 44 "#dfe6ee" 14)
+        label(if(rolls?(m) "用滾的，不踏步" str("一步 " fixed1(u.stride) " 公尺　" fixed1((u.t + u.dwell)) " 秒")) 700 64 "#dfe6ee" 14)
+        label(str("腿的負擔 " int((100 * u.strain)) "%" if((u.strain > 2) "　撐不住" "")) 700 104 if((u.strain > 1.3) "#ff9a70" "#dfe6ee") 14)
+        label(if(rolls?(m) str(apply(+ map(\(count(_.on)) if(train? s.mechs vector(m)))) " 個輪子，全部著地") str("同時離地最多 " u.air " 隻　現在 " air " 隻")) 700 84 "#dfe6ee" 14))
+
+defn steps-of(m): count(filter(\(get-in(m ["feet" _ "step"])) m.on))
+
+defn hud(s): if(s.inside cockpit-hud(s) yard-hud(s))
+
+# On the glass: a cross where the eyes point, a ring where the gun would hit now, and names on the instruments.
+defn cockpit-hud(s):
+  m =: first(s.mechs)
+  cam =: camera(s)
+  z =: if(can-fire?(m) muzzle(m) nil)
+  hit =: if(z cam3-project(cam v3-add(z.at v3-scale(z.dir 60)) SW SH) nil)
+  a =: cabin-mat(m)
+  ink =: get-in(CABINS [brand(seat-of(m)) 0])
+  name =: (fn [b] named(cam a b ink))
+  p =: s.pilot
+  =>: vec(concat(
+        vector({"rect" [470 269 7 2] "color" "#ffffffc0"} {"rect" [483 269 7 2] "color" "#ffffffc0"} {"rect" [479 260 2 7] "color" "#ffffffc0"} {"rect" [479 273 2 7] "color" "#ffffffc0"})
+        if(hit vector(hash-map("circle" vector(hit.0 hit.1 13) "color" if((m.load > 0) "#ff9a4dd0" str(ink "d0")) "fill" false "line" 2)) [])
+        if((p.on > 1.1) mapcat(name cockpit-bars(m tune(m s.knobs))) [])
+        hurt-glass(s) fight-hud(s)
+        if((p.on < 0.5) vector(hash-map("rect" vector(0 0 SW SH) "color" vector(0.02 0.025 0.03 (1 - (p.on * 2))))) [])
+        ui-view(s.ui) vector(label(if(s.foe "點對手鎖定開火，靠近就揮爪　拖曳轉頭　W S 油門　A D 轉身" "點地面開火　拖曳轉頭　W S 油門　A D 轉身　C 下車") 300 16 "#ffffffd0" 13))))
+
+# Red at the side that a blow came from, and a word when the balance is nearly gone.
+defn hurt-glass(s):
+  m =: first(s.mechs)
+  h =: s.hurt || {"a" 0 "side" 0}
+  red =: \(hash-map("rect" _1 "color" vector(1 0.12 0.06 (_2 * h.a))))
+  low =: (m.balance || 1) < 0.35
+  =>: vec(concat(if((h.a > 0.02) vector(red([0 0 960 540] 0.08) red([0 0 70 540] (0.5 * max(0 (- h.side)))) red([890 0 70 540] (0.5 * max(0 h.side)))) [])
+        cond(m.down vector(hash-map("text" "倒地，正在站起來" "x" 480 "y" 96 "size" 22 "align" "center" "font" "ui" "color" "#ff7a5c"))
+          (low && (mod((s.t * 3) 1) < 0.6)) vector(hash-map("text" "失去平衡" "x" 480 "y" 96 "size" 22 "align" "center" "font" "ui" "color" "#ffb040"))
+          true [])))
+
+# How much balance each has left, over its head, and how often each has gone over.
+defn fight-hud(s):
+  if s.foe:
+    then:
+      cam =: camera(s)
+      own =: if(s.inside [] tag(cam first(s.mechs) "你" "#5ee08a"))
+      =>: vec(concat(own tag(cam s.foe str(int(away(first(s.mechs) s.foe)) " 公尺") "#ff6a4c")
+            vector(hash-map("text" str("你 " s.score.1 "　對手 " s.score.0) "x" 480 "y" 40 "size" 16 "align" "center" "font" "ui" "color" "#ffffff"))))
+    else: vector()
+
+defn tag(cam m name color):
+  at =: cam3-project(cam v3-add(chest(m) [0 4.2 0]) SW SH)
+  =>: if(at vector(
+        {"rect" vector((at.0 - 32) max(78 at.1) 64 6) "color" "#10141cc0"}
+        {"rect" vector((at.0 - 31) (max(78 at.1) + 1) (62 * (m.balance || 1)) 4) "color" color}
+        hash-map("text" name "x" at.0 "y" (max(78 at.1) - 17) "size" 12 "align" "center" "font" "ui" "color" "#ffffff")) [])
+
+defn named(cam a b ink):
+  at =: cam3-project(cam m4-apply(a v3(-0.285 (b.1 - 0.341) 0.89)) SW SH)
+  =>: if(at vector(label(b.0 at.0 (at.1 - 6) ink 11)) [])
+
+defn yard-hud(s):
+  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 346] "color" "#10141cb0"} {"rect" [688 360 264 174] "color" "#10141cb0"} label("隨身裝備" 700 364 "#dfe6ee" 14)
+      label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui) fight-hud(s)
+      gear-hud(s) troops-hud(s) trade-hud(s) fort-hud(s) vector(label(hint(s) 250 514 "#ffffffd0" 14)))
+
+defn hint(s):
+  =>: cond(
+        s.foe "點對手會鎖定開火，靠近就揮爪　WASD 走"
+        some(\(some(holds? _.arms)) s.mechs) "點一個地方，把樹丟過去　WASD 走　拖曳轉鏡頭"
+        get-in(GUNS [s.gun "torso"]) "點樹，爪子會走過去拿　點地面開火　E 砸　WASD 走"
+        (s.arm != "none") "點近處的樹，觸手拔起來　點遠處開火　WASD 走"
+        true "點地面開火　WASD 走　拖曳轉鏡頭　滾輪遠近")
+
+defn view(s): if(s.bench vec(concat(with-halo(mapv(blaze bench-world(s)) 0.8) bench-hud(s))) vec(concat(with-halo(mapv(blaze world(s)) halo-power(s) least-light(s)) hud(s))))

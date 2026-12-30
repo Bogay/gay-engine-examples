@@ -1,0 +1,52 @@
+!ys-0
+
+# The centipede walks its round: the links stay joined, the feet stay down, neighbours never lift together.
+
+HS =: heights-of(1)
+DT =: 1 / 60.0
+
+defn slid(a b i):
+  p =: get(a.feet i)
+  q =: get(b.feet i)
+  =>: if((p.step || q.step || q.landed) 0 v3-dist(p.at q.at))
+defn gap(m i): v3-dist(get-in(m ["legs" i "ankle"]) ankle-of(m get(m.feet i)))
+defn joint(l i): abs((hyp((get(l i).x - get(l inc(i)).x) (get(l i).z - get(l inc(i)).z)) - LINK-LONG))
+defn up?(l id): boolean(get-in(l [id.0 "feet" id.1 "step"]))
+defn clash?(l): boolean(some(\(up?(l _) && some(partial(up? l) beside(_))) for([i range(LINKS) k [0 1]] [i k])))
+
+defn look(k r tick):
+  w =: wander({"mode" 0} first(r.l) DT)
+  l =: step-train(assoc(r.l 0 w.0) k w.1 nil HS DT)
+  each =: \(apply(max 0 for([i range(LINKS) k get(l i).on] _(i k))))
+  =>: assoc(r "l" l "slide" max(r.slide each((fn [i k] slid(get(r.l i) get(l i) k))))
+        "gap" max(r.gap each((fn [i k] gap(get(l i) k))))
+        "joint" max(r.joint apply(max map(partial(joint l) range((LINKS - 1)))))
+        "clash" (r.clash || clash?(l)) "way" (r.way + hyp((l.0.x - r.l.0.x) (l.0.z - r.l.0.z))))
+
+defn run-train(l k n): reduce(partial(look k) {"l" l "slide" 0 "gap" 0 "joint" 0 "clash" false "way" 0} range(n))
+
+defn judge(name r least):
+  vector:
+    truthy(str(name " feet stay " r.slide) zero? r.slide)
+    truthy(str(name " legs reach " r.gap) \(_ < 0.05) r.gap)
+    truthy(str(name " links stay joined " r.joint) \(_ < 0.001) r.joint)
+    expect(str(name " neighbours") r.clash false)
+    truthy(str(name " way " r.way) \(_ > least) r.way)
+
+fresh =: \(new-train(_1 _2 "none" 2 _3 HS))
+all =: run-train(fresh("std" "giant" true) KNOBS 720)
+lame =: run-train(nth(iterate(drop-from-train fresh("bird" "none" true)) 5) KNOBS 480)
+bare =: run-train(fresh("std" "giant" false) KNOBS 360)
+shot =: reduce(\(step-train(_1 KNOBS [0 0] [0 0 60] HS (DT + (0 * _2)))) update-in(fresh("std" "giant" true) [GUN-LINK] assoc "order" true) range(150))
+
+# A blow shoves it, and after a while it is still again and has its balance back.
+hit-train =: assoc(fresh("std" "none" true) 0 struck(first(fresh("std" "none" true)) [1 0 0] 0.5 60))
+rested =: run-train(hit-train KNOBS 700).l
+
+=>: check(judge("whole" all 12) judge("five legs gone" lame 6)
+  truthy("a blow shoves it" \(_ > 1) hit-train.0.shove.0)
+  expect("and the shove ends" rested.0.shove [0 0 0])
+  expect("with its balance back" rested.0.balance 1)
+  expect("no link loses both legs" apply(min map(\(count(_.on)) nth(iterate(drop-from-train fresh("std" "none" true)) 30))) 1)
+  truthy(str("many legs carry the gun even without its lift " bare.way) \(_ > 1.5) bare.way)
+  truthy("a shot pushes the whole train back" \(_ < -0.15) (last(shot).z - (10 - ((LINKS - 1) * LINK-LONG)))))

@@ -1,0 +1,69 @@
+!ys-0
+
+# What stands on the land (src/31-land.ys): woods, the cranes that built the ship, and the town of those who did.
+# Nothing here moves, so all of it is worked out once and drawn as a few batches.
+
+# Trees grow in patches, and not where the ship goes.
+defn wood-at(i):
+  a =: frac(rnd01((i + 0.5))) * 6.28318
+  far =: 285 + (1300 * sqrt(frac(rnd01((i + 4000.5)))))
+  =>: vector((far * clojure::math/sin(a)) (far * clojure::math/cos(a)))
+defn wooded?(p): (clojure::math/sin(p.0 * 0.013) + clojure::math/sin((p.1 * 0.017) + (p.0 * 0.004)) + clojure::math/sin((p.1 * 0.006) + 1)) > 0.35
+WOODS =: filterv(\(not(on-rail?(_.0 _.1))) filterv(wooded? mapv(wood-at range(5200))))
+WOOD-AT =: vec(mapcat(\(vector(_.0 (plain-at(_.0 _.1) - 0.4) _.1)) WOODS))
+WOOD-SIZE =: mapv(\(2.2 + (2.4 * frac(rnd01((_ + 9000.5))))) range(count(WOODS)))
+WOOD-TURN =: mapv(\(_ * 1.7) range(count(WOODS)))
+
+# The trees between the yard and the woods, where the ship goes: its feet tread them down.
+defn grove-at(i):
+  a =: frac(rnd01((i + 20000.5))) * 6.28318
+  far =: 105 + (190 * sqrt(frac(rnd01((i + 24000.5)))))
+  x =: far * clojure::math/sin(a)
+  z =: far * clojure::math/cos(a)
+  =>: hash-map("at" v3(x (plain-at(x z) - 0.3) z) "rot" v3(0 (i * 1.0) 0) "size" (1.6 + (1.7 * frac(rnd01((i + 29000.5))))) "down" false)
+# Drawn as a list that is made anew only when one has fallen.
+defn grove-of(g): hash-map("trees" g "draw" draw-grove(g))
+defn tread-grove(g feet): grove-of(mapv(partial(crush feet) g.trees))
+defn new-grove(): grove-of(filterv(\((abs(_.at.0) > HALF) || (abs(_.at.2) > HALF)) filterv(\(not(built-on?(_.at.0 _.at.2)) && not(on-rail?(_.at.0 _.at.2)) && not(on-road?(_.at.0 _.at.2))) mapv(grove-at range(520)))))
+defn draw-grove(g): hash-map("meshes" vec(mapcat(\(_.at) g)) "mesh" "tree" "rots" vec(mapcat(\(_.rot) g)) "scales" mapv(\(_.size) g))
+
+# [x, z, yaw] of each crane.
+CRANES =:: [[-400, 330, 0.5], [-290, 430, 0.5], [420, -300, 2.1]]
+defn crane-mesh():
+  leg =: (fn [x z] shape/sweep(vector(v3(x 0 (z * 26)) v3(x 60 (z * 17)) v3(x 122 (z * 8))) 2.6 {"sides" 4 "color" RUSTED}))
+  tie =: (fn [x y w] boxy(2 2 w 0.3 RUSTED v3(x y 0)))
+  brace =: (fn [y] boxy(3 1.4 1.4 0.2 RUSTED v3(0 y 0)))
+  =>: name-mesh("crane" vec(concat(for([x [-48 48] z [-1 1]] vector(leg(x z) {})) for([x [-48 48] p [[30 44] [62 33] [96 23]]] tie(x p.0 p.1))
+        vector(boxy(210 7 6 0.6 RUSTED [22 126 -8]) boxy(210 7 6 0.6 RUSTED [22 126 8]) boxy(12 9 24 1 PLATE [70 133 0]) boxy(9 8 9 0.8 DARK [-44 118 0]) rod(0.5 74 DARK [70 92 0] "y") boxy(7 6 7 0.8 BELOW [70 53 0]) boxy(4 14 4 0.4 RUSTED [22 136 0]))
+        mapv(\(boxy(2 2 18 0.2 RUSTED v3((-70 + (_ * 20)) 126 0))) range(10)))))
+RUSTED =:: [0.36, 0.13, 0.035]
+
+# The town: [place, size, turn] of each house, lower toward its edge.
+defn house-at(i):
+  a =: i * 2.39996
+  far =: 13 * sqrt(i)
+  x =: -560 + (far * clojure::math/sin(a))
+  z =: 60 + (1.5 * far * clojure::math/cos(a))
+  tall =: (5 + (20 * frac(rnd01((i + 50.5))) * frac(rnd01((i + 51.5))))) * (1.6 - (far / 170))
+  =>: hash-map("at" v3(x (plain-at(x z) + (tall * 0.45)) z) "size" v3((8 + (7 * frac(rnd01((i + 60.5))))) tall (8 + (9 * frac(rnd01((i + 70.5)))))) "turn" (0.35 + (0.1 * mod(i 3))))
+TOWN =: mapv(house-at range(1 90))
+HOUSE-AT =: vec(mapcat(\(_.at) TOWN))
+HOUSE-SIZE =: vec(mapcat(\(_.size) TOWN))
+HOUSE-TURN =: mapv(\(_.turn) TOWN)
+HOUSE-COLOR =: mapv(\(get(["#a39e92" "#70757c" "#585d66" "#a5745a"] mod((_ * 7) 4))) range(count(TOWN)))
+# A few lit windows on each, on the side of the yard.
+defn panes-of(h):
+  for([k range(3) :when (h.size.1 > (3 + (k * 5)))]
+    let([q turn2(h.turn (h.size.0 * 0.5) ((k - 1) * 2.4))] v3((h.at.0 + q.0) ((h.at.1 - (h.size.1 * 0.3)) + (k * 4.2)) (h.at.2 + q.1))))
+PANES =: vec(apply(concat mapcat(panes-of TOWN)))
+
+defn land-meshes(): vector(crane-mesh())
+
+defn draw-land(s):
+  =>: vec(concat(vector({"mesh" "land" "pos" [-1750 0 -1750] "color" "#a98a62"}
+          hash-map("meshes" WOOD-AT "mesh" "tree" "rots" WOOD-TURN "scales" WOOD-SIZE)
+          s.grove.draw
+          hash-map("meshes" HOUSE-AT "mesh" "cube" "scales" HOUSE-SIZE "rots" HOUSE-TURN "colors" HOUSE-COLOR)
+          hash-map("meshes" PANES "mesh" "cube" "scale" [1.2 1.6 1.4] "color" "#ffc060" "unlit" true))
+        mapv(\(hash-map("mesh" "crane" "pos" v3(_.0 (plain-at(_.0 _.1) - 1) _.1) "rot" _.2)) CRANES)
+        mapv(\(hash-map("mesh" "sphere" "pos" v3(_.0 (plain-at(_.0 _.1) + 143) _.1) "scale" 3 "color" vector(1 0.15 0.1 if((mod((s.t + (_.0 * 0.01)) 2) < 1) 1 0.15)) "unlit" true)) CRANES)))

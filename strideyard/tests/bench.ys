@@ -1,0 +1,131 @@
+!ys-0
+
+# The bench, and the promise that lets a part be worked on alone: its joints stay where the bones end.
+
+# Every mesh there is, built as the game builds them.
+base-keys =: vec(concat(
+               for([what ["arm-up" "arm-claw" "finger" "arm-cannon" "seat"] id MAKES] [what id])
+               for([part ["std" "bird" "heavy" "wheel" "mantid" "stub"] id sellers(part) what if((part == "wheel") ["thigh" "shin"] ["thigh" "shin" "foot" "pad"])] [what id part])
+               for([id sellers("wheel")] ["wheel" id]) [["ram" "rock"] ["saw" "rivet"] ["sickle" "moult"] ["old"]]
+               for([what ["torso" "hull"] id sellers(what) coat ["box" "foe"]] [what id coat]) for([x ["bug" "grub" "grub-head" "grub-tail"]] ["hull" "moult" x]) [["torso" "moult" "bug"]]))
+defn best(key): with-kits(if(key.1 vector(key.0 at-level(key.1 3) key.2) key))
+part-keys =: distinct(mapcat(best base-keys))
+meshes =: into({} map(\(vector(get(_ "mesh-make") _)) concat(all-meshes() weather-meshes() salvage-meshes() mapcat(build part-keys))))
+defn spots(name):
+  p =: get(meshes name).positions
+  =>: if(number?(first(p)) mapv(vec partition(3 p)) p)
+defn span(name axis): vector(apply(min map(\(get(_ axis)) spots(name))) apply(max map(\(get(_ axis)) spots(name))))
+
+# How far a part sticks out past its joints, at both ends.
+defn over(name long):
+  s =: span(name 1)
+  =>: max(abs(s.0) (s.1 - long))
+defn legs-over(what length): vec(for([part ["std" "bird" "heavy"] id sellers(part)] (over(str(what "-" part "-" id) get-in(PARTS [part length])) / get-in(PARTS [part "thick"]))))
+
+s0 =: test-idle(test-init(1) 30)
+open =: test-run(s0 [{} {"pressed" ["p"]}])
+later =: test-idle(open 120)
+alone =: assoc-in(open ["bench" "show"] "one")
+back =: test-run(later [{} {"pressed" ["p"]}])
+defn shown(s): set(keep(\(_.mesh) first(view(s)).group))
+defn on-bench(at show who): assoc(open "bench" merge(open.bench hash-map("at" at "show" show "who" who "make" pick-item(assoc(open.bench "make" house(who)) at).make)))
+stands =: vec(for([at range(count(BENCH)) show ["all" "one" "levels" "old"] who MAKES :when (((show != "old") || get(BENCH at).old) && ((show == "all") || (get(BENCH at).id != "goods")))] on-bench(at show who)))
+drawn =: set(mapcat(shown stands))
+
+# The makers: every arm that can be put together, and what the makers' numbers do in the yard.
+sets =: vec(for([u MAKES l MAKES f concat(MAKES keys(HANDS))] [u l f]))
+box0 =: test-step(test-init(1) {"pressed" ["5"]})
+defn claws-of(id): assoc(house("rock") "claw" [id id id])
+defn with(make): swap-make(box0 make)
+defn own(s): tune(first(s.mechs) KNOBS).own
+defn fist(s): last(first(filter(claw? first(s.mechs).arms)).pts)
+defn swung(make): apply(max mapv(\(_.1) mapv(fist take(24 iterate(\(test-idle(_ 1)) test-step(with(make) {"pressed" ["e"]}))))))
+defn foe-hit(make):
+  m =: first(with(make).mechs)
+  k =: first(filter(\(claw?(get(m.arms _))) range(count(m.arms))))
+  foe =: assoc(m "side" 1 "z" (m.z + 6))
+  a =: assoc(get(m.arms k) "do" "strike" "hurt" false "pts" conj(vec(take(2 get(m.arms k).pts)) chest(foe)))
+  =>: first(blows(vector(assoc(m "arms" vector(a)) foe) [] [] [])).2
+
+defn saw-tick(m r i):
+  next =: strike-at(m update-in(r.0 ["since"] \(_ + 0.05)) [] 0 s0.heights 0.05).0
+  hot =: (next.do == "strike") && not(next.hurt)
+  =>: vector(if(hot assoc(next "hurt" true) next) if(hot inc(r.1) r.1))
+# How often a hand can hurt in one strike, from its own clock.
+defn cuts(hand):
+  m =: first(with(assoc(house("rock") "claw" vector("rivet" "rivet" hand))).mechs)
+  k =: first(filter(\(claw?(get(m.arms _))) range(count(m.arms))))
+  =>: second(reduce(partial(saw-tick m) vector(strike(get(m.arms k) nil) 0) range(60)))
+
+# What each house does with the mechs of the yard.
+houses =: mapv(\(swap-house(box0 house(_))) MAKES)
+defn arms-seen(s): set(map(\(_.mesh) first(view(s)).group))
+yard =: on-to-yard(assoc(test-init(1) "bench" nil) assoc(open.bench "make" assoc(house("rock") "claw" ["wren" "rivet" "drift"])))
+six =: first(swap-make(assoc(box0 "hands" 6 "arm" "claw") MIXED).mechs)
+cycled =: mapv(\(maker-name(_.make)) take(6 iterate(\(test-run(_ [{} {"pressed" ["m"]}])) box0)))
+defn volley(id): new-shells(assoc(first(with(house(id)).mechs) "using" 0 "fired" {"at" [0 5 0] "dir" [0 0 1]}))
+defn worn(id): fist(with(house(id)))
+own-out =: mapv(\(first(on-to-yard(assoc(box0 "bench" nil) assoc(open.bench "at" 2 "who" _)).mechs)) MAKES)
+
+fresh =: test-init(1)
+# Every body in every make, walked for a moment: what is drawn has a mesh that was made for it.
+defn dressed(mode make):
+  s =: swap-house(test-step(fresh {"pressed" [mode]}) make)
+  s2 =: test-idle(s 2)
+  =>: remove(\(contains?(meshes _)) shown(s2))
+
+# The levels.
+defn better(id):
+  one =: get(MAKERS id)
+  three =: get(MAKERS at-level(id 3))
+  gun =: \((_.gun.shots * pow(_.gun.blast 1.5)) / _.gun.reload)
+  =>: vector((three.blow > one.blow) (three.quick > one.quick) (three.leg.carry > one.leg.carry) (three.body.tough > one.body.tough) (gun(three) > gun(one)))
+higher =: mapv(\(level-shown(_.make)) take(4 iterate(\(test-run(_ [{} {"pressed" ["u"]}])) box0)))
+strong =: test-step(assoc(box0 "foe-level" 3) {"pressed" ["b"]})
+mixed3 =: swap-house(box0 mixed(3))
+
+# The bench alone is six commands: camera, three lights and the two slabs.
+=>: check(
+  truthy("every maker's upper arm ends at the elbow" \(_ < 0.85) apply(max map(\(over(str("arm-up-" _) get(MAKERS _).up)) MAKES)))
+  truthy("every forearm ends at the wrist" \(_ < 0.85) apply(max map(\(over(str("arm-claw-" _) get(MAKERS _).low)) MAKES)))
+  truthy("every barrel starts at the elbow and its muzzle is where a shot leaves" \(_ < 1.6) apply(max map(\(over(str("arm-cannon-" _) ARMS.cannon.low)) MAKES)))
+  truthy("every thigh ends at the knee" \(_ < 1.1) apply(max legs-over("thigh" "up")))
+  truthy("every shin ends at the ankle" \(_ < 1.1) apply(max legs-over("shin" "low")))
+  expect("no foot is in the ground" vec(filter(\(_.1 < -0.06) for([what ["foot" "pad"] part ["std" "bird" "heavy"] id sellers(part)] vector(str(what "-" part "-" id) first(span(str(what "-" part "-" id) 1)))))) [])
+  truthy("every wheel is as big as it rolls" \(_ < 0.25) apply(max map(\(abs(span(str("wheel-" _) 1).1 - PARTS.wheel.ankle)) sellers("wheel"))))
+  truthy("the old ones are still there to compare" \(every?(some? _)) mapv(\(get(meshes _)) ["old-arm-up" "old-arm-claw" "old-finger" "old-torso" "old-hull" "old-wheel" "old-thigh-heavy"]))
+  truthy("P opens the bench" some? open.bench)
+  expect("the yard waits meanwhile" later.mechs open.mechs)
+  truthy("the stand turns" \(_ > 0.5) (test-idle(alone 120).bench.yaw - alone.bench.yaw))
+  truthy("P goes back" nil? back.bench)
+  truthy("every part can be shown" \(every?(\(count(first(view(_)).group) > 6) _)) stands)
+  expect("with meshes that exist" vec(remove(\(contains?(meshes _)) disj(drawn "cube" "cylinder" "sphere"))) [])
+  truthy("nobody makes everything" \(every?(\(count(filter(partial(sells? _) ["std" "bird" "heavy" "wheel" "ghost" "torso" "hull" "ram" "saw"])) < 7) _)) MAKES)
+  expect("each has something that nobody else makes" mapv(sellers ["ram" "bird" "saw" "ghost" "tentacle"]) [["rock"] ["wren"] ["rivet"] ["drift"] ["drift"]])
+  truthy("everything has a maker" \(every?(seq _)) mapv(sellers ["arm" "cannon" "std" "bird" "heavy" "wheel" "ghost" "torso" "hull"]))
+  expect("what a house doesn't make comes from another" [seller("wren" "torso") seller("drift" "wheel") seller("wren" "std")] ["rock" "wren" "wren"])
+  expect("a house with other legs puts its own on, unless none of them can carry a box" mapv(\(_.part) houses) ["heavy" "wheel" "heavy" "ghost" "heavy"])
+  truthy("that carry the box" \(_ < 1.15) apply(max mapv(\(tune(first(_.mechs) KNOBS).strain) houses)))
+  expect("M goes round the houses, then a mix" cycled ["磐石重工" "青雀精工" "鏽釘工坊" "浮光研究所" "蛻殼生技" "混搭"])
+  expect("their own parts go out to the yard" mapv(\(vector(_.part last(first(filter(claw? _.arms)).make))) own-out) [["heavy" "ram"] ["bird" "rock"] ["heavy" "saw"] ["ghost" nil] ["heavy" "sickle"]])
+  expect("no body in any make lacks a mesh" vec(distinct(remove(\(contains?(set(["cube" "cylinder" "sphere" "yard" "land" "crane" nil]) _)) mapcat(\(dressed(_.0 _.1)) for([mode ["1" "4" "5" "7" "8"] make conj(mapv(\(house(at-level(_ 3))) MAKES) mixed(3))] [mode make]))))) [])
+  truthy("a higher level is better at everything that counts" \(every?(true? flatten(_))) mapv(better MAKES))
+  expect("U raises the level of all of it, and then starts again" higher [1 2 3 1])
+  expect("the next house comes at the same level" maker-name(next-maker(house("rock-2"))) "青雀精工")
+  expect("at that level too" level-shown(next-maker(house("rock-2"))) 2)
+  expect("a mix has its level in every piece" set(mapcat(\(mapv(level-of _.make)) first(mixed3.mechs).arms)) set([3]))
+  expect("the other one comes at the level it is asked for" [level-of(strong.foe.make.leg.0) strong.foe.arms.0.make.0] [3 "rivet-3"])
+  expect("a piece that a house doesn't make comes at the same level" seller("wren-3" "torso") "rock-3")
+  truthy("any upper arm, forearm and hand make an arm" \(every?(\((_.up > 3) && (_.low > 3) && (_.blow > 0)) _)) mapv(fitted sets))
+  truthy("heavier makers weigh more on the legs" \(_ > 2) (own(with(claws-of("rivet"))) - own(with(claws-of("drift")))))
+  truthy("without the lift the light one is the heaviest" \(_ > 2) (own(set-lift(with(claws-of("drift")) false)) - own(set-lift(with(claws-of("rivet")) false))))
+  truthy("the scrap hits harder than the enamel" \(_ > 2) (foe-hit(claws-of("rivet")) / foe-hit(claws-of("wren"))))
+  truthy("and the enamel is faster" \(_ > 0.3) (swung(claws-of("wren")) - swung(claws-of("rivet"))))
+  truthy("the pile driver fells a heavy box in one blow" \(_ > 1) foe-hit(assoc(house("rock") "claw" ["rock" "rock" "ram"])))
+  expect("it hurts once in a strike, and the saw again and again" [cuts("ram") cuts("rock") (cuts("saw") > 3)] [1 1 true])
+  truthy("neither can hold a tree" \(not(some(grabs? _))) mapv(\(new-arm("claw" [0 0 0] [1 0 0] 1 vector("rock" "rock" _))) keys(HANDS)))
+  expect("one house's barrel throws five at once" mapv(\(count(volley(_))) MAKES) [1 1 5 1 1])
+  expect("and they spread" count(set(mapv(\(_.dir) volley("rivet")))) 5)
+  expect("the rail is the fastest and the orb the slowest" sort-by(\(volley(_).0.speed) MAKES) ["drift" "moult" "rivet" "rock" "wren"])
+  expect("an arm from the bench is on the mech" first(filter(claw? first(yard.mechs).arms)).make ["wren" "rivet" "drift"])
+  truthy("a mix gives every arm another set" \(_ >= 4) count(set(mapv(\(_.make) six.arms)))))

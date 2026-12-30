@@ -1,0 +1,69 @@
+!ys-0
+
+# The three towns and the trucks between them: goods get round by themselves, what is short slows the work, steel puts houses up again.
+
+start =: test-init(1)
+defn alone(s n): reduce((fn [s _] assoc(first(step-rail(first(step-trade(assoc(s "bursts" [] "mechs" [] "shells" [] "dust" []) 0.05)) 0.05)) "t" (s.t + 0.05))) s range(n))
+
+# The road is closed, no house stands on it, and it is never steep.
+gaps =: mapv(\(let([a get(ROAD _) b get(ROAD mod((_ + 1) SPOTS))] hyp((a.0 - b.0) (a.1 - b.1)))) range(SPOTS))
+in-way =: count(filter((fn [p] some((fn [side] walled?(start.town v3((p.0 + side) (ground(start.heights p.0 p.1) + 2) p.1))) [-3 0 3])) ROAD))
+
+# Seven minutes of traffic, looked at every second.
+defn look(a _):
+  s =: alone(a.0 20)
+  us =: s.trade.trucks
+  close =: apply(min for([u us o us :when ((u.n < o.n) && (u.dir == o.dir))] hyp((u.x - o.x) (u.z - o.z))))
+  apart =: apply(min for([u us o us :when (u.n < o.n)] hyp((u.x - o.x) (u.z - o.z))))
+  =>: vector(s min(a.1 close) min(a.2 apart) min(a.3 apply(min flatten(s.trade.stock))) into(a.4 for([u us b u.bays :when b] vector(u.to b.good))) max(a.5 apply(max map(\(_.v) us))))
+days =: reduce(look vector(start 999 999 999 set([]) 0) range(420))
+
+# With no trucks and no train the towns run dry, and what they make slows down.
+none =: reduce((fn [s _] first(step-trade(assoc(s "bursts" [] "mechs" []) 0.05))) assoc(assoc-in(start ["trade" "trucks"] []) "rail" nil) range(5000))
+slow =: get(work(1 0 [50 0 0]) 0) - 50
+fast =: get(work(1 0 [50 9 9]) 0) - 50
+
+# A town that was shot at: nothing is built while the shots are fresh, later all of it, for steel.
+h =: get(start.town.houses 0)
+torn =: assoc-in(start ["town" "houses" 0 "hp"] mapv(\(* 0 _) h.hp))
+fresh-hit =: alone(assoc(torn "t" 100 "town" assoc(torn.town "struck" [100 0 0])) 120)
+built =: alone(assoc(torn "t" 100) 900)
+defn up(s): count(filter(pos? get-in(s ["town" "houses" 0 "hp"])))
+# One block at a time and each on something.
+half =: get(alone(assoc(torn "t" 100) 150).town.houses 0)
+hanging =: count(filter((fn [i] ((get(half.hp i) > 0) && (i >= 6) && (get(half.hp (i - 6)) <= 0))) range(count(half.hp))))
+
+# A truck with fuel that is hit goes up, and comes back later.
+loaded =: assoc-in(start ["trade" "trucks" 0 "bays"] [{"good" 2 "n" 10} nil])
+u0 =: get(loaded.trade.trucks 0)
+trailer =: get(u0.parts 2)
+hit =: first(step-trade(assoc(loaded "bursts" [hash-map("at" v3(trailer.0 trailer.1 trailer.2) "side" 1 "blast" 9 "on" nil)]) 0.016667))
+own =: first(step-trade(assoc(loaded "bursts" [hash-map("at" v3(trailer.0 trailer.1 trailer.2) "side" 0 "blast" 9 "on" nil)]) 0.016667))
+later =: alone(hit 520)
+
+# It waits for a mech in its way, and goes on when the way is free.
+road-spot =: road-at((u0.p + (u0.dir * 25)))
+in-front =: assoc-in(assoc-in(start ["mechs" 0 "x"] road-spot.0) ["mechs" 0 "z"] road-spot.1)
+defn only-road(s n): reduce((fn [s _] first(step-trade(assoc(s "bursts" [] "town" start.town) 0.05))) s range(n))
+held =: only-road(in-front 200)
+set-off =: only-road(assoc(held "mechs" []) 60)
+
+=>: check(
+  truthy(str("the road is closed, its pieces at most " apply(max gaps)) \(_ < 2.6) apply(max gaps))
+  expect("no house stands on it" in-way 0)
+  truthy(str("trucks on one lane keep apart, " days.1 " m") \(_ > 14) days.1)
+  truthy(str("and pass those of the other lane, " days.2 " m") \(_ > 3) days.2)
+  truthy(str("they reach " days.5 " m/s") \(_ > 10) days.5)
+  expect("every good is brought to both other towns" every?(\(contains?(days.4 _)) [[0 1] [0 2] [1 0] [1 2] [2 0] [2 1]]) true)
+  truthy(str("and no town ever runs dry in seven minutes, the least was " days.3) \(_ > 0) days.3)
+  expect("without trucks they do" none.trade.stock.0.1 0)
+  truthy("and then make less" \(_.0 < (_.1 * 0.5)) vector(slow fast))
+  expect("nobody builds right after a shot" up(fresh-hit) 0)
+  expect("later the house stands again" up(built) count(h.hp))
+  expect("built from the ground up" hanging 0)
+  expect("a truck that is hit is lost" hit.trade.trucks.0.dead 0)
+  expect("its fuel goes off" count(hit.shells) (count(start.shells) + 1))
+  expect("its own side's shells do nothing" own.trade.trucks.0.dead nil)
+  expect("a new one comes later" alive?(later.trade.trucks.0) true)
+  truthy("a truck stops for a mech" \(_ < 0.1) held.trade.trucks.0.v)
+  truthy("and goes on" \(_ > 2) set-off.trade.trucks.0.v))

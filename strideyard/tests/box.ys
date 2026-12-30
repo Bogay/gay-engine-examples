@@ -1,0 +1,64 @@
+!ys-0
+
+# The heavy box: its upper body turns by itself, and any number of arms goes on it.
+
+HS =: heights-of(1)
+DT =: 1 / 60.0
+defn box(arm hands): new-hands("box" "heavy" "torso" arm hands true 0 0 HS)
+defn stay(m goal n): nth(iterate(\(step-mech(_ KNOBS [0 0] goal HS DT)) m) n)
+defn a-tree(x z): hash-map("at" vector(x ground(HS x z) z) "rot" [0 0 0] "size" 1 "down" false)
+
+# How far the bones of a rigid arm are from the length they are made with.
+defn off-length(a):
+  p =: arm-of(a)
+  =>: max(abs((v3-dist(get(a.pts 0) get(a.pts 1)) - p.up)) abs((v3-dist(get(a.pts 1) get(a.pts 2)) - p.low)))
+
+# r: one arm and its trees, step by step.
+defn one(m r i):
+  o =: step-arm(m r.a r.trees (i / 60.0) HS DT)
+  a =: if((o.0.do == "hold") assoc(o.0 "throw" [30 0 0]) o.0)
+  =>: assoc(r "a" a "trees" o.1 "threw" (r.threw || o.2) "seen" if((last(r.seen) == a.do) r.seen conj(r.seen a.do))
+        "heard" if(o.3 conj(r.heard o.3) r.heard) "off" max(r.off off-length(a)))
+defn run(m a trees n): reduce(partial(one m) {"a" a "trees" trees "threw" nil "seen" [] "heard" [] "off" 0} range(n))
+
+m =: box("claw" 2)
+arm =: first(m.arms)
+root =: first(arm.pts)
+near =: vector(a-tree(root.0 (root.2 + 4)))
+kneel =: nth(iterate(\(step-mech(assoc(_ "squat" 0.55) KNOBS [0 0] nil HS DT)) m) 120)
+grab =: run(kneel reach-tree(first(kneel.arms) near 0) near 360)
+blow =: run(m strike(arm nil) [] 120)
+hit =: run(m strike(arm near.0.at) near 120)
+
+# Two cannons take turns.
+two =: stay(box("cannon" 2) [0 0 40] 200)
+defn shoot-on(m n): stay(assoc(m "order" true "load" 0) [0 0 40] n)
+first-shot =: shoot-on(two 60)
+second =: shoot-on(first-shot 60)
+
+# The waist goes first: with a goal at the side, the legs stay and the upper body comes round.
+early =: stay(box("mixed" 2) [40 0 0] 45)
+aside =: stay(box("mixed" 2) [40 0 0] 200)
+own =: \(tune(box("mixed" _) KNOBS).own)
+pair =: \(mapv(\(_.part) box("mixed" _).arms))
+
+# Left to itself in the game, it goes to a tree, takes it and throws it.
+s0 =: test-step(test-init(1) {"pressed" ["5"]})
+films =: vec(take(130 iterate(\(test-idle(_ 10)) s0)))
+did =: set(mapcat(\(map(\(_.do) _.mechs.0.arms)) films))
+
+=>: check(
+  expect("the claw takes a tree and throws it" grab.seen ["reach" "pull" "hold" "swing" "rest"])
+  truthy("the tree flies" some? grab.threw)
+  truthy(str("its bones keep their length " grab.off) \(_ < 0.01) grab.off)
+  expect("a blow goes back, down and home" blow.seen ["wind" "strike" "rest"])
+  expect("and meets the ground once" blow.heard ["slam"])
+  truthy("a tree in its way is knocked over" true? get-in(hit.trees [0 "down"]))
+  expect("cannons take turns" set([first-shot.using second.using]) set([0 1]))
+  truthy("the upper body turns to its goal" \(_ > 1.2) aside.head)
+  truthy("and is ahead of the legs on the way" \(_ > 0.5) (early.head - abs(early.yaw)))
+  truthy("which come round part of the way" \(_ < 1) abs(aside.yaw))
+  expect("every pair of arms has a claw and a cannon" mapv(set partition(2 pair(6))) mapv(set repeat(3 ["claw" "cannon"])))
+  truthy("more arms weigh more" \(_ > (own(2) + 5)) own(6))
+  expect("no two arms start from one place" count(set(mapv(\(first(_.pts)) box("mixed" 6).arms))) 6)
+  truthy(str("left to itself it works its arms " did) \(every?(_ ["reach" "pull" "hold" "swing"])) did))

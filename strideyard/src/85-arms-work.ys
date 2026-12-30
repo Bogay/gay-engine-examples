@@ -1,0 +1,91 @@
+!ys-0
+
+# ---- the arms and what they do to the trees ----
+
+# Every arm of every mech, one after another, on the same trees.
+defn work-arms(s dt):
+  r =: reduce(partial(arms-of s dt) {"mechs" [] "trees" s.trees "thrown" [] "heard" []} s.mechs)
+  flown =: reduce(partial(fly-one s dt) {"trees" r.trees "thrown" [] "hits" []} s.thrown)
+  hits =: flown.hits
+  slams =: filterv(\(_.what == "slam") r.heard)
+  s2 =: assoc(s "mechs" r.mechs "thrown" vec(concat(flown.thrown r.thrown))
+          "trees" if(empty?(hits) flown.trees mapv(partial(down-by mapv(\(wave-of(_ 0 3 true)) hits)) flown.trees))
+          "waves" vec(concat(s.waves map(\(wave-of(_ 0.35 0 false)) hits) map(\(wave-of(_.at 0.6 0 false)) slams)))
+          "dust" vec(take-last(150 concat(s.dust mapcat(\(puffs(_ 12 6 1.4 1 0.45)) hits) mapcat(\(puffs(_.at 10 4 1.1 0.9 0.5)) filter(\(_.what == "root") r.heard)) mapcat(\(puffs(put-foot(s.heights [_.at.0 _.at.2]) 16 9 1.7 1.1 0.5)) slams))))
+          "shake" max(s.shake if(empty?(slams) if(empty?(hits) 0 0.15) 0.4)))
+  sound =: hash-map("grip" "creak" "root" "thump" "throw" "whoosh" "knock" "shot")
+  =>: concat(vector(s2) map(\(hash-map("sound" get(sound _.what) "volume" 0.7)) filter(\(get(sound _.what)) r.heard))
+        if(empty?(hits) [] [{"sound" "boom" "pitch" 1.3 "volume" 0.35}])
+        if(empty?(slams) [] [{"sound" "boom" "pitch" 0.8 "volume" 0.7}]))
+
+defn arms-of(s dt r m):
+  if empty?(m.arms):
+    then: update-in(r ["mechs"] conj m)
+    else:
+      a =: reduce(partial(one-arm s m dt) assoc(r "arms" []) if((s.auto && not(s.manual)) willing(s m) m.arms))
+      =>: assoc(a "mechs" conj(r.mechs assoc(m "arms" a.arms)))
+
+defn one-arm(s m dt r a):
+  o =: step-arm(m a r.trees s.t s.heights dt)
+  =>: assoc(r "arms" conj(r.arms o.0) "trees" o.1 "thrown" if(o.2 conj(r.thrown o.2) r.thrown)
+        "heard" if(o.3 conj(r.heard hash-map("what" o.3 "at" last(o.0.pts))) r.heard))
+
+defn fly-one(s dt r f):
+  o =: fly-tree(f get(r.trees f.tree) s.heights dt)
+  =>: assoc(r "trees" assoc(r.trees f.tree o.0) "thrown" if(o.1 conj(r.thrown o.1) r.thrown) "hits" if(o.1 r.hits conj(r.hits o.0.at)))
+
+# Left to itself, an arm pulls up a tree that it can reach, holds it a while and throws it at another.
+defn willing(s m):
+  busy =: some(\(_.tree || (_.do != "rest")) m.arms)
+  =>: mapv((fn [a] cond(
+        ((a.part == "feeler") || (a.part == "cannon") || (s.foe && (a.part == "claw") && (a.do == "rest"))) a
+        ((a.do == "hold") && (a.since > 1.6) && not(a.throw)) assoc(a "throw" far-tree(s m a))
+        (not(busy) && (a.do == "rest") && (a.since > if(m.link 9 5)) && m.lift) reach-near(s.trees a)
+        true a)) m.arms)
+
+defn far-tree(s m a):
+  other =: if(s.foe first(filter(\(side-of(_) != side-of(m)) s.mechs)) nil)
+  near =: filterv(\(good-tree?(m _)) s.trees)
+  =>: if(other chest(other) far-off-tree(s m a near))
+defn far-off-tree(s m a near): if(empty?(near) v3-add(first(a.pts) m4-apply-dir(m.mat [0 0 30])) get(near mod(int((s.t * 7)) count(near))).at)
+
+# The arm goes for tree i if there is one close by and in reach.
+defn reach-tree(a trees i id=i): assoc(act(a "reach") "tree" id "r" max(1.15 (0.75 * get-in(trees [i "size"]))))
+
+defn can-reach?(a tree):
+  root =: first(a.pts)
+  d =: hyp((tree.at.0 - root.0) (tree.at.2 - root.2))
+  =>: not(tree.down) && (d < arm-reach(a tree)) && (d > if(rigid?(a) 1.4 4))
+
+defn reach-near(trees a):
+  i =: first(filter(\(can-reach?(a get(trees _))) range(count(trees))))
+  =>: if(i reach-tree(a trees i) a)
+
+
+defn landed(m): filterv(\(_.landed) map(\(get(m.feet _)) m.on))
+
+defn puff(m u foot): mapv(partial(grain m u foot) range(5))
+defn grain(m u foot i):
+    a =: (i * 1.257) + foot.at.0
+    v =: 1.3 * sqrt(u.heft)
+    =>: hash-map("at" v3-add(foot.at vector((0.6 * clojure::math/sin(a)) 0.15 (0.6 * clojure::math/cos(a)))) "v" vector((v * clojure::math/sin(a)) 0.8 (v * clojure::math/cos(a))) "r" (0.7 * part-of(m).thick * 1.6) "age" 0 "life" 0.7 "a" 0.3)
+
+defn print-of(m foot):
+  hash-map("at" v3-add(foot.at [0 0.04 0]) "rot" vector(foot.up.2 0 (- foot.up.0)) "r" (part-of(m).thick * 2.1))
+
+defn age(dt p): assoc(p "age" (p.age + dt) "at" v3-add(p.at v3-scale(p.v dt)) "v" v3-scale(p.v (1 - (3 * dt))))
+
+# A small tree under a foot falls over, away from the leg.
+defn crush(feet tree):
+  hit =: first(filter(\(hyp((_.foot.at.0 - tree.at.0) (_.foot.at.2 - tree.at.2)) < _.r) feet))
+  =>: if((hit && not(tree.down)) assoc(tree "down" true "rot" vector(1.45 (hit.foot.yaw + (tree.at.0 * 0.3)) 0)) tree)
+
+defn after-steps(s dt):
+  hits =: vec(for([m s.mechs foot landed(m)] {"m" m "foot" foot "r" (part-of(m).thick * 1.9)}))
+  heft =: if(empty?(hits) 0 apply(max map(\(tune(_.m s.knobs).heft) hits)))
+  dust =: filterv(\(_.age < _.life) mapv(partial(age dt) s.dust))
+  s2 =: assoc(s "dust" vec(take-last(150 concat(dust mapcat(\(puff(_.m tune(_.m s.knobs) _.foot)) hits))))
+          "prints" vec(take-last(60 concat(s.prints map(\(print-of(_.m _.foot)) hits))))
+          "trees" if(empty?(hits) s.trees mapv(partial(crush hits) s.trees))
+          "shake" max((s.shake * (1 - (dt * 9))) min(0.22 (0.05 * heft * heft))))
+  =>: if(empty?(hits) vector(s2) vector(s2 hash-map("sound" "thump" "volume" min(1 (0.3 * heft)) "pitch" clamp((1.3 / sqrt(heft)) 0.6 1.7))))

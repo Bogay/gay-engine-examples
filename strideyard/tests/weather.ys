@@ -1,0 +1,48 @@
+!ys-0
+
+# Day and night, and the storm: what they do to the light, and to how far everybody sees and shoots.
+
+start =: test-idle(test-init(1) 2)
+defn at-hour(h): test-idle(assoc(start "weather" assoc(start.weather "hour" h) "dark" night-of(assoc(start "weather" {"hour" h}))) 1)
+noon =: at-hour(0.5)
+dusk =: at-hour(0.75)
+night =: at-hour(0.99)
+defn lights(s): count(filter(\(_.light3d) world(s)))
+defn sun(s): sun-of(s)
+
+# The whole day, five minutes at a time: the light never jumps.
+round-day =: mapv(\(sun(assoc(start "weather" assoc(start.weather "hour" (_ / 288.0)) "dark" night-of(assoc(start "weather" {"hour" (_ / 288.0)}))))) range(289))
+jump =: apply(max map(\(abs((_1.energy - _2.energy))) round-day rest(round-day)))
+turned =: test-idle(test-step(start {"pressed" ["."]}) 260)
+
+# A storm from its first second to its last.
+called =: test-step(start {"pressed" ["/"]})
+near =: test-idle(called 700)
+in-it =: test-idle(called 1700)
+off =: test-idle(test-step(in-it {"pressed" ["/"]}) 1300)
+defn walls(s): count(filter(\(_.mesh == "billow") world(s)))
+
+# A fight in it: nobody shoots at what is further off than they see.
+box =: test-step(test-step(start {"pressed" ["5"]}) {"pressed" ["o"]})
+mark =: v3(0 0 0)
+blind =: assoc(box "weather" assoc(box.weather "dust" 1))
+far-shot =: seen-from?(blind 0 60 mark 85)
+clear-shot =: seen-from?(box 0 60 mark 85)
+hidden =: nearest-troop(blind 1 0 400)
+
+=>: check(
+  truthy("noon is brighter than dusk, and dusk than night" \((_.0 > _.1) && (_.1 > _.2)) mapv(\(_.energy) [sun(noon) sun(dusk) sun(night)]))
+  expect("it is dark at night only" [(noon.dark == 0) (night.dark == 1)] [true true])
+  truthy(str("the light never jumps, by at most " jump) \(_ < 0.12) jump)
+  truthy(str("lamps go on at night, " lights(noon) " lights, then " lights(night)) \(_.1 > (_.0 + 3)) vector(lights(noon) lights(night)))
+  truthy("and they are few enough to draw" \(_ < 40) lights(night))
+  truthy(str(count(LAMPS) " lamps stand in the towns") \(_ > 15) count(LAMPS))
+  expect("no lamp stands on the road" count(filter(\(way-off(_.0 _.1) < 4) LAMPS)) 0)
+  truthy(str("the button turns the day on to noon, " turned.weather.hour) \((_ >= 0.5) && (_ < 0.53)) turned.weather.hour)
+  expect("a storm shows as a wall first" [(walls(near) > 0) (near.weather.dust == 0)] [true true])
+  expect("then it is here, and the wall is gone" [walls(in-it) (in-it.weather.dust > 0.95)] [0 true])
+  truthy("nobody sees far in it" \(_ < 200) haze-of(in-it).far)
+  truthy("the mill turns faster" \(_.1 > (_.0 * 2)) vector((called.weather.spun - start.weather.spun) (in-it.weather.spun - test-idle(called 1699).weather.spun)))
+  expect("called off, it clears up" [zero?(off.weather.dust) off.weather.storm] [true nil])
+  expect("in a storm a tank can't see what it hits on a clear day" [far-shot clear-shot] [false true])
+  expect("and nothing far off is found at all" hidden nil))

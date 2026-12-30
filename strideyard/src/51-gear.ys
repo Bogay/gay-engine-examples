@@ -1,0 +1,343 @@
+!ys-0
+
+# Gear: what a mech takes along. Small houses make it, one kind of thing each, and it fits every body.
+# Like the parts it has no animation of its own: a drone leans because it speeds up, a rope hangs because it is slack,
+# an umbrella swings because a spring opens it, and a clock's gun turns in ticks because a clock's hand does.
+
+SHOPS =::
+  scout: {house: 青雀精工, name: 偵察機, says: 跟著飛，標出對手，砲彈會自己修正方向, color: "#4fd6cf"}
+  mite: {house: 蛻殼生技, name: 維修蟲, says: 在機身上爬，哪邊挨打就去補哪邊, color: "#9ed84e"}
+  hook: {house: 長纜索具, name: 繩鉤, says: 鉤住對手往回拖，鉤住地面就拉自己過去, color: "#e8c25a"}
+  shade: {house: 半晴傘行, name: 傘盾, says: 擋砲彈，不擋爪子，撐太久會收起來充電, color: "#ff6a4c"}
+  clock: {house: 準點鐘錶行, name: 鐘砲, says: 放在地上，指針走一圈就開一砲, color: "#e0a040"}
+  lamp: {house: 守夜燈具, name: 守夜燈, says: 點起來天就黑，燈跟著瞄準的地方照, color: "#ffd98a"}
+  jet: {house: 跳蚤背具, name: 噴射背包, says: 再重也能跳一下，落在對手旁邊會震倒他, color: "#ff8a3c"}
+  maw: {house: 鐵胃回收, name: 壓碎機, says: 把附近的殘骸吊起來壓成鋼塊，再丟出去砸人, color: "#58c8e6"}
+
+defn new-gear(): hash-map("on" {"scout" true} "scout" nil "mite" nil "hook" nil "shade" nil "clocks" [] "lamp" nil "maw" nil "flares" [] "heard" [])
+defn carries?(s id): boolean(get-in(s ["gear" "on" id]))
+
+# The part of a mech that its gear is fastened to.
+defn top-of(m): if((armed?(m) && gun-of(m).torso) turret-mat(m) m.mat)
+defn to-flat(v): v3-norm(v3(v.0 0 v.2))
+defn held-in(v most):
+  l =: v3-len(v)
+  =>: if((l > most) v3-scale(v (most / l)) v)
+
+# ---- the scout: four rotors that can only push along its own up, so it has to lean to go anywhere ----
+
+PUSH =: 24
+
+defn new-scout(m): hash-map("at" v3-add(chest(m) [0 6 0]) "v" [0 0 0] "up" [0 1 0] "face" [0 0 1] "t" 0 "mark" 0)
+
+defn scout-goal(s m z):
+  a =: z.t * 0.7
+  q =: turn2(m.yaw 4.6 if((mod(z.t 16) > 9) 15 -2.5))
+  =>: if(s.foe
+        v3-add(chest(s.foe) v3((7.5 * clojure::math/sin(a)) 5 (7.5 * clojure::math/cos(a))))
+        v3-add(chest(m) v3(q.0 (4.4 + (0.5 * clojure::math/sin(z.t * 1.3))) q.1)))
+
+defn step-scout(s m z0 dt):
+  z =: z0 || new-scout(m)
+  goal =: scout-goal(s m z)
+  a =: held-in(v3-sub(v3-scale(v3-sub(goal z.at) 2.6) v3-scale(z.v 2.4)) PUSH)
+  v =: v3-add(z.v v3-scale(a dt))
+  at =: v3-add(z.at v3-scale(v dt))
+  up =: v3-norm(v3-lerp(z.up v3-norm(v3(a.0 (PUSH * 0.9) a.2)) min(1 (dt * 9))))
+  look =: if(s.foe v3-sub(chest(s.foe) at) if((v3-len(v) > 2) v m4-apply-dir(m.mat [0 0 1])))
+  near =: s.foe && (v3-dist(at chest(s.foe)) < 14)
+  =>: hash-map("at" v3(at.0 max(at.1 (ground(s.heights at.0 at.2) + 2.5)) at.2) "v" v "up" up "t" (z.t + dt)
+        "face" v3-norm(v3-lerp(z.face v3-norm(look) min(1 (dt * 5)))) "mark" clamp((z.mark + (dt * if(near 1.1 -1.5))) 0 1))
+
+# A shell on its way to a foe that is marked bends toward it.
+defn guided(s dt b):
+  want =: if((s.foe && (b.side == 0)) v3-norm(v3-sub(chest(s.foe) b.at)) nil)
+  =>: if((want && (v3-dot(want b.dir) > 0.8)) assoc(b "dir" v3-norm(v3-lerp(b.dir want min(1 (dt * 4))))) b)
+
+# ---- the mender: a mite that walks on the hull by the same rule as a mech on the ground ----
+
+# What it walks on: a rounded box round the upper body, by the gun on top: [its middle, half its size].
+SKINS =::
+  none: [[0, 0.3, 0], [1.6, 0.9, 1.5]]
+  twin: [[0, 1.0, 0], [1.9, 1.1, 1.5]]
+  giant: [[0, 2.2, -0.4], [4.5, 2.1, 4.4]]
+  rings: [[0, 1.3, -0.3], [2.5, 1.3, 2.7]]
+  torso: [[0, 1.9, -0.25], [2.6, 1.75, 1.95]]
+  mantis: [[0, 1.5, 0.3], [1.1, 1.5, 1.1]]
+
+defn skin-mat(m): if(giant?(m) turret-mat(m) top-of(m))
+defn on-skin(gun p):
+  k =: get(SKINS gun)
+  d =: v3-sub(p k.0)
+  far =: pow((pow(abs((d.0 / k.1.0)) 4) + pow(abs((d.1 / k.1.1)) 4) + pow(abs((d.2 / k.1.2)) 4)) 0.25)
+  =>: v3-add(k.0 v3-scale(d (1 / max(0.05 far))))
+# Which way is out at p.
+defn skin-out(gun p):
+  k =: get(SKINS gun)
+  d =: v3-sub(p k.0)
+  one =: (fn [i] (pow((get(d i) / get(k.1 i)) 3) / get(k.1 i)))
+  =>: v3-norm(v3(one(0) one(1) one(2)))
+# A place on it, by its bearing and its height.
+defn skin-spot(gun az el):
+  k =: get(SKINS gun)
+  =>: on-skin(gun v3-add(k.0 v3((clojure::math/sin(az) * clojure::math/cos(el)) clojure::math/sin(el) (clojure::math/cos(az) * clojure::math/cos(el)))))
+
+defn mite-home(z i):
+  side =: if((i < 3) -1 1)
+  =>: v3-add(z.at v3-add(v3-scale(v3-cross(z.out z.way) (side * 0.62)) v3-scale(z.way ((mod(i 3) - 1) * 0.5))))
+
+defn new-mite(gun):
+  at =: skin-spot(gun 2.4 0.5)
+  z =: hash-map("gun" gun "at" at "out" skin-out(gun at) "way" [0 1 0] "to" at "t" 0 "mends" false)
+  =>: assoc(z "feet" mapv(\(hash-map("at" on-skin(gun mite-home(z _)) "t" nil)) range(6)))
+
+# Three feet are up at a time, and only while the other three stand.
+defn mite-foot(z feet dt i):
+  f =: get(feet i)
+  home =: on-skin(z.gun mite-home(z i))
+  others =: some(\(get(feet _).t) filter(\(mod((_ + quot(_ 3)) 2) != mod((i + quot(i 3)) 2)) range(6)))
+  t =: if(f.t (f.t + (dt * 9)) nil)
+  =>: cond(
+        (t && (t >= 1)) hash-map("at" f.to "t" nil)
+        t assoc(f "t" t "to" home "at" v3-add(v3-lerp(f.from home t) v3-scale(z.out (0.28 * clojure::math/sin(t * 3.14159)))))
+        ((v3-dist(f.at home) > 0.3) && not(others)) assoc(f "from" f.at "to" home "t" 0)
+        true f)
+
+defn step-mite(s m z0 dt):
+  z =: if((z0 && (z0.gun == m.gun)) z0 new-mite(m.gun))
+  hurt =: (m.balance || 1) < 0.97
+  # It goes to the side that the last blow came from, and wanders about when there is nothing to mend.
+  wound =: if((hurt && s.hurt) skin-spot(m.gun (1.1 * s.hurt.side) 0.35) nil)
+  there =: v3-dist(z.at z.to) < 0.35
+  to =: cond(wound wound (there && (mod(z.t 4) < dt)) skin-spot(m.gun (6.28 * share01(z.t)) (1.1 * share01((z.t + 7)))) true z.to)
+  d =: v3-sub(to z.at)
+  flat =: v3-sub(d v3-scale(z.out v3-dot(d z.out)))
+  go =: min(1 (v3-len(d) * 2)) * if(there 0 2.4)
+  at =: on-skin(m.gun v3-add(z.at v3-scale(v3-norm(v3-add(flat [0.0001 0 0])) (go * dt))))
+  out =: v3-norm(v3-lerp(z.out skin-out(m.gun at) min(1 (dt * 10))))
+  way0 =: if((there || (v3-len(flat) < 0.05)) z.way v3-lerp(z.way v3-norm(flat) min(1 (dt * 7))))
+  way =: v3-norm(v3-sub(way0 v3-scale(out v3-dot(way0 out))))
+  z2 =: assoc(z "at" at "out" out "way" way "to" to "t" (z.t + dt) "mends" (hurt && there))
+  =>: assoc(z2 "feet" reduce((fn [feet i] assoc(feet i mite-foot(z2 feet dt i))) z.feet range(6)))
+
+# ---- the hook: it flies, bites, and a winch takes the rope in ----
+
+HOOK-FAR =: 48
+
+defn winch-at(m): m4-apply(top-of(m) if(gun-of(m).torso [2.2 3.3 -1.2] [1.5 0.6 -0.8]))
+
+# What a hook would be thrown at: the foe, or what was clicked last, or a tree ahead, or the ground ahead.
+defn hook-goal(s m):
+  ahead =: m4-apply-dir(m.mat [0 0 1])
+  trees =: filterv(\(tree-ahead?(m ahead get(s.trees _))) range(count(s.trees)))
+  i =: if(empty?(trees) nil apply(min-key \(far-off(m get(s.trees _))) trees))
+  spot =: put-foot(s.heights vector((m.x + (ahead.0 * 26)) (m.z + (ahead.2 * 26))))
+  =>: cond(
+        s.foe hash-map("what" "foe" "goal" chest(s.foe))
+        (s.manual && s.target && (v3-dist(s.target chest(m)) < HOOK-FAR)) hash-map("what" "ground" "goal" s.target)
+        i hash-map("what" "tree" "tree" i "goal" v3-add(get(s.trees i).at [0 1 0]))
+        true hash-map("what" "ground" "goal" spot))
+defn tree-ahead?(m ahead t):
+  d =: far-off(m t)
+  =>: not(t.down) && (d > 10) && (d < 36) && (((((t.at.0 - m.x) * ahead.0) + ((t.at.2 - m.z) * ahead.2)) / d) > 0.7)
+
+defn throw-hook(s):
+  m =: first(s.mechs)
+  h =: s.gear.hook
+  =>: cond(
+        (h && (h.do != "back")) assoc-in(s ["gear" "hook" "do"] "back")
+        (h || m.down) s
+        true assoc(s "gear" assoc(s.gear "hook" merge(hook-goal(s m) hash-map("do" "fly" "at" winch-at(m) "t" 0 "slack" 1 "vs" 0)) "heard" conj(s.gear.heard {"sound" "whoosh" "pitch" 1.4}))))
+
+defn tugged(m dir push): if(m.down m assoc(m "shove" v3-add((m.shove || [0 0 0]) v3-scale(to-flat(dir) push))))
+
+# Both ends pull: whoever is lighter comes more.
+defn step-hook(s dt):
+  h0 =: s.gear.hook
+  m =: first(s.mechs)
+  from =: winch-at(m)
+  h =: assoc(h0 "t" (h0.t + dt))
+  put =: \(assoc-in(_1 ["gear" "hook"] _2))
+  case h.do:
+    "fly":
+      goal =: if((h.what == "foe") if(s.foe chest(s.foe) nil) h.goal)
+      far =: 80 * dt
+      =>: cond(
+            not(goal) put(s assoc(h "do" "back"))
+            (v3-dist(h.at goal) <= (far + 1.6)) bite(s h m goal)
+            (v3-dist(h.at from) > HOOK-FAR) put(s assoc(h "do" "back"))
+            true put(s assoc(h "at" v3-add(h.at v3-scale(v3-norm(v3-sub(goal h.at)) far)))))
+    "hold": reel(s h m from dt)
+    else:
+      d =: v3-sub(from h.at)
+      far =: 45 * dt
+      =>: put(s if((v3-len(d) <= (far + 0.5)) nil assoc(h "at" v3-add(h.at v3-scale(v3-norm(d) far)) "slack" 0.5)))
+
+defn bite(s h m goal):
+  s2 =: assoc-in(s ["gear" "hook"] assoc(h "do" "hold" "t" 0 "at" goal "vs" -9))
+  s3 =: update-in(s2 ["gear" "heard"] conj {"sound" "shot" "pitch" 1.6 "volume" 0.5})
+  =>: case(h.what
+        "foe" assoc(s3 "foe" struck(s.foe v3-sub(chest(m) goal) 0.08 80))
+        "tree" assoc-in(s3 ["trees" h.tree] assoc(get(s.trees h.tree) "down" true "rot" vector(1.45 (m.yaw + 3.14159) 0)))
+        s3)
+
+# The rope shakes when it is pulled tight, as a spring round no slack at all.
+defn reel(s h m from dt):
+  sl =: spring(h.slack h.vs 0 26 0.13 dt)
+  h =: assoc(h "slack" sl.0 "vs" sl.1)
+  put =: \(assoc-in(_1 ["gear" "hook"] _2))
+  own =: \(max(20 tune(_ s.knobs).own))
+  case h.what:
+    "foe":
+      if (not(s.foe) || s.foe.down || (h.t > 3.4)):
+        then: put(s assoc(h "do" "back"))
+        else:
+          foe =: s.foe
+          share =: own(foe) / (own(foe) + own(m))
+          dir =: v3-sub(chest(m) chest(foe))
+          near =: away(m foe) < 8
+          pulled =: assoc(tugged(foe dir (dt * 58 * (1 - share))) "balance" max(0.02 ((foe.balance || 1) - (dt * 0.14))) "daze" 0.3)
+          # At the end of the rope comes one hard jerk, and one with little balance left goes over.
+          end =: if(near struck(pulled dir 0.24 80) pulled)
+          s2 =: assoc(assoc-in(s ["mechs" 0] tugged(m v3-scale(dir -1) (dt * 58 * share))) "foe" end)
+          =>: put(s2 assoc(h "at" chest(foe) "do" if(near "back" "hold")))
+    "tree":
+      t =: get(s.trees h.tree)
+      d =: v3-sub(from t.at)
+      p =: put-foot(s.heights vector((t.at.0 + (to-flat(d).0 * dt * 13)) (t.at.2 + (to-flat(d).2 * dt * 13))))
+      =>: if(((far-off(m t) < 6.5) || (h.t > 4)) put(s assoc(h "do" "back")) put(assoc-in(s ["trees" h.tree "at"] p) assoc(h "at" v3-add(p [0 0.8 0]))))
+    else:
+      d =: v3-sub(h.at from)
+      over =: (hyp(d.0 d.2) < 6) || (h.t > 3)
+      =>: put(assoc-in(s ["mechs" 0] tugged(m d (dt * 44))) assoc(h "do" if(over "back" "hold")))
+
+# ---- the umbrella ----
+
+SHADE-R =: 3.7
+
+defn new-shade(m): hash-map("open" 0.02 "v" 0 "charge" 1 "way" m4-apply-dir(m.mat [0 0 1]) "broken" false "t" 0 "rings" [])
+defn shade-grip(m): m4-apply(top-of(m) if(gun-of(m).torso [-2.3 2.9 -0.6] [-1.6 0.9 0]))
+defn shade-at(m z): v3-lerp(v3-add(shade-grip(m) v3-scale(z.way 2.6)) v3-add(chest(m) v3-scale(z.way (chest-r(m) + 2.4))) (0.75 * min(1 z.open)))
+
+defn step-shade(s m z0 dt):
+  z =: z0 || new-shade(m)
+  # With nobody there it opens once to show itself.
+  wants =: not(m.down) && not(z.broken) && if(s.foe (away(m s.foe) < 50) (z.t < 3.5))
+  o =: spring(z.open z.v if(wants 1 0.02) if(wants 11 8) if(wants 0.42 0.9) dt)
+  look =: if(s.foe v3-norm(v3-sub(chest(s.foe) chest(m))) m4-apply-dir(m.mat [0 0 1]))
+  # Shut, it hangs with its tip up.
+  way =: v3-norm(v3-lerp(z.way if(wants look [0 1 0.15]) min(1 (dt * 6))))
+  charge =: min(1 (z.charge + (dt * if(z.broken 0.13 0.05))))
+  =>: assoc(z "open" max(0.02 o.0) "v" o.1 "way" way "charge" charge "broken" if(z.broken (charge < 0.7) (z.charge <= 0)) "t" (z.t + dt)
+        "rings" filterv(\(_.age < 0.5) mapv(\(update-in(_ ["age"] + dt)) z.rings)))
+
+# Does the shell pass through the umbrella in this tick, coming from outside?
+defn caught?(c r way dt b):
+  d =: v3-sub(c b.at)
+  t =: clamp(v3-dot(d b.dir) 0 (b.speed * dt * 1.4))
+  =>: (b.side != 0) && (v3-dot(b.dir way) < -0.2) && (v3-dist(v3-add(b.at v3-scale(b.dir t)) c) < r)
+
+defn catch-shells(s dt):
+  z =: s.gear.shade
+  m =: first(s.mechs)
+  if (not(z) || (z.open < 0.6) || empty?(s.shells)):
+    then: s
+    else:
+      c =: shade-at(m z)
+      got =: filterv(partial(caught? c (SHADE-R * z.open) z.way dt) s.shells)
+      left =: filterv(\(not(caught?(c (SHADE-R * z.open) z.way dt _))) s.shells)
+      cost =: apply(+ 0 map(\(0.7 * blast-power(_.blast)) got))
+      z2 =: assoc(z "charge" (z.charge - cost) "v" (z.v - (count(got) * 0.8)) "rings" vec(concat(z.rings map(\(hash-map("at" ring-spot(c z.way _) "age" 0)) got))))
+      =>: if(empty?(got) s
+            assoc(s "shells" left "gear" assoc(s.gear "shade" z2 "heard" conj(s.gear.heard {"sound" "thump" "pitch" 1.7 "volume" 0.5}))))
+defn ring-spot(c way b): v3-add(b.at v3-scale(b.dir max(0 v3-dot(v3-sub(c b.at) b.dir))))
+
+# ---- the clock: it stands where it was put, and everything it does it does on the tick ----
+
+TICK =: 0.5
+ROUND =: 8
+MINUTE =: 0.10472
+WOUND =: 40
+
+defn put-clock(s):
+  m =: first(s.mechs)
+  q =: turn2(m.yaw 4.5 3.5)
+  at =: put-foot(s.heights vector((m.x + q.0) (m.z + q.1)))
+  one =: hash-map("at" at "age" 0 "open" 0 "v" 0 "yaw" m.yaw "vy" 0 "to" m.yaw "n" 0 "hand" 0 "vh" 0 "back" 0 "lift" 0.05)
+  =>: assoc(s "gear" assoc(s.gear "clocks" vec(take-last(3 conj(s.gear.clocks one))) "heard" conj(s.gear.heard {"sound" "thump" "pitch" 1.3 "volume" 0.6})))
+
+defn clock-head(c): v3-add(c.at v3(0 (0.6 + (1.75 * c.open)) 0))
+
+defn step-clock(s dt c):
+  awake =: c.age < WOUND
+  o =: spring(c.open c.v if((awake && (c.age > 0.25)) 1 0) 8 0.38 dt)
+  tick =: floor((c.age / TICK)) != floor(((c.age - dt) / TICK))
+  goal =: if((s.foe && not(s.foe.down)) chest(s.foe) nearest-troop(s 1 c.at.0 c.at.2))
+  d =: if(goal v3-sub(goal clock-head(c)) nil)
+  off =: if(d wrap-angle(clojure::math/atan2(d.0 d.2) - c.to) (0.3 * clojure::math/sin(c.age)))
+  # The hand of a clock moves by whole minutes, and so does the gun.
+  steps =: clamp(floor(((off / MINUTE) + 0.5)) -5 5)
+  to =: if((tick && awake) (c.to + (steps * MINUTE)) c.to)
+  n =: if((tick && awake) inc(c.n) c.n)
+  y =: spring(c.yaw c.vy to 34 0.22 dt)
+  h =: spring(c.hand c.vh n 40 0.2 dt)
+  fires =: tick && awake && some?(goal) && (mod(n ROUND) == 0) && (abs(wrap-angle(c.yaw - (c.to + off))) < 0.3) && (v3-len(d) < 60)
+  lift =: if(d (c.lift + ((clojure::math/atan2(d.1 hyp(d.0 d.2)) - c.lift) * min(1 (dt * 5)))) c.lift)
+  =>: assoc(c "age" (c.age + dt) "open" max(0 o.0) "v" o.1 "to" to "n" n "yaw" y.0 "vy" y.1 "hand" h.0 "vh" h.1 "lift" lift "back" if(fires 1 (c.back * (1 - min(1 (dt * 5))))) "fires" if(fires v3-norm(d) nil))
+
+defn clock-shell(c):
+  dir =: c.fires
+  =>: hash-map("at" v3-add(clock-head(c) v3-scale(dir 1.5)) "side" 0 "gone" 0 "r" 0.16 "blast" 2.4 "speed" 120 "make" nil "look" "clock" "pool" nil "hit" false "dir" dir)
+
+defn step-clocks(s dt):
+  all =: filterv(\(_.age < (WOUND + 1.4)) mapv(partial(step-clock s dt) s.gear.clocks))
+  shots =: filterv(\(_.fires) all)
+  g =: assoc(s.gear "clocks" all "heard" if(empty?(shots) s.gear.heard conj(s.gear.heard {"sound" "shot" "pitch" 1.5 "volume" 0.4})))
+  =>: assoc(s "gear" g "shells" vec(concat(s.shells map(clock-shell shots))))
+
+# ---- all of it, once a tick ----
+
+# Left to itself a mech throws its hook now and then at a foe that keeps away.
+defn hooks-now?(s dt):
+  m =: first(s.mechs)
+  =>: carries?(s "hook") && s.auto && not(s.manual) && some?(s.foe) && not(s.gear.hook) && not(s.foe.down) && not(m.down) && (away(m s.foe) > 13) && (away(m s.foe) < 34) && (mod(s.t 9) < dt)
+
+defn mended(m z dt): if((z && z.mends && not(m.down)) assoc(m "balance" min(1 ((m.balance || 1) + (dt * 0.1)))) m)
+
+# The jet and the crusher both go on the back: whichever is put on takes the other's place.
+defn one-pack(was s):
+  =>: if(not(carries?(s "jet") && carries?(s "maw")) s assoc-in(s ["gear" "on" if(carries?(was "jet") "jet" "maw")] false))
+
+defn work-gear(s00 dt):
+  s0 =: if(carries?(s00 "maw") step-maw(assoc-in(s00 ["gear" "heard"] []) dt) if(s00.gear.maw assoc-in(s00 ["gear" "maw"] nil) s00))
+  s1 =: if(carries?(s0 "maw") s0 assoc-in(s0 ["gear" "heard"] []))
+  s2 =: if((carries?(s1 "hook") && hooks-now?(s1 dt)) throw-hook(s1) s1)
+  s3 =: if(s2.gear.hook step-hook(s2 dt) s2)
+  m =: first(s3.mechs)
+  g =: s3.gear
+  scout =: if(carries?(s3 "scout") step-scout(s3 m g.scout dt) nil)
+  mite =: if(carries?(s3 "mite") step-mite(s3 m g.mite dt) nil)
+  shade =: if(carries?(s3 "shade") step-shade(s3 m g.shade dt) nil)
+  s4 =: assoc(s3 "gear" assoc(g "scout" scout "mite" mite "shade" shade) "mechs" assoc(s3.mechs 0 mended(m mite dt)))
+  s5 =: catch-shells(step-clocks(s4 dt) dt)
+  =>: if((scout && (scout.mark == 1)) light-and-jump(assoc(s5 "shells" mapv(partial(guided s5 dt) s5.shells)) dt) light-and-jump(s5 dt))
+
+# The buttons and keys of the gear. A hook needs a mech that can be pulled.
+defn gear-commands(was ui in):
+  s =: was
+  s =: reduce((fn [s id] if(ui-clicked?(ui str("gear-" id)) assoc-in(s ["gear" "on" id] not(carries?(s id))) s)) s keys(dissoc(SHOPS "clock")))
+  s =: if((asked?(ui in "throw" "q") && duels?(s)) throw-hook(assoc-in(s ["gear" "on" "hook"] true)) s)
+  s =: if(asked?(ui in "clock" "j") put-clock(s) s)
+  s =: if(asked?(ui in "flare" "i") fire-flare(s) s)
+  s =: if((asked?(ui in "jump" "y") && duels?(s)) leap(assoc-in(s ["gear" "on" "jet"] true)) s)
+  s =: one-pack(was s)
+  =>: if((asked?(ui in "bale" ";") && carries?(s "maw")) throw-bale(s) s)
+
+defn gear-panel(ui s):
+  on =: \(hash-map("color" if(carries?(s _) "#b85a1e" "#2c3442")))
+  one =: (fn [ui id x y] ui-button(ui str("gear-" id) vector(x y 76 25) get(SHOPS id).name on(id)))
+  ui =: one(one(one(one(one(one(one(ui "scout" 700 384) "mite" 782 384) "shade" 864 384) "hook" 700 412) "lamp" 782 412) "jet" 864 412) "maw" 700 440)
+  ui =: ui-button(ui "bale" [782 440 158 25] if(s.gear.maw str("丟鋼塊（" s.gear.maw.bales " 塊）") "丟鋼塊") {"disabled" not(s.gear.maw && (s.gear.maw.bales > 0))})
+  ui =: ui-button(ui "clock" [700 474 118 26] "放一座鐘砲")
+  ui =: ui-button(ui "throw" [822 474 118 26] if((s.gear.hook && (s.gear.hook.do != "back")) "放開繩子" "射出繩鉤") {"disabled" not(duels?(s))})
+  =>: ui-button(ui-button(ui "flare" [700 502 118 26] "打照明彈") "jump" [822 502 118 26] "起跳" {"disabled" not(duels?(s))})

@@ -1,0 +1,165 @@
+!ys-0
+
+# The body follows the feet: its height and tilt come from where they stand, it leans over the ones that
+# carry it, and springs make it arrive late. Then each leg is bent to join hip and foot.
+
+# A spring that is `w` quick and `z` stiff against bouncing. Returns [place speed].
+defn spring(x v goal w z dt):
+  a =: (w * w * (goal - x)) - (2 * z * w * v)
+  v2 =: v + (a * dt)
+  =>: vector((x + (v2 * dt)) v2)
+
+# The plane that lies best on the feet, seen from the body: [height under the body, slope to the side,
+# slope to the front]. The 4 keeps it calm where the feet stand close together, as a pair of legs does.
+defn plane-of(m):
+  pts =: mapv(\(foot-local(m get(m.feet _))) m.on)
+  n =: count(pts)
+  mx =: apply(+ map(first pts)) / n
+  my =: apply(+ map(second pts)) / n
+  mz =: apply(+ map(last pts)) / n
+  sxx =: 4 + apply(+ map(\(sq(_.0 - mx)) pts))
+  szz =: 4 + apply(+ map(\(sq(_.2 - mz)) pts))
+  sxz =: apply(+ map(\((_.0 - mx) * (_.2 - mz)) pts))
+  sxy =: apply(+ map(\((_.0 - mx) * (_.1 - my)) pts))
+  szy =: apply(+ map(\((_.2 - mz) * (_.1 - my)) pts))
+  det =: (sxx * szz) - (sxz * sxz)
+  a =: ((sxy * szz) - (szy * sxz)) / det
+  b =: ((szy * sxx) - (sxy * sxz)) / det
+  # A link with one pair of legs can't tell uphill from its feet: its neighbours in the train tell it.
+  =>: if(m.slope vector((my - (a * mx)) a m.slope) vector((my - ((a * mx) + (b * mz))) a b))
+
+defn sq(x): x * x
+
+# A foot in the body's space, turned but not tilted. A swinging one counts by the ground it passes over.
+defn foot-local(m foot):
+  p =: foot.flat
+  q =: turn2((- m.yaw) (p.0 - m.x) (p.2 - m.z))
+  =>: vector(q.0 p.1 q.1)
+
+# How far the middle of the standing feet is from the body, [side front].
+defn support(m):
+  down =: filterv(\(not(get-in(m ["feet" _ "step"]))) m.on)
+  pts =: mapv(\(foot-local(m get(m.feet _))) down)
+  n =: max(1 count(pts))
+  =>: vector((apply(+ map(first pts)) / n) (apply(+ map(last pts)) / n))
+
+# How high the hips may ride so that a foot at the end of its stride is still in reach.
+defn ride-of(m u k):
+  c =: chassis-of(m)
+  r =: reach-of(m)
+  l =: get(c.legs 0)
+  side =: abs((l.out.0 * r))
+  front =: abs((l.out.1 * r)) + (u.stride * 0.5)
+  most =: sqrt(max(1 (sq(r * 0.94) - (sq(side) + sq(front)))))
+  =>: min((r * c.ride * k.stand * u.sag * (m.squat || 1)) most) + (part-of(m).ankle - l.hip.1)
+
+defn body(m u k hs dt):
+  pl =: plane-of(m)
+  sup =: support(m)
+  r =: reach-of(m)
+  w =: 8.5 / u.heft
+  q =: turn2((- m.yaw) m.vx m.vz)
+  speed =: clamp((q.1 / max(0.1 u.speed)) -1.2 1.2)
+  hit =: apply(+ map(\(if(get-in(m ["feet" _ "landed"]) 1 0)) m.on)) / count(m.on)
+  side-hit =: apply(+ map(\(if(get-in(m ["feet" _ "landed"]) foot-side(m _) 0)) m.on)) / count(m.on)
+  # Faster means a little lower, as anything that braces itself.
+  hy =: (pl.0 + ride-of(m u k)) - (0.05 * r * abs(speed))
+  hy =: max(hy (ground(hs m.x m.z) + 1.1))
+  y =: spring(m.y (m.vy - (hit * 1.5 * u.heft)) hy w 0.55 dt)
+  rx =: spring(m.rx m.vrx ((- clojure::math/atan2(pl.2 1)) + ((speed - m.lean) * 0.2)) w 0.45 dt)
+  rz =: spring(m.rz (m.vrz - (side-hit * 0.16 * u.heft)) (clojure::math/atan2(pl.1 1) * 0.9) w 0.45 dt)
+  sx =: spring(m.sx m.vsx clamp((sup.0 * 0.42) (-0.2 * r) (0.2 * r)) (w * 0.9) 0.8 dt)
+  sz =: spring(m.sz m.vsz clamp((sup.1 * 0.12) (-0.1 * r) (0.1 * r)) (w * 0.9) 0.8 dt)
+  lean =: m.lean + ((speed - m.lean) * min(1 ((dt * 2.2) / u.heft)))
+  m2 =: assoc(m "y" y.0 "vy" y.1 "rx" rx.0 "vrx" rx.1 "rz" rz.0 "vrz" rz.1
+          "sx" sx.0 "vsx" sx.1 "sz" sz.0 "vsz" sz.1 "lean" lean)
+  # What isn't soft rings instead: every step and every stop runs through a hard body as a short shake.
+  slower =: max(0 (m.lean - speed))
+  ring =: spring(m.jar (m.vjar - (if(chassis-of(m).hard (((hit * 2.2) + (slower * dt * 14)) * (part-of(m).jar || 1)) 0) * u.heft)) 0 38 0.16 dt)
+  m2 =: assoc(m2 "jar" ring.0 "vjar" ring.1)
+  stiff =: assoc(m "y" (pl.0 + ride-of(m u k)) "vy" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "sx" 0 "vsx" 0 "sz" 0 "vsz" 0 "lean" speed)
+  =>: join-up(if(k.raw stiff m2))
+
+defn foot-side(m i): if((get-in(CHASSIS [m.kind "legs" i "hip" 0]) > 0) 1 -1)
+
+defn matrix-of(m y):
+  off =: turn2(m.yaw m.sx m.sz)
+  =>: m4-compose(vector((m.x + off.0) y (m.z + off.1)) vector(m.rx m.yaw m.rz))
+
+defn ankle-of(m foot): v3-add(foot.at v3-scale(foot.up part-of(m).ankle))
+
+# Where the hips are; then the body is lowered if a leg would not reach, and the walk slows down while a foot
+# trails too far behind (`slack` 1 is no hurry, 0 is stop and wait for it).
+defn join-up(m):
+  mat =: matrix-of(m m.y)
+  r =: reach-of(m) * 0.995
+  hips =: mapv(\(m4-apply(mat get-in(CHASSIS [m.kind "legs" _ "hip"]))) m.on)
+  ankles =: mapv(\(ankle-of(m get(m.feet _))) m.on)
+  drops =: mapv(partial(drop-for r) hips ankles)
+  drop =: apply(max 0 drops)
+  mat2 =: if((drop > 0) matrix-of(m (m.y - drop)) mat)
+  low =: v3(0 (- drop) 0)
+  legs =: mapv((fn [i h a] leg-pose(m mat2 i v3-add(h low) a)) m.on hips ankles)
+  trail =: apply(max 0 mapv(partial(trail-of m r) hips ankles))
+  slack =: clamp(((0.985 - trail) / 0.08) 0.05 1)
+  =>: assoc(m "drop" drop "y" (m.y - drop) "vy" if((drop > 0) min(m.vy 0) m.vy) "slack" slack "mat" mat2 "legs" zipmap(m.on legs))
+
+defn drop-for(r h a):
+  d =: hyp((h.0 - a.0) (h.2 - a.2))
+  =>: (h.1 - a.1) - sqrt(max(0.01 (sq(r) - sq(d))))
+
+# How stretched a leg is whose foot the body is leaving behind: 1 is straight.
+defn trail-of(m r h a):
+  dx =: a.0 - h.0
+  dz =: a.2 - h.2
+  =>: if((((dx * m.vx) + (dz * m.vz)) < 0) (v3-dist(h a) / r) 0)
+
+# Which way a knee points: forward or back, or up and out, or a mix, as the chassis says.
+defn pole-of(m mat i):
+  c =: chassis-of(m)
+  l =: get(c.legs i)
+  s =: c.splay
+  o =: hyp(l.out.0 l.out.1)
+  =>: m4-apply-dir(mat v3((s * (l.out.0 / o)) (1.2 * s) ((s * (l.out.1 / o)) + ((1 - s) * part-of(m).knee))))
+
+defn leg-pose(m mat i hip ankle):
+  p =: part-of(m)
+  =>: assoc(knee-of(hip ankle p.up p.low pole-of(m mat i)) "hip" hip)
+
+# Two bones from hip to ankle with the knee on the pole's side (47-ik.ys does the same in 2D).
+defn knee-of(hip ankle l1 l2 pole):
+  d =: v3-sub(ankle hip)
+  far =: clamp(v3-len(d) (abs(l1 - l2) + 0.01) ((l1 + l2) - 0.0001))
+  dir =: v3-norm(d)
+  a =: ((sq(l1) - sq(l2)) + sq(far)) / (2 * far)
+  h =: sqrt(max(0 (sq(l1) - sq(a))))
+  side =: v3-norm(v3-sub(pole v3-scale(dir v3-dot(pole dir))))
+  =>: hash-map("knee" v3-add(hip v3-add(v3-scale(dir a) v3-scale(side h))) "ankle" v3-add(hip v3-scale(dir far)) "side" side)
+
+# ---- a mech ----
+
+defn new-mech(kind part gun lift x z hs): new-with(kind part gun "none" lift x z hs)
+
+defn new-with(kind part gun arm lift x z hs): new-hands(kind part gun arm 2 lift x z hs)
+
+defn new-hands(kind part gun arm hands lift x z hs):
+  on =: vec(range(count(get-in(CHASSIS [kind "legs"]))))
+  m =: hash-map("kind" kind "part" part "gun" gun "arm" arm "hands" hands "make" house("rock") "share" 1 "jar" 0 "vjar" 0 "using" 0 "lift" lift "kick" [0 0 0] "on" on "near" neighbours(kind part on) "x" x "z" z "cx" x "cz" z "yaw" 0 "w" 0 "vx" 0 "vz" 0 "aim" 0
+         "y" 0 "vy" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "sx" 0 "vsx" 0 "sz" 0 "vsz" 0 "lean" 0 "slack" 1 "head" 0 "vhead" 0 "el" 0 "vel" 0
+         "wy" 0 "vwy" 0 "wp" 0 "vwp" 0 "back" 0 "load" 0 "float" if(lift 1 0) "vfloat" 0 "fell" false "order" false
+         "feet" {} "way" 0 "hold" 0.6)
+  =>: settle(m hs)
+
+# Stands a mech up where it is, with its feet on the ground: at the start, and after its parts change.
+defn settle(m0 hs):
+  m =: made(m0)
+  feet =: into({} mapv(\(vector(_ fresh-foot(m hs _))) m.on))
+  m2 =: assoc(m "feet" feet "near" neighbours(m.kind m.part m.on))
+  m3 =: join-up(assoc(m2 "y" (plane-of(m2).0 + ride-of(m2 tune(m2 KNOBS) KNOBS))))
+  m4 =: if(armed?(m3) assoc(m3 "tip" m4-apply(turret-mat(m3) gun-of(m3).mast) "vtip" [0 0 0]) m3)
+  =>: assoc(m4 "arms" new-arms(m4))
+
+# goal: the point the gun is to look at, or nil for straight ahead.
+defn step-mech(m k want goal hs dt):
+  u =: tune(m k)
+  =>: cond(m.down step-down(m u k hs dt) m.leap gun(step-leap(recover(m dt) u k want hs dt) u goal hs dt) true gun(body(walk(recover(steer(m u want dt) dt) u k hs dt) u k hs dt) u goal hs dt))

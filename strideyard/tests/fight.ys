@@ -1,0 +1,59 @@
+!ys-0
+
+# Two that fight: a blow makes a mech step after its own body, takes its balance, and with none left it goes over
+# and gets up again. Then the whole thing by itself.
+
+HS =: heights-of(1)
+DT =: 1 / 60.0
+stand =: nth(iterate(\(step-mech(_ KNOBS [0 0] nil HS DT)) new-hands("box" "heavy" "torso" "mixed" 2 true 0 0 HS)) 120)
+defn after(m n): vec(take(n iterate(\(step-mech(_ KNOBS [0 0] nil HS DT)) m)))
+defn hit(m power): struck(m [0 0 -1] power tune(m KNOBS).own)
+defn steps(all): count(filter(\(some(\(_.landed) vals(_.feet))) all))
+defn up-of(m): get(m.mat 5)
+
+light =: after(hit(stand 0.42) 150)
+heavy =: after(hit(hit(stand 0.6) 0.6) 330)
+lying =: get(heavy 100)
+last-one =: last(heavy)
+four =: after(hit(new-hands("four" "std" "twin" "none" 2 true 0 0 HS) 1.5) 330)
+
+# Knocked over while its own shot still pushes it back, it stays where it fell.
+blasted =: after(hit(assoc(stand "kick" [0 -20]) 1.5) 330)
+
+# In the yard: the foe comes, both fight, and somebody goes over.
+s0 =: test-step(test-init(1) {"pressed" ["5"]})
+s1 =: test-run(s0 [{} {"pressed" ["b"]}])
+all =: vec(take(170 iterate(\(test-idle(_ 20)) s1)))
+end =: last(all)
+gone =: test-run(end [{} {"pressed" ["b"]}])
+worm =: test-run(s1 [{} {"pressed" ["4"]}])
+
+# From the seat: a tap on the foe keeps the aim and the eyes on it while it moves.
+seat =: test-idle(test-run(s1 [{} {"pressed" ["c"]}]) 30)
+where =: cam3-project(camera(seat) chest(seat.foe) 960 540)
+press =: \(hash-map("mouse" hash-map("x" where.0 "y" where.1 "down" _ "pressed" _ "released" not(_))))
+locked =: test-idle(test-run(seat [press(true) press(false)]) 200)
+fallen =: assoc-in(seat ["mechs" 0] hit(first(seat.mechs) 2))
+sky =: test-idle(fallen 90)
+
+=>: check(
+  truthy("a blow pushes it back" \(_ < -0.5) last(light).z)
+  truthy("and it steps to stay up" pos? steps(light))
+  truthy("a lighter blow than its balance leaves it standing" nil? last(light).down)
+  truthy("balance comes back" \(_ > 0.6) last(light).balance)
+  truthy("with none left it goes over" \(_ < 0.4) up-of(lying))
+  truthy("and lies near the ground, not in it" \((_ > 0.8) && (_ < 3.5)) (lying.y - ground(HS lying.x lying.z)))
+  truthy("legs stay joined to their feet on the way" \(_ < 0.06) apply(max for([m heavy i m.on] v3-dist(get-in(m ["legs" i "ankle"]) ankle-of(m get(m.feet i))))))
+  truthy("it gets up" \(_ > 0.95) up-of(last-one))
+  expect("with its balance back" [last-one.down last-one.balance] [nil 1])
+  truthy("four legs only sink" \(_ > 0.8) apply(min map(up-of four)))
+  truthy("the push of its own shot ends when it goes over" \(_ < 8) apply(max for([m blasted f vals(m.feet)] hyp((f.at.0 - stand.x) (f.at.2 - stand.z)))))
+  expect("a foe comes, on the other side" [s1.foe.side count(s1.mechs)] [1 1])
+  truthy("they come closer" \(_ < 25) away(first(end.mechs) end.foe))
+  truthy(str("in under a minute somebody goes over " end.score) pos? apply(+ end.score))
+  truthy("they are never in one another" \(_ > 4.5) apply(min map(\(if((_.foe.down || get-in(_ ["mechs" 0 "down"])) 9 away(first(_.mechs) _.foe))) all)))
+  expect("B sends it away" gone.foe nil)
+  expect("a centipede fights nobody" worm.foe nil)
+  truthy("a tap keeps the aim on it" true? locked.lock)
+  truthy("and the eyes" \(_ < 0.02) abs(wrap-angle(locked.pilot.to.0 - eyes-to(locked.pilot.eye chest(locked.foe)).0)))
+  truthy("lying on its back the pilot sees the sky" \(_ > 0.6) cam3-forward(camera(sky)).1))

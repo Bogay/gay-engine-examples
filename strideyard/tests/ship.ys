@@ -1,0 +1,130 @@
+!ys-0
+
+# The ship: on its lift it keeps off the ground, with the lift off it walks, and it changes from one to the other.
+
+box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
+# [the last state, what each tick had of the ship]: all the states whole would take a gigabyte.
+defn slim(s): hash-map("ship" assoc(s.ship "guns" mapv(\(hash-map("seat" _.seat "fired" _.fired)) s.ship.guns)) "heights" small-ground(s.heights))
+defn go-on(a _): let([s test-idle(a.0 1)] vector(s conj(a.1 slim(s))))
+defn run(s n): reduce(go-on vector(s vector(slim(s))) range(n))
+called =: test-step(box {"pressed" ["0"]})
+flown =: run(called 1700)
+flight =: flown.1
+sank =: run(test-step(flown.0 {"pressed" ["9"]}) 2400)
+sinking =: sank.1
+rising =: run(test-step(sank.0 {"pressed" ["9"]}) 1150).1
+
+defn clear-of(s): s.ship.y - ground(s.heights s.ship.x s.ship.z)
+defn tilt(b): max(abs(b.rx) abs(b.rz))
+defn most(f ss): apply(max map(f ss))
+defn least(f ss): apply(min map(f ss))
+
+# How far a foot that stands moves between two ticks, and how far the ship goes meanwhile.
+defn stood(a b): for([i range(SHIP-LEGS) :when ((get(a.feet i).do == "stand") && (get(b.feet i).do == "stand"))] v3-dist(get(a.feet i).at get(b.feet i).at))
+slides =: apply(max 0 mapcat(\(stood(_1.ship _2.ship)) sinking drop(1 sinking)))
+walked =: drop(1350 sinking)
+
+# Two feet beside each other that are both in the air.
+defn both-up(b): filterv(\((get(b.feet _).do == "step") && some(partial(up? b) beside-foot(_))) range(SHIP-LEGS))
+defn up?(b i): get(b.feet i).do == "step"
+
+defn reaches(b i):
+  hip =: m4-apply(b.mat ship-hip(i))
+  =>: v3-dist(hip v3-add(get(b.feet i).at [0 0.9 0])) / (leg-size(b i) * (SHIP-UP + SHIP-LOW))
+stretched =: apply(max mapcat(\(map(partial(reaches _.ship) range(SHIP-LEGS))) walked))
+
+# ---- nothing goes through anything else ----
+
+# A point of the world as the hull sees it.
+defn aboard(b p):
+  a =: b.mat
+  d =: v3-sub(p v3(a.12 a.13 a.14))
+  =>: v3(v3-dot(d v3(a.0 a.1 a.2)) v3-dot(d v3(a.4 a.5 a.6)) v3-dot(d v3(a.8 a.9 a.10)))
+defn line(a b n): mapv(\(v3-lerp(a b (_ / (1.0 * n)))) range((n + 1)))
+defn bones(b i):
+  k =: ship-leg(b i)
+  =>: hash-map("thigh" mapv(partial(aboard b) line(k.hip k.knee 7)) "shin" mapv(partial(aboard b) line(k.knee k.ankle 8)))
+defn beyond(v half): max(0 (abs(v) - half))
+defn to-engine(p e): hyp(max(0 (hyp((p.0 - e.0) (p.2 - e.2)) - 3.5)) beyond((p.1 - e.1) 1.15)) - 1
+# The three layers of the hull: [half its width, how low, how high].
+defn to-hull(p): apply(min map(\(hyp(beyond(p.0 _.0) max(0 (_.1 - p.1) (p.1 - _.2)))) [[7 -2 1.2] [5.25 -4.8 -1.9] [2.75 -7.3 -4.6]])) - 0.8
+defn between(p q): apply(min for([a p c q] v3-dist(a c))) - 1.8
+defn tightest(s):
+  b =: s.ship
+  legs =: mapv(partial(bones b) range(SHIP-LEGS))
+  all =: mapv(\(vec(concat(_.thigh _.shin))) legs)
+  =>: vector(apply(min for([p apply(concat all) e ENGINES] to-engine(p e)))
+        apply(min for([l legs p concat(drop(3 l.thigh) l.shin)] to-hull(p)))
+        apply(min for([i range((SHIP-LEGS - 2))] between(get(all i) get(all (i + 2)))))
+        apply(min for([i range(0 SHIP-LEGS 2)] between(get(all i) get(all (i + 1))))))
+defn every-nth(n ss): keep-indexed(\(if((mod(_1 n) == 0) _2 nil)) ss)
+looked =: mapv(tightest every-nth(20 concat(take-last(60 flight) sinking rising)))
+defn room(k): apply(min map(\(get(_ k)) looked))
+
+foe =: test-idle(test-step(flown.0 {"pressed" ["b"]}) 40)
+battle =: run(foe 500).1
+# The guns are told to look low on every side, one after the other, while they turn past the engines and the tower.
+TOWER =:: [[0, 2.4, -3, 4.2, 1.2, 6], [0, 4.6, -1.6, 3.2, 1.1, 4], [0, 9, -1, 2.5, 5, 2.7], [0, 3.4, -9.5, 1.3, 2.5, 1.3], [0, 3.4, -13.4, 1.3, 2.5, 1.5]]
+defn to-box(p t): hyp(hyp(beyond((p.0 - t.0) t.3) beyond((p.1 - t.1) t.4)) beyond((p.2 - t.2) t.5))
+defn to-deck(p): min(to-box(p [0 -1 4 6.5 2.2 26]) to-box(p [0 0 -27.5 6.8 3.3 5]))
+defn pipe-line(b m):
+  z =: gun-muzzle(m)
+  start =: if(giant?(m) first(barrel(m)) v3-sub(z.at v3-scale(z.dir 1.6)))
+  =>: mapv(partial(aboard b) line(start z.at 12))
+defn barrel-room(b):
+  free =: (fn [m] let([pts pipe-line(b m) thick get({"giant" 1.3 "rings" 1.1 "twin" 0.3} m.gun)]
+    (apply(min for([p pts] min(apply(min map(\(to-engine(p _) + 1) ENGINES)) apply(min map(partial(to-box p) TOWER)) to-deck(p)))) - thick)))
+  =>: apply(min map(free b.guns))
+defn look-to(a _):
+  s =: a.0
+  t =: s.ship.t * 0.35
+  at =: v3(((BIG * s.ship.x) + (130 * clojure::math/sin(t))) 0 ((BIG * s.ship.z) + (130 * clojure::math/cos(t))))
+  n =: test-idle(assoc(s "manual" true "target" at) 6)
+  =>: vector(n conj(a.1 barrel-room(n.ship)))
+swept =: reduce(look-to vector(flown.0 []) range(190)).1
+closest =: apply(min swept)
+
+# A click far off: the big guns shoot there, whatever is in the way of their barrels.
+told =: test-idle(assoc(flown.0 "manual" true "target" [60 0 -170]) 1)
+defn hits-of(s): map(\(hyp((_.at.0 - 60) (_.at.2 + 170))) filter(\(_.blast > 20) s.bursts))
+salvo =: mapcat(hits-of take(900 iterate(\(test-idle(_ 1)) ship-told(assoc(told "ordered" true)))))
+
+# The mouse over far ground only moves the aim of the mech's own gun. A click is an order for the ship too.
+aimed =: assoc(flown.0 "manual" true "target" [60 0 -170])
+defn mouse-at(x more): hash-map("mouse" merge(hash-map("x" x "y" 300 "dx" 9 "dy" 0) more))
+hovered =: test-run(aimed mapv(\(mouse-at((400 + (9 * _)) {})) range(12)))
+clicked =: test-run(aimed [mouse-at(400 {"down" true "pressed" true}) mouse-at(400 {"released" true})])
+defn big-orders(s): count(filter(\(_.order || (_.load > 0)) s.ship.guns))
+
+gone =: test-step(flown.0 {"pressed" ["0"]})
+
+up =: drop(1000 flight)
+low =: map(clear-of walked)
+=>: check(
+  expect("nothing is there until it is called, and it leaves when it is told" [some?(box.ship) some?(called.ship) some?(gone.ship)] [false true false])
+  truthy(str("on its lift it keeps over the ground, at least " least(clear-of up)) \(_ > 17) least(clear-of up))
+  truthy(str("and it doesn't fly off, at most " most(clear-of up)) \(_ < 36) most(clear-of up))
+  truthy("it leans, but only a little" \(_ < 0.2) most(\(tilt(_.ship)) up))
+  truthy("it stays in the yard" \(_ < 75) most(\(hyp(_.ship.x _.ship.z)) up))
+  truthy("and gets somewhere" \(_ > 20) hyp((last(flight).ship.x - called.ship.x) (last(flight).ship.z - called.ship.z)))
+  truthy("all its feet are folded while it hovers" identity every?(\(_.do == "fold") last(flight).ship.feet))
+  truthy(str("with the lift off it stands on its legs, at " apply(max low)) \(_ < 17) apply(max low))
+  truthy("without lying on the sand" \(_ > 7) apply(min low))
+  truthy("and walks" \(_ > 1) last(sinking).ship.go)
+  truthy(str("most of its feet stand, at least " least(\(standing(_.ship)) walked)) \(_ > 8) least(\(standing(_.ship)) walked))
+  truthy(str("a foot that stands doesn't move " slides) \(_ < 0.001) slides)
+  expect("feet beside each other are never in the air together" count(mapcat(\(both-up(_.ship)) sinking)) 0)
+  truthy(str("its legs are long enough for every step " stretched) \(_ < 1) stretched)
+  truthy("it rises again when the lift comes on" \(_ > 17) clear-of(last(rising)))
+  truthy("and folds its feet" identity every?(\(_.do == "fold") last(rising).ship.feet))
+  truthy(str("its legs keep clear of the engines, by " room(0)) \(_ > 0) room(0))
+  truthy(str("and of the hull, by " room(1)) \(_ > 0) room(1))
+  truthy(str("a leg keeps clear of the ones beside it, by " room(2)) \(_ > 0) room(2))
+  truthy(str("and of the one across, by " room(3)) \(_ > 0) room(3))
+  truthy(str("its barrels keep clear of the engines, the tower and the deck, by " closest) \(_ > 0) closest)
+  truthy("the mouse moves the aim" \(_ != aimed.target) hovered.target)
+  expect("and orders nothing from the ship" big-orders(hovered) big-orders(aimed))
+  truthy("a click does" \(_ > big-orders(aimed)) big-orders(clicked))
+  truthy(str("a shell of its big guns lands where it was told to " vec(salvo)) \(some(\(_ < 25) _)) salvo)
+  truthy("its small guns shoot at the foe by themselves" some? some(\(some(\((_.seat.0 != 0) && _.fired) _.ship.guns)) battle))
+  expect("and at nothing when there is no foe" some(\(some(\(_.fired) _.ship.guns)) flight) nil))

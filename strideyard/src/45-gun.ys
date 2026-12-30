@@ -1,0 +1,141 @@
+!ys-0
+
+# The gun on top (GUNS in src/10-parts.ys).
+# It turns and lifts as quickly as its part allows. A shot leaves along the barrel as it stands, not
+# toward where it was told, and it won't fire until the barrel has come round.
+
+defn floating(m): if(giant?(m) (1.5 * m.float) 0)
+
+
+defn turret-mat(m):
+  if gun-of(m).torso:
+    then: m4-mul(m.mat m4-compose(vector(0 (0.8 + m.jar) (m.back * -0.25)) vector((m.jar * 0.35) (m.head - m.yaw) 0)))
+    else: m4-mul(m.mat m4-compose(vector(0 (0.8 + floating(m)) 0) vector(if(giant?(m) 0 (- m.el)) (m.head - m.yaw) 0)))
+
+defn from-angles(y p): vector((clojure::math/sin(y) * clojure::math/cos(p)) clojure::math/sin(p) (clojure::math/cos(y) * clojure::math/cos(p)))
+
+# The barrel's joints from the turret to the muzzle, in the world. Its far end follows late, so it bends.
+SECTIONS =: 4
+defn barrel(m):
+  g =: gun-of(m)
+  t =: turret-mat(m)
+  one =: g.long / SECTIONS
+  start =: m4-apply(t v3-sub(g.trunnion v3-scale(from-angles(0 m.el) (m.back * g.back))))
+  =>: reduce(partial(bend-on m t one) vector(start) range(SECTIONS))
+
+defn bend-on(m t one pts i):
+  share =: (i * 0.4)
+  dir =: m4-apply-dir(t from-angles((share * (m.wy - m.head)) (m.el + (share * (m.wp - m.el)))))
+  =>: conj(pts v3-add(last(pts) v3-scale(dir one)))
+
+# What a shot of this mech is like now: a torso shoots with the arm whose turn it is, and that has a maker.
+defn shot-of(m):
+  g =: gun-of(m)
+  make =: if(g.torso get-in(m ["arms" m.using "make"]) nil)
+  =>: if(make merge(g barrel-of(make)) g)
+
+# The arms that shoot, by number. A torso fires them in turn; `using` is the one whose turn it was.
+defn cannons(m): filterv(\(get-in(m ["arms" _ "part"]) == "cannon") range(count(m.arms)))
+defn next-cannon(m):
+  all =: cannons(m)
+  =>: first(concat(filter(\(_ > m.using) all) all))
+
+defn muzzle(m): if(gun-of(m).torso arm-muzzle(m) gun-muzzle(m))
+
+defn arm-muzzle(m):
+  pts =: get-in(m ["arms" m.using "pts"])
+  dir =: v3-norm(v3-sub(get(pts 2) get(pts 1)))
+  =>: hash-map("at" v3-add(get(pts 2) v3-scale(dir 1.2)) "dir" dir)
+
+defn gun-muzzle(m):
+  g =: gun-of(m)
+  t =: turret-mat(m)
+  =>: if(giant?(m)
+        hash-map("at" last(barrel(m)) "dir" v3-norm(v3-sub(get(barrel(m) 4) get(barrel(m) 3))))
+        hash-map("at" m4-apply(t v3-add(g.trunnion v3(0 0 g.long))) "dir" m4-apply-dir(t [0 0 1])))
+
+# The turn and lift that point the barrel at `goal`: [world yaw, lift].
+defn look-at(m u goal):
+  g =: gun-of(m)
+  if (u.strain > 2):
+    # The legs have given way, and the barrel lies where it falls.
+    then: vector(m.head g.low)
+    else: if(goal look-from(m g goal) vector((m.yaw + wrap-angle(m.aim - m.yaw)) 0.06))
+
+defn look-from(m g goal):
+  a =: m.mat
+  p =: m4-apply(a v3(0 (0.8 + floating(m) + g.trunnion.1) 0))
+  d =: v3-sub(goal p)
+  # The body leans, so the direction is turned into its own space first.
+  x =: v3-dot(d v3(a.0 a.1 a.2))
+  y =: v3-dot(d v3(a.4 a.5 a.6))
+  z =: v3-dot(d v3(a.8 a.9 a.10))
+  =>: vector((m.yaw + clojure::math/atan2(x z)) clamp(clojure::math/atan2(y hyp(x z)) (m.dips || g.low) g.high))
+
+# How low the barrel can go before its muzzle is in the ground.
+defn lowest(m hs):
+  g =: gun-of(m)
+  t =: turret-mat(m)
+  hold =: m4-apply(t g.trunnion)
+  far =: m4-apply-dir(t [0 0 1])
+  end =: v3-add(hold v3-scale(far g.long))
+  =>: clojure::math/atan2(((ground(hs end.0 end.2) + 0.9) - end.1) g.long)
+
+defn gun(m u goal hs dt): if(armed?(m) gun-on(m u goal hs dt) m)
+
+defn gun-on(m u goal hs dt):
+  g =: gun-of(m)
+  look =: look-at(m u goal)
+  to =: vector(look.0 max(look.1 lowest(m hs)))
+  off =: wrap-angle(to.0 - m.head)
+  w =: if(m.lift g.slew.0 g.slew.1) * (m.turn || 1)
+  h =: spring(m.head m.vhead (m.head + clamp(off -1 1)) w 0.8 dt)
+  e =: spring(m.el m.vel to.1 (w * 1.2) 0.8 dt)
+  wy =: spring(m.wy m.vwy h.0 13 0.12 dt)
+  wp =: spring(m.wp m.vwp e.0 13 0.12 dt)
+  # Without its lift the gun drops onto the hull. The hull feels it when it lands.
+  f =: if(m.lift spring(m.float m.vfloat 1 3 0.7 dt) fall(m.float m.vfloat dt))
+  hits =: (f.0 == 0) && (m.float > 0) && giant?(m)
+  back =: m.back * (1 - min(1 (dt * 1.7)))
+  m2 =: assoc(m "head" h.0 "vhead" h.1 "el" e.0 "vel" e.1 "wy" wy.0 "vwy" wy.1 "wp" wp.0 "vwp" wp.1
+          "float" f.0 "vfloat" f.1 "fell" hits "vy" if(hits (m.vy - 7) m.vy) "vrx" if(hits (m.vrx + 0.5) m.vrx)
+          "back" back "load" max(0 (m.load - dt)) "fired" nil)
+  m3 =: aerial(m2 dt)
+  ready =: (abs(off) < 0.04) && (abs((to.1 - e.0)) < 0.04) && (m2.load == 0)
+  =>: if((m.order && ready) fire(m3 u goal) m3)
+
+defn fire(m u goal):
+  i =: if(gun-of(m).torso next-cannon(m) 0)
+  =>: if(i kick-arm(shoot(assoc(m "using" i) u goal)) assoc(m "order" false))
+
+# The arm that fired is thrown back by its own shot.
+defn kick-arm(m):
+  =>: if(gun-of(m).torso update-in(m ["arms" m.using "vh"] v3-add v3-scale(m.fired.dir (shot-of(m).push * -0.137))) m)
+
+defn fall(y v dt):
+  v2 =: v - (16 * dt)
+  y2 =: y + (v2 * dt)
+  =>: if((y2 <= 0) vector(0 0) vector(y2 v2))
+
+# A barrel can't point as low as the ground close by. The shell bends there by itself: a shot lands where it was aimed.
+defn homed(z goal):
+  to =: if(goal v3-norm(v3-sub(goal z.at)) z.dir)
+  =>: if((v3-dot(to z.dir) > 0.9) assoc(z "dir" to) z)
+
+# The kick is the gun's push over what the mech weighs: the lighter it stands, the farther it is thrown.
+defn shoot(m u goal):
+  g =: shot-of(m)
+  z =: homed(muzzle(m) goal)
+  v =: (g.push * (part-of(m).slip || 1)) / u.own
+  d =: turn2((- m.yaw) z.dir.0 z.dir.2)
+  hard =: min(1 (v / 11))
+  =>: assoc(m "kick" v3((- (z.dir.0 * v)) (- (z.dir.2 * v)) 0) "order" false "load" g.reload "back" 1 "fired" z
+        "vy" (m.vy - (5 * hard)) "vrx" (m.vrx - (d.1 * hard * 1.7)) "vrz" (m.vrz + (d.0 * hard * 1.7))
+        "vsx" (m.vsx - (d.0 * hard * 7)) "vsz" (m.vsz - (d.1 * hard * 7)) "vwp" (m.vwp + (4 * hard)))
+
+# The aerial is a spring from its root, and always late.
+defn aerial(m dt):
+  top =: m4-apply(turret-mat(m) gun-of(m).mast)
+  pull =: v3-sub(v3-scale(v3-sub(top m.tip) 130) v3-scale(m.vtip 2.6))
+  v =: v3-add(m.vtip v3-scale(pull dt))
+  =>: assoc(m "tip" v3-add(m.tip v3-scale(v dt)) "vtip" v)

@@ -1,0 +1,120 @@
+!ys-0
+
+# The pack of 鐵胃回收: what its machines on wheels do (src/78-salvage.ys), small enough for a mech's back. Its ring lifts any wreck
+# that lies near, the drums press it into a bale, and what is left over mends the mech a little. The ring can also throw a bale: a slow,
+# heavy shell that goes up and comes down on its mark. It takes the place of the jet pack.
+
+PACK =: 4
+MAW-FAR =: 26
+CHEW =: 2.6
+MAW-MOUTH =:: [0, 0.2, -1.7]
+CRADLES =:: [[-1.3, -0.35], [1.3, -0.35], [-1.3, 0.4], [1.3, 0.4]]
+
+defn new-maw(): hash-map("food" nil "t" 0 "bales" 2 "work" 0 "turn" 0 "wait" 1.5 "aim" 3.14159 "lift" -0.7 "kick" 0)
+defn maw-mat(m): shifted(top-of(m) if(gun-of(m).torso [0 2.3 -2.55] vector(0 if((m.kind == "grub") 1.9 0.9) (get({"four" -2.9 "eight" -3.7 "bug" -2.9} m.kind) || -1.75))))
+
+# Its joint on top of the pack, and the ring at the end of its arm.
+RING-ARM =: 2.3
+defn ring-joint(m): shifted(maw-mat(m) [0 1.05 -0.35])
+defn ring-mat(m z): m4-mul(ring-joint(m) m4-compose([0 0 0] vector(0 z.aim 0)))
+defn ring-tip(m z): m4-apply(m4-mul(ring-mat(m z) m4-compose([0 0 0] vector(z.lift 0 0))) v3(0 0 RING-ARM))
+
+# A place in the world as it lies from a joint that is only moved and turned.
+defn as-seen-from(mat p):
+  d =: v3-sub(p m4-apply(mat [0 0 0]))
+  =>: v3(v3-dot(d m4-apply-dir(mat [1 0 0])) v3-dot(d m4-apply-dir(mat [0 1 0])) v3-dot(d m4-apply-dir(mat [0 0 1])))
+
+# ---- wrecks ----
+
+# What lies near and has cooled for a moment, whether the troops still count it or not.
+defn wrecks-near(s m):
+  =>: filterv(\(hyp((_.x - m.x) (_.z - m.z)) < MAW-FAR) concat(s.salvage.heaps if(s.troops filter(\(_.dead && (_.dead > 2.5)) s.troops.units) [])))
+defn taken-away(s u):
+  rest-of =: (fn [us] filterv(\(_.id != u.id) us))
+  s2 =: assoc-in(s ["salvage" "heaps"] rest-of(s.salvage.heaps))
+  =>: if(s.troops assoc-in(s2 ["troops" "units"] rest-of(s2.troops.units)) s2)
+
+# Where the wreck is on its way from the ground into the mouth, and how much is left of it.
+defn chewed(m z):
+  k =: z.t / CHEW
+  a =: smooth(clamp((k / 0.75) 0 1))
+  u =: z.food
+  p =: v3-add(v3-lerp(v3(u.x u.y u.z) m4-apply(maw-mat(m) MAW-MOUTH) a) v3(0 (3.4 * clojure::math/sin((3.14159 * a))) 0))
+  =>: assoc(u "x" p.0 "y" p.1 "z" p.2 "yaw" (u.yaw + (a * 2.5)) "rx" (u.rx * (1 - a)) "size" (1 - (0.9 * smooth(clamp(((k - 0.4) / 0.6) 0 1)))))
+
+# ---- throwing ----
+
+defn bale-mark(s m):
+  ahead =: m4-apply(m.mat [0 0 38])
+  =>: cond((s.foe && not(s.foe.down)) chest(s.foe) (s.manual && s.target) s.target true (nearest-troop(s 1 m.x m.z) || v3(ahead.0 ground(s.heights ahead.0 ahead.2) ahead.2)))
+defn throw-bale(s):
+  z =: s.gear.maw
+  m =: first(s.mechs)
+  if not(z && (z.bales > 0) && (z.wait <= 0) && not(m.down)):
+    then: s
+    else:
+      at =: ring-tip(m z)
+      one =: lobbed(hash-map("at" at "side" 0 "gone" 0 "r" 0.5 "blast" 5 "speed" 46 "look" "bale" "make" nil "pool" nil "hit" false) bale-mark(s m))
+      =>: assoc(s "shells" conj(vec(s.shells) one) "gear" assoc(s.gear "maw" assoc(z "bales" (z.bales - 1) "wait" 1.2 "kick" 1) "heard" conj(vec(s.gear.heard) {"sound" "whoosh" "pitch" 0.7 "volume" 0.6})))
+
+# Left to itself it throws one every few seconds at whom it fights.
+defn throws-now?(s m z):
+  foe =: if((s.foe && not(s.foe.down)) chest(s.foe) nearest-troop(s 1 m.x m.z))
+  =>: s.auto && not(s.manual) && (z.wait <= -3.5) && foe && (hyp((foe.0 - m.x) (foe.2 - m.z)) < 90) && (hyp((foe.0 - m.x) (foe.2 - m.z)) > 12)
+
+# ---- a tick later ----
+
+defn step-maw(s dt):
+  m =: first(s.mechs)
+  z0 =: s.gear.maw || new-maw()
+  near =: if((nil?(z0.food) && (z0.bales < PACK) && (z0.wait <= 0) && not(m.down)) wrecks-near(s m) [])
+  pick =: if(empty?(near) nil apply(min-key \(hyp((_.x - m.x) (_.z - m.z))) near))
+  s1 =: if(pick taken-away(s pick) s)
+  z =: if(pick assoc(z0 "food" pick "t" 0) assoc(z0 "t" (z0.t + dt)))
+  done =: z.food && (z.t >= CHEW)
+  # The ring points at what it holds, and else back and up, out of the way of the gun.
+  p =: if(z.food chewed(m z) nil)
+  way =: if(p as-seen-from(ring-joint(m) v3(p.x (p.y + 1.6) p.z)) nil)
+  aim =: if(way clojure::math/atan2(way.0 way.2) 3.14159)
+  # Under a giant turret there is only room for it to lie flat.
+  high =: if(giant?(m) -0.12 1.1)
+  lift =: if(way clamp((- clojure::math/atan2(way.1 max(0.5 hyp(way.0 way.2)))) (- high) 0.5) (high * -0.65))
+  soft =: min(1 (dt * 7))
+  work =: z.work + clamp((if((z.food && (z.t > 1)) 1 0) - z.work) (dt * -1.2) (dt * 2.5))
+  z2 =: assoc(z "aim" wrap-angle(z.aim + (wrap-angle(aim - z.aim) * soft)) "lift" (z.lift + ((lift - z.lift) * soft)) "work" work "wait" (z.wait - dt) "kick" (z.kick * (1 - soft))
+          "turn" mod((z.turn + (dt * (0.5 + (11 * work)))) 628.318) "food" if(done nil z.food) "bales" if(done (z.bales + 1) z.bales))
+  s2 =: assoc-in(s1 ["gear" "maw"] z2)
+  s3 =: if(done assoc(s2 "mechs" assoc(s2.mechs 0 assoc(m "balance" min(1 ((m.balance || 1) + 0.25)))) "gear" assoc(s2.gear "heard" vec(concat(s2.gear.heard [{"sound" "thump" "pitch" 0.7 "volume" 0.6} {"sound" "creak" "pitch" 0.6 "volume" 0.5}])))
+              "dust" vec(take-last(150 concat(s2.dust puffs(m4-apply(maw-mat(m) MAW-MOUTH) 5 2 0.5 0.9 0.4))))) s2)
+  =>: if(throws-now?(s3 m z2) throw-bale(s3) s3)
+
+# ---- what it looks like ----
+
+defn maw-mesh():
+  =>: name-mesh("maw" vec(concat(
+        vector(cut-plate(1.7 CHAR 0 [[0.3 -0.7] [0.3 0.6] [0.0 0.95] [-0.7 0.95] [-0.85 0.7] [-0.75 -0.75] [-0.2 -0.95]]) boxy(1.72 0.09 0.1 0.02 [1 0.62 0.2] [0 0.7 0.24]) boxy(1.1 0.5 0.3 0.06 CHAR-LOW [0 0 0.4]) rod(0.42 0.16 DARK [0 1.0 -0.35] "y"))
+        for([x [-1, 1]] cut-plate(0.14 CHAR-LOW (x * 0.85) [[-0.5 -0.9] [-0.5 0.95] [-1.2 0.85] [-1.55 0.25] [-1.45 -0.75]])) for([x [-1, 1]] cut-plate(0.16 SAFETY (x * 0.86) [[-1.15 0.86] [-1.12 0.7] [-1.42 0.2] [-1.56 0.25]]))
+        for([x [-1, 1]] cut-plate(0.2 BONE (x * 0.8) [[0.32 -0.5] [0.32 0.55] [-0.02 0.82] [-0.4 0.82] [-0.4 -0.5]]))
+        for([p CRADLES] boxy(0.5 0.08 0.5 0.03 DARK v3((p.0 * 1.0) (p.1 - 0.33) -0.2))) for([p CRADLES] boxy(0.5 0.1 0.14 0.03 STEEL v3((p.0 * 0.8) (p.1 - 0.34) -0.2))))))
+MAW-DRUMS =:: [[0.42, -0.98, 1], [-0.32, -0.92, -1]]
+defn halo-mesh(): name-mesh("maw-halo" vector(vector(flat-ring(0.88 1.0 0.06 [1 1 1]) {})))
+defn sized(k): m4-compose([0 0 0] [0 0 0] vector(k k k))
+
+# at: the pack's own place; joint: the ring's.
+defn draw-pack(mat joint z t):
+  drum =: (fn [name d] mesh-at(name m4-mul(mat m4-mul(m4-compose(v3(0 d.0 d.1) vector((d.2 * z.turn) 0 0)) sized(0.76)))))
+  k =: 0.2 + (0.8 * z.work)
+  jaw =: (fn [name x way] mesh-at(name m4-mul(mat m4-mul(m4-compose(v3(x 0.02 -1.15) vector(0 (3.14159 + (way * (0.1 + (z.work * (0.4 + (0.1 * clojure::math/sin((t * 9)))))))) 0)) sized(0.5)))))
+  arm =: m4-mul(joint m4-mul(m4-compose([0 0 0] vector((z.lift - (0.7 * z.kick)) 0 0)) sized(0.7)))
+  bales =: for([i range(z.bales) :let [p get(CRADLES i)]] mesh-at("bale" m4-mul(mat m4-mul(m4-compose(v3((p.0 * 1.02) (p.1 + 0.02 + (0.03 * clojure::math/sin(((t * 1.8) + i)))) -0.2) vector(0 (0.15 * i) 0)) sized(0.56)))))
+  =>: vec(concat(vector(mesh-at("maw" mat) drum("eater-drum" MAW-DRUMS.0) drum("eater-drum" MAW-DRUMS.1) jaw("eater-jaw-r" -0.98 1) jaw("eater-jaw-l" 0.98 -1) mesh-at("eater-arm" arm) assoc(mesh-at("eater-halo" arm) "color" GLOW-COLD "unlit" true))
+        for([d MAW-DRUMS] assoc(drum("eater-glow" d) "color" vector(k k k) "unlit" true)) bales))
+
+defn draw-maw(s m z):
+  =>: concat(draw-pack(maw-mat(m) ring-mat(m z) z s.t)
+        if(nil?(z.food) []
+          let([u chewed(m z) tip ring-tip(m z) at v3(u.x (u.y + 0.8) u.z) k mod((z.t * 1.6) 1) way v3-sub(at tip)]
+            concat(for([i range(5) :let [a mod((k + (i * 0.2)) 1) p v3-add(tip v3-scale(way a))]] hash-map("mesh" "maw-halo" "matrix" m4-mul(along(p v3-add(p v3-norm(way)) [0.1 0.2 1]) sized((0.4 + (1.3 * a * u.size)))) "color" vector(0.35 0.8 1 (0.7 * clojure::math/sin((3.14159 * a)))) "unlit" true "blend" "add"))
+              vector(assoc(first(wreck-batch(str(u.kind "-body") vector(u) \(vector(_.x _.y _.z)) \(vector(_.rx _.yaw _.rz)))) "color" "#3a3632")
+              hash-map("ribbon" vec(concat(tip at)) "widths" vector(0.3 (0.7 * u.size)) "color" [0.3 0.75 1 0.3] "unlit" true "blend" "add")
+              hash-map("light3d" true "pos" m4-apply(maw-mat(m) MAW-MOUTH) "color" "#ff9a50" "range" 9 "energy" (2 * z.work)))))))

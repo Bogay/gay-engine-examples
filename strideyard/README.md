@@ -1,0 +1,162 @@
+# Strideyard
+
+A small prototype, made to answer one question: can one piece of code walk any mech, whatever legs it
+is built from, and look right without physics? Mechs with two, four and eight legs wander over rough
+ground, and so do a centipede and a heavy box with a claw and a cannon for arms. They carry guns far too
+big for them, and two, four or six arms that pull up trees. Any of them can go on wheels instead of legs.
+Sliders change their weight, stride, tempo and stance; buttons swap their parts or take a leg off.
+
+    gay run strideyard
+
+W A S D walks, 1 2 3 pick the legs, 4 is the centipede, 5 the heavy box and 6 shows
+the first three. L swaps the leg part (wheels come last), X takes a leg off, Z puts
+them back. G shows what the walk is thinking, K leaves only the IK for comparison, F is slow motion.
+
+Click the ground and the gun turns to it and fires (Space fires again). Click a tree close by and an arm
+pulls it up; the next click says where to throw it. H swaps the gun, R the arms, N how many there
+are, E brings the claws down, and V switches the lift off and on. The heavy box walks to the tree you click.
+
+C gets into the cockpit and out again. W S push the throttle lever, A D or a drag turn your eyes, and the
+upper body and the gun follow them. A click fires at what you clicked on, or sends the claw for that tree.
+
+B calls another mech that fights yours, and sends it away again. Click it to keep the aim on it; close by, the
+claw strikes too. Left to itself, your mech fights as well.
+
+M gives the whole mech to another maker, and in the end mixes them. Four of them build to the same plugs, and none makes everything:
+
+| Maker | Doesn't make | Only it makes |
+|---|---|---|
+| 磐石重工 (rock) | wheels | a pile driver for a hand |
+| 青雀精工 (wren) | heavy legs, the box's body | long legs with the knee behind |
+| 鏽釘工坊 (rivet) | nothing but the others' own parts | a saw for a hand |
+| 浮光研究所 (drift) | heavy legs, wheels | legs of loose plates, tentacles |
+
+The fifth house, 蛻殼生技, grows its parts. It alone makes the insect (7), with six legs, a chest that turns, folding
+sickles and cannons whose acid stays on the ground, and the caterpillar (8), which has no gait at all: one wave runs
+from its tail to its head, and every ring works out where it is on it. It has six real legs in front and five pairs of
+prolegs, and the rings between them run on rollers.
+
+Eight small things go with any mech. Six small houses make one each: 長纜索具 a hook on a rope (Q) that drags the
+other mech or a tree in, or pulls you to where it bit; 半晴傘行 an umbrella that stops shells and folds when it has had
+too many; 準點鐘錶行 a clock that stands on the ground (J), turns by whole minutes and fires once a round; 守夜燈具 a
+lantern on a pole, which brings the night with it, and flares (I); 跳蚤背具 a pack that makes 80 tonnes jump (Y). 鐵胃回收 makes a crusher
+for the back, in the jet pack's place: its ring lifts wrecks close by, the drums press them into bales, and a bale can be thrown (;). The
+scout is from 青雀精工 and marks the other mech, and the mite from 蛻殼生技 walks on the hull and mends balance.
+
+0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
+engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
+its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
+the mech you fight, its big ones, 77 metres of barrel, at the ground you click. Four guns under its keel shoot at what is below it, and a row along each rail at what is further out. A button changes the view: the ship, the ship from beside the mech, or the mech.
+
+O calls troops: two squads of eight small vehicles, one with your mech and one against it. Cars circle what they shoot at, tanks stop for
+their shot, and howitzers on four legs lob shells from far back. A shell close by breaks them, and so does a foot on top. Left to itself your mech
+shoots at them, and so do the ship and the clock turrets. When the last one is broken the next wave comes.
+
+There is a town by the yard, and all of it can come down. Shells stop at its walls, so it is cover too; a mech goes through the houses, the
+troops drive round them, and the fuel tanks blow up. Start over puts it up again.
+
+The minus key brings an outpost up out of the sand north of the yard, and sends it under again. Three masts outside of it carry a shield: no shell gets in
+while two of them stand, but feet do. Four guns stand on its towers, and over its keep floats one that nothing holds. It shoots at the ship when that is there.
+When both blocks of the core inside the keep are broken, the rest goes up. Left to itself your mech goes for the masts, then for the guns, then in through the
+gate, close up to the keep. Troops that are called while it is up come out of that gate.
+
+Two more towns lie 250 metres out, and a ring road joins the three. The dock town makes steel, 青苗鎮 grows food and 黑井鎮 pumps fuel. Six trucks go round
+by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
+The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town.
+
+A day takes six minutes, and the period key turns it on to the next morning, noon, evening or night. In the dark the towns' lamps and all headlights
+go on. Now and then, or with the slash key, a wall of sand comes over the plain. In it nobody sees far, so all guns that aim for themselves reach less far, and trucks slow down.
+
+鐵胃回收 has two machines that eat the wrecks a fight leaves: they lift one with a ring, pull it between their drums, and bring it home to the dock town as bales
+of steel, which put houses up again. They can be shot as well.
+
+A railway goes round the three towns as well. One train of six wagons stops at each, where a crane rides along it and takes loads off and puts others on.
+Where the line crosses the road, the trucks wait at the gates. Shells break the rails: the train stops before the gap and waits until it is mended,
+or leaves the line when it is too close to stop. Its guard wagon shoots at the raiders.
+
+Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
+and stands more, wren gets faster, rivet hits harder and drift hangs lighter. The one you fight has a level too.
+
+Where a maker has no such part, another one's stays on. P opens the bench, where each part stands alone or from all
+makers side by side: put one together from the pieces of several there and take it out to the yard.
+
+## How it works
+
+- `src/10-parts.ys` is data: where a chassis has its hips, and how long, heavy and thick a leg is.
+- `src/30-gait.ys` works the walk out from that data. No gait is written down. A foot steps when it is
+  far enough from where it should be, and two neighbours never lift together. From this rule two legs
+  get their left and right, four walk in diagonal pairs and eight in two sets of four. With a leg gone
+  the neighbours are worked out again, and the mech limps on, slower.
+- `src/40-body.ys` lets the body follow the feet: its height and tilt come from the plane they stand on,
+  it leans over the feet that carry it, and springs make it late. Then two-bone IK joins hip and foot.
+- `src/45-gun.ys` turns the gun. A gun has two masses: what it weighs on its lift (2 tonnes) and what it
+  really weighs (160). The legs, the walk and the recoil all read the one that counts now, and nothing
+  is written for the lift itself. So a shot throws the light mech back for metres while its feet plough
+  the sand, and with the lift off the usual legs give way, and only the short heavy ones can bear it and walk.
+- `src/47-arms.ys` lays an arm link by link from its root. Each link is told which way to point from where it
+  is, follows with a spring that is slower toward the tip, and can't bend past its joint. Near a tree the
+  way to point goes round it, so the arm coils by itself, and it only pulls once it is wound far enough.
+  A claw or a cannon is a rigid arm: two bones to a hand that a spring drives. Where an arm goes, how many
+  there are and what they hold is data, so the same code moves two of them or six.
+- A wheel is a leg part that rolls. It stays under its hip, points the way its hip is going and turns as far
+  as it has gone, so no part of the code says which wheels steer.
+- The box's upper body is a gun part that turns at the waist and has the arms on it. Its chassis is marked
+  `hard`: slow to start, quick to stop, with a jolt at every step.
+- `src/48-train.ys` is the centipede: eleven two-legged mechs in a row. The head steers and the others are
+  pulled along its path. A foot steps more readily when the one behind it has just come down, and from that
+  the waves along the legs come. Five links share the weight of the gun, so it walks even without the lift.
+- `src/55-cockpit.ys` is the seat. The cockpit is a room of its own that hangs on the part with the window,
+  while that part of the hull is left out. It has no movement of its own: the walk, the springs and the shots
+  move the cabin, the pilot's head and the charm on the window lag behind it on springs, and the instruments
+  read the numbers that the walk uses.
+- `src/49-fight.ys` is what a blow does. There is no animation of being hit: a blow gives the body a speed, a
+  tilt and a jolt and takes some of its balance, and the feet step after the body by the rule that makes them
+  walk. With no balance left the body goes over its feet and comes back to them, while the legs only join the
+  two, and the hands reach for the ground.
+- Every part is a mesh by name, and all that the rest of the code knows of it is where its joints are and how
+  long it is. So a part can be worked on alone. Arms, cannons, legs, wheels and the box's body come from four makers
+  (`MAKERS` and `SELLS` in `src/10-parts.ys`, meshes in `src/52-fine.ys` to `src/54-legs.ys`). Each piece of an arm or
+  a leg can be another maker's; their numbers mix, and the walk, the shots and the blows read the result.
+- `src/56-bodies.ys` builds a mesh when a mech first wears it, so the game doesn't start with all of them.
+- A level changes the numbers by `GROWTH` (`src/10-parts.ys`) and puts a kit on the part, a mesh of its own from
+  `src/57-levels.ys`. The part itself is the same for all three.
+- `src/51-gear.ys` and `src/62-lamp-jet.ys` have what the small houses sell, and `src/61-gear-view.ys` how it is drawn.
+- `src/31-land.ys` is the land round the yard, 3.5 kilometres in a coarse grid that the yard's fine one lies in, and
+  `src/66-land-view.ys` what stands on it: woods, the cranes that built the ship, and a town.
+- `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
+- `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
+  that slides into each. `src/68-ship-battery.ys` has the many small guns, and what may not be in their line.
+- `src/63-ship.ys` is the ship. It is worked out at a fifth of its size and slower, and shown five times as large. Each engine keeps its own height over the ground under it, and the hull lies on what they
+  come to. Its feet step by the same rule as a mech's, and its guns are the mechs' guns with the same code.
+- `src/69-troops.ys` is the troops: a scout car, a tank and a walking howitzer, eight on each side (key `O`). Each looks for a mark and a
+  place to go only every 24 ticks, in turn. When all of the others are broken the next ones come. `src/70-troops-view.ys` draws them, one
+  batch for each part of a kind.
+- `src/71-town.ys` is the town. A house is a stack of blocks of four metres, each with what it can bear. A block stays up when there is one
+  below it, or below the one beside it; otherwise it falls. `src/72-town-view.ys` has the blocks' meshes, and what stands is drawn from
+  lists that are made anew only when something breaks.
+- `src/73-trade.ys` is the road, the trucks and what the towns make, need and build. A truck has no route: it always goes on round the ring, leaves a
+  load where it is scarcer than at the other town that needs it, and takes what is made there. Where a truck is follows from one number, how
+  far along the road it is, and its trailers are the same number a little less. `src/74-trade-view.ys` draws it.
+- `src/32-tracks.ys` is where the railway lies, `src/75-rail.ys` the train, the cranes and the gates, and `src/76-rail-view.ys` draws them. The
+  crane is one number that goes from 0 to 1 for every load: where the hook is and whose the load is are both read from it, so what is seen is what
+  is done. The ring wheels turn by how far the train has gone, the core and the
+  fins by how hard it pulls, and the floating loads swing back and forward with it.
+- `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
+- `src/58-cabins.ys` has a cockpit for every house.
+- `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
+- `assets/skin-*.png` is the makers' paint, made by `tools/strideyard_skins.py`.
+- `src/71-debris.ys` is what becomes of a block that breaks, `src/77-weather.ys` the day and the sand, `src/78-salvage.ys` and `src/80-maw.ys` the
+  machines that eat wrecks, and `src/81-fort.ys` the outpost.
+- `src/83-halo.ys` lets what shines spread its light, and nothing else.
+- `src/84-shots.ys` has the shells, `src/85-arms-work.ys` what the arms do to the trees, `src/86-commands.ys` the panel and the keys and
+  `src/87-aim.ys` the mouse. `main.ys` puts them all in order, once a tick.
+- The view only draws the pose that these worked out.
+
+`tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
+measures that standing feet don't move, legs reach their feet, knees never fold the other way and
+neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
+`tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
+`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, `tests/rail.ys` the train for five, and `tests/bench.ys` checks that a
+part's joints stay where the bones end.
+
+All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).

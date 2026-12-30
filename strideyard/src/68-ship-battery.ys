@@ -1,0 +1,127 @@
+!ys-0
+
+# The ship's many small guns: four that hang under its keel and look down, and the row along each rail that looks out over
+# the side. Its big guns can't point below the engines, and these are what covers the ground. They shoot at the foe, and at
+# a spot that was clicked for a few seconds (`volley`). None of them shoots through the ship: a gun waits while a
+# leg, an engine or the edge of the deck is in its line. They are quick as small things are, so they take the world's
+# time and not the ship's. A gun is [the turn, the lift, the wait until its next shot, how fresh its last one is], and all of
+# this is in the hull's own space.
+
+KEEL-GUNS =:: [[0, -7.5, 15.5], [0, -7.5, 5], [0, -7.5, -5], [0, -7.5, -15.5]]
+# The middle of its ball under its mount, and how long its barrels are from there.
+BALL-DROP =: 0.75
+KEEL-LONG =: 1.7
+RAIL-HOLD =: 0.33
+VOLLEY =: 4
+
+defn new-battery():
+  =>: hash-map("belly" mapv(\(vector(0 -0.4 (0.4 * _) 0)) range(count(KEEL-GUNS)))
+        "rail" mapv(\(vector(get(RAIL-TURN _) 0 (0.12 * mod(_ 13)) 0)) range(count(RAIL-GUNS))) "volley" nil "left" 0)
+
+# A point of the ship's world as the hull has it.
+defn in-hull(b p):
+  a =: b.mat
+  d =: v3-sub(p v3(a.12 a.13 a.14))
+  =>: v3(v3-dot(d v3(a.0 a.1 a.2)) v3-dot(d v3(a.4 a.5 a.6)) v3-dot(d v3(a.8 a.9 a.10)))
+
+# How near the line from a to z comes to p.
+defn line-near(a z p):
+  way =: v3-sub(z a)
+  t =: clamp((v3-dot(v3-sub(p a) way) / max(0.001 v3-dot(way way))) 0 1)
+  =>: v3-dist(p v3-lerp(a z t))
+
+# The line of a belly gun: past every leg that is out, by more than half a leg. Its first bit is its own mount.
+defn past-legs?(legs a z): every?((fn [k] every?(\(line-near(a z _) > 1.7) k)) legs)
+defn leg-points(b i):
+  k =: ship-leg(b i)
+  =>: mapv(partial(in-hull b) vector(v3-lerp(k.hip k.knee 0.6) k.knee v3-lerp(k.knee k.ankle 0.25) v3-lerp(k.knee k.ankle 0.5) v3-lerp(k.knee k.ankle 0.75) k.ankle))
+
+# A gun at the rail looks out under the engines, but not through the arms that hold them. [x of the arm's middle, half its width]
+ARM-AT =: 8.3
+ARM-WIDE =: 1.3
+defn past-engines?(a z):
+  way =: v3-sub(z a)
+  at =: v3-lerp(a z (((ARM-AT * if((a.0 < 0) -1 1)) - a.0) / way.0))
+  near =: (fn [e] let([k clamp(((((e.0 - a.0) * way.0) + ((e.2 - a.2) * way.2)) / ((way.0 * way.0) + (way.2 * way.2))) 0 1) p v3-lerp(a z k)]
+    ((hyp((p.0 - e.0) (p.2 - e.2)) < 4) && (p.1 > (e.1 - 1.5)))))
+  arm =: (fn [e] (abs((at.2 - e.2)) < ARM-WIDE))
+  =>: not(some(\((((_.0 * a.0) > 0) && (near(_) || arm(_)))) ENGINES))
+
+# Turns and lifts [turn lift wait fresh] toward where it is told, as far as it can go in dt.
+defn swivelled(g turn lift quick dt):
+  far =: quick * dt
+  off =: wrap-angle(turn - g.0)
+  =>: vector(wrap-angle(g.0 + clamp(off (- far) far)) (g.1 + clamp((lift - g.1) (- far) far)) max(0 (g.2 - dt)) max(0 (g.3 - (dt * 6))))
+defn on-it?(g turn lift): (abs(wrap-angle(turn - g.0)) < 0.06) && (abs(lift - g.1) < 0.06)
+
+# [the gun a tick later, its shot or nil]. a: where it is held, long: its barrel, sees: a function that says whether it may.
+defn small-gun(g a goal long low quick wait miss sees dt):
+  d =: v3-sub(goal a)
+  turn =: clojure::math/atan2(d.0 d.2)
+  lift =: clojure::math/atan2(d.1 hyp(d.0 d.2))
+  can =: (lift >= low.0) && (lift <= low.1)
+  g2 =: if(can swivelled(g turn lift quick dt) swivelled(g turn clamp(lift low.0 low.1) quick dt))
+  ready =: can && (g2.2 == 0) && on-it?(g2 turn lift)
+  # What is in the way doesn't go at once, so a gun looks again a little later.
+  =>: cond(not(ready) vector(g2 nil)
+        not(sees(a goal)) vector(assoc(g2 2 0.2) nil)
+        true let([dir from-angles(g2.0 g2.1)] vector(assoc(g2 2 wait 3 1) hash-map("at" v3-add(a v3-scale(dir long)) "to" v3-add(goal miss)))))
+
+defn some-miss(t i r): v3(((rnd-frac((t * 61) + i) - 0.5) * r) 0 ((rnd-frac((t * 61) + i + 40) - 0.5) * r))
+defn rnd-frac(x): frac(rnd01(x))
+
+# A shell of theirs in the world. It is too small (`quiet`) to bend the trees far around, as there are many of them.
+defn battery-shell(b side blast z):
+  at =: m4-apply(b.mat z.at)
+  =>: hash-map("at" large(at) "dir" v3-norm(v3-sub(m4-apply(b.mat z.to) at)) "side" side "gone" 0 "r" 0.34 "blast" blast "speed" 260 "reach" 700 "make" nil "pool" nil "quiet" true "hit" false)
+
+KEEL-LOOKS =:: [-1.5, -0.12]
+RAIL-LOOKS =:: [-0.4, 0.5]
+
+# The battery a tick later: [the ship, its shells].
+defn step-battery(s b dt):
+  q =: b.battery || new-battery()
+  side =: side-of(first(s.mechs))
+  volley =: if((q.left > 0) q.volley nil)
+  foe =: if((s.foe && not(s.foe.down)) chest(s.foe) nil)
+  # Of many each gun takes another one, and changes over after a while.
+  marks =: mapv(\(in-hull(b small(_))) cond(volley vector(volley) foe vector(foe) true concat(map(body-at troops-of(s (1 - side))) fort-marks(s))))
+  goal-of =: \(if(empty?(marks) nil get(marks mod((_ + int((s.t * 0.4))) count(marks)))))
+  under =: (fn [i g]
+    let([a v3-sub(get(KEEL-GUNS i) v3(0 BALL-DROP 0)) goal goal-of(i)]
+      if(goal small-gun(g a goal KEEL-LONG KEEL-LOOKS 2.4 0.5 some-miss(s.t i 1.6) (fn [z to] past-legs?(mapv(partial(leg-points b) range(SHIP-LEGS)) z to)) dt) vector(swivelled(g 0 -0.4 1 dt) nil))))
+  out =: (fn [i g]
+    let([p get(RAIL-GUNS i) a v3(p.0 (p.1 + RAIL-HOLD) p.2) goal goal-of(i)]
+      if((goal && ((goal.0 * p.0) > 0) && (abs(goal.0) > 9)) small-gun(g a goal 0.6 RAIL-LOOKS 1.6 1.4 some-miss(s.t (i + 9) 2.6) past-engines? dt) vector(swivelled(g get(RAIL-TURN i) 0 1 dt) nil))))
+  belly =: vec(map-indexed(under q.belly))
+  rail =: vec(map-indexed(out q.rail))
+  shot =: (fn [blast gs] map(partial(battery-shell b side blast) keep(second gs)))
+  =>: vector(assoc(b "battery" hash-map("belly" mapv(first belly) "rail" mapv(first rail) "volley" volley "left" max(0 (q.left - dt)))) vec(concat(shot(2.4 belly) shot(1.6 rail))))
+
+# A click on the ground is an order for all of them, for as long as a few shots take.
+defn volley-at(b goal): assoc(b "battery" assoc((b.battery || new-battery()) "volley" goal "left" VOLLEY))
+
+# ---- how they look ----
+
+# Upside down under the keel: a ring, and a ball that turns in it. The barrels lift by themselves.
+defn belly-meshes():
+  barrel =: (fn [x] vector(rod(0.13 (KEEL-LONG - 0.3) STEEL v3(x 0 (0.3 + (KEEL-LONG / 2))) "z") rod(0.19 0.3 DARK v3(x 0 (KEEL-LONG - 0.1)) "z") rod(0.2 0.5 PLATE v3(x 0 0.7) "z")))
+  cheek =: (fn [s] vector(boxy(0.3 1.0 1.2 0.12 PLATE v3((s * 0.78) -0.6 0)) rod(0.3 0.2 DARK v3((s * 0.95) -0.75 0) "x")))
+  =>: vector(
+        name-mesh("ship-belly" vec(concat(vector(vector(turned-part([[-0.25 1.15] [-0.05 1.3] [0.35 1.3]] 16 DARK) {}) boxy(1.5 0.3 1.5 0.1 STEEL [0 -0.3 0]) boxy(0.5 0.5 0.4 0.1 PLATE [0 -0.6 -0.75])) cheek(-1) cheek(1))))
+        name-mesh("ship-belly-gun" vec(concat(vector(rod(0.55 1.2 HULL [0 0 0] "x") boxy(0.9 0.6 0.7 0.12 PLATE [0 0 0.25]) boxy(0.3 0.16 0.1 0.03 GLASS [0 0.32 0.55])) barrel(-0.24) barrel(0.24)))))
+
+defn draw-belly(b i):
+  g =: get(b.battery.belly i)
+  p =: get(KEEL-GUNS i)
+  ball =: v3-sub(p v3(0 BALL-DROP 0))
+  tip =: v3-add(ball v3-scale(from-angles(g.0 g.1) (KEEL-LONG + 0.35)))
+  =>: concat(vector(mesh-at("ship-belly" m4-mul(b.mat m4-compose(p vector(0 g.0 0)))) mesh-at("ship-belly-gun" m4-mul(b.mat m4-compose(v3-sub(ball v3-scale(from-angles(g.0 g.1) (0.25 * g.3))) vector((- g.1) g.0 0)))))
+        if((g.3 > 0.3) vector(hash-map("mesh" "sphere" "pos" m4-apply(b.mat tip) "scale" (1.1 * g.3) "color" "#ffd890" "unlit" true "blend" "add")) []))
+
+# The rail guns are one batch, and so are the flashes of the ones that have just fired.
+defn draw-rail-guns(q):
+  hot =: filterv(\(get-in(q ["rail" _ 3]) > 0.3) range(count(q.rail)))
+  =>: cons(hash-map("meshes" RAIL-AT "mesh" "twin-four" "scale" 0.2 "rots" vec(mapcat(\(vector((- _.1) _.0 0)) q.rail)) "color" "#ffffff")
+        if(empty?(hot) []
+          vector(hash-map("meshes" vec(mapcat(\(let([g get(q.rail _) p get(RAIL-GUNS _)] v3-add(v3(p.0 (p.1 + RAIL-HOLD) p.2) v3-scale(from-angles(g.0 g.1) 0.85)))) hot)) "mesh" "sphere" "scale" 0.55 "color" "#ffd080" "unlit" true "blend" "add"))))

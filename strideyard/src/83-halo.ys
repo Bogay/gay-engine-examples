@@ -1,0 +1,42 @@
+!ys-0
+# ---- light that spreads ----
+# What shines is drawn brighter than white. One pass over the finished picture keeps what is brighter than white can be lit, which
+# a wall in the sun never is, and that alone is blurred and laid over it. So a lamp behind a house stays behind it.
+# Where the browser cannot draw brighter than white, lamps are only paler, and nothing spreads.
+PAST-WHITE =: 1.7
+defn hotter(c): vector((c.0 * PAST-WHITE) (c.1 * PAST-WHITE) (c.2 * PAST-WHITE) (get(c 3) || 1))
+hot-named =: memoize((fn [c] let([p color-rgba(c)] hotter(vector((p.0 / 255.0) (p.1 / 255.0) (p.2 / 255.0) p.3)))))
+WHITE-PAST-WHITE =: hotter([1 1 1 1])
+defn hot-of(c): cond(nil?(c) WHITE-PAST-WHITE string?(c) hot-named(c) true hotter(c))
+
+# What can be seen through is smoke or a mark on the ground, and what is added to the picture is bright enough. A list of colours
+# is made hot where it is made.
+defn shining?(c): c.unlit && not(c.blend) && not(c.colors)
+defn solid?(c): (get(c 3) || 1) > 0.9
+defn blaze(c):
+  if shining?(c):
+    then: let([h hot-of(c.color)] if(solid?(h) assoc(c "color" h) c))
+    else: c
+
+defshader glints(uv color):
+  c =: sample(uv)
+  m =: max(c.r max(c.g c.b))
+  k =: smoothstep(least (least * 1.6) m) * power
+  =>: vec4((c.rgb * (k / max(m 1.0))) 0.0)
+
+# Brighter than white goes back to the brightest its own colour can be, and a little whiter.
+defshader settle(uv color):
+  c =: sample(uv)
+  m =: max(c.r max(c.g c.b))
+  =>: vec4(mix((c.rgb / max(m 1.0)) min(c.rgb vec3(1.0 1.0 1.0)) 0.35) c.a)
+
+# How much it spreads: little at noon, most at night, and more again in the dust.
+defn halo-power(s): min(1.5 (0.4 + (0.6 * s.dark) + (0.4 * s.weather.dust)))
+
+# How bright a thing must be to spread. Dust in the air dims every lamp, but then the rest of the picture is dim too, above all at night.
+defn least-light(s): 1.35 - (s.weather.dust * (0.2 + (0.65 * s.dark)))
+
+defn with-halo(cs power least=1.35):
+  =>: vector(
+        hash-map("group" vec(concat(cs vector({"post" "glints" "params" {"power" power "least" least} "into" {"name" "glints" "size" 0.5}} {"post" "settle"}))))
+        {"group" [{"sprite" "glints" "x" 0 "y" 0 "w" SW "h" SH} {"post" "bloom" "params" {"threshold" 0.02 "strength" 1.3 "radius" 0.8}}] "blend" "add"})

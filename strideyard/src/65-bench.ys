@@ -1,0 +1,355 @@
+!ys-0
+
+# The bench: one part alone on a stand, turning, and moved the way the game moves it, from every house that makes it.
+# A part can be put together here from the pieces of several houses and taken out to the yard. One that has a first
+# draft can stand beside it.
+
+# slot: the piece of a mech's make it belongs to.  sells: what a house has to make for it.  wide: how far apart four
+# of them stand.  high: where their names hang.  places: its pieces.
+BENCH =::
+- {id: claw, name: 爪子手臂, slot: claw, sells: arm, wide: 3.4, high: 7.1, old: true, places: [上臂, 前臂, 手]}
+- {id: cannon, name: 砲管手臂, slot: cannon, sells: cannon, wide: 3.4, high: 7.1, old: true, places: [上臂, 砲管]}
+- {id: own, name: 各家專屬零件, wide: 4.6, high: 7.8, places: []}
+- {id: torso, name: 箱型上半身, slot: torso, sells: torso, wide: 6.6, high: 5.4, old: true, places: []}
+- {id: hull, name: 箱型底盤, slot: hull, sells: hull, wide: 5.8, high: 4.4, old: true, places: []}
+- {id: chitin, name: 蟲型機身, slot: hull, sells: chitin, wide: 7, high: 9, places: []}
+- {id: goods, name: 小廠商的裝備, wide: 3.9, high: 6.2, places: []}
+- {id: std, name: 標準腿, slot: leg, sells: std, leg: true, wide: 3.4, high: 7.1, places: [大腿, 小腿, 腳掌]}
+- {id: heavy, name: 短重腿, slot: leg, sells: heavy, leg: true, wide: 3.8, high: 4.9, old: true, places: [大腿, 小腿, 腳掌]}
+- {id: wheel, name: 輪子, slot: leg, sells: wheel, leg: true, wide: 3.8, high: 4.9, old: true, places: [上連桿, 下連桿, 輪子]}
+SHOWS =:: {all: 各家排開, one: 只看這個, levels: 三個等級, old: 旁邊擺草模}
+
+# What each house makes and nobody else does, as the bench shows it.
+OWN =::
+  rock: {arm: ram, name: 打樁錘, says: [慢慢拉開，往前轟出一根樁, 出手慢，也抓不了樹]}
+  wren: {leg: bird, name: 反關節長腿, says: [膝蓋朝後，步子最大, 很輕，扛不了太重]}
+  rivet: {arm: saw, name: 圓鋸, says: [碰到就一直鋸，越久越痛, 抓不了樹]}
+  moult: {arm: sickle, name: 螳螂鐮刀, says: [平常折在胸前, 彈出去快得看不清，抓不了樹]}
+  drift: {leg: ghost, name: 浮游腿和機械觸手, says: [腿的零件沒有連在一起, 關掉反重力就撐不住]}
+
+defn item-of(b): get(BENCH b.at)
+defn made-by?(item id): not(item.sells) || sells?(id item.sells)
+defn who-of(b): if(item-of(b).slot brand(first(get(b.make item-of(b).slot))) b.who)
+defn many?(b): (b.show == "all") || (b.show == "levels")
+
+# Everything that the stand needs a mesh for now.
+defn bench-keys(b):
+  item =: item-of(b)
+  makes =: case(b.show "all" mapv(\(house(at-level(_ b.level))) MAKES) "levels" mapv(\(house(at-level(who-of(b) _))) [1 2 3]) vector(b.make))
+  own =: \(at-level(_ if((b.show == "levels") 3 b.level)))
+  =>: concat(case(item.id
+        "claw" mapcat(\(arm-keys({"part" "claw" "make" _.claw})) makes)
+        "cannon" mapcat(\(arm-keys({"part" "cannon" "make" _.cannon})) makes)
+        "own" concat(arm-keys(hash-map("part" "claw" "make" own-arm(own("rock")))) arm-keys(hash-map("part" "claw" "make" own-arm(own("rivet")))) arm-keys(hash-map("part" "claw" "make" own-arm(own("moult")))) leg-keys(leg-stand("bird" house(own("wren")) 0 0) 0))
+        "goods" []
+        "torso" mapv(\(vector("torso" seller(_.torso.0 "torso") "box")) makes)
+        "hull" mapv(\(vector("hull" seller(_.hull.0 "hull") "box")) makes)
+        "chitin" mapcat(\(let([id seller(_.hull.0 "chitin")] vector(vector("hull" id "bug") vector("torso" id "bug")))) makes)
+        mapcat(\(leg-keys(leg-stand(item.id _ 0 0) 0)) makes))
+        if((b.show == "old") [["old"]] []))
+
+defn bench-camera(b):
+  item =: item-of(b)
+  # The buttons take the left of the screen, and the card the right.
+  aside =: b.dist * if(many?(b) -0.055 0.03)
+  o =: cam3-orbit(vector((aside * clojure::math/cos(b.yaw)) ((item.high * 0.5) - 0.7) (aside * clojure::math/sin(b.yaw) * -1)) b.yaw b.pitch b.dist)
+  =>: assoc(o "fov" 34 "far" 160 "sky" {"top" "#39424f" "horizon" "#7d8a99" "bottom" "#2b3038"})
+
+# An arm hangs from a gantry over the stand, bends and opens and shuts. make: its makers, or nil for the draft.
+defn bench-arm(kind make t x):
+  fit =: if((kind == "claw") if(make fitted(make) ARMS.claw) get(ARMS kind))
+  swing =: clojure::math/sin(t * 0.9)
+  root =: v3(x 5.6 0)
+  hand =: v3-add(root v3((0.25 * clojure::math/sin(t * 0.5)) (-3.9 + (1.1 * swing)) (2.6 + (0.9 * swing))))
+  k =: knee-of(root hand fit.up fit.low [0.1 -0.6 -1])
+  # A hand that strikes shows how it does it.
+  beat =: mod(t 3)
+  busy =: fit.fixed && (beat > 1.4)
+  a =: hash-map("part" kind "fit" fit "make" make "do" cond(not(busy) "rest" (beat < 2.2) "wind" true "strike") "since" cond(not(busy) t (beat < 2.2) (beat - 1.4) true (beat - 2.2))
+         "pts" vector(root k.knee k.ankle) "bend" k.side "grip" (0.5 - (0.5 * clojure::math/sin(t * 1.3))) "old" nil?(make))
+  =>: conj(draw-bones(nil a) hash-map("mesh" "cube" "pos" v3(x 6.35 0) "scale" [2 0.5 1] "color" "#4a515c"))
+
+defn bench-tentacle(t x):
+  p =: ARMS.tentacle
+  dir =: \(v3-norm(v3((0.5 * clojure::math/sin((t * 0.9) - (_ * 0.3))) -1 (1.3 * clojure::math/sin((t * 0.6) - (_ * 0.22))))))
+  dirs =: mapv(dir range(p.links))
+  pts =: vec(reductions(\(v3-add(_1 _2)) v3(x 6.1 0) map(\(v3-scale(get(dirs _) (0.33 * link-long(p _)))) range(p.links))))
+  small =: \(mapv((fn [v] (v * 0.33)) _))
+  one =: first(draw-chain({"lift" true} hash-map("part" "tentacle" "pts" pts "dirs" dirs)))
+  =>: vector(assoc(one "scales" small(one.scales)) hash-map("mesh" "sphere" "pos" last(pts) "scale" 0.14 "color" "#7fe4ff" "unlit" true) hash-map("mesh" "cube" "pos" v3(x 6.35 0) "scale" [1.2 0.5 1] "color" "#4a515c"))
+
+# One leg as a mech would have it, so that the yard's own drawing can draw it.
+defn leg-stand(part make t x):
+  p =: get(PARTS part)
+  tall =: (p.up + p.low) * 0.86
+  hip =: v3(x (p.ankle + tall + (0.07 * tall * clojure::math/sin(t))) 0)
+  k =: knee-of(hip v3(x p.ankle (0.5 * clojure::math/sin(t * 0.7))) p.up p.low v3(0 0 p.knee))
+  m =: hash-map("kind" "box" "part" part "make" make "lift" true "on" [0] "legs" vector(assoc(k "hip" hip)) "feet" vector(hash-map("yaw" 0 "up" [0 1 0] "turn" t)))
+  =>: assoc(m "fit" leg-fit(m))
+
+defn old-leg(part t x):
+  l =: first(leg-stand(part house("rock") t x).legs)
+  =>: if((part == "wheel") vector(hash-map("mesh" "old-wheel" "pos" l.ankle "rot" vector(t 0 0)))
+        vector(hash-map("mesh" "old-thigh-heavy" "matrix" along(l.hip l.knee l.side)) hash-map("mesh" "old-shin-heavy" "matrix" along(l.knee l.ankle l.side)) hash-map("mesh" "old-foot-heavy" "pos" v3(x 0 l.ankle.2))))
+
+# The arm that ends in the hand only this house makes.
+defn own-arm(id): vector(id id at-level(get-in(OWN [brand(id) "arm"]) level-of(id)))
+
+# id: a house, at some level.
+defn own-part(id t x):
+  case(brand(id)
+    "rock" bench-arm("claw" own-arm(id) t x)
+    "rivet" bench-arm("claw" own-arm(id) t x)
+    "moult" bench-arm("claw" own-arm(id) t x)
+    "wren" draw-leg(leg-stand("bird" house(id) t x) 0)
+    vec(concat(draw-leg(leg-stand("ghost" house(id) t (x - 0.9)) 0) bench-tentacle(t (x + 1.1)))))
+
+# The part on the stand, x to the side. make: a make, "old" for the draft, who: the house for a part of its own.
+defn on-stand(item make who t x):
+  old =: make == "old"
+  case item.id:
+    "claw": bench-arm("claw" if(old nil make.claw) t x)
+    "cannon": bench-arm("cannon" if(old nil make.cannon) t x)
+    "own": own-part(who t x)
+    "torso": if(old vector(hash-map("mesh" "old-torso" "pos" v3(x 0.6 0))) made-part(nil "torso-box" seller(make.torso.0 "torso") m4-translate(v3(x 0.6 0))))
+    "hull": if(old vector(hash-map("mesh" "old-hull" "pos" v3(x 2.6 0))) made-part(nil "hull-box" seller(make.hull.0 "hull") m4-translate(v3(x 2.6 0))))
+    "chitin": let([id seller(make.hull.0 "chitin")] concat(made-part(nil "hull-bug" id m4-translate(v3(x 2.4 1.2))) made-part(nil "torso-bug" id m4-mul(m4-translate(v3(x 3.2 1.2)) m4-compose([0 0 0] vector(0 (0.5 * clojure::math/sin((t * 0.7))) 0))))))
+    else: if(old old-leg(item.id t x) draw-leg(leg-stand(item.id make t x) 0))
+
+# Where the four stand when all of them are shown.
+defn row-x(item i): item.wide * (i - if((item.id == "goods") 3.5 2))
+defn four-of(item g t i):
+  id =: at-level(get(MAKES i) g)
+  =>: if(made-by?(item id) on-stand(item house(id) id t row-x(item i)) [])
+# One house's three levels, in the middle of the same row.
+defn level-x(item g): item.wide * (g - 2)
+defn level-of-three(item id t g): on-stand(item house(at-level(id g)) at-level(id g) t level-x(item g))
+
+# The small houses in one row, each with the one thing it makes, moved by the same code as in the yard.
+GOODS =:: [hook, shade, clock, lamp, jet, maw, scout, mite]
+defn stand-for(x y): hash-map("kind" "box" "gun" "none" "mat" m4-translate(v3(x y 0)) "yaw" 0 "x" x "y" y "z" 0 "head" 0)
+defn goods-on(id t x):
+  beat =: clamp(((mod(t 5) - 1) * 1.6) 0 1) * clamp(((4.6 - mod(t 5)) * 2.4) 0 1)
+  m =: stand-for(x 2.4)
+  post =: vector(hash-map("mesh" "cylinder" "pos" v3(x 0.9 0) "scale" [0.5 1.8 0.5] "color" "#4a515c"))
+  =>: vec(case(id
+        "hook" concat(draw-winch(stand-for((x - 1.5) 1.3) {"do" "hold" "t" (t * 0.2)} t) draw-hook(m4-mul(m4-translate(v3((x + 0.8) 2.4 0)) m4-compose([0 0 0] vector(0 (t * 0.7) 0))) (0.35 + (0.65 * beat))) vector(rope(v3((x + 0.8) 5.4 0) v3((x + 0.8) 2.95 0) 0)))
+        "shade" let([z hash-map("open" max(0.02 smooth(beat)) "way" v3-norm([0.1 0.35 1]) "charge" 1 "t" t "rings" [])] draw-canopy(v3(x 2.9 0) v3(x 1.6 -2.0) z 0.52))
+        "clock" draw-clock(hash-map("at" v3(x 0 0) "open" (0.15 + (0.85 * smooth(beat))) "yaw" (1.2 + (MINUTE * floor((t * 2)))) "lift" 0.1 "hand" floor((t * 2)) "back" 0))
+        "lamp" vec(draw-lamp(assoc(m "gun" "none") hash-map("at" v3-add(pole-top(m) v3((0.4 * clojure::math/sin(t * 2)) -1.05 0)) "way" v3-norm(v3((0.5 * clojure::math/sin(t * 0.7)) -0.75 0.7)))))
+        "jet" draw-jet(assoc(stand-for(x (1.8 + (1.3 * smooth(beat)))) "leap" hash-map("burn" beat "lean" vector((3 * clojure::math/sin(t)) 0))) t)
+        "maw" let([mat m4-mul(m4-translate(v3(x 2.6 0)) m4-compose([0 0 0] [0 2.6 0])) z assoc(new-maw() "bales" (1 + int((mod(t 10) / 3))) "work" beat "turn" (t * 5) "aim" (3.14159 + (0.5 * clojure::math/sin((t * 0.8)))))]
+          concat(post draw-pack(mat m4-mul(shifted(mat [0 1.05 -0.35]) m4-compose([0 0 0] vector(0 z.aim 0))) z t)))
+        "scout" draw-scout(hash-map("at" v3(x (2.8 + (0.2 * clojure::math/sin(t * 1.3))) 0) "up" v3-norm(v3((0.25 * clojure::math/sin(t)) 1 (0.2 * clojure::math/cos(t * 0.8)))) "face" [0.5 0 1] "mark" beat) t)
+        concat(post mite-stand(x t))))
+# The mite walks round the top of its post.
+defn mite-stand(x t):
+  m =: assoc(stand-for(x 2.2) "balance" 1)
+  s =: hash-map("hurt" nil)
+  z =: last(take(12 iterate(\(step-mite(s m assoc(_ "to" skin-spot("none" (t * 0.8) 0.9)) 0.033)) assoc(new-mite("none") "at" skin-spot("none" ((t * 0.8) - 0.6) 0.9) "way" [0.1 0 1]))))
+  =>: conj(draw-mite(m z t) hash-map("mesh" "sphere" "pos" v3(x 2.5 0) "scale" [3.1 1.7 2.9] "color" "#4a515c"))
+# The signs of the small houses, drawn with a few lines: a knot, a half open umbrella, a clock at three, a
+# lantern and a flea. (x, y) is the middle.
+defn shop-mark(id x y ink):
+  line =: (fn [pts] hash-map("polyline" mapv(\(vector((x + _.0) (y + _.1))) pts) "color" ink "width" 2 "joint" "round" "cap" "round"))
+  ring =: (fn [a b r] hash-map("circle" vector((x + a) (y + b) r) "color" ink "fill" false "line" 2))
+  =>: case(id
+        "hook" vector(ring(-5 -1 6) ring(5 -1 6) line([[-14 10] [-6 7] [0 2] [6 7] [14 10]]))
+        "shade" vector(line([[-9 5] [-6 -4] [0 -11] [6 -4] [9 5] [4 2] [0 5] [-4 2] [-9 5]]) line([[0 -14] [0 10] [3 12] [5 9]]))
+        "clock" vector(ring(0 0 12) line([[0 -8] [0 0] [6 0]]))
+        "lamp" vector(line([[-7 -5] [7 -5] [5 10] [-5 10] [-7 -5]]) line([[-4 -5] [0 -13] [4 -5]]) hash-map("circle" vector(x (y + 3) 2.5) "color" ink))
+        "maw" vector(ring(-6 0 6) ring(6 0 6) line([[-14 -9] [-8 -12] [8 -12] [14 -9]]) line([[-4 11] [4 11]]))
+        "jet" vector(hash-map("circle" vector((x + 3) (y - 3) 6) "color" ink) line([[1 2] [-7 -3] [-10 9] [-14 10]]) line([[4 2] [2 8] [6 10]]) line([[8 -6] [13 -10]]))
+        [])
+
+defn goods-tags(cam item i):
+  g =: get(SHOPS get(GOODS i))
+  y =: item.high + if(odd?(i) 0.9 0)
+  at =: cam3-project(cam v3(row-x(item i) (y + 0.6) 0) SW SH)
+  =>: concat(if(at shop-mark(get(GOODS i) at.0 (at.1 - 20) g.color) []) bench-tag(cam g.house (y + 0.6) row-x(item i) g.color) bench-tag(cam g.name y row-x(item i) "#ffffffd0"))
+
+defn bench-part(b t):
+  item =: item-of(b)
+  =>: case(b.show
+        "all" if((item.id == "goods") vec(mapcat(\(goods-on(get(GOODS _) t row-x(item _))) range(count(GOODS)))) vec(mapcat(partial(four-of item b.level t) range(count(MAKES)))))
+        "levels" vec(mapcat(partial(level-of-three item who-of(b) t) [1 2 3]))
+        "old" concat(on-stand(item "old" nil t (item.wide * 0.62)) on-stand(item b.make at-level(b.who b.level) t (item.wide * -0.62)))
+        on-stand(item b.make at-level(b.who b.level) t 0))
+
+defn bench-world(s):
+  b =: s.bench
+  =>: vec(concat(vector(bench-camera(b) {"light3d" [-0.5 -1 -0.65] "color" "#fff2dc" "energy" 1.25 "ambient" "#a3afc4" "shadows" {"distance" 60 "size" 2048}}
+        {"light3d" true "pos" [6 5 -6] "color" "#8fb8ff" "range" 18 "energy" 1.6}
+        {"light3d" true "pos" [-7 4 7] "color" "#ffe0b8" "range" 18 "energy" 1.2}
+        {"mesh" "cylinder" "pos" [0 -0.2 0] "scale" [27 0.4 27] "color" "#3a424e"} {"mesh" "cylinder" "pos" [0 -0.6 0] "scale" [80 0.4 80] "color" "#5b6572"})
+        bench-part(b s.t)))
+
+defn bench-tag(cam words y x color):
+  p =: cam3-project(cam v3(x y 0) SW SH)
+  =>: if(p [{"text" words "x" p.0 "y" p.1 "size" 15 "align" "center" "font" "ui" "color" color}] [])
+
+# The house's name over its part, and under it that this is its own, or that it has none.
+defn house-tags(cam item i):
+  id =: get(MAKES i)
+  tag =: partial(bench-tag cam)
+  has =: made-by?(item id)
+  under =: cond(not(has) "不生產" (item.id == "own") get-in(OWN [id "name"]) true nil)
+  =>: concat(tag(get-in(MAKERS [id "name"]) (item.high + 0.6) row-x(item i) if(has get-in(MAKERS [id "color"]) "#ffffff70"))
+        if(under tag(under if(has item.high (item.high * 0.45)) row-x(item i) if(has "#ffffffd0" "#ffffff70")) []))
+
+defn bench-tags(b):
+  cam =: bench-camera(b)
+  item =: item-of(b)
+  =>: case(b.show
+        "all" vec(if((item.id == "goods") mapcat(partial(goods-tags cam item) range(count(GOODS))) mapcat(partial(house-tags cam item) range(count(MAKES)))))
+        "levels" vec(mapcat(\(bench-tag(cam str(get(LEVELS (_ - 1)) " 級") (item.high + 0.4) level-x(item _) get-in(MAKERS [who-of(b) "color"]))) [1 2 3]))
+        "old" concat(bench-tag(cam "草模" item.high (item.wide * 0.62) "#ffffff") bench-tag(cam "打磨後" item.high (item.wide * -0.62) "#ffffff"))
+        [])
+
+# ---- what this part can do, as bars ----
+
+defn meter(i row):
+  y =: 266 + (i * 20)
+  =>: vector(label(row.0 710 y "#dfe6ee" 13) {"rect" vector(756 (y + 3) 176 9) "color" "#ffffff20"} {"rect" vector(756 (y + 3) (176 * clamp((row.1 / row.2) 0 1)) 9) "color" "#ff9a4d"})
+
+# [name value the-most] for each number that matters for this kind of part.
+defn numbers(b):
+  item =: item-of(b)
+  own =: get(OWN b.who)
+  body =: \(vector(vector("輕" (1.5 - _.mass) 1.1) vector("耐打" _.tough 1.9) vector("轉身" _.turn 1.6)))
+  =>: cond(
+        ((item.id == "claw") || own-arm?(b)) claw-numbers(fitted(if((item.id == "claw") b.make.claw own-arm(at-level(b.who b.level)))))
+        (item.id == "cannon") cannon-numbers(barrel-of(b.make.cannon))
+        (item.id == "torso") body(get-in(MAKERS [seller(b.make.torso.0 "torso") "body"]))
+        ((item.id == "hull") || (item.id == "chitin")) take(2 body(get-in(MAKERS [seller(b.make.hull.0 item.id) "body"])))
+        true leg-numbers(leg-stand(if((item.id == "own") own.leg item.id) if((item.id == "own") house(at-level(b.who b.level)) b.make) 0 0).fit))
+defn own-arm?(b): (item-of(b).id == "own") && some?(get-in(OWN [b.who "arm"]))
+defn claw-numbers(f): vector(vector("輕" (6 - f.mass) 5.6) vector("快" f.quick 12) vector("力道" f.blow 2.6) vector("長" ((f.up + f.low) - 5) 3))
+defn cannon-numbers(g): vector(vector("威力" (g.shots * pow(g.blast 1.5)) 18) vector("射速" (1 / g.reload) 3.2) vector("彈速" g.speed 340) vector("後座力" g.push 400))
+defn leg-numbers(p): vector(vector("輕" (14 - p.mass) 14) vector("載重" p.carry 56) vector("腳步" (p.quick || 1) 1.4) vector("站得穩" (2 - (p.slip || 1)) 1.5))
+
+defn same?(ids): count(set(ids)) == 1
+defn card-says(b):
+  item =: item-of(b)
+  id =: who-of(b)
+  hand =: if((item.id == "claw") get(HANDS b.make.claw.2) nil)
+  =>: cond(
+        (item.id == "own") get-in(OWN [id "says"])
+        hand vector(str(get-in(MAKERS [hand.house "name"]) "專屬：" hand.name) "打人用的手，抓不了樹")
+        (item.slot && not(same?(get(b.make item.slot)))) ["每一段可以來自不同廠商，" "數字會混在一起"]
+        (item.id == "cannon") vector(get-in(MAKERS [id "says"]) get-in(MAKERS [id "gun" "says"]))
+        true vector(get-in(MAKERS [id "says"])))
+
+defn part-card(b):
+  item =: item-of(b)
+  y =: 268 + (20 * count(numbers(b)))
+  =>: vec(concat(vector({"rect" [696 52 248 372] "color" "#10141cc0"} label(if((item.id == "own") str(get-in(MAKERS [b.who "name"]) "才有：" get-in(OWN [b.who "name"])) if((count(item.places) > 0) "分成幾段，各段都能換廠商" "整件換廠商")) 710 62 "#dfe6ee" 13))
+        map-indexed(\(label(_2 710 (y + (_1 * 17)) "#ffffffc0" 12)) card-says(b))
+        mapcat(meter range(9) numbers(b))))
+
+defn bench-hud(s):
+  b =: s.bench
+  item =: item-of(b)
+  n =: count(filter(\(made-by?(item _)) MAKES))
+  =>: vec(concat(vector(label("零件展示台" 16 14 "#ffffff" 18) label(str(item.name if(item.sells str("　" n " 家有做") "　別家買不到")) 16 40 "#dfe6ee" 14) label("拖曳轉視角　滾輪或按鈕遠近" 690 514 "#ffffffd0" 13))
+        bench-tags(b) if(many?(b) [] part-card(b)) ui-view(s.ui)))
+
+# ---- buttons ----
+
+defn maker-button(b ui i):
+  id =: get(MAKES i)
+  item =: item-of(b)
+  has =: made-by?(item id)
+  on =: (b.show != "all") && if((item.slot && (b.show != "levels")) every?(\(made-of(_).root == id) get(b.make item.slot)) (who-of(b) == id))
+  =>: ui-button(ui str("whole" i) if(many?(b) vector((206 + (110 * i)) 470 104 32) vector((706 + (116 * mod(i 2))) (84 + (28 * quot(i 2))) 112 25)) get-in(MAKERS [id "name"]) {"disabled" not(has) "color" if(on "#b85a1e" "#2c3442")})
+
+# The house of piece i, or what the hand is called that only one house makes.
+defn piece-name(b i):
+  item =: item-of(b)
+  id =: get-in(b.make [item.slot i])
+  =>: get-in(HANDS [id "name"]) || get-in(MAKERS [seller(id item.sells) "name"])
+defn place-button(b ui i): ui-button(ui str("place" i) vector(706 (170 + (31 * i)) 176 28) str(get(item-of(b).places i) "：" piece-name(b i)))
+# Its level, which goes up by one, and after the last starts again.
+defn piece-level(b ui i): ui-button(ui str("up" i) vector(886 (170 + (31 * i)) 48 28) get(LEVELS (level-of(get-in(b.make [item-of(b).slot i])) - 1)))
+defn next-piece(b i):
+  item =: item-of(b)
+  all =: concat(sellers(item.sells) if(((item.id == "claw") && (i == 2)) ["ram" "saw" "sickle"] []))
+  id =: get-in(b.make [item.slot i])
+  now =: if(get(HANDS id) made-of(id).root brand(seller(id item.sells)))
+  =>: at-level(first(concat(rest(drop-while(\(_ != now) all)) all)) level-of(id))
+
+defn level-button(b ui g): ui-button(ui str("lev" g) vector((16 + ((g - 1) * 51)) 424 48 28) str(get(LEVELS (g - 1)) " 級") {"color" if(((g == b.level) && (b.show != "levels")) "#b85a1e" "#2c3442")})
+
+defn item-button(b ui i): ui-button(ui str("bench" i) vector(16 (62 + (i * 25)) 150 23) get(BENCH i).name {"color" if((i == b.at) "#b85a1e" "#2c3442")})
+
+defn bench-panel(ui s):
+  b =: s.bench
+  item =: item-of(b)
+  ui =: reduce(partial(item-button b) ui range(count(BENCH)))
+  ui =: ui-button(ui "bench-near" [16 322 72 28] "拉近")
+  ui =: ui-button(ui "bench-far" [94 322 72 28] "拉遠")
+  ui =: ui-toggle(ui "bench-turn" [16 360 150 22] "自己轉" b.turn)
+  ui =: ui-button(ui "bench-show" [16 390 150 28] get(SHOWS b.show) {"disabled" (item.id == "goods")})
+  ui =: if((item.id == "goods") ui reduce(partial(level-button b) ui [1 2 3]))
+  ui =: ui-button(ui "bench" [840 12 104 30] "回沙地" {"color" "#1e6f92"})
+  ui =: if((item.id == "goods") ui reduce(partial(maker-button b) ui range(count(MAKES))))
+  =>: if(many?(b) ui ui-button(reduce(partial(piece-level b) reduce(partial(place-button b) ui range(count(item.places))) range(count(item.places))) "bench-wear" [706 386 228 30] "裝到機甲上" {"color" "#1e6f92"}))
+
+# What the buttons of the maker's card change.
+defn pick-makers(b ui):
+  item =: item-of(b)
+  all =: first(filter(\(ui-clicked?(ui str("whole" _))) range(count(MAKES))))
+  place =: first(filter(\(ui-clicked?(ui str("place" _))) range(count(item.places))))
+  up =: first(filter(\(ui-clicked?(ui str("up" _))) range(count(item.places))))
+  g =: first(filter(\(ui-clicked?(ui str("lev" _))) [1 2 3]))
+  one =: \(if((_ == "all") "one" _))
+  id =: at-level(get(MAKES (all || 0)) b.level)
+  =>: cond(
+        all assoc(b "who" brand(id) "make" if(item.slot assoc(b.make item.slot get(house(id) item.slot)) b.make) "show" one(b.show))
+        g assoc(b "level" g "make" into(b.make make-level(b.make g)) "show" if((b.show == "levels") "one" b.show))
+        up assoc(b "make" update-in(b.make [item.slot up] \(with-level(_ inc(mod(level-of(_) 3))))))
+        place assoc(b "make" assoc-in(b.make [item.slot place] next-piece(b place)) "show" one(b.show))
+        ui-clicked?(ui "bench-show") assoc(b "show" cond((b.show == "all") "levels" (b.show == "levels") "one" ((b.show == "one") && item.old) "old" true "all"))
+        true b)
+
+# Another part on the stand. A house that doesn't make it gives way to one that does.
+defn pick-item(b at):
+  item =: get(BENCH at)
+  b2 =: assoc(b "at" at "show" cond((item.id == "goods") "all" (count(sellers((item.sells || "arm"))) == 1) "levels" (b.show == "old") "all" true b.show))
+  fits =: item.slot && (item.slot != "claw")
+  =>: cond((at == b.at) b fits assoc-in(b2 ["make" item.slot] mapv(\(seller(_ item.sells)) get(b.make item.slot))) true b2)
+
+defn stand-back(b): if(many?(b) (7 + (item-of(b).wide * cond((item-of(b).id == "goods") 8.4 (b.show == "all") 4.6 true 3.4))) if((b.show == "one") 14 (12 + (item-of(b).wide * 1.4))))
+
+# One tick at the bench: the yard waits.
+defn at-bench(s in ui):
+  pick =: first(filter(\(ui-clicked?(ui str("bench" _))) range(count(BENCH))))
+  b =: if(pick pick-item(s.bench pick) pick-makers(s.bench ui))
+  m =: in.mouse
+  press =: if(m.pressed ((m.x > 180) && (m.y > 50) && if(many?(b) (m.y < 460) not((m.x > 690) && (m.y < 430)))) b.hold)
+  held =: press && m.down
+  zoom =: (if(ui-clicked?(ui "bench-near") 0.82 1) * if(ui-clicked?(ui "bench-far") 1.22 1)) * (1 + (0.1 * clamp(m.wheel -3 3)))
+  # Four in a row need more room, and fall in line when seen from the side, so then the stand swings instead of turning.
+  dist =: if(((b.show != s.bench.show) || (b.at != s.bench.at)) stand-back(b) b.dist)
+  turn =: ui-value(ui "bench-turn" b.turn)
+  spin =: if(many?(b) (((0.6 * clojure::math/sin(b.age * 0.4)) - b.yaw) * 1.5) 0.35)
+  b2 =: assoc(b "age" (b.age + in.dt) "hold" press "turn" turn "dist" clamp((dist * zoom) 5 45)
+          "yaw" cond(held (b.yaw - (m.dx * 0.006)) turn (b.yaw + (in.dt * spin)) true b.yaw)
+          "pitch" if(held clamp((b.pitch + (m.dy * 0.005)) -0.1 1.4) b.pitch))
+  s2 =: assoc(s "ui" ui "t" (s.t + in.dt) "bench" b2)
+  =>: cond(
+        ui-clicked?(ui "bench-wear") on-to-yard(assoc(s2 "bench" nil) b2)
+        (ui-clicked?(ui "bench") || get(in.pressed "p") || get(in.pressed "escape")) assoc(s2 "bench" nil)
+        true s2)
+
+# Out to the yard with this part on, on a body that can carry it: arms and boxes go to the box, a leg to any.
+defn on-to-yard(s b):
+  item =: item-of(b)
+  own =: if((item.id == "own") get(OWN b.who) {})
+  bug =: item.id == "chitin"
+  leg =: own.leg || if(item.leg item.id nil)
+  arm =: cond((item.id == "claw") "claw" (item.id == "cannon") "cannon" own.arm "claw" true nil)
+  make =: cond(own.arm assoc(b.make "claw" own-arm(at-level(b.who b.level))) own.leg assoc(b.make "leg" get(house(at-level(b.who b.level)) "leg")) true b.make)
+  box =: if(bug assoc(with-set(s BUG) "mode" BUG) if((leg || (s.mode == BOX)) s assoc(with-set(s BOX) "mode" BOX)))
+  s2 =: rebuild(assoc(box "make" if(bug box.make make) "part" (leg || box.part) "arm" cond((own.leg == "ghost") "tentacle" (arm && (box.arm != "mixed")) arm true box.arm)))
+  =>: assoc(s2 "cam" assoc(s2.cam "dist" far-for(s2.mode s2.gun)))

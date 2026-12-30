@@ -1,0 +1,66 @@
+!ys-0
+
+# The outpost: it comes up, its shield stops shells from outside only, masts hold it, guns and core fall with what carries them, and it goes under again.
+
+start =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 2)
+pressed =: test-step(start {"pressed" ["-"]})
+half =: test-idle(pressed 120)
+up =: test-idle(half 260)
+defn walls(s): count(for([h s.town.houses :when (h.town > 3) v h.hp :when (v > 0)] v))
+defn towns(s): count(for([h s.town.houses :when (h.town < 4) v h.hp :when (v > 0)] v))
+
+# A shell flies at a wall from outside, and one of the enemy's from inside.
+mid =: ward-at(up)
+defn shell(side z dir): hash-map("at" v3(FORT-AT.0 (mid.1 + 14) (FORT-AT.1 + z)) "dir" vector(0 0 dir) "speed" 120 "gone" 0 "side" side "r" 0.2 "blast" 4)
+defn flown(s b): reduce((fn [b _] fly(s.heights s.town [] 0.016667 b)) b range(40))
+in-coming =: flown(up shell(0 60 -1))
+going-out =: flown(up shell(1 20 1))
+within =: flown(up shell(0 30 1))
+
+# Bursts: outside the shield nothing breaks behind it, inside it does, and with it off too.
+gate =: fort-house(up 0)
+defn bang(s at): hit-house(warded(s.town [vector(at 8 9 false)] gate) gate).1
+near-gate =: v3(FORT-AT.0 (gate.at.1 + 3) (gate.at.2 + 2.5))
+outside =: v3(FORT-AT.0 (gate.at.1 + 3) (FORT-AT.1 + WARD-R + 0.5))
+bare =: assoc-in(up ["town" "ward"] nil)
+
+# Masts that are broken: with one gone the shield holds, with two it is off.
+defn broken(s n): assoc-in(s ["town" "houses" (count(HOMES) + n) "hp"] mapv(\(* 0 _) fort-house(s n).hp))
+one-gone =: test-idle(broken(up 21) 2)
+two-gone =: test-idle(broken(broken(up 21) 22) 2)
+
+# A tower comes down with its gun on it, and without its keep the big gun drops.
+no-tower =: test-idle(broken(up tower-of(1)) 2)
+no-keep =: test-idle(broken(up FORT-KEEP) 2)
+after =: test-idle(no-keep 400)
+under =: test-idle(test-step(after {"pressed" ["-"]}) 300)
+again =: test-idle(test-step(under {"pressed" ["-"]}) 400)
+
+# Nothing of it overlaps: the middles of its blocks are never nearer than a block is wide.
+spots =: vec(for([n range(count(FORT)) :let [h fort-house(up n)] i range((h.nx * h.nz))] let([p block-at(h i)] vector(n p.0 p.2))))
+tight =: apply(min for([a spots b spots :when (a.0 < b.0)] hyp((a.1 - b.1) (a.2 - b.2))))
+clear =: apply(min for([a spots] min(way-off(a.1 a.2) apply(min map(\(hyp((_.0 - a.1) (_.1 - a.2))) NEAR-RAILS)))))
+
+=>: check(
+  expect("asleep there is nothing to hit" [walls(start) start.fort.do] [0 "asleep"])
+  expect("no tree stands on it" count(filter(\(fort-land?(_.at.0 _.at.2)) start.trees)) 0)
+  truthy("on its way up it is below its place, the ring before the keep" \(_) ((under-by(half.fort 0) > under-by(half.fort 1)) && (under-by(half.fort 1) < 0)))
+  expect("up, all of its blocks stand" [up.fort.do walls(up)] ["up" count(mapcat(\(_.kinds) filter(\(_.town > 3) up.town.houses)))])
+  expect("and no house of the towns has changed" towns(up) towns(start))
+  expect("the shield is on, with three masts" [some?(up.town.ward) count(masts-up(up))] [true 3])
+  truthy(str("a shell from outside stops at it, " fixed1((in-coming.at.2 - FORT-AT.1)) " m out") \(_) (in-coming.hit && in-coming.ward && ((in-coming.at.2 - FORT-AT.1) > 30)))
+  expect("the fort's own go out, and one that was fired inside goes on" [(going-out.hit || false) (within.hit || false)] [false false])
+  expect("a burst outside breaks nothing behind it" count(bang(up outside)) 0)
+  truthy("a burst inside does" pos? count(bang(up near-gate)))
+  truthy("and so does one with the shield off" pos? count(bang(bare near-gate)))
+  expect("one mast less, it holds; two less, it is off" [some?(one-gone.town.ward) some?(two-gone.town.ward)] [true false])
+  expect("then the guns are the next mark, after the masts" [count(fort-marks(up)) count(fort-marks(two-gone))] [3 4])
+  expect("a gun falls with its tower" [mapv(some? no-tower.fort.guns) some(\(_.kind == "fortgun") no-tower.town.pieces)] [[true false true true] true])
+  expect("without its keep it is lost" [no-keep.fort.do no-keep.fort.taken some?(no-keep.fort.main) some(\(_.kind == "fortmain") no-keep.town.pieces)] ["lost" 1 false true])
+  truthy("and much of the rest goes up with it" \(_ < (0.8 * walls(up))) walls(after))
+  truthy("where a mech goes to attack it is inside the yard" \(_ < 60) abs(siege-spot(two-gone).1))
+  expect("it goes under and leaves nothing standing" [under.fort.do walls(under) under.fort.taken] ["asleep" 0 1])
+  expect("and comes up whole again" [again.fort.do walls(again)] ["up" walls(up)])
+  truthy(str("its parts stand clear of each other, " fixed1(tight) " m between middles") \(_ > 2.9) tight)
+  truthy(str("and of road and rails by " fixed1(clear) " m") \(_ > 9) clear)
+  expect("the enemy's squad comes from its gate" [some?(from-gate(up first(up.mechs))) from-gate(start first(start.mechs))] [true nil]))
