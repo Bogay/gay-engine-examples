@@ -1,0 +1,76 @@
+!ys-0
+
+# A git viewer that only reads: the log with its branch graph on the left, the
+# files as circles on the right, and what a commit changed below them. The
+# plugin in plugins/git runs the machine's own git.
+#
+#   up down page-up page-down home end, or the wheel   go along the log
+#   left right     the changed file before or after
+#   F              fold merged branches into their merge
+#   B              only what this branch has, or all branches
+#   space          play the history; click the line under it to go somewhere
+#   O              open another repository
+#
+# 10-load.ys asks for the data, 20-lanes.ys works out the graph, 30-pack.ys
+# the circles, 40-play.ys the history, 50-log.ys, 60-map.ys and 70-diff.ys draw.
+
+defn config()::
+  title: Git viewer
+  about: 'Reads a git repository: the log, the branch graph, its files as circles, diffs, and a replay of its history.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background:: PAPER
+  engine: "0.8"
+  fonts: [outfit, mono]
+  requires: [git]
+
+defn init(env):
+  reset!: SAMPLE env.data.sample
+  dir =: get-in(env ["params" "dir"]) || get(saved-data(env) "dir")
+  s =: hash-map("t" 0.0 "gen" 0 "dir" (dir || "") "ui" ui-new({"theme" {"font" "outfit" "size" 15 "text" INK "dim" GREY "bg" "#e4e9eb" "hover" "#d5dcdf" "press" "#c3ccd1" "accent" "#1668d8" "focus" "#1668d8" "field" "#ffffff"}}) "fold" false "all" true "zoom" 0.0)
+  =>: load-repo(s (dir || "") {"font-fallback" "auto"})
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt))
+  got =: loaded(s in)
+  s =: got.0
+  acts =: got.1
+  if s.asking:
+    then: with-effects(ask-dir(s in) acts)
+    else:
+      s =: if(s.rows moves(s in) s)
+      s =: ticked(s in.dt)
+      s =: if((s.sample && s.rows && not(s.play)) sample-shown(s) s)
+      late =: if((s.rows && not(s.sample)) wants(s) [])
+      s =: if(seq(late) assoc(s "wanted" want-key(s)) s)
+      =>: with-effects(opened(s in) concat(acts late))
+
+defn with-effects(r acts):
+  a =: fx-split(r)
+  =>: apply(fx a.0 concat(a.1 acts))
+
+defn opened(s in): if((in.pressed.o && not(s.sample)) assoc(s "asking" true "typed" (get(s.info "top") || s.dir) "play" nil) s)
+
+defn view(s):
+  =>:
+    concat:
+      if(s.rows concat(log-view(s) map-view(s) diff-view(s)) [])
+      header(s)
+      if(s.asking ui-view(s.ui) [])
+
+defn header(s):
+  name =: get(s.info "name")
+  where =: when(name cond(s.sample "a made-up repository, as only the desktop app reads yours" s.info.branch str("on " s.info.branch) true "no branch checked out"))
+  hint =: if(s.rows str("Space plays the history   F folds   B branches" when-not(s.sample "   O opens")) "O opens a repository")
+  w =: if(name text-width(name {"font" "outfit" "size" 24}) 0)
+  =>:
+    keep identity:
+      vector:
+        hash-map("rect" vector(0 0 W TOP) "color" INK)
+        when(name prose(name 24 13 {"size" 24 "color" "#ffffff"}))
+        when(where prose(where (40 + w) 20 {"color" "#aab6c0"}))
+        when(s.rows prose(str(count(s.rows) " of " count(s.log) " commits" when(s.more ", the newest")) (LIST-W - 16) 20 {"color" "#aab6c0" "align" "right"}))
+        prose(hint (W - 24) 20 {"color" "#aab6c0" "align" "right"})
+        when(s.error prose(s.error 24 (TOP + 24) {"size" 18 "color" "#c22d24"}))
+        when((not(s.rows) && not(s.error)) prose("Reading the repository" 24 (TOP + 24) {"size" 18 "color" GREY}))

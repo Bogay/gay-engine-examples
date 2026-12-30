@@ -1,0 +1,73 @@
+!ys-0
+
+# The log: a row for each commit, its lanes drawn as the lines of a city's
+# transport map. A commit is a stop, a merge a larger one, and branches and
+# tags are signs on it.
+
+LANE =: 13       # between two lanes
+MOST-LANES =: 21 # drawn; the ones past it run together at the edge
+
+defn lane-x(col): 20 + (min(col MOST-LANES) * LANE)
+
+defn log-view(s):
+  from =: max(0 (quot(int(s.at-y) ROW) - 1))
+  rows =: subvec(s.rows from min(count(s.rows) (from + 38)))
+  most =: reduce(\(max(_1 _2.col reduce(fn([a g] max(a g.0 g.1 g.2)) 0 _2.segs))) 0 rows)
+  text-x =: lane-x(most) + 20
+  y-of =: \((TOP + (ROW / 2) + (_ * ROW)) - s.at-y)
+  sel-y =: y-of(s.sel)
+  ink =: get(LINES chosen(s).ink)
+  segs =: mapcat(\(mapv(fn([g] vector(g _1)) _2.segs)) range(from (from + count(rows))) rows)
+  paths =: mapv(fn([[g i]] seg-line(g lane-x y-of(i) y-of((i + 1)))) segs)
+  colors =: mapv(fn([[g i]] get(LINES g.3)) segs)
+  k =: if((most-y(s) > 0) (LIST-H / (count(s.rows) * ROW)) 0)
+  drawn =:
+    concat:
+      vector(hash-map("rect" vector((text-x - 8) (sel-y - (ROW / 2)) (LIST-W - text-x) ROW) "color" INK))
+      vector(hash-map("line" vector(lane-x(chosen(s).col) sel-y text-x sel-y) "color" ink "width" 3))
+      when(seq(paths) vector(hash-map("polylines" paths "colors" colors "width" 3.5 "joint" "round")))
+      mapcat(\(stop(s nth(s.rows _) y-of(_) text-x (_ == s.sel))) range(from (from + count(rows))))
+      when((k > 0) vector(hash-map("rect" vector((LIST-W - 5) (TOP + (s.at-y * k)) 4 max(24 (LIST-H * k))) "color" "#b9c4ca")))
+  =>:
+    vector:
+      hash-map("group" vec(drawn) "clip" vector(0 TOP LIST-W LIST-H))
+      hash-map("rect" vector(LIST-W TOP 1 LIST-H) "color" FAINT)
+
+defn stop(s row y text-x on):
+  c =: nth(s.log row.i)
+  ink =: get(LINES row.ink)
+  x =: lane-x(row.col)
+  text =: if(on "#ffffff" INK)
+  side =: if(on "#aebac4" GREY)
+  signs =: vec(concat(if((row.n > 0) [[str("+" row.n) "fold"]] []) mapv(\(vector(short-name(_.name) _.kind)) take(2 sort-by(sign-rank get(s.signs c.0))))))
+  more =: count(get(s.signs c.0)) - 2
+  signs =: if((more > 0) conj(signs vector(str("+" more) "more")) signs)
+  put =: reduce(\(signpost(_1 _2 ink y on)) vector(text-x []) signs)
+  w =: (LIST-W - 190) - put.0
+  dot =:
+      if row.merge:
+        then: vector(hash-map("circle" vector(x y 6.5) "color" ink) hash-map("circle" vector(x y 3) "color" "#ffffff"))
+        else: vector(hash-map("circle" vector(x y 5) "color" "#ffffff") hash-map("circle" vector(x y 5) "color" ink "fill" false "line" 2.5))
+  words =:
+      vector:
+        prose(fitted(c.4 w {"font" "outfit" "size" 14}) put.0 (y - 9) hash-map("color" text))
+        prose(fitted(c.2 76 {"font" "outfit" "size" 13}) (LIST-W - 180) (y - 8) hash-map("size" 13 "color" side))
+        code(c.3 (LIST-W - 16) (y - 8) hash-map("color" side "align" "right"))
+  =>: concat(dot put.1 words)
+
+# A long name says its last part: origin/team/fix-the-thing is fix-the-thing.
+defn short-name(name): if((count(name) > 22) last(clojure::string/split(name /\//)) name)
+
+defn sign-rank(r): vector(get({"heads" 0 "tags" 1 "remotes" 2} r.kind) r.name)
+
+defn signpost(acc one ink y on):
+  name =: fitted(one.0 170 {"font" "outfit" "size" 12})
+  w =: text-width(name {"font" "outfit" "size" 12}) + 12
+  x =: acc.0
+  full =: contains?(set(["heads" "fold"]) one.1)
+  new =:
+    vector:
+        hash-map("rect" vector(x (y - 9) w 18) "color" if(full ink if(on "#ffffff" PAPER)))
+        hash-map("rect" vector((x + 0.5) (y - 8.5) (w - 1) 17) "color" ink "fill" false "line" 1.5)
+        prose(name (x + 6) (y - 7.5) hash-map("size" 12 "color" if(full "#ffffff" ink)))
+  =>: vector((x + w + 6) into(acc.1 new))

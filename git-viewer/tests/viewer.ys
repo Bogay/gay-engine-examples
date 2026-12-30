@@ -1,0 +1,58 @@
+!ys-0
+
+# The viewer on answers given by hand: a page at a time, then what is chosen,
+# another repository, and the sample that shows where no program can run.
+
+defn wait(s n): nth(iterate(\(test-step(_ {})) s) n)
+defn ok(v): hash-map("ok" true "value" v)
+defn told(s op answer): test-update(s {"sources" hash-map(str(op "/" s.gen) answer)})
+defn state(r): r.0
+defn asked(r): mapv(\(vector(_.call _.args)) filter(\(_.source) r.1))
+defn press(s k): test-step(s {"pressed" [k]})
+defn texts(s): keep(\(_.text) tree-seq(\(_.group) \(_.group) {"group" vec(view(s))}))
+
+c =: \(clojure::string/join("" repeat(40 _)))
+log =: vector([c("a") [c("b")] "Ann" "2026-01-02" "newest"] [c("b") [] "Bo" "2026-01-01" "oldest"])
+s0 =: test-init(1)
+first-answer =: told(s0 "open" ok(hash-map("top" "/r/repo" "name" "repo" "head" c("a") "branch" "main" "refs" [hash-map("kind" "heads" "name" "main" "hash" c("a"))])))
+half =: told(state(first-answer) "log" ok(hash-map("items" [log.0] "next" 1 "total" 2)))
+whole =: told(state(half) "log" ok(hash-map("items" [log.1] "next" nil "total" 2)))
+filed =: told(state(whole) "files" ok({"items" [["a.md" 10] ["src/b.rs" 90]] "next" nil "total" 2}))
+ready =: state(told(state(filed) "touches" ok({"items" [[1] [0 1]] "next" nil "total" 2})))
+one =: hash-map("hash" c("a") "who" "Ann" "at" "2026-01-02 10:00" "body" "newest\n\nwith words" "count" 1 "add" 1 "del" 0 "files" [{"path" "src/b.rs" "add" 1 "del" 0}])
+detailed =: told(ready "commit" ok(one))
+shown =: state(told(state(detailed) "diff" ok(hash-map("hash" c("a") "path" "src/b.rs" "lines" [["+" 0 1 "let tide = 1;"]]))))
+older =: test-update(shown {"pressed" ["down"]})
+stale =: told(state(older) "commit" ok(one))
+failed =: state(told(s0 "open" {"ok" false "error" "not a git repository"}))
+
+# O, a path, Enter: a new number, so that a late answer for the old one is left.
+typing =: test-step(press(shown "o") {"pressed" ["enter"]})
+late =: state(test-update(typing {"sources" hash-map(str("log/" shown.gen) ok({"items" [["x" [] "" "" ""]] "next" nil "total" 1}))}))
+
+sample =: wait(state(told(s0 "open" {"ok" false "off" true "error" "sources are off in shot"})) 2)
+web =: state(told(s0 "open" {"ok" false "error" "source git runs a program, which only the desktop engine does (not the browser)"}))
+folded =: press(sample "f")
+branch =: press(sample "b")
+next-file =: wait(press(sample "right") 2)
+second-path =: get-in(detail(sample) ["files" 1 "path"])
+playing =: press(sample "space")
+over =: nth(iterate(\(test-step(_ {"dt" 0.1})) playing) 400)
+
+=>: check(
+  expect("the first page asks for the next" asked(half) [["log" {"dir" "" "from" 1}]])
+  expect("the last one for the files" first(asked(whole)) ["files" {"dir" "" "from" 0}])
+  expect("the repository is remembered" some(\(_.save) first-answer.1) {"dir" "/r/repo"})
+  expect("the checked out commit is chosen" [count(ready.rows) ready.sel ready.born] [2 0 {0 1 1 1}])
+  expect("a commit's first file is asked for" asked(detailed) vector(vector("diff" hash-map("dir" "" "hash" c("a") "path" "src/b.rs"))))
+  expect("its words and its diff show" every?(set(texts(shown)) ["repo" "newest" "with words" "src/b.rs" "+let tide = 1;"]) true)
+  expect("another commit is asked for" asked(older) vector(vector("commit" hash-map("dir" "" "hash" c("b")))))
+  expect("a late answer isn't shown as its own" detail(state(stale)) nil)
+  expect("what git says shows" some(set(texts(failed)) ["not a git repository"]) "not a git repository")
+  expect("another repository starts afresh" [typing.gen typing.dir typing.rows late.log] [(shown.gen + 1) "/r/repo" nil []])
+  expect("without a program the sample shows" [sample.sample web.sample sample.info.name some?(detail(sample)) some?(sample.diff)] [true true "tide-map" true true])
+  expect("a fold hides what was merged, B other branches" ((count(folded.rows) < count(branch.rows)) && (count(branch.rows) < count(sample.rows))) true)
+  expect("right goes to the next file" [next-file.file next-file.diff.path] vector(1 second-path))
+  expect("space starts at the oldest" (playing.play.pos > (count(sample.rows) - 2)) true)
+  expect("the history ends at the newest" [over.play over.sel] [nil 0])
+  expect("every page draws" mapv(\(count(view(_)) > 4) [sample folded branch playing press(shown "o")]) [true true true true true]))

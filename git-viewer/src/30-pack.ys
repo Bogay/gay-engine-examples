@@ -1,0 +1,133 @@
+!ys-0
+
+# The files as circles in circles: a file's area is its size, a folder is the
+# circle round what is in it. Circles are packed as d3 does it: each new one
+# touches two of the ring around the others.
+
+GAP =: 0.35
+
+defn put-by(a b r):
+  # The circle of radius r that touches a and b, on the outside of a -> b.
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  d2 =: (dx * dx) + (dy * dy)
+  if (d2 < 0.000001):
+    then: vector((a.0 + r) a.1 r)
+    else:
+      a2 =: (a.2 + r) * (a.2 + r)
+      b2 =: (b.2 + r) * (b.2 + r)
+      if (a2 > b2):
+        then:
+          x =: ((d2 + b2) - a2) / (2 * d2)
+          y =: clojure::math/sqrt(max(0 ((b2 / d2) - (x * x))))
+          =>: vector(((b.0 - (x * dx)) - (y * dy)) ((b.1 - (x * dy)) + (y * dx)) r)
+        else:
+          x =: ((d2 + a2) - b2) / (2 * d2)
+          y =: clojure::math/sqrt(max(0 ((a2 / d2) - (x * x))))
+          =>: vector(((a.0 + (x * dx)) - (y * dy)) ((a.1 + (x * dy)) + (y * dx)) r)
+
+defn hits?(a b):
+  dr =: (a.2 + b.2) - 0.000001
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  =>: (dr > 0) && ((dr * dr) > ((dx * dx) + (dy * dy)))
+
+defn far-of(c d):
+  ab =: c.2 + d.2
+  x =: ((c.0 * d.2) + (d.0 * c.2)) / ab
+  y =: ((c.1 * d.2) + (d.1 * c.2)) / ab
+  =>: (x * x) + (y * y)
+
+# Radii, large first -> [[x y r] ...] about the origin.
+defn pack-ring(rs):
+  n =: count(rs)
+  r =: nth(rs 0)
+  cond:
+    (n == 1): vector([0 0 r])
+    (n == 2): vector(vector((0 - nth(rs 1)) 0 r) vector(r 0 nth(rs 1)))
+    else:
+      a =: vector((0 - nth(rs 1)) 0 r)
+      b =: vector(r 0 nth(rs 1))
+      c =: put-by(b a nth(rs 2))
+      cs =: vector(a b c)
+      loop [i 3 cs cs nxt {0 1 1 2 2 0} prv {1 0 2 1 0 2} a 0]:
+        if (i >= n):
+          then: cs
+          else:
+            b =: get(nxt a)
+            c =: put-by(nth(cs a) nth(cs b) nth(rs i))
+            hit =: ring-hit(cs nxt prv a b c)
+            cond:
+              nil?(hit):
+                nxt =: assoc(nxt a i i b)
+                prv =: assoc(prv i a b i)
+                cs =: conj(cs c)
+                recur: (i + 1) cs nxt prv ring-near(cs nxt i)
+              hit.after:
+                recur: i cs assoc(nxt a hit.at) assoc(prv hit.at a) a
+              else:
+                recur: i cs assoc(nxt hit.at b) assoc(prv b hit.at) hit.at
+
+# The first of the ring that c overlaps, going both ways from a and b.
+defn ring-hit(cs nxt prv a b c):
+  loop [j get(nxt b) k get(prv a) sj nth(cs b).2 sk nth(cs a).2]:
+    cond:
+      (sj <= sk):
+        cond:
+          hits?(nth(cs j) c): hash-map("after" true "at" j)
+          (j == k): nil
+          else: recur(get(nxt j) k (sj + nth(cs j).2) sk)
+      hits?(nth(cs k) c): hash-map("after" false "at" k)
+      (j == k): nil
+      else: recur(j get(prv k) sj (sk + nth(cs k).2))
+
+# Where on the ring the next one goes: the pair nearest the middle.
+defn ring-near(cs nxt from):
+  loop [i get(nxt from) best from low far-of(nth(cs from) nth(cs get(nxt from)))]:
+    if (i == from):
+      then: best
+      else:
+        d =: far-of(nth(cs i) nth(cs get(nxt i)))
+        =>: if((d < low) recur(get(nxt i) i d) recur(get(nxt i) best low))
+
+# The circle round circles, near enough: its middle goes to the farthest one
+# in smaller and smaller steps.
+defn around(cs):
+  reach =: fn([x y c] (clojure::math/hypot((c.0 - x) (c.1 - y)) + c.2))
+  at =:
+    loop [k 0 x 0.0 y 0.0]:
+      if (k >= 24):
+        then: vector(x y)
+        else:
+          far =: apply(max-key \(reach(x y _)) cs)
+          recur: (k + 1) (x + ((far.0 - x) / (k + 2.5))) (y + ((far.1 - y) / (k + 2.5)))
+  =>: vector(at.0 at.1 reduce(\(max(_1 reach(at.0 at.1 _2))) 0 cs))
+
+# ---- the tree of folders
+
+# files is [[path size] ...]; a node is {"name" "i"} or {"name" "kids" {name node}}.
+defn tree-of(files):
+  reduce _ {} range(count(files)): \(assoc-in(_1 vec(mapcat(\(vector("/" _)) clojure::string/split(nth(files _2).0 /\//))) _2))
+
+defn file-r(size): 1 + (clojure::math/sqrt(min(size 400000)) / 60)
+
+# {"r" and "marks" [[x y r i] ...], "rings" [[x y r depth name] ...]}, about 0 0.
+defn pack-node(files name node depth):
+  if int?(node):
+    then: hash-map("r" file-r(nth(files node).1) "marks" vector(vector(0 0 file-r(nth(files node).1) node)) "rings" [])
+    else:
+      kids =: get(node "/")
+      parts =: vec(sort-by(\(0 - _.r) map(fn([[k v]] pack-node(files k v (depth + 1))) kids)))
+      spots =: pack-ring(mapv(\(_.r + GAP) parts))
+      round =: around(spots)
+      out =: round.2 + 0.4
+      shift =: fn([p x y] assoc(p 0 (p.0 + x) 1 (p.1 + y)))
+      moved =: fn([key] vec(mapcat(\(mapv(fn([m] shift(m (_2.0 - round.0) (_2.1 - round.1))) get(_1 key))) parts spots)))
+      =>: hash-map("r" out "marks" moved("marks") "rings" into(vector(vector(0 0 out depth name)) moved("rings")))
+
+# The map with a radius of 1.
+defn pack-files(files):
+  top =: pack-node(files "" tree-of(files) 0)
+  k =: 1 / top.r
+  small =: \(assoc(_ 0 (_.0 * k) 1 (_.1 * k) 2 (_.2 * k)))
+  =>: hash-map("marks" vec(sort-by(\(_.3) mapv(small top.marks))) "rings" mapv(small top.rings))

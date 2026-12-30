@@ -1,0 +1,99 @@
+!ys-0
+
+# Moving about: along the log, among a commit's files, and the history played
+# from its first commit to its last, where each author goes to what they touch.
+
+LIST-H =: H - TOP
+MAP =:: [986, 270, 196]     # the middle and radius of the files' circle
+MAP-WIDE =:: [1180, 478, 372]   # and while the history plays
+SCRUB =:: [810, 916, 740]   # the line under it: x y length
+GLOW =: 1.6              # seconds that a touched file shines
+
+defn most-y(s): max(0 ((count(s.rows) * ROW) - LIST-H))
+
+# The log scrolled so that the chosen row is in sight.
+defn seen(s now=false):
+  y =: s.sel * ROW
+  to =: s.to-y
+  to =: cond((y < (to + 104)) (y - 104) (y > ((to + LIST-H) - 156)) ((y - LIST-H) + 156) true to)
+  to =: clamp(to 0 most-y(s))
+  =>: if(now assoc(s "to-y" to "at-y" to) assoc(s "to-y" to))
+
+defn choose(s i):
+  i =: clamp(i 0 (count(s.rows) - 1))
+  =>: if((i == s.sel) s seen(assoc(s "sel" i "sel-t" s.t "file" 0 "diff-y" 0)))
+
+defn choose-file(s i):
+  n =: count(get(detail(s) "files"))
+  =>: if((n == 0) s assoc(s "file" mod(i n) "diff-y" 0))
+
+defn moves(s in):
+  p =: in.pressed
+  m =: in.mouse
+  held =: fn([k] (get(p k) || get(in.repeated k)))
+  page =: quot(LIST-H ROW) - 3
+  by =: cond(held("down") 1 held("up") -1 held("pagedown") page held("pageup") (0 - page) p.end 1000000 p.home -1000000 true 0)
+  s =: if((by != 0) choose(assoc(s "play" nil) (s.sel + by)) s)
+  s =: cond(held("right") choose-file(s (s.file + 1)) held("left") choose-file(s (s.file - 1)) true s)
+  s =: cond(p.f laid-out(assoc(s "fold" not(s.fold) "play" nil)) p.b laid-out(assoc(s "all" not(s.all) "play" nil)) true s)
+  s =: if((p.space && s.born) assoc(s "play" if(s.play nil start-play(s))) s)
+  s =: if(not(zero?(m.wheel)) wheeled(s m) s)
+  =>: if(m.pressed clicked(s m) s)
+
+defn wheeled(s m):
+  cond:
+    (m.x < LIST-W): assoc(s "to-y" clamp((s.to-y - (m.wheel * ROW * 3)) 0 most-y(s)))
+    (m.y > DIFF-Y): assoc(s "diff-y" clamp((s.diff-y - (3 * int(m.wheel))) 0 max(0 (count(get(s.diff "lines")) - 10))))
+    else: s
+
+defn clicked(s m):
+  file =: when(not(s.play) file-under(s m))
+  row =: when(((m.x > FILES-X) && (m.y > FILES-Y) && (m.y < DIFF-Y)) file-row(s m))
+  cond:
+    ((m.x < LIST-W) && (m.y > TOP)): choose(assoc(s "play" nil) quot(int(((m.y - TOP) + s.at-y)) ROW))
+    s.play: if((m.y > (SCRUB.1 - 24)) seek(s ((m.x - SCRUB.0) / SCRUB.2)) s)
+    row: choose-file(s row)
+    file: assoc(s "file" file "diff-y" 0)
+    else: s
+
+# ---- the history
+
+defn start-play(s):
+  last =: count(s.rows) - 1
+  =>: hash-map("pos" (last + 0.0) "rate" max(3 (last / 50.0)) "heat" {} "who" {})
+
+defn seek(s k):
+  last =: count(s.rows) - 1
+  =>: assoc(s "play" merge(s.play hash-map("pos" (last * (1 - clamp(k 0 1))) "heat" {} "who" {})))
+
+defn ticked(s dt):
+  s =: assoc(s "at-y" (s.at-y + ((s.to-y - s.at-y) * min(1 (dt * 14)))) "zoom" (s.zoom + ((if(s.play 1 0) - s.zoom) * min(1 (dt * 7)))))
+  =>: if(s.play played(s dt) s)
+
+defn played(s dt):
+  play =: s.play
+  pos =: max(0 (play.pos - (play.rate * dt)))
+  crossed =: range(int(clojure::math/ceil(play.pos)) int(clojure::math/ceil(pos)) -1)
+  steps =: mapv(\(_ - 1) crossed)
+  heat =: into({} filter(fn([[f t]] ((s.t - t) < GLOW)) play.heat))
+  play =: reduce(\(step-play(s _1 _2)) merge(play hash-map("pos" pos "heat" heat)) steps)
+  who =: into({} keep(fn([[n a]] walked(s dt n a)) play.who))
+  s =: assoc(s "play" assoc(play "who" who))
+  s =: if(seq(steps) choose(s peek(steps)) s)
+  y =: clamp(((pos * ROW) - (LIST-H / 2)) 0 most-y(s))
+  s =: assoc(s "to-y" y "at-y" (s.at-y + ((y - s.at-y) * min(1 (0.1 + s.zoom)))))
+  =>: if((pos <= 0) if(((s.t - (play.over || s.t)) > 3) assoc(s "play" nil) assoc-in(s ["play" "over"] (play.over || s.t))) s)
+
+defn step-play(s play r):
+  row =: nth(s.rows max(0 r))
+  c =: nth(s.log row.i)
+  files =: get(s.touches row.i [])
+  marks =: mapv(\(nth(s.map.marks _)) take(60 files))
+  n =: count(marks)
+  who =: get(play.who c.2)
+  goal =: if((n > 0) vector((reduce(+ 0 map(first marks)) / n) (reduce(+ 0 map(second marks)) / n)) (get(who "goal") || [0 0]))
+  =>: merge(play hash-map("heat" into(play.heat map(\(vector(_ s.t)) files)) "who" assoc(play.who c.2 hash-map("goal" goal "x" (get(who "x") || goal.0) "y" (get(who "y") || goal.1) "t" s.t "files" vec(take(40 files)) "ink" row.ink))))
+
+defn walked(s dt name a):
+  k =: min(1 (dt * 5))
+  =>: when(((s.t - a.t) < 4) vector(name assoc(a "x" (a.x + ((a.goal.0 - a.x) * k)) "y" (a.y + ((a.goal.1 - a.y) * k)))))

@@ -1,0 +1,98 @@
+!ys-0
+
+# The branch graph: one commit a row, and a lane (a column) for each line of
+# parents. A branch stays straight: a commit's first parent takes over its
+# lane. Lane 0 is kept for the branch that is checked out.
+#
+# A row is {"i" the commit's place, "col" "ink" "n" (merged commits folded into
+# it) "segs"}, and a seg [x0 x x1 ink] is a line from this row's middle to the
+# next one's: it leaves column x0, runs down x and arrives at x1.
+
+INKS =: 7   # ink 0 is the checked out branch's, the others take turns
+
+# Commits are [hash parents author date title].
+defn places(commits): into({} map-indexed(\(vector(_2.0 _1)) commits))
+
+defn first-free(lanes): first(filter(\((_ > 0) && nil?(get(lanes _))) range((count(lanes) + 1))))
+defn put-lane(lanes i v): if((i < count(lanes)) assoc(lanes i v) conj(lanes v))
+
+defn trimmed(lanes): if(((count(lanes) > 1) && nil?(peek(lanes))) trimmed(pop(lanes)) lanes)
+
+# Which commits a fold leaves out: `gone` is a set of places.
+defn lane-rows(commits at head gone counts):
+  loop [i 0 lanes vector(hash-map("h" head "ink" 0 "ghost" true)) tops [] ink 1 rows []]:
+    if (i >= count(commits)):
+      then: rows
+      else:
+        if gone.get(i):
+          then: recur((i + 1) lanes tops ink rows)
+          else:
+            c =: nth(commits i)
+            h =: c.0
+            mine =: filterv(\(get-in(lanes [_ "h"]) == h) range(count(lanes)))
+            new? =: empty?(mine)
+            col =: if(new? first-free(lanes) first(mine))
+            my-ink =: if(new? ink get(lanes col).ink)
+            ink =: if(new? next-ink(ink) ink)
+            segs =: mapv(\(vector(_.0 _.1 if(some(fn([m] (m == _.1)) mine) col _.1) _.2)) tops)
+            rows =: if(empty?(rows) rows assoc(rows (count(rows) - 1) assoc(peek(rows) "segs" segs)))
+            lanes =: reduce(\(assoc(_1 _2 nil)) lanes mine)
+            parents =: filterv(\(get(at _) && not(gone.get(get(at _)))) c.1)
+            straight =: seq(c.1) && (first(parents) == first(c.1))
+            lanes =: if(straight put-lane(lanes col hash-map("h" first(parents) "ink" my-ink)) lanes)
+            fan =: fan-out(lanes col ink if(straight rest(parents) parents))
+            lanes =: trimmed(fan.0)
+            live =: filterv(\(get(lanes _) && not(get(lanes _).ghost)) range(count(lanes)))
+            tops =: into(mapv(\(vector(if(get(fan.2 _) col _) _ get(lanes _).ink)) live) map(\(vector(col _ get(lanes _).ink)) fan.3))
+            row =: hash-map("i" i "col" col "ink" my-ink "n" get(counts i 0) "segs" [] "merge" (count(c.1) > 1))
+            recur: (i + 1) lanes tops fan.1 conj(rows row)
+
+defn next-ink(ink): if((ink >= (INKS - 1)) 1 (ink + 1))
+
+# The other parents of a merge: a lane that already waits for one is joined,
+# else it gets a lane of its own.
+defn fan-out(lanes col ink parents):
+  reduce: join-lane [lanes ink {} []] parents
+
+defn join-lane(acc p):
+  lanes =: acc.0
+  there =: first(filter(\(get-in(lanes [_ "h"]) == p) range(count(lanes))))
+  if there:
+    then: assoc(acc 3 conj(acc.3 there))
+    else:
+      j =: first-free(lanes)
+      =>: vector(put-lane(lanes j hash-map("h" p "ink" acc.1)) next-ink(acc.1) assoc(acc.2 j true) acc.3)
+
+# ---- folding: which merge first brought a commit to the branch
+
+defn mainline(commits at head):
+  loop [i get(at head) out set([])]:
+    if(nil?(i) out recur(get(at first(nth(commits i).1)) conj(out i)))
+
+# {place of a commit, place of the merge on the main line it came in with}
+defn owners(commits at main):
+  merges =: reverse(sort(filterv(\(count(nth(commits _).1) > 1) main)))
+  =>: reduce(\(own-all(commits at main _1 _2)) {} merges)
+
+defn own-all(commits at main own m):
+  loop [todo vec(keep(at rest(nth(commits m).1))) own own]:
+    if empty?(todo):
+      then: own
+      else:
+        i =: peek(todo)
+        if (get(main i) || get(own i)):
+          then: recur(pop(todo) own)
+          else: recur(into(pop(todo) keep(at nth(commits i).1)) assoc(own i m))
+
+# ---- the lanes as lines to draw, for the rows first to last
+
+defn seg-line(s x-of y0 y1):
+  a =: x-of(s.0)
+  b =: x-of(s.1)
+  c =: x-of(s.2)
+  top =: if((a == b) [a y0] vector(a y0 (b - (sign-of((b - a)) * BEND)) y0 b (y0 + BEND)))
+  end =: if((b == c) [c y1] vector(b (y1 - BEND) (b + (sign-of((c - b)) * BEND)) y1 c y1))
+  =>: into(top end)
+
+BEND =: 7
+defn sign-of(v): cond((v > 0) 1 (v < 0) -1 true 0)

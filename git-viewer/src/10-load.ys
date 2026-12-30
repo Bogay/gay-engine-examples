@@ -1,0 +1,129 @@
+!ys-0
+
+# What the git plugin is asked for, and what its answers become. The log, the
+# files and what each commit touched come a page at a time, one after the
+# other. Every question has the repository's number in its id, so an answer
+# for one that was left is not taken for this one's.
+#
+# Only a desktop's window runs the plugin. Elsewhere (a browser, `gay shot`)
+# data/sample.json answers: a small made-up repository.
+
+defn qid(s op): str(op "/" s.gen)
+defn ask(s op args={}): source-call("git" op qid(s op) merge(hash-map("dir" s.dir) args))
+
+defn load-repo(s dir *more):
+  s =: merge(s {"gen" (s.gen + 1) "dir" dir "info" nil "log" [] "files" [] "touches" [] "rows" nil "map" nil "error" nil "play" nil "wanted" nil "sample" false "commit" nil "diff" nil "sel" 0 "file" 0 "at-y" 0.0 "to-y" 0.0 "diff-y" 0})
+  =>: apply(fx s concat([ask(s "open")] more))
+
+# Nothing here runs a program: neither the plugin nor git is at fault.
+defn off?(answer): get(answer "off") || clojure::string/includes?(str(get(answer "error")) "only the desktop engine")
+
+defn sampled(s):
+  s =: assoc(s "sample" true)
+  =>: reduce(\(answered(_1 _2 get(deref(SAMPLE) _2)).0) s ["open" "log" "files" "touches"])
+
+# [state effects], after this input's answers.
+defn loaded(s in):
+  reduce _ [s []] ["open" "log" "files" "touches" "commit" "diff"]: \(take-answer(_1 _2 in))
+
+defn take-answer(acc op in):
+  s =: acc.0
+  v =: source-value(in qid(s op))
+  bad =: source-error(in qid(s op))
+  out =:
+    cond:
+      off?(source-answer(in qid(s op))): vector(sampled(s) [])
+      bad: vector(if(contains?(set(["commit" "diff"]) op) s assoc(s "error" (s.error || bad))) [])
+      v: answered(s op v)
+      else: vector(s [])
+  =>: vector(out.0 into(acc.1 out.1))
+
+defn answered(s op v):
+  case op:
+    "open":
+      s =: assoc(s "info" v "signs" group-by(\(_.hash) v.refs))
+      =>: vector(s vector(ask(s "log" hash-map("from" 0)) save-effect(hash-map("dir" v.top))))
+    "log":
+      s =: assoc(s "log" into(s.log v.items) "more" (v.total >= 6000))
+      s =: if(v.next s laid-out(assoc(s "at" places(s.log))))
+      =>: vector(s vector(if(v.next ask(s "log" hash-map("from" v.next)) ask(s "files" hash-map("from" 0)))))
+    "files":
+      s =: assoc(s "files" into(s.files v.items))
+      s =: if(v.next s mapped(s))
+      =>: vector(s vector(if(v.next ask(s "files" hash-map("from" v.next)) ask(s "touches" hash-map("from" 0)))))
+    "touches":
+      s =: assoc(s "touches" into(s.touches v.items))
+      =>: if(v.next vector(s vector(ask(s "touches" hash-map("from" v.next)))) vector(assoc(s "born" births(s.touches)) []))
+    "commit": vector(assoc(s "commit" v "file" 0 "diff" nil "diff-y" 0) [])
+    "diff": vector(assoc(s "diff" v) [])
+
+# The rows of the log, for what is folded and which branches show.
+defn laid-out(s):
+  head =: s.info.head
+  kept =: get-in(s ["rows" (s.sel || 0) "i"])
+  owner =: owners(s.log s.at mainline(s.log s.at head))
+  mine =: if(s.all nil ancestors-of(s.log s.at head))
+  folded =: if(s.fold owner {})
+  gone =: if(mine into(folded map(\(vector(_ true)) remove(mine range(count(s.log))))) folded)
+  rows =: lane-rows(s.log s.at head gone if(s.fold frequencies(vals(owner)) {}))
+  sel =: first(keep-indexed(\(when((_2.i >= (kept || -1)) _1)) rows)) || 0
+  tip =: first(keep-indexed(\(when((_2.i == get(s.at head)) _1)) rows)) || 0
+  start =: if(kept sel tip)
+  =>: seen(assoc(s "rows" rows "sel" start) true)
+
+defn ancestors-of(log at head):
+  loop [todo [get(at head)] out set([])]:
+    cond:
+      empty?(todo): out
+      get(out peek(todo)): recur(pop(todo) out)
+      else: recur(into(pop(todo) keep(at nth(log peek(todo)).1)) conj(out peek(todo)))
+
+defn mapped(s):
+  m =: pack-files(s.files)
+  =>: assoc(s "map" m "place" into({} map-indexed(\(vector(_2.0 _1)) s.files)) "tints" mapv(\(tint-of(_.0)) s.files))
+
+# {place of a file: the oldest commit that touched it}; the log is newest first.
+defn births(touches): reduce-kv(\(reduce(fn([m f] assoc(m f _2)) _1 _3)) {} touches)
+
+# The sample has every commit and diff at hand.
+defn sample-shown(s):
+  key =: want-key(s)
+  cond:
+    (key == s.wanted): s
+    (count(key) == 1): sample-shown(assoc(answered(s "commit" get-in(deref(SAMPLE) ["commit" key.0])).0 "wanted" key))
+    key.1: answered(assoc(s "wanted" key) "diff" hash-map("hash" key.0 "path" key.1 "lines" get-in(deref(SAMPLE) ["diff" key.0 key.1]))).0
+    else: s
+
+# ---- what the choice wants: its commit, then the file's diff
+
+defn chosen(s): get-in(s ["rows" s.sel])
+defn chosen-hash(s): get-in(s ["log" chosen(s).i 0])
+defn detail(s): when((get(s.commit "hash") == chosen-hash(s)) s.commit)
+defn chosen-file(s): get-in(detail(s) ["files" s.file])
+
+defn want-key(s): if(detail(s) vector(chosen-hash(s) get(chosen-file(s) "path")) vector(chosen-hash(s)))
+
+defn wants(s):
+  key =: want-key(s)
+  cond:
+    s.play: vector()
+    (key == s.wanted): vector()
+    (count(key) == 1): vector(ask(s "commit" hash-map("hash" key.0)))
+    key.1: vector(ask(s "diff" hash-map("hash" key.0 "path" key.1)))
+    else: vector()
+
+# ---- another repository
+
+defn ask-dir(s in):
+  ui =: ui-begin(s.ui in)
+  ui =: ui-draw(ui {"rect" [0 56 1600 904] "color" "#f4f6f6e6"} prose("Open a repository" 500 300 {"size" 30}) prose("The path of its folder" 500 350 {"color" GREY}))
+  ui =: ui-text-field(ui "dir" [500 376 600 42] s.typed {"max" 400})
+  ui =: ui-button(ui "go" [500 434 120 40] "Open")
+  ui =: ui-button(ui "no" [632 434 120 40] "Cancel")
+  ui =: ui-end(if(ui-focused?(ui "dir") ui ui-focus(ui "dir")))
+  typed =: ui-value(ui "dir" s.typed)
+  s =: assoc(s "ui" ui "typed" typed)
+  cond:
+    (ui-clicked?(ui "go") || in.pressed.enter): load-repo(assoc(s "asking" false) typed)
+    (ui-clicked?(ui "no") || in.pressed.escape): assoc(s "asking" false)
+    else: s
