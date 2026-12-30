@@ -1,0 +1,62 @@
+!ys-0
+
+# Getting in and out: every mech lets its pilot up, the pilot is where the hand or the rope is, nothing jumps, and a second press skips it.
+
+s0 =: test-idle(test-init(1) 5)
+key =: (fn [s k] test-step(s {"pressed" [k]}))
+with-keys =: (fn [ks] test-idle(reduce(key s0 ks) 60))
+way-in =: (fn [s] vec(take(500 iterate(\(test-idle(_ 1)) key(s "c")))))
+hand =: \(first(_.mechs))
+
+box-way =: way-in(with-keys(["5"]))
+rope-way =: way-in(with-keys(["1"]))
+riding =: filterv(\(boards?(_)) box-way)
+on-rope =: filterv(\(boards?(_)) rope-way)
+ups =: (fn [all] filterv(\((_.crew.p > 1) && (_.crew.p < 2)) all))
+jump =: (fn [all] apply(max mapv(\(v3-dist(crew-at(_1) crew-at(_2))) all rest(all))))
+seconds =: \(count(_) / 60.0)
+# How far the soles are from the finger that they stand on, straight below the wrist's height.
+finger-gap =: (fn [s] let([m hand(s) at last(get(m.arms s.crew.arm).pts) f crew-at(s)] v3-dist(f v3-add(at v3-add(v3-scale(inward(m s.crew.side) ON-PALM.0) v3(0 (- ON-PALM.1) 0))))))
+pose-of =: (fn [s] draw-person(m4-compose(crew-at(s) vector(0 s.crew.yaw 0)) crew-pose(s)))
+
+# Whatever is on, the way ends in the seat.
+every-one =: mapv(\(let([all way-in(with-keys(_)) k count(take-while(\(not(_.inside)) all))] vector(last(all).inside (k / 60.0)))) [["2"] ["3"] ["4"] ["7"] ["8"] ["1" "h"] ["1" "h" "h"] ["1" "h" "h" "h"] ["5" "m"] ["5" "l"]])
+
+sits =: last(box-way)
+way-out =: vec(take(420 iterate(\(test-idle(_ 1)) key(sits "c"))))
+out =: last(way-out)
+moved-off =: assoc(out "mechs" vector(settle(assoc(hand(out) "x" (out.crew.at.0 + 30) "z" out.crew.at.2) out.heights)))
+called =: vec(take(60 iterate(\(test-idle(_ 20)) key(moved-off "c"))))
+skipped-in =: key(key(with-keys(["5"]) "c") "c")
+skipped-out =: key(key(skipped-in "c") "c")
+walking =: test-run(with-keys(["5"]) repeat(60 {"keys" ["w"]}))
+halted =: way-in(walking)
+
+mini =: with-keys(["["])
+mini-in =: key(mini "c")
+mini-out =: test-idle(key(mini-in "c") 240)
+mini-back =: way-in(mini-out)
+seat-taken? =: (fn [s] boolean(some(\(_.mesh == "pilot-torso-work") draw-own(s hand(s)))))
+midway =: get(box-way 150)
+over =: test-idle(assoc(get(box-way 170) "mechs" vector(struck(assoc(hand(get(box-way 170)) "balance" 0.01) [0 0 -1] 3 1))) 3)
+
+=>: check(
+  expect("the box gives a hand, the one with tentacles a rope" [first(riding).crew.by first(on-rope).crew.by] ["hand" "rope"])
+  truthy(str("it takes a few seconds " seconds(riding) " " seconds(on-rope)) \(_) ((seconds(riding) > 3) && (seconds(riding) < 6.5) && (seconds(on-rope) > 3) && (seconds(on-rope) < 6.5)))
+  truthy(str("nobody jumps " jump(riding) " " jump(on-rope)) \(_ < 0.45) max(jump(riding) jump(on-rope)))
+  truthy("the soles stay on the hand" \(_ < 0.001) apply(max mapv(finger-gap ups(riding))))
+  truthy("the mech is on its knees and stands still while it lifts" \(_) every?(\(((hand(_).squat || 1) < 0.6) && (hyp(hand(_).vx hand(_).vz) < 0.4)) ups(riding)))
+  truthy("a person's limbs, on the ground and in the air" \(_ < 0.001)
+    apply(max mapcat((fn [s] let([all pose-of(s) thigh first(filter(\(_.mesh == "crew-thigh") all)) shin first(filter(\(_.mesh == "crew-shin") all)) t thigh.matrix n shin.matrix]
+      vector(abs((v3-dist(v3(t.12 t.13 t.14) v3(n.12 n.13 n.14)) - THIGH-LONG))))) concat(riding on-rope))))
+  expect("every one of them lets its pilot in" mapv(first every-one) vec(repeat(count(every-one) true)))
+  truthy(str("and none takes long " mapv(second every-one)) \(_ < 8) apply(max map(second every-one)))
+  expect("out again, on the ground, a few metres off, and the mech waits" [out.inside out.crew.foot out.auto (abs((out.crew.at.1 - ground(out.heights out.crew.at.0 out.crew.at.2))) < 0.001)] [false true false true])
+  truthy("the hand is taken back" \(_) every?(\((_.do == "rest") && nil?(_.flat)) hand(last(way-out)).arms))
+  expect("called from far off, it comes and lets the pilot in" [comes?(second(called)) last(called).inside] [true true])
+  expect("a second press skips it, both ways" [skipped-in.inside skipped-in.crew skipped-out.inside skipped-out.crew.foot] [true nil false true])
+  expect("a mech that walks stops for it" last(halted).inside true)
+  expect("who is seen in the small machine is in it" [seat-taken?(mini) mini-in.inside] [true true])
+  expect("it is empty while the pilot is outside, who climbs in again" [seat-taken?(mini-out) mini-out.crew.foot get-in(mini-back [20 "crew" "by"]) last(mini-back).inside] [false true "steps" true])
+  expect("other parts in the middle of it put the pilot on the ground" mapv(\(vector(_.inside _.crew.foot)) [key(midway "h") key(midway "8") key(midway "r")]) vec(repeat(3 [false true])))
+  expect("and so does a mech that goes over" [boolean(hand(over).down) over.crew.foot] [true true]))

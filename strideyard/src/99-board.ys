@@ -1,0 +1,214 @@
+!ys-0
+
+# Getting in and out. The pilot is a person of 1.7 metres who walks up to the mech; the mech stands still, goes down on
+# its knees and lays a hand on the ground, palm up. The pilot steps on, is lifted to the roof, walks to the hatch and
+# climbs in. A mech without a hand to spare lets down a rope from a davit, and into the small machine one climbs. Hands
+# and legs are the ones that work and walk: this only tells them where to be.
+#
+# s.crew is nil while the pilot is aboard. {"foot" true "at" [x y z]} stands on the ground. Otherwise it is on its way,
+# and "p" says how far: 0 to 1 on the ground, to 2 being lifted, to 3 over the roof, to 4 down the hatch; "dir" is 1 in
+# and -1 out.
+
+WALKS =: 2.8
+LIFT-PACE =: 5.5
+# How high the hatch's rim stands over the roof, and how deep one goes in it.
+RIM =: 0.3
+DEEP =: 1.9
+# In the cabin's own space, mirrored for a hand on the left: the hatch; where a lift sets one down on the roof (land);
+# the place on the ground it goes to, [x z] (drop); and the foot of the davit (post).
+ROOFS =::
+  torso: {hatch: [0, 1.25, -0.6], hand: {land: [0.5, 1.35, 2.1], drop: [1.6, 4.5]}, rope: {land: [0.5, 1.25, 0.3], drop: [1.9, 4.2], post: [1.0, 1.25, 0.2]}}
+  mantis: {hatch: [0, -1.4, -2.2], hand: {land: [0.9, -1.0, -1.0], drop: [1.6, 4.4]}, rope: {land: [0.6, -1.1, -1.4], drop: [1.6, 4.6], post: [0.9, -1.3, -1.4]}}
+  twin: {hatch: [0, 0.45, -0.5], rope: {land: [0.6, 0.75, 0.2], drop: [1.6, 3.4], post: [0.9, 0.7, -0.2]}}
+  giant: {hatch: [0, -0.7, 0], rope: {land: [0.7, -0.4, 0.5], drop: [3.2, 3.8], post: [1.5, -0.5, 0.4]}}
+  rings: {hatch: [0, -0.7, 0], rope: {land: [0.7, -0.4, 0.5], drop: [2.9, 3.2], post: [1.3, -0.5, 0.4]}}
+  none: {hatch: [0, 0, -0.4], rope: {land: [0.6, 0.3, 0.3], drop: [1.5, 3.4], post: [0.9, 0.2, 0]}}
+  grub: {hatch: [0, 0.2, -0.9], rope: {land: [0.6, 0.6, -0.2], drop: [2.3, 2.2], post: [0.9, 0.4, -0.6]}}
+# The way up the side of the small machine, from the ground to the seat.
+CLIMB =:: [[1.15, -9, 0.3], [0.95, -0.85, 0.2], [0.8, -0.35, 0.1], [0, -0.35, 0]]
+# How far the soles are from the wrist of a hand held flat: out along the finger that lies under it, and below.
+ON-PALM =:: [0.55, 0.42]
+PALM-GRIP =: 0.733
+
+defn boards?(s): boolean((s.crew && not(s.crew.foot)))
+defn roof-spots(m): get(ROOFS if(armed?(m) m.gun if((m.kind == "grub") "grub" "none")))
+defn way-end(crew): if((crew.by == "steps") 2.0 4.0)
+
+# A hand with fingers that has nothing to do.
+defn free-hand(m): first(filter(\(let([a get(m.arms _)] (claw?(a) && (a.do == "rest") && nil?(get(HANDS a.make.2))))) range(count(m.arms))))
+# A rope comes down on the side where no tree stands.
+defn lift-by(s m):
+  i =: free-hand(m)
+  =>: cond(worker?(m) {"by" "steps" "side" 1} (i && get(roof-spots(m) "hand")) hash-map("by" "hand" "arm" i "side" get(m.arms i).side) true first(sort-by(\(if((tree-gap(s lift-at(m _ s.heights 1)) < 1.8) 1 0)) [{"by" "rope" "side" 1} {"by" "rope" "side" -1}])))
+
+defn level-dir(v): v3-norm(v3(v.0 0 v.2))
+# From the side of the hand towards the middle.
+defn inward(m side): level-dir(m4-apply-dir(cabin-mat(m) vector((- side) 0 0)))
+defn foot-point(hs p): v3(p.0 ground(hs p.0 p.2) p.2)
+
+# ---- the way ----
+
+# Where the lift is at q, 1 on the ground and 2 on the roof: straight up first, and then over.
+defn lift-stops(m crew hs):
+  c =: cabin-mat(m)
+  way =: get(roof-spots(m) crew.by)
+  land =: m4-apply(c vector((crew.side * way.land.0) way.land.1 way.land.2))
+  low =: v3-add(foot-point(hs m4-apply(c vector((crew.side * way.drop.0) 0 way.drop.1))) vector(0 if((crew.by == "hand") ON-PALM.1 0.12) 0))
+  =>: vector(low v3(low.0 (land.1 + 0.25) low.2) v3-add(land [0 0.1 0]))
+defn climb-stops(m hs):
+  c =: cabin-mat(m)
+  all =: mapv(\(m4-apply(c _)) CLIMB)
+  =>: assoc(all 0 foot-point(hs all.0))
+defn stops-of(m crew hs): if((crew.by == "steps") climb-stops(m hs) lift-stops(m crew hs))
+defn way-long(stops): reduce(+ map(\(v3-dist(_1 _2)) stops rest(stops)))
+defn along-stops(stops u):
+  go =: (fn [r b] let([l v3-dist(r.0 b)] cond((r.1 <= 0) r (l >= r.1) vector(v3-lerp(r.0 b (r.1 / max(0.001 l))) 0) true vector(b (r.1 - l)))))
+  =>: first(reduce(go vector(first(stops) (u * way-long(stops))) rest(stops)))
+defn lift-at(m crew hs q): along-stops(stops-of(m crew hs) if((crew.by == "steps") (q - 1) smooth((q - 1))))
+
+defn hand-for(m crew feet): v3-add(v3-sub(feet v3-scale(inward(m crew.side) ON-PALM.0)) vector(0 ON-PALM.1 0))
+# The soles of who stands on the hand, wherever it really is.
+defn feet-on(m crew): v3-sub(v3-add(last(get(m.arms crew.arm).pts) v3-scale(inward(m crew.side) ON-PALM.0)) vector(0 ON-PALM.1 0))
+defn lift-feet(m crew hs): if((crew.by == "hand") feet-on(m crew) lift-at(m crew hs clamp(crew.p 1 2)))
+defn hatch-at(m): m4-apply(cabin-mat(m) v3-add(roof-spots(m).hatch vector(0 RIM 0)))
+
+# Where the pilot's feet are.
+defn crew-at(s):
+  c =: s.crew
+  m =: first(s.mechs)
+  p =: c.p
+  =>: cond(
+        c.foot c.at
+        (p < 1) let([to lift-at(m c s.heights 1) at v3-lerp(c.from to p)] v3(at.0 lerp(ground(s.heights at.0 at.2) at.1 smooth(((p * 5) - 4))) at.2))
+        (p <= 2) lift-feet(m c s.heights)
+        (p <= 3) v3-add(v3-lerp(lift-feet(m c s.heights) hatch-at(m) (p - 2)) vector(0 (0.12 * clojure::math/sin(((p - 2) * 3.1416))) 0))
+        true v3-sub(hatch-at(m) vector(0 (DEEP * (p - 3)) 0)))
+
+# How much of its stretch the pilot does in a second.
+defn crew-pace(s):
+  c =: s.crew
+  m =: first(s.mechs)
+  p =: if((c.dir > 0) c.p (c.p - 0.001))
+  =>: cond(
+        (p < 1) (WALKS / max(0.5 v3-dist(c.from lift-at(m c s.heights 1))))
+        (p < 2) (1 / max(1.1 (way-long(stops-of(m c s.heights)) / if((c.by == "steps") 2.2 LIFT-PACE))))
+        (p < 3) (2.4 / max(0.5 v3-dist(lift-at(m c s.heights 2) hatch-at(m))))
+        true 1.7)
+
+defn crew-looks(s):
+  c =: s.crew
+  m =: first(s.mechs)
+  p =: if((c.dir > 0) c.p (c.p - 0.001))
+  to =: (fn [a b] v3-scale(v3-sub(b a) c.dir))
+  way =: cond(
+        (p < 1) to(c.from lift-at(m c s.heights 1))
+        (c.by == "steps") v3-sub([m.x 0 m.z] lift-at(m c s.heights 1))
+        ((p < 2) && (c.by == "hand")) inward(m c.side)
+        (p < 2) v3-sub(davit-foot(m c) lift-feet(m c s.heights))
+        (p < 3) to(lift-at(m c s.heights 2) hatch-at(m))
+        true v3(clojure::math/sin(cabin-yaw(m)) 0 clojure::math/cos(cabin-yaw(m))))
+  =>: clojure::math/atan2(way.0 way.2)
+
+defn davit-foot(m crew): m4-apply(cabin-mat(m) let([p get-in(roof-spots(m) ["rope" "post"])] vector((crew.side * p.0) p.1 p.2)))
+
+# ---- asked for: in, out, or done with it at once ----
+
+defn in-there(s): assoc(s "inside" true "throttle" 0 "drag" false "manual" false "crew" nil "pilot" new-pilot(first(s.mechs)))
+defn out-there(s at): assoc(s "inside" false "throttle" 0 "crew" merge((s.crew || {"yaw" 0 "step" 0 "by" "none" "out" 0 "open" 0}) hash-map("foot" true "at" foot-point(s.heights at) "p" 0.0)))
+# Away from the mech, so many metres from where the lift comes down.
+defn aside(s crew far):
+  m =: first(s.mechs)
+  g =: lift-at(m crew s.heights 1)
+  =>: foot-point(s.heights v3-add(g v3-scale(level-dir(v3-sub(g [m.x 0 m.z])) far)))
+# How far the next tree is from a place.
+defn tree-gap(s p): apply(min 99 map(\(hyp((_.at.0 - p.0) (_.at.2 - p.2))) filter(\(not(_.down)) s.trees)))
+# From where it is watched: a yaw for the camera, on the side away from the arm that lifts, with no tree in the way.
+defn with-view(s crew):
+  m =: first(s.mechs)
+  g =: lift-at(m crew s.heights 1)
+  front =: clojure::math/atan2((g.0 - m.x) (g.2 - m.z))
+  gap =: (fn [yaw] apply(min mapv(\(tree-gap(s v3((g.0 + (_ * clojure::math/sin(yaw))) 0 (g.2 + (_ * clojure::math/cos(yaw)))))) [3 6 9 12])))
+  yaws =: mapv(\((front - (_ * crew.side))) [0.55 0.9 0.2 -0.4 -0.8 1.4 -1.3])
+  =>: assoc(crew "view" (first(filter(\((gap(_) > 2.2)) yaws)) || first(yaws)))
+# Whoever is seen in the small machine is in it already.
+defn board(s):
+  m =: first(s.mechs)
+  c =: s.crew
+  new =: with-view(s merge({"yaw" 0 "step" 0 "out" 0 "open" 0 "wait" 0} lift-by(s m)))
+  =>: cond(
+        (boards?(s) && (c.dir > 0)) in-there(s)
+        boards?(s) out-there(s aside(s c 3.5))
+        s.inside assoc(s "throttle" 0 "crew" merge(new hash-map("p" way-end(new) "dir" -1 "yaw" cabin-yaw(m))))
+        (nil?(c) && worker?(m)) in-there(s)
+        true assoc(s "watch" false "crew" merge(new hash-map("p" 0.0 "dir" 1 "from" if(c c.at aside(s new 5)) "yaw" (get((c || {}) "yaw") || 0)))))
+
+# ---- the mech's part: it comes when it is far off, and then holds still ----
+
+CALLED =: 13
+defn comes?(s): let([c s.crew m first(s.mechs)] ((c.dir > 0) && zero?(c.p) && (c.wait < 25) && (hyp((c.from.0 - m.x) (c.from.2 - m.z)) > CALLED)))
+defn board-way(s m0):
+  m =: assoc(m0 "errand" nil)
+  =>: if(comes?(s) way-to(m vector(s.crew.from.0 s.crew.from.2 (CALLED - 3)) 4) vector(m [0 0] nil))
+
+# ---- a tick ----
+
+defn lift-ready?(s):
+  c =: s.crew
+  m =: first(s.mechs)
+  =>: (hyp(m.vx m.vz) < 0.25) && (long?(s.mode) || ((m.squat || 1) < 0.6)) &&
+      case(c.by "hand" (v3-dist(last(get(m.arms c.arm).pts) hand-for(m c lift-at(m c s.heights clamp(c.p 1 2)))) < 0.3) "rope" (c.out >= 1) true)
+
+defn step-board(s dt):
+  s =: tend-hands(s dt)
+  =>: cond(nil?(s.crew) s s.crew.foot step-foot(s dt) true step-crew(s dt))
+
+defn step-crew(s dt):
+  c =: s.crew
+  m =: first(s.mechs)
+  top =: way-end(c)
+  held =: if((c.dir > 0) (((c.p == 1.0) && not(lift-ready?(s))) || comes?(s)) ((c.p == top) && not(lift-ready?(s))))
+  far =: c.p + (c.dir * crew-pace(s) * dt)
+  # It stops at the end of each stretch, where it may have to wait.
+  p =: cond(held c.p (c.dir > 0) min(far inc(clojure::math/floor(c.p))) true max(far (clojure::math/ceil(c.p) - 1)))
+  k =: assoc(c "p" p "wait" (c.wait + dt) "out" min(1 (c.out + (dt * 1.5)))
+         "from" if(((c.dir < 0) && (c.p > 1) && (p <= 1)) aside(s c 3.5) c.from)
+         "open" clamp((c.open + (dt * if((p > 1.4) 2.5 -2.5))) 0 1)
+         "step" if(held 0 (c.step + (dt * (WALKS / STRIDE))))
+         "yaw" (c.yaw + (wrap-angle(crew-looks(s) - c.yaw) * min(1 (dt * 9)))))
+  next =: assoc(s "crew" k "inside" (s.inside && (p == top)))
+  =>: cond(
+        (m.down && (c.p > 1) && not(s.inside)) out-there(s crew-at(s))
+        ((c.dir > 0) && (p >= top)) in-there(s)
+        ((c.dir < 0) && (p <= 0)) assoc(out-there(next c.from) "auto" false)
+        true next)
+
+# On the ground the pilot keeps out of the way of the feet.
+defn step-foot(s dt):
+  c =: s.crew
+  near =: apply(min-key \(hyp((_.x - c.at.0) (_.z - c.at.2))) s.mechs)
+  off =: v3((c.at.0 - near.x) 0 (c.at.2 - near.z))
+  runs =: (v3-len(off) < 7) && (hyp(near.vx near.vz) > 0.6)
+  way =: level-dir(v3-add(off [0.001 0 0]))
+  =>: assoc(s "crew" merge(c hash-map("at" foot-point(s.heights if(runs v3-add(c.at v3-scale(way (dt * 1.3 * WALKS))) c.at)) "out" max(0 (c.out - (dt * 1.5))) "open" max(0 (c.open - (dt * 2.5)))
+        "step" if(runs (c.step + (dt * 1.3 * (WALKS / STRIDE))) 0) "yaw" if(runs (c.yaw + (wrap-angle(clojure::math/atan2(way.0 way.2) - c.yaw) * min(1 (dt * 9)))) c.yaw))))
+
+# The hand that lifts is told where to be, and lets go of it afterwards.
+defn tend-hands(s dt):
+  c =: if((boards?(s) && (s.crew.by == "hand") && not(comes?(s))) s.crew nil)
+  m =: first(s.mechs)
+  one =: (fn [i a] cond(
+           (c && (i == c.arm)) assoc(a "do" "palm" "mark" hand-for(m c lift-at(m c s.heights clamp(c.p 1 2))) "flat" min(1 ((a.flat || 0) + (dt * 3))))
+           (a.do == "palm") act(a "rest")
+           a.flat if((a.flat > dt) assoc(a "flat" (a.flat - (dt * 3))) dissoc(a "flat"))
+           true a))
+  =>: if((c || some(\(_.flat) m.arms)) assoc-in(s ["mechs" 0 "arms"] vec(map-indexed(one m.arms))) s)
+
+# Other parts were put on in the middle of it: whoever is on the way stands on the ground then, and whoever sits stays seated.
+defn still-boards(was s):
+  same =: every?(\(get(was _) == get(s _)) ["mode" "gun" "arm" "hands" "part"])
+  =>: cond(
+        not(boards?(s)) s
+        ui-clicked?(s.ui "reset") assoc(s "crew" nil)
+        same s
+        s.inside assoc(s "crew" nil)
+        true out-there(s crew-at(was)))
