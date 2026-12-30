@@ -112,8 +112,8 @@ of steel, which put houses up again. They can be shot as well.
 An ancient machine lies west of the mine. All one sees of it is a ring of six stones with crystals on them, and those are its knees. It wakes when
 fourteen pieces have been drilled at the mine, when something hits a stone, or by the backquote key: one leg after the other comes out of the sand, and
 its crystals stand 25 metres up. The crystals drive it. Break the one over a knee and that leg goes limp and is dragged along; with four gone it falls. A line
-on the ground says where its light will sweep. Click a crystal to keep the aim on it. It leaves gems, some creatures that lived in it, and its eye: walk
-up to it, and the eye floats over your mech from then on and sweeps its own light over what you fight. Left alone, the machine goes home and to sleep.
+on the ground says where its light will sweep. Click a crystal to keep the aim on it. It leaves gems, some creatures that lived in it, and its eye, which
+drifts to the edge of the yard: walk up to it, and it floats over your mech from then on and sweeps its own light over what you fight. Left alone, the machine goes home and to sleep.
 
 A railway goes round the three towns as well. One train of six wagons stops at each, where a crane rides along it and takes loads off and puts others on.
 Where the line crosses the road, the trucks wait at the gates. Shells break the rails: the train stops before the gap and waits until it is mended,

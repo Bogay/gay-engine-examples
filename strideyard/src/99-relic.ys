@@ -78,7 +78,7 @@ defn relic-spot(s):
       =>: vector((at.0 - (44 * (at.0 / d))) (at.2 - (44 * (at.2 / d))))
 # Once it is down, a mech left alone goes and gets the eye.
 defn eye-lies?(s): (s.relic.do == "down") && not(has-eye?(s))
-defn eye-way(s m): way-to(m vector(s.relic.at.0 s.relic.at.2 13) 3)
+defn eye-way(s m): let([e s.relic.eye] way-to(m vector(e.0 e.2 5) 3))
 
 # What stands in the way of feet: [x z how-wide].
 defn relic-rounds(s):
@@ -141,7 +141,7 @@ defn climbs-out(s dt):
 defn carried(r want dt):
   live =: sound-knees(r)
   n =: count(live)
-  high =: (apply(+ map(\(get(r.feet _).at.1) live)) / n) + (STAND-UP - (0.9 * (KNEES - n)))
+  high =: if((n == 0) r.at.1 ((apply(+ map(\(get(r.feet _).at.1) live)) / n) + (STAND-UP - (0.9 * (KNEES - n)))))
   gone =: filterv(\(get(r.hp _) <= 0) range(KNEES))
   to =: reduce(\(let([o leg-way(_2)] vector((_1.0 + (0.07 * o.0)) (_1.1 + (0.07 * o.2))))) [0 0] gone)
   y =: spring(r.at.1 r.v.1 high 1.9 0.7 dt)
@@ -251,6 +251,7 @@ defn stalks(s dt):
          "aim" if((r.aim && (get(r.hp r.aim) > 0)) r.aim nil)
          "do" cond((count(sound-knees(r)) < 3) "fall" ((r.do == "up") && (calm > CALMS)) "home" (hurt && (r.do == "home")) "up" ((r.do == "home") && go.1) "sink" true r.do))
   r =: if((r.do == r0.do) r assoc(r "t" 0))
+  r =: if((r.do == "sink") assoc(r "beam" {"do" "wait" "t" 0}) r)
   s2 =: assoc(s "relic" r "shells" vec(concat(s.shells beam.1 map(\(assoc(old-light(s.mechs _.at 4.5 1 level-dir(v3-sub(_.at r.at))) "quiet" true)) landed)))
           "waves" vec(concat(s.waves map(\(wave-of(_.at 0.35 0 false)) landed) map(\(wave-of(crystal-at(r _) 0.3 3 false)) gone)))
           "dust" vec(take-last(150 concat(s.dust mapcat(\(puffs(_.at 9 7 1.8 1.1 0.5)) landed))))
@@ -262,8 +263,20 @@ defn stalks(s dt):
 
 RESTS-FOR =: 40
 TAKES =: 1.6
-# A house or a leg may stand between them, so arm's length is not asked for.
-TAKE-R =: 22
+TAKE-R =: 9
+# The machine may lie where no mech can go. So the eye floats off to the edge of the yard, or to a mech that is near.
+EYE-EDGE =: 58
+EYE-FEELS =: 30
+EYE-FAST =: 6
+defn eye-floats(s at dt):
+  m =: first(s.mechs)
+  edge =: vector(clamp(s.relic.at.0 (- EYE-EDGE) EYE-EDGE) clamp(s.relic.at.2 (- EYE-EDGE) EYE-EDGE))
+  goal =: if((hyp((m.x - at.0) (m.z - at.2)) < EYE-FEELS) vector(m.x m.z) edge)
+  d =: hyp((goal.0 - at.0) (goal.1 - at.2))
+  k =: min(1 ((EYE-FAST * dt) / max(0.01 d)))
+  x =: lerp(at.0 goal.0 k)
+  z =: lerp(at.2 goal.1 k)
+  =>: v3(x (at.1 + (((ground(s.heights x z) + 3.2) - at.1) * min(1 (dt * 2)))) z)
 defn has-eye?(s): boolean(get-in(s.purse ["found" "eye"]))
 defn falling(s dt):
   r =: s.relic
@@ -282,22 +295,23 @@ defn falling(s dt):
                        startled(vector(vector(r.at.0 r.at.2 20)) let([w assoc(u "x" x "z" z "y" ground(s.heights x z) "open" 1 "do" "home")] assoc(w "feet" mapv((fn [k] hash-map("at" blade-home(s.heights w k) "t" nil)) range(BLADES)))))))
                 range(3))
       s2 =: assoc(let-drop(s concat(crystal-bits(5 v3-add(mid [0 3 0]) 0.4) mapcat(\(crystal-bits(1 crystal-at(r _) _)) left)) [])
-              "relic" assoc(r2 "do" "down" "t" 0 "v" [0 0 0] "hp" vec(repeat(KNEES 0)) "beaten" (r.beaten + 1) "near" 0)
+              "relic" assoc(r2 "do" "down" "t" 0 "v" [0 0 0] "hp" vec(repeat(KNEES 0)) "beaten" (r.beaten + 1) "near" 0 "eye" v3-add(mid [0 3.2 0]))
               "shake" 0.9 "waves" vec(concat(s.waves vector(wave-of(mid 1.2 16 true)))) "dust" vec(take-last(150 concat(s.dust puffs(mid 34 17 3.2 1.8 0.6)))))
       =>: vector(assoc(s2 "brood" assoc(s2.brood "units" vec(concat(s2.brood.units kids)) "born" (s2.brood.born + 3))) {"sound" "boom" "pitch" 0.4 "volume" 1} {"sound" "creak" "pitch" 0.4 "volume" 1})
 
-# Whoever stands beside it for a moment gets its eye.
+# Whoever stands beside its eye for a moment gets it.
 defn lies-there(s dt):
   r =: s.relic
   m =: first(s.mechs)
   settled =: assoc(r "limp" mapv(\(min(1 (_ + (dt * 1.8)))) r.limp) "feet" mapv(\(dragged(s.heights r get(r.feet _) _)) range(KNEES)) "aim" nil)
-  by =: not(has-eye?(s)) && not(m.down) && (hyp((m.x - r.at.0) (m.z - r.at.2)) < TAKE-R)
+  eye =: if((r.t < 2) r.eye eye-floats(s r.eye dt))
+  by =: not(has-eye?(s)) && not(m.down) && (hyp((m.x - eye.0) (m.z - eye.2)) < TAKE-R)
   near =: if(by (r.near + (dt / TAKES)) 0)
-  r2 =: assoc(settled "near" near "do" if(((r.t > (RESTS-FOR * if(has-eye?(s) 1 2.5))) && not(by)) "sink" "down"))
+  r2 =: assoc(settled "near" near "eye" eye "do" if(((r.t > (RESTS-FOR * if(has-eye?(s) 1 2.5))) && not(by)) "sink" "down"))
   r2 =: if((r2.do == "down") r2 assoc(r2 "t" 0))
   s2 =: assoc(s "relic" r2)
   =>: if((near < 1) vector(s2)
-        vector(assoc(s2 "purse" assoc(s.purse "found" assoc((s.purse.found || {}) "eye" true)) "gear" assoc(assoc-in(s.gear ["on" "eye"] true) "eye" new-eye(r.at))) {"sound" "chime" "pitch" 0.5 "volume" 1} {"sound" "lift-on" "pitch" 0.8 "volume" 0.7}))
+        vector(assoc(s2 "purse" assoc(s.purse "found" assoc((s.purse.found || {}) "eye" true)) "gear" assoc(assoc-in(s.gear ["on" "eye"] true) "eye" new-eye(eye))) {"sound" "chime" "pitch" 0.5 "volume" 1} {"sound" "lift-on" "pitch" 0.8 "volume" 0.7}))
 
 defn goes-under(s dt):
   r =: s.relic
@@ -362,8 +376,9 @@ defn tap-relic(s x y foe?):
   off =: \(let([p crystal-at(r _)] near-line(ray p.0 p.1 p.2)))
   on =: if((relic-up?(s) && not(foe?)) filterv(\(off(_) < (1.2 + CRYSTAL-R)) sound-knees(r)) [])
   i =: if(empty?(on) nil apply(min-key \(v3-dist(crystal-at(r _) ray3-at(ray 0))) on))
-  =>: assoc(if(i assoc(s "target" crystal-at(r i)) s) "relic" assoc(r "aim" i))
-defn crystal-aim(s): if((relic-up?(s) && s.relic.aim) crystal-at(s.relic s.relic.aim) nil)
+  =>: assoc(if(i assoc(s "target" crystal-at(r i) "lock" true) s) "relic" assoc(r "aim" i))
+# As with the foe, whoever looks away or takes another order ends it with `lock`.
+defn crystal-aim(s): if((relic-up?(s) && s.lock && s.relic.aim) crystal-at(s.relic s.relic.aim) nil)
 
 defn relic-hud(s):
   r =: s.relic
@@ -373,7 +388,7 @@ defn relic-hud(s):
     (r.do == "rise") "那圈石頭是它的膝蓋"
     (r.do == "up") str("點膝蓋上的晶體會一直瞄準它，再打掉 " (n - 2) " 顆它就站不住")
     (r.do == "home") "沒人惹它，它要回去睡了"
-    ((r.do == "down") && not(has-eye?(s))) "走到它旁邊，拿走那顆光眼"
+    ((r.do == "down") && not(has-eye?(s))) "它的光眼飄出來了，走過去就能拿走"
     ((r.do == "down") && (r.t < 6)) "古代機械倒下了"
     true nil)
   =>: vec(concat(if(says vector(hash-map("text" says "x" 515 "y" (62 + if(s.foe 22 0) + if(s.troops 22 0) + if((s.fort.do == "up") 22 0)) "size" 14 "align" "center" "font" "ui" "color" if((r.do == "down") "#ffd98a" "#ffffff"))) [])
@@ -382,4 +397,4 @@ defn crystal-tag(s cam i):
   p =: cam3-project(cam v3-add(crystal-at(s.relic i) [0 3.4 0]) SW SH)
   =>: if((p && (p.0 > 250) && (p.0 < 660) && (p.1 > 34)) vector(
         {"rect" vector((p.0 - 17) p.1 34 5) "color" "#10141cc0"}
-        {"rect" vector((p.0 - 16) (p.1 + 1) (32 * (get(s.relic.hp i) / CRYSTAL-HP)) 3) "color" if((s.relic.aim == i) "#ffd98a" "#7fe8ff")}) [])
+        {"rect" vector((p.0 - 16) (p.1 + 1) (32 * (get(s.relic.hp i) / CRYSTAL-HP)) 3) "color" if((s.lock && (s.relic.aim == i)) "#ffd98a" "#7fe8ff")}) [])
