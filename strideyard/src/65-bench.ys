@@ -1,0 +1,75 @@
+!ys-0
+
+# The bench: one part alone on a stand, turning, and moved the way the game moves it. Where a part has been worked
+# on, its first draft stands beside it.
+
+BENCH =:: [[claw, 爪子手臂, true], [cannon, 砲管手臂, false], [torso, 箱型上半身, false], [hull, 箱型底盤, false], [leg, 短重腿, false], [wheel, 輪子, false]]
+
+defn bench-camera(b):
+  o =: cam3-orbit([0 2.6 0] b.yaw b.pitch b.dist)
+  =>: assoc(o "fov" 34 "far" 120 "sky" {"top" "#39424f" "horizon" "#7d8a99" "bottom" "#2b3038"})
+
+# An arm hangs from a gantry over the stand, bends and opens and shuts.
+defn bench-arm(kind old t x):
+  p =: get(ARMS kind)
+  swing =: clojure::math/sin(t * 0.9)
+  root =: v3(x 5.6 0)
+  hand =: v3-add(root v3((0.25 * clojure::math/sin(t * 0.5)) (-3.9 + (1.1 * swing)) (2.6 + (0.9 * swing))))
+  k =: knee-of(root hand p.up p.low [0.1 -0.6 -1])
+  a =: hash-map("part" kind "pts" vector(root k.knee k.ankle) "bend" k.side "grip" (0.5 - (0.5 * clojure::math/sin(t * 1.3))) "old" old)
+  =>: conj(draw-bones(nil a) hash-map("mesh" "cube" "pos" v3(x 6.35 0) "scale" [2 0.5 1] "color" "#4a515c"))
+
+defn bench-leg(t x):
+  p =: PARTS.heavy
+  hip =: v3(x (3.6 + (0.5 * clojure::math/sin(t))) 0)
+  k =: knee-of(hip v3(x p.ankle (0.5 * clojure::math/sin(t * 0.7))) p.up p.low [0 0 1])
+  =>: vector(hash-map("mesh" "thigh-heavy" "matrix" along(hip k.knee k.side)) hash-map("mesh" "shin-heavy" "matrix" along(k.knee k.ankle k.side))
+        hash-map("mesh" "foot-heavy" "pos" v3(x 0 k.ankle.2)))
+
+defn bench-part(b t):
+  item =: get(BENCH b.at)
+  still =: \(vector(hash-map("mesh" _1 "pos" v3(0 _2 0))))
+  =>: case(item.0
+        "claw" if(b.old concat(bench-arm("claw" true t 2.2) bench-arm("claw" false t -2.2)) bench-arm("claw" false t 0))
+        "cannon" bench-arm("cannon" false t 0)
+        "torso" still("torso-box" 0.6)
+        "hull" still("hull-box" 2.6)
+        "leg" bench-leg(t 0)
+        vector(hash-map("mesh" "wheel" "pos" [0 2.4 0] "scale" 1.8 "rot" vector(t 0 0))))
+
+defn bench-world(s):
+  b =: s.bench
+  =>: vec(concat(vector(bench-camera(b) {"light3d" [-0.5 -1 -0.65] "color" "#fff2dc" "energy" 1.25 "ambient" "#a3afc4" "shadows" {"distance" 40 "size" 2048}}
+        {"light3d" true "pos" [6 5 -6] "color" "#8fb8ff" "range" 18 "energy" 1.6}
+        {"light3d" true "pos" [-7 4 7] "color" "#ffe0b8" "range" 18 "energy" 1.2}
+        {"mesh" "cylinder" "pos" [0 -0.2 0] "scale" [13 0.4 13] "color" "#3a424e"} {"mesh" "cylinder" "pos" [0 -0.6 0] "scale" [60 0.4 60] "color" "#5b6572"})
+        bench-part(b s.t)))
+
+defn bench-hud(s):
+  item =: get(BENCH s.bench.at)
+  cam =: bench-camera(s.bench)
+  tag-at =: \(let([p cam3-project(cam v3(_2 0.2 3.4) SW SH)] if(p [{"text" _1 "x" p.0 "y" p.1 "size" 15 "align" "center" "font" "ui" "color" "#ffffff"}] [])))
+  =>: vec(concat(vector(label("零件展示台" 16 14 "#ffffff" 18) label(str(item.1 if(item.2 "　已打磨" "　還是草模")) 16 40 "#dfe6ee" 14) label("拖曳轉視角　滾輪或按鈕遠近" 690 514 "#ffffffd0" 13))
+        if((item.2 && s.bench.old) concat(tag-at("草模" 2.2) tag-at("打磨後" -2.2)) []) ui-view(s.ui)))
+
+defn bench-panel(ui s):
+  ui =: reduce((fn [ui i] ui-button(ui str("bench" i) vector(16 (66 + (i * 34)) 150 28) get(BENCH i).1 {"color" if((i == s.bench.at) "#b85a1e" "#2c3442")})) ui range(count(BENCH)))
+  ui =: ui-button(ui "bench-near" [16 300 72 28] "拉近")
+  ui =: ui-button(ui "bench-far" [94 300 72 28] "拉遠")
+  ui =: ui-toggle(ui "bench-turn" [16 340 150 22] "自己轉" s.bench.turn)
+  ui =: if(get(BENCH s.bench.at).2 ui-toggle(ui "bench-old" [16 368 150 22] "旁邊擺草模" s.bench.old) ui)
+  =>: ui-button(ui "bench" [840 12 104 30] "回沙地" {"color" "#1e6f92"})
+
+# One tick at the bench: the yard waits.
+defn at-bench(s in ui):
+  b =: s.bench
+  m =: in.mouse
+  press =: if(m.pressed ((m.x > 180) && (m.y > 50)) b.hold)
+  held =: press && m.down
+  pick =: first(filter(\(ui-clicked?(ui str("bench" _))) range(count(BENCH))))
+  zoom =: (if(ui-clicked?(ui "bench-near") 0.82 1) * if(ui-clicked?(ui "bench-far") 1.22 1)) * (1 + (0.1 * clamp(m.wheel -3 3)))
+  turn =: ui-value(ui "bench-turn" b.turn)
+  b2 =: assoc(b "old" ui-value(ui "bench-old" b.old) "hold" press "at" (pick || b.at) "turn" turn "dist" clamp((b.dist * zoom) 5 30)
+          "yaw" cond(held (b.yaw - (m.dx * 0.006)) turn (b.yaw + (in.dt * 0.35)) true b.yaw)
+          "pitch" if(held clamp((b.pitch + (m.dy * 0.005)) -0.1 1.4) b.pitch))
+  =>: assoc(s "ui" ui "t" (s.t + in.dt) "bench" if((ui-clicked?(ui "bench") || get(in.pressed "p") || get(in.pressed "escape")) nil b2))

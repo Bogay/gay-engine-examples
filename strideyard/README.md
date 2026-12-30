@@ -22,6 +22,8 @@ upper body and the gun follow them. A click fires at what you clicked on, or sen
 B calls another mech that fights yours, and sends it away again. Click it to keep the aim on it; close by, the
 claw strikes too. Left to itself, your mech fights as well.
 
+P opens the bench, where one part stands alone: drag to turn it, and compare it with its first draft.
+
 ## How it works
 
 - `src/10-parts.ys` is data: where a chassis has its hips, and how long, heavy and thick a leg is.
@@ -55,12 +57,17 @@ claw strikes too. Left to itself, your mech fights as well.
   tilt and a jolt and takes some of its balance, and the feet step after the body by the rule that makes them
   walk. With no balance left the body goes over its feet and comes back to them, while the legs only join the
   two, and the hands reach for the ground.
+- Every part is a mesh by name, and all that the rest of the code knows of it is where its joints are and how
+  long it is. So a part can be worked on alone: `src/52-fine.ys` has the ones that have been (so far the claw's
+  arm), and `src/65-bench.ys` is the bench that shows one part by itself, moved the way the game moves it,
+  beside its first draft. The ram on the elbow is drawn between two points, so it is as long as the bend makes it.
 - The view only draws the pose that these worked out.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
-`tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms `tests/wheels.ys` drives
-`tests/cockpit.ys` sits in every one of them and `tests/fight.ys` knocks them over.
+`tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
+`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/bench.ys` checks that a
+part's joints stay where the bones end.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).
