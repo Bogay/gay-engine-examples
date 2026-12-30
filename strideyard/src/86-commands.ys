@@ -10,7 +10,8 @@ defn mode-button(mode ui i):
   ui-button(ui str("mode" i) vector((16 + (52 * mod(i 4))) (40 + (26 * quot(i 4))) 49 24) get(MODES i) {"color" if((mode == i) "#b85a1e" "#2c3442")})
 
 # In the seat only what a pilot needs is left on the glass.
-defn cockpit-panel(ui s):
+defn cockpit-panel(ui s): if((s.mode == WORK) seat-panel(ui s) big-cockpit(ui s))
+defn big-cockpit(ui s):
   m =: first(s.mechs)
   ui =: ui-button(ui "inside" [840 12 104 30] "下車")
   ui =: ui-button(ui "foe" [726 12 104 30] if(s.foe "收掉對手" "叫對手來") {"color" "#7a2418" "disabled" not(duels?(s))})
@@ -31,7 +32,7 @@ defn yard-panel(ui s):
   k =: s.knobs
   half =: \(vector(if(_1 122 16) _2 98 28))
   ui =: reduce(partial(mode-button s.mode) ui range(8))
-  ui =: ui-button(ui "part" [16 94 204 26] str("換腿：" get-in(PARTS [s.part "name"])))
+  ui =: ui-button(ui "part" [16 94 204 26] str("換腿：" get-in(PARTS [s.part "name"])) {"disabled" (s.mode == WORK)})
   ui =: slide(ui "weight" 124 "重量" k 0.4 3)
   ui =: slide(ui "stride" 166 "步幅" k 0.5 1.5)
   ui =: slide(ui "tempo" 208 "步頻" k 0.5 1.8)
@@ -47,7 +48,8 @@ defn yard-panel(ui s):
   ui =: ui-button(ui "reset" half(false 498) "全部重來")
   =>: gun-panel(ui-button(ui "inside" half(true 498) "坐進去" {"color" "#1e6f92"}) s)
 
-defn gun-panel(ui0 s):
+defn gun-panel(ui s): if((s.mode == WORK) wood-panel(ship-panel(ui s) s) arms-panel(ui s))
+defn arms-panel(ui0 s):
   ui =: ship-panel(gear-panel(ui0 s) s)
   ui =: ui-button(ui "gun" [700 132 240 26] str("換砲塔：" get-in(GUNS [s.gun "name"])))
   ui =: ui-button(ui "fire" [700 164 116 48] "開火" {"color" "#b8401e" "disabled" ((tune(first(s.mechs) s.knobs).strain > 2) || not(some(can-fire? s.mechs)))})
@@ -74,8 +76,9 @@ defn next-arm(a gun):
 
 # The heavy box comes with a set of parts of its own, and the others get theirs back after it.
 defn with-set(s mode):
-  s =: if(((mode >= BUG) && (s.mode < BUG)) assoc(s "make" house(at-level("moult" level-shown(s.make)))) s)
+  s =: if(((mode >= BUG) && (mode != WORK) && ((s.mode < BUG) || (s.mode == WORK))) assoc(s "make" house(at-level("moult" level-shown(s.make)))) s)
   =>: cond(
+        (mode == WORK) assoc(s "gun" "seat" "arm" "worker" "part" "work" "hands" 2 "lift" true)
         ((mode == BUG) && (s.mode != BUG)) assoc(s "gun" "mantis" "arm" "mixed" "part" "mantid" "hands" 4 "lift" true "make" assoc(s.make "claw" mapv(\(at-level(_ level-shown(s.make))) ["moult" "moult" "sickle"])))
         ((mode == GRUB) && (s.mode != GRUB)) assoc(s "gun" "none" "arm" "none" "part" "stub" "hands" 2 "lift" true)
         ((mode == BOX) && (s.mode != BOX)) assoc(s "gun" "torso" "arm" "mixed" "part" "heavy" "hands" 2 "lift" true)
@@ -85,7 +88,7 @@ defn with-set(s mode):
 # How far off the camera stands, to have it all in view.
 defn far-for(mode gun):
   big =: get-in(GUNS [gun "float"])
-  =>: cond((mode == ALL) if(big 74 44) (mode == TRAIN) 60 (mode == GRUB) 40 (gun == "none") 30 true if(big 46 28))
+  =>: cond((mode == ALL) if(big 74 44) (mode == TRAIN) 60 (mode == GRUB) 40 (gun == "none") 30 (mode == WORK) 13 true if(big 46 28))
 
 # The trees that are held or in the air when a mech goes: they fall where they are.
 defn let-fall(s):
@@ -208,11 +211,19 @@ defn flip(s ui in id key):
   =>: assoc(s id if(get(in.pressed key) not(v) v))
 
 # A centipede, a caterpillar and the whole row fight nobody.
-defn duels?(s): not(long?(s.mode) || (s.mode == ALL))
+defn duels?(s): not(long?(s.mode) || (s.mode == ALL) || (s.mode == WORK))
 
-defn commands(s ui in):
-  mode =: first(filter(\(asked?(ui in str("mode" _) str((_ + 1)))) range(8)))
-  s =: if(mode rebuild(assoc(with-set(s mode) "mode" mode "cam" assoc(s.cam "dist" far-for(mode with-set(s mode).gun) "yaw" if(long?(mode) -0.95 s.cam.yaw)))) s)
+# Into another machine. The small one leaves the big ones' gear at home, and it is there when they come back.
+defn change-mode(s0 mode):
+  s =: drop-work(s0)
+  s =: cond(
+         ((mode == WORK) && (s.mode != WORK)) assoc(s "big" s.mode "kept" assoc(s.gear "hook" nil) "gear" assoc(new-gear() "on" {}))
+         ((mode != WORK) && (s.mode == WORK)) assoc(s "gear" (s.kept || new-gear()))
+         true s)
+  =>: rebuild(assoc(with-set(s mode) "mode" mode "cam" assoc(s.cam "dist" far-for(mode with-set(s mode).gun) "yaw" if(long?(mode) -0.95 s.cam.yaw))))
+
+# Other parts on it, and what they are told to do.
+defn refit(s ui in):
   s =: if(asked?(ui in "part" "l") swap-part(s next-part(s.part s.mode)) s)
   s =: if(asked?(ui in "off" "x") assoc(s "mechs" if(long?(s.mode) drop-from-train(s.mechs) mapv(drop-leg s.mechs))) s)
   s =: if(asked?(ui in "back" "z") assoc(s "mechs" mapv(\(all-legs(_ s.heights)) s.mechs)) s)
@@ -222,14 +233,20 @@ defn commands(s ui in):
   s =: if(asked?(ui in "level" "u") swap-make(s next-level(s.make)) s)
   s =: if(ui-clicked?(ui "foe-level") call-again(assoc(s "foe-level" inc(mod(s.foe-level 3)))) s)
   s =: if((asked?(ui in "hands" "n") && (s.arm != "none")) swap-arm(assoc(s "hands" get({2 4 4 6 6 2} s.hands)) s.arm) s)
-  s =: if(ui-clicked?(ui "sway") assoc(s "sway" mod(inc(s.sway) 3)) s)
   s =: if(asked?(ui in "smash" "e") dig-or-smash(s) s)
+  s =: if((asked?(ui in "lift" "v") && lifts?(s)) set-lift(s not(s.lift)) s)
+  =>: if(asked?(ui in "fire" "space") order-fire(s) s)
+
+defn commands(s ui in):
+  mode =: first(filter(\(asked?(ui in str("mode" _) str((_ + 1)))) range(8)))
+  s =: if(mode change-mode(s mode) s)
+  s =: if(asked?(ui in "work" "[") change-mode(s if((s.mode == WORK) (s.big || 1) WORK)) s)
+  s =: if((s.mode == WORK) wood-commands(s ui in) refit(s ui in))
+  s =: if(ui-clicked?(ui "sway") assoc(s "sway" mod(inc(s.sway) 3)) s)
   s =: if(not(duels?(s)) assoc(s "foe" nil "lock" false) s)
   s =: if((asked?(ui in "foe" "b") && duels?(s)) if(s.foe assoc(s "foe" nil "lock" false) call-foe(s)) s)
-  s =: if((asked?(ui in "lift" "v") && lifts?(s)) set-lift(s not(s.lift)) s)
-  s =: if(asked?(ui in "fire" "space") order-fire(s) s)
-  s =: ship-commands(gear-commands(s ui in) ui in)
+  s =: ship-commands(if((s.mode == WORK) s gear-commands(s ui in)) ui in)
   s =: trade-commands(s ui in)
   s =: if(asked?(ui in "troops" "o") if(s.troops assoc(s "troops" nil) call-troops(s)) s)
   s =: fort-commands(weather-commands(s ui in) ui in)
-  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "trees" trees-on(s.heights) "grove" new-grove() "shells" [] "pools" [] "thrown" [] "score" [0 0] "weather" new-weather() "salvage" new-salvage(s.heights) "fort" new-fort(s.heights) "town" new-town(s.heights) "trade" on-roads(s.heights) "rail" new-rail(s.knobs.rough) "seen" 0 "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "mine" new-mine(s.heights) "brood" new-brood(s.heights) "purse" new-purse() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
+  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "trees" trees-on(s.heights) "grove" new-grove() "shells" [] "pools" [] "thrown" [] "score" [0 0] "weather" new-weather() "salvage" new-salvage(s.heights) "fort" new-fort(s.heights) "town" new-town(s.heights) "trade" on-roads(s.heights) "rail" new-rail(s.knobs.rough) "seen" 0 "ship" nil "troops" nil "sparks" [] "watch" false "gear" if((s.mode == WORK) assoc(new-gear() "on" {}) new-gear()) "mine" new-mine(s.heights) "wood" new-wood() "kept" nil "brood" new-brood(s.heights) "purse" new-purse() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)

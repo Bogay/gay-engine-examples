@@ -6,7 +6,7 @@
 # instruments read the same numbers as the walk does.
 
 # Where the pilot's eyes are, on the gun part, or on the hull where there is none (the head of a centipede).
-SEATS =:: {torso: [0, 2.1, -0.5], mantis: [0, 3.1, 1.2], twin: [0, 1.5, 0.4], giant: [0, 4.75, 2.3], rings: [0, 4.4, 0.3]}
+SEATS =:: {seat: [0, 1.42, -0.12], torso: [0, 2.1, -0.5], mantis: [0, 3.1, 1.2], twin: [0, 1.5, 0.4], giant: [0, 4.75, 2.3], rings: [0, 4.4, 0.3]}
 TRIM =:: [0.19, 0.22, 0.2]
 SHELL =:: [0.42, 0.45, 0.38]
 EYES =: 58
@@ -21,16 +21,19 @@ defn new-pilot(m): hash-map("eye" m4-apply(cabin-mat(m) [0 0 0]) "v" [0 0 0] "of
 # look: a point the pilot watches, true to look where the cabin does, or nil when the player turns the head.
 # over: the work is so close below that the pilot leans over the instruments to see it.
 LEANING =:: [0, 0.14, 0.7]
+# In the open seat the hands are right in front, so the pilot stands up a little instead.
+RISING =:: [0, 0.42, 0.85]
 defn sit(m p look shake t dt over=false):
   a =: cabin-mat(m)
+  open =: m.gun == "seat"
   eye =: m4-apply(a [0 0 0])
   v =: v3-scale(v3-sub(eye p.eye) (1 / max(dt 0.001)))
   dv =: shorter(v3-sub(v p.v) 5)
   own =: v3(v3-dot(dv v3(a.0 a.1 a.2)) v3-dot(dv v3(a.4 a.5 a.6)) v3-dot(dv v3(a.8 a.9 a.10)))
   each =: mapv(\(spring(get(p.off _) (get(p.voff _) - (0.22 * get(own _))) 0 15 0.45 dt)) range(3))
   hung =: spring(p.swing (p.vswing + (own.0 * 0.9)) (m.rz * -1) 5.5 0.05 dt)
-  to =: cond((look == true) vector(cabin-yaw(m) -0.06) look glance(cabin-yaw(m) eyes-to(eye look) if(over 0.62 0.24)) true p.to)
-  near =: vector((cabin-yaw(m) + clamp(wrap-angle(to.0 - cabin-yaw(m)) -1.9 1.9)) clamp(to.1 -0.65 0.6))
+  to =: cond((look == true) vector(cabin-yaw(m) -0.06) look glance(cabin-yaw(m) eyes-to(if((open && over) m4-apply(a RISING) eye) look) cond((open && over) 0.95 over 0.62 true 0.24)) true p.to)
+  near =: vector((cabin-yaw(m) + clamp(wrap-angle(to.0 - cabin-yaw(m)) -1.9 1.9)) clamp(to.1 if(open -1 -0.65) 0.6))
   lean =: (p.lean || 0) + ((if(over 1 0) - (p.lean || 0)) * min(1 (dt * 2.5)))
   k =: min(1 (dt * if(look 4 11)))
   =>: hash-map("eye" eye "v" v "off" mapv(\(clamp(_.0 -0.13 0.13)) each) "voff" mapv(\(_.1) each) "swing" clamp(hung.0 -1 1) "vswing" hung.1
@@ -51,7 +54,7 @@ SWAYS =:: [[0.35, 弱], [1, 中], [1.7, 強]]
 # sway: how much of the shaking reaches the eyes, 1 as it is.
 defn cockpit-camera(m p sway=1):
   a =: cabin-mat(m)
-  eye =: m4-apply(a v3-add(v3-scale(LEANING (p.lean || 0)) v3-scale(v3-add(p.off (p.shake || [0 0 0])) sway)))
+  eye =: m4-apply(a v3-add(v3-scale(if((m.gun == "seat") RISING LEANING) (p.lean || 0)) v3-scale(v3-add(p.off (p.shake || [0 0 0])) sway)))
   # When it goes over, the pilot is strapped in and goes over with it.
   f =: tumble(m)
   up =: v3-norm(v3-lerp([0 1 0] v3(a.4 a.5 a.6) lerp(min(1 (0.6 * sway)) 1 f)))
@@ -136,13 +139,13 @@ defn draw-cockpit(mechs p u throttle):
   lit =: \(if((p.on > _1) mapv((fn [d] update-in(d ["color"] (fn [c] (get(tint c) || c)))) _2) []))
   aim =: clamp(wrap-angle(p.yaw - cabin-yaw(m)) -1 1)
   =>: vec(concat(vector(
-        hash-map("mesh" str("cockpit-" k) "matrix" a "fog" false "color" get-in(LIVERY [k (level-of(seat) - 1)]))
+        if(worker?(m) hash-map("mesh" "cockpit-work" "matrix" a "fog" false) hash-map("mesh" str("cockpit-" k) "matrix" a "fog" false "color" get-in(LIVERY [k (level-of(seat) - 1)])))
         hash-map("mesh" "lever" "matrix" m4-mul(a m4-compose([0.74 -0.44 0.62] vector((-0.35 + (throttle * 0.8)) 0 0))) "fog" false)
         hash-map("mesh" "lever" "matrix" m4-mul(a m4-compose([-0.74 -0.44 0.62] vector((p.pitch * -0.5) 0 (aim * -0.35)))) "fog" false)
         hash-map("mesh" str("charm-" k) "matrix" m4-mul(a m4-compose([-0.3 0.52 0.78] vector(0 0 p.swing))) "fog" false)
         hash-map("light3d" true "pos" m4-apply(a [0 0.3 0.1]) "color" look.3 "range" 2.2 "energy" 1.1))
-      if(glows?(seat) vector(hash-map("mesh" str("glow-cockpit-" k) "matrix" a "unlit" true "fog" false)) [])
-      lit(1.4 better-seat(a level-of(seat) p.on))
+      if((glows?(seat) && not(worker?(m))) vector(hash-map("mesh" str("glow-cockpit-" k) "matrix" a "unlit" true "fog" false)) [])
+      if(worker?(m) [] lit(1.4 better-seat(a level-of(seat) p.on)))
       lit(0.5 feet-screen(a mechs)) lit(0.8 level-screen(a m))
       lit(1.1 mapcat(\(bar-on(a _.1 _.2 _.3)) cockpit-bars(m u)))))
 

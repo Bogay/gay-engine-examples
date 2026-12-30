@@ -6,11 +6,13 @@ DT =: 1 / 60.0
 box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
 defn on(s id): assoc-in(s ["gear" "on" id] true)
 defn run(s n): vec(take(n iterate(\(test-idle(_ 1)) s)))
+# A long run, of which only [the last state, what f says of each] is kept: all the states whole would take a gigabyte.
+defn told-by(s n f): reduce((fn [a _] let([s2 test-idle(a.0 1)] vector(s2 conj(a.1 f(s2))))) vector(s vector(f(s))) range((n - 1)))
 duel =: test-idle(test-step(box {"pressed" ["b"]}) 40)
 
 # The scout stays near and leans the way it speeds up.
-flown =: run(box 900)
-near =: apply(max map(\(v3-dist(_.gear.scout.at chest(first(_.mechs)))) drop(120 flown)))
+flown =: told-by(box 900 \(v3-dist(_.gear.scout.at chest(first(_.mechs)))))
+near =: apply(max drop(120 flown.1))
 marked =: last(run(duel 400))
 homing =: guided(marked DT hash-map("side" 0 "at" v3-add(chest(marked.foe) [0 0 -20]) "dir" v3-norm([0.2 0 1])))
 
@@ -36,9 +38,9 @@ caught =: catch-shells(assoc(cover "shells" vector(shell(v3-add(c v3-scale(way 2
 broken =: catch-shells(assoc(cover "shells" vec(repeat(40 shell(v3-add(c v3-scale(way 2)) 1)))) DT)
 
 # The clock: all it does is on the tick.
-ticking =: run(test-step(assoc(duel "auto" false) {"pressed" ["j"]}) 700)
-turns =: distinct(map(\(_.to) mapcat(\(_.gear.clocks) ticking)))
-gone =: test-idle(last(ticking) 2000)
+ticking =: told-by(test-step(assoc(duel "auto" false) {"pressed" ["j"]}) 700 \(vector(mapv((fn [c] c.to) _.gear.clocks) (_.foe.balance || 1))))
+turns =: distinct(mapcat(first ticking.1))
+gone =: test-idle(ticking.0 2000)
 
 # The jump.
 jumped =: run(test-step(assoc(box "auto" false) {"pressed" ["y"]}) 300)
@@ -46,7 +48,7 @@ high =: apply(max map(\(get-in(_ ["mechs" 0 "leap" "rise"]) || 0) jumped))
 last-jump =: first(last(jumped).mechs)
 defn legs-off(s): let([m first(s.mechs)] apply(max for([i m.on] v3-dist(get-in(m ["legs" i "ankle"]) ankle-of(m get(m.feet i))))))
 night =: last(run(on(box "lamp") 200))
-lit =: run(test-step(on(box "lamp") {"pressed" ["i"]}) 1100)
+lit =: test-idle(test-step(on(box "lamp") {"pressed" ["i"]}) 1100)
 sway-most =: apply(max map(\(abs((v3-dist(_.gear.lamp.at pole-top(first(_.mechs))) - LINE))) rest(run(on(box "lamp") 300))))
 
 =>: check(
@@ -63,11 +65,11 @@ sway-most =: apply(max map(\(abs((v3-dist(_.gear.lamp.at pole-top(first(_.mechs)
   expect("it takes the shell that comes from outside, not one's own or one from behind" count(caught.shells) 2)
   truthy("too many and it shuts" \(_ < 0.3) last(run(broken 90)).gear.shade.open)
   truthy("the clock's gun turns by whole minutes" \(_ < 0.0001) apply(max map(\(let([k ((_1 - _2) / MINUTE)] abs((k - floor((k + 0.5)))))) turns rest(turns))))
-  truthy("and hits" \(_ < 1) apply(min map(\(_.foe.balance || 1) ticking)))
+  truthy("and hits" \(_ < 1) apply(min map(second ticking.1)))
   expect("it runs down and folds" gone.gear.clocks [])
   truthy(str("a mech of 80 tonnes jumps " high) \((_ > 3) && (_ < 14)) high)
   truthy("its legs stay on" \(_ < 0.06) apply(max map(legs-off jumped)))
   expect("it lands and stands" [last-jump.leap last-jump.down] [nil nil])
   truthy("a lamp brings the night" \(_ > 0.99) night.dark)
   truthy(str("the lantern hangs from its pole " sway-most) \(_ < 0.7) sway-most)
-  expect("a flare burns out" last(lit).gear.flares []))
+  expect("a flare burns out" lit.gear.flares []))

@@ -195,7 +195,8 @@ defn draw-chain(m a):
 # A part that no maker sells, and its lamps.
 defn with-lit(name lit at): vector(hash-map("mesh" name "matrix" at "texture" "skin-rock" "repeat" true "filter" "linear") hash-map("mesh" lit "matrix" at "unlit" true))
 
-defn draw-mech(hs m):
+defn draw-mech(hs m): if(worker?(m) draw-worker(m) draw-big(hs m))
+defn draw-big(hs m):
   =>: vec(concat(if(made-hull?(m) made-part(m str("hull-" (m.look || m.kind)) body-make(m "hull") m.mat) with-lit(str("hull-" (m.look || m.kind)) str("lit-hull-" (m.look || m.kind)) m.mat))
       if(armed?(m) draw-gun(m hs) [])
       mapcat(partial(draw-arm m) m.arms)
@@ -331,7 +332,7 @@ defn trees(s0):
   s =: assoc(s "waves" vec(take(6 sort-by(\(- (_.push * clojure::math/exp((_.age * -1.5)))) filter(\((_.age < 2.4) && (_.push > 0.04)) s.waves)))))
   s =: assoc(s "waves" mapv(\(assoc(_ "ends" (26 * clojure::math/log((_.push / 0.01))))) s.waves))
   still =: empty?(s.waves) && empty?(big)
-  =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "tree" "rots" vec(mapcat(if(still \(_.rot) partial(bend s big)) s.trees)) "scales" mapv(\(_.size) s.trees))
+  =>: hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "pine" "rots" vec(mapcat(if(still \(_.rot) partial(bend s big)) s.trees)) "scales" mapv(\(_.size) s.trees))
 
 defn shells(s):
   vec(mapcat(draw-shell s.shells))
@@ -364,7 +365,7 @@ defn dust-of(s):
   if empty?(s.dust):
     then: vector()
     else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.dust)) "mesh" "sphere" "scales" mapv(\(_.r * (0.4 + _.age)) s.dust)
-                   "colors" mapv(\(let([c if(_.dark 0.14 1)] vector((0.86 * c) (0.76 * c) (0.6 * c) (_.a * (1 - (_.age / _.life)))))) s.dust) "unlit" true))
+                   "colors" mapv(\(let([c if(_.dark 0.14 1)] if(_.leaf vector(0.2 0.36 0.16 (_.a * (1 - (_.age / _.life)))) vector((0.86 * c) (0.76 * c) (0.6 * c) (_.a * (1 - (_.age / _.life))))))) s.dust) "unlit" true))
 
 defn bursts(s):
   vec(mapcat(\(ball-of-fire(_ (_.age / 0.45))) filter(\(_.age < 0.45) s.waves)))
@@ -382,7 +383,7 @@ defn inside-out(s):
   =>: concat(own mapcat(partial(draw-mech s.heights) rest(s.mechs)) draw-cockpit(s.mechs s.pilot tune(m s.knobs) s.throttle))
 
 defn world(s):
-  vec: concat(vector(camera(s) sun-of(s) {"mesh" "yard" "pos" [-150 0 -150] "color" "#a98a62"} trees(s)) draw-land(s) draw-town(s) draw-trade(s) draw-rail(s) draw-salvage(s) draw-mine(s) draw-brood(s) draw-fort(s) draw-weather(s)
+  vec: concat(vector(camera(s) sun-of(s) {"mesh" "yard" "pos" [-150 0 -150] "color" "#a98a62"} trees(s)) draw-land(s) draw-town(s) draw-trade(s) draw-rail(s) draw-salvage(s) draw-mine(s) draw-wood(s) draw-brood(s) draw-fort(s) draw-weather(s)
     if(s.inside inside-out(s) mapcat(partial(draw-mech s.heights) s.mechs)) if(s.foe draw-mech(s.heights s.foe) []) draw-gear(s) draw-ship(s) draw-troops(s) prints(s) mapcat(draw-pool s.pools) dust(s) shells(s) bursts(s)
     if(s.marks mapcat(\(draw-marks(_ s.heights tune(_ s.knobs))) s.mechs) []))
 
@@ -433,7 +434,7 @@ defn cockpit-hud(s):
         if((p.on > 1.1) mapcat(name cockpit-bars(m tune(m s.knobs))) [])
         hurt-glass(s) fight-hud(s) mine-hud(s)
         if((p.on < 0.5) vector(hash-map("rect" vector(0 0 SW SH) "color" vector(0.02 0.025 0.03 (1 - (p.on * 2))))) [])
-        ui-view(s.ui) vector(label(cond((s.brood.said > 0) "矽獸從礦斗偷走一塊！點牠，爪子會砸下去" s.foe "點對手鎖定開火，靠近就揮爪　拖曳轉頭　W S 油門　A D 轉身" carries?(s "mine") mine-hint(s) true "點地面開火　拖曳轉頭　W S 油門　A D 轉身　C 下車") 300 16 "#ffffffd0" 13))))
+        ui-view(s.ui) vector(label(cond((s.brood.said > 0) "矽獸從礦斗偷走一塊！點牠，爪子會砸下去" s.foe "點對手鎖定開火，靠近就揮爪　拖曳轉頭　W S 油門　A D 轉身" (s.mode == WORK) wood-hint(s) carries?(s "mine") mine-hint(s) true "點地面開火　拖曳轉頭　W S 油門　A D 轉身　C 下車") 300 16 "#ffffffd0" 13))))
 
 # Red at the side that a blow came from, and a word when the balance is nearly gone.
 defn hurt-glass(s):
@@ -468,14 +469,15 @@ defn named(cam a b ink):
   =>: if(at vector(label(b.0 at.0 (at.1 - 6) ink 11)) [])
 
 defn yard-hud(s):
-  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 346] "color" "#10141cb0"} {"rect" [688 360 264 174] "color" "#10141cb0"} label("隨身裝備" 700 364 "#dfe6ee" 14)
+  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 346] "color" "#10141cb0"} {"rect" [688 360 264 174] "color" "#10141cb0"}
       label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui) fight-hud(s)
-      gear-hud(s) troops-hud(s) trade-hud(s) fort-hud(s) mine-hud(s) vector(label(hint(s) 250 514 "#ffffffd0" 14)))
+      if((s.mode == WORK) wood-notes(s) vector(label("隨身裝備" 700 364 "#dfe6ee" 14))) gear-hud(s) troops-hud(s) trade-hud(s) fort-hud(s) mine-hud(s) vector(label(hint(s) 250 514 "#ffffffd0" 14)))
 
 defn hint(s):
   =>: cond(
         s.foe "點對手會鎖定開火，靠近就揮爪　WASD 走"
         (s.brood.said > 0) "矽獸從礦斗偷走一塊！點牠，爪子會砸下去"
+        (s.mode == WORK) wood-hint(s)
         carries?(s "mine") mine-hint(s)
         some(\(some(holds? _.arms)) s.mechs) "點一個地方，把樹丟過去　WASD 走　拖曳轉鏡頭"
         get-in(GUNS [s.gun "torso"]) "點樹，爪子會走過去拿　點地面開火　E 砸　WASD 走"

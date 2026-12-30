@@ -1,0 +1,270 @@
+!ys-0
+
+# The small gathering machine and what it does in the woods. It walks up to a tree, holds the trunk with one hand and saws with
+# the other. The tree falls, it takes the branches off, lifts the log over its head on to the rack on its back, and brings four of
+# them to the sawmill. Nothing here is an animation: both hands follow points on the wood, and the wood goes where the hands take it.
+# Any tree that lies about will do, so it also clears up after a fight. Where one was cut, another grows.
+
+ON-RACK =: 4
+SAWING =: 1.7
+FALLING =: 1.15
+TRIMMING =: 1.6
+LIFTING =: 1.9
+# How long a new tree takes to be as high as the old one, and how high it starts.
+GROWS-IN =: 110
+SPROUT =: 0.12
+# How far off a trunk it stands, and where along a trunk the log is cut from (for a tree of size 1).
+STANDS =: 1.65
+LOG-MID =: 1.25
+BLADE-OUT =: 0.56
+
+defn new-wood(): hash-map("order" nil "job" nil "act" nil "rack" [] "fly" [] "ramp" [] "belt" nil "stumps" [] "young" [] "planks" 6 "sold" 0 "pour" 0 "beat" 0)
+defn worker?(m): m.kind == "work"
+defn trunk-r(size): 0.17 * size
+
+# ---- which trees ----
+
+defn lies?(tree): tree.down && not(tree.young) && (abs(tree.rot.0) > 1)
+defn fellable?(s i):
+  tree =: get(s.trees i)
+  =>: not(tree.young) && (abs(tree.at.0) < 66) && (abs(tree.at.2) < 66) && if(tree.down (lies?(tree) && not(some(\(_.tree == i) s.thrown)) && ((tree.at.1 - ground(s.heights tree.at.0 tree.at.2)) < 0.8)) true)
+defn way-of(yaw): vector(clojure::math/sin(yaw) clojure::math/cos(yaw))
+# Where the work on a tree is: at its foot, or at the middle of the log if it lies.
+defn work-at(tree):
+  w =: way-of(tree.rot.1)
+  k =: if(lies?(tree) (LOG-MID * tree.size) 0)
+  =>: vector((tree.at.0 + (k * w.0)) (tree.at.2 + (k * w.1)))
+defn nearest-tree(s m):
+  all =: filterv(partial(fellable? s) range(count(s.trees)))
+  =>: if(empty?(all) nil apply(min-key \(far-off(m get(s.trees _))) all))
+
+# ---- what it is to do ----
+
+defn wood-valid?(s o):
+  =>: cond(nil?(o) false (o.do == "sell") (count(s.wood.rack) > 0) true ((count(s.wood.rack) < ON-RACK) && fellable?(s o.tree)))
+defn next-wood(s m):
+  i =: if((count(s.wood.rack) < ON-RACK) nearest-tree(s m) nil)
+  =>: cond(i hash-map("do" "cut" "tree" i) (count(s.wood.rack) > 0) {"do" "sell"} true nil)
+# led: the player walks it. That ends what it was told, but not what already falls or is in its hands.
+defn set-wood-job(s led):
+  m =: first(s.mechs)
+  w =: s.wood
+  if not(worker?(m)):
+    then: if(w.job assoc(s "wood" assoc(w "job" nil "order" nil)) s)
+    else:
+      on =: not(m.down)
+      order =: if((on && not(led) && wood-valid?(s w.order)) w.order nil)
+      job =: cond(w.act w.job not(on) nil order order (led || not(s.auto)) nil wood-valid?(s w.job) w.job true next-wood(s m))
+      stop =: w.act && (led || not(on)) && ((w.act.do == "saw") || (w.act.do == "trim"))
+      =>: assoc(s "wood" assoc(w "order" order "job" if(stop nil job) "act" if(stop nil w.act)))
+
+defn wood-spot(s job): if((job.do == "sell") vector(MILL-AT.0 MILL-AT.1 (MILL-R + 1.7)) let([p work-at(get(s.trees job.tree))] vector(p.0 p.1 STANDS)))
+defn wood-there?(s m job): let([p wood-spot(s job)] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + if((job.do == "sell") 1 0.3))))
+# The way there: [mech want what-the-body-looks-at], or nil. While it works it stands and looks at its hands.
+defn wood-way(s m):
+  a =: s.wood.act
+  =>: cond(a vector(m [0 0] act-look(s m a)) s.wood.job way-to(m wood-spot(s s.wood.job) 1) true nil)
+defn act-look(s m a):
+  =>: cond((a.do == "lift") v3-add(m4-apply(m.mat [0 1 0]) v3(a.face.0 0 a.face.1)) a.at a.at true nil)
+
+# ---- a tap and the keys ----
+
+defn told-wood(s o): assoc(s "wood" assoc(s.wood "order" o "job" o) "manual" false "target" nil "throttle" 0 "lock" false)
+defn tap-wood(s x y):
+  ray =: cam3-ray(camera(s) x y SW SH)
+  off =: (fn [i] let([p work-at(get(s.trees i)) up if(get(s.trees i).down 0.3 (1.9 * get(s.trees i).size))] near-line(ray p.0 (get(s.trees i).at.1 + up) p.1)))
+  on =: filterv(\((off(_) < 1.5) && fellable?(s _)) range(count(s.trees)))
+  from =: ray3-at(ray 0)
+  i =: if(empty?(on) nil apply(min-key \(hyp((get(s.trees _).at.0 - from.0) (get(s.trees _).at.2 - from.2))) on))
+  =>: cond(
+        s.wood.act vector(s true)
+        (i && (count(s.wood.rack) < ON-RACK)) vector(told-wood(s hash-map("do" "cut" "tree" i)) true)
+        ((near-line(ray MILL-AT.0 (ground(s.heights MILL-AT.0 MILL-AT.1) + 2.5) MILL-AT.1) < 4) && (count(s.wood.rack) > 0)) vector(told-wood(s {"do" "sell"}) true)
+        true vector(s false))
+defn wood-commands(s ui in):
+  m =: first(s.mechs)
+  i =: if(asked?(ui in "cut" "e") nearest-tree(s m) nil)
+  =>: cond(
+        s.wood.act s
+        ((ui-clicked?(ui "sell") || (i && (count(s.wood.rack) >= ON-RACK))) && (count(s.wood.rack) > 0)) told-wood(s {"do" "sell"})
+        i told-wood(s hash-map("do" "cut" "tree" i))
+        true s)
+
+# ---- the work itself ----
+
+defn bearing-to(m p): clojure::math/atan2((p.0 - m.x) (p.1 - m.z))
+defn begin-work(s m):
+  job =: s.wood.job
+  ready =: job && (job.do == "cut") && wood-there?(s m job)
+  p =: if(ready work-at(get(s.trees job.tree)) nil)
+  yaw =: if(ready bearing-to(m p) 0)
+  if (ready && (abs(wrap-angle(yaw - m.head)) < 0.35) && (hyp(m.vx m.vz) < 0.3)):
+    then:
+      tree =: get(s.trees job.tree)
+      lay =: lies?(tree)
+      # A tree that stands falls to the side of the saw, so its foot is by the grapple.
+      act =: hash-map("do" if(lay "trim" "saw") "tree" job.tree "t" 0 "face" way-of(yaw) "way" if(lay tree.rot.1 (yaw + 1.4)) "size" tree.size "at" v3(p.0 (tree.at.1 + 0.5) p.1))
+      =>: assoc(s "wood" assoc(s.wood "act" act))
+    else: s
+
+# Where both hands go: [grapple saw axis-of-the-blade].
+NO-MARKS =:: [null, null, [0, 1, 0]]
+defn hand-marks(s m a):
+  u =: clamp((a.t / if((a.do == "saw") SAWING TRIMMING)) 0 1)
+  =>: case(a.do "saw" marks-sawing(a a.face u) "trim" marks-trimming(a a.face way-of(a.way) u) "lift" marks-lifting(s m a) NO-MARKS)
+# One hand holds the trunk, and the blade goes into it lower down.
+defn marks-sawing(a d u):
+  r =: trunk-r(a.size)
+  back =: BLADE-OUT + 0.36 + (r * (1 - (2 * u)))
+  =>: vector(v3((a.at.0 - (d.0 * (r + 0.3))) (a.at.1 + 1.0) (a.at.2 - (d.1 * (r + 0.3)))) v3((a.at.0 - (d.0 * back)) a.at.1 (a.at.2 - (d.1 * back))) [0 1 0])
+# One holds the log down at its left end, and the blade runs along the rest. d: to it, w: along it.
+defn marks-trimming(a d w u):
+  k =: if((((w.0 * d.1) - (w.1 * d.0)) > 0) 1 -1)
+  far =: k * (0.35 + (1.1 * (u - 0.5)))
+  =>: vector(v3((a.at.0 - ((w.0 * k * 0.75) + (d.0 * 0.15))) (a.at.1 + 0.35) (a.at.2 - ((w.1 * k * 0.75) + (d.1 * 0.15)))) v3((a.at.0 + ((w.0 * far) - (d.0 * 0.5))) (a.at.1 + 0.25) (a.at.2 + ((w.1 * far) - (d.1 * 0.5)))) v3(w.0 0 w.1))
+defn marks-lifting(s m a):
+  p =: log-pose(s m a)
+  b =: v3-scale(p.1 if((v3-dot(p.1 m4-apply-dir(turret-mat(m) [1 0 0])) > 0) 0.55 -0.55))
+  =>: if((a.t > (LIFTING * 0.78)) NO-MARKS vector(v3-sub(p.0 b) v3-add(p.0 b) [0 1 0]))
+
+# A place on the rack, seen from the body: two lie side by side, and two more on them.
+defn rack-place(i): v3((0.03 * (mod((i * 2) 3) - 1)) (1.12 + (0.33 * quot(i 2))) (-1.16 - (0.36 * mod(i 2))))
+# Where a log is on its way from the ground to the rack: [its middle, which way it lies].
+defn log-pose(s m a):
+  mat =: turret-mat(m)
+  u =: clamp((a.t / LIFTING) 0 1)
+  x =: m4-apply-dir(mat [1 0 0])
+  w =: way-of(a.way)
+  d0 =: v3(w.0 0 w.1)
+  d0 =: if((v3-dot(d0 x) < 0) v3-scale(d0 -1) d0)
+  p =: mapv(\(m4-apply(mat _)) vector([0 0.75 1.45] [0 2.55 0.75] v3-add(rack-place(count(s.wood.rack)) [0 0.7 0]) rack-place(count(s.wood.rack))))
+  k =: (fn [a b] smooth(((u - a) / (b - a))))
+  =>: cond(
+        (u < 0.2) vector(a.at d0)
+        (u < 0.5) vector(v3-lerp(a.at p.0 k(0.2 0.5)) v3-norm(v3-lerp(d0 x k(0.2 0.5))))
+        (u < 0.72) vector(v3-lerp(p.0 p.1 k(0.5 0.72)) x)
+        (u < 0.88) vector(v3-lerp(p.1 p.2 k(0.72 0.88)) x)
+        true vector(v3-lerp(p.2 p.3 k(0.88 1)) x))
+
+defn with-hands(s m a dt):
+  marks =: if(a hand-marks(s m a) NO-MARKS)
+  one =: (fn [i b] let([k get(marks i) c if(k if((b.do == "work") b act(b "work")) if((b.do == "work") act(b "rest") b))]
+                     assoc(c "mark" k "axis" v3-norm(v3-lerp((b.axis || [0 1 0]) marks.2 min(1 (dt * 7)))) "spin" ((b.spin || 0) + (dt * if((a && ((a.do == "saw") || (a.do == "trim"))) 30 1.5))))))
+  =>: assoc(m "arms" vec(map-indexed(one m.arms)) "low" boolean((a && ((a.do == "saw") || (a.do == "trim") || ((a.do == "lift") && (a.t < (LIFTING * 0.35)))))))
+defn saw-on?(m a): v3-dist(last(m.arms.1.pts) (m.arms.1.mark || [0 -99 0])) < 0.42
+
+# How far a tree goes over until it lies on the ground, whatever the ground does there.
+defn lying-tilt(hs at way size):
+  w =: way-of(way)
+  far =: 3.2 * size
+  =>: 1.5708 - clojure::math/atan2(((ground(hs (at.0 + (far * w.0)) (at.2 + (far * w.1))) + 0.35) - at.1) far)
+
+defn set-tree(s i f): assoc(s "trees" update-in(s.trees [i] f))
+defn dusted(s more): assoc(s "dust" vec(take-last(150 concat(s.dust more))))
+defn acted(s a): assoc(s "wood" assoc(s.wood "act" a))
+defn stump-of(tree): hash-map("x" tree.at.0 "z" tree.at.2 "size" tree.size "age" 0)
+# In place of a tree that was taken: a small one that grows, beside the stump.
+defn sprout(hs tree):
+  a =: tree.at.0 * 7
+  x =: tree.at.0 + (0.7 * clojure::math/sin(a))
+  z =: tree.at.2 + (0.7 * clojure::math/cos(a))
+  =>: hash-map("at" v3(x ground(hs x z) z) "rot" vector(0 a 0) "size" (SPROUT * tree.size) "full" tree.size "young" true "down" true)
+
+# One tick of the work: [state sounds...]. On a slope the blade may not get all the way there, and then it only takes longer.
+defn work-on(s m a0 dt):
+  cuts =: (a0.do == "saw") || (a0.do == "trim")
+  a =: assoc(a0 "t" (a0.t + if((not(cuts) || saw-on?(m a0)) dt (0.4 * dt))))
+  i =: a.tree
+  tree =: get(s.trees i)
+  beat =: cuts && (a.t > a0.t) && (mod(s.t 0.2) < dt)
+  s1 =: if(beat dusted(s puffs(v3-add(m.arms.1.mark v3((a.face.0 * 0.5) -0.1 (a.face.1 * 0.5))) 3 1.3 0.16 0.6 0.55)) s)
+  noise =: if(beat [{"sound" "grind" "volume" 0.3 "pitch" 1.7}] [])
+  =>: cond(
+        ((a.do == "saw") && (a.t >= SAWING))
+          let([cut set-tree(s1 i \(assoc(_ "down" true "at" v3-add(_.at [0 0.4 0]) "rot" vector(0.03 a.way 0)))) w cut.wood]
+            vector(assoc(cut "wood" assoc(w "act" assoc(a "do" "fall" "t" 0 "tilt" lying-tilt(s.heights tree.at a.way tree.size)) "stumps" vec(take-last(24 conj(w.stumps stump-of(tree)))))) {"sound" "creak" "volume" 0.6}))
+        ((a.do == "fall") && (a.t < FALLING))
+          vector(set-tree(acted(s1 a) i \(assoc(_ "rot" vector((0.03 + (a.tilt * pow((a.t / FALLING) 2.6))) a.way 0)))))
+        (a.do == "fall")
+          let([p work-at(assoc(tree "rot" vector(a.tilt a.way 0))) w way-of(a.way) at v3(p.0 (ground(s.heights p.0 p.1) + trunk-r(a.size)) p.1)]
+            vector(assoc(dusted(acted(set-tree(s1 i \(assoc(_ "at" v3-sub(_.at [0 0.2 0]) "rot" vector(a.tilt a.way 0)))) assoc(a "do" "trim" "t" 0 "at" at))
+                           mapcat(\(puffs(v3-add(at v3((w.0 * _) 0 (w.1 * _))) 5 2.6 0.7 0.9 0.4)) [-0.8 0.8 2.4])) "shake" max(s1.shake 0.12))
+              {"sound" "thump" "pitch" 0.8 "volume" 0.7}))
+        ((a.do == "trim") && (a.t >= TRIMMING))
+          let([grown set-tree(s1 i \(sprout(s.heights _))) w grown.wood]
+            vector(dusted(assoc(grown "wood" assoc(w "act" assoc(a "do" "lift" "t" 0) "young" conj(w.young i))) mapv(\(assoc(_ "leaf" true)) mapcat(\(puffs(v3-add(a.at v3((way-of(a.way).0 * _) 0.2 (way-of(a.way).1 * _))) 6 2.4 0.4 0.9 0.8)) [0.2 1.1 1.9])))
+              {"sound" "whoosh" "volume" 0.35}))
+        ((a.do == "lift") && (a.t >= LIFTING))
+          vector(assoc(s1 "wood" assoc(s.wood "act" nil "job" nil "order" nil "rack" conj(s.wood.rack hash-map("size" a.size)))) {"sound" "thump" "pitch" 1.4 "volume" 0.5})
+        true vec(cons(acted(s1 a) noise)))
+
+# When it is left in the middle of its work, a tree that falls has fallen, and what is in its hands is on the rack.
+defn drop-work(s):
+  a =: s.wood.act
+  =>: cond(
+        nil?(a) s
+        (a.do == "fall") acted(set-tree(s a.tree \(assoc(_ "rot" vector(a.tilt a.way 0)))) nil)
+        (a.do == "lift") assoc(s "wood" assoc(s.wood "act" nil "rack" conj(s.wood.rack hash-map("size" a.size))))
+        true acted(s nil))
+
+# ---- the sawmill ----
+
+defn mill-floor(hs): apply(max map(\(let([q turn2(_ 0 4)] ground(hs (MILL-AT.0 + q.0) (MILL-AT.1 + q.1)))) range(6)))
+defn wood-price(size): 4 + int((6 * size))
+defn ramp-place(i): v3((-3.9 - (0.36 * mod(i 5))) (1.05 + (-0.12 * mod(i 5)) + (0.34 * quot(i 5))) -1.1)
+BELT =: 2.6
+
+# One log after another goes from the rack through the air to the ramp, and is paid for there.
+defn sell-on(s m dt):
+  w =: s.wood
+  job =: w.job
+  if (worker?(m) && job && (job.do == "sell") && (count(w.rack) > 0) && (w.pour <= 0) && wood-there?(s m job)):
+    then:
+      i =: count(w.rack) - 1
+      =>: assoc(s "wood" assoc(w "pour" 0.45 "rack" vec(butlast(w.rack)) "fly" conj(w.fly hash-map("from" m4-apply(turret-mat(m) rack-place(i)) "size" get(w.rack i).size "t" 0))))
+    else: if((w.pour > 0) assoc(s "wood" assoc(w "pour" (w.pour - dt))) s)
+
+defn step-mill(s dt):
+  w =: s.wood
+  if (empty?(w.fly) && empty?(w.ramp) && nil?(w.belt)):
+    then: vector(s)
+    else:
+      moved =: mapv(\(assoc(_ "t" (_.t + (dt / 0.8)))) w.fly)
+      there =: filterv(\(_.t >= 1) moved)
+      ramp =: vec(concat(w.ramp there))
+      far =: if(w.belt (w.belt.t + (dt / BELT)) 0)
+      done =: far >= 1
+      belt =: cond((w.belt && not(done)) assoc(w.belt "t" far) empty?(ramp) nil true hash-map("t" 0 "size" first(ramp).size))
+      took =: not(w.belt && not(done)) && seq(ramp)
+      w2 =: assoc(w "fly" filterv(\(_.t < 1) moved) "ramp" if(took vec(rest(ramp)) ramp) "belt" belt "planks" min(40 (w.planks + if(done 2 0))) "sold" (w.sold + count(there)))
+      =>: vec(cons(assoc(s "wood" w2 "purse" update-in(s.purse ["coins"] \(_ + apply(+ mapv((fn [l] wood-price(l.size)) there))))) if(empty?(there) [] [{"sound" "thump" "pitch" 1.2 "volume" 0.4}])))
+
+# ---- what grows ----
+
+# Looked at twice a second, as nobody sees it grow. The town takes a plank now and then.
+defn grow-woods(s dt):
+  w =: s.wood
+  beat =: w.beat + dt
+  if (beat < 0.5):
+    then: assoc(s "wood" assoc(w "beat" beat))
+    else:
+      trees =: reduce(\(update-in(_1 [_2] (fn [t] grown-tree(t beat)))) s.trees w.young)
+      young =: filterv(\(get(trees _).young) w.young)
+      stumps =: filterv(\(_.age < GROWS-IN) mapv(\(assoc(_ "age" (_.age + beat))) w.stumps))
+      use =: (w.planks > 6) && (mod(s.t 12) < beat)
+      =>: assoc(s "trees" trees "wood" assoc(w "beat" 0 "young" young "stumps" stumps "planks" (w.planks - if(use 1 0))))
+defn grown-tree(t secs):
+  size =: t.size + ((t.full * (1 - SPROUT) * secs) / GROWS-IN)
+  =>: cond(not(t.young) t (size >= t.full) assoc(t "size" t.full "young" false "down" false) true assoc(t "size" size))
+
+# ---- a tick later: [state sounds...] ----
+
+defn step-wood(s0 dt):
+  s =: grow-woods(s0 dt)
+  m =: first(s.mechs)
+  s =: if((worker?(m) && not(s.wood.act) && not(m.down)) begin-work(s m) s)
+  a =: if(worker?(m) s.wood.act nil)
+  s =: if(worker?(m) assoc(s "mechs" assoc(s.mechs 0 with-hands(s m a dt))) s)
+  worked =: if(a work-on(s first(s.mechs) a dt) vector(s))
+  milled =: step-mill(sell-on(first(worked) m dt) dt)
+  =>: vec(concat(milled rest(worked)))
