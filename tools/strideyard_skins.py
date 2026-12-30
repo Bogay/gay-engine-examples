@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paint for the makers in strideyard/: four small textures that tile once a metre and are multiplied with a
+"""Paint for the makers in strideyard/: five small textures that tile once a metre and are multiplied with a
 part's own colours. Run from the repo root: python3 tools/strideyard_skins.py"""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -64,3 +64,7 @@ save("rivet", base * (1 - r[..., None]) + rust * r[..., None])
 # drift: a dark mirror with fine lines cut in it.
 line = ((xx % 64) < 2) | ((yy % 85) < 2) | (((xx + yy) % 128) < 2)
 save("drift", grey(0.72 + 0.28 * c - 0.3 * line, (0.95, 0.93, 1)))
+# moult: chitin. Pits in rows along the shell, fine ridges, a soft change of tone, no scratch.
+pit = np.clip(np.sin(xx * np.pi / 16) * np.sin(yy * np.pi / 16 + 0.9 * np.sin(xx * np.pi / 64)) * 3 - 1.9, 0, 1)
+ridge = 0.5 + 0.5 * np.sin(yy * np.pi / 4 + 2 * np.sin(xx * np.pi / 64))
+save("moult", grey(0.98 - 0.22 * c - 0.42 * pit - 0.1 * ridge, (0.98, 1, 0.94)))

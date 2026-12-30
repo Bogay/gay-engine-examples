@@ -31,6 +31,10 @@ M gives the whole mech to another maker, and in the end mixes them. There are fo
 | 鏽釘工坊 (rivet) | nothing but the others' own parts | a saw for a hand |
 | 浮光研究所 (drift) | heavy legs, wheels | legs of loose plates, tentacles |
 
+The fifth house, 蛻殼生技, grows its parts. It alone makes the insect (7), with six legs, a chest that turns, folding
+sickles and cannons whose acid stays on the ground, and the caterpillar (8), which has no gait at all: one wave runs
+from its tail to its head, and every ring works out where it is on it.
+
 Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
 and stands more, wren gets faster, rivet hits harder and drift hangs lighter. The one you fight has a level too.
 
@@ -77,6 +81,7 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/56-bodies.ys` builds a mesh when a mech first wears it, so the game doesn't start with all of them.
 - A level changes the numbers by `GROWTH` (`src/10-parts.ys`) and puts a kit on the part, a mesh of its own from
   `src/57-levels.ys`. The part itself is the same for all three.
+- `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
 - `assets/skin-*.png` is the makers' paint, made by `tools/strideyard_skins.py`.

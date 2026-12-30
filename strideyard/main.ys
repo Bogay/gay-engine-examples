@@ -4,7 +4,7 @@
 # code and no physics. Parts are data (src/10-parts.ys); the walk is worked out from them (src/30-gait.ys),
 # and the body follows the feet (src/40-body.ys).
 #   W A S D    walk (the mech stops wandering by itself)   T  wander again
-#   1 to 6     two, four, eight legs, centipede, heavy box, the first three
+#   1 to 8     two, four, eight legs, centipede, heavy box, the first three, insect, caterpillar
 #   L  other legs     R  other arms     N  how many     E  strike with the claws
 #   X          take a leg off (again: another)             Z  put them back
 #   G          show what the walk is thinking              K  IK only, for comparison
@@ -33,12 +33,17 @@ KINDS =:: [two, four, eight]
 TRAIN =: 3
 BOX =: 4
 ALL =: 5
+BUG =: 6
+GRUB =: 7
+MODES =:: [兩腳, 四腳, 八腳, 蜈蚣, 箱型, 全部, 蟲型, 毛毛蟲]
+defn long?(mode): (mode == TRAIN) || (mode == GRUB)
 
 defn mechs-for(mode part gun arm hands lift hs):
   cond:
     (mode == TRAIN): new-train(part gun arm hands lift hs)
+    (mode == GRUB): new-grub(part gun arm hands lift hs)
     (mode == ALL): vector(new-hands("two" part gun arm hands lift -20 0 hs) new-hands("four" part gun arm hands lift 0 0 hs) new-hands("eight" part gun arm hands lift 22 0 hs))
-    else: vector(new-hands(if((mode == BOX) "box" get(KINDS mode)) part gun arm hands lift 0 0 hs))
+    else: vector(new-hands((get({4 "box" 6 "bug"} mode) || get(KINDS mode)) part gun arm hands lift 0 0 hs))
 
 defn rnd01(i): clojure::math/sin(i * 127.1) * 43758.5453
 defn frac(v): v - floor(v)
@@ -52,7 +57,7 @@ defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) rang
 
 defn init(env):
   hs =: heights-of(1)
-  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "waves" [] "auto" true "marks" false
+  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
          "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
   =>: dress(apply(fx s concat(all-meshes() vector(ground-fx(hs)) sounds())))
@@ -86,7 +91,7 @@ WAYS =:: [[0, 26], [20, 18], [24, -10], [2, 2], [-20, -18], [-26, 8]]
 defn at-work?(a): not((a.do == "rest") || (a.do == "hold"))
 
 defn wander(s m dt):
-  size =: cond((s.mode == ALL) 0.42 (s.mode == TRAIN) 1.7 true 1)
+  size =: cond((s.mode == ALL) 0.42 long?(s.mode) 1.7 true 1)
   p =: get(WAYS mod(m.way 6))
   dx =: (m.cx + (p.0 * size)) - m.x
   dz =: (m.cz + (p.1 * size)) - m.z
@@ -189,7 +194,7 @@ defn keep-apart(s):
 # Shots, claws and thrown trees that met a body in this tick: [state effects...].
 defn trade-blows(s dt):
   faded =: if(s.hurt assoc(s "hurt" update-in(s.hurt ["a"] \(_ * (1 - min(1 (dt * 2.6)))))) s)
-  all =: if(s.foe blows(s.mechs s.bursts s.thrown s.trees) [])
+  all =: if(s.foe vec(concat(blows(s.mechs s.bursts s.thrown s.trees) soaks(s.mechs s.pools dt))) [])
   if empty?(all):
     then: vector(faded)
     else:
@@ -198,7 +203,7 @@ defn trade-blows(s dt):
       over =: (fn [side] count(filter(\(went-over?(get(worn _) get(after _) side)) range(count(after)))))
       mine =: first(filter(\(_.0 == 0) all))
       stopped =: mapv(\(if(met(s.mechs (_.side || 0) get(s.trees _.tree).at 1) assoc(_ "v" v3-scale(_.v 0.15) "spent" true) _)) s.thrown)
-      far =: filterv(\(_.2 != 0.22) all)
+      far =: filterv(\((_.2 != 0.22) && not(_.4)) all)
       s2 =: assoc(faded "mechs" after "thrown" stopped "score" vector((s.score.0 + over(0)) (s.score.1 + over(1)))
               "waves" vec(concat(s.waves map(\(wave-of(_.3 0.2 1.6 true)) far)))
               "dust" vec(take-last(150 concat(s.dust mapcat(\(puffs(_.3 7 6 0.7 0.7 0.6)) all))))
@@ -255,7 +260,8 @@ defn go-train(s want dt):
   links =: assoc(s.mechs 0 assoc(r.0 "arms" head.arms))
   aimed =: if(s.manual links update-in(links [GUN-LINK] \(pick-target(s _ dt))))
   goal =: if(s.manual s.target get-in(aimed [GUN-LINK "pick"]))
-  =>: step-train(aimed assoc(s.knobs "raw" s.raw) r.1 goal s.heights dt)
+  steps =: if((s.mode == GRUB) step-grub step-train)
+  =>: steps(aimed assoc(s.knobs "raw" s.raw) r.1 goal s.heights dt)
 
 # Left to itself, a mech looks for a tree to shoot at every few seconds.
 defn pick-target(s m dt):
@@ -275,7 +281,7 @@ defn new-shells(m):
   g =: shot-of(m)
   n =: g.shots || 1
   make =: if(g.torso last(get-in(m ["arms" m.using "make"])) nil)
-  one =: hash-map("at" m.fired.at "side" side-of(m) "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" g.blast "speed" (g.speed || 170) "make" make "hit" false)
+  one =: hash-map("at" m.fired.at "side" side-of(m) "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" g.blast "speed" (g.speed || 170) "make" make "pool" g.pool "hit" false)
   =>: mapv(\(assoc(one "dir" v3-norm(v3-add(m.fired.dir spread(m.fired.dir n _))))) range(n))
 # The first of a handful goes straight, and the others round it.
 defn spread(dir n i):
@@ -290,6 +296,12 @@ defn fly-on(hs mechs far b):
   g =: ground(hs at.0 at.2)
   on =: if(b.hit nil met(mechs b.side at 0))
   =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) if((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) assoc(b "at" at "gone" (b.gone + far))))
+
+# Acid stays where it was spat, and whoever stands in it loses balance every half second.
+POOL-LIFE =: 5
+defn pool-of(hs b): hash-map("at" put-foot(hs vector(b.at.0 b.at.2)) "rot" let([n ground-up(hs b.at.0 b.at.2)] vector(n.2 0 (- n.0))) "r" b.pool "side" b.side "age" 0 "life" POOL-LIFE)
+defn soaks(mechs pools dt): for([k range(count(mechs)) p pools :when soaked?(get(mechs k) p dt)] vector(k [0 0 1] (0.012 * p.r) chest(get(mechs k)) true))
+defn soaked?(m p dt): not(m.down) && (side-of(m) != p.side) && (hyp((m.x - p.at.0) (m.z - p.at.2)) < (p.r + 1.6)) && (floor((p.age * 2)) != floor(((p.age - dt) * 2)))
 
 defn puffs(at n fast r life a): mapv(partial(cloud at n fast r life a) range(n))
 defn cloud(at n fast r life a i):
@@ -313,7 +325,7 @@ defn after-shots(s dt):
   hits =: filterv(\(_.hit) flown)
   big =: filterv(giant? shots)
   under =: \(put-foot(s.heights vector(_.fired.at.0 _.fired.at.2)))
-  new =: vec(concat(map(\(wave-of(_.at (0.09 * _.blast) _.blast true)) hits)
+  new =: vec(concat(map(\(assoc(wave-of(_.at (0.09 * _.blast) _.blast true) "acid" some?(_.pool))) hits)
            map(\(wave-of(under(_) 1.1 0 false)) big) map(\(wave-of(put-foot(s.heights vector(_.x _.z)) 0.6 0 false)) fell)))
   slide =: filterv(sliding? s.mechs)
   whirl =: filterv(\(giant?(_) && (abs(_.vhead) > 0.5)) s.mechs)
@@ -322,8 +334,9 @@ defn after-shots(s dt):
               mapcat(\(puffs(put-foot(s.heights vector(_.x _.z)) 22 11 1.8 1.2 0.5)) fell)
               mapcat((fn [m] map(\(first(puffs(get-in(m ["feet" _ "at"]) 1 2 1.3 0.8 0.4))) m.on)) slide)
               mapcat(\(blown(s _)) whirl))
-  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on)) hits))
-  s2 =: assoc(s "bursts" hits "shells" filterv(\(not(_.hit) && (_.gone < 260)) flown)
+  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on) && not(_.pool)) hits))
+  pools =: filterv(\(_.age < _.life) concat(map(\(assoc(_ "age" (_.age + dt))) s.pools) map(partial(pool-of s.heights) filter(\(_.pool) hits))))
+  s2 =: assoc(s "pools" vec(take-last(10 pools)) "bursts" hits "shells" filterv(\(not(_.hit) && (_.gone < 260)) flown)
           "waves" filterv(\(_.age < 3) concat(map(\(assoc(_ "age" (_.age + dt))) s.waves) new))
           "dust" vec(take-last(150 concat(s.dust clouds))) "prints" vec(take-last(60 concat(s.prints scars)))
           "trees" if(empty?(hits) s.trees mapv(partial(down-by new) s.trees))
@@ -450,7 +463,7 @@ defn slide(ui id y name k lo hi):
   =>: ui-slider(ui-label(ui str(name "　" fixed1(v)) 16 y) id vector(16 (y + 18) 204 18) v {"min" lo "max" hi "step" 0.1})
 
 defn mode-button(mode ui i):
-  ui-button(ui str("mode" i) vector((16 + (i * 34.4)) 42 32 28) get(["兩腳" "四腳" "八腳" "蜈蚣" "箱型" "全部"] i) {"color" if((mode == i) "#b85a1e" "#2c3442")})
+  ui-button(ui str("mode" i) vector((16 + (52 * mod(i 4))) (40 + (26 * quot(i 4))) 49 24) get(MODES i) {"color" if((mode == i) "#b85a1e" "#2c3442")})
 
 # In the seat only what a pilot needs is left on the glass.
 defn cockpit-panel(ui s):
@@ -473,15 +486,15 @@ defn play-panel(ui s): if(s.inside cockpit-panel(ui s) yard-panel(ui s))
 defn yard-panel(ui s):
   k =: s.knobs
   half =: \(vector(if(_1 122 16) _2 98 28))
-  ui =: reduce(partial(mode-button s.mode) ui range(6))
-  ui =: ui-button(ui "part" [16 76 204 28] str("換腿：" get-in(PARTS [s.part "name"])))
-  ui =: slide(ui "weight" 114 "重量" k 0.4 3)
-  ui =: slide(ui "stride" 158 "步幅" k 0.5 1.5)
-  ui =: slide(ui "tempo" 202 "步頻" k 0.5 1.8)
-  ui =: slide(ui "stand" 246 "站姿高低" k 0.6 1.3)
-  ui =: slide(ui "rough" 290 "地面起伏" k 0 2)
-  ui =: ui-button(ui "off" half(false 344) "拔一隻腳" {"disabled" ((s.mode != TRAIN) && (count(first(s.mechs).on) < 4))})
-  ui =: ui-button(ui "back" half(true 344) "裝回去")
+  ui =: reduce(partial(mode-button s.mode) ui range(8))
+  ui =: ui-button(ui "part" [16 94 204 26] str("換腿：" get-in(PARTS [s.part "name"])))
+  ui =: slide(ui "weight" 124 "重量" k 0.4 3)
+  ui =: slide(ui "stride" 166 "步幅" k 0.5 1.5)
+  ui =: slide(ui "tempo" 208 "步頻" k 0.5 1.8)
+  ui =: slide(ui "stand" 250 "站姿高低" k 0.6 1.3)
+  ui =: slide(ui "rough" 292 "地面起伏" k 0 2)
+  ui =: ui-button(ui "off" half(false 340) "拔一隻腳" {"disabled" (not(long?(s.mode)) && (count(first(s.mechs).on) < 4))})
+  ui =: ui-button(ui "back" half(true 340) "裝回去")
   ui =: ui-toggle(ui "auto" [16 382 204 22] "自己走" s.auto)
   ui =: ui-toggle(ui "marks" [16 408 204 22] "顯示它在想什麼" s.marks)
   ui =: ui-toggle(ui "raw" [16 434 204 22] "只用 IK（比較用）" s.raw)
@@ -505,25 +518,29 @@ defn lifts?(s): boolean((get-in(GUNS [s.gun "float"]) || (s.arm == "tentacle") |
 defn floats?(s): some(\(some(partial(floating-made? _) _.make)) s.mechs)
 defn floating-made?(m e): not(e.0 == "mix") && some(\(brand(_) == "drift") e.1) && used?(m e.0)
 # Is this piece of its make on the mech at all?
-defn used?(m what): case(what "leg" (not(part-of(m).loose) && sells?("drift" m.part)) "torso" boolean(gun-of(m).torso) "hull" (m.kind == "box") (count(arm-ids(m what)) > 0))
+defn used?(m what): case(what "leg" (not(part-of(m).loose) && sells?("drift" m.part)) "torso" (m.gun == "torso") "hull" (m.kind == "box") (count(arm-ids(m what)) > 0))
 
-defn next-part(p): get({"std" "bird" "bird" "heavy" "heavy" "ghost" "ghost" "wheel" "wheel" "std"} p)
-defn next-gun(g): get({"giant" "rings" "rings" "twin" "twin" "torso" "torso" "giant"} g)
+# Only a caterpillar has stumps, and it can stand on anything but wheels.
+defn next-part(p mode): if((mode == GRUB) get({"stub" "std" "std" "bird" "bird" "heavy" "heavy" "ghost" "ghost" "mantid" "mantid" "stub"} p) get({"std" "bird" "bird" "heavy" "heavy" "ghost" "ghost" "wheel" "wheel" "mantid" "mantid" "std"} p))
+defn next-gun(g): get({"giant" "rings" "rings" "twin" "twin" "torso" "torso" "mantis" "mantis" "giant"} g)
 defn next-arm(a gun):
-  all =: if((gun == "torso") ["mixed" "claw" "cannon" "tentacle" "none"] ["tentacle" "claw" "none"])
+  all =: if(get-in(GUNS [gun "torso"]) ["mixed" "claw" "cannon" "tentacle" "none"] ["tentacle" "claw" "none"])
   =>: get(all mod((count(take-while(\(_ != a) all)) + 1) count(all)))
 
 # The heavy box comes with a set of parts of its own, and the others get theirs back after it.
 defn with-set(s mode):
+  s =: if(((mode >= BUG) && (s.mode < BUG)) assoc(s "make" house(at-level("moult" level-shown(s.make)))) s)
   =>: cond(
+        ((mode == BUG) && (s.mode != BUG)) assoc(s "gun" "mantis" "arm" "mixed" "part" "mantid" "hands" 4 "lift" true "make" assoc(s.make "claw" mapv(\(at-level(_ level-shown(s.make))) ["moult" "moult" "sickle"])))
+        ((mode == GRUB) && (s.mode != GRUB)) assoc(s "gun" "none" "arm" "none" "part" "stub" "hands" 2 "lift" true)
         ((mode == BOX) && (s.mode != BOX)) assoc(s "gun" "torso" "arm" "mixed" "part" "heavy" "hands" 2 "lift" true)
-        ((mode != BOX) && (s.mode == BOX)) assoc(s "gun" "giant" "arm" "tentacle" "part" "std" "hands" 2 "lift" true)
+        ((mode < BUG) && (mode != BOX) && ((s.mode == BOX) || (s.mode >= BUG))) assoc(s "gun" "giant" "arm" "tentacle" "part" "std" "hands" 2 "lift" true)
         true s)
 
 # How far off the camera stands, to have it all in view.
 defn far-for(mode gun):
   big =: get-in(GUNS [gun "float"])
-  =>: cond((mode == ALL) if(big 74 44) (mode == TRAIN) 60 true if(big 46 28))
+  =>: cond((mode == ALL) if(big 74 44) (mode == TRAIN) 60 (mode == GRUB) 40 (gun == "none") 30 true if(big 46 28))
 
 # The trees that are held or in the air when a mech goes: they fall where they are.
 defn let-fall(s):
@@ -545,18 +562,21 @@ defn swap-house(s make):
   own =: cond(
            make.mix if((count(sellers(s.part)) > 1) [] ["std" "heavy"])
            sells?(id s.part) []
-           true filterv(\(sells?(id _)) ["ghost" "bird" "wheel" "heavy" "std"]))
+           true filterv(\(sells?(id _)) if((s.mode == GRUB) ["stub" "ghost" "bird" "heavy" "std"] ["ghost" "bird" "wheel" "mantid" "heavy" "std"])))
   fit? =: \(tune(first(swap-part(s2 _).mechs) KNOBS).strain < 1.15)
   part =: first(filter(fit? own))
   =>: if(part swap-part(s2 part) s2)
 
-defn next-make(id): get(MAKES mod((index-of-make(id) + 1) 4))
-defn index-of-make(id): first(filter(\(get(MAKES _) == brand(id)) range(4)))
-defn all-of(make): first(filter(\(house(_) == make) keys(MAKERS)))
+defn next-make(id): get(MAKES mod((index-of-make(id) + 1) count(MAKES)))
+defn index-of-make(id): first(filter(\(get(MAKES _) == brand(id)) range(count(MAKES))))
+# The one house that all of it is from, at the level of its legs, or nil.
+defn all-of(make):
+  houses =: if(make.mix [] distinct(map(brand mapcat(val make))))
+  =>: if((count(houses) == 1) at-level(first(houses) level-of(first(make.leg))) nil)
 defn next-maker(make):
   g =: level-shown(make)
   id =: all-of(make)
-  =>: cond((not(id) || make.mix) house(at-level("rock" g)) (brand(id) == "drift") mixed(g) true house(at-level(next-make(id) g)))
+  =>: cond((not(id) || make.mix) house(at-level("rock" g)) (brand(id) == last(MAKES)) mixed(g) true house(at-level(next-make(id) g)))
 defn next-level(make): make-level(make inc(mod(level-shown(make) 3)))
 defn level-name(make): get(LEVELS (level-shown(make) - 1))
 defn maker-name(make): cond(make.mix "混搭" all-of(make) get-in(MAKERS [all-of(make) "name"]) true "自己拼的")
@@ -602,7 +622,7 @@ defn use-arms(s x y):
   held =: first(filter(\(holds?(get-in(s _))) arms))
   ray =: cam3-ray(camera(s) x y SW SH)
   hit =: if((held || empty?(arms)) nil first(sort-by(\(_.2) mapcat(partial(clicked-trees s ray) arms))))
-  fetch =: if((hit || held || (s.mode == TRAIN)) nil first(sort-by(\(_.2) mapcat(partial(clicked-errand s ray) range(count(s.mechs))))))
+  fetch =: if((hit || held || long?(s.mode)) nil first(sort-by(\(_.2) mapcat(partial(clicked-errand s ray) range(count(s.mechs))))))
   =>: cond(
         fetch vector(assoc(update-in(s ["mechs" fetch.0] assoc "errand" fetch.1 "smash" false) "throttle" 0) true)
         held vector(assoc-in(s conj(held "throw") s.target) true)
@@ -695,14 +715,14 @@ defn flip(s ui in id key):
   v =: ui-value(ui id get(s id))
   =>: assoc(s id if(get(in.pressed key) not(v) v))
 
-# A centipede and the whole row fight nobody.
-defn duels?(s): not((s.mode == TRAIN) || (s.mode == ALL))
+# A centipede, a caterpillar and the whole row fight nobody.
+defn duels?(s): not(long?(s.mode) || (s.mode == ALL))
 
 defn commands(s ui in):
-  mode =: first(filter(\(asked?(ui in str("mode" _) str((_ + 1)))) range(6)))
-  s =: if(mode rebuild(assoc(with-set(s mode) "mode" mode "cam" assoc(s.cam "dist" far-for(mode with-set(s mode).gun) "yaw" if((mode == TRAIN) -0.95 s.cam.yaw)))) s)
-  s =: if(asked?(ui in "part" "l") swap-part(s next-part(s.part)) s)
-  s =: if(asked?(ui in "off" "x") assoc(s "mechs" if((s.mode == TRAIN) drop-from-train(s.mechs) mapv(drop-leg s.mechs))) s)
+  mode =: first(filter(\(asked?(ui in str("mode" _) str((_ + 1)))) range(8)))
+  s =: if(mode rebuild(assoc(with-set(s mode) "mode" mode "cam" assoc(s.cam "dist" far-for(mode with-set(s mode).gun) "yaw" if(long?(mode) -0.95 s.cam.yaw)))) s)
+  s =: if(asked?(ui in "part" "l") swap-part(s next-part(s.part s.mode)) s)
+  s =: if(asked?(ui in "off" "x") assoc(s "mechs" if(long?(s.mode) drop-from-train(s.mechs) mapv(drop-leg s.mechs))) s)
   s =: if(asked?(ui in "back" "z") assoc(s "mechs" mapv(\(all-legs(_ s.heights)) s.mechs)) s)
   s =: if(asked?(ui in "gun" "h") fit-arms(swap-gun(s next-gun(s.gun)) s.gun) s)
   s =: if(asked?(ui in "arm" "r") swap-arm(s next-arm(s.arm s.gun)) s)
@@ -743,7 +763,7 @@ defn play(s0 in ui):
   s3 =: point(s3 in)
   s3 =: hold-aim(s3)
   dt =: in.dt * if(s3.slow 0.25 1)
-  s4 =: assoc(s3 "mechs" if((s3.mode == TRAIN) go-train(s3 want dt) mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
+  s4 =: assoc(s3 "mechs" if(long?(s3.mode) go-train(s3 want dt) mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
   s4 =: keep-apart(if(s3.foe assoc(s4 "foe" go-foe(s3 dt)) s4))
   s5 =: in-seat(assoc(s4 "cam" follow(s4 in in.dt)) dt)
   stepped =: after-steps(both(assoc(s5 "hum" nil)) dt)

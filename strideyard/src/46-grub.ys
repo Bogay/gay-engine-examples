@@ -1,0 +1,129 @@
+!ys-0
+
+# A caterpillar. Its body is a wave: starting at the tail, one ring after another draws up to the one before it, lifts,
+# and is set down farther on, until the head has moved too. Nothing tells a ring to wait. Each one works out for itself
+# where the wave is, from one clock and from how many rings are behind it. A ring that the wave isn't at stands still.
+
+GRUBS =: 13
+GRUB-LONG =: 2.1
+# How far one wave carries every ring, how many rings are in the air at once, and how many lie between two waves.
+HITCH =: 2.0
+WAVE =: 4.6
+EVERY =: 8
+HUMP =: 0.85
+# The path the head took is kept as points this far apart, and the rings go along it.
+MARK =: 0.3
+TRACK =: 120
+
+defn new-grub(part gun arm hands lift hs):
+  links =: mapv(partial(new-ring part gun arm hands lift hs) range(GRUBS))
+  =>: step-grub(assoc-in(links [0 "track"] first-track(first(links))) KNOBS [0 0] nil hs 0.00001)
+
+defn new-ring(part gun arm hands lift hs i):
+  m =: new-hands("grub" part "none" "none" hands lift 0 (12 + (ring-far(0 i) - ring-far(0 0))) hs)
+  m2 =: assoc(m "link" i "look" cond((i == 0) "grub-head" (i == (GRUBS - 1)) "grub-tail" true "grub") "cx" 0 "cz" 0 "clock" 0 "crawl" 0 "rear" 0)
+  =>: settle(with-parts(m2 gun arm) hs)
+
+# ---- the wave: how far it has carried a ring, and how high the ring is on it ----
+
+defn wave-part(q): clamp(((q - (EVERY * floor((q / EVERY)))) / WAVE) 0 1)
+defn wave-far(q): HITCH * (floor((q / EVERY)) + smooth(wave-part(q)))
+defn wave-high(q): clojure::math/sin((3.14159265 * wave-part(q)))
+# The clock as ring i sees it: later the nearer it is to the head.
+defn wave-at-ring(crawl i): crawl - ((GRUBS - 1) - i)
+defn ring-far(crawl i): wave-far(wave-at-ring(crawl i)) - (i * GRUB-LONG)
+
+# ---- the path ----
+
+defn first-track(head):
+  start =: int(clojure::math/ceil((ring-far(0 0) / MARK))) - TRACK
+  =>: hash-map("start" start "pts" mapv(\(let([back (((TRACK - 1) - _) * MARK)] vector((head.x - (back * clojure::math/sin(head.yaw))) (head.z - (back * clojure::math/cos(head.yaw)))))) range(TRACK)))
+
+# far: how far the head has come. In one tick it never passes more than one mark.
+defn longer-track(track x z far):
+  n =: count(track.pts)
+  =>: if((far < ((track.start + n) * MARK)) track
+        hash-map("start" if((n > (TRACK + 20)) (track.start + 20) track.start) "pts" conj(if((n > (TRACK + 20)) vec(drop(20 track.pts)) track.pts) vector(x z))))
+
+defn track-at(track head far):
+  k =: (far / MARK) - track.start
+  n =: count(track.pts)
+  i =: int(clamp(floor(k) 0 (n - 1)))
+  a =: get(track.pts i)
+  b =: get(track.pts inc(i)) || vector(head.x head.z)
+  f =: clamp((k - i) 0 1)
+  =>: vector(lerp(a.0 b.0 f) lerp(a.1 b.1 f))
+
+# ---- one tick ----
+
+# How fast it crawls with these legs, in metres a second, and how many rings the wave passes in one.
+defn crawl-speed(u): min(3.2 (0.8 * u.speed)) * u.power
+defn crawl-rate(u): crawl-speed(u) * (EVERY / HITCH)
+
+# The head turns only as it goes forward, on a circle of 6 metres at the least.
+defn led-on(head u want dt):
+  len =: min(1 hyp(want.0 want.1))
+  go =: head.go || 0
+  go =: go + clamp((len - go) (dt * -1.6) (dt * 1.6))
+  crawl =: head.crawl + (crawl-rate(u) * go * dt)
+  far =: ring-far(crawl 0)
+  on =: far - ring-far(head.crawl 0)
+  off =: if((len > 0.05) wrap-angle(clojure::math/atan2(want.0 want.1) - head.yaw) 0)
+  yaw =: head.yaw + clamp(off (on / -6) (on / 6))
+  x =: clamp((head.x + (on * clojure::math/sin(yaw))) -68 68)
+  z =: clamp((head.z + (on * clojure::math/cos(yaw))) -68 68)
+  # Standing still, it lifts its front and looks round.
+  rear =: head.rear + ((if((len > 0.05) 0 1) - head.rear) * min(1 (dt * 1.6)))
+  =>: assoc(head "go" go "crawl" crawl "yaw" yaw "x" x "z" z "rear" rear "clock" (head.clock + dt) "on" head.on "vx" ((x - head.x) / dt) "vz" ((z - head.z) / dt) "w" 0
+        "track" longer-track(head.track x z far))
+
+REARED =:: [2.3, 1.55, 0.75, 0.2]
+
+# Puts ring i in its place: along the path, on the wave, its feet under it.
+defn ring-on(head us hs dt i old):
+  u =: get(us i)
+  q =: wave-at-ring(head.crawl i)
+  far =: ring-far(head.crawl i)
+  high =: wave-high(q)
+  up =: (head.rear * (get(REARED i) || 0))
+  # Between two waves it keeps the place where it was set down.
+  part =: wave-part(q)
+  down =: if(((part == 0) || (part == 1)) old.down nil)
+  p =: down || if((i == 0) vector(head.x head.z) track-at(head.track head far))
+  a =: track-at(head.track head (far + 1))
+  b =: track-at(head.track head (far - 1))
+  look =: head.rear * (get([0.5 0.32 0.14] i) || 0) * clojure::math/sin((head.clock * 0.8))
+  way =: if(down down.2 if((i == 0) head.yaw clojure::math/atan2((a.0 - b.0) (a.1 - b.1))))
+  yaw =: way + look
+  m =: assoc(old "x" p.0 "z" p.1 "yaw" yaw "aim" yaw "vx" 0 "vz" 0 "w" 0 "slack" 1 "kick" [0 0 0])
+  feet =: into({} mapv(\(vector(_ ring-foot(m get(old.feet _) hs (high * (HUMP + 0.3)) up q _))) m.on))
+  under =: apply(+ mapv(\(_.flat.1) vals(feet))) / max(1 count(feet))
+  y =: under + ride-of(m u KNOBS) + (HUMP * high) + up
+  # Its weight comes down with it.
+  low =: spring((old.low || 0) (old.vlow || 0) (0.04 * u.heft * if((high > 0) 0 1)) 9 0.35 dt)
+  =>: assoc(m "feet" feet "y" (y - low.0) "down" if(((part == 0) || (part == 1)) vector(p.0 p.1 way) nil) "low" low.0 "vlow" low.1 "vx" head.vx "vz" head.vz)
+
+defn ring-foot(m old hs high up q i):
+  h =: home(assoc(m "vx" 0 "vz" 0) i 0)
+  on =: put-foot(hs h)
+  off =: high + (up * 1.05)
+  t =: if((high > 0.03) wave-part(q) 0.5)
+  part =: wave-part(q)
+  air =: ((part > 0) && (part < 1)) || (up > 0.03)
+  =>: hash-map("at" v3(on.0 (on.1 + off) on.2) "flat" on "up" ground-up(hs on.0 on.2) "yaw" m.yaw "rest" 0 "turn" 0
+        "step" if(air hash-map("t" t "from" on "to" h "yaw" m.yaw "yaw1" m.yaw "lift" HUMP) nil) "landed" (not(air) && boolean(old && old.step)))
+
+# How steep it is at each ring, from its neighbours. The head stays nearer to level than its neck.
+defn leaning(links i):
+  at =: \(get(links clamp(_ 0 (GRUBS - 1))))
+  steep =: slope-of(at((i - 1)) at((i + 1)))
+  =>: join-up(assoc(get(links i) "slope" steep "rx" (- clojure::math/atan2(if((i == 0) (steep * 0.3) steep) 1)) "rz" 0 "sx" 0 "sz" 0 "vrx" 0 "vrz" 0))
+
+defn step-grub(links k want goal hs dt):
+  us =: tunes(links k)
+  head =: led-on(first(links) first(us) if((first(us).power < 0.02) [0 0] want) dt)
+  laid =: vec(map-indexed(\(ring-on(head us hs dt _1 _2)) assoc(links 0 head)))
+  bent =: mapv(partial(leaning laid) range(GRUBS))
+  own =: apply(+ map(\(_.own) us))
+  # It holds on with every foot, so a shot doesn't push it.
+  =>: mapv(\(assoc(gun(_1 assoc(_2 "own" own) goal hs dt) "kick" [0 0 0])) bent us)
