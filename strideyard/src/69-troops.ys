@@ -64,11 +64,12 @@ defn squad(hs mid side first-id a far):
 
 defn call-troops(s):
   m =: first(s.mechs)
-  a =: m.yaw + 0.5
+  # The first ones come from behind the town.
+  a =: clojure::math/atan2((TOWN-MID.0 - m.x) (TOWN-MID.1 - m.z))
   units =: vec(concat(squad(s.heights vector(m.x m.z) 0 0 (a + 3.14159) 22) squad(s.heights vector(m.x m.z) 1 100 a 115)))
   # Its own squad looks where the others come from.
   units =: mapv(\(if((_.side == 0) assoc(_ "yaw" wrap-angle(a) "head" wrap-angle(a)) _)) units)
-  =>: assoc(s "troops" hash-map("units" units "wave" 1 "calm" 0 "broken" [0 0] "tick" 0 "smoke" []) "manual" false "target" nil "cam" assoc(s.cam "dist" max(s.cam.dist 60) "yaw" (a + 3.5)))
+  =>: assoc(s "troops" hash-map("units" units "wave" 1 "since" s.t "calm" 0 "broken" [0 0] "tick" 0 "smoke" []) "manual" false "target" nil "cam" assoc(s.cam "dist" max(s.cam.dist 60) "yaw" (a + 3.5)))
 
 # When none of the others is left, the next squad comes from somewhere else, and the mech's own is filled up again.
 defn next-wave(s):
@@ -78,7 +79,7 @@ defn next-wave(s):
   a =: 6.28318 * frac(rnd01(n))
   gone =: count(SQUAD) - count(troops-of(s 0))
   fresh =: squad(s.heights vector(m.x m.z) 0 (n * 200) (a + 3.14159) 26)
-  =>: assoc(s "troops" assoc(t "wave" n "calm" 0 "units" vec(concat(t.units take(gone fresh) squad(s.heights vector(m.x m.z) 1 ((n * 200) + 100) a 120)))))
+  =>: assoc(s "troops" assoc(t "wave" n "since" s.t "calm" 0 "units" vec(concat(t.units take(gone fresh) squad(s.heights vector(m.x m.z) 1 ((n * 200) + 100) a 120)))))
 
 # ---- whom it shoots at, and where it goes ----
 
@@ -92,26 +93,28 @@ defn mark-off(u k): hyp((k.1.0 - u.x) (k.1.2 - u.z))
 
 defn think(s marks friends mid u):
   k =: kind-of(u)
+  # The longer the wave goes on, the closer they come, or they would hide from each other behind the houses for ever.
+  near =: k.near * clamp((1.2 - ((s.t - s.troops.since) / 60)) 0.4 1)
   # A howitzer goes for the big one first, and the others for what is nearest.
   best =: if(empty?(marks) nil apply(min-key \(mark-off(u _) - if(((_.0 == "mech") && k.lob) 60 0)) marks))
   jit =: frac(rnd01((s.t + u.id))) - 0.5
   way =: if(best (clojure::math/atan2((u.x - best.1.0) (u.z - best.1.2)) + (u.circle * k.round) + (jit * 0.4)) 0)
-  to =: if(best vector((best.1.0 + (k.near * clojure::math/sin(way))) (best.1.2 + (k.near * clojure::math/cos(way))))
+  to =: if(best vector((best.1.0 + (near * clojure::math/sin(way))) (best.1.2 + (near * clojure::math/cos(way))))
            vector((mid.0 + (18 * clojure::math/sin(u.id))) (mid.1 + (18 * clojure::math/cos(u.id)))))
   # Two that come close to each other give way, and all of them to a mech.
   push =: reduce((fn [a o] let([x (u.x - o.0) z (u.z - o.1) d max(0.1 hyp(x z))]
             if(((d < o.2) && (d > 0.1)) vector((a.0 + ((x / d) * (o.2 - d))) (a.1 + ((z / d) * (o.2 - d)))) a))) [0 0] friends)
-  =>: assoc(u "mark" if(best best.0 nil) "to" to "push" push "circle" if((frac(rnd01((s.t + (u.id * 3)))) < 0.06) (- u.circle) u.circle))
+  =>: assoc(u "mark" if(best best.0 nil) "to" to "near" near "push" push "circle" if((frac(rnd01((s.t + (u.id * 3)))) < 0.06) (- u.circle) u.circle))
 
 # ---- driving ----
 
-defn drive-troop(hs u goal dt):
+defn drive-troop(hs town u goal dt):
   k =: kind-of(u)
   dx =: (u.to.0 - u.x) + (u.push.0 * 3)
   dz =: (u.to.1 - u.z) + (u.push.1 * 3)
   far =: hyp(dx dz)
   # A tank stops for its shot, and a howitzer stands once it is in reach.
-  stop =: goal && (hyp((goal.0 - u.x) (goal.2 - u.z)) < k.range) && (hyp(u.push.0 u.push.1) < 0.5) && (k.lob || ((u.kind == "tank") && (u.wait < 1.1)))
+  stop =: goal && (hyp((goal.0 - u.x) (goal.2 - u.z)) < k.range) && (hyp(u.push.0 u.push.1) < 0.5) && ((k.lob && (hyp((goal.0 - u.x) (goal.2 - u.z)) < (1.25 * (u.near || k.near)))) || ((u.kind == "tank") && (u.wait < 1.1)))
   off =: if((far > 2) wrap-angle(clojure::math/atan2(dx dz) - u.yaw) 0)
   w =: if(stop 0 clamp((off * 2.5) (- k.spin) k.spin))
   fast =: if((stop || (far < 3)) 0 (k.speed * max(0.12 clojure::math/cos(clamp(off -1.5 1.5)))))
@@ -119,8 +122,9 @@ defn drive-troop(hs u goal dt):
   yaw =: wrap-angle(u.yaw + (w * dt))
   sin =: clojure::math/sin(yaw)
   cos =: clojure::math/cos(yaw)
-  x =: u.x + (sin * v * dt) + (u.push.0 * dt * 0.8)
-  z =: u.z + (cos * v * dt) + (u.push.1 * dt * 0.8)
+  free =: beside-houses(town (u.x + (sin * v * dt) + (u.push.0 * dt * 0.8)) (u.z + (cos * v * dt) + (u.push.1 * dt * 0.8)) (k.size * 0.8))
+  x =: free.0
+  z =: free.1
   # It lies on the ground under its nose, its tail and its sides, and rocks back from its own shot.
   r =: k.size * 0.8
   front =: ground(hs (x + (sin * r)) (z + (cos * r)))
@@ -225,7 +229,7 @@ defn step-troops(s dt):
       one =: (fn [i u]
         if(not(alive?(u)) vector(step-wreck(s.heights dt u) nil)
           let([u2 if((mod((tick + (i * 3)) THINK) == 0) think(s get(marks u.side) friends(u) vector(m.x m.z) u) u) goal if(u2.mark get-in(where [u.side u2.mark]) nil)]
-            aim-and-fire(s drive-troop(s.heights u2 goal dt) goal dt))))
+            aim-and-fire(s drive-troop(s.heights s.town u2 goal dt) goal dt))))
       moved =: vec(map-indexed(one t.units))
       fired =: vec(keep(second moved))
       stamps =: stamps-of(s)

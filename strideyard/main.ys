@@ -53,12 +53,12 @@ defn plant(hs i):
   z =: (frac(rnd01(i + 300)) * 150) - 75
   =>: hash-map("at" vector(x ground(hs x z) z) "rot" vector(0 (i * 1.0) 0) "size" (0.7 + (0.7 * frac(rnd01(i + 700)))) "down" false)
 
-defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) range(130)))
+defn trees-on(hs): filterv(\((hyp(_.at.0 _.at.2) > 7) && not(built-on?(_.at.0 _.at.2))) mapv(partial(plant hs) range(130)))
 
 defn init(env):
   hs =: heights-of(1)
   s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "troops" nil "sparks" [] "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
-         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
+         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
   =>: dress(apply(fx s concat(all-meshes() land-meshes() vector(ground-fx(hs) land-fx()) sounds())))
 
@@ -290,14 +290,14 @@ defn spread(dir n i):
   =>: if((i == 0) [0 0 0] v3-add(v3-scale(side (0.05 * clojure::math/cos(a))) v3-scale(v3-cross(dir side) (0.03 * clojure::math/sin(a)))))
 
 # In short strides, so that a quick shell doesn't pass through a hill.
-defn fly(hs mechs dt b): reduce((fn [b i] fly-on(hs mechs ((b.speed * dt) / 4) b)) b range(4))
-defn fly-on(hs mechs far b):
+defn fly(hs town mechs dt b): reduce((fn [b i] fly-on(hs town mechs ((b.speed * dt) / 4) b)) b range(4))
+defn fly-on(hs town mechs far b):
   at =: v3-add(b.at v3-scale(b.dir far))
   # One that was lobbed bends down as it goes.
   b =: if(b.fall assoc(b "dir" v3-sub(b.dir v3(0 (b.fall * far) 0))) b)
   g =: ground(hs at.0 at.2)
   on =: if(b.hit nil met(mechs b.side at 0))
-  =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) if((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) assoc(b "at" at "gone" (b.gone + far))))
+  =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) cond((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) walled?(town at) assoc(b "at" at "hit" true "wall" true) true assoc(b "at" at "gone" (b.gone + far))))
 
 # Acid stays where it was spat, and whoever stands in it loses balance every half second.
 POOL-LIFE =: 5
@@ -323,7 +323,7 @@ defn down-by(waves tree):
 defn after-shots(s dt):
   shots =: filterv(\(_.fired) s.mechs)
   fell =: filterv(\(_.fell) s.mechs)
-  flown =: mapv(partial(fly s.heights s.mechs dt) concat(s.shells mapcat(new-shells shots)))
+  flown =: mapv(partial(fly s.heights s.town s.mechs dt) concat(s.shells mapcat(new-shells shots)))
   hits =: filterv(\(_.hit) flown)
   big =: filterv(giant? shots)
   under =: \(put-foot(s.heights vector(_.fired.at.0 _.fired.at.2)))
@@ -336,7 +336,7 @@ defn after-shots(s dt):
               mapcat(\(puffs(put-foot(s.heights vector(_.x _.z)) 22 11 1.8 1.2 0.5)) fell)
               mapcat((fn [m] map(\(first(puffs(get-in(m ["feet" _ "at"]) 1 2 1.3 0.8 0.4))) m.on)) slide)
               mapcat(\(blown(s _)) whirl))
-  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on) && not(_.pool)) hits))
+  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on) && not(_.wall) && not(_.pool)) hits))
   pools =: filterv(\(_.age < _.life) concat(map(\(assoc(_ "age" (_.age + dt))) s.pools) map(partial(pool-of s.heights) filter(\(_.pool) hits))))
   s2 =: assoc(s "pools" vec(take-last(10 pools)) "bursts" hits "sparks" vec(concat(filter(\(_.age < 0.25) map(\(assoc(_ "age" (_.age + dt))) s.sparks)) map(\(hash-map("at" _.at "r" (0.6 + (0.5 * _.blast)) "age" 0)) filter(\(_.quiet) hits)))) "shells" filterv(\(not(_.hit) && (_.gone < (_.reach || 260))) flown)
           "waves" filterv(\(_.age < 3) concat(map(\(assoc(_ "age" (_.age + dt))) s.waves) new))
@@ -744,14 +744,14 @@ defn commands(s ui in):
   s =: if(asked?(ui in "fire" "space") order-fire(s) s)
   s =: ship-commands(gear-commands(s ui in) ui in)
   s =: if(asked?(ui in "troops" "o") if(s.troops assoc(s "troops" nil) call-troops(s)) s)
-  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
+  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "town" new-town(s.heights) "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
 
 # The ground changed under them: feet, trees and mesh are put on it again.
 defn new-ground(s):
   hs =: heights-of(s.knobs.rough)
   mechs =: mapv(\(settle(assoc(_ "vx" 0 "vz" 0) hs)) s.mechs)
   foe =: if(s.foe settle(assoc(s.foe "vx" 0 "vz" 0 "down" nil) hs) nil)
-  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
+  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
 
 defn update(s in):
   ui =: ui-end(panel(ui-begin(s.ui in) s))
@@ -779,7 +779,8 @@ defn play(s0 in ui):
   worked =: work-arms(first(stepped) dt)
   shot =: after-shots(first(worked) dt)
   drove =: step-troops(first(shot) dt)
-  fought =: trade-blows(first(drove) dt)
-  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  razed =: step-town(first(drove) dt)
+  fought =: trade-blows(first(razed) dt)
+  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
   out =: vec(cons(parted(first(fought)) heard))
   =>: apply(fx if(moved conj(out ground-fx(s5.heights)) out))

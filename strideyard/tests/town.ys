@@ -1,0 +1,60 @@
+!ys-0
+
+# The town: shells stop at its walls, blocks break and fall when nothing holds them, feet and bodies go through, troops drive round.
+
+start =: test-init(1)
+town =: start.town
+defn blocks(t): count(for([h t.houses v h.hp :when (v > 0)] v))
+whole =: blocks(town)
+tall-one =: get(town.houses 5)
+defn after(blow h): hit-house([blow] h)
+
+# The ground floor of a tall house is taken away: all of it comes down. One corner only: the rest holds.
+flat =: tall-one.nx * tall-one.nz
+floor-blow =: vector(tall-one.at 30 99 true)
+gone =: after(floor-blow tall-one)
+nook =: after(vector(block-at(tall-one 0) 0.5 99 false) tall-one)
+soft =: after(vector(block-at(tall-one 0) 2 1 false) tall-one)
+# Row 0 of the ground floor but for one block: what stands above leans on its neighbour.
+ground-left =: held-up(tall-one assoc(tall-one.hp 0 0 1 0 2 0))
+
+# A shell flies at the house from the yard.
+mid =: block-at(tall-one flat)
+shell =: hash-map("at" v3-add(mid [0 0 -30]) "dir" [0 0 1] "speed" 150 "gone" 0 "side" 0 "r" 0.2 "blast" 4)
+defn flown(t): reduce((fn [b _] fly(start.heights t [] 0.016667 b)) shell range(16))
+stopped =: flown(town)
+free =: flown(assoc(town "houses" assoc(town.houses 5 gone.0)))
+
+# A mech is put in front of a house and walks through it.
+walker =: assoc-in(assoc-in(start ["mechs" 0 "x"] tall-one.at.0) ["mechs" 0 "z"] tall-one.at.2)
+ploughed =: test-idle(walker 90)
+fell =: test-idle(ploughed 240)
+
+# Fuel blows up and takes the tanks beside it.
+defn burst-at(s at): assoc(s "shells" [assoc(fuel-burst(at) "blast" 3)])
+tanks =: mapv(first filter(\(_.1 == "tank") map(\(vector(_ get(STREET _).6)) range(count(STREET)))))
+lit =: test-idle(burst-at(start block-at(get(town.houses first(tanks)) 0)) 60)
+
+# A fight in the town: no vehicle is ever inside a house, and it leaves its marks.
+box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
+defn inside(s): count(filter((fn [u] (alive?(u) && walled?(s.town v3(u.x (u.y + 2) u.z)))) s.troops.units))
+defn go-on(a _): let([s test-idle(a.0 5)] vector(s max(a.1 inside(s)) max(a.2 count(s.town.pieces)) max(a.3 count(s.town.rubble))))
+brawl =: reduce(go-on vector(test-idle(test-step(box {"pressed" ["o"]}) 2) 0 0 0) range(360))
+
+=>: check(
+  truthy(str("the town has " whole " blocks") \(_ > 150) whole)
+  expect("a house without its ground floor comes down" [count(gone.1) count(gone.2) blocks({"houses" [gone.0]})] [flat (count(tall-one.hp) - flat) 0])
+  expect("one that loses a corner stands, as each block leans on the next" [count(nook.1) count(nook.2)] [1 0])
+  expect("a weak hit breaks nothing" [count(soft.1) count(soft.2)] [0 0])
+  truthy("but it is felt" \(get(_.hp 0) < get(tall-one.hp 0)) soft.0)
+  expect("with three gone at the ground a row still leans on what is left" (count(filter(pos? ground-left)) > 0) true)
+  expect("a shell stops at the wall" [stopped.hit stopped.wall] [true true])
+  truthy("on the near side of it" \(_ < 0) (stopped.at.2 - mid.2))
+  expect("and flies on where the house is gone" free.wall nil)
+  truthy(str("a mech goes through a house, " (whole - blocks(ploughed.town)) " blocks") \(_ > 5) (whole - blocks(ploughed.town)))
+  expect("nothing is left in the air" count(fell.town.pieces) 0)
+  truthy(str("and rubble lies there, " count(fell.town.rubble)) \(_ > 10) count(fell.town.rubble))
+  expect("all three fuel tanks go" mapv(\(blocks({"houses" [get(lit.town.houses _)]})) tanks) [0 0 0])
+  expect("no vehicle is ever in a house" brawl.1 0)
+  truthy(str("a fight leaves its marks, " (whole - blocks(brawl.0.town)) " blocks") \(_ > 1) (whole - blocks(brawl.0.town)))
+  truthy(str("never more than " brawl.2 " pieces and " brawl.3 " in the rubble") \(_ <= 240) max(brawl.2 brawl.3)))
