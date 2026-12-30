@@ -1,22 +1,25 @@
 !ys-0
 
-# The bench: one part alone on a stand, turning, and moved the way the game moves it. Where a part has been worked
-# on, its first draft stands beside it.
+# The bench: one part alone on a stand, turning, and moved the way the game moves it. An arm can be put together here
+# from the parts of several makers and then taken out to the yard. A part that has been worked on can stand beside
+# its first draft.
 
-BENCH =:: [[claw, 爪子手臂, true], [cannon, 砲管手臂, false], [torso, 箱型上半身, false], [hull, 箱型底盤, false], [leg, 短重腿, false], [wheel, 輪子, false]]
+BENCH =:: [[claw, 爪子手臂], [cannon, 砲管手臂], [torso, 箱型上半身], [hull, 箱型底盤], [leg, 短重腿], [wheel, 輪子]]
+PLACES =:: [上臂, 前臂, 手指]
+SHOWS =:: {all: 四家排開, one: 只看這隻, old: 旁邊擺草模}
 
 defn bench-camera(b):
   o =: cam3-orbit([0 2.6 0] b.yaw b.pitch b.dist)
   =>: assoc(o "fov" 34 "far" 120 "sky" {"top" "#39424f" "horizon" "#7d8a99" "bottom" "#2b3038"})
 
-# An arm hangs from a gantry over the stand, bends and opens and shuts.
-defn bench-arm(kind old t x):
-  p =: get(ARMS kind)
+# An arm hangs from a gantry over the stand, bends and opens and shuts. make: its three makers, or nil for the draft.
+defn bench-arm(kind make t x):
+  fit =: if((kind == "claw") if(make fitted(make) ARMS.claw) get(ARMS kind))
   swing =: clojure::math/sin(t * 0.9)
   root =: v3(x 5.6 0)
   hand =: v3-add(root v3((0.25 * clojure::math/sin(t * 0.5)) (-3.9 + (1.1 * swing)) (2.6 + (0.9 * swing))))
-  k =: knee-of(root hand p.up p.low [0.1 -0.6 -1])
-  a =: hash-map("part" kind "pts" vector(root k.knee k.ankle) "bend" k.side "grip" (0.5 - (0.5 * clojure::math/sin(t * 1.3))) "old" old)
+  k =: knee-of(root hand fit.up fit.low [0.1 -0.6 -1])
+  a =: hash-map("part" kind "fit" fit "make" make "since" t "pts" vector(root k.knee k.ankle) "bend" k.side "grip" (0.5 - (0.5 * clojure::math/sin(t * 1.3))) "old" ((kind == "claw") && nil?(make)))
   =>: conj(draw-bones(nil a) hash-map("mesh" "cube" "pos" v3(x 6.35 0) "scale" [2 0.5 1] "color" "#4a515c"))
 
 defn bench-leg(t x):
@@ -26,12 +29,21 @@ defn bench-leg(t x):
   =>: vector(hash-map("mesh" "thigh-heavy" "matrix" along(hip k.knee k.side)) hash-map("mesh" "shin-heavy" "matrix" along(k.knee k.ankle k.side))
         hash-map("mesh" "foot-heavy" "pos" v3(x 0 k.ankle.2)))
 
+# Where the four stand when all of them are shown.
+defn row-x(i): (i * 3.4) - 5.1
+
+defn bench-claw(b t):
+  case(b.show
+    "all" vec(mapcat(\(bench-arm("claw" whole(get(MAKES _)) t row-x(_))) range(4)))
+    "old" concat(bench-arm("claw" nil t 2.2) bench-arm("claw" b.make t -2.2))
+    bench-arm("claw" b.make t 0))
+
 defn bench-part(b t):
   item =: get(BENCH b.at)
   still =: \(vector(hash-map("mesh" _1 "pos" v3(0 _2 0))))
   =>: case(item.0
-        "claw" if(b.old concat(bench-arm("claw" true t 2.2) bench-arm("claw" false t -2.2)) bench-arm("claw" false t 0))
-        "cannon" bench-arm("cannon" false t 0)
+        "claw" bench-claw(b t)
+        "cannon" bench-arm("cannon" nil t 0)
         "torso" still("torso-box" 0.6)
         "hull" still("hull-box" 2.6)
         "leg" bench-leg(t 0)
@@ -42,34 +54,95 @@ defn bench-world(s):
   =>: vec(concat(vector(bench-camera(b) {"light3d" [-0.5 -1 -0.65] "color" "#fff2dc" "energy" 1.25 "ambient" "#a3afc4" "shadows" {"distance" 40 "size" 2048}}
         {"light3d" true "pos" [6 5 -6] "color" "#8fb8ff" "range" 18 "energy" 1.6}
         {"light3d" true "pos" [-7 4 7] "color" "#ffe0b8" "range" 18 "energy" 1.2}
-        {"mesh" "cylinder" "pos" [0 -0.2 0] "scale" [13 0.4 13] "color" "#3a424e"} {"mesh" "cylinder" "pos" [0 -0.6 0] "scale" [60 0.4 60] "color" "#5b6572"})
+        {"mesh" "cylinder" "pos" [0 -0.2 0] "scale" [16 0.4 16] "color" "#3a424e"} {"mesh" "cylinder" "pos" [0 -0.6 0] "scale" [60 0.4 60] "color" "#5b6572"})
         bench-part(b s.t)))
+
+defn at-claw?(b): b.at == 0
+defn bench-tag(cam words x color):
+  p =: cam3-project(cam v3(x 7.1 0) SW SH)
+  =>: if(p [{"text" words "x" p.0 "y" p.1 "size" 15 "align" "center" "font" "ui" "color" color}] [])
+
+defn bench-tags(b):
+  cam =: bench-camera(b)
+  =>: cond(
+        not(at-claw?(b)) []
+        (b.show == "all") vec(mapcat(\(bench-tag(cam get-in(MAKERS [get(MAKES _) "name"]) row-x(_) get-in(MAKERS [get(MAKES _) "color"]))) range(4)))
+        (b.show == "old") concat(bench-tag(cam "草模" 2.2 "#ffffff") bench-tag(cam "打磨後" -2.2 "#ffffff"))
+        true [])
+
+# What this arm can do, as bars.
+defn meter(i name v most):
+  y =: 272 + (i * 22)
+  =>: vector(label(name 710 y "#dfe6ee" 13) {"rect" vector(756 (y + 3) 176 9) "color" "#ffffff20"} {"rect" vector(756 (y + 3) (176 * clamp((v / most) 0 1)) 9) "color" "#ff9a4d"})
+defn arm-card(b):
+  f =: fitted(b.make)
+  same =: b.make == whole(b.make.0)
+  =>: vec(concat(vector({"rect" [696 52 248 372] "color" "#10141cc0"} label("一隻手臂分三段，各段都能換廠商" 710 62 "#dfe6ee" 13)
+        label(if(same get-in(MAKERS [b.make.0 "says"]) "三段可以來自不同廠商，數字會混合") 710 364 "#ffffffc0" 12))
+        meter(0 "輕" (6 - f.mass) 5.6) meter(1 "快" f.quick 12) meter(2 "力道" f.blow 1.7) meter(3 "長" ((f.up + f.low) - 5) 3)))
 
 defn bench-hud(s):
   item =: get(BENCH s.bench.at)
-  cam =: bench-camera(s.bench)
-  tag-at =: \(let([p cam3-project(cam v3(_2 0.2 3.4) SW SH)] if(p [{"text" _1 "x" p.0 "y" p.1 "size" 15 "align" "center" "font" "ui" "color" "#ffffff"}] [])))
-  =>: vec(concat(vector(label("零件展示台" 16 14 "#ffffff" 18) label(str(item.1 if(item.2 "　已打磨" "　還是草模")) 16 40 "#dfe6ee" 14) label("拖曳轉視角　滾輪或按鈕遠近" 690 514 "#ffffffd0" 13))
-        if((item.2 && s.bench.old) concat(tag-at("草模" 2.2) tag-at("打磨後" -2.2)) []) ui-view(s.ui)))
+  =>: vec(concat(vector(label("零件展示台" 16 14 "#ffffff" 18) label(str(item.1 if(at-claw?(s.bench) "　四家廠商" "　還是草模")) 16 40 "#dfe6ee" 14) label("拖曳轉視角　滾輪或按鈕遠近" 690 514 "#ffffffd0" 13))
+        bench-tags(s.bench) if((at-claw?(s.bench) && (s.bench.show != "all")) arm-card(s.bench) []) ui-view(s.ui)))
+
+defn maker-button(b ui i):
+  id =: get(MAKES i)
+  on =: (b.show != "all") && (b.make == whole(id))
+  =>: ui-button(ui str("whole" i) if((b.show == "all") vector((212 + (124 * i)) 470 116 32) vector((706 + (116 * mod(i 2))) (86 + (34 * quot(i 2))) 112 28)) get-in(MAKERS [id "name"]) {"color" if(on "#b85a1e" "#2c3442")})
+defn place-button(b ui i):
+  =>: ui-button(ui str("place" i) vector(706 (160 + (34 * i)) 228 28) str(get(PLACES i) "：" get-in(MAKERS [get(b.make i) "name"])))
 
 defn bench-panel(ui s):
-  ui =: reduce((fn [ui i] ui-button(ui str("bench" i) vector(16 (66 + (i * 34)) 150 28) get(BENCH i).1 {"color" if((i == s.bench.at) "#b85a1e" "#2c3442")})) ui range(count(BENCH)))
+  b =: s.bench
+  ui =: reduce((fn [ui i] ui-button(ui str("bench" i) vector(16 (66 + (i * 34)) 150 28) get(BENCH i).1 {"color" if((i == b.at) "#b85a1e" "#2c3442")})) ui range(count(BENCH)))
   ui =: ui-button(ui "bench-near" [16 300 72 28] "拉近")
   ui =: ui-button(ui "bench-far" [94 300 72 28] "拉遠")
-  ui =: ui-toggle(ui "bench-turn" [16 340 150 22] "自己轉" s.bench.turn)
-  ui =: if(get(BENCH s.bench.at).2 ui-toggle(ui "bench-old" [16 368 150 22] "旁邊擺草模" s.bench.old) ui)
-  =>: ui-button(ui "bench" [840 12 104 30] "回沙地" {"color" "#1e6f92"})
+  ui =: ui-toggle(ui "bench-turn" [16 340 150 22] "自己轉" b.turn)
+  ui =: ui-button(ui "bench" [840 12 104 30] "回沙地" {"color" "#1e6f92"})
+  if at-claw?(b):
+    then:
+      ui =: ui-button(ui "bench-show" [16 370 150 28] get(SHOWS b.show))
+      ui =: reduce(partial(maker-button b) ui range(4))
+      =>: if((b.show == "all") ui ui-button(reduce(partial(place-button b) ui range(3)) "bench-wear" [706 386 228 30] "裝到機甲上" {"color" "#1e6f92"}))
+    else: ui
+
+defn next-make(id): get(MAKES mod((index-of-make(id) + 1) 4))
+defn index-of-make(id): first(filter(\(get(MAKES _) == id) range(4)))
+
+# What the buttons of the maker's card change.
+defn pick-makers(b ui):
+  all =: first(filter(\(ui-clicked?(ui str("whole" _))) range(4)))
+  place =: first(filter(\(ui-clicked?(ui str("place" _))) range(3)))
+  one =: \(if((_ == "all") "one" _))
+  =>: cond(
+        all assoc(b "make" whole(get(MAKES all)) "show" one(b.show))
+        place assoc(b "make" update-in(b.make [place] next-make) "show" one(b.show))
+        ui-clicked?(ui "bench-show") assoc(b "show" get({"all" "one" "one" "old" "old" "all"} b.show))
+        true b)
 
 # One tick at the bench: the yard waits.
 defn at-bench(s in ui):
-  b =: s.bench
+  b =: pick-makers(s.bench ui)
   m =: in.mouse
-  press =: if(m.pressed ((m.x > 180) && (m.y > 50)) b.hold)
+  press =: if(m.pressed ((m.x > 180) && (m.y > 50) && if((b.show == "all") (m.y < 460) not((m.x > 690) && (m.y < 430)))) b.hold)
   held =: press && m.down
   pick =: first(filter(\(ui-clicked?(ui str("bench" _))) range(count(BENCH))))
   zoom =: (if(ui-clicked?(ui "bench-near") 0.82 1) * if(ui-clicked?(ui "bench-far") 1.22 1)) * (1 + (0.1 * clamp(m.wheel -3 3)))
+  # Four in a row need more room, and fall in line when seen from the side, so then the stand swings instead of turning.
+  dist =: if((b.show != s.bench.show) if((b.show == "one") 13 if((b.show == "all") 20 17)) b.dist)
   turn =: ui-value(ui "bench-turn" b.turn)
-  b2 =: assoc(b "old" ui-value(ui "bench-old" b.old) "hold" press "at" (pick || b.at) "turn" turn "dist" clamp((b.dist * zoom) 5 30)
-          "yaw" cond(held (b.yaw - (m.dx * 0.006)) turn (b.yaw + (in.dt * 0.35)) true b.yaw)
+  spin =: if((at-claw?(b) && (b.show == "all")) (((0.6 * clojure::math/sin(b.age * 0.4)) - b.yaw) * 1.5) 0.35)
+  b2 =: assoc(b "age" (b.age + in.dt) "hold" press "at" (pick || b.at) "turn" turn "dist" clamp((dist * zoom) 5 30)
+          "yaw" cond(held (b.yaw - (m.dx * 0.006)) turn (b.yaw + (in.dt * spin)) true b.yaw)
           "pitch" if(held clamp((b.pitch + (m.dy * 0.005)) -0.1 1.4) b.pitch))
-  =>: assoc(s "ui" ui "t" (s.t + in.dt) "bench" if((ui-clicked?(ui "bench") || get(in.pressed "p") || get(in.pressed "escape")) nil b2))
+  s2 =: assoc(s "ui" ui "t" (s.t + in.dt) "bench" b2)
+  =>: cond(
+        ui-clicked?(ui "bench-wear") on-to-yard(assoc(s2 "bench" nil) b2.make)
+        (ui-clicked?(ui "bench") || get(in.pressed "p") || get(in.pressed "escape")) assoc(s2 "bench" nil)
+        true s2)
+
+# Out to the yard with this arm on. A mech with no claws gets the box's body, which can carry them.
+defn on-to-yard(s make):
+  s =: if(some(\(_ == s.arm) ["claw" "mixed"]) s rebuild(assoc(with-set(s BOX) "mode" BOX "cam" assoc(s.cam "dist" far-for(BOX "torso")))))
+  =>: swap-make(s make)

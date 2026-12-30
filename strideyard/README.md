@@ -22,7 +22,8 @@ upper body and the gun follow them. A click fires at what you clicked on, or sen
 B calls another mech that fights yours, and sends it away again. Click it to keep the aim on it; close by, the
 claw strikes too. Left to itself, your mech fights as well.
 
-P opens the bench, where one part stands alone: drag to turn it, and compare it with its first draft.
+M gives the claws to another maker, and in the end mixes them. P opens the bench, where one part stands alone:
+put an arm together from three makers there and take it out to the yard.
 
 ## How it works
 
@@ -58,9 +59,12 @@ P opens the bench, where one part stands alone: drag to turn it, and compare it 
   walk. With no balance left the body goes over its feet and comes back to them, while the legs only join the
   two, and the hands reach for the ground.
 - Every part is a mesh by name, and all that the rest of the code knows of it is where its joints are and how
-  long it is. So a part can be worked on alone: `src/52-fine.ys` has the ones that have been (so far the claw's
-  arm), and `src/65-bench.ys` is the bench that shows one part by itself, moved the way the game moves it,
-  beside its first draft. The ram on the elbow is drawn between two points, so it is as long as the bend makes it.
+  long it is. So a part can be worked on alone. The claw's arm is the first that has been, and it comes from four
+  makers (`MAKERS` in `src/10-parts.ys`, meshes in `src/52-fine.ys` and `src/53-makers.ys`). An upper arm, a
+  forearm and fingers can each be another maker's; their weight, speed, force and length mix, and the walk and
+  the blows read the result. What bends an elbow is drawn between two points, so it is as long as the bend makes it.
+- `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
+- `assets/skin-*.png` is the makers' paint, made by `tools/strideyard_skins.py`.
 - The view only draws the pose that these worked out.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and

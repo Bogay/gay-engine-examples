@@ -10,17 +10,17 @@ defn link-long(p i): lerp(p.link.0 p.link.1 share-of(p i))
 defn link-thick(p i): lerp(p.thick.0 p.thick.1 share-of(p i))
 defn full-length(p): apply(+ map(partial(link-long p) range(p.links)))
 
-defn arm-of(a): get(ARMS a.part)
+defn arm-of(a): a.fit || get(ARMS a.part)
 defn rigid?(a): boolean(arm-of(a).rigid)
 
 # What the arms are bolted to: the hull, or the body that turns above it.
 defn arm-mat(m): if(gun-of(m).torso turret-mat(m) m.mat)
 
-defn new-arm(part at out side):
+defn new-arm(part at out side make=nil):
   p =: get(ARMS part)
   a =: hash-map("part" part "at" at "out" v3-norm(out) "side" side "do" "rest" "since" 0 "tree" nil "pts" [])
   =>: if(p.rigid
-        assoc(a "vh" [0 0 0] "grip" 0)
+        if((part == "claw") assoc(a "vh" [0 0 0] "grip" 0 "make" make "fit" fitted(make)) assoc(a "vh" [0 0 0] "grip" 0))
         assoc(a "dirs" vec(repeat(p.links v3(0 -1 0))) "vels" vec(repeat(p.links [0 0 0]))))
 
 # The arms are a number of places. Each pair after the first sits lower and farther back, and any part fits any place.
@@ -36,7 +36,7 @@ defn arm-at(m i):
   pair =: get-in(ARMS [m.arm "pair"])
   # A mixed set swaps sides from row to row.
   part =: if(pair get(pair mod((i + row + 1) 2)) m.arm)
-  =>: new-arm(part vector((side * (base.0 + (0.15 * row))) (base.1 - (0.75 * row)) (base.2 - (1.25 * row))) vector(side 0.35 0.3) side)
+  =>: new-arm(part vector((side * (base.0 + (0.15 * row))) (base.1 - (0.75 * row)) (base.2 - (1.25 * row))) vector(side 0.35 0.3) side make-for(m.make i))
 
 # A new arm starts in the pose it rests in, not on its way there.
 defn first-pose(m a): if(rigid?(a) pose-rigid(m a m4-apply(arm-mat(m) rest-hand(m a))) pose-chain(m a))
@@ -70,7 +70,8 @@ defn lay-rigid(m a c dt):
   root =: first(a.pts)
   # A hand can't be told to go farther than the arm is long.
   goal =: if(c v3-add(root shorter(v3-sub(c root) ((p.up + p.low) * 0.98))) home)
-  w =: p.quick * cond((a.do == "strike") 2 c 1.1 true 1)
+  # Without the lift, an arm that was made to float has its whole weight to drag.
+  w =: p.quick * if((m.lift || (p.real <= p.mass)) 1 clamp((p.mass / p.real) 0.4 1)) * cond((a.do == "strike") 2 c 1.1 true 1)
   hand =: last(a.pts)
   sp =: mapv(\(spring(get(hand _) get(a.vh _) get(goal _) w 0.62 dt)) range(3))
   shut =: if(((a.do == "rest") || (a.do == "reach")) 0 1)
