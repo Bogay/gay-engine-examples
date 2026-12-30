@@ -11,8 +11,8 @@
 #   Click      fire at that spot (or Space); on a tree close by: arms pull it up, and the next click throws it
 #                                                          H  other gun     V  its lift on and off
 #   C          get in and out: W S push the throttle, A D or a drag turn your eyes, and the gun follows them
-#   M          claws from another maker
-#   P          the bench: one part alone, and an arm put together from three makers
+#   M          all of it from another maker, and in the end a mix
+#   P          the bench: one part alone, from every maker, and parts put together from the pieces of several
 #   B          another mech comes to fight, or goes. Click it to keep the aim on it
 #   F          slow motion     drag: turn the camera       wheel: nearer, farther
 
@@ -51,10 +51,10 @@ defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) rang
 
 defn init(env):
   hs =: heights-of(1)
-  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" whole("rock") "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "waves" [] "auto" true "marks" false
+  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "waves" [] "auto" true "marks" false
          "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
-  =>: apply(fx s concat(all-meshes() vector(ground-fx(hs)) sounds()))
+  =>: dress(apply(fx s concat(all-meshes() vector(ground-fx(hs)) sounds())))
 
 # Sounds made of a falling note and noise. fall: how quick the note drops, dull: how much the noise is smoothed.
 defn thud(name secs hz fall die hiss dull):
@@ -160,7 +160,7 @@ defn call-foe(s):
   m =: first(s.mechs)
   far =: hyp(m.x m.z)
   way =: if((far > 20) vector((- (m.x / far)) (- (m.z / far))) vector(clojure::math/sin(m.yaw) clojure::math/cos(m.yaw)))
-  foe =: assoc(new-hands("box" "heavy" "torso" "mixed" 2 true (m.x + (way.0 * 30)) (m.z + (way.1 * 30)) s.heights) "make" whole("rivet"))
+  foe =: assoc(new-hands("box" "heavy" "torso" "mixed" 2 true (m.x + (way.0 * 30)) (m.z + (way.1 * 30)) s.heights) "make" assoc(house("rivet") "claw" ["rivet" "rivet" "saw"]))
   yaw =: clojure::math/atan2((- way.0) (- way.1))
   =>: assoc(s "foe" settle(assoc(foe "side" 1 "look" "foe" "yaw" yaw "aim" yaw "head" yaw "wy" yaw "circle" -1) s.heights) "score" [0 0] "lock" false "manual" false "target" nil
         "cam" assoc(s.cam "dist" max(s.cam.dist 40)))
@@ -212,7 +212,7 @@ defn hurt-from(m dir power):
 
 # Left to itself, a mech with a claw goes for a tree every few seconds: it takes one, strikes the next.
 defn find-chore(s m dt):
-  free =: not(m.errand) && some(claw? m.arms) && not(some(\(_.tree || at-work?(_)) m.arms))
+  free =: not(m.errand) && some(\(claw?(_) && grabs?(_)) m.arms) && not(some(\(_.tree || at-work?(_)) m.arms))
   wait =: if((free || m.errand) ((m.chore || 2) - dt) 3)
   near =: if(((wait <= 0) && free) filterv(\(errand?(m get(s.trees _))) range(count(s.trees))) [])
   =>: assoc(m "chore" if(((wait <= 0) && free) 0 wait) "errand" if(empty?(near) m.errand apply(min-key \(far-off(m get(s.trees _))) near)))
@@ -233,7 +233,7 @@ defn hand-goal(s m):
 
 # A claw is short, so its mech walks up to the tree first.
 defn run-errand(m tree):
-  k =: first(filter(\(claw?(get(m.arms _)) && (get(m.arms _).do == "rest") && can-reach?(get(m.arms _) tree)) range(count(m.arms))))
+  k =: first(filter(\(claw?(get(m.arms _)) && grabs?(get(m.arms _)) && (get(m.arms _).do == "rest") && can-reach?(get(m.arms _) tree)) range(count(m.arms))))
   dx =: tree.at.0 - m.x
   dz =: tree.at.2 - m.z
   d =: max(0.1 hyp(dx dz))
@@ -267,11 +267,20 @@ defn good-tree?(m tree):
 
 # ---- shells: they fly along the barrel until they meet the ground ----
 
-defn new-shell(m):
-  hash-map("at" m.fired.at "dir" m.fired.dir "side" side-of(m) "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" gun-of(m).blast "hit" false)
+defn new-shells(m):
+  g =: shot-of(m)
+  n =: g.shots || 1
+  make =: if(g.torso last(get-in(m ["arms" m.using "make"])) nil)
+  one =: hash-map("at" m.fired.at "side" side-of(m) "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" g.blast "speed" (g.speed || 170) "make" make "hit" false)
+  =>: mapv(\(assoc(one "dir" v3-norm(v3-add(m.fired.dir spread(m.fired.dir n _))))) range(n))
+# The first of a handful goes straight, and the others round it.
+defn spread(dir n i):
+  a =: i * (6.28318 / max(1 (n - 1)))
+  side =: v3-norm(v3-cross([0 1 0] dir))
+  =>: if((i == 0) [0 0 0] v3-add(v3-scale(side (0.05 * clojure::math/cos(a))) v3-scale(v3-cross(dir side) (0.03 * clojure::math/sin(a)))))
 
 # In short strides, so that a quick shell doesn't pass through a hill.
-defn fly(hs mechs dt b): reduce((fn [b i] fly-on(hs mechs ((170 * dt) / 4) b)) b range(4))
+defn fly(hs mechs dt b): reduce((fn [b i] fly-on(hs mechs ((b.speed * dt) / 4) b)) b range(4))
 defn fly-on(hs mechs far b):
   at =: v3-add(b.at v3-scale(b.dir far))
   g =: ground(hs at.0 at.2)
@@ -296,7 +305,7 @@ defn down-by(waves tree):
 defn after-shots(s dt):
   shots =: filterv(\(_.fired) s.mechs)
   fell =: filterv(\(_.fell) s.mechs)
-  flown =: mapv(partial(fly s.heights s.mechs dt) concat(s.shells map(new-shell shots)))
+  flown =: mapv(partial(fly s.heights s.mechs dt) concat(s.shells mapcat(new-shells shots)))
   hits =: filterv(\(_.hit) flown)
   big =: filterv(giant? shots)
   under =: \(put-foot(s.heights vector(_.fired.at.0 _.fired.at.2)))
@@ -447,7 +456,7 @@ defn cockpit-panel(ui s):
   ui =: ui-button(ui "part" [16 12 150 26] str("換腿：" get-in(PARTS [s.part "name"])))
   ui =: ui-button(ui "arm" [16 44 104 26] str("手：" get-in(ARMS [s.arm "name"])))
   ui =: ui-button(ui "hands" [124 44 42 26] str(s.hands " 隻") {"disabled" (s.arm == "none")})
-  ui =: ui-button(ui "make" [16 108 150 26] str("廠商：" maker-name(s.make)) {"disabled" not(clawed?(s))})
+  ui =: ui-button(ui "make" [16 108 150 26] str("廠商：" maker-name(s.make)))
   ui =: ui-button(ui "sway" [16 76 104 26] str("晃動：" get(SWAYS s.sway).1))
   ui =: ui-slider(ui-label(ui "油門" 16 482) "throttle" [56 480 180 24] s.throttle {"min" 0 "max" 1 "step" 0.05})
   ui =: ui-toggle(ui "auto" [16 510 140 22] "自己走" s.auto)
@@ -481,7 +490,7 @@ defn gun-panel(ui s):
   ui =: ui-button(ui "gun" [700 132 240 26] str("換砲塔：" get-in(GUNS [s.gun "name"])))
   ui =: ui-button(ui "fire" [700 164 116 48] "開火" {"color" "#b8401e" "disabled" ((tune(first(s.mechs) s.knobs).strain > 2) || not(some(can-fire? s.mechs)))})
   ui =: ui-button(ui "hands" [872 220 68 26] str(s.hands " 隻") {"disabled" (s.arm == "none")})
-  ui =: ui-button(ui "make" [700 252 240 26] str("爪子廠商：" maker-name(s.make)) {"disabled" not(clawed?(s))})
+  ui =: ui-button(ui "make" [700 252 240 26] str("廠商：" maker-name(s.make)))
   ui =: ui-button(ui "smash" [700 284 240 26] "爪子砸下去" {"disabled" not(some(\(some(claw? _.arms)) s.mechs))})
   ui =: ui-button(ui "arm" [700 220 166 26] str("手：" get-in(ARMS [s.arm "name"])))
   ui =: ui-button(ui "foe" [700 316 240 28] if(s.foe "收掉對手" "叫對手來打") {"color" "#7a2418" "disabled" not(duels?(s))})
@@ -489,9 +498,10 @@ defn gun-panel(ui s):
 
 # Is there a part on it that needs the lift?
 defn lifts?(s): boolean((get-in(GUNS [s.gun "float"]) || (s.arm == "tentacle") || get-in(PARTS [s.part "loose"]) || floats?(s)))
-defn floats?(s): clawed?(s) && ((s.make == "mix") || boolean(some(\(_ == "drift") s.make)))
-
-defn clawed?(s): (s.arm == "claw") || (s.arm == "mixed")
+defn floats?(s): some(\(some(partial(floating-made? _) _.make)) s.mechs)
+defn floating-made?(m e): not(e.0 == "mix") && some(\(_ == "drift") e.1) && used?(m e.0)
+# Is this piece of its make on the mech at all?
+defn used?(m what): case(what "leg" (not(part-of(m).loose) && sells?("drift" m.part)) "torso" boolean(gun-of(m).torso) "hull" (m.kind == "box") (count(arm-ids(m what)) > 0))
 
 defn next-part(p): get({"std" "bird" "bird" "heavy" "heavy" "ghost" "ghost" "wheel" "wheel" "std"} p)
 defn next-gun(g): get({"giant" "rings" "rings" "twin" "twin" "torso" "torso" "giant"} g)
@@ -518,12 +528,29 @@ defn let-fall(s):
 
 defn rebuild(s): swap-make(assoc(s "mechs" mechs-for(s.mode s.part s.gun s.arm s.hands s.lift s.heights) "dust" [] "prints" [] "thrown" let-fall(s)) s.make)
 
-# Arms from other makers: three names, or "mix" for a different set on every arm.
+# Parts from other makers, where the mech stands: the numbers change with them.
 defn swap-make(s make):
   s2 =: swap-arm(assoc(s "make" make) s.arm)
   =>: if((s2.lift || lifts?(s2)) s2 set-lift(s2 true))
-defn next-maker(make): if((make == "mix") whole("rock") if((make == whole("drift")) "mix" if((make == whole(make.0)) whole(next-make(make.0)) whole("rock"))))
-defn maker-name(make): cond((make == "mix") "混搭" (make == whole(make.0)) get-in(MAKERS [make.0 "name"]) true "自己拼的")
+
+# A whole house at once. If it doesn't make the legs that are on, it puts its own on, as long as they can carry the
+# rest. A mix wants legs that more than one house makes.
+defn swap-house(s make):
+  s2 =: swap-make(s make)
+  id =: first(make.leg)
+  own =: cond(
+           make.mix if((count(sellers(s.part)) > 1) [] ["std" "heavy"])
+           sells?(id s.part) []
+           true filterv(\(sells?(id _)) ["ghost" "bird" "wheel" "heavy" "std"]))
+  fit? =: \(tune(first(swap-part(s2 _).mechs) KNOBS).strain < 1.15)
+  part =: first(filter(fit? own))
+  =>: if(part swap-part(s2 part) s2)
+
+defn next-make(id): get(MAKES mod((index-of-make(id) + 1) 4))
+defn index-of-make(id): first(filter(\(get(MAKES _) == id) range(4)))
+defn all-of(make): first(filter(\(house(_) == make) MAKES))
+defn next-maker(make): cond(make.mix house("rock") (all-of(make) == "drift") MIXED all-of(make) house(next-make(all-of(make))) true house("rock"))
+defn maker-name(make): cond(make.mix "混搭" all-of(make) get-in(MAKERS [all-of(make) "name"]) true "自己拼的")
 
 # New legs on the mech where it stands: only the data changes, and the walk is worked out again.
 defn swap-part(s part): assoc(s "part" part "mechs" mapv(\(keep-arms(_ settle(assoc(_ "part" part) s.heights))) s.mechs))
@@ -576,7 +603,7 @@ defn use-arms(s x y):
 # [arm tree how-near-to-the-line] for each tree under the pointer that this arm can get to.
 defn clicked-trees(s ray path):
   a =: get-in(s path)
-  free =: (a.do == "rest") && get-in(s vec(take(2 path))).lift
+  free =: (a.do == "rest") && grabs?(a) && get-in(s vec(take(2 path))).lift
   near =: if(free filterv(\(can-reach?(a get(s.trees _))) range(count(s.trees))) [])
   =>: filterv(\(_.2 < 2.2) mapv(\(vector(path _ off-ray(s ray _))) near))
 
@@ -586,7 +613,7 @@ defn off-ray(s ray i):
 # The same for a mech with a free claw, which can walk to the tree: [mech tree how-near].
 defn clicked-errand(s ray k):
   m =: get(s.mechs k)
-  near =: if(some(\(claw?(_) && (_.do == "rest")) m.arms) filterv(\(errand?(m get(s.trees _))) range(count(s.trees))) [])
+  near =: if(some(\(claw?(_) && grabs?(_) && (_.do == "rest")) m.arms) filterv(\(errand?(m get(s.trees _))) range(count(s.trees))) [])
   =>: filterv(\(_.2 < 2.2) mapv(\(vector(k _ off-ray(s ray _))) near))
 
 # ---- aiming with the mouse or a finger: a tap fires, a drag turns the camera ----
@@ -670,7 +697,7 @@ defn commands(s ui in):
   s =: if(asked?(ui in "back" "z") assoc(s "mechs" mapv(\(all-legs(_ s.heights)) s.mechs)) s)
   s =: if(asked?(ui in "gun" "h") fit-arms(swap-gun(s next-gun(s.gun)) s.gun) s)
   s =: if(asked?(ui in "arm" "r") swap-arm(s next-arm(s.arm s.gun)) s)
-  s =: if((asked?(ui in "make" "m") && clawed?(s)) swap-make(s next-maker(s.make)) s)
+  s =: if(asked?(ui in "make" "m") swap-house(s next-maker(s.make)) s)
   s =: if((asked?(ui in "hands" "n") && (s.arm != "none")) swap-arm(assoc(s "hands" get({2 4 4 6 6 2} s.hands)) s.arm) s)
   s =: if(ui-clicked?(ui "sway") assoc(s "sway" mod(inc(s.sway) 3)) s)
   s =: if(asked?(ui in "smash" "e") order-smash(s) s)
@@ -689,12 +716,12 @@ defn new-ground(s):
 
 defn update(s in):
   ui =: ui-end(panel(ui-begin(s.ui in) s))
-  =>: if(s.bench at-bench(s in ui) play(s in ui))
+  =>: dress(if(s.bench at-bench(s in ui) play(s in ui)))
 
-NEW-BENCH =:: {at: 0, age: 0, yaw: 0.4, pitch: 0.1, dist: 20, turn: true, show: all, make: [rock, rock, rock], hold: false}
+NEW-BENCH =:: {at: 0, age: 0, yaw: 0.4, pitch: 0.1, dist: 20, turn: true, show: all, hold: false, who: rock}
 
 defn play(s0 in ui):
-  s =: if((ui-clicked?(ui "bench") || get(in.pressed "p")) assoc(s0 "bench" assoc(NEW-BENCH "make" if((s0.make == "mix") whole("rock") s0.make))) s0)
+  s =: if((ui-clicked?(ui "bench") || get(in.pressed "p")) assoc(s0 "bench" assoc(NEW-BENCH "make" if(s0.make.mix house("rock") s0.make) "who" first(if(s0.make.mix ["rock"] s0.make.leg)))) s0)
   knobs =: into({} mapv(\(vector(_ ui-value(ui _ get(s.knobs _)))) keys(KNOBS)))
   s1 =: flip(flip(flip(flip(assoc(s "ui" ui "knobs" knobs) ui in "marks" "g") ui in "raw" "k") ui in "slow" "f") ui in "auto" "t")
   moved =: knobs.rough != s.knobs.rough

@@ -22,8 +22,17 @@ upper body and the gun follow them. A click fires at what you clicked on, or sen
 B calls another mech that fights yours, and sends it away again. Click it to keep the aim on it; close by, the
 claw strikes too. Left to itself, your mech fights as well.
 
-M gives the claws to another maker, and in the end mixes them. P opens the bench, where one part stands alone:
-put an arm together from three makers there and take it out to the yard.
+M gives the whole mech to another maker, and in the end mixes them. There are four, and none makes everything:
+
+| Maker | Doesn't make | Only it makes |
+|---|---|---|
+| 磐石重工 (rock) | wheels | a pile driver for a hand |
+| 青雀精工 (wren) | heavy legs, the box's body | long legs with the knee behind |
+| 鏽釘工坊 (rivet) | nothing but the others' own parts | a saw for a hand |
+| 浮光研究所 (drift) | heavy legs, wheels | legs of loose plates, tentacles |
+
+Where a maker has no such part, another one's stays on. P opens the bench, where each part stands alone or from all
+makers side by side: put one together from the pieces of several there and take it out to the yard.
 
 ## How it works
 
@@ -59,10 +68,10 @@ put an arm together from three makers there and take it out to the yard.
   walk. With no balance left the body goes over its feet and comes back to them, while the legs only join the
   two, and the hands reach for the ground.
 - Every part is a mesh by name, and all that the rest of the code knows of it is where its joints are and how
-  long it is. So a part can be worked on alone. The claw's arm is the first that has been, and it comes from four
-  makers (`MAKERS` in `src/10-parts.ys`, meshes in `src/52-fine.ys` and `src/53-makers.ys`). An upper arm, a
-  forearm and fingers can each be another maker's; their weight, speed, force and length mix, and the walk and
-  the blows read the result. What bends an elbow is drawn between two points, so it is as long as the bend makes it.
+  long it is. So a part can be worked on alone. Arms, cannons, legs, wheels and the box's body come from four makers
+  (`MAKERS` and `SELLS` in `src/10-parts.ys`, meshes in `src/52-fine.ys` to `src/54-legs.ys`). Each piece of an arm or
+  a leg can be another maker's; their numbers mix, and the walk, the shots and the blows read the result.
+- `src/56-bodies.ys` builds a mesh when a mech first wears it, so the game doesn't start with all of them.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
 - `assets/skin-*.png` is the makers' paint, made by `tools/strideyard_skins.py`.
 - The view only draws the pose that these worked out.
