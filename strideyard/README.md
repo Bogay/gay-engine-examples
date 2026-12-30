@@ -163,6 +163,7 @@ makers side by side: put one together from the pieces of several there and take 
   shops, paint and trims look. What is owned and worn lies in the purse (`s.purse.owns`, `s.purse.wears`). `tests/mall.ys` walks there and buys.
 - `src/99-paint.ys` is the paint booth. A paint scheme is plain data by kind of part (`{"legs" {"color" "red" "surface" "carbon"}}`), so it fits any mech; `known-paint`
   takes out what this game doesn't know. `tests/paint.ys` has one tried, paid for and left.
+- `src/88-ears.ys` leaves one loud bang of many at once; `buses` in `config()` turns the rest down, so a battle stays under what speakers take.
 - `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends five pictures a second, and a picture is the yard drawn once more, small.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
