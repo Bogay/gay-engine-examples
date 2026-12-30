@@ -127,7 +127,8 @@ makers side by side: put one together from the pieces of several there and take 
   far along the road it is, and its trailers are the same number a little less. `src/74-trade-view.ys` draws it.
 - `src/32-tracks.ys` is where the railway lies, `src/75-rail.ys` the train, the cranes and the gates, and `src/76-rail-view.ys` draws them. The
   crane is one number that goes from 0 to 1 for every load: where the hook is and whose the load is are both read from it, so what is seen is what
-  is done. The wheels, the rods and the puffs of smoke come from how far the train has gone.
+  is done. The ring wheels turn by how far the train has gone, the core and the
+  fins by how hard it pulls, and the floating loads swing back and forward with it.
 - `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
