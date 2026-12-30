@@ -134,6 +134,8 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/51-gear.ys` and `src/62-lamp-jet.ys` have what the small houses sell, and `src/61-gear-view.ys` how it is drawn.
 - `src/31-land.ys` is the land round the yard, 3.5 kilometres in a coarse grid that the yard's fine one lies in, and
   `src/66-land-view.ys` what stands on it: woods, the cranes that built the ship, and a town.
+- `src/93-hulls.ys` has the hulls for two, four and eight legs and the centipede's armour; `src/94-turrets.ys` the twin gun, the giant
+  gun and the ring gun. `tests/tops.ys` checks that every hull and gun has its meshes and its lamps.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
   that slides into each. `src/68-ship-battery.ys` has the many small guns, and what may not be in their line.
