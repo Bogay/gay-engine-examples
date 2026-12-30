@@ -16,6 +16,7 @@
 #   P          the bench: one part alone, from every maker, and parts put together from the pieces of several
 #   0          the ship comes, or goes                  9  its engines off and on
 #   Q          throw the hook, or let go of its rope     J  put a clock's gun on the ground
+#   -          the fortress comes up out of the sand, or goes down again
 #   I          a flare                                  Y  jump
 #   B          another mech comes to fight, or goes. Click it to keep the aim on it
 #   F          slow motion     drag: turn the camera       wheel: nearer, farther
@@ -53,12 +54,12 @@ defn plant(hs i):
   z =: (frac(rnd01(i + 300)) * 150) - 75
   =>: hash-map("at" vector(x ground(hs x z) z) "rot" vector(0 (i * 1.0) 0) "size" (0.7 + (0.7 * frac(rnd01(i + 700)))) "down" false)
 
-defn trees-on(hs): filterv(\((hyp(_.at.0 _.at.2) > 7) && not(built-on?(_.at.0 _.at.2)) && not(on-rail?(_.at.0 _.at.2)) && not(on-road?(_.at.0 _.at.2))) mapv(partial(plant hs) range(130)))
+defn trees-on(hs): filterv(\((hyp(_.at.0 _.at.2) > 7) && not(built-on?(_.at.0 _.at.2)) && not(fort-land?(_.at.0 _.at.2)) && not(on-rail?(_.at.0 _.at.2)) && not(on-road?(_.at.0 _.at.2))) mapv(partial(plant hs) range(130)))
 
 defn init(env):
   hs =: heights-of(1)
   s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "troops" nil "sparks" [] "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
-         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "trade" on-roads(hs) "rail" new-rail(1) "seen" 0 "weather" new-weather() "salvage" new-salvage(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
+         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "trade" on-roads(hs) "rail" new-rail(1) "seen" 0 "weather" new-weather() "salvage" new-salvage(hs) "fort" new-fort(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
   =>: dress(apply(fx s concat(all-meshes() land-meshes() weather-meshes() salvage-meshes() vector(gust-sound() ground-fx(hs) land-fx()) sounds())))
 
@@ -93,8 +94,11 @@ defn at-work?(a): not((a.do == "rest") || (a.do == "hold"))
 defn wander(s m dt):
   size =: cond((s.mode == ALL) 0.42 long?(s.mode) 1.7 true 1)
   p =: get(WAYS mod(m.way 6))
-  dx =: (m.cx + (p.0 * size)) - m.x
-  dz =: (m.cz + (p.1 * size)) - m.z
+  # With a fortress there it goes to that, and right through it once the shield is gone.
+  mid =: siege-spot(s) || vector(m.cx m.cz)
+  size =: if(awake?(s) (0.4 * size) size)
+  dx =: (mid.0 + (p.0 * size)) - m.x
+  dz =: (mid.1 + (p.1 * size)) - m.z
   far =: hyp(dx dz)
   # At each place it stands a moment, so stopping and starting can be seen too, and also while its arms are at work.
   =>: cond(
@@ -194,7 +198,7 @@ defn keep-apart(s):
 # Shots, claws and thrown trees that met a body in this tick: [state effects...].
 defn trade-blows(s dt):
   faded =: if(s.hurt assoc(s "hurt" update-in(s.hurt ["a"] \(_ * (1 - min(1 (dt * 2.6)))))) s)
-  all =: if((s.foe || s.troops) vec(concat(blows(s.mechs s.bursts s.thrown s.trees) soaks(s.mechs s.pools dt))) [])
+  all =: if((s.foe || s.troops || awake?(s)) vec(concat(blows(s.mechs s.bursts s.thrown s.trees) soaks(s.mechs s.pools dt))) [])
   if empty?(all):
     then: vector(faded)
     else:
@@ -297,7 +301,9 @@ defn fly-on(hs town mechs far b):
   b =: if(b.fall assoc(b "dir" v3-sub(b.dir v3(0 (b.fall * far) 0))) b)
   g =: ground(hs at.0 at.2)
   on =: if(b.hit nil met(mechs b.side at 0))
-  =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) cond((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) walled?(town at) assoc(b "at" at "hit" true "wall" true) true assoc(b "at" at "gone" (b.gone + far))))
+  # The shield of the fortress stops what comes in from outside, and lets its own out. A `fuse` lets a shell burst in the air.
+  stop =: (town.ward && (b.side != 1) && in-ward?(town.ward at) && not(in-ward?(town.ward b.at))) || (b.fuse && (b.gone >= b.fuse))
+  =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) cond(stop assoc(b "at" at "hit" true "wall" true "ward" not(b.fuse)) (at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) walled?(town at) assoc(b "at" at "hit" true "wall" true) true assoc(b "at" at "gone" (b.gone + far))))
 
 # Acid stays where it was spat, and whoever stands in it loses balance every half second.
 POOL-LIFE =: 5
@@ -753,15 +759,15 @@ defn commands(s ui in):
   s =: ship-commands(gear-commands(s ui in) ui in)
   s =: trade-commands(s ui in)
   s =: if(asked?(ui in "troops" "o") if(s.troops assoc(s "troops" nil) call-troops(s)) s)
-  s =: weather-commands(s ui in)
-  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "weather" new-weather() "salvage" new-salvage(s.heights) "town" new-town(s.heights) "trade" on-roads(s.heights) "rail" new-rail(s.knobs.rough) "seen" 0 "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
+  s =: fort-commands(weather-commands(s ui in) ui in)
+  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "weather" new-weather() "salvage" new-salvage(s.heights) "fort" new-fort(s.heights) "town" new-town(s.heights) "trade" on-roads(s.heights) "rail" new-rail(s.knobs.rough) "seen" 0 "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
 
 # The ground changed under them: feet, trees and mesh are put on it again.
 defn new-ground(s):
   hs =: heights-of(s.knobs.rough)
   mechs =: mapv(\(settle(assoc(_ "vx" 0 "vz" 0) hs)) s.mechs)
   foe =: if(s.foe settle(assoc(s.foe "vx" 0 "vz" 0 "down" nil) hs) nil)
-  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "trade" assoc(s.trade "road" road-of(hs) "lamps" lamps-on(hs)) "rail" relaid(assoc(s.rail "ways" nil) s.knobs.rough) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
+  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "fort" new-fort(hs) "trade" assoc(s.trade "road" road-of(hs) "lamps" lamps-on(hs)) "rail" relaid(assoc(s.rail "ways" nil) s.knobs.rough) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
 
 # While nobody presses anything, the panel is made at every fourth tick, and in between it stays as it was.
 defn calm-hands?(in): empty?(in.pressed) && empty?(in.released) && not(in.mouse.down || in.mouse.pressed || in.mouse.released)
@@ -798,9 +804,10 @@ defn play(s0 in ui):
   razed =: step-town(first(drove) dt)
   traded =: step-trade(first(razed) dt)
   railed =: step-rail(first(traded) dt)
-  saved =: step-salvage(first(railed) dt)
+  held =: step-fort(first(railed) dt)
+  saved =: step-salvage(first(held) dt)
   aired =: step-weather(first(saved) dt)
   fought =: trade-blows(first(aired) dt)
-  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(traded) rest(railed) rest(saved) rest(aired) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(traded) rest(railed) rest(held) rest(saved) rest(aired) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
   out =: vec(cons(parted(first(fought)) heard))
   =>: apply(fx if(moved conj(out ground-fx(s5.heights)) out))

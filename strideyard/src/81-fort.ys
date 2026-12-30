@@ -1,0 +1,196 @@
+!ys-0
+
+# The fortress: it lies under the sand by the yard, and comes up when it is called. Its walls are blocks like those of the
+# towns (src/71-town.ys), so it comes apart in the same way. Three masts outside carry a shield that no shell
+# gets through as long as two of them stand; feet do. Four guns stand on its towers, and over the keep floats a gun that is
+# far too big to be held by anything. When both blocks of its core are gone it is lost, and all of it goes up.
+# do: "asleep", "rise", "up", "lost" or "sink".
+
+RISE =: 6
+SINK =: 4
+LOST =: 5
+# When each part comes up, from and to, and from how deep: the ring, the keep, the masts.
+STAGES =:: [[0, 3.4, 16], [1.4, 4.8, 20], [3, 6, 20]]
+# range, wait and blast of a tower's gun, and of the big one.
+TOWER-GUN =:: {range: 110, wait: 3.2, blast: 1.7, long: 4.4, quick: 1.1}
+MAIN-GUN =:: {range: 230, wait: 11, blast: 5, long: 15, charge: 1.7}
+FORT-LOW =:: [-0.75, 0.5]
+HOVER =: 4.2
+
+defn new-fort(hs): hash-map("do" "asleep" "t" 0 "guns" [] "main" nil "parts" nil "flash" 0 "taken" 0 "floor" ground(hs FORT-AT.0 FORT-AT.1) "hits" [])
+defn awake?(s): s.fort.do == "up"
+
+# ---- its parts ----
+
+defn fort-house(s n): get(s.town.houses (count(HOMES) + n))
+defn top-stands?(h):
+  flat =: h.nx * h.nz
+  =>: count(filter(pos? take-last(flat h.hp))) >= ((flat + 1) / 2)
+defn masts-up(s): filterv(\(top-stands?(fort-house(s _))) FORT-MASTS)
+defn tower-of(i): 8 + get(ARMED i)
+defn roof-of(h): v3-add(h.at v3(0 (h.ny * STOREY) 0))
+defn gun-spot(s i): v3-add(roof-of(fort-house(s tower-of(i))) [0 1.9 0])
+defn core-left(s): filterv(\(get(fort-house(s FORT-KEEP).hp _) > 0) [13 22])
+
+# What to shoot at first: the masts while they hold the shield, then the nearest gun, then the core.
+defn fort-goal(s x z):
+  if not(awake?(s)):
+    then: nil
+    else:
+      near =: \(if(empty?(_) nil apply(min-key (fn [p] hyp((p.0 - x) (p.2 - z))) _)))
+      =>: near(if(s.town.ward mapv(\(block-at(fort-house(s _) 2)) masts-up(s)) fort-marks(s)))
+defn fort-marks(s):
+  =>: cond(not(awake?(s)) [] s.town.ward mapv(\(block-at(fort-house(s _) 2)) masts-up(s))
+        some(some? s.fort.guns) for([i range(4) :when get(s.fort.guns i)] v3-sub(gun-spot(s i) [0 3 0]))
+        true mapv(\(block-at(fort-house(s FORT-KEEP) _)) take-last(1 core-left(s))))
+
+# Where a mech goes that is left to itself: before the gate, and in when nothing stops its shells any more.
+defn siege-spot(s): if(awake?(s) fort-spot(0 if(s.town.ward 66 4)) nil)
+
+# The enemy's next squad comes out of its gate: [bearing, how far], or nil when the mech stands before it.
+defn from-gate(s m):
+  p =: fort-spot(0 (FORT-R + 13))
+  far =: hyp((p.0 - m.x) (p.1 - m.z))
+  =>: if((awake?(s) && (far > 40)) vector(clojure::math/atan2((p.0 - m.x) (p.1 - m.z)) far) nil)
+
+# ---- up and down ----
+
+defn whole-fort(t): assoc(t "houses" mapv(\(if((_.town > 3) assoc(_ "hp" mapv(BEARS _.kinds)) _)) t.houses))
+defn no-fort(t): town-of(assoc(t "ward" nil "houses" mapv(\(if((_.town > 3) assoc(_ "hp" mapv(\(* 0 _) _.hp)) _)) t.houses)) [4 5 6])
+defn fort-draws(t): mapv(\(draw-houses(t _)) [4 5 6])
+
+defn call-fort(s):
+  f =: s.fort
+  m =: first(s.mechs)
+  =>: case(f.do
+        "asleep" assoc(s "fort" assoc(new-fort(s.heights) "do" "rise" "taken" f.taken "parts" fort-draws(whole-fort(s.town)) "guns" mapv(\(vector(clojure::math/atan2((gun-spot(s _).0 - FORT-AT.0) (gun-spot(s _).2 - FORT-AT.1)) 0 (3 + _) 0)) range(4)) "main" new-main())
+                   "watch" false "cam" assoc(s.cam "yaw" (clojure::math/atan2((m.x - FORT-AT.0) (m.z - FORT-AT.1)) - 0.08) "dist" max(s.cam.dist 62) "pitch" 0.3) "hum" "lift-on")
+        "rise" s
+        "sink" s
+        assoc(s "fort" assoc(f "do" "sink" "t" 0 "parts" vec(drop(4 s.town.draw))) "town" no-fort(s.town) "hum" "lift-off"))
+defn new-main(): hash-map("turn" 0 "vt" 0 "lift" 0 "vl" 0 "up" 1.6 "vu" 0 "back" 0 "vb" 0 "wait" 5 "load" 0 "spin" 0)
+
+# How far below its place part n is.
+defn under-by(f n):
+  g =: get(STAGES n)
+  =>: case(f.do
+        "rise" (-1 * g.2 * (1 - smooth(clamp(((f.t - g.0) / (g.1 - g.0)) 0 1))))
+        "sink" (-1 * g.2 * smooth(clamp((f.t / SINK) 0 1)))
+        0)
+
+# Sand that runs off the walls while they move.
+defn fort-sand(s t):
+  a =: 6.28318 * share01(t)
+  p =: fort-spot(a (FORT-R + (6 * (share01((t + 3)) - 0.3))))
+  =>: puffs(put-foot(s.heights p) 4 5 2 1.4 0.5)
+defn more-dust(s ps): assoc(s "dust" vec(take-last(150 concat(s.dust ps))))
+defn beat?(t dt every): floor((t / every)) != floor(((t - dt) / every))
+
+# ---- its guns ----
+
+defn mech-spot(s):
+  m =: first(s.mechs)
+  =>: if(m.down nil chest(m))
+# The nearest of what the guns on the towers can see from p.
+defn tower-goal(s p):
+  all =: filterv(some? cons(mech-spot(s) map(body-at troops-of(s 0))))
+  best =: if(empty?(all) nil apply(min-key \(v3-dist(_ p)) all))
+  =>: if((best && seen-from?(s p.0 p.2 best TOWER-GUN.range) && (v3-dist(best p) < TOWER-GUN.range)) best nil)
+
+defn tower-gun(s dt i g):
+  p =: gun-spot(s i)
+  k =: TOWER-GUN
+  goal =: tower-goal(s p)
+  =>: if(goal small-gun(g p goal k.long FORT-LOW k.quick (k.wait * (0.8 + (0.4 * share01((s.t + i))))) some-miss(s.t i 6) (fn [a b] true) dt) vector(swivelled(g g.0 0 0.5 dt) nil))
+defn fort-shell(at to blast speed look): hash-map("at" at "dir" v3-norm(v3-sub(to at)) "side" 1 "gone" 0 "r" (0.05 + (0.06 * blast)) "blast" blast "speed" speed "reach" 320 "look" look "make" nil "pool" nil "quiet" false "hit" false)
+
+# The big one goes for the ship when there is one, and then for the mech.
+defn main-goal(s):
+  =>: if(s.ship v3-add(large(v3(s.ship.x s.ship.y s.ship.z)) v3(0 -8 0)) (mech-spot(s) || first(map(body-at troops-of(s 0)))))
+defn main-at(s z): v3-add(roof-of(fort-house(s FORT-KEEP)) v3(0 (z.up + (0.25 * clojure::math/sin((s.t * 0.9)))) 0))
+defn main-dir(z): from-angles(z.turn z.lift)
+# It weighs nothing, so it comes round as a leaf does, swings past, and its own shot throws it back through the air.
+# [the gun a tick later, its shell or nil]
+defn step-main(s dt z):
+  p =: main-at(s z)
+  goal =: main-goal(s)
+  d =: if(goal v3-sub(goal p) from-angles((z.turn + 0.2) 0))
+  far =: v3-len(d)
+  want =: z.turn + wrap-angle((clojure::math/atan2(d.0 d.2) - z.turn))
+  a =: spring(z.turn z.vt want 1.5 0.62 dt)
+  b =: spring(z.lift z.vl clamp(clojure::math/atan2(d.1 hyp(d.0 d.2)) -0.6 1.2) 2 0.6 dt)
+  up =: spring(z.up z.vu HOVER 1.6 0.35 dt)
+  back =: spring(z.back z.vb 0 1.7 0.45 dt)
+  on =: goal && (far < if(s.ship 900 MAIN-GUN.range)) && (far > 24) && (abs(wrap-angle((want - a.0))) < 0.05) && (s.ship || seen-from?(s p.0 p.2 goal MAIN-GUN.range))
+  wait =: max(0 (z.wait - dt))
+  load =: if(((wait == 0) && on) (z.load + dt) max(0 (z.load - (0.5 * dt))))
+  fires =: load >= MAIN-GUN.charge
+  z2 =: assoc(z "turn" wrap-angle(a.0) "vt" a.1 "lift" b.0 "vl" b.1 "up" up.0 "vu" up.1 "back" back.0 "vb" if(fires 14 back.1) "wait" if(fires MAIN-GUN.wait wait) "load" if(fires 0 load) "spin" mod((z.spin + (dt * (0.6 + (7 * load)))) 628.318))
+  =>: vector(z2 if(fires
+        let([at v3-add(p v3-scale(main-dir(z2) MAIN-GUN.long)) one fort-shell(at v3-add(goal some-miss(s.t 9 if(s.ship 30 5))) MAIN-GUN.blast 230 "main")]
+          if(s.ship assoc(one "fuse" (far - 45) "reach" 1200 "r" 1.4) one)) nil))
+
+# A gun that has lost what it stood on falls as a block does.
+defn fall-from(kind at turn): hash-map("kind" kind "at" at "vel" v3(0 1 0) "rot" v3(0 turn 0) "spin" v3(0.35 0.2 0.25) "size" 1 "coat" get(COATS 4))
+
+# ---- a tick later: [state effects...] ----
+
+defn step-fort(s dt):
+  f =: assoc(s.fort "t" (s.fort.t + dt))
+  =>: case(f.do
+        "asleep" vector(s)
+        "rise" come-up(assoc(s "fort" f) dt)
+        "sink" let([s2 assoc(s "fort" if((f.t >= SINK) assoc(new-fort(s.heights) "taken" f.taken) f))] vector(if(beat?(f.t dt 0.1) more-dust(s2 fort-sand(s f.t)) s2)))
+        hold-fort(assoc(s "fort" f) dt))
+
+defn come-up(s dt):
+  f =: s.fort
+  s2 =: assoc(if(beat?(f.t dt 0.08) more-dust(s fort-sand(s f.t)) s) "shake" max(s.shake 0.12))
+  # Whoever stands on it is shaken, and what is left of the last fight goes under.
+  =>: if((f.t < RISE) vector(s2)
+        vector(assoc(s2 "fort" assoc(f "do" "up" "t" 0) "town" town-of(whole-fort(s.town) [4 5 6])) {"sound" "boom" "pitch" 0.5 "volume" 0.8}))
+
+defn hold-fort(s dt):
+  f =: s.fort
+  lost =: f.do == "lost"
+  turns =: vec(map-indexed((fn [i g] cond(not(g) nil not(top-stands?(fort-house(s tower-of(i)))) vector(nil nil fall-from("fortgun" gun-spot(s i) g.0)) lost vector(g nil) true tower-gun(s dt i g))) f.guns))
+  held =: not(lost) && top-stands?(fort-house(s FORT-KEEP))
+  main =: cond(not(f.main) nil held step-main(s dt f.main) true vector(nil nil fall-from("fortmain" main-at(s f.main) f.main.turn)))
+  fired =: vec(keep(\(get(_ 1)) turns))
+  big =: get(main 1)
+  fell =: filterv(some? conj(mapv(\(get(_ 2)) turns) get(main 2)))
+  ward =: not(lost) && (count(masts-up(s)) >= 2)
+  was =: some?(s.town.ward)
+  out =: was && not(ward)
+  hits =: filterv(\(_.ward) s.bursts)
+  taken =: not(lost) && empty?(core-left(s))
+  f2 =: assoc(f "guns" mapv(\(get(_ 0)) turns) "main" get(main 0) "flash" max((f.flash - (dt * 2)) if(empty?(hits) 0 1))
+          "hits" vec(take-last(6 concat(filter(\(_.age < 0.7) map(\(update-in(_ ["age"] + dt)) f.hits)) map(\(hash-map("at" _.at "age" 0)) hits))))
+          "do" if((lost || taken) "lost" "up") "t" if(taken 0 f.t) "taken" (f.taken + if(taken 1 0)))
+  # It takes a while until all that it kept inside has gone off.
+  goes =: lost && (f.t < LOST) && beat?(f.t dt 0.3)
+  blow =: if(goes let([p fort-spot((6.28318 * share01(f.t)) (4 + (28 * share01((f.t + 5)))))] vector(assoc(fuel-burst(v3-add(put-foot(s.heights p) v3(0 (2 + (6 * share01((f.t + 9)))) 0))) "blast" 11))) [])
+  s2 =: assoc(s "fort" f2
+          "town" assoc(s.town "ward" if(ward ward-at(s) nil) "pieces" vec(concat(s.town.pieces fell)))
+          "shells" vec(concat(s.shells map(\(fort-shell(_.at _.to TOWER-GUN.blast 130 "rock")) fired) if(big [big] []) blow))
+          "shake" max(s.shake cond(taken 0.6 big 0.3 goes 0.25 true 0))
+          "ship" if((s.ship && some(\(_.fuse) s.bursts)) assoc(s.ship "vrz" (s.ship.vrz + 0.035) "vy" (s.ship.vy + 0.5)) s.ship))
+  =>: concat(vector(if(out more-dust(s2 mapcat(\(puffs(fort-top(s _) 5 6 1.2 1 0.4)) [0 1 2])) s2))
+        if(empty?(fired) [] [{"sound" "shot" "pitch" 0.7 "volume" 0.35}]) if(big [{"sound" "boom" "pitch" 1.1}] []) if(out [{"sound" "lift-off" "volume" 0.8}] [])
+        if((not(was) && ward) [{"sound" "lift-on" "volume" 0.6}] []) if(taken [{"sound" "boom" "pitch" 0.45}] []) if(empty?(hits) [] [{"sound" "thump" "pitch" 1.8 "volume" 0.5}]))
+defn ward-at(s): v3(FORT-AT.0 s.fort.floor FORT-AT.1)
+defn fort-top(s i): v3-add(roof-of(fort-house(s get(FORT-MASTS i))) [0 1.4 0])
+
+# ---- the button and what it says ----
+
+defn fort-commands(s ui in): if(asked?(ui in "fort" "-") call-fort(s) s)
+defn fort-panel(ui s): ui-button(ui "fort" [246 122 96 24] case(s.fort.do "asleep" "升起要塞" "rise" "要塞升起中" "sink" "要塞下沉中" "收掉要塞") {"color" if((s.fort.do == "asleep") "#2f5f6e" "#7a2418") "disabled" ((s.fort.do == "rise") || (s.fort.do == "sink"))})
+defn fort-hud(s):
+  f =: s.fort
+  n =: if((f.do == "up") count(masts-up(s)) 0)
+  says =: cond(
+    (f.do == "lost") "要塞攻下了"
+    (f.do != "up") nil
+    s.town.ward str("先打護罩塔，剩 " n " 座（剩 1 座護罩就關）")
+    true str("護罩關了　砲塔剩 " count(filter(some? f.guns)) " 座　核心剩 " count(core-left(s)) " 塊"))
+  =>: if(says vector(hash-map("text" says "x" 515 "y" (40 + if(s.foe 22 0) + if(s.troops 22 0)) "size" 14 "align" "center" "font" "ui" "color" if((f.do == "lost") "#ffd98a" "#ffffff"))) [])

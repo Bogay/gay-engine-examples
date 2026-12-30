@@ -70,7 +70,9 @@ defn call-troops(s):
   m =: first(s.mechs)
   # The first ones come from behind the town.
   a =: clojure::math/atan2((TOWN-MID.0 - m.x) (TOWN-MID.1 - m.z))
-  units =: vec(concat(squad(s.heights vector(m.x m.z) 0 0 (a + 3.14159) 22) squad(s.heights vector(m.x m.z) 1 100 a 115)))
+  gate =: from-gate(s m)
+  a =: if(gate gate.0 a)
+  units =: vec(concat(squad(s.heights vector(m.x m.z) 0 0 (a + 3.14159) 22) squad(s.heights vector(m.x m.z) 1 100 a if(gate gate.1 115))))
   # Its own squad looks where the others come from.
   units =: mapv(\(if((_.side == 0) assoc(_ "yaw" wrap-angle(a) "head" wrap-angle(a)) _)) units)
   =>: assoc(s "troops" hash-map("units" units "wave" 1 "since" s.t "calm" 0 "broken" [0 0] "tick" 0 "smoke" []) "manual" false "target" nil "cam" assoc(s.cam "dist" max(s.cam.dist 60) "yaw" (a + 3.5)))
@@ -80,10 +82,11 @@ defn next-wave(s):
   t =: s.troops
   m =: first(s.mechs)
   n =: t.wave + 1
-  a =: 6.28318 * frac(rnd01(n))
+  gate =: from-gate(s m)
+  a =: if(gate gate.0 (6.28318 * frac(rnd01(n))))
   gone =: count(SQUAD) - count(troops-of(s 0))
   fresh =: squad(s.heights vector(m.x m.z) 0 (n * 200) (a + 3.14159) 26)
-  =>: assoc(s "troops" assoc(t "wave" n "since" s.t "calm" 0 "units" vec(concat(t.units take(gone fresh) squad(s.heights vector(m.x m.z) 1 ((n * 200) + 100) a 120)))))
+  =>: assoc(s "troops" assoc(t "wave" n "since" s.t "calm" 0 "units" vec(concat(t.units take(gone fresh) squad(s.heights vector(m.x m.z) 1 ((n * 200) + 100) a if(gate gate.1 120))))))
 
 # ---- whom it shoots at, and where it goes ----
 
@@ -91,7 +94,7 @@ defn next-wave(s):
 defn marks-for(s side):
   others =: map(\(vector(_.id body-at(_) 1)) troops-of(s (1 - side)))
   mech =: if((side == 1) first(s.mechs) s.foe)
-  =>: vec(concat(if((side == 1) concat(truck-marks(s) salvage-marks(s) rail-marks(s)) []) if((mech && not(mech.down)) vector(vector("mech" v3(mech.x (mech.y * 0.5) mech.z) 3)) []) others))
+  =>: vec(concat(if((side == 1) concat(truck-marks(s) salvage-marks(s) rail-marks(s)) map-indexed(\(vector(str("fort" _1) _2 2)) fort-marks(s))) if((mech && not(mech.down)) vector(vector("mech" v3(mech.x (mech.y * 0.5) mech.z) 3)) []) others))
 
 defn mark-off(u k): hyp((k.1.0 - u.x) (k.1.2 - u.z))
 
@@ -260,11 +263,12 @@ defn step-troops(s dt):
 defn nearest-troop(s side x z):
   all =: troops-of(s side)
   best =: if(empty?(all) nil body-at(apply(min-key \(hyp((_.x - x) (_.z - z))) all)))
+  best =: best || if((side == 1) fort-goal(s x z) nil)
   =>: if((best && seen-from?(s x z best 170)) best nil)
 
 # Left to itself, a mech shoots at the nearest one every few seconds.
 defn hunt(s m dt):
-  goal =: if((s.troops && s.auto && not(s.foe) && not(s.manual) && not(m.down)) nearest-troop(s 1 m.x m.z) nil)
+  goal =: if(((s.troops || awake?(s)) && s.auto && not(s.foe) && not(s.manual) && not(m.down)) nearest-troop(s 1 m.x m.z) nil)
   near =: goal && (hyp((goal.0 - m.x) (goal.2 - m.z)) < 130)
   wait =: (m.wait || 1.5) - dt
   =>: if(near assoc(m "pick" goal "wait" if((wait <= 0) 2.6 wait) "order" (m.order || (wait <= 0))) m)
