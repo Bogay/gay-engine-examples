@@ -109,6 +109,12 @@ go on. Now and then, or with the slash key, a wall of sand comes over the plain.
 鐵胃回收 has two machines that eat the wrecks a fight leaves: they lift one with a ring, pull it between their drums, and bring it home to the dock town as bales
 of steel, which put houses up again. They can be shot as well.
 
+An ancient machine lies west of the mine. All one sees of it is a ring of six stones with crystals on them, and those are its knees. It wakes when
+fourteen pieces have been drilled at the mine, when something hits a stone, or by the backquote key: one leg after the other comes out of the sand, and
+its crystals stand 25 metres up. The crystals drive it. Break the one over a knee and that leg goes limp and is dragged along; with four gone it falls. A line
+on the ground says where its light will sweep. Click a crystal to keep the aim on it. It leaves gems, some creatures that lived in it, and its eye: walk
+up to it, and the eye floats over your mech from then on and sweeps its own light over what you fight. Left alone, the machine goes home and to sleep.
+
 A railway goes round the three towns as well. One train of six wagons stops at each, where a crane rides along it and takes loads off and puts others on.
 Where the line crosses the road, the trucks wait at the gates. Shells break the rails: the train stops before the gap and waits until it is mended,
 or leaves the line when it is too close to stop. Its guard wagon shoots at the raiders.
@@ -178,6 +184,8 @@ makers side by side: put one together from the pieces of several there and take 
   and climbs, with the same IK as a mech's legs. `tests/board.ys` gets into every kind of mech and out again, `tests/board-ticks.ys` with the panel kept between ticks as in play.
 - `src/99-stroll.ys` is the pilot on foot: what is told (keys, a tap, a shop), what is in the way, and the camera. The soles stay where they are at a walk and at a run,
   as the step goes by the metres walked. `tests/stroll.ys` runs into a rock and a house, and buys something.
+- `src/99-relic.ys` is the ancient machine: `relic-leg` hangs each leg from the ring with the same two-bone IK as the mechs, `carried` keeps the ring over
+  the feet that bear, `stride-of` moves them, `step-beam` is its light and `step-eye` the eye on its new owner. `src/99-relic-view.ys` draws it.
 - `src/99-ride.ys` is going by train: the platforms (`on-station` gives a place on one as away from the rails and along them), how high one stands there, and the way
   through the door to the seat. `src/99-ride-view.ys` has the car and the platforms. `tests/ride.ys` goes from one town to another.
 - `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends five pictures a second, and a picture is the yard drawn once more, small.
@@ -216,7 +224,7 @@ makers side by side: put one together from the pieces of several there and take 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
-`tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
+`tests/board-all.ys` gets into every mech there is, `tests/relic.ys` wakes the ancient machine and brings it down, `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
 `tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/ship-aim.ys` shoots with the ship, `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, `tests/rail.ys` the train for five, and `tests/bench.ys` checks that a
 part's joints stay where the bones end.
 

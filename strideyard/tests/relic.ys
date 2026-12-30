@@ -1,0 +1,82 @@
+!ys-0
+
+# The ancient machine: a ring of stones until it is disturbed, then six legs. Each broken crystal costs it a leg, under three it falls, and its eye can be taken.
+
+press =: (fn [s k] test-step(s {"pressed" [k]}))
+asleep-now =: test-idle(press(test-init(1) "5") 3)
+half-out =: test-idle(press(asleep-now "`") 200)
+stands =: test-idle(half-out 250)
+RT =: 0.016667
+one-tick =: (fn [s] assoc(first(step-relic(assoc(s "mechs" [first(s.mechs)] "bursts" []) RT)) "shells" []))
+ticks =: (fn [s n] nth(iterate(one-tick s) n))
+low =: (fn [s p] ground(s.heights p.0 p.2))
+high =: (fn [s i] let([f get(s.relic.feet i).at] (f.1 - low(s f))))
+
+# A shell that comes at a crystal, one that passes by, and what the first does to it.
+top =: crystal-at(stands.relic 1)
+shot =: (fn [y] hash-map("at" v3((top.0 + 20) (top.1 + y) top.2) "dir" [-1 0 0] "speed" 120 "gone" 0 "side" 0 "r" 0.2 "blast" 10))
+flown =: (fn [b] reduce((fn [b _] fly(stands.heights stands.town [] RT b)) b range(12)))
+struck-at =: (fn [s i n] first(step-relic(assoc(s "mechs" [first(s.mechs)] "bursts" vec(repeat(n hash-map("at" crystal-at(s.relic i) "side" 0 "blast" 10)))) RT)))
+cracked =: struck-at(stands 1 1)
+broken =: (fn [s i] struck-at(s i 3))
+one-off =: ticks(broken(stands 1) 90)
+three-off =: ticks(reduce(broken stands [1 3 5]) 90)
+four-off =: broken(three-off 0)
+lies =: ticks(four-off 240)
+
+# The body stays where the feet carry it, and no two feet side by side are off the ground.
+walk-far =: vec(take(400 iterate(one-tick ticks(stands 60))))
+both-up =: some((fn [s] some(\((get(s.relic.feet _).t && get(s.relic.feet mod((_ + 1) KNEES)).t)) range(KNEES))) walk-far)
+long-enough =: every?((fn [s] every?(\(let([l get(s.relic.legs _)] ((abs((v3-dist(l.hip l.knee) - SHANK-UP)) < 0.05) && (abs((v3-dist(l.knee l.foot) - SHANK-LOW)) < 0.05)))) range(KNEES))) walk-far)
+steps-made =: count(filter((fn [s] some(\(_.landed) s.relic.feet)) walk-far))
+
+# Its light is announced on the ground, and hits who stays there.
+m0 =: first(stands.mechs)
+there =: put-foot(stands.heights [m0.x m0.z])
+bright =: old-light(vector(m0) there 3.4 1 [1 0 0])
+step-off =: old-light(vector(m0) v3-add(there [6 0 0]) 3.4 1 [1 0 0])
+
+# The eye: near the machine one gets it, with the gear on, and it doesn't stay off or get lost with the machine.
+by-it =: assoc-in(assoc-in(lies ["mechs" 0 "x"] (lies.relic.at.0 + 12)) ["mechs" 0 "z"] lies.relic.at.2)
+has-it =: ticks(by-it 130)
+far-off-still =: ticks(lies 130)
+long-after =: ticks(assoc-in(has-it ["relic" "t"] 200) 400)
+
+# Drilling: every piece counts, and it wakes with the fourteenth.
+drill =: (fn [s i] one-tick(assoc-in(s ["mine" "rocks" quot(i 7) "left" mod(i 7)] 0)))
+dug =: vec(reductions(drill one-tick(asleep-now) range(14)))
+wakes-at =: first(filter(\(not(get(dug _).relic.do == "asleep")) range(count(dug))))
+told-off =: press(stands "`")
+quiet-long =: one-tick(assoc-in(stands ["relic" "calm"] CALMS))
+
+# A tap on a crystal on the screen keeps the aim on it while its leg walks on, and another tap ends that.
+eyed-up =: assoc(stands "cam" assoc(stands.cam "at" stands.relic.at "dist" 70 "pitch" 0.3 "yaw" 0.8))
+spot-of =: (fn [i] cam3-project(camera(eyed-up) crystal-at(eyed-up.relic i) SW SH))
+nearest-one =: apply(min-key \(v3-dist(crystal-at(eyed-up.relic _) camera(eyed-up).camera3d)) range(KNEES))
+tapped =: tap-relic(eyed-up spot-of(nearest-one).0 spot-of(nearest-one).1 false)
+later-aim =: hold-aim(ticks(assoc(tapped "manual" true) 90))
+off-again =: tap-relic(tapped 480 530 false)
+
+=>: check(
+  expect("a tap takes the crystal under it" [tapped.relic.aim off-again.relic.aim] [nearest-one nil])
+  truthy("and the aim goes along with it" \(_ < 0.7) v3-dist(later-aim.target crystal-at(later-aim.relic nearest-one)))
+  expect("asleep, only the knees look out" [asleep-now.relic.do every?(\((_.knee.1 > low(asleep-now _.knee)) && (_.hip.1 < low(asleep-now _.hip))) asleep-now.relic.legs)] ["asleep" true])
+  expect("nothing grows on it" some(\(relic-land?(_.at.0 _.at.2)) asleep-now.trees) nil)
+  expect("the legs come out one by one" [half-out.relic.do some(\(high(half-out _) > -1) range(KNEES)) some(\(high(half-out _) < -8) range(KNEES))] ["rise" true true])
+  expect("then it stands" [stands.relic.do count(sound-knees(stands.relic))] ["up" KNEES])
+  truthy(str("as high as a house, " int((stands.relic.at.1 - low(stands stands.relic.at))) " m under the ring") \(_ > 11) (stands.relic.at.1 - low(stands stands.relic.at)))
+  expect("a shell bursts on a crystal, and one over it goes on" [flown(shot(0)).hit (flown(shot(7)).hit || false)] [true false])
+  expect("one shell cracks it, three break it" [(CRYSTAL-HP - get(cracked.relic.hp 1)) get(broken(stands 1).relic.hp 1)] [10 0])
+  truthy("and gems fall out" \(_ > 0) (count(broken(stands 1).brood.drops) - count(stands.brood.drops)))
+  truthy("that knee sinks" \(_ > 3) (get(stands.relic.legs 1).knee.1 - get(one-off.relic.legs 1).knee.1))
+  expect("on three legs it still stands, on two it falls" [three-off.relic.do four-off.relic.do lies.relic.do] ["up" "fall" "down"])
+  truthy("flat on the ground" \(_ < 3) (lies.relic.at.1 - low(lies lies.relic.at)))
+  truthy(str("it walks, " steps-made " steps") \(_ > 3) steps-made)
+  expect("never two feet side by side in the air, and its bones keep their length" [both-up long-enough] [nil true])
+  expect("its light hits who stands in it, and not who has walked off" [bright.on step-off.on] [0 nil])
+  expect("the eye goes to who comes near" [has-eye?(has-it) carries?(has-it "eye") some?(has-it.gear.eye)] [true true true])
+  expect("and to nobody from far off" has-eye?(far-off-still) false)
+  expect("the machine goes under again, and the eye stays" [long-after.relic.do has-eye?(long-after) long-after.relic.beaten] ["asleep" true 1])
+  truthy(str("not for the first piece, after " wakes-at " of 63 columns") \(_ > 1) (wakes-at || 0))
+  truthy("drilling wakes it" some? wakes-at)
+  expect("told so where it lies it goes under, and left alone for long it goes home" [told-off.relic.do quiet-long.relic.do] ["sink" "home"]))
