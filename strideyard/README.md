@@ -16,7 +16,9 @@ Click the ground and the gun turns to it and fires (Space fires again). Click a 
 pulls it up; the next click says where to throw it. H swaps the gun, R the arms, N how many there
 are, E brings the claws down, and V switches the lift off and on. The heavy box walks to the tree you click.
 
-C gets into the cockpit and out again. W S push the throttle lever, A D or a drag turn your eyes, and the
+C gets into the cockpit and out again. The pilot is a person of 1.7 metres: the mech stops, goes down on its knees and lays its hand on the ground, lifts the
+pilot to its roof, and the pilot climbs down the hatch. A mech without a free hand lets down a rope from a davit, and into the small machine one climbs. C once
+more skips the rest of it. Who got out stays there, and the mech waits; call it from far off and it comes. In the seat, W S push the throttle lever, A D or a drag turn your eyes, and the
 upper body and the gun follow them. Two small screens beside the window show what a pilot can't see: on the left what is
 behind, turned round like a mirror, and on the right what the hands and feet do below. A click fires at what you clicked on, or sends the claw for that tree.
 
@@ -164,6 +166,9 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/99-paint.ys` is the paint booth. A paint scheme is plain data by kind of part (`{"legs" {"color" "red" "surface" "carbon"}}`), so it fits any mech; `known-paint`
   takes out what this game doesn't know. `tests/paint.ys` has one tried, paid for and left.
 - `src/88-ears.ys` leaves one loud bang of many at once; `buses` in `config()` turns the rest down, so a battle stays under what speakers take.
+- `src/99-board.ys` is getting in and out: one number says how far the pilot is on the way, and the hands and knees are told where to be, so the soles are always on
+  the finger that carries them. `ROOFS` says for every body where the hatch, the davit and the way down are. `src/99-board-view.ys` is how the pilot walks, holds on
+  and climbs, with the same IK as a mech's legs. `tests/board.ys` gets into every kind of mech and out again.
 - `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends five pictures a second, and a picture is the yard drawn once more, small.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast

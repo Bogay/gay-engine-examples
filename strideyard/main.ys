@@ -68,7 +68,7 @@ defn init(env):
   s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "troops" nil "sparks" [] "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
          "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "trade" on-roads(hs) "rail" new-rail(1) "seen" 0 "weather" new-weather() "salvage" new-salvage(hs) "mine" new-mine(hs) "wood" new-wood() "farm" new-farm(hs) "mall" new-mall(hs) "brood" new-brood(hs) "purse" new-purse() "fort" new-fort(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
-  =>: dress(apply(fx s concat(all-meshes() land-meshes() weather-meshes() salvage-meshes() mine-meshes() vector(monitor()) wood-meshes() farm-meshes() mall-meshes() brood-meshes() vector(gust-sound() ground-fx(hs) land-fx()) sounds())))
+  =>: dress(apply(fx s concat(all-meshes() land-meshes() weather-meshes() salvage-meshes() mine-meshes() vector(monitor()) wood-meshes() farm-meshes() mall-meshes() board-meshes() brood-meshes() vector(gust-sound() ground-fx(hs) land-fx()) sounds())))
 
 # ---- where to go ----
 
@@ -132,13 +132,11 @@ defn in-seat(s dt):
       =>: assoc(s "pilot" sit(first(s.mechs) s.pilot watched(s) s.shake s.t dt))
     else: s
 
-defn get-in-out(s): if(s.inside assoc(s "inside" false "throttle" 0) assoc(s "inside" true "throttle" 0 "drag" false "manual" false "pilot" new-pilot(first(s.mechs))))
-
 # ---- one tick ----
 
 defn go-mech(s want dt m):
   led =: hyp(want.0 want.1) > 0
-  job =: cond((s.mall.go && not(led) && not(work-act(s))) mall-way(s m) worker?(m) if((work-act(s) || not(led)) work-way(s m) nil) (s.mine.job && not(led)) mine-way(s m) true nil)
+  job =: cond(boards?(s) board-way(s m) (s.mall.go && not(led) && not(work-act(s))) mall-way(s m) worker?(m) if((work-act(s) || not(led)) work-way(s m) nil) (s.mine.job && not(led)) mine-way(s m) true nil)
   opp =: if((s.auto && s.foe && not(m.down)) s.foe nil)
   m =: if((s.auto && not(s.manual) && not(s.foe) && not(m.tool)) find-chore(s m dt) m)
   tree =: if(m.errand get(s.trees m.errand) nil)
@@ -218,7 +216,7 @@ defn find-chore(s m dt):
 
 # It goes down on its knees for what lies low, and comes up again with it.
 defn squat(m s dt):
-  low =: m.low || (m.errand && (far-off(m get(s.trees m.errand)) < 9)) || some(\(claw?(_) && ((_.do == "reach") || ((_.do == "drill") && _.low) || ((_.do == "pull") && (_.since < 0.5)))) m.arms)
+  low =: m.low || boards?(s) || (m.errand && (far-off(m get(s.trees m.errand)) < 9)) || some(\(claw?(_) && ((_.do == "reach") || ((_.do == "drill") && _.low) || ((_.do == "pull") && (_.since < 0.5)))) m.arms)
   now =: m.squat || 1
   =>: assoc(m "squat" (now + clamp((if(low 0.55 1) - now) (-0.9 * dt) (0.9 * dt))))
 
@@ -247,7 +245,7 @@ defn run-errand(m tree):
 defn go-train(s want dt):
   head =: first(s.mechs)
   to-buy =: s.mall.go && zero?(hyp(want.0 want.1))
-  r =: cond(to-buy mall-way(s head) s.auto wander(s assoc(head "arms" vec(mapcat(\(_.arms) s.mechs))) dt) true vector(head want))
+  r =: cond(boards?(s) board-way(s head) to-buy mall-way(s head) s.auto wander(s assoc(head "arms" vec(mapcat(\(_.arms) s.mechs))) dt) true vector(head want))
   links =: assoc(s.mechs 0 assoc(r.0 "arms" head.arms))
   aimed =: if(s.manual links update-in(links [GUN-LINK] \(pick-target(s _ dt))))
   goal =: if(s.manual s.target get-in(aimed [GUN-LINK "pick"]))
@@ -277,12 +275,15 @@ defn follow(s in dt):
   up =: if(get-in(GUNS [s.gun "float"]) 2.5 0)
   foe =: if(s.foe vector(s.foe.x (s.foe.y * 0.9) s.foe.z) nil)
   all =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) vector(0 (up * n) 0) s.mechs) (1.0 / n))
-  mid =: cond((s.watch == "trade") trade-eye(s) (s.ship && (s.watch == "ship")) v3((BIG * s.ship.x) (BIG * s.ship.y * 0.85) (BIG * s.ship.z)) foe v3-lerp(all foe 0.42) true all)
+  crew =: boards?(s) && not(s.inside)
+  mid =: cond(crew v3-add(crew-at(s) [0 1.5 0]) (s.watch == "trade") trade-eye(s) (s.ship && (s.watch == "ship")) v3((BIG * s.ship.x) (BIG * s.ship.y * 0.85) (BIG * s.ship.z)) foe v3-lerp(all foe 0.42) true all)
   c =: s.cam
   held =: s.drag && in.mouse.down && not(s.inside)
+  # While someone gets in or out it stands near, where it sees them.
+  turned =: if(crew (c.yaw + (wrap-angle(s.crew.view - c.yaw) * min(1 (dt * 2.5)))) c.yaw)
   over =: if((not(s.watch) && not(s.inside)) climb(s.town c) 0)
-  =>: assoc(c "over" lerp((c.over || 0) over min(1 (dt * 5))) "at" v3-lerp(c.at mid min(1 (dt * 3)))
-        "yaw" if(held (c.yaw - (in.mouse.dx * 0.006)) c.yaw)
+  =>: assoc(c "over" lerp((c.over || 0) over min(1 (dt * 5))) "at" v3-lerp(c.at mid min(1 (dt * if(crew 6 3))))
+        "near" lerp((c.near || 0) if(crew 1 0) min(1 (dt * 3))) "yaw" if(held (c.yaw - (in.mouse.dx * 0.006)) turned)
         "pitch" if(held clamp((c.pitch + (in.mouse.dy * 0.005)) 0.03 1.4) c.pitch)
         "dist" if(s.inside c.dist clamp((c.dist * (1 + (0.1 * clamp(in.mouse.wheel -3 3)))) 9 if((s.ship && (s.watch == "ship")) 1300 160))))
 
@@ -293,10 +294,14 @@ defn new-ground(s):
   foe =: if(s.foe settle(assoc(s.foe "vx" 0 "vz" 0 "down" nil) hs) nil)
   =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "fort" new-fort(hs) "mine" mine-on(s.mine hs) "farm" farm-on(s.farm hs) "mall" mall-on(s.mall hs) "brood" new-brood(hs) "trade" assoc(s.trade "road" road-of(hs) "lamps" lamps-on(hs)) "rail" relaid(assoc(s.rail "ways" nil) s.knobs.rough) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
 
-# While nobody presses anything, the panel is made at every fourth tick, and in between it stays as it was.
+# While nobody presses anything, the panel is made at every fourth tick, and in between it stays as it was. It is made at once when
+# what it shows changed by itself: a kept switch would be turned back.
+defn panel-marks(s): vector(s.auto s.inside boards?(s) boolean(s.crew))
 defn calm-hands?(in): empty?(in.pressed) && empty?(in.released) && not(in.mouse.down || in.mouse.pressed || in.mouse.released)
 defn panel-of(s in):
-  =>: if((s.calm && calm-hands?(in) && (mod((in.tick || 0) 4) > 0)) merge(s.ui {"events" [] "effects" []}) ui-end(panel(ui-begin(s.ui in) s)))
+  marks =: panel-marks(s)
+  same =: s.calm && calm-hands?(in) && (get(s.ui "marks") == marks)
+  =>: if((same && (mod((in.tick || 0) 4) > 0)) merge(s.ui {"events" [] "effects" []}) assoc(ui-end(panel(ui-begin(s.ui in) s)) "marks" marks))
 
 defn update(s0 in):
   ui =: panel-of(s0 in)
@@ -310,9 +315,9 @@ defn play(s0 in ui):
   knobs =: into({} mapv(\(vector(_ ui-value(ui _ get(s.knobs _)))) keys(KNOBS)))
   s1 =: flip(flip(flip(flip(assoc(s "ui" ui "knobs" knobs) ui in "marks" "g") ui in "raw" "k") ui in "slow" "f") ui in "auto" "t")
   moved =: knobs.rough != s.knobs.rough
-  s2 =: commands(if(moved new-ground(s1) s1) ui in)
-  s2 =: hands-on(if(asked?(ui in "inside" "c") get-in-out(s2) s2) in ui)
-  want =: if(s2.inside lever-way(s2) steer-keys(s2 in))
+  s2 =: still-boards(s1 commands(if(moved new-ground(s1) s1) ui in))
+  s2 =: hands-on(if(asked?(ui in "inside" "c") board(s2) s2) in ui)
+  want =: cond(boards?(s2) [0 0] s2.inside lever-way(s2) true steer-keys(s2 in))
   s3 =: assoc(s2 "auto" (s2.auto && (hyp(want.0 want.1) == 0.0)) "drag" if(in.mouse.pressed over-yard?(s2 in.mouse) s2.drag))
   s3 =: point(s3 in)
   s3 =: mall-led(s3 (hyp(want.0 want.1) > 0))
@@ -321,7 +326,7 @@ defn play(s0 in ui):
   s4 =: assoc(s3 "mechs" if(long?(s3.mode) go-train(s3 want dt) mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
   s4 =: work-gear(keep-apart(if(s3.foe assoc(s4 "foe" go-foe(s3 dt)) s4)) dt)
   s4 =: if(s4.ship step-ship(ship-told(s4) dt) s4)
-  s5 =: in-seat(assoc(s4 "cam" follow(s4 in in.dt)) dt)
+  s5 =: in-seat(step-board(assoc(s4 "cam" follow(s4 in in.dt)) dt) dt)
   stepped =: after-steps(both(assoc(s5 "hum" nil)) dt)
   worked =: work-arms(first(stepped) dt)
   shot =: after-shots(first(worked) dt)
