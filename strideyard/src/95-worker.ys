@@ -58,7 +58,7 @@ defn set-wood-job(s led):
       stop =: w.act && (led || not(on)) && ((w.act.do == "saw") || (w.act.do == "trim"))
       =>: assoc(s "wood" assoc(w "order" order "job" if(stop nil job) "act" if(stop nil w.act)))
 
-defn wood-spot(s job): if((job.do == "sell") vector(MILL-AT.0 MILL-AT.1 (MILL-R + 1.7)) let([p work-at(get(s.trees job.tree))] vector(p.0 p.1 STANDS)))
+defn wood-spot(s job): if((job.do == "sell") vector(MILL-AT.0 MILL-AT.1 (MILL-R + 2.4)) let([p work-at(get(s.trees job.tree))] vector(p.0 p.1 STANDS)))
 defn wood-there?(s m job): let([p wood-spot(s job)] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + if((job.do == "sell") 1 0.3))))
 # The way there: [mech want what-the-body-looks-at], or nil. While it works it stands and looks at its hands.
 defn wood-way(s m):
@@ -111,7 +111,7 @@ defn begin-work(s m):
 NO-MARKS =:: [null, null, [0, 1, 0]]
 defn hand-marks(s m a):
   u =: clamp((a.t / if((a.do == "saw") SAWING TRIMMING)) 0 1)
-  =>: case(a.do "saw" marks-sawing(a a.face u) "trim" marks-trimming(a a.face way-of(a.way) u) "lift" marks-lifting(s m a) NO-MARKS)
+  =>: case(a.do "saw" marks-sawing(a a.face u) "trim" marks-trimming(a a.face way-of(a.way) u) "lift" marks-lifting(s m a) "till" marks-farming(m a) "pick" marks-farming(m a) NO-MARKS)
 # One hand holds the trunk, and the blade goes into it lower down.
 defn marks-sawing(a d u):
   r =: trunk-r(a.size)
@@ -149,8 +149,10 @@ defn log-pose(s m a):
 defn with-hands(s m a dt):
   marks =: if(a hand-marks(s m a) NO-MARKS)
   one =: (fn [i b] let([k get(marks i) c if(k if((b.do == "work") b act(b "work")) if((b.do == "work") act(b "rest") b))]
-                     assoc(c "mark" k "axis" v3-norm(v3-lerp((b.axis || [0 1 0]) marks.2 min(1 (dt * 7)))) "spin" ((b.spin || 0) + (dt * if((a && ((a.do == "saw") || (a.do == "trim"))) 30 1.5))))))
-  =>: assoc(m "arms" vec(map-indexed(one m.arms)) "low" boolean((a && ((a.do == "saw") || (a.do == "trim") || ((a.do == "lift") && (a.t < (LIFTING * 0.35)))))))
+                     assoc(c "mark" k "axis" v3-norm(v3-lerp((b.axis || [0 1 0]) marks.2 min(1 (dt * 7)))) "spin" ((b.spin || 0) + (dt * if((a && ((a.do == "saw") || (a.do == "trim") || (a.do == "till"))) 30 1.5))))))
+  =>: assoc(m "arms" vec(map-indexed(one m.arms)) "low" boolean((a && bends-for?(a))))
+# It goes down on its knees for what is on the ground.
+defn bends-for?(a): case(a.do "lift" (a.t < (LIFTING * 0.35)) "pick" (a.t < (PICKING * 0.5)) "fall" false true)
 defn saw-on?(m a): v3-dist(last(m.arms.1.pts) (m.arms.1.mark || [0 -99 0])) < 0.42
 
 # How far a tree goes over until it lies on the ground, whatever the ground does there.
@@ -262,9 +264,11 @@ defn grown-tree(t secs):
 defn step-wood(s0 dt):
   s =: grow-woods(s0 dt)
   m =: first(s.mechs)
-  s =: if((worker?(m) && not(s.wood.act) && not(m.down)) begin-work(s m) s)
-  a =: if(worker?(m) s.wood.act nil)
-  s =: if(worker?(m) assoc(s "mechs" assoc(s.mechs 0 with-hands(s m a dt))) s)
+  # With the other tools on, its hands are busy elsewhere (src/97-farm.ys).
+  cutter =: worker?(m) && not(s.farm.on)
+  s =: if((cutter && not(s.wood.act) && not(m.down)) begin-work(s m) s)
+  a =: if(cutter s.wood.act nil)
+  s =: if(cutter assoc(s "mechs" assoc(s.mechs 0 with-hands(s m a dt))) s)
   worked =: if(a work-on(s first(s.mechs) a dt) vector(s))
   milled =: step-mill(sell-on(first(worked) m dt) dt)
   =>: vec(concat(milled rest(worked)))

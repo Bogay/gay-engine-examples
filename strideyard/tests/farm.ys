@@ -1,0 +1,82 @@
+!ys-0
+
+# With the farming tools on, the small machine sows, the arm waters, and what is ripe is picked and sold.
+
+started =: test-init(1)
+mini =: test-idle(test-step(test-idle(started 5) {"pressed" ["["]}) 2)
+farmer =: test-step(mini {"pressed" ["]"]})
+hand =: \(first(_.mechs))
+put-at =: (fn [s x z yaw] assoc(s "mechs" vector(assoc(settle(assoc(hand(s) "x" x "z" z "yaw" yaw "aim" yaw "head" yaw "wy" yaw "vx" 0 "vz" 0) s.heights) "way" 0))))
+BARE =:: {crop: null, grow: 0, wet: 1}
+defn all-beds(s b): assoc(s "farm" assoc(s.farm "beds" vec(repeat(count(BEDS) b)) "job" nil "act" nil))
+defn like(crop grow wet): hash-map("crop" crop "grow" grow "wet" wet)
+
+# Beside a patch in the outer ring.
+spot =: get(BEDS 25)
+by-bed =: put-at(farmer (spot.x - 1.6) spot.z 1.5708)
+steps =: vec(take(30 iterate(\(test-idle(_ 10)) all-beds(by-bed BARE))))
+tilling =: first(filter(\(let([a _.farm.act] (boolean(a) && (a.do == "till") && (a.t > 0.6)))) steps))
+sown =: first(filter(\(some((fn [b] b.crop) _.farm.beds)) steps))
+drum-low =: last(tilling.mechs.0.arms.0.pts).1 - tilling.farm.floor
+
+ripe-one =: all-beds(by-bed like("melon" 1 1))
+picks =: vec(take(24 iterate(\(test-idle(_ 10)) ripe-one)))
+holding =: first(filter(\(boolean((_.farm.act && _.farm.act.got))) picks))
+taken-in =: first(filter(\(count(_.farm.crate) == 1) picks))
+
+# Walked away by the player with one in the hand, and with the drum half through.
+off-late =: test-idle(test-step(holding {"keys" ["w"]}) 90)
+off-early =: test-step(tilling {"keys" ["w"]})
+
+# Water.
+young =: all-beds(assoc(farmer "auto" false) like("grain" 0.1 0))
+defn after(s secs): last(take((2 * secs) iterate(\(grow-farm(_ 0.5)) s)))
+round =: after(young 34)
+dry =: after(assoc-in(young ["weather" "storm"] 5) 34)
+grown-up =: after(young 90)
+turns =: (grown-up.farm.turn - young.farm.turn)
+
+# The store.
+full =: assoc-in(assoc-in(all-beds(farmer like("fan" 0.5 1)) ["farm" "crate"] vec(take(IN-CRATE cycle(CROP-IDS)))) ["purse" "coins"] 0)
+at-store =: put-at(full STORE-AT.0 (STORE-AT.1 + (STORE-R + 1.8)) 3.1416)
+sold =: test-idle(at-store 330)
+
+# Keys and taps.
+quiet =: assoc(all-beds(by-bed BARE) "auto" false)
+keyed =: test-step(quiet {"pressed" ["e"]})
+keyed-full =: test-step(assoc(full "auto" false) {"pressed" ["e"]})
+eyed =: assoc(quiet "cam" assoc(quiet.cam "at" v3(spot.x (quiet.farm.floor + 1) spot.z) "pitch" 0.7))
+there =: cam3-project(camera(eyed) v3(spot.x (quiet.farm.floor + 0.4) spot.z) SW SH)
+tapped =: tap-work(eyed there.0 there.1)
+crops-by-key =: mapv(\(_.farm.sow) take(4 iterate(\(test-step(_ {"pressed" ["h"]})) quiet)))
+
+cutter =: test-step(taken-in {"pressed" ["]"]})
+again =: test-step(cutter {"pressed" ["]"]})
+big =: test-idle(test-step(taken-in {"pressed" ["["]}) 3)
+
+flat =: let([hs mapv((fn [b] ground(farmer.heights b.x b.z)) BEDS)] (apply(max hs) - apply(min hs)))
+ready-made =: set(map(\(get(_ "mesh-make")) concat(all-meshes() weather-meshes() salvage-meshes() mine-meshes() wood-meshes() farm-meshes() brood-meshes() mapcat(build mapcat(with-kits mech-keys(hand(mini)))))))
+bare-names =: remove(\(contains?(ready-made _)) keep(\(_.mesh) mapcat(\(first(view(_)).group) vector(farmer tilling holding taken-in test-idle(at-store 60)))))
+
+=>: check(
+  expect("the tools change on the same machine" [farmer.mode farming?(farmer) hand(farmer).kit] [WORK true "farm"])
+  truthy(str("the field is level, to " flat) \(_ < 0.05) flat)
+  expect("it starts to sow by itself" [tilling.farm.act.do tilling.farm.act.crop] ["till" "grain"])
+  truthy(str("the drum is at the ground, its hand " drum-low " m over it") \((_ > 0.2) && (_ < 1.1)) drum-low)
+  expect("one patch is sown" mapv(\(_.crop) filter(\(_.crop) sown.farm.beds)) ["grain"])
+  expect("what is ripe is picked and goes in the crate" [taken-in.farm.crate count(remove(ripe? taken-in.farm.beds))] [["melon"] 1])
+  expect("walking off keeps what is in the hand" [off-late.farm.act off-late.farm.crate off-late.auto] [nil ["melon"] false])
+  expect("and leaves a patch that is not sown yet as it was" [off-early.farm.act count(filter(\(_.crop) off-early.farm.beds))] [nil 0])
+  expect("the arm waters every patch in half a turn" every?(\(_.grow > 0.1) round.farm.beds) true)
+  expect("in a storm it stands, and nothing grows dry" [dry.farm.turn every?(\(_.grow == 0.1) dry.farm.beds)] vector(young.farm.turn true))
+  expect("in the end all of it is ripe" every?(ripe? grown-up.farm.beds) true)
+  truthy("it goes on turning" \(_ > 8) turns)
+  expect("the store takes the whole crate" [count(sold.farm.crate) sold.farm.fly sold.farm.sold] [0 [] IN-CRATE])
+  expect("and pays for each" sold.purse.coins (4 * apply(+ map(\(get-in(CROPS [_ "price"])) CROP-IDS))))
+  expect("the key takes the nearest patch" keyed.farm.order {"do" "tend" "bed" 25})
+  expect("or the store when the crate is full" keyed-full.farm.order.do "store")
+  expect("a tap picks that patch" [tapped.1 get-in(tapped.0 ["farm" "order" "bed"])] [true 25])
+  expect("H goes through the crops" crops-by-key ["grain" "melon" "fan" "grain"])
+  expect("with the saw on, the crate waits" [cutter.farm.on hand(cutter).kit again.farm.crate] [false nil ["melon"]])
+  expect("the big mech has nothing to do with it" [farming?(big) big.farm.job big.farm.crate] [false nil ["melon"]])
+  expect("no part of it lacks a mesh" set(remove(\(contains?(set(["cube" "cylinder" "sphere" "yard" "land" "crane"]) _)) bare-names)) set([])))
