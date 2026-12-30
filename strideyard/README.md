@@ -2,15 +2,16 @@
 
 A small prototype, made to answer one question: can one piece of code walk any mech, whatever legs it
 is built from, and look right without physics? Mechs with two, four and eight legs wander over rough
-ground. The four-legged one carries a gun far too big for it. Sliders change their weight, stride, tempo and stance; buttons swap their legs or take one off.
+ground, and so does a centipede. They carry guns far too big for them, and arms that pull up trees. Sliders change their weight, stride, tempo and stance; buttons swap their legs or take one off.
 
     gay run strideyard
 
-W A S D walks, 1 2 3 pick the legs and 4 shows all three. L swaps the leg part, X takes a leg off, Z puts
+W A S D walks, 1 2 3 pick the legs, 4 is the centipede and 5 shows the first three. L swaps the leg part, X takes a leg off, Z puts
 them back. G shows what the walk is thinking, K leaves only the IK for comparison, F is slow motion.
 
-Click the ground and the gun turns to it and fires (Space fires again). H swaps the big gun for a small
-one, V switches its lift off and on.
+Click the ground and the gun turns to it and fires (Space fires again). Click a tree close by and an arm
+pulls it up; the next click says where to throw it. H swaps the gun, R the arms, and V switches the lift
+off and on.
 
 ## How it works
 
@@ -25,10 +26,17 @@ one, V switches its lift off and on.
   really weighs (160). The legs, the walk and the recoil all read the one that counts now, and nothing
   is written for the lift itself. So a shot throws the light mech back for metres while its feet plough
   the sand, and with the lift off the usual legs give way, and only the short heavy ones can bear it and walk.
+- `src/47-arms.ys` lays an arm link by link from its root. Each link is told which way to point from where it
+  is, follows with a spring that is slower toward the tip, and can't bend past its joint. Near a tree the
+  way to point goes round it, so the arm coils by itself, and it only pulls once it is wound far enough.
+- `src/48-train.ys` is the centipede: eleven two-legged mechs in a row. The head steers and the others are
+  pulled along its path. A foot steps more readily when the one behind it has just come down, and from that
+  the waves along the legs come. Five links share the weight of the gun, so it walks even without the lift.
 - The view only draws the pose that these worked out.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
-neighbours never lift together. `tests/gun.ys` fires the gun and drops it.
+neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree
+and `tests/train.ys` walks the centipede.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).

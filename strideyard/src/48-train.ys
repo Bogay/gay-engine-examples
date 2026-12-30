@@ -1,0 +1,114 @@
+!ys-0
+
+# A centipede is a train of small two-legged mechs. The head steers, and every link behind it is pulled along
+# by the one in front, so the whole body takes the path that the head took. The legs are the same code as any
+# mech's: only the choice of who steps next looks along the whole train.
+
+LINKS =: 11
+LINK-LONG =: 3.7
+GUN-LINK =: 2
+SHARERS =: 5
+
+defn new-train(part gun arm lift hs):
+  mapv(partial(new-link part gun arm lift hs) range(LINKS))
+
+defn new-link(part gun arm lift hs i):
+  m =: new-with("link" part "none" "none" lift 0 (10 - (i * LINK-LONG)) hs)
+  m2 =: assoc(m "link" i "look" cond((i == 0) "head" (i == (LINKS - 1)) "tail" true "link") "slope" 0 "cx" 0 "cz" 0)
+  =>: settle(with-parts(m2 gun arm) hs)
+
+# Puts a gun and arms where this mech carries them: a centipede has them on certain links.
+defn with-parts(m gun arm):
+  if nil?(m.link):
+    then: assoc(m "gun" gun "arm" arm)
+    else: assoc(m "gun" if((m.link == GUN-LINK) gun "none") "bears" gun "share" if((m.link < SHARERS) (1.0 / SHARERS) 0) "arm" if((m.link == 1) arm "none"))
+
+# ---- the links follow the head ----
+
+defn pulled(ahead m dt):
+  kx =: m.x + (ahead.kick.0 * dt)
+  kz =: m.z + (ahead.kick.1 * dt)
+  aim =: clojure::math/atan2((ahead.x - kx) (ahead.z - kz))
+  # Two links bend against each other only so far.
+  yaw =: m.yaw + wrap-angle((ahead.yaw + clamp(wrap-angle(aim - ahead.yaw) -0.6 0.6)) - m.yaw)
+  x =: ahead.x - (LINK-LONG * clojure::math/sin(yaw))
+  z =: ahead.z - (LINK-LONG * clojure::math/cos(yaw))
+  =>: assoc(m "x" x "z" z "yaw" yaw "aim" yaw "kick" ahead.kick "w" ((yaw - m.yaw) / dt)
+        "vx" (((x - m.x) / dt) - ahead.kick.0) "vz" (((z - m.z) / dt) - ahead.kick.1))
+
+defn pull-all(links head dt):
+  reduce(\(conj(_1 pulled(last(_1) _2 dt))) vector(head) rest(links))
+
+# How steep the back is at each link: from the one behind it to the one before it.
+defn sloped(links):
+  hold =: \(get(links clamp(_ 0 (LINKS - 1))))
+  =>: mapv((fn [i] assoc(get(links i) "slope" slope-of(hold((i - 1)) hold((i + 1))))) range(LINKS))
+defn slope-of(a b): (a.y - b.y) / max(1 hyp((a.x - b.x) (a.z - b.z)))
+
+# ---- who steps next: a foot is named [link leg] ----
+
+defn foot-of(links id): get-in(links [id.0 "feet" id.1])
+
+defn beside(id): vector([id.0 (1 - id.1)] [(id.0 - 1) id.1] [(id.0 + 1) id.1])
+
+# A foot steps more readily when the one behind it has only now come down. That one habit, which real
+# insects have, turns a crowd of legs into waves that run from the tail to the head.
+defn urge(links us id):
+  after =: foot-of(links [(id.0 + 1) id.1])
+  =>: need(get(links id.0) get(us id.0) id.1) + if((after && not(after.step) && (after.rest > 0)) 0.35 0)
+
+defn may-step(k us needs most links id):
+  near =: filterv(\(foot-of(links _)) beside(id))
+  mine =: get(needs id)
+  free =: not(busy?(foot-of(links id))) && not(some(\(busy?(foot-of(links _)) || (get(needs _) > (mine + PATIENCE))) near))
+  =>: if((free && (count(filter(\(boolean(foot-of(links _).step)) keys(needs))) < most)) update-in(links [id.0] lift k get(us id.0) id.1) links)
+
+defn choose-train(links k us):
+  ids =: vec(for([m links i m.on] [m.link i]))
+  head =: first(links)
+  u =: first(us)
+  moving =: (hyp(head.vx head.vz) > (0.04 * u.speed)) || (abs(head.w) > (0.05 * u.spin))
+  least =: if(moving 0.38 0.1)
+  needs =: zipmap(ids mapv(partial(urge links us) ids))
+  wants =: filterv(\(get(needs _) > least) ids)
+  =>: reduce(partial(may-step k us needs quot(count(ids) 3)) links sort-by(\(- get(needs _)) wants))
+
+# ---- one tick of the whole train ----
+
+# Many links are made alike, so each kind is worked out once.
+defn tunes(links k):
+  kind =: \(vector(_.share count(_.on) _.arm _.gun))
+  seen =: reduce(\(if(contains?(_1 kind(_2)) _1 assoc(_1 kind(_2) tune(_2 k)))) {} links)
+  =>: mapv(\(get(seen kind(_))) links)
+
+# With one foot in three off the ground at most, there is room for the waves to run.
+defn long-stance(u): (3 * (u.t + u.dwell)) - u.t
+defn train-speed(u): (0.88 * u.power * u.stride) / long-stance(u)
+
+defn step-train(links k want goal hs dt):
+  own =: tunes(links k)
+  speed =: apply(min map(train-speed own))
+  spin =: min(first(own).spin (speed / 7))
+  us =: mapv(\(assoc(_ "speed" max(0.01 speed) "power" 1 "spin" max(0.001 spin) "stance" long-stance(_))) own)
+  slack =: apply(min map(\(_.slack) links))
+  still =: speed < 0.02
+  head =: steer(assoc(first(links) "slack" slack) first(us) if(still [0 0] want) dt)
+  moved =: sloped(pull-all(links head dt))
+  trod =: mapv(\(tread(_1 _2 k hs dt)) moved us)
+  chosen =: if(sliding?(head) trod choose-train(trod k us))
+  stood =: mapv(\(body(_1 _2 k hs dt)) chosen us)
+  all =: apply(+ map(\(_.own) own))
+  armed =: mapv(\(gun(_1 assoc(_2 "own" all) goal hs dt)) stood us)
+  # The whole body takes the kick of a shot.
+  shot =: first(filter(\(_.fired) armed))
+  =>: if(shot mapv(\(assoc(_ "kick" shot.kick)) armed) armed)
+
+# A leg comes off one link after another, now left, now right, and no link loses both.
+defn drop-from-train(links):
+  whole =: filterv(\(count(get(links _).on) == 2) map(\(mod(((_ * 4) + 3) LINKS)) range(LINKS)))
+  i =: first(whole)
+  =>: if(i update-in(links [i] lose-leg mod(i 2)) links)
+
+defn lose-leg(m i):
+  on =: filterv(\(_ != i) m.on)
+  =>: assoc(m "on" on "near" neighbours(m.kind m.part on) "feet" dissoc(m.feet i))

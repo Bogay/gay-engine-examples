@@ -1,0 +1,63 @@
+!ys-0
+
+# The arm goes round a tree, pulls it up, holds it and throws it. The links are measured as they go.
+
+HS =: heights-of(1)
+DT =: 1 / 60.0
+P =: ARMS.tentacle
+stand =: new-with("four" "std" "none" "tentacle" true 0 0 HS)
+
+defn a-tree(x z): hash-map("at" vector(x ground(HS x z) z) "rot" [0 0 0] "size" 1 "down" false)
+
+# The longest and shortest link and the sharpest bend of a chain (where the ground doesn't push it), against what its part allows.
+defn stretch(a): apply(max mapv(\(abs((v3-dist(get(a.pts _) get(a.pts inc(_))) - link-long(P _)))) range(P.links)))
+defn sharpest(a): apply(max 0 mapv(\(clojure::math/acos(min(1 v3-dot(get(a.dirs _) get(a.dirs inc(_)))))) filter(\(in-air?(a inc(_)) && in-air?(a _)) range((P.links - 1)))))
+defn in-air?(a i):
+  p =: get(a.pts inc(i))
+  =>: (p.1 - ground(HS p.0 p.2)) > (link-thick(P i) + 0.6)
+
+# r: what one arm and its trees have been through.
+defn one(m r i):
+  o =: step-arm(m r.a r.trees (i / 60.0) HS DT)
+  a =: if((o.0.do == "hold") assoc(o.0 "throw" [38 0 -6]) o.0)
+  fly =: if(o.2 o.2 r.fly)
+  f =: if((fly && not(o.2)) fly-tree(fly get(o.1 0) HS DT) vector(get(o.1 0) fly))
+  =>: assoc(r "a" a "trees" vector(f.0) "fly" f.1 "seen" if((last(r.seen) == a.do) r.seen conj(r.seen a.do))
+        "stretch" max(r.stretch stretch(a)) "bend" max(r.bend if((a.do == "rest") 0 sharpest(a)))
+        "landed" (r.landed || if((fly && nil?(f.1)) f.0.at nil))
+        "high" max(r.high f.0.at.1))
+
+defn run(m tree n):
+  a =: reach-tree(get(m.arms 1) vector(tree) 0)
+  =>: reduce(partial(one m) {"a" a "trees" vector(tree) "fly" nil "seen" [] "stretch" 0 "bend" 0 "high" 0 "landed" nil} range(n))
+
+near =: run(stand a-tree(9 3) 420)
+far =: run(stand a-tree(24 3) 420)
+
+# The lift goes out while a tree is in the air.
+held =: run(stand a-tree(9 3) 140)
+dead =: assoc(stand "lift" false)
+drop =: step-arm(dead held.a held.trees 3 HS DT)
+limp =: reduce(\(lay-arm(dead _1 nil 0 HS (DT + (0 * _2)))) drop.0 range(240))
+
+# In the game: a click on a tree sends the arm, and the tree ends up lying somewhere else.
+s0 =: test-idle(test-init(1) 30)
+seen =: first(for([y range(60 500 14) x range(240 680 14) :when get(use-arms(assoc(s0 "target" [30 0 30]) x y) 1)] [x y]))
+sent =: get(use-arms(s0 seen.0 seen.1) 0)
+full =: assoc-in(s0 ["mechs" 0 "arms" 1 "do"] "hold")
+told =: get(use-arms(assoc(full "target" [30 0 30]) 400 400) 0)
+gone =: test-idle(test-init(1) 900)
+moved =: count(filter(\(v3-dist(get-in(s0.trees [_ "at"]) get-in(gone.trees [_ "at"])) > 5) range(count(s0.trees))))
+
+=>: check(
+  expect("reach, pull, hold, swing, rest" near.seen ["reach" "pull" "hold" "swing" "rest"])
+  truthy(str("the links keep their length " near.stretch) \(_ < 0.001) near.stretch)
+  truthy(str("no joint bends too far " near.bend) \(_ < (P.bend + 0.12)) near.bend)
+  truthy(str("the tree was lifted " near.high) \(_ > 4) near.high)
+  truthy(str("and landed near where it was thrown " near.landed) \(_ && (hyp((_.0 - 38) (_.2 + 6)) < 4)) near.landed)
+  expect("a tree out of reach is let be" [far.a.do far.a.tree] ["rest" nil])
+  expect("without the lift it lets go" [held.a.do drop.3 drop.0.tree] ["hold" "drop" nil])
+  truthy("and hangs to the ground" \(_ < 0.5) (last(limp.pts).1 - ground(HS last(limp.pts).0 last(limp.pts).2)))
+  truthy("a click on a tree close by sends an arm" some? first(filter(\(_.do == "reach") sent.mechs.0.arms)))
+  expect("a click with a tree in hand says where it goes" get-in(told ["mechs" 0 "arms" 1 "throw"]) [30 0 30])
+  truthy("left to itself it throws trees about" pos? moved))
