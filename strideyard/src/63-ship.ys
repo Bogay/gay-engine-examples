@@ -7,7 +7,7 @@
 # lies on what they come to. With the lift off it stops, unfolds its legs from bow to stern, and only then sinks: a foot
 # bears it from when it touches the ground. The legs walk by the rule every mech walks by: a foot goes when it is far
 # from where it should be and none beside it is in the air. Nothing goes through anything else: the engines hang above
-# the room the legs need, and a leg folds against the belly, inside of the engines' beams (tests/ship.ys measures it).
+# the room the legs need and the lines of the guns at the rail, and a leg folds against the belly, inside of the engines' beams (tests/ship.ys measures it).
 # Its guns are the guns of the mechs, with the same code.
 
 BIG =: 5.0
@@ -19,7 +19,7 @@ SHIP-UP =: 6.6
 SHIP-LOW =: 8.2
 
 # Where the engines hang, and where the guns stand: [gun, place, the way it looks at rest, how far it turns from there].
-ENGINES =:: [[-13, 1.6, 11], [13, 1.6, 11], [-13, 1.6, -4], [13, 1.6, -4], [-13, 1.6, -19], [13, 1.6, -19]]
+ENGINES =:: [[-13, 3.2, 11], [13, 3.2, 11], [-13, 3.2, -4], [13, 3.2, -4], [-13, 3.2, -19], [13, 3.2, -19]]
 TURRETS =::
 - [giant, [0, 1.6, 18.5], 0, 2.5]
 - [rings, [0, 1.6, -20], 3.14159, 2.4]
@@ -43,7 +43,7 @@ defn unfolded(b i): smooth(clamp(((b.out * 1.9) - (0.9 * (quot(i 2) / 8.0))) 0 1
 defn leg-size(b i): lerp(0.6 1 unfolded(b i))
 defn ship-hang(b i):
   u =: unfolded(b i)
-  =>: m4-apply(b.mat v3-add(ship-hip(i) v3((leg-side(i) * lerp(-2 foot-out(i) u)) lerp(-4.5 -7.6 u) 0)))
+  =>: m4-apply(b.mat v3-add(ship-hip(i) v3((leg-side(i) * lerp(-1.6 foot-out(i) u)) lerp(-5.3 -7.6 u) 0)))
 
 # The joints of a leg: [hip, knee, ankle], and the way its knee points.
 defn ship-leg(b i):
@@ -55,7 +55,7 @@ defn ship-leg(b i):
 defn ship-mat(b): m4-compose(v3(b.x b.y b.z) vector(b.rx b.yaw b.rz))
 
 defn new-ship(hs):
-  b =: hash-map("x" -30 "z" -58 "y" 60 "vy" -3 "yaw" 1.2 "w" 0 "go" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "on" true "lift" 1 "out" 0 "t" 0 "mat" m4-translate([0 0 0]))
+  b =: hash-map("x" -30 "z" -58 "y" 60 "vy" -3 "yaw" 1.2 "w" 0 "go" 0 "rx" 0 "vrx" 0 "rz" 0 "vrz" 0 "on" true "lift" 1 "out" 0 "t" 0 "battery" new-battery() "mat" m4-translate([0 0 0]))
   b =: assoc(b "mat" ship-mat(b))
   b =: assoc(b "feet" mapv(\(hash-map("at" ship-hang(b _) "do" "fold" "t" 0)) range(SHIP-LEGS)) "guns" mapv(partial(new-turret hs) TURRETS))
   =>: ride-guns(b)
@@ -238,9 +238,9 @@ defn step-turret(s dt m):
   # An order that can't be carried out yet waits until the ship has turned or gone on.
   =>: if((order && not(done.fired)) assoc(done "order" true) done)
 
-# A click on the ground is an order for its big guns too.
+# A click on the ground is an order for its big guns too, and for the small ones (src/68-ship-battery.ys).
 defn ship-told(s was):
-  =>: if((s.ship && s.manual && s.target && not(s.lock) && (s.target != was.target)) assoc(s "ship" assoc(s.ship "guns" mapv(\(assoc(_ "order" true)) s.ship.guns))) s)
+  =>: if((s.ship && s.manual && s.target && not(s.lock) && (s.target != was.target)) assoc(s "ship" volley-at(assoc(s.ship "guns" mapv(\(assoc(_ "order" true)) s.ship.guns)) s.target)) s)
 
 # Its shells are as much bigger as it is, and go further.
 defn ship-shell(z): merge(z {"at" large(z.at) "r" (z.r * if((z.blast > 5) 4 2.5)) "blast" if((z.blast > 5) (z.blast * 3) (z.blast * 1.6)) "speed" 300 "reach" 1500})
@@ -259,11 +259,13 @@ defn step-ship(s dt0):
   b =: ride-guns(b)
   b =: assoc(b "guns" mapv(partial(step-turret s dt) b.guns))
   shots =: filterv(\(_.fired) b.guns)
+  small-shots =: step-battery(s b dt0)
+  b =: small-shots.0
   down =: filterv(\(_.landed) b.feet)
   blown =: if(((b.lift > 0.3) && (mod(s.t 0.12) < dt)) mapcat(partial(wash b hs s.t) range(count(ENGINES))) [])
   trod =: mapv(\(hash-map("foot" hash-map("at" large(_.at) "yaw" b.yaw) "r" (1.4 * BIG))) down)
-  heard =: vec(concat(if(some(giant? shots) [{"sound" "boom"}] if(empty?(shots) [] [{"sound" "shot" "volume" 0.35}])) if(empty?(down) [] [{"sound" "thump" "pitch" 0.4 "volume" 0.9}])))
-  =>: assoc(s "ship" b "shells" vec(concat(s.shells mapcat((fn [m] map(partial(turned-shell turret-goal(s m)) map(ship-shell new-shells(m)))) shots)))
+  heard =: vec(concat(if(some(giant? shots) [{"sound" "boom"}] if((empty?(shots) && empty?(small-shots.1)) [] [{"sound" "shot" "volume" 0.35}])) if(empty?(down) [] [{"sound" "thump" "pitch" 0.4 "volume" 0.9}])))
+  =>: assoc(s "ship" b "shells" vec(concat(s.shells small-shots.1 mapcat((fn [m] map(partial(turned-shell turret-goal(s m)) map(ship-shell new-shells(m)))) shots)))
         "dust" vec(take-last(150 concat(s.dust map(big-puff concat(blown mapcat(\(puffs(_.at 7 4 1.4 1 0.4)) down))))))
         "trees" if(empty?(trod) s.trees mapv(partial(crush trod) s.trees)) "grove" if(empty?(trod) s.grove tread-grove(s.grove trod))
         "waves" vec(concat(s.waves map(\(wave-of(large(_.at) 0.5 0 false)) down)))

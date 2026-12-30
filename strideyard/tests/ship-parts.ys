@@ -1,0 +1,67 @@
+!ys-0
+
+# The legs as they are drawn, not as lines: every length of a leg is measured from its mesh and put in a few boxes, and
+# no box may be in an engine, in the hull, in a leg beside it or in the other half of its own leg.
+
+# A mesh as boxes along its y: [the middle, half the size].
+defn boxed(n mesh):
+  ps =: partition(3 mesh.positions)
+  ys =: map(second ps)
+  low =: apply(min ys)
+  step =: (apply(max ys) - low) / n
+  one =: (fn [i]
+    let([in filterv(\((_.1 >= ((low + (i * step)) - 0.01)) && (_.1 <= (low + ((i + 1) * step) + 0.01))) ps)
+         a mapv(\(apply(min map((fn [p] nth(p _)) in))) range(3)) b mapv(\(apply(max map((fn [p] nth(p _)) in))) range(3))]
+      vector(v3-scale(v3-add(a b) 0.5) v3-scale(v3-sub(b a) 0.5))))
+  =>: mapv(one range(n))
+THIGH =: boxed(3 thigh-armour())
+THIGH-IN =: boxed(2 thigh-slide())
+SHIN =: boxed(4 shin-armour())
+SHIN-IN =: boxed(2 shin-slide())
+FOOT =: boxed(1 ship-foot-mesh())
+
+# The boxes of a leg where it stands: [matrix, middle, half].
+defn leg-boxes(b i):
+  k =: ship-leg(b i)
+  put =: (fn [mat boxes] mapv(\(vector(mat _.0 _.1)) boxes))
+  =>: hash-map("thigh" put(along(k.hip k.knee k.side) THIGH) "thigh-in" put(along(k.knee k.hip k.side) THIGH-IN) "shin" put(along(k.knee k.ankle k.side) SHIN)
+        "rest" concat(put(along(k.ankle k.knee k.side) SHIN-IN) put(along(v3-sub(k.ankle [0 0.9 0]) k.ankle m4-apply-dir(b.mat [0 0 1])) FOOT)))
+defn whole-leg(l): vec(concat(l.thigh l.thigh-in l.shin l.rest))
+CORNERS-OF =: vec(for([x [-1 1] y [-1 0 1] z [-1 1]] vector(x y z)))
+defn corner-points(x): mapv(\(m4-apply(x.0 v3((x.1.0 + (_.0 * x.2.0)) (x.1.1 + (_.1 * x.2.1)) (x.1.2 + (_.2 * x.2.2))))) CORNERS-OF)
+
+defn inside(a p):
+  d =: v3-sub(p v3(a.12 a.13 a.14))
+  =>: v3(v3-dot(d v3(a.0 a.1 a.2)) v3-dot(d v3(a.4 a.5 a.6)) v3-dot(d v3(a.8 a.9 a.10)))
+# How far a point is out of a box, and below 0 how deep it is in it.
+defn out-of(x p):
+  q =: inside(x.0 p)
+  =>: max((abs((q.0 - x.1.0)) - x.2.0) (abs((q.1 - x.1.1)) - x.2.1) (abs((q.2 - x.1.2)) - x.2.2))
+defn gap-one(xs ys): apply(min 9 for([x xs p corner-points(x) y ys] out-of(y p)))
+defn gap(xs ys): min(gap-one(xs ys) gap-one(ys xs))
+
+defn from-engine(b p): apply(min map((fn [e] let([q inside(b.mat p)] max((hyp((q.0 - e.0) (q.2 - e.2)) - 3.5) (abs((q.1 - e.1)) - 1.15)))) ENGINES))
+defn from-hull(b p): let([q inside(b.mat p)] apply(min map((fn [h] max((abs(q.0) - h.0) (h.1 - q.1) (q.1 - h.2))) [[7 -2 1.2] [5.25 -4.8 -1.9] [2.75 -7.3 -4.6]])))
+
+# At the knee the two halves belong together, and the end of the mast that is up there is inside the shin's armour.
+defn measured(b):
+  legs =: mapv(partial(leg-boxes b) range(SHIP-LEGS))
+  whole =: mapv(whole-leg legs)
+  low =: mapcat(\(mapcat(corner-points concat(_.shin _.rest))) legs)
+  =>: vector(apply(min map(partial(from-engine b) mapcat(corner-points apply(concat whole)))) apply(min map(partial(from-hull b) low))
+        apply(min for([i range((SHIP-LEGS - 2))] gap(get(whole i) get(whole (i + 2)))))
+        apply(min for([l legs] gap(l.thigh concat(drop(2 l.shin) take(1 l.rest) drop(2 l.rest))))))
+
+# From the call: a while on its lift, then stopping, unfolding, sinking and some steps.
+box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
+defn go-on(a n): let([s test-idle(a.0 n)] vector(s conj(a.1 measured(s.ship))))
+called =: test-idle(test-step(box {"pressed" ["0"]}) 500)
+sunk =: reduce(go-on vector(test-step(called {"pressed" ["9"]}) vector(measured(called.ship))) repeat(26 45))
+walked =: reduce(go-on vector(test-idle(sunk.0 300) []) repeat(14 23))
+looked =: concat(sunk.1 walked.1)
+defn room(k): apply(min map(\(get(_ k)) looked))
+=>: check(
+  truthy(str("the legs as drawn keep clear of the engines, by " room(0)) \(_ > 0) room(0))
+  truthy(str("and of the hull below the knee, by " room(1)) \(_ > 0) room(1))
+  truthy(str("a leg keeps clear of the one beside it, by " room(2)) \(_ > 0) room(2))
+  truthy(str("and folds without going through itself, by " room(3)) \(_ > 0) room(3)))

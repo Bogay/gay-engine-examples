@@ -1,0 +1,42 @@
+!ys-0
+
+# The ship's small guns: they shoot at the foe and at a clicked spot, at what is under the ship too, and never through it.
+
+box =: test-idle(test-step(test-init(1) {"pressed" ["5"]}) 30)
+calm =: test-idle(test-step(box {"pressed" ["0"]}) 700)
+defn fresh(b which): filterv(\(get-in(b ["battery" which _ 3]) > 0.9) range(count(get(b.battery which))))
+# What fired in each of n ticks: [state, how often the keel's guns and the rail's did, shells, where shells fell].
+defn go-on(a _):
+  s =: test-idle(a.0 1)
+  =>: vector(s vec(concat(a.1 fresh(s.ship "belly"))) vec(concat(a.2 fresh(s.ship "rail"))) max(a.3 count(s.shells)) vec(concat(a.4 map(\(_.at) filter(\(_.blast == 2.4) s.bursts)))) (a.5 || boolean(s.foe && s.foe.down)))
+defn run(s n): reduce(go-on vector(s [] [] 0 [] false) range(n))
+quiet =: run(calm 200)
+
+# A spot right under the hull, and one far out to its side.
+b =: calm.ship
+defn off-side(x): let([p m4-apply(b.mat v3(x 0 5)) h (p.0 * BIG) d (p.2 * BIG)] v3(h ground(calm.heights h d) d))
+defn told(at): assoc(calm "manual" true "target" at "ship" volley-at(calm.ship at))
+below =: off-side(1)
+near =: run(told(below) 200)
+far =: run(told(off-side(75)) 200)
+later =: run(near.0 200)
+battle =: run(test-step(calm {"pressed" ["b"]}) 700)
+
+# On its legs the guns wait while a leg stands in their line.
+on-legs =: test-idle(test-step(calm {"pressed" ["9"]}) 1500)
+b2 =: on-legs.ship
+legs =: mapv(partial(leg-points b2) range(SHIP-LEGS))
+knee =: get(get(legs 6) 1)
+eye-at =: v3-sub(get(KEEL-GUNS 1) v3(0 BALL-DROP 0))
+=>: check(
+  expect("they are silent when there is nothing to shoot at" [count(quiet.1) count(quiet.2)] [0 0])
+  truthy(str("the ones under the keel shoot at a spot below the ship, " count(near.1) " times") \(_ > 5) count(near.1))
+  truthy(str("and hit it, nearest " apply(min 999 map(\(hyp((_.0 - below.0) (_.2 - below.2))) near.4))) \(_ < 6) apply(min 999 map(\(hyp((_.0 - below.0) (_.2 - below.2))) near.4)))
+  expect("the ones at the rail can't look down there" count(near.2) 0)
+  truthy(str("but they shoot out to the side, " count(far.2) " times") \(_ > 5) count(far.2))
+  expect("only from that side" some(\(get(RAIL-GUNS _).0 < 0) far.2) nil)
+  truthy("they stop after a while" \(_ < 6) count(later.1))
+  truthy(str("they shoot at the foe, " [count(battle.1) count(battle.2)]) \(_ > 10) (count(battle.1) + count(battle.2)))
+  truthy(str("there are never too many shells, at most " battle.3) \(_ < 60) battle.3)
+  expect("a leg in the line stops a gun" past-legs?(legs eye-at v3-lerp(eye-at knee 1.5)) false)
+  expect("an engine in the line does too" [past-engines?([6.3 1.7 11] [60 -10 11]) past-engines?([6.3 1.7 3.5] [60 -10 3.5])] [false true]))
