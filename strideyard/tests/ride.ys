@@ -1,0 +1,54 @@
+!ys-0
+
+# By train to another town: to the platform, in by the door while it stands, a window seat, and off where one asked for it.
+
+key =: (fn [s k] test-step(s {"pressed" [k]}))
+hand =: \(first(_.mechs))
+s0 =: test-idle(reduce(key test-idle(test-init(1) 5) ["5" "c" "c" "c" "c"]) 30)
+put-at =: (fn [s u v] let([q off-station(0 u v)] assoc(s "crew" assoc(s.crew "at" v3(q.0 stand-high(s q.0 q.1) q.1) "goal" nil "pace" 0))))
+# Only the pilot, the train and the crane have to go on for this, and that is much quicker.
+DT =: 0.05
+tick =: (fn [s] let([s step-board(assoc(s "crew" assoc(s.crew "wish" if(s.crew.ride [0 0] stroll-wish(s {"keys" {}})))) DT)] assoc(first(step-rail(assoc(s "shells" [] "mechs" []) DT)) "mechs" s.mechs "t" (s.t + DT) "dust" [])))
+until =: (fn [s ok? most] let([all vec(take-while(\(not(ok?(_))) take(most iterate(tick s))))] conj(all tick(last(all)))))
+
+told =: train-told(put-at(s0 26 -3))
+to-door =: until(told \(riding?(_)) 1600)
+to-seat =: until(last(to-door) \(seated?(_)) 300)
+leaving =: until(last(to-seat) \(not(_.rail.stand)) 900)
+off-asked =: train-told(last(leaving))
+to-town =: until(off-asked \(not(riding?(_))) 1600)
+there =: last(to-town)
+steps =: (fn [all] apply(max mapv(\(v3-dist(_1.crew.at _2.crew.at)) all rest(all))))
+
+# From every side of the platform one gets to its door.
+starts =: mapv(\(train-told(put-at(s0 _.0 _.1))) [[-9 0] [-9 6] [4 -14] [4 13] [16 9] [12 -4] [1 -12]])
+walk-only =: (fn [s] step-stroll(assoc(s "crew" assoc(s.crew "wish" stroll-wish(s {"keys" {}}))) DT))
+gone-train =: \(assoc(_ "rail" assoc(_.rail "cars" [])))
+all-there =: mapv((fn [s] at-door?(last(take(600 iterate(walk-only gone-train(s)))))) starts)
+
+# Its edges hold one back.
+on-deck =: put-at(s0 5 3)
+push =: (fn [s u v n] last(take(n iterate((fn [s] step-stroll(assoc(s "crew" assoc(s.crew "wish" let([p get(STATIONS 0) q turn2(p.3 u v)] vector(q.0 q.1)))) DT)) gone-train(s)))))
+where =: \(on-station(0 _.crew.at.0 _.crew.at.2))
+edges =: mapv(\(push(on-deck _.0 _.1 80)) [[-3 0] [3 0] [0 3] [0 -3]])
+
+wreck =: assoc-in(get(to-town 60) ["rail" "off"] {"t" 0})
+thrown =: tick(wreck)
+seen =: window-eye(last(to-seat))
+turned =: look-round(assoc(last(to-seat) "drag" true) {"mouse" {"down" true "dx" 100 "dy" 0}})
+
+=>: check(
+  expect("one gets in where the train stands" [riding?(last(to-door)) last(to-door).rail.stand last(to-door).rail.to] [true true 0])
+  expect("and sits down before it leaves" [seated?(last(to-seat)) every?(\(_.rail.stand) to-seat)] [true true])
+  truthy(str("nobody jumps " steps(to-door) " " steps(to-seat)) \(_ < 0.65) max(steps(to-door) steps(to-seat)))
+  expect("off at the next town" [there.crew.ride there.rail.stand (there.rail.to != 0)] [nil true true])
+  truthy(str("it stands a while and then goes " (count(leaving) * DT)) \(_ < 60) (count(leaving) * DT))
+  truthy("on its platform" \(_ < 0.05) let([q on-station(there.rail.to there.crew.at.0 there.crew.at.2)] (abs((q.0 - 3.2)) + abs(q.1) + abs((there.crew.at.1 - deck-top(there there.rail.to))))))
+  truthy("a long way off, and the mech stayed" \(_ > 200) hyp((there.crew.at.0 - hand(there).x) (there.crew.at.2 - hand(there).z)))
+  expect("to the door from every side" all-there vec(repeat(count(starts) true)))
+  truthy("nobody falls off the platform" \(_) every?(\(let([q where(_)] ((q.0 >= DECK-IN) && (q.0 <= DECK-OUT) && (abs(q.1) <= DECK-HALF)))) edges))
+  expect("a train off the line lets its passenger out" [thrown.crew.ride walks?(thrown)] [nil true])
+  truthy("the seat looks out at the towns' side" \(_ > 0.9) let([c get(last(to-seat).rail.cars COACH) d v3-sub(seen.target seen.camera3d) q turn2((- c.3) d.0 d.2)] q.0))
+  expect("a drag looks round" (get-in(turned ["crew" "ride" "look" 0]) > 0) true)
+  expect("told again, one stays in" train-told(off-asked).crew.ride.out false)
+  expect("no tree on a platform" some(\(station-land?(_.at.0 _.at.2)) s0.trees) nil))

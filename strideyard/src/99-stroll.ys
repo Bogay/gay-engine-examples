@@ -34,7 +34,7 @@ defn shop-door(i):
 defn stroll-wish(s in):
   k =: steer-keys(s in)
   c =: s.crew
-  to =: cond(s.mall.go shop-door(s.mall.go) c.goal c.goal true nil)
+  to =: cond(c.train train-spot(s) s.mall.go shop-door(s.mall.go) c.goal c.goal true nil)
   far =: if(to hyp((to.0 - c.at.0) (to.1 - c.at.2)) 0)
   fast =: if((get(in.keys "shift") || s.runs) RUN STROLL)
   =>: cond(
@@ -72,13 +72,13 @@ defn step-stroll(s dt):
   pace =: c.pace + ((want - c.pace) * min(1 (dt * 8)))
   dir =: if((want > 0) vector((wish.0 / want) (wish.1 / want)) [0 0])
   from =: vector(c.at.0 c.at.2)
-  to =: if((want > 0) free-place(s vector((from.0 + (dir.0 * pace * dt)) (from.1 + (dir.1 * pace * dt)))) from)
+  to =: if((want > 0) step-place(s from free-place(s beside-train(s vector((from.0 + (dir.0 * pace * dt)) (from.1 + (dir.1 * pace * dt)))))) beside-train(s from))
   gone =: hyp((to.0 - from.0) (to.1 - from.1))
   k =: run-share(pace)
   there =: c.goal && (hyp((c.goal.0 - to.0) (c.goal.1 - to.1)) < 0.5)
   # A wall that it can't get round ends the walk.
   stuck =: if((c.goal && (gone < (0.3 * pace * dt))) (c.stuck + dt) 0)
-  =>: assoc(s "crew" merge(c hash-map("at" foot-point(s.heights v3(to.0 0 to.1)) "pace" if((want > 0) pace 0) "goal" if((there || (stuck > 0.8)) nil c.goal) "stuck" stuck
+  =>: assoc(s "crew" merge(c hash-map("at" v3(to.0 stand-high(s to.0 to.1) to.1) "pace" if((want > 0) pace 0) "goal" if((there || (stuck > 0.8)) nil c.goal) "stuck" stuck
         "out" max(0 (c.out - (dt * 1.5))) "open" max(0 (c.open - (dt * 2.5)))
         "step" if((want > 0) (c.step + (gone / stride-long(k))) 0)
         "yaw" cond((want > 0) (c.yaw + (wrap-angle(clojure::math/atan2(dir.0 dir.1) - c.yaw) * min(1 (dt * 9)))) comes?(s) (c.yaw + (wrap-angle(mech-way(s) - c.yaw) * min(1 (dt * 3)))) true c.yaw))))
@@ -86,14 +86,15 @@ defn step-stroll(s dt):
 # ---- told: before the tick, with keys, taps and buttons ----
 
 defn stroll(s in):
-  if walks?(s):
+  if (walks?(s) && not(s.crew.ride)):
     then:
       keyed =: hyp(steer-keys(s in).0 steer-keys(s in).1) > 0
-      s =: if(keyed assoc(mall-led(s true) "crew" assoc(s.crew "goal" nil)) s)
+      s =: if(keyed assoc(mall-led(s true) "crew" assoc(s.crew "goal" nil "train" nil)) s)
       =>: assoc(s "crew" assoc(s.crew "wish" stroll-wish(s in)))
     else: s
 # A tap on a shop goes there, and one on the ground there.
-defn stroll-tap(s in):
+defn stroll-tap(s in): if(s.crew.ride look-round(s in) foot-tap(s in))
+defn foot-tap(s in):
   m =: in.mouse
   press =: if(m.pressed if(over-yard?(s m) [m.x m.y] nil) s.press)
   tap =: m.released && s.press && (hyp((m.x - s.press.0) (m.y - s.press.1)) < 7)
@@ -102,22 +103,23 @@ defn stroll-tap(s in):
     then:
       shop =: tap-shop(s2 m.x m.y)
       p =: point-at(s2 m.x m.y)
-      =>: if((shop.1 && (shop.0.mall.go != PAINTER)) shop.0 assoc(mall-led(s2 true) "crew" assoc(s2.crew "goal" vector(p.0 p.2))))
+      =>: if((shop.1 && (shop.0.mall.go != PAINTER)) shop.0 assoc(mall-led(s2 true) "crew" assoc(s2.crew "goal" vector(p.0 p.2) "train" nil)))
     else: s2
 
 defn foot-panel(ui s):
   ui =: ui-button(ui "inside" [800 12 144 32] cond(comes?(s) "直接上機" (mech-gap(s) > CALLED) "叫機甲過來" true "上機") {"color" "#1e6f92"})
   ui =: ui-toggle(ui "auto" [16 510 140 22] "機甲自己走" s.auto)
   ui =: ui-toggle(ui "runs" [16 484 140 22] "用跑的" boolean(s.runs))
+  ui =: ui-button(ui "train" [16 46 104 28] if(s.crew.train "不搭車了" "搭火車") {"color" "#1e5a6a"})
   =>: mall-panel(ui s [16 12 104 28])
 # While the pilot gets in or out there is nothing to do but skip it.
 defn way-panel(ui s): ui-button(ui "inside" [800 12 144 32] "跳過" {"color" "#2c3548"})
-defn foot-hud(s): vec(concat(mall-hud(s) ui-view(s.ui) if(comes?(s) vector(hash-map("rect" vector(714 52 230 24) "color" "#10141cc0") label(str("機甲正在走過來，還有 " int(mech-gap(s)) " 公尺") 722 64 "#ffd9a8" 14)) []) vector(label("WASD 走　Shift 跑　點地面走過去　點店面逛店　拖曳轉鏡頭　C 上機" 250 514 "#ffffffd0" 14))))
+defn foot-hud(s): vec(concat(train-hud(s) mall-hud(s) ui-view(s.ui) if(comes?(s) vector(hash-map("rect" vector(714 52 230 24) "color" "#10141cc0") label(str("機甲正在走過來，還有 " int(mech-gap(s)) " 公尺") 722 57 "#ffd9a8" 14)) []) vector(label(if(s.crew.ride "拖曳轉頭　C 下車" "WASD 走　Shift 跑　點地面走過去　點店面逛店　拖曳轉鏡頭　C 上機") 250 514 "#ffffffd0" 14))))
 
 # ---- the camera ----
 
 defn near-cam?(s): s.crew && not(s.inside)
-defn cam-far(s): if(walks?(s) (s.cam.stroll || STROLL-FAR) NEAR)
+defn cam-far(s): cond(riding?(s) max(15 (s.cam.stroll || STROLL-FAR)) walks?(s) (s.cam.stroll || STROLL-FAR) true NEAR)
 # No nearer to a shop than its walls: what stands between comes out of the picture.
 defn cam-room(mechs c at far):
   # Inside a shop or under a mech there is nothing to see.
@@ -125,6 +127,7 @@ defn cam-room(mechs c at far):
   spot =: (fn [k] vector((at.0 + (k * far * clojure::math/sin(c.yaw) * clojure::math/cos(c.pitch))) (at.2 + (k * far * clojure::math/cos(c.yaw) * clojure::math/cos(c.pitch)))))
   free =: (fn [k] let([p spot(k)] not(some(\(hyp((p.0 - _.x) (p.1 - _.z)) < _.r) round))))
   =>: far * (first(filter(free [1 0.75 0.5 0.3])) || 0.25)
+# A train is seen from outside the ring while it goes, where no house is in between, and from the platform while it stands.
 # Behind who walks, slowly, and never round while walking towards it. Who stands and waits for the mech is seen from behind too, looking at it.
 defn cam-behind(s c dt):
-  =>: if((walks?(s) && ((s.crew.pace > 0) || comes?(s))) (c.yaw + (0.9 * dt * clojure::math/sin(((s.crew.yaw + 3.14159) - c.yaw)))) c.yaw)
+  =>: cond(riding?(s) (c.yaw + (wrap-angle((get(s.rail.cars COACH).3 + if(s.rail.stand 2.3 -2.3)) - c.yaw) * min(1 dt))) (walks?(s) && ((s.crew.pace > 0) || comes?(s))) (c.yaw + (0.9 * dt * clojure::math/sin(((s.crew.yaw + 3.14159) - c.yaw)))) true c.yaw)
