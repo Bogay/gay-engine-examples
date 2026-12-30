@@ -53,12 +53,12 @@ defn plant(hs i):
   z =: (frac(rnd01(i + 300)) * 150) - 75
   =>: hash-map("at" vector(x ground(hs x z) z) "rot" vector(0 (i * 1.0) 0) "size" (0.7 + (0.7 * frac(rnd01(i + 700)))) "down" false)
 
-defn trees-on(hs): filterv(\((hyp(_.at.0 _.at.2) > 7) && not(built-on?(_.at.0 _.at.2))) mapv(partial(plant hs) range(130)))
+defn trees-on(hs): filterv(\((hyp(_.at.0 _.at.2) > 7) && not(built-on?(_.at.0 _.at.2)) && not(on-road?(_.at.0 _.at.2))) mapv(partial(plant hs) range(130)))
 
 defn init(env):
   hs =: heights-of(1)
   s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "troops" nil "sparks" [] "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
-         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
+         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "trade" on-roads(hs) "seen" 0 "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
   =>: dress(apply(fx s concat(all-meshes() land-meshes() vector(ground-fx(hs) land-fx()) sounds())))
 
@@ -450,7 +450,7 @@ defn follow(s in dt):
   up =: if(get-in(GUNS [s.gun "float"]) 2.5 0)
   foe =: if(s.foe vector(s.foe.x (s.foe.y * 0.9) s.foe.z) nil)
   all =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) vector(0 (up * n) 0) s.mechs) (1.0 / n))
-  mid =: cond((s.ship && (s.watch == "ship")) v3((BIG * s.ship.x) (BIG * s.ship.y * 0.85) (BIG * s.ship.z)) foe v3-lerp(all foe 0.42) true all)
+  mid =: cond((s.watch == "trade") trade-eye(s) (s.ship && (s.watch == "ship")) v3((BIG * s.ship.x) (BIG * s.ship.y * 0.85) (BIG * s.ship.z)) foe v3-lerp(all foe 0.42) true all)
   c =: s.cam
   held =: s.drag && in.mouse.down && not(s.inside)
   =>: assoc(c "at" v3-lerp(c.at mid min(1 (dt * 3)))
@@ -673,8 +673,9 @@ defn under?(s ray t):
 defn point(s in):
   m =: in.mouse
   press =: if(m.pressed if(over-yard?(s m) [m.x m.y] nil) s.press)
-  tap =: m.released && s.press && (hyp((m.x - s.press.0) (m.y - s.press.1)) < 7)
-  hover =: s.manual && not(s.inside) && not(s.lock) && not(m.down) && over-yard?(s m) && not(zero?(hyp(m.dx m.dy)))
+  # While the camera is with the trucks a click is no order.
+  tap =: m.released && s.press && (s.watch != "trade") && (hyp((m.x - s.press.0) (m.y - s.press.1)) < 7)
+  hover =: s.manual && (s.watch != "trade") && not(s.inside) && not(s.lock) && not(m.down) && over-yard?(s m) && not(zero?(hyp(m.dx m.dy)))
   s2 =: assoc(s "press" press)
   # A tap on the other mech keeps the aim on it until something else is tapped or the pilot looks away.
   foe? =: tap && on-foe?(s m.x m.y)
@@ -743,15 +744,16 @@ defn commands(s ui in):
   s =: if((asked?(ui in "lift" "v") && lifts?(s)) set-lift(s not(s.lift)) s)
   s =: if(asked?(ui in "fire" "space") order-fire(s) s)
   s =: ship-commands(gear-commands(s ui in) ui in)
+  s =: trade-commands(s ui in)
   s =: if(asked?(ui in "troops" "o") if(s.troops assoc(s "troops" nil) call-troops(s)) s)
-  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "town" new-town(s.heights) "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
+  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "town" new-town(s.heights) "trade" on-roads(s.heights) "seen" 0 "ship" nil "troops" nil "sparks" [] "watch" false "gear" new-gear() "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
 
 # The ground changed under them: feet, trees and mesh are put on it again.
 defn new-ground(s):
   hs =: heights-of(s.knobs.rough)
   mechs =: mapv(\(settle(assoc(_ "vx" 0 "vz" 0) hs)) s.mechs)
   foe =: if(s.foe settle(assoc(s.foe "vx" 0 "vz" 0 "down" nil) hs) nil)
-  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
+  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "trade" assoc(s.trade "road" road-of(hs)) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
 
 defn update(s in):
   ui =: ui-end(panel(ui-begin(s.ui in) s))
@@ -780,7 +782,8 @@ defn play(s0 in ui):
   shot =: after-shots(first(worked) dt)
   drove =: step-troops(first(shot) dt)
   razed =: step-town(first(drove) dt)
-  fought =: trade-blows(first(razed) dt)
-  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  traded =: step-trade(first(razed) dt)
+  fought =: trade-blows(first(traded) dt)
+  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(traded) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
   out =: vec(cons(parted(first(fought)) heard))
   =>: apply(fx if(moved conj(out ground-fx(s5.heights)) out))

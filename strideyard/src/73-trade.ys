@@ -1,0 +1,192 @@
+!ys-0
+
+# Three towns that live on each other, and the trucks between them. The dock town makes steel, one grows food and one pumps
+# fuel, and each needs what the others make: without it the work slows down. Steel puts up again what was shot to pieces.
+# The towns lie on one ring road. A truck always goes on in its own direction, half of them one way and half the other, and at every
+# town it decides for itself what to leave there and what to take. Nobody plans a route.
+
+WARES =:: [鋼材, 食糧, 燃油]
+# x, z of the middle, and what it is called. A town makes the good of its own number.
+TOWNS =:: [{name: 船塢鎮, at: [0, 67]}, {name: 青苗鎮, at: [-212, -128]}, {name: 黑井鎮, at: [212, -128]}]
+FULL =: 99
+YIELD =: 0.9
+NEEDS =: 0.2
+LOAD =: 10
+# What a block costs, and how long after the last hit the builders come out.
+BRICKS =: 2
+QUIET =: 8
+
+# ---- the road ----
+
+WAY =:: [[-60, 67.3], [62, 67.3], [100, 60], [150, 10], [212, -70], [212, -180], [150, -215], [0, -205], [-150, -215], [-212, -180], [-212, -70], [-150, 10], [-100, 60]]
+WAY-LONG =: mapv(\(hyp((get-in(WAY [_ 0]) - get-in(WAY [mod((_ + 1) 13) 0])) (get-in(WAY [_ 1]) - get-in(WAY [mod((_ + 1) 13) 1])))) range(13))
+WAY-FROM =: vec(reductions(+ 0 WAY-LONG))
+RING =: last(WAY-FROM)
+defn corner-way(p0):
+  p =: mod(p0 RING)
+  i =: count(filter(\(_ <= p) WAY-FROM)) - 1
+  k =: (p - get(WAY-FROM i)) / get(WAY-LONG i)
+  a =: get(WAY i)
+  b =: get(WAY mod((i + 1) 13))
+  =>: vector(lerp(a.0 b.0 k) lerp(a.1 b.1 k))
+# Every two metres of it, its corners made round.
+SPOTS =: int(RING / 2)
+ROAD =: mapv((fn [i] let([all map(\(corner-way(((i * (RING / SPOTS)) + (_ * 5)))) range(-3 4))] vector((apply(+ map(first all)) / 7) (apply(+ map(second all)) / 7)))) range(SPOTS))
+defn road-at(p):
+  k =: (mod(p RING) * SPOTS) / RING
+  i =: int(k)
+  a =: get(ROAD mod(i SPOTS))
+  b =: get(ROAD mod((i + 1) SPOTS))
+  =>: vector(lerp(a.0 b.0 (k - i)) lerp(a.1 b.1 (k - i)))
+defn way-off(x z): apply(min map(\(hyp((_.0 - x) (_.1 - z))) take-every(3 ROAD)))
+defn take-every(n xs): keep-indexed((fn [i x] if((mod(i n) == 0) x nil)) xs)
+defn on-road?(x z): way-off(x z) < 7
+
+# The nodes of the yard's grid under the road: there is no rubble on it.
+LEVEL =: into({} for([p ROAD :when ((abs(p.0) < HALF) && (abs(p.1) < HALF)) i (range -3 4) j (range -3 4)] vector((((int((p.1 + HALF) / CELL) + j) * N) + int((p.0 + HALF) / CELL) + i) true)))
+
+# How far along the road each town is, and in which order they come.
+STOPS =: mapv((fn [t] (apply(min-key (fn [i] let([p get(ROAD i)] hyp((p.0 - t.at.0) (p.1 - t.at.1)))) range(SPOTS)) * (RING / SPOTS))) TOWNS)
+ONWARD =:: [2, 0, 1]
+BACKWARD =:: [1, 2, 0]
+defn next-town(i dir): get(if((dir > 0) ONWARD BACKWARD) i)
+defn ahead-by(p to dir): mod(((to - p) * dir) RING)
+
+# ---- the trucks ----
+
+TRUCKS =: 6
+FAST =: 14
+LANE =: 1.9
+# Where its cab and its two trailers are, back from the front.
+JOINTS =:: [0, 5.4, 10.6]
+LONG =: 17
+
+defn new-truck(hs id):
+  home =: mod(id 3)
+  dir =: if((id < 3) 1 -1)
+  =>: posed(hs hash-map("id" str("truck" id) "n" id "kind" "truck" "side" 0 "dir" dir "p" (get(STOPS home) - (dir * 30 * (1 + quot(id 3)))) "v" 0 "to" home "wait" 0 "bays" [nil nil] "hp" get(TROOPS "truck").hp "roll" 0))
+
+# One part of it: [x y z yaw pitch roll] in its own lane.
+defn pose-at(hs p dir):
+  a =: road-at((p + (dir * 1.6)))
+  b =: road-at((p - (dir * 1.6)))
+  yaw =: clojure::math/atan2((a.0 - b.0) (a.1 - b.1))
+  o =: turn2(yaw (- LANE) 0)
+  f =: ground(hs (a.0 + o.0) (a.1 + o.1))
+  g =: ground(hs (b.0 + o.0) (b.1 + o.1))
+  =>: vector((((a.0 + b.0) / 2) + o.0) (((f + g) / 2) + 0.21) (((a.1 + b.1) / 2) + o.1) yaw (- clojure::math/atan2((f - g) 3.2)) 0)
+defn posed(hs u):
+  parts =: mapv(\(pose-at(hs (u.p - (u.dir * _)) u.dir)) JOINTS)
+  c =: first(parts)
+  =>: assoc(u "parts" parts "x" c.0 "y" c.1 "z" c.2 "yaw" c.3 "rx" c.4 "rz" 0)
+
+# At a town: a trailer is emptied where its load is wanted more than at the other town that needs it, and an empty one takes what is made here.
+defn deal(stock here bays):
+  drop =: (fn [a i]
+    let([b get(bays i) there (3 - here - if(b b.good here)) mine get-in(a.0 [here if(b b.good here)])]
+      if((some?(b) && (b.good != here) && (mine < (FULL - 9)) && (mine <= (get-in(a.0 [there b.good]) + LOAD)))
+        vector(update-in(a.0 [here b.good] \(_ + b.n)) assoc(a.1 i nil)) a)))
+  take-on =: (fn [a i] if((nil?(get(a.1 i)) && (get-in(a.0 [here here]) > (2 * LOAD))) vector(update-in(a.0 [here here] \(_ - LOAD)) assoc(a.1 i hash-map("good" here "n" LOAD))) a))
+  =>: reduce(take-on reduce(drop vector(stock bays) [0 1]) [0 1])
+
+# One truck a tick later, with the stock: [truck, stock]. It keeps behind the one before it, and waits for a mech that stands in its way.
+defn step-truck(s dt all stock u):
+  gap =: ahead-by(u.p get(STOPS u.to) u.dir)
+  gap =: if((gap > (RING - 6)) 0 gap)
+  others =: map(\(ahead-by(u.p _.p u.dir) - LONG) filter(\((_.dir == u.dir) && (_.n != u.n) && alive?(_)) all))
+  free =: max(0 apply(min gap others))
+  eye =: road-at((u.p + (u.dir * 9)))
+  blocked =: some(\(hyp((_.x - eye.0) (_.z - eye.1)) < 7) if(s.foe conj(s.mechs s.foe) s.mechs))
+  goal =: if((blocked || (u.wait > 0)) 0 min(FAST sqrt((6 * free))))
+  v =: max(0 (u.v + clamp((goal - u.v) (-12 * dt) (4 * dt))))
+  u2 =: posed(s.heights assoc(u "v" v "p" mod((u.p + (u.dir * v * dt)) RING) "roll" (u.roll + ((v * dt) / 0.45)) "wait" max(0 (u.wait - dt))))
+  =>: cond(
+        ((u.wait > 1.5) && (u2.wait <= 1.5)) let([d deal(stock u.to u.bays)] vector(assoc(u2 "bays" d.1) d.0))
+        ((u.wait > 0) && (u2.wait == 0)) vector(assoc(u2 "to" next-town(u.to u.dir) "p" (u2.p + (u.dir * 0.01))) stock)
+        ((u.wait == 0) && (gap < 0.8) && (v < 1)) vector(assoc(u2 "wait" 3 "v" 0) stock)
+        true vector(u2 stock))
+
+# ---- the towns' work ----
+
+defn new-trade(hs): hash-map("stock" [[60 20 40] [30 60 15] [15 40 60]] "trucks" mapv(partial(new-truck hs) range(TRUCKS)) "build" 0 "lost" 0)
+
+defn on-roads(hs): assoc(new-trade(hs) "road" road-of(hs))
+
+defn short?(goods i): boolean(some(\((_ != i) && (get(goods _) <= 0)) range(3)))
+defn work(dt i goods):
+  gain =: YIELD * if(short?(goods i) 0.3 1)
+  =>: mapv(\(clamp((get(goods _) + (dt * if((_ == i) gain (- NEEDS)))) 0 FULL)) range(3))
+
+# The first block of a town that is missing and has something to stand on: [house, block], or nil.
+defn missing(s town):
+  who =: if(s.foe conj(s.mechs s.foe) s.mechs)
+  clear =: (fn [h] not(some(\(hyp((_.x - h.at.0) (_.z - h.at.2)) < (h.r + 4)) who)))
+  gap =: (fn [h] let([flat (h.nx * h.nz)] first(filter(\((get(h.hp _) <= 0) && ((_ < flat) || (get(h.hp (_ - flat)) > 0))) range(count(h.hp))))))
+  =>: first(for([n range(count(s.town.houses)) :let [h get(s.town.houses n)] :when ((h.town == town) && some(zero? h.hp) && clear(h)) :let [i gap(h)] :when i] vector(n i)))
+
+# Builders put up one block at a time, from the ground, and clear away what lies about.
+defn rebuild-one(s town):
+  m =: if(((get-in(s.trade.stock [town 0]) > 6) && ((s.t - get(s.town.struck town)) > QUIET)) missing(s town) nil)
+  =>: if(nil?(m) s
+        let([h get(s.town.houses m.0) kind get(h.kinds m.1) at block-at(h m.1) near (fn [r] (hyp((r.at.0 - h.at.0) (r.at.2 - h.at.2)) < (h.r + 8))) gone set(take(3 filter(near s.town.rubble)))]
+          assoc(s "town" town-of(assoc(s.town "houses" assoc-in(s.town.houses [m.0 "hp" m.1] get(BEARS kind)) "rubble" filterv(\(not(contains?(gone _))) s.town.rubble)) [town 3])
+            "trade" update-in(s.trade ["stock" town 0] \(_ - BRICKS))
+            "dust" vec(take-last(150 concat(s.dust puffs(v3-sub(at [0 1.6 0]) 6 2 1.1 0.9 0.4)))))))
+
+# ---- a tick later: [state effects...] ----
+
+BUILD-EVERY =: 0.9
+defn step-trade(s dt):
+  t =: s.trade
+  stock =: vec(map-indexed(partial(work dt) t.stock))
+  driven =: reduce((fn [a u] if(alive?(u) let([r step-truck(s dt t.trucks a.1 u)] vector(conj(a.0 r.0) r.1)) vector(conj(a.0 step-wreck(s.heights dt u)) a.1))) vector([] stock) t.trucks)
+  stamps =: stamps-of(s)
+  hit =: if((empty?(s.bursts) && empty?(stamps)) driven.0 mapv(partial(hurt-truck s.bursts stamps) driven.0))
+  lost =: filterv(\(_.dead == 0) hit)
+  fuel =: for([u lost k range(2) :when ((get(u.bays k) || {}).good == 2)] let([p get(u.parts (k + 1))] v3(p.0 (p.1 + 1.5) p.2)))
+  # A lost one is made good at its town after a while.
+  back =: mapv(\(if((_.dead && (_.dead > 25)) new-truck(s.heights _.n) _)) hit)
+  build =: t.build + dt
+  s2 =: assoc(s "trade" assoc(t "stock" driven.1 "trucks" back "build" if((build > BUILD-EVERY) 0 build) "lost" (t.lost + count(lost)))
+          "shells" if(empty?(fuel) s.shells vec(concat(s.shells map(fuel-burst fuel))))
+          "waves" if(empty?(lost) s.waves vec(concat(s.waves map(\(wave-of(body-at(_) 0.15 3.4 true)) lost)))))
+  s3 =: if((build > BUILD-EVERY) reduce(rebuild-one s2 range(3)) s2)
+  =>: if(empty?(lost) vector(s3) vector(s3 {"sound" "boom" "pitch" 1.1 "volume" 0.5}))
+
+# A trailer that is hit counts as much as the cab.
+defn hurt-truck(bursts stamps u):
+  if alive?(u):
+    then:
+      worst =: first(filter(\(let([p get(u.parts _) h hurt-troop(bursts stamps assoc(u "x" p.0 "y" p.1 "z" p.2))] ((h.hp < u.hp) || h.dead))) range(3)))
+      p =: if(worst get(u.parts worst) nil)
+      =>: if(nil?(p) u merge(hurt-troop(bursts stamps assoc(u "x" p.0 "y" p.1 "z" p.2)) {"x" u.x "y" u.y "z" u.z}))
+    else: u
+
+# What the raiders may shoot at: the trucks that are near the fight.
+defn truck-marks(s):
+  m =: first(s.mechs)
+  =>: map(\(vector(_.id body-at(_) 1)) filter(\(alive?(_) && (hyp((_.x - m.x) (_.z - m.z)) < 130)) (get(s.trade "trucks") || [])))
+
+# ---- looking at it ----
+
+# What the button shows one after another: a truck on its way, then the towns, then the mech again.
+VIEWS =:: [看車隊, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看機甲]
+SEEN =:: [null, 2, 1, 0]
+defn watched-truck(s): first(filter(alive? s.trade.trucks)) || first(s.trade.trucks)
+defn trade-eye(s):
+  town =: get(SEEN s.seen)
+  =>: if(town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
+# Behind a truck the camera goes over the road as well, or a house would stand before it.
+defn behind-truck(s):
+  u =: watched-truck(s)
+  c =: s.cam
+  p =: road-at((u.p - (u.dir * (6 + (c.dist * clojure::math/cos(c.pitch))))))
+  at =: trade-eye(s)
+  =>: hash-map("camera3d" v3(p.0 max((at.1 + (c.dist * clojure::math/sin(c.pitch))) (ground(s.heights p.0 p.1) + 1.5)) p.1) "target" at "fov" 42 "near" 0.4 "far" 3600 "sky" sky-of(s) "fog" HAZE)
+defn trade-commands(s ui in):
+  on =: s.watch == "trade"
+  n =: if(on ((s.seen || 0) + 1) 0)
+  =>: if(not(asked?(ui in "trade" ",")) s
+        cond((n > 3) see(assoc(s "seen" 0) false)
+          (n == 0) assoc(s "watch" "trade" "seen" 0 "cam" assoc(s.cam "dist" 34 "pitch" 0.3))
+          true assoc(s "seen" n "cam" assoc(s.cam "dist" 95 "pitch" 0.45))))

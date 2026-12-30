@@ -54,6 +54,10 @@ shoots at them, and so do the ship and the clock turrets. When the last one is b
 There is a town by the yard, and all of it can come down. Shells stop at its walls, so it is cover too; a mech goes through the houses, the
 troops drive round them, and the fuel tanks blow up. Start over puts it up again.
 
+Two more towns lie 250 metres out, and a ring road joins the three. The dock town makes steel, 青苗鎮 grows food and 黑井鎮 pumps fuel. Six trucks go round
+by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
+The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town.
+
 Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
 and stands more, wren gets faster, rivet hits harder and drift hangs lighter. The one you fight has a level too.
 
@@ -114,6 +118,9 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/71-town.ys` is the town. A house is a stack of blocks of four metres, each with what it can bear. A block stays up when there is one
   below it, or below the one beside it; otherwise it falls. `src/72-town-view.ys` has the blocks' meshes, and what stands is drawn from
   lists that are made anew only when something breaks.
+- `src/73-trade.ys` is the road, the trucks and what the towns make, need and build. A truck has no route: it always goes on round the ring, leaves a
+  load where it is scarcer than at the other town that needs it, and takes what is made there. Where a truck is follows from one number, how
+  far along the road it is, and its trailers are the same number a little less. `src/74-trade-view.ys` draws it.
 - `src/59-moult.ys` has everything the insect house grows, and `src/46-grub.ys` the caterpillar's wave.
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
@@ -124,7 +131,7 @@ makers side by side: put one together from the pieces of several there and take 
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
 `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
-`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, and `tests/bench.ys` checks that a
+`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, and `tests/bench.ys` checks that a
 part's joints stay where the bones end.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).
