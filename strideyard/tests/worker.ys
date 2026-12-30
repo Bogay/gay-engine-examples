@@ -1,0 +1,95 @@
+!ys-0
+
+# The small machine cuts trees, puts the logs on its back and sells them at the sawmill, and new trees grow.
+
+started =: test-init(1)
+mini =: test-idle(test-step(test-idle(started 5) {"pressed" ["["]}) 2)
+hand =: \(first(_.mechs))
+put-at =: (fn [s x z yaw] assoc(s "mechs" vector(assoc(settle(assoc(hand(s) "x" x "z" z "yaw" yaw "aim" yaw "head" yaw "wy" yaw "vx" 0 "vz" 0) s.heights) "way" 0))))
+
+# In front of a tree it knows what to do, and does it all by itself.
+first-tree =: nearest-tree(mini hand(mini))
+tree0 =: get(mini.trees first-tree)
+by-tree =: put-at(mini tree0.at.0 (tree0.at.2 - 1.6) 0)
+steps =: vec(take(45 iterate(\(test-idle(_ 10)) by-tree)))
+doing =: mapv(first partition-by(identity keep(\(_.wood.act.do) steps)))
+sawing =: first(filter(\(let([a _.wood.act] (boolean(a) && (a.do == "saw") && (a.t > 0.8)))) steps))
+lifting =: first(filter(\(let([a _.wood.act] (boolean(a) && (a.do == "lift") && (a.t > 0.9)))) steps))
+loaded =: first(filter(\(count(_.wood.rack) == 1) steps))
+hands-off =: mapv(\(v3-dist(last(_.pts) _.mark)) hand(sawing).arms)
+taken =: get(loaded.trees first-tree)
+
+# The player walks off: with the saw half through nothing has happened to the tree, and what is in its hands isn't lost.
+off-early =: test-idle(test-step(sawing {"keys" ["w"]}) 5)
+off-late =: test-idle(test-step(lifting {"keys" ["w"]}) 90)
+
+# A full rack goes to the sawmill, and every log is paid for once.
+full =: assoc-in(assoc-in(mini ["wood" "rack"] vec(repeat(4 {"size" 1}))) ["purse" "coins"] 0)
+at-mill =: put-at(full MILL-AT.0 (MILL-AT.1 - (MILL-R + 1.9)) 0)
+sold =: test-idle(at-mill 260)
+sawn =: test-idle(sold 600)
+
+# The key and a tap.
+quiet =: assoc(mini "auto" false "wood" new-wood())
+keyed =: test-step(quiet {"pressed" ["e"]})
+keyed-full =: test-step(assoc(full "auto" false) {"pressed" ["e"]})
+spot =: cam3-project(camera(by-tree) v3-add(tree0.at v3(0 (1.9 * tree0.size) 0)) SW SH)
+tapped =: tap-wood(assoc(by-tree "auto" false) spot.0 spot.1)
+told =: get-in(tapped.0 ["wood" "job"])
+
+# A tree grows back, and stands where a tree can be cut again.
+regrown =: last(take(260 iterate(\(grow-woods(_ 0.5)) loaded)))
+again =: get(regrown.trees first-tree)
+
+# Back into the big one, with all it had.
+geared =: test-step(started {"pressed" ["="]})
+left-it =: test-step(geared {"pressed" ["["]})
+back =: test-step(left-it {"pressed" ["["]})
+from-each =: mapv(\(let([a test-step(test-step(started {"pressed" vector(str(_))}) {"pressed" ["["]}) b test-idle(test-step(a {"pressed" ["["]}) 3)] vector(a.mode b.mode (b.gun != "seat")))) range(1 9))
+to-each =: mapv(\(let([b test-idle(test-step(mini {"pressed" vector(str(_))}) 3)] vector(b.mode boolean(b.wood.job) (b.gun != "seat")))) range(1 9))
+# With other parts on it, those are there again too.
+dressed-up =: test-run(started mapv(\(hash-map("pressed" vector(_))) ["2" "l" "h" "r" "n"]))
+undressed =: test-step(test-step(dressed-up {"pressed" ["["]}) {"pressed" ["["]})
+worn-by =: \(vector(_.mode _.gun _.arm _.part _.hands hand(_).gun hand(_).part count(hand(_).arms)))
+
+# Parts from the bench go on the big one, whoever is in the yard.
+defn from-bench(item): on-to-yard(assoc(lifting "kept" left-it.kept "bench" nil) hash-map("at" first(filter(\(get(BENCH _).id == item) range(count(BENCH)))) "show" "one" "who" "rock" "level" 1 "make" house("rock")))
+clawed =: from-bench("claw")
+legged =: from-bench("heavy")
+
+mid-change =: test-idle(test-step(lifting {"pressed" ["1"]}) 5)
+
+# Everything that is drawn has a mesh made for it.
+ready-made =: set(map(\(get(_ "mesh-make")) concat(all-meshes() weather-meshes() salvage-meshes() mine-meshes() wood-meshes() brood-meshes() mapcat(build mapcat(with-kits mech-keys(hand(mini)))))))
+bare =: remove(\(contains?(ready-made _)) keep(\(_.mesh) mapcat(\(first(view(_)).group) vector(mini sawing sold))))
+
+=>: check(
+  expect("it is one small machine in a seat" [mini.mode count(mini.mechs) hand(mini).kind hand(mini).gun] [WORK 1 "work" "seat"])
+  expect("it does the whole of it in order" doing ["saw" "fall" "trim" "lift"])
+  truthy(str("both hands are on the trunk, off by " hands-off.0 " and " hands-off.1) \(_ < 0.45) apply(max hands-off))
+  truthy("it squats to saw" \(_ > 0.05) (hand(by-tree).y - hand(sawing).y))
+  expect("the log is on its back" [count(loaded.wood.rack) loaded.wood.act] [1 nil])
+  expect("a stump and a small tree are left" [count(loaded.wood.stumps) taken.young (taken.size < tree0.size)] [1 true true])
+  expect("no tree is lost" count(loaded.trees) count(mini.trees))
+  expect("the small one can't be cut" fellable?(loaded first-tree) false)
+  expect("walking off leaves the tree" [off-early.wood.act get-in(off-early.trees [first-tree "down"]) off-early.auto] [nil get-in(sawing.trees [first-tree "down"]) false])
+  expect("but a log in its hands is still put away" [off-late.wood.act count(off-late.wood.rack)] [nil 1])
+  expect("it brings four to the sawmill" [set-wood-job(at-mill false).wood.job.do count(sold.wood.rack) sold.wood.sold] ["sell" 0 4])
+  expect("and is paid for four" sold.purse.coins (4 * wood-price(1)))
+  expect("they all go through the saw" [count(sawn.wood.ramp) sawn.wood.belt] [0 nil])
+  truthy("and there are more planks" \(_ > full.wood.planks) sawn.wood.planks)
+  expect("the key takes the nearest tree" [keyed.wood.order.do keyed.wood.order.tree] vector("cut" nearest-tree(quiet hand(quiet))))
+  expect("or the sawmill when the rack is full" keyed-full.wood.order.do "sell")
+  expect("a tap picks that tree" [tapped.1 told.do told.tree] vector(true "cut" first-tree))
+  expect("the tree is as high as before after a while" [again.size again.young fellable?(regrown first-tree)] vector(tree0.size false true))
+  expect("and the stump is gone" regrown.wood.stumps [])
+  expect("the small one leaves the gear at home" left-it.gear.on {})
+  expect("and the big one has it again" [back.mode back.gear.on] [geared.mode geared.gear.on])
+  expect("back into the one it was before" from-each mapv(\(vector(WORK (_ - 1) true)) range(1 9)))
+  expect("or into any other" to-each mapv(\(vector((_ - 1) false true)) range(1 9)))
+  expect("so are its gun, arms and legs" worn-by(undressed) worn-by(dressed-up))
+  expect("a claw from the bench goes on the big one, with its gear" [(clawed.mode == WORK) clawed.gear.on clawed.wood.act count(clawed.wood.rack) hand(clawed).kind] [false geared.gear.on nil 1 "box"])
+  expect("and there is nothing left at home to lose it to" test-step(test-step(clawed {"pressed" ["["]}) {"pressed" ["["]}).gear.on geared.gear.on)
+  expect("so does a leg" [legged.mode hand(legged).part legged.wood.act] [1 "heavy" nil])
+  expect("a log isn't lost by that either" [mid-change.wood.act count(mid-change.wood.rack)] [nil 1])
+  expect("no part of it lacks a mesh" set(remove(\(contains?(set(["cube" "cylinder" "sphere" "yard" "land" "crane"]) _)) bare)) set([])))

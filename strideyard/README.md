@@ -54,6 +54,11 @@ five blades. A hopper with ore in it wakes them: they gather round the mech, and
 bangs send them running. Click one and the claw comes down on it: what it had eaten falls out, with the crystal it grew, and a mech that walks over it picks
 it up. New ones come out of the ground after a while.
 
+[ gets you out of the big mech and into a small one, four metres high with an open seat, and back again. It works in the woods: one hand holds a tree while the
+other saws through it, then it takes the branches off, lifts the log over its head on to the rack on its back, and brings four of them to the sawmill by the
+town, which pays for them. Trees that lie about after a fight will do as well. Click a tree or the sawmill to send it there, or press E for the nearest tree (the
+sawmill, once the rack is full); W A S D takes over. A small tree grows beside every stump. What the big mech carried waits for it at home.
+
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
 its turns. 9 switches the lift off: it sinks, stops, unfolds 18 legs from bow to stern, sinks onto them and walks, and 9 again takes it up. Its small guns shoot at
@@ -136,6 +141,8 @@ makers side by side: put one together from the pieces of several there and take 
   `src/66-land-view.ys` what stands on it: woods, the cranes that built the ship, and a town.
 - `src/93-hulls.ys` has the hulls for two, four and eight legs and the centipede's armour; `src/94-turrets.ys` the twin gun, the giant
   gun and the ring gun. `tests/tops.ys` checks that every hull and gun has its meshes and its lamps.
+- `src/95-worker.ys` is the small machine's work and the sawmill, `src/96-worker-view.ys` how both look. Its hands follow points on the wood, and the wood goes
+  where they take it. `tests/worker.ys` lets it cut, load and sell.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast
   that slides into each. `src/68-ship-battery.ys` has the many small guns, and what may not be in their line.
@@ -169,7 +176,7 @@ makers side by side: put one together from the pieces of several there and take 
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
 `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
-`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, `tests/rail.ys` the train for five, and `tests/bench.ys` checks that a
+`tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/ship-aim.ys` shoots with the ship, `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, `tests/rail.ys` the train for five, and `tests/bench.ys` checks that a
 part's joints stay where the bones end.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).
