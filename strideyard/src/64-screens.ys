@@ -1,0 +1,76 @@
+!ys-0
+
+# The two small screens beside the window of every cockpit, as a bus has them: what stands behind the mech, turned round like a
+# mirror so what is on the left is on the left, and what its hands and feet do below. Each shows what a camera on the hull sees.
+# A camera sends ten pictures a second, the two in turn, so the yard is drawn once more at every third tick only, small and
+# without shadows.
+
+SCREEN-W =: 288
+SCREEN-H =: 180
+SENDS-EVERY =: 6
+# Where they hang, seen from the seat: beside the window, over the instruments, turned to the pilot.
+SCREENS =:: {back: [0.57, 0.105, 0.87, 0.3], hands: [-0.57, 0.105, 0.87, -0.3]}
+SCREEN-WIDE =: 0.3
+
+defn monitor(): name-mesh("monitor" vector(boxy(0.335 0.225 0.035 0.02 CHAR-LOW [0 0 0.022]) boxy(0.335 0.024 0.05 0.008 CHAR [0 0.105 0.005]) boxy(0.335 0.024 0.05 0.008 CHAR [0 -0.105 0.005]) boxy(0.05 0.014 0.01 0.004 SAFETY [0.12 -0.105 -0.023]) boxy(0.07 0.2 0.05 0.015 CHAR [0 -0.12 0.05]) boxy(0.14 0.04 0.07 0.012 SAFETY [0 -0.2 0.05])))
+
+# ---- the cameras on the hull: [where, what they look at, how wide, what is up in the picture] ----
+
+defn body-mat(m): if(armed?(m) turret-mat(m) m.mat)
+# Between the first two hands; nil without any.
+defn working-at(m):
+  ends =: mapv(\(last(_.pts)) filter(\(seq(_.pts)) take(2 m.arms)))
+  =>: if(seq(ends) v3-scale(reduce(v3-add ends) (1 / count(ends))) nil)
+# How far before the seat and behind it the cameras are, past whatever each body carries there.
+CAMERAS =:: {seat: [1.7, 2.3], torso: [3.1, 4.2], twin: [2.6, 3], giant: [3.4, 6], rings: [3, 5], mantis: [2.4, 5], none: [4.4, 3]}
+# The one for the hands never looks back, so ahead is always up in its picture.
+defn eye-of(m id):
+  seat =: m4-apply(cabin-mat(m) [0 0 0])
+  yaw =: cabin-yaw(m)
+  f =: v3(clojure::math/sin(yaw) 0 clojure::math/cos(yaw))
+  out =: get(CAMERAS m.gun [2.5 3])
+  if (id == "back"):
+    then: vector(v3-add(seat v3-add(v3-scale(f (- out.1)) [0 0.9 0])) v3-add(seat v3-add(v3-scale(f (-10 - out.1)) [0 -1.4 0])) 66)
+    else:
+      at =: working-at(m) || v3-add(v3(m.x (seat.1 - 3) m.z) v3-scale(f 2.5))
+      from =: v3-add(seat v3-add(v3-scale(f out.0) [0 0.5 0]))
+      =>: vector(from v3-add(at v3-scale(f max(0.4 (0.6 - v3-dot(v3-sub(at from) f))))) 66 v3-add(f [0 1 0]))
+
+# The yard as the camera shows it. So small a picture leaves out what is too far to make out and how trees bend, and the one for the hands, which
+# looks at the ground, also what flies or drives by.
+defn picture-of(s id):
+  m =: first(s.mechs)
+  e =: eye-of(m id)
+  far =: if((id == "back") 90 30)
+  near? =: (fn [at] (hyp((m.x - at.0) (m.z - at.1)) < far))
+  cam =: merge(camera(s) hash-map("camera3d" e.0 "target" e.1 "up" (e.3 || [0 1 0]) "fov" e.2 "near" 0.1))
+  yard =: concat(vector(cam dissoc(sun-of(s) "shadows") {"mesh" "yard" "pos" [-150 0 -150] "color" "#a98a62"} trees(assoc(s "waves" []))) draw-land(s) draw-town(s)
+            if((near?(MINE-AT) || (m.tool == "drill")) draw-mine(s) []) if((near?(MILL-AT) || worker?(m)) draw-wood(s) []) if(near?(FARM-AT) draw-farm(s) []))
+  moves =: concat(mapcat(partial(draw-mech s.heights) s.mechs) if(s.foe draw-mech(s.heights s.foe) []) draw-troops(s) prints(s) dust(s) shells(s) bursts(s))
+  =>: vec(concat(yard moves if((id == "back") concat(draw-trade(s) draw-rail(s) draw-brood(s) draw-fort(s) draw-gear(s) draw-ship(s)) [])))
+
+# n: ticks since somebody sat down.
+defn step-screens(s):
+  was =: s.screens || {"n" 0}
+  k =: mod(was.n SENDS-EVERY)
+  id =: cond((k == 0) "hands" ((k == quot(SENDS-EVERY 2)) || nil?(was.back)) "back" true nil)
+  next =: assoc(was "n" (was.n + 1))
+  =>: cond(not(s.inside) if(s.screens dissoc(s "screens") s) id assoc(s "screens" assoc(next id picture-of(s id))) true assoc(s "screens" next))
+
+defn screen-feeds(s):
+  on =: filterv(\(get(s.screens _)) ["back" "hands"])
+  =>: if(s.inside mapv(\(hash-map("canvas" str("screen-" _) "size" vector(SCREEN-W SCREEN-H) "background" "#0a0e10" "draw" get(s.screens _))) on) [])
+
+# Both on the glass side of the room, and before the posts of an open cage; a: the cabin.
+defn draw-screens(s):
+  m =: first(s.mechs)
+  a =: cabin-mat(m)
+  near =: if((m.gun == "seat") 0.7 1)
+  one =:
+    fn [id]:
+      p =: get(SCREENS id)
+      at =: m4-mul(a m4-compose(v3-scale(v3(p.0 p.1 p.2) near) vector(-0.12 p.3 0) near))
+      glass =: m4-scale(vector((SCREEN-WIDE * if((id == "back") -1 1)) (SCREEN-WIDE * 0.625) 0.004))
+      lit =: get(s.screens id) && (s.pilot.on > 0.7)
+      =>: vec(cons(hash-map("mesh" "monitor" "matrix" at "fog" false) if(lit vector(hash-map("mesh" "cube" "matrix" m4-mul(at glass) "texture" str("screen-" id) "filter" "linear" "color" [0.92 0.96 0.94] "unlit" true "fog" false)) [])))
+  =>: vec(mapcat(one ["back" "hands"]))
