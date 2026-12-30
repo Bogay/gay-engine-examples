@@ -49,7 +49,7 @@ defn draw-leg(m i):
 
 defn knee-sinew(make a b side t):
   aside =: \(v3-add(_1 v3-scale(v3-norm(v3-cross(v3-sub(b a) side)) (_2 * t * 0.26))))
-  =>: case(make
+  =>: case(brand(make)
         "rock" piston(a b side (t * 0.13))
         "wren" mapcat(\(piston(aside(a _) aside(b _) side (t * 0.06))) [-1 1])
         "rivet" spring-at(a b side)
@@ -61,7 +61,8 @@ defn loose-leg(m l):
   one =: \(hash-map("mesh" "plate" "matrix" along(v3-lerp(_1 _2 _3) v3-lerp(_1 _2 (_3 + 0.01)) l.side)))
   glow =: \(hash-map("mesh" "sphere" "pos" _1 "scale" _2 "color" "#7fe4ff" "unlit" true))
   =>: vec(concat(vector(one(l.hip l.knee (0.3 * gap)) one(l.hip l.knee 0.75) one(l.knee l.ankle 0.27) one(l.knee l.ankle (0.76 * gap)))
-        if(m.lift vector(glow(l.knee 0.34) glow(v3-lerp(l.hip l.knee 0.02) 0.3) glow(v3-lerp(l.knee l.ankle 0.97) 0.24)) [])))
+        if(m.lift vector(glow(l.knee 0.34) glow(v3-lerp(l.hip l.knee 0.02) 0.3) glow(v3-lerp(l.knee l.ankle 0.97) 0.24)) [])
+        if((m.lift && ((part-of(m).level || 1) > 1)) mapv(\(hash-map("mesh" "halo" "matrix" longer(wide(along(_ v3-add(_ v3-sub(l.knee l.hip)) l.side) 1.3) 1.3))) if((part-of(m).level == 3) vector(l.knee v3-lerp(l.hip l.knee 0.5) v3-lerp(l.knee l.ankle 0.5)) vector(l.knee))) [])))
 
 defn wheel-at(foot l):
   a =: foot.yaw
@@ -74,11 +75,22 @@ defn draw-arm(m a): if(rigid?(a) draw-bones(m a) draw-chain(m a))
 
 # A part of a maker's arm, in its paint, and what glows on it.
 defn made-part(m name make at):
-  one =: hash-map("mesh" str(name "-" make) "matrix" at "texture" str("skin-" make) "repeat" true "filter" "linear")
-  =>: if((glows?(make) && lit?(m make)) vector(one hash-map("mesh" str("glow-" name "-" make) "matrix" at "unlit" true)) vector(one))
+  k =: brand(make)
+  g =: level-of(make)
+  lit =: lit?(m make)
+  one =: \(hash-map("mesh" _ "matrix" at "texture" str("skin-" k) "repeat" true "filter" "linear" "color" get-in(LIVERY [k (g - 1)])))
+  body =: vector(one(str(name "-" k)))
+  body =: if((glows?(make) && lit) conj(body hash-map("mesh" str("glow-" name "-" k) "matrix" at "unlit" true)) body)
+  =>: if(((g == 1) || contains?(NO-KIT name)) body
+        vec(concat(body mapv(\(one(str("kit" _ "-" name "-" k))) range(2 (g + 1)))
+          if(((g == 3) && lit) vector(hash-map("mesh" str("glow-kit3-" name "-" k) "matrix" at "unlit" true)) []))))
 
-defn glows?(make): (make == "wren") || (make == "drift")
-defn lit?(m make): nil?(m) || m.lift || (make != "drift")
+# The colour that a house's paint is given at each level: the best of each is seen from afar.
+LIVERY =:: {rock: ["#ffffff", "#d3dbe4", "#6f7886"], wren: ["#ffffff", "#cfe3ff", "#5f7fb0"], rivet: ["#ffffff", "#ffe0b0", "#ff9a78"], drift: ["#ffffff", "#ffd9f2", "#ff9fc4"]}
+NO-KIT =: set(["pile" "blade"])
+
+defn glows?(make): (brand(make) == "wren") || (brand(make) == "drift")
+defn lit?(m make): nil?(m) || m.lift || (brand(make) != "drift")
 
 defn draw-bones(m a):
   p =: arm-of(a)
@@ -100,7 +112,7 @@ defn sinew(make a up low):
   p =: arm-of(a)
   on =: \(m4-apply(up vector(_1 (_2 * p.up) _3)))
   under =: \(m4-apply(low vector(_1 (_2 * p.low) _3)))
-  =>: case(make
+  =>: case(brand(make)
         "rock" piston(on(0 0.24 -0.6) under(0 0.3 -0.72) a.bend 0.15)
         "wren" mapcat(\(piston(on((_ * 0.3) 0.55 -0.42) under((_ * 0.24) 0.2 -0.44) a.bend 0.055)) [-1 1])
         "rivet" spring-at(on(0 0.2 -0.62) under(0 0.26 -0.72) a.bend)
@@ -119,9 +131,9 @@ defn draw-hand(m a low hand):
   at =: assoc(low 12 hand.0 13 hand.1 14 hand.2)
   on =: \(m4-mul(at m4-translate(v3(0 _ 0))))
   t =: a.since
-  =>: case(a.make.2
-        "ram" concat(made-part(m "ram" "rock" at) made-part(m "pile" "rock" on(cond((a.do == "wind") (-0.6 * min(1 (t * 1.4))) (a.do == "strike") if(a.hurt 1.1 (min(1 (t * 5)) - 0.6)) true 0))))
-        "saw" concat(made-part(m "saw" "rivet" at) made-part(m "blade" "rivet" m4-mul(on(0.55) m4-compose([0 0 0] vector((t * if((a.do == "rest") 3 38)) 0 0)))))
+  =>: case(made-of(a.make.2).root
+        "ram" concat(made-part(m "ram" a.make.2 at) made-part(m "pile" a.make.2 on(cond((a.do == "wind") (-0.6 * min(1 (t * 1.4))) (a.do == "strike") if(a.hurt 1.1 (min(1 (t * 5)) - 0.6)) true 0))))
+        "saw" concat(made-part(m "saw" a.make.2 at) made-part(m "blade" a.make.2 m4-mul(on(0.55) m4-compose([0 0 0] vector((t * if((a.do == "rest") 3 38)) 0 0)))))
         mapcat(\(made-part(m "finger" a.make.2 finger-at(low hand a.grip _))) range(3)))
 
 # Three fingers round the wrist, that lean in as the claw shuts.
@@ -275,7 +287,7 @@ SHELLS =:: {rock: [1.6, "#fff0c0", "#ffa040"], wren: [1, "#d8fffb", "#40e8e0"], 
 
 defn draw-shell(b):
   tail =: v3-sub(b.at v3-scale(b.dir min(b.gone (b.r * 14))))
-  look =: get(SHELLS b.make) || SHELLS.rock
+  look =: get(SHELLS if(b.make brand(b.make))) || SHELLS.rock
   =>: vector(hash-map("mesh" "sphere" "pos" b.at "scale" (b.r * look.0) "color" look.1 "unlit" true)
         hash-map("ribbon" vec(concat(tail b.at)) "widths" vector(0 (b.r * 1.8)) "color" look.2 "blend" "add"))
 
@@ -356,11 +368,12 @@ defn cockpit-hud(s):
   z =: if(can-fire?(m) muzzle(m) nil)
   hit =: if(z cam3-project(cam v3-add(z.at v3-scale(z.dir 60)) SW SH) nil)
   a =: cabin-mat(m)
-  name =: (fn [b] named(cam a b))
+  ink =: get-in(CABINS [brand(seat-of(m)) 0])
+  name =: (fn [b] named(cam a b ink))
   p =: s.pilot
   =>: vec(concat(
         vector({"rect" [470 269 7 2] "color" "#ffffffc0"} {"rect" [483 269 7 2] "color" "#ffffffc0"} {"rect" [479 260 2 7] "color" "#ffffffc0"} {"rect" [479 273 2 7] "color" "#ffffffc0"})
-        if(hit vector(hash-map("circle" vector(hit.0 hit.1 13) "color" if((m.load > 0) "#ff9a4dd0" "#8ff0b0d0") "fill" false "line" 2)) [])
+        if(hit vector(hash-map("circle" vector(hit.0 hit.1 13) "color" if((m.load > 0) "#ff9a4dd0" str(ink "d0")) "fill" false "line" 2)) [])
         if((p.on > 1.1) mapcat(name cockpit-bars(m tune(m s.knobs))) [])
         hurt-glass(s) fight-hud(s)
         if((p.on < 0.5) vector(hash-map("rect" vector(0 0 SW SH) "color" vector(0.02 0.025 0.03 (1 - (p.on * 2))))) [])
@@ -394,9 +407,9 @@ defn tag(cam m name color):
         {"rect" vector((at.0 - 31) (max(78 at.1) + 1) (62 * (m.balance || 1)) 4) "color" color}
         hash-map("text" name "x" at.0 "y" (max(78 at.1) - 17) "size" 12 "align" "center" "font" "ui" "color" "#ffffff")) [])
 
-defn named(cam a b):
+defn named(cam a b ink):
   at =: cam3-project(cam m4-apply(a v3(-0.285 (b.1 - 0.341) 0.89)) SW SH)
-  =>: if(at vector(label(b.0 at.0 (at.1 - 6) "#9fe8c0" 11)) [])
+  =>: if(at vector(label(b.0 at.0 (at.1 - 6) ink 11)) [])
 
 defn yard-hud(s):
   vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 346] "color" "#10141cb0"}

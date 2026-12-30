@@ -31,6 +31,9 @@ M gives the whole mech to another maker, and in the end mixes them. There are fo
 | 鏽釘工坊 (rivet) | nothing but the others' own parts | a saw for a hand |
 | 浮光研究所 (drift) | heavy legs, wheels | legs of loose plates, tentacles |
 
+Every part comes in three levels, and U raises all of them. Each house gets better at what it is good at: rock carries
+and stands more, wren gets faster, rivet hits harder and drift hangs lighter. The one you fight has a level too.
+
 Where a maker has no such part, another one's stays on. P opens the bench, where each part stands alone or from all
 makers side by side: put one together from the pieces of several there and take it out to the yard.
 
@@ -72,6 +75,9 @@ makers side by side: put one together from the pieces of several there and take 
   (`MAKERS` and `SELLS` in `src/10-parts.ys`, meshes in `src/52-fine.ys` to `src/54-legs.ys`). Each piece of an arm or
   a leg can be another maker's; their numbers mix, and the walk, the shots and the blows read the result.
 - `src/56-bodies.ys` builds a mesh when a mech first wears it, so the game doesn't start with all of them.
+- A level changes the numbers by `GROWTH` (`src/10-parts.ys`) and puts a kit on the part, a mesh of its own from
+  `src/57-levels.ys`. The part itself is the same for all three.
+- `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
 - `assets/skin-*.png` is the makers' paint, made by `tools/strideyard_skins.py`.
 - The view only draws the pose that these worked out.

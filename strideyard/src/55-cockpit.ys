@@ -76,24 +76,8 @@ defn cockpit-side(k):
     boxy(0.05 0.05 0.05 0.01 HULL v3((k * 0.8) -0.42 0.43))
     boxy(0.05 0.05 0.05 0.01 HULL v3((k * 0.9) -0.42 0.43))
     rod(0.03 1.5 DARK v3((k * 0.9) 0.46 0.0) "z")
-    boxy(0.36 0.22 0.07 0.03 TRIM v3((k * 0.43) -0.35 0.95))
-    boxy(0.32 0.18 0.02 0.005 [0.006 0.012 0.012] v3((k * 0.43) -0.35 0.91))
 
-defn cockpit-meshes():
-  =>: vector(
-        name-mesh("cockpit" vec(concat(cockpit-side(1) cockpit-side(-1) vector(
-          bar([-0.82 0.58 0.86] [0.82 0.58 0.86] 0.12 0.12 SHELL)
-          bar([-0.98 -0.47 1.02] [0.98 -0.47 1.02] 0.12 0.16 SHELL)
-          boxy(1.9 0.05 1.8 0.02 TRIM [0 0.68 -0.05])
-          boxy(2.0 0.6 0.3 0.05 TRIM [0 -0.85 1.0])
-          boxy(2.2 0.05 2.0 0.02 DARK [0 -1.15 0])
-          boxy(2.2 1.9 0.08 0.03 TRIM [0 -0.2 -0.98])
-          boxy(0.4 0.22 0.07 0.03 TRIM [0 -0.35 0.95])
-          boxy(0.36 0.18 0.02 0.005 [0.006 0.012 0.012] [0 -0.35 0.91])
-          rod(0.012 0.2 STEEL [-0.225 -0.36 0.95] "y") rod(0.012 0.2 STEEL [0.225 -0.36 0.95] "y")
-          boxy(0.5 0.07 0.2 0.02 DARK [0 0.53 0.75])))))
-        name-mesh("lever" vector(rod(0.018 0.3 STEEL [0 0.15 0] "y") boxy(0.055 0.13 0.06 0.018 RUBBER [0 0.32 0]) boxy(0.03 0.03 0.02 0.006 [0.6 0.06 0.03] [0 0.37 -0.03]) rod(0.05 0.04 DARK [0 0 0] "y")))
-        name-mesh("charm" vector(rod(0.003 0.1 HULL [0 -0.05 0] "y") boxy(0.055 0.085 0.016 0.008 [0.5 0.03 0.03] [0 -0.14 0]) boxy(0.05 0.012 0.02 0.003 [0.7 0.5 0.12] [0 -0.112 0]) boxy(0.018 0.04 0.02 0.003 [0.75 0.68 0.5] [0 -0.145 0]))))
+defn lever(): name-mesh("lever" vector(rod(0.018 0.3 STEEL [0 0.15 0] "y") boxy(0.055 0.13 0.06 0.018 RUBBER [0 0.32 0]) boxy(0.03 0.03 0.02 0.006 [0.6 0.06 0.03] [0 0.37 -0.03]) rod(0.05 0.04 DARK [0 0 0] "y")))
 
 # ---- what is drawn: the room, its levers and its three screens ----
 
@@ -129,18 +113,33 @@ defn cockpit-bars(m u):
         vector("裝填" -0.022 if(armed?(m) (1 - clamp((m.load / get(gun-of(m) "reload")) 0 1)) 0) if((m.load > 0) AMBER GREEN))
         vector("平衡" -0.066 (m.balance || 1) cond(((m.balance || 1) < 0.35) RED ((m.balance || 1) < 0.7) AMBER true GREEN)))
 
+# A better cabin has more lights: a row on both sides that runs, and on the best a bar over the window.
+defn better-seat(a g t):
+  lamp =: (fn [x y z w h color] hash-map("mesh" "cube" "matrix" m4-mul(a m4-compose(v3(x y z) [0 0 0] vector(w h 0.006))) "color" color "unlit" true "fog" false))
+  row =: \(lamp(_1 (-0.3 - (_2 * 0.022)) 0.905 0.035 0.01 if((mod((_2 + (t * 5)) 5) < 1.5) GREEN "#24433a")))
+  =>: cond((g == 1) [] true vec(concat(mapcat(\(vector(row(0.655 _) row(-0.655 _))) range(5)) if((g == 3) mapv(\(lamp(((_ - 5.5) * 0.08) 0.505 0.79 0.06 0.014 if((mod((_ + (t * 6)) 12) < 3) AMBER GREEN))) range(12)) []))))
+
+defn seat-of(m): first(make-for(m.make "seat" 0))
+
 defn draw-cockpit(mechs p u throttle):
   m =: first(mechs)
   a =: cabin-mat(m)
   # The screens come on one after another.
-  lit =: \(if((p.on > _1) _2 []))
+  seat =: seat-of(m)
+  k =: brand(seat)
+  look =: get(CABINS k)
+  # The screens are drawn in green, and each house has a light of its own.
+  tint =: hash-map("#5ee08a" look.0 "#24433a" look.1 "#152a24" look.2 "#3a6a58" look.1)
+  lit =: \(if((p.on > _1) mapv((fn [d] update-in(d ["color"] (fn [c] (get(tint c) || c)))) _2) []))
   aim =: clamp(wrap-angle(p.yaw - cabin-yaw(m)) -1 1)
   =>: vec(concat(vector(
-        hash-map("mesh" "cockpit" "matrix" a "fog" false)
+        hash-map("mesh" str("cockpit-" k) "matrix" a "fog" false "color" get-in(LIVERY [k (level-of(seat) - 1)]))
         hash-map("mesh" "lever" "matrix" m4-mul(a m4-compose([0.74 -0.44 0.62] vector((-0.35 + (throttle * 0.8)) 0 0))) "fog" false)
         hash-map("mesh" "lever" "matrix" m4-mul(a m4-compose([-0.74 -0.44 0.62] vector((p.pitch * -0.5) 0 (aim * -0.35)))) "fog" false)
-        hash-map("mesh" "charm" "matrix" m4-mul(a m4-compose([-0.3 0.52 0.78] vector(0 0 p.swing))) "fog" false)
-        hash-map("light3d" true "pos" m4-apply(a [0 0.3 0.1]) "color" "#ffdcb0" "range" 2.2 "energy" 1.1))
+        hash-map("mesh" str("charm-" k) "matrix" m4-mul(a m4-compose([-0.3 0.52 0.78] vector(0 0 p.swing))) "fog" false)
+        hash-map("light3d" true "pos" m4-apply(a [0 0.3 0.1]) "color" look.3 "range" 2.2 "energy" 1.1))
+      if(glows?(seat) vector(hash-map("mesh" str("glow-cockpit-" k) "matrix" a "unlit" true "fog" false)) [])
+      lit(1.4 better-seat(a level-of(seat) p.on))
       lit(0.5 feet-screen(a mechs)) lit(0.8 level-screen(a m))
       lit(1.1 mapcat(\(bar-on(a _.1 _.2 _.3)) cockpit-bars(m u)))))
 
