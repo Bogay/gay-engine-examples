@@ -1,0 +1,38 @@
+!ys-0
+
+# The hulls and guns that no maker sells: every one that a mech can wear has its meshes, and they fit where the bones and the shots are.
+
+defn names(ms): set(mapv(\(get(_ "mesh-make")) ms))
+always =: names(concat(all-meshes() brood-meshes()))
+start =: test-init(1)
+defn wearing(mode gun): test-idle(swap-gun(test-step(start {"pressed" vector(str(mode))}) gun) 2)
+defn seen(s): set(keep(\(_.mesh) mapcat(partial(draw-mech s.heights) s.mechs)))
+defn lacking(mode gun):
+  s =: wearing(mode gun)
+  there =: names(mapcat(build s.built))
+  =>: vec(remove(\(contains?(there _) || contains?(always _) || contains?(BUILT-IN _)) seen(s)))
+BUILT-IN =: set(["sphere" "cylinder" "cube"])
+
+# In the whole picture too, with the ship over it.
+fleet =: test-idle(test-step(start {"pressed" ["0"]}) 120)
+aboard-too =: set(keep(\(_.mesh) concat(first(draw-ship(fleet)).group mapcat(\(_.group) first(draw-ship(fleet)).group))))
+adrift =: remove(\(contains?(always _) || contains?(BUILT-IN _)) aboard-too)
+
+defn spots-in(m): if(number?(first(m.positions)) mapv(vec partition(3 m.positions)) m.positions)
+defn spots-of(parts): spots-in(shape/join(parts))
+defn most-at(parts axis): apply(max mapv(\(get(_ axis)) spots-of(parts)))
+defn least-at(parts axis): apply(min mapv(\(get(_ axis)) spots-of(parts)))
+PLAIN =: vector("two" "four" "eight" "link")
+hulls =: mapv(\(hull-parts(_ PAINT.two)) PLAIN)
+defn under-gun(parts): apply(max mapv(\(_.1) filter(\(hyp(_.0 _.2) < 0.9) spots-of(parts))))
+sections =: mapv(\(let([ps spots-in(barrel-part(_))] vector(apply(min mapv(second ps)) apply(max mapv(second ps))))) range(4))
+
+=>: check(
+  expect("nothing that is drawn lacks a mesh" for([mode [1 2 3 4] gun ["twin" "giant" "rings"] :when seq(lacking(mode gun))] [mode gun lacking(mode gun)]) [])
+  truthy("the ship is there" \(_ > 5) count(aboard-too))
+  expect("and nothing on it lacks one" vec(adrift) [])
+  truthy("the twin cannons end where their shots leave" \(abs((_ - GUNS.twin.long)) < 0.05) most-at(tower("two") 2))
+  truthy("no gun reaches into the hull under it" \(every?(\(_ > -0.3) _)) [least-at(tower("two") 1) least-at(giant("two") 1) least-at(cradle("two") 1)])
+  truthy("and no hull into the gun" \(every?(\(_ < 1.05) _)) mapv(under-gun hulls))
+  truthy("each length of the barrel reaches the next" \(every?((fn [b] ((b.0 < 0.01) && (b.1 >= 3.87) && (b.1 < 4.0))) _)) sections)
+  truthy("the hulls leave their legs free" \(every?(\(_ < 1.8) _)) mapv(\(most-at(_ 0)) hulls)))
