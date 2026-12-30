@@ -1,0 +1,272 @@
+!ys-0
+
+# Mining: a mech with a drill for a hand takes a rock apart, the pieces fly into the hopper on its back, and the smelter by the dock town
+# makes steel for the town and coins for the pilot of them. Crystals are kept. Nothing here is an animation: a rock is as high as it has
+# pieces left, the arm follows a point on it, and the hopper shows what is in it.
+
+HOPPER =: 12
+BORE =: 1.1
+BIT-LONG =: 2.35
+RESTS =: 90
+REGROW =: 5
+
+# What the player owns is kept apart from what the world is like.
+defn new-purse(): hash-map("coins" 0 "crystals" 0)
+
+defn new-rock(p): hash-map("left" mapv(\(_.most) p.cols) "now" mapv(\(_.most) p.cols) "rest" nil)
+defn new-mine(hs): with-stones(hash-map("rocks" mapv(new-rock ROCKS) "foot" feet-of(hs) "floor" floor-of(hs) "bits" [] "order" nil "job" nil "heat" 0 "pour" 0 "sold" 0))
+defn feet-of(hs): mapv(\(let([p _] min(ground(hs p.x p.z) ground(hs (p.x + p.r) p.z) ground(hs (p.x - p.r) p.z) ground(hs p.x (p.z + p.r)) ground(hs p.x (p.z - p.r))))) ROCKS)
+defn mine-on(n hs): with-stones(assoc(n "foot" feet-of(hs) "floor" floor-of(hs)))
+
+# The smelter stands level, on the highest ground under it.
+defn floor-of(hs): apply(max map(\(let([q turn2(_ 0 4)] ground(hs (SMELTER-AT.0 + q.0) (SMELTER-AT.1 + q.1)))) range(6)))
+
+# ---- rocks ----
+
+defn left-in(n i): apply(+ get-in(n ["rocks" i "left"]))
+defn richest?(n i): left-in(n i) > 0
+
+# How high column j of rock i is now. A stump always stays.
+defn high-now(rock p j): get(p.cols j).high * (0.1 + (0.9 * (get(rock.now j) / get(p.cols j).most)))
+defn col-top(n i j):
+  p =: get(ROCKS i)
+  c =: get(p.cols j)
+  =>: v3((p.x + c.x) (get(n.foot i) + high-now(get(n.rocks i) p j)) (p.z + c.z))
+
+# Rocks nobody has touched cost nothing. A touched one sinks where it was cut, and grows back after it was left alone.
+defn step-rock(dt rock p):
+  if nil?(rock.rest):
+    then: rock
+    else:
+      rest =: rock.rest + dt
+      grows =: rest > (RESTS + REGROW)
+      j =: if(grows first(filter(\(get(rock.left _) < get(p.cols _).most) range(count(p.cols)))) nil)
+      left =: if(j update-in(rock.left [j] inc) rock.left)
+      now =: mapv(\(_1 + clamp((_2 - _1) (dt * -5) (dt * 0.4))) rock.now left)
+      done =: grows && nil?(j) && every?(\(abs((get(now _) - get(left _))) < 0.001) range(count(left)))
+      =>: hash-map("left" left "now" if(done left now) "rest" if(done nil if(grows RESTS rest)))
+
+defn step-rocks(n dt):
+  if every?(\(nil?(_.rest)) n.rocks):
+    then: n
+    else: with-stones(assoc(n "rocks" mapv(partial(step-rock dt) n.rocks ROCKS)))
+
+# ---- what the mech is to do ----
+
+defn driller?(a): (a.part == "claw") && (made-of(a.make.2).root == "drill")
+defn load-of(s): s.gear.mine || []
+defn coming(s): count(filter(\(_.to == "hopper") s.mine.bits))
+defn full?(s): (count(load-of(s)) + coming(s)) >= HOPPER
+defn rock-far(m i): hyp((get(ROCKS i).x - m.x) (get(ROCKS i).z - m.z))
+defn nearest-rock(n m): let([left filterv(partial(richest? n) range(count(ROCKS)))] if(empty?(left) nil apply(min-key partial(rock-far m) left)))
+
+# The drill goes on in place of what the claws had for fingers, and comes off with the hopper.
+defn with-tool(s):
+  tool =: if((carries?(s "mine") && duels?(s)) "drill" nil)
+  =>: if((first(s.mechs).tool == tool) s
+        let([put \(made(assoc(_ "tool" tool)))]
+          assoc(s "thrown" let-fall(s) "mechs" mapv(\(let([m put(_)] assoc(m "arms" new-arms(m)))) s.mechs))))
+
+# Put on a mech that has no claws, the gear brings the heavy box that has.
+defn with-claws(s): if((duels?(s) && some(claw? first(s.mechs).arms)) s
+                      rebuild(assoc(with-set(s BOX) "mode" BOX "gun" "torso" "arm" "claw" "hands" 2 "cam" assoc(s.cam "dist" 30))))
+
+defn order-valid?(s o):
+  =>: cond(nil?(o) false (o.do == "deliver") (count(load-of(s)) > 0) true (not(full?(s)) && richest?(s.mine o.rock)))
+defn next-job(s m):
+  was =: s.mine.job
+  dig =: \(if(_ hash-map("do" "dig" "rock" _) nil))
+  =>: cond(
+        full?(s) {"do" "deliver"}
+        order-valid?(s was) was
+        true (dig(nearest-rock(s.mine m)) || if((count(load-of(s)) > 0) {"do" "deliver"} nil)))
+
+# led: the player walks it. That ends what it was told, and left to itself it does the whole round alone.
+defn set-job(s0 led):
+  s =: with-tool(s0)
+  m =: first(s.mechs)
+  on =: (m.tool == "drill") && not(m.down)
+  order =: if((on && not(led) && order-valid?(s s.mine.order)) s.mine.order nil)
+  job =: cond(not(on) nil order order (s.auto && not(s.foe)) next-job(s m) true nil)
+  =>: assoc(s "mine" assoc(s.mine "order" order "job" job))
+
+# Where the job is done: [x z how-far-from-its-middle].
+defn job-spot(job): if((job.do == "dig") let([p get(ROCKS job.rock)] vector(p.x p.z (p.r + 4.1))) vector(SMELTER-AT.0 SMELTER-AT.1 (SMELTER-R + 4.5)))
+defn at-job?(m job): let([p job-spot(job)] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + 1.1)))
+
+# The way there, round the rocks that stand between: [mech want what-the-body-looks-at].
+defn mine-way(s m):
+  p =: job-spot(s.mine.job)
+  dx =: p.0 - m.x
+  dz =: p.1 - m.z
+  d =: max(0.1 hyp(dx dz))
+  k =: if((d < (p.2 + 3)) 0.4 1)
+  look =: v3(p.0 (m.y - 0.5) p.1)
+  w =: reduce(partial(round-one m p) vector((dx / d) (dz / d)) ROUND-THESE)
+  n =: max(0.01 hyp(w.0 w.1))
+  =>: vector(m if((d < p.2) [0 0] vector((k * (w.0 / n)) (k * (w.1 / n)))) if((d < 26) look nil))
+defn round-one(m goal w o):
+  dx =: m.x - o.0
+  dz =: m.z - o.1
+  d =: max(0.1 hyp(dx dz))
+  gap =: d - (o.2 + 2.6)
+  if ((gap > 4) || ((o.0 == goal.0) && (o.1 == goal.1)) || (((dx * w.0) + (dz * w.1)) > 0)):
+    then: w
+    else:
+      k =: (4 - max(0 gap)) / 4
+      side =: if((((dx * w.1) - (dz * w.0)) > 0) -1 1)
+      =>: vector((w.0 + (k * ((0.5 * (dx / d)) + (side * 1.3 * (dz / d))))) (w.1 + (k * ((0.5 * (dz / d)) - (side * 1.3 * (dx / d))))))
+
+# Nobody walks through a rock.
+defn off-rocks(m):
+  if ((hyp((m.x - MINE-AT.0) (m.z - MINE-AT.1)) > 24) && (hyp((m.x - SMELTER-AT.0) (m.z - SMELTER-AT.1)) > 12)):
+    then: m
+    else: reduce(off-one m ROUND-THESE)
+defn off-one(m o):
+  dx =: m.x - o.0
+  dz =: m.z - o.1
+  d =: max(0.1 hyp(dx dz))
+  in =: (o.2 + 2.6) - d
+  =>: if((in > 0) moved-by(m vector((in * (dx / d)) (in * (dz / d)))) m)
+
+# ---- what is told by hand ----
+
+defn sent-to(s o): assoc(s "mine" assoc(s.mine "order" o) "manual" false "target" nil "throttle" 0 "lock" false)
+defn near-line(ray x y z): v3-len(v3-cross(v3-sub(v3(x y z) ray3-at(ray 0)) v3-sub(ray3-at(ray 1) ray3-at(ray 0))))
+# A tap on a rock or on the smelter: [state was-it-one].
+defn tap-mine(s x y):
+  if not(first(s.mechs).tool == "drill"):
+    then: vector(s false)
+    else:
+      ray =: cam3-ray(camera(s) x y SW SH)
+      on =: filterv(\(let([p get(ROCKS _)] (near-line(ray p.x (get(s.mine.foot _) + 1.6) p.z) < (p.r + 0.6)))) filter(partial(richest? s.mine) range(count(ROCKS))))
+      from =: ray3-at(ray 0)
+      i =: if(empty?(on) nil apply(min-key \(hyp((get(ROCKS _).x - from.0) (get(ROCKS _).z - from.2))) on))
+      =>: cond(
+            i vector(sent-to(s hash-map("do" "dig" "rock" i)) true)
+            (near-line(ray SMELTER-AT.0 (s.mine.floor + 4) SMELTER-AT.1) < 4.5) vector(sent-to(s {"do" "deliver"}) true)
+            true vector(s false))
+
+# The key that strikes sends a mech with drills to the nearest rock, and to the smelter once its hopper is full or when it stands there.
+defn dig-or-smash(s):
+  m =: first(s.mechs)
+  i =: if((m.tool == "drill") nearest-rock(s.mine m) nil)
+  =>: cond(
+        (s.foe || (m.tool != "drill")) order-smash(s)
+        (full?(s) || ((count(load-of(s)) > 0) && at-job?(m {"do" "deliver"}))) sent-to(s {"do" "deliver"})
+        i sent-to(s hash-map("do" "dig" "rock" i))
+        true order-smash(s))
+
+# ---- drilling ----
+
+# The column that this arm goes for: the one it is at, as long as that has something left, or the highest of the near ones.
+# taken: those the other arms are at, so that no two drills meet.
+defn pick-column(n i a taken):
+  left =: get-in(n ["rocks" i "left"])
+  root =: first(a.pts)
+  =>: if((a.col && (a.rock == i) && (get(left a.col) > 0) && not(contains?(taken a.col))) a.col
+        let([free filterv(\((get(left _) > 0) && not(contains?(taken _))) range(count(left)))]
+          if(empty?(free) nil apply(min-key \(let([c col-top(n i _)] (hyp((c.0 - root.0) (c.2 - root.2)) - (0.9 * c.1)))) free))))
+
+defn mark-on(n i j a):
+  top =: col-top(n i j)
+  root =: first(a.pts)
+  way =: v3-norm(v3((root.0 - top.0) 0 (root.2 - top.2)))
+  =>: v3-add(v3-add(top v3(0 -0.35 0)) v3-scale(way (0.45 * get(ROCKS i).size)))
+
+defn bit-tip(a): let([hand last(a.pts)] v3-add(hand v3-scale(v3-norm(v3-sub(hand get(a.pts 1))) BIT-LONG)))
+defn biting?(a): (a.do == "drill") && a.mark && (v3-dist(bit-tip(a) a.mark) < 0.75)
+
+# In src/47-arms.ys: the wrist stays as far off the mark as the bit is long, and shakes while it cuts.
+defn drill-at(m a t hs dt):
+  on =: biting?(a)
+  way =: v3-norm(v3-sub(last(a.pts) get(a.pts 1)))
+  shake =: if(on v3((0.05 * clojure::math/sin((t * 61))) (0.09 * clojure::math/sin(((t * 47) + a.side))) (0.05 * clojure::math/sin((t * 53)))) [0 0 0])
+  =>: lay-arm(m a v3-add(v3-sub(a.mark v3-scale(way (BIT-LONG - 0.2))) shake) t hs dt)
+
+defn digs?(s m): let([job s.mine.job] (job && (job.do == "dig") && at-job?(m job) && not(full?(s)) && richest?(s.mine job.rock)))
+
+# One arm a tick later, put on r: {arms, taken, cuts (the columns that a piece came off)}.
+defn work-drill(s m dt on r a):
+  i =: s.mine.job.rock
+  j =: if((on && driller?(a) && ((a.do == "drill") || (a.do == "rest"))) pick-column(s.mine i a r.taken) nil)
+  =>: cond(
+        j drilled(s m dt i j r a)
+        (a.do == "drill") update-in(r ["arms"] conj assoc(act(a "rest") "mark" nil "col" nil "bore" 0))
+        true update-in(r ["arms"] conj a))
+defn drilled(s m dt i j r a):
+  b =: if((a.do == "drill") a assoc(act(a "drill") "bore" 0))
+  quick =: 1 + (0.3 * (level-of(a.make.2) - 1))
+  bore =: b.bore + if((biting?(b) && (b.col == j)) ((dt * quick) / BORE) 0)
+  mark =: mark-on(s.mine i j a)
+  c =: assoc(b "col" j "rock" i "mark" mark "bore" if((bore >= 1) 0 bore) "low" (mark.1 < (m.y - 1.5)))
+  =>: hash-map("arms" conj(r.arms c) "taken" conj(r.taken j) "cuts" if((bore >= 1) conj(r.cuts j) r.cuts))
+
+defn cut-piece(n i j):
+  p =: get(get(ROCKS i).cols j)
+  rock =: get(n.rocks i)
+  gem =: p.gem && (get(rock.left j) == p.most)
+  one =: hash-map("from" col-top(n i j) "kind" if(gem "gem" "ore") "to" "hopper" "t" 0 "spin" (i + (j * 1.7)))
+  =>: assoc(n "rocks" assoc(n.rocks i assoc(rock "left" update-in(rock.left [j] dec) "rest" 0)) "bits" conj(n.bits one))
+
+# Then the pilot leans over the instruments to watch it.
+# Only as long as the pilot does not look round by hand.
+defn drills-now?(s): not(s.manual) && some(\(_.do == "drill") first(s.mechs).arms)
+
+# ---- the hopper and the smelter ----
+
+defn hopper-mat(m): m4-mul(maw-mat(m) m4-translate(v3(0 if(gun-of(m).torso -0.2 0) -0.65)))
+defn hopper-mouth(m): m4-apply(hopper-mat(m) [0 1.1 -0.5])
+defn crucible(s): v3(SMELTER-AT.0 (s.mine.floor + 5.6) SMELTER-AT.1)
+
+# Where a piece is on its way.
+defn bit-at(s b):
+  to =: if((b.to == "hopper") hopper-mouth(first(s.mechs)) crucible(s))
+  =>: v3-add(v3-lerp(b.from to b.t) v3(0 ((if((b.to == "hopper") 3.2 4) * 4) * b.t * (1 - b.t)) 0))
+
+# Steel is dearer when the town has little of it.
+defn price(s): 6 + int((14 * (1 - min(1 (get-in(s.trade.stock [0 0]) / FULL)))))
+
+defn arrived(s b):
+  =>: cond(
+        (b.to == "hopper") assoc-in(s ["gear" "mine"] conj(vec(load-of(s)) b.kind))
+        (b.kind == "gem") assoc(s "purse" update-in(s.purse ["crystals"] inc) "mine" assoc(s.mine "sold" (s.mine.sold + 1)))
+        true assoc(s "purse" update-in(s.purse ["coins"] \(_ + price(s))) "trade" update-in(s.trade ["stock" 0 0] \(min(FULL (_ + 1))))
+               "mine" assoc(s.mine "heat" min(1 (s.mine.heat + 0.3)) "sold" (s.mine.sold + 1))))
+
+defn empty-out(s m dt):
+  job =: s.mine.job
+  =>: if((job && (job.do == "deliver") && (count(load-of(s)) > 0) && at-job?(m job) && (s.mine.pour <= 0))
+        assoc(s "gear" assoc(s.gear "mine" vec(butlast(load-of(s)))) "mine" assoc(s.mine "pour" 0.24 "bits" conj(s.mine.bits hash-map("from" hopper-mouth(m) "kind" last(load-of(s)) "to" "smelter" "t" 0 "spin" s.t))))
+        assoc-in(s ["mine" "pour"] max(0 (s.mine.pour - dt))))
+
+# ---- a tick later: [state sounds...] ----
+
+defn step-mine(s0 dt):
+  m =: first(s0.mechs)
+  busy =: (m.tool == "drill") || seq(s0.mine.bits) || (s0.mine.heat > 0)
+  s =: if(long?(s0.mode) s0 assoc(s0 "mechs" mapv(off-rocks s0.mechs)))
+  s =: assoc(s "mine" step-rocks(s.mine dt))
+  =>: if(busy dig-on(s first(s.mechs) dt) vector(s))
+
+defn dig-on(s0 m dt):
+  r =: reduce(partial(work-drill s0 m dt digs?(s0 m)) {"arms" [] "taken" set([]) "cuts" []} m.arms)
+  cuts =: r.cuts
+  arms =: r.arms
+  biting =: filterv(biting? arms)
+  s =: assoc(s0 "mechs" assoc(s0.mechs 0 assoc(m "arms" arms))
+         "mine" reduce(\(cut-piece(_1 s0.mine.job.rock _2)) s0.mine cuts))
+  s =: empty-out(s m dt)
+  moved =: mapv(\(assoc(_ "t" (_.t + (dt / if((_.to == "hopper") 0.8 0.9))))) s.mine.bits)
+  there =: filterv(\(_.t >= 1) moved)
+  s =: reduce(arrived assoc(s "mine" assoc(s.mine "bits" filterv(\(_.t < 1) moved) "heat" max(0 (s.mine.heat - (dt * 0.12))))) there)
+  beat =: mod(s.t 0.3) < dt
+  smoke =: if((beat && seq(biting)) mapcat(\(puffs(_.mark 3 1.6 0.5 0.9 0.4)) biting) [])
+  crumbs =: mapcat(\(puffs(col-top(s0.mine s0.mine.job.rock _) 6 3 0.6 0.8 0.5)) cuts)
+  s =: if((empty?(smoke) && empty?(cuts)) s assoc(s "dust" vec(take-last(150 concat(s.dust smoke crumbs)))))
+  sold =: filterv(\(_.to == "smelter") there)
+  =>: vec(concat(vector(s)
+        if((beat && seq(biting)) vector(hash-map("sound" "grind" "volume" 0.45 "pitch" (0.9 + (0.2 * frac(rnd01(s.t)))))) [])
+        if(seq(cuts) [{"sound" "shot" "pitch" 0.6 "volume" 0.35}] [])
+        if((count(there) > count(sold)) [{"sound" "thump" "pitch" 1.5 "volume" 0.4}] [])
+        if(seq(sold) [{"sound" "thump" "pitch" 1.1 "volume" 0.35}] [])))

@@ -17,6 +17,7 @@
 #   0          the ship comes, or goes                  9  its engines off and on
 #   Q          throw the hook, or let go of its rope     J  put a clock's gun on the ground
 #   -          an outpost comes up out of the sand, or goes down again
+#   =          a drill for a hand and a hopper on the back; click a rock, then the smelter, or E for the nearest rock
 #   I          a flare                                  Y  jump
 #   B          another mech comes to fight, or goes. Click it to keep the aim on it
 #   F          slow motion     drag: turn the camera       wheel: nearer, farther
@@ -54,14 +55,14 @@ defn plant(hs i):
   z =: (frac(rnd01(i + 300)) * 150) - 75
   =>: hash-map("at" vector(x ground(hs x z) z) "rot" vector(0 (i * 1.0) 0) "size" (0.7 + (0.7 * frac(rnd01(i + 700)))) "down" false)
 
-defn trees-on(hs): filterv(\((hyp(_.at.0 _.at.2) > 7) && not(built-on?(_.at.0 _.at.2)) && not(fort-land?(_.at.0 _.at.2)) && not(on-rail?(_.at.0 _.at.2)) && not(on-road?(_.at.0 _.at.2))) mapv(partial(plant hs) range(130)))
+defn trees-on(hs): filterv(\((hyp(_.at.0 _.at.2) > 7) && not(built-on?(_.at.0 _.at.2)) && not(fort-land?(_.at.0 _.at.2)) && not(work-land?(_.at.0 _.at.2)) && not(on-rail?(_.at.0 _.at.2)) && not(on-road?(_.at.0 _.at.2))) mapv(partial(plant hs) range(130)))
 
 defn init(env):
   hs =: heights-of(1)
   s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "make" house("rock") "built" set([]) "foe-level" 1 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "bench" nil "foe" nil "score" [0 0] "gear" new-gear() "dark" 0 "ship" nil "troops" nil "sparks" [] "watch" false "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "pools" [] "waves" [] "auto" true "marks" false
-         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "trade" on-roads(hs) "rail" new-rail(1) "seen" 0 "weather" new-weather() "salvage" new-salvage(hs) "fort" new-fort(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
+         "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "town" new-town(hs) "trade" on-roads(hs) "rail" new-rail(1) "seen" 0 "weather" new-weather() "salvage" new-salvage(hs) "mine" new-mine(hs) "purse" new-purse() "fort" new-fort(hs) "grove" new-grove() "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
-  =>: dress(apply(fx s concat(all-meshes() land-meshes() weather-meshes() salvage-meshes() vector(gust-sound() ground-fx(hs) land-fx()) sounds())))
+  =>: dress(apply(fx s concat(all-meshes() land-meshes() weather-meshes() salvage-meshes() mine-meshes() vector(gust-sound() ground-fx(hs) land-fx()) sounds())))
 
 # ---- where to go ----
 
@@ -117,12 +118,12 @@ defn hands-on(s in ui):
 defn watched(s):
   m =: first(s.mechs)
   a =: first(filter(at-work? m.arms))
-  =>: cond((a && claw?(a)) last(a.pts) hand-goal(s m) true not(s.manual) true true nil)
+  =>: cond((a && (a.do == "drill")) a.mark (a && claw?(a)) last(a.pts) hand-goal(s m) true not(s.manual) true true nil)
 
 defn in-seat(s dt):
   if s.inside:
     then:
-      =>: assoc(s "pilot" sit(first(s.mechs) s.pilot watched(s) s.shake s.t dt))
+      =>: assoc(s "pilot" sit(first(s.mechs) s.pilot watched(s) s.shake s.t dt drills-now?(s)))
     else: s
 
 defn get-in-out(s): if(s.inside assoc(s "inside" false "throttle" 0) assoc(s "inside" true "throttle" 0 "drag" false "manual" false "pilot" new-pilot(first(s.mechs))))
@@ -131,15 +132,16 @@ defn get-in-out(s): if(s.inside assoc(s "inside" false "throttle" 0) assoc(s "in
 
 defn go-mech(s want dt m):
   led =: hyp(want.0 want.1) > 0
+  job =: if((s.mine.job && not(led)) mine-way(s m) nil)
   opp =: if((s.auto && s.foe && not(m.down)) s.foe nil)
-  m =: if((s.auto && not(s.manual) && not(s.foe)) find-chore(s m dt) m)
+  m =: if((s.auto && not(s.manual) && not(s.foe) && not(m.tool)) find-chore(s m dt) m)
   tree =: if(m.errand get(s.trees m.errand) nil)
   m =: if((led || (tree && tree.down)) assoc(m "errand" nil) m)
   duel =: if((opp && not(led) && not(m.errand)) fight(m opp s.t dt) nil)
-  r =: cond(duel if(s.manual vector(m duel.1) duel) (m.errand && not(led)) run-errand(m tree) s.auto wander(s m dt) true vector(m want))
-  aimed =: squat(if((s.manual || duel) r.0 hunt(s pick-target(s r.0 dt) dt)) s dt)
+  r =: cond(job vector(job.0 job.1) duel if(s.manual vector(m duel.1) duel) (m.errand && not(led)) run-errand(m tree) s.auto wander(s m dt) true vector(m want))
+  aimed =: squat(if((s.manual || duel || job) r.0 hunt(s pick-target(s r.0 dt) dt)) s dt)
   # A body with a waist looks at what its hands are doing.
-  goal =: hand-goal(s r.0) || cond(s.manual s.target duel duel.2 true aimed.pick)
+  goal =: hand-goal(s r.0) || cond(job job.2 s.manual s.target duel duel.2 true aimed.pick)
   =>: step-mech(aimed assoc(s.knobs "raw" s.raw) r.1 goal s.heights dt)
 
 # ---- the other one ----
@@ -210,7 +212,7 @@ defn find-chore(s m dt):
 
 # It goes down on its knees for what lies low, and comes up again with it.
 defn squat(m s dt):
-  low =: (m.errand && (far-off(m get(s.trees m.errand)) < 9)) || some(\(claw?(_) && ((_.do == "reach") || ((_.do == "pull") && (_.since < 0.5)))) m.arms)
+  low =: (m.errand && (far-off(m get(s.trees m.errand)) < 9)) || some(\(claw?(_) && ((_.do == "reach") || ((_.do == "drill") && _.low) || ((_.do == "pull") && (_.since < 0.5)))) m.arms)
   now =: m.squat || 1
   =>: assoc(m "squat" (now + clamp((if(low 0.55 1) - now) (-0.9 * dt) (0.9 * dt))))
 
@@ -282,7 +284,7 @@ defn new-ground(s):
   hs =: heights-of(s.knobs.rough)
   mechs =: mapv(\(settle(assoc(_ "vx" 0 "vz" 0) hs)) s.mechs)
   foe =: if(s.foe settle(assoc(s.foe "vx" 0 "vz" 0 "down" nil) hs) nil)
-  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "fort" new-fort(hs) "trade" assoc(s.trade "road" road-of(hs) "lamps" lamps-on(hs)) "rail" relaid(assoc(s.rail "ways" nil) s.knobs.rough) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
+  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "town" new-town(hs) "fort" new-fort(hs) "mine" mine-on(s.mine hs) "trade" assoc(s.trade "road" road-of(hs) "lamps" lamps-on(hs)) "rail" relaid(assoc(s.rail "ways" nil) s.knobs.rough) "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
 
 # While nobody presses anything, the panel is made at every fourth tick, and in between it stays as it was.
 defn calm-hands?(in): empty?(in.pressed) && empty?(in.released) && not(in.mouse.down || in.mouse.pressed || in.mouse.released)
@@ -306,7 +308,7 @@ defn play(s0 in ui):
   want =: if(s2.inside lever-way(s2) steer-keys(s2 in))
   s3 =: assoc(s2 "auto" (s2.auto && (hyp(want.0 want.1) == 0.0)) "drag" if(in.mouse.pressed over-yard?(s2 in.mouse) s2.drag))
   s3 =: point(s3 in)
-  s3 =: hold-aim(s3)
+  s3 =: set-job(hold-aim(s3) (hyp(want.0 want.1) > 0))
   dt =: in.dt * if(s3.slow 0.25 1)
   s4 =: assoc(s3 "mechs" if(long?(s3.mode) go-train(s3 want dt) mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
   s4 =: work-gear(keep-apart(if(s3.foe assoc(s4 "foe" go-foe(s3 dt)) s4)) dt)
@@ -321,8 +323,9 @@ defn play(s0 in ui):
   railed =: step-rail(first(traded) dt)
   held =: step-fort(first(railed) dt)
   saved =: step-salvage(first(held) dt)
-  aired =: step-weather(first(saved) dt)
+  mined =: step-mine(first(saved) dt)
+  aired =: step-weather(first(mined) dt)
   fought =: trade-blows(first(aired) dt)
-  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(traded) rest(railed) rest(held) rest(saved) rest(aired) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(traded) rest(railed) rest(held) rest(saved) rest(mined) rest(aired) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
   out =: vec(cons(parted(first(fought)) heard))
   =>: apply(fx if(moved conj(out ground-fx(s5.heights)) out))
