@@ -1,0 +1,90 @@
+!ys-0
+
+# A mech is data: a chassis says where legs go, a leg part says how long, heavy and thick it is.
+# Nothing here knows how to walk. src/30-gait.ys reads this data and works the walk out from it.
+# Lengths are metres and masses tonnes. In a mech's own space +z is forward, and x the side.
+
+# hip: where the leg is bolted on, from the body's middle. out: how far from the hip the foot rests,
+# as a share of the leg's length. splay: 0 knees bend forward or back, 1 they stand out like a spider's.
+# ride: how high the hips stand, as a share of the leg's length.
+CHASSIS =::
+  two:
+    name: 兩腳
+    mass: 28
+    ride: 0.9
+    splay: 0
+    legs:
+    - {hip: [-1.25, -0.7, 0], out: [-0.08, 0]}
+    - {hip: [1.25, -0.7, 0], out: [0.08, 0]}
+  four:
+    name: 四腳
+    mass: 40
+    ride: 0.66
+    splay: 0.75
+    legs:
+    - {hip: [-1.5, -0.4, 1.8], out: [-0.36, 0.22]}
+    - {hip: [1.5, -0.4, 1.8], out: [0.36, 0.22]}
+    - {hip: [-1.5, -0.4, -1.8], out: [-0.36, -0.22]}
+    - {hip: [1.5, -0.4, -1.8], out: [0.36, -0.22]}
+  eight:
+    name: 八腳
+    mass: 44
+    ride: 0.42
+    splay: 1
+    legs:
+    - {hip: [-1.5, -0.3, 2.4], out: [-0.42, 0.32]}
+    - {hip: [1.5, -0.3, 2.4], out: [0.42, 0.32]}
+    - {hip: [-1.7, -0.3, 0.8], out: [-0.52, 0.1]}
+    - {hip: [1.7, -0.3, 0.8], out: [0.52, 0.1]}
+    - {hip: [-1.7, -0.3, -0.8], out: [-0.52, -0.1]}
+    - {hip: [1.7, -0.3, -0.8], out: [0.52, -0.1]}
+    - {hip: [-1.5, -0.3, -2.4], out: [-0.42, -0.32]}
+    - {hip: [1.5, -0.3, -2.4], out: [0.42, -0.32]}
+
+# knee: 1 bends forward like a person's, -1 back like a bird's. ankle: from the sole up to the joint.
+PARTS =::
+  std: {name: 標準腿, up: 2.6, low: 2.8, mass: 4, thick: 0.62, knee: 1, ankle: 0.42}
+  bird: {name: 反關節長腿, up: 3.1, low: 3.7, mass: 3, thick: 0.44, knee: -1, ankle: 0.36}
+  heavy: {name: 短重腿, up: 2, low: 2, mass: 10, thick: 0.95, knee: 1, ankle: 0.55}
+
+# The sliders of the panel, 1 as the parts are made.
+KNOBS =:: {weight: 1, stride: 1, tempo: 1, stand: 1, rough: 1}
+
+defn chassis-of(m): get(CHASSIS m.kind)
+defn part-of(m): get(PARTS m.part)
+defn reach-of(m):
+  p =: part-of(m)
+  =>: p.up + p.low
+
+# Where each foot rests under the body, [x z] in the body's own space.
+defn rest-of(kind part i):
+  l =: get-in(CHASSIS [kind "legs" i])
+  p =: get(PARTS part)
+  r =: p.up + p.low
+  =>: vector((l.hip.0 + (l.out.0 * r)) (l.hip.2 + (l.out.1 * r)))
+
+# A leg's neighbours: the next one along the same side each way, and the nearest across.
+# Two neighbours never lift together. That one rule gives two legs their left-right, four their
+# trot and eight their two sets of four, and it still holds when a leg has been taken off.
+defn near-to(from ids at):
+  if empty?(ids):
+    then: vector()
+    else: vector(apply(min-key \(abs(at(_).1 - from.1)) ids))
+
+defn pairs-of(kind part on i):
+  at =: \(rest-of(kind part _))
+  p =: at(i)
+  others =: filterv(\(_ != i) on)
+  same =: filterv(\((at(_).0 * p.0) > 0) others)
+  over =: filterv(\((at(_).0 * p.0) < 0) others)
+  ahead =: filterv(\(at(_).1 > p.1) same)
+  behind =: filterv(\(at(_).1 < p.1) same)
+  =>: vec(concat(near-to(p ahead at) near-to(p behind at) near-to(p over at)))
+
+defn has?(list i): boolean(some(\(_ == i) list))
+
+defn neighbours(kind part on):
+  one =: zipmap(on mapv(partial(pairs-of kind part on) on))
+  =>: zipmap(on mapv(partial(both-ways one on) on))
+
+defn both-ways(one on i): filterv(\(has?(get(one _) i) || has?(get(one i) _)) on)

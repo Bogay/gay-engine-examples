@@ -1,0 +1,145 @@
+!ys-0
+
+# How a mech walks. It is the same code for any number of legs: it reads the parts (src/10-parts.ys),
+# works out how fast and how far they can step, and decides which foot goes next.
+# There are no physics. Weight is a number that slows steps and softens springs.
+
+defn turn2(yaw x z):
+  c =: clojure::math/cos(yaw)
+  n =: clojure::math/sin(yaw)
+  =>: vector(((x * c) + (z * n)) ((z * c) - (x * n)))
+
+defn smooth(t):
+  u =: clamp(t 0 1)
+  =>: u * u * (3 - (2 * u))
+
+defn wrap-angle(a): a - (6.283185307 * floor((a + 3.14159265) / 6.283185307))
+defn hyp(x z): sqrt((x * x) + (z * z))
+
+# What these parts can do with these settings. Everything about the walk comes from here.
+#   heft    1 is about 50 tonnes; T a step's seconds, dwell the pause after it
+#   air     how many feet may be off the ground at once; turns: how many rounds till every leg has stepped
+#   stance  how long a foot stands while the others step, so top speed is stride / stance
+defn tune(m k):
+  c =: chassis-of(m)
+  p =: part-of(m)
+  n =: count(m.on)
+  mass =: (c.mass + (n * p.mass)) * k.weight
+  heft =: sqrt(mass / 50.0)
+  t =: (0.5 * pow(heft 0.8)) / k.tempo
+  dwell =: (0.1 * heft) / k.tempo
+  air =: max(1 floor(n / if(((heft > 1.6) && (n > 3)) 4 2)))
+  turns =: clojure::math/ceil(n / (air * 1.0))
+  stance =: (turns * (t + dwell)) - t
+  stride =: reach-of(m) * (0.5 - (0.08 * c.splay)) * k.stride
+  far =: apply(max map(\(hyp(rest-of(m.kind m.part _).0 rest-of(m.kind m.part _).1)) m.on))
+  =>: hash-map("mass" mass "heft" heft "t" t "dwell" dwell "air" int(air) "turns" int(turns) "stance" stance "stride" stride
+        "speed" ((0.88 * stride) / stance) "spin" min((1.3 / heft) ((0.8 * stride) / (stance * far))))
+
+# ---- steering: from "go that way" to a speed and a turn, no faster than the legs can follow ----
+
+defn toward(a b most): a + clamp((b - a) (- most) most)
+
+defn steer(m u want dt):
+  len =: hyp(want.0 want.1)
+  go? =: len > 0.05
+  aim =: if(go? clojure::math/atan2(want.0 want.1) m.yaw)
+  off =: wrap-angle(aim - m.yaw)
+  face =: max(0 clojure::math/cos(off))
+  v =: if(go? (u.speed * min(1 len) * (0.12 + (0.88 * face * face)) * m.slack) 0)
+  a =: (u.speed * dt) / (0.55 * u.heft)
+  vx =: toward(m.vx (if(go? (want.0 / len) 0) * v) a)
+  vz =: toward(m.vz (if(go? (want.1 / len) 0) * v) a)
+  w =: toward(m.w clamp((off * 2) (- u.spin) u.spin) ((u.spin * dt) / (0.35 * u.heft)))
+  =>: assoc(m "vx" vx "vz" vz "w" w "aim" aim
+        "x" clamp((m.x + (vx * dt)) -68 68) "z" clamp((m.z + (vz * dt)) -68 68) "yaw" (m.yaw + (w * dt)))
+
+# Where leg i's foot would rest if the body were where it will be in `ahead` seconds.
+defn home(m i ahead):
+  r =: rest-of(m.kind m.part i)
+  q =: turn2((m.yaw + (m.w * ahead)) r.0 r.1)
+  =>: vector((m.x + (m.vx * ahead) + q.0) (m.z + (m.vz * ahead) + q.1))
+
+# ---- the feet ----
+# A foot stands still at `at` until it lifts. While it swings, `step` holds where from, where to and how far along.
+
+defn put-foot(hs p): vector(p.0 ground(hs p.0 p.1) p.1)
+
+defn fresh-foot(m hs i):
+  p =: put-foot(hs home(m i 0))
+  =>: hash-map("at" p "up" ground-up(hs p.0 p.2) "yaw" m.yaw "rest" 0 "step" nil "flat" p)
+
+# How high and how far along a swinging foot is. Lifting is slow, coming down is quick, and the foot is
+# first unloaded and last set down, so the ends of the swing move only up and down.
+defn swing-far(t): smooth((t - 0.1) / 0.74)
+defn swing-high(t):
+  if (t < 0.6):
+    then: smooth(t / 0.6)
+    else: 1 - pow(((t - 0.6) / 0.4) 2)
+
+defn swing(m u k hs i foot dt):
+  st =: foot.step
+  t =: st.t + (dt / u.t)
+  ahead =: (max(0 (1 - t)) * u.t) + (u.stance / 2)
+  # The landing place follows the body until the foot is on its way down.
+  to =: if((t < 0.7) home(m i ahead) st.to)
+  =>: if((t >= 1) land(m u hs foot to) carry(m k hs foot to t))
+
+defn land(m u hs foot to):
+  p =: put-foot(hs to)
+  =>: assoc(foot "at" p "flat" p "up" ground-up(hs p.0 p.2) "step" nil "rest" u.dwell "yaw" foot.step.yaw1 "landed" true)
+
+defn carry(m k hs foot to t):
+  st =: foot.step
+  f =: if(k.raw t swing-far(t))
+  h =: if(k.raw clojure::math/sin(t * 3.14159265) swing-high(t))
+  x =: lerp(st.from.0 to.0 f)
+  z =: lerp(st.from.2 to.1 f)
+  g =: ground(hs x z)
+  base =: lerp(st.from.1 ground(hs to.0 to.1) f)
+  up =: ground-up(hs to.0 to.1)
+  y =: max((base + (h * st.lift)) (g + (h * st.lift * 0.6)))
+  yaw1 =: if((t < 0.7) m.yaw st.yaw1)
+  =>: assoc(foot "at" vector(x y z) "flat" vector(x base z) "up" v3-norm(v3-lerp(foot.up up (f * 0.3)))
+        "yaw" lerp(st.yaw (st.yaw + wrap-angle(yaw1 - st.yaw)) f)
+        "step" assoc(st "t" t "to" to "yaw1" yaw1))
+
+defn move-foot(m u k hs i dt):
+  foot =: get(m.feet i)
+  =>: if(foot.step swing(m u k hs i foot dt) assoc(foot "rest" max(0 (foot.rest - dt)) "landed" false))
+
+defn busy?(foot): boolean(foot.step) || (foot.rest > 0)
+
+# How badly foot i wants to step: how far it is from where it should be, in strides.
+defn need(m u i):
+  p =: get-in(m ["feet" i "at"])
+  h =: home(m i (u.stance / 2))
+  =>: hyp((p.0 - h.0) (p.2 - h.1)) / u.stride
+
+defn lift(m k u i):
+  foot =: get-in(m ["feet" i])
+  h =: home(m i (u.t + (u.stance / 2)))
+  st =: hash-map("t" 0 "from" foot.at "to" h "yaw" foot.yaw "yaw1" m.yaw "lift" (reach-of(m) * 0.17 * sqrt(k.stride)))
+  =>: assoc-in(m ["feet" i "step"] st)
+
+PATIENCE =: 0.4
+
+# The one place that decides who goes: the foot in the greatest need, if no neighbour is busy and not too many are.
+# A foot also lets a neighbour go first that has waited much longer, so none is left far behind.
+defn may-lift(k u needs m i):
+  feet =: m.feet
+  near =: get(m.near i)
+  free =: not(busy?(get(feet i))) && not(some(\(busy?(get(feet _)) || (get(needs _) > (get(needs i) + PATIENCE))) near))
+  room =: count(filter(\(busy?(get(feet _))) m.on)) < u.air
+  =>: if((free && room) lift(m k u i) m)
+
+defn choose(m k u):
+  moving =: (hyp(m.vx m.vz) > (0.04 * u.speed)) || (abs(m.w) > (0.05 * u.spin))
+  least =: if(moving 0.38 0.1)
+  needs =: zipmap(m.on mapv(partial(need m u) m.on))
+  wants =: filterv(\(get(needs _) > least) m.on)
+  =>: reduce(partial(may-lift k u needs) m sort-by(\(- get(needs _)) wants))
+
+defn walk(m u k hs dt):
+  feet =: reduce(\(assoc(_1 _2 move-foot(m u k hs _2 dt))) m.feet m.on)
+  =>: choose(assoc(m "feet" feet) k u)

@@ -1,0 +1,73 @@
+!ys-0
+
+# The ends of the sliders, and mechs that have lost legs. The same measures as walk.ys, over a shorter walk.
+
+DT =: 1 / 60.0
+HS =: heights-of(1)
+
+defn knee-side(m i):
+  l =: get(m.legs i)
+  mid =: v3-lerp(l.hip l.ankle 0.5)
+  =>: v3-dot(v3-sub(l.knee mid) pole-of(m m.mat i))
+
+defn gap(m i): v3-dist(get-in(m ["legs" i "ankle"]) ankle-of(m get(m.feet i)))
+
+defn under(m i):
+  k =: get-in(m ["legs" i "knee"])
+  =>: k.1 - ground(HS k.0 k.2)
+
+# How far a foot moved that stood both before and after.
+defn slid(a b i):
+  p =: get(a.feet i)
+  q =: get(b.feet i)
+  =>: if((p.step || q.step || q.landed) 0 v3-dist(p.at q.at))
+
+defn both-up?(m): boolean(some((fn [i] (get-in(m ["feet" i "step"]) && some(\(get-in(m ["feet" _ "step"])) get(m.near i)))) m.on))
+
+defn look(k r tick):
+  w =: wander({"mode" 0} r.m DT)
+  m =: step-mech(w.0 k w.1 HS DT)
+  on =: m.on
+  up =: count(filter(\(get-in(m ["feet" _ "step"])) on))
+  d =: hyp((m.x - r.m.x) (m.z - r.m.z))
+  =>: assoc(r "m" m
+        "slide" apply(max r.slide map(partial(slid r.m m) on))
+        "gap" apply(max r.gap map(partial(gap m) on))
+        "knee" apply(min r.knee map(partial(knee-side m) on))
+        "under" apply(min r.under map(partial(under m) on))
+        "both" (r.both || both-up?(m))
+        "up" max(r.up up)
+        "steps" (r.steps + count(filter(\(get-in(m ["feet" _ "landed"])) on)))
+        "slack" min(r.slack m.slack)
+        "tilt" max(r.tilt abs(m.rx) abs(m.rz))
+        "jump" if((tick < 60) 0 max(r.jump abs((m.y - r.m.y))))
+        "way" (r.way + d))
+
+START =:: {slide: 0, gap: 0, knee: 9, under: 9, both: false, up: 0, steps: 0, slack: 1, tilt: 0, jump: 0, way: 0}
+
+defn run-mech(m k ticks): reduce(partial(look k) assoc(START "m" m) range(ticks))
+
+defn drop-n(m n): nth(iterate(drop-leg m) n)
+
+defn judge(name r u least):
+  vector:
+    truthy(str(name " feet stay") zero? r.slide)
+    truthy(str(name " gap " r.gap) \(_ < 0.05) r.gap)
+    truthy(str(name " knee " r.knee) pos? r.knee)
+    expect(str(name " neighbours") r.both false)
+    truthy(str(name " way " r.way " of " (u.speed * 15) " slack " r.slack) \(_ > (u.speed * 15 * least)) r.way)
+    truthy(str(name " jump " r.jump) \(_ < 0.15) r.jump)
+
+defn try-knobs(kind part lost changes):
+  k =: merge(KNOBS changes)
+  m =: drop-n(new-mech(kind part 0 0 HS) lost)
+  =>: judge(str(kind " " part " lost " lost " " changes) run-mech(m k 900) tune(m k) 0.35)
+
+CASES =::
+- {weight: 3}
+- {weight: 0.4, tempo: 1.8}
+- {stride: 1.5}
+- {stride: 0.5, stand: 0.6}
+- {stand: 1.3, stride: 1.5, tempo: 1.8}
+
+=>: check(vec(for([kind ["two" "four" "eight"] c CASES] try-knobs(kind "std" 0 c))))

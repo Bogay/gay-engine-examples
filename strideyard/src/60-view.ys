@@ -1,0 +1,135 @@
+!ys-0
+
+SW =: 960
+SH =: 540
+
+# ---- drawing a mech from the pose that src/40-body.ys worked out: nothing is decided here ----
+
+# A matrix with +y from a to b, and +z as near to `front` as it can be.
+defn along(a b front):
+  y =: v3-norm(v3-sub(b a))
+  z =: v3-norm(v3-sub(front v3-scale(y v3-dot(front y))))
+  x =: v3-cross(y z)
+  =>: vector(x.0 x.1 x.2 0 y.0 y.1 y.2 0 z.0 z.1 z.2 0 a.0 a.1 a.2 1)
+
+defn wide(m k): vec(concat(map(\(_ * k) take(4 m)) subvec(m 4 8) map(\(_ * k) subvec(m 8 12)) subvec(m 12)))
+defn longer(m k): vec(concat(take(4 m) map(\(_ * k) subvec(m 4 8)) subvec(m 8)))
+
+# A piston between two points: a thick sleeve on one end and a thin rod that slides out of it.
+defn piston(a b front r):
+  m =: along(a b front)
+  far =: v3-dist(a b)
+  mid =: \(v3-lerp(a b _))
+  rod-at =: \(assoc(longer(wide(m _1) _2) 12 _3.0 13 _3.1 14 _3.2))
+  =>: vector(hash-map("mesh" "cylinder" "matrix" rod-at((r * 2) (far * 0.56) mid(0.28)) "color" "#50555f")
+        hash-map("mesh" "cylinder" "matrix" rod-at((r * 1.1) far mid(0.5)) "color" "#d8dde4"))
+
+# A point on the back of a bone, a share t of the way along it.
+defn behind(a b side t r):
+  m =: along(a b side)
+  =>: v3-sub(v3-lerp(a b t) v3-scale(vector(m.8 m.9 m.10) r))
+
+defn draw-leg(m i):
+  p =: part-of(m)
+  l =: get(m.legs i)
+  foot =: get(m.feet i)
+  a =: behind(l.hip l.knee l.side 0.2 (p.thick * 0.55))
+  b =: behind(l.knee l.ankle l.side 0.42 (p.thick * 0.42))
+  face =: turn2(foot.yaw 0 1)
+  # A foot in the air hangs a little, toe down.
+  hang =: if(foot.step (0.5 * clojure::math/sin(foot.step.t * 3.14159265)) 0)
+  up =: v3-norm(v3-add(foot.up v3(((- face.0) * hang * -1) 0 (face.1 * hang))))
+  sole =: v3-sub(l.ankle v3-scale(up p.ankle))
+  kind =: if((chassis-of(m).splay > 0) "pad-" "foot-")
+  =>: into(vector(
+        hash-map("mesh" str("thigh-" m.part) "matrix" along(l.hip l.knee l.side))
+        hash-map("mesh" str("shin-" m.part) "matrix" along(l.knee l.ankle l.side))
+        hash-map("mesh" str(kind m.part) "matrix" along(sole l.ankle v3(face.0 0 face.1))))
+      piston(a b l.side (p.thick * 0.13)))
+
+defn draw-mech(m):
+  root =: m4-apply(m.mat [-0.7 2.2 -0.6])
+  mid =: v3-lerp(root m4-apply(m.mat [-0.7 3.9 -0.6]) 0.5)
+  =>: into(vector(
+        hash-map("mesh" str("hull-" m.kind) "matrix" m.mat)
+        hash-map("mesh" str("tower-" m.kind) "matrix" m4-mul(m.mat m4-compose([0 0.8 0] vector(0 (m.head - m.yaw) 0))))
+        hash-map("ribbon" vec(concat(root mid m.tip)) "width" 0.06 "color" "#20242c"))
+      mapcat(\(draw-leg(m _)) m.on))
+
+# ---- what the walk is thinking: standing feet, where each wants to be, the ground that carries it ----
+
+defn disc(p r color): hash-map("mesh" "cylinder" "pos" v3(p.0 (p.1 + 0.12) p.2) "scale" vector((r * 2) 0.04 (r * 2)) "color" color "unlit" true)
+
+defn bearing(m i): clojure::math/atan2((get-in(m ["feet" i "at" 0]) - m.x) (get-in(m ["feet" i "at" 2]) - m.z))
+
+defn draw-marks(m hs u):
+  down =: filterv(\(not(get-in(m ["feet" _ "step"]))) m.on)
+  round =: sort-by(partial(bearing m) down)
+  pts =: mapv(\(v3-add(get-in(m ["feet" _ "at"]) [0 0.3 0])) round)
+  c =: turn2(m.yaw m.sx m.sz)
+  goals =: mapcat(partial(draw-goal m hs u) m.on)
+  ring =: if((count(pts) > 1) vector(hash-map("ribbon" vec(apply(concat conj(pts first(pts)))) "width" 0.14 "color" "#ffe08a" "facing" [0 1 0])) [])
+  =>: vec(concat(goals ring vector(disc(put-foot(hs vector((m.x + c.0) (m.z + c.1))) 0.35 "#ffffff"))))
+
+defn draw-goal(m hs u i):
+  foot =: get(m.feet i)
+  =>: if(foot.step
+        vector(disc(put-foot(hs foot.step.to) 0.6 "#ff8a3c"))
+        vector(disc(put-foot(hs home(m i (u.stance / 2))) 0.42 "#7fd4ff80") disc(foot.at 0.75 "#5ee08aa0")))
+
+# ---- the yard ----
+
+SKY =:: {top: '#5d8fb8', horizon: '#e9d7b8', bottom: '#8a7a68'}
+
+defn camera(s):
+  c =: s.cam
+  jolt =: v3((s.shake * clojure::math/sin(s.t * 71)) (s.shake * clojure::math/sin(s.t * 83)) 0)
+  o =: cam3-orbit(v3-add(c.at jolt) c.yaw c.pitch c.dist)
+  eye =: o.camera3d
+  low =: ground(s.heights eye.0 eye.2) + 1.2
+  =>: assoc(o "camera3d" vector(eye.0 max(low eye.1) eye.2) "fov" 42 "far" 260 "sky" SKY "fog" {"near" 60 "far" 190})
+
+defn trees(s):
+  hash-map("meshes" vec(mapcat(\(_.at) s.trees)) "mesh" "tree" "rots" vec(mapcat(\(_.rot) s.trees)) "scales" mapv(\(_.size) s.trees))
+
+defn prints(s):
+  if empty?(s.prints):
+    then: vector()
+    else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.prints)) "mesh" "cylinder" "rots" vec(mapcat(\(_.rot) s.prints))
+                   "scales" vec(mapcat(\(vector(_.r 0.03 _.r)) s.prints)) "color" "#4a3a2c60" "unlit" true))
+
+defn dust(s):
+  if empty?(s.dust):
+    then: vector()
+    else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.dust)) "mesh" "sphere" "scales" mapv(\(_.r * (0.4 + _.age)) s.dust)
+                   "colors" mapv(\(vector(0.86 0.76 0.6 (0.3 * (1 - (_.age / _.life))))) s.dust) "unlit" true))
+
+defn world(s):
+  vec: concat(vector(camera(s) {"light3d" [-0.55 -1 -0.5] "color" "#fff0d6" "ambient" "#66738c" "shadows" {"distance" 90 "size" 2048 "cascades" 2}} {"mesh" "yard" "pos" [-80 0 -80] "color" "#a98a62"} trees(s))
+    mapcat(draw-mech s.mechs) prints(s) dust(s)
+    if(s.marks mapcat(\(draw-marks(_ s.heights tune(_ s.knobs))) s.mechs) []))
+
+# ---- the panel ----
+
+defn label(t x y color size): hash-map("text" t "x" x "y" y "size" size "color" color "font" "ui")
+
+defn fixed1(n):
+  v =: int(floor((n * 10) + 0.5))
+  =>: str(quot(v 10) "." mod(v 10))
+
+defn facts(s):
+  m =: first(s.mechs)
+  u =: tune(m s.knobs)
+  air =: count(filter(\(get-in(m ["feet" _ "step"])) m.on))
+  =>: vector(
+        label(str(chassis-of(m).name "　" part-of(m).name) 700 18 "#ffffff" 18)
+        label(str(int(u.mass) " 噸　最快 " fixed1((u.speed * 3.6)) " km/h") 700 44 "#dfe6ee" 14)
+        label(str("一步 " fixed1(u.stride) " 公尺　" fixed1((u.t + u.dwell)) " 秒") 700 64 "#dfe6ee" 14)
+        label(str("同時離地最多 " u.air " 隻　現在 " air " 隻") 700 84 "#dfe6ee" 14))
+
+defn hud(s):
+  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 100] "color" "#10141cb0"}
+      label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui)
+      vector(label("WASD 走　拖曳轉鏡頭　滾輪遠近" 700 514 "#ffffffd0" 14)))
+
+defn view(s): vec(concat(world(s) hud(s)))

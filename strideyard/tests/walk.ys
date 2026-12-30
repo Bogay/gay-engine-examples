@@ -1,0 +1,68 @@
+!ys-0
+
+# Every chassis with every kind of leg walks its round over rough ground for 25 s, and what makes a walk
+# look right is measured at each tick.
+
+DT =: 1 / 60.0
+HS =: heights-of(1)
+
+defn knee-side(m i):
+  l =: get(m.legs i)
+  mid =: v3-lerp(l.hip l.ankle 0.5)
+  =>: v3-dot(v3-sub(l.knee mid) pole-of(m m.mat i))
+
+defn gap(m i): v3-dist(get-in(m ["legs" i "ankle"]) ankle-of(m get(m.feet i)))
+
+defn under(m i):
+  k =: get-in(m ["legs" i "knee"])
+  =>: k.1 - ground(HS k.0 k.2)
+
+# How far a foot moved that stood both before and after.
+defn slid(a b i):
+  p =: get(a.feet i)
+  q =: get(b.feet i)
+  =>: if((p.step || q.step || q.landed) 0 v3-dist(p.at q.at))
+
+defn both-up?(m): boolean(some((fn [i] (get-in(m ["feet" i "step"]) && some(\(get-in(m ["feet" _ "step"])) get(m.near i)))) m.on))
+
+defn look(k r tick):
+  w =: wander({"mode" 0} r.m DT)
+  m =: step-mech(w.0 k w.1 HS DT)
+  on =: m.on
+  up =: count(filter(\(get-in(m ["feet" _ "step"])) on))
+  d =: hyp((m.x - r.m.x) (m.z - r.m.z))
+  =>: assoc(r "m" m
+        "slide" apply(max r.slide map(partial(slid r.m m) on))
+        "gap" apply(max r.gap map(partial(gap m) on))
+        "knee" apply(min r.knee map(partial(knee-side m) on))
+        "under" apply(min r.under map(partial(under m) on))
+        "both" (r.both || both-up?(m))
+        "up" max(r.up up)
+        "steps" (r.steps + count(filter(\(get-in(m ["feet" _ "landed"])) on)))
+        "slack" min(r.slack m.slack)
+        "tilt" max(r.tilt abs(m.rx) abs(m.rz))
+        "jump" if((tick < 60) 0 max(r.jump abs((m.y - r.m.y))))
+        "way" (r.way + d))
+
+START =:: {slide: 0, gap: 0, knee: 9, under: 9, both: false, up: 0, steps: 0, slack: 1, tilt: 0, jump: 0, way: 0}
+
+defn run-mech(m k ticks): reduce(partial(look k) assoc(START "m" m) range(ticks))
+
+defn judge(name r u):
+  vector:
+    truthy(str(name " feet stay where they stand") zero? r.slide)
+    truthy(str(name " legs reach their feet " r.gap) \(_ < 0.02) r.gap)
+    truthy(str(name " knees never fold the other way " r.knee) pos? r.knee)
+    truthy(str(name " knees stay above ground " r.under) pos? r.under)
+    expect(str(name " neighbours never lift together") r.both false)
+    truthy(str(name " no more feet up than allowed") \(_ <= u.air) r.up)
+    truthy(str(name " walks " r.way " m of " (u.speed * 25) " up " r.up) \(_ > (u.speed * 25 * 0.45)) r.way)
+    truthy(str(name " tilt " r.tilt) \(_ < 0.45) r.tilt)
+    truthy(str(name " no jumps " r.jump) \(_ < 0.12) r.jump)
+
+defn try-one(kind part):
+  m =: new-mech(kind part 0 0 HS)
+  r =: run-mech(m KNOBS 1500)
+  =>: judge(str(kind " " part) r tune(m KNOBS))
+
+=>: check(vec(for([kind ["two" "four" "eight"] part ["std" "bird" "heavy"]] try-one(kind part))))
