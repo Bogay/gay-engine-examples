@@ -103,7 +103,7 @@ defn draw-gun(m hs):
   root =: m4-apply(t g.root)
   mid =: v3-lerp(root m4-apply(t g.mast) 0.5)
   =>: vec(concat(vector(
-        hash-map("mesh" str(m.gun "-" m.kind) "matrix" t)
+        hash-map("mesh" str(m.gun "-" (m.look || m.kind)) "matrix" t)
         hash-map("ribbon" vec(concat(root mid m.tip)) "width" if(giant?(m) 0.12 0.06) "color" "#20242c"))
       if(g.rings draw-rings(m t hs) if(giant?(m) draw-barrel(m t) []))
       if(giant?(m) draw-lift(m) [])
@@ -179,7 +179,7 @@ SKY =:: {top: '#5d8fb8', horizon: '#e9d7b8', bottom: '#8a7a68'}
 
 defn camera(s):
   if s.inside:
-    then: assoc(cockpit-camera(first(s.mechs) s.pilot) "far" 260 "sky" SKY "fog" {"near" 60 "far" 190})
+    then: assoc(cockpit-camera(first(s.mechs) s.pilot get(SWAYS s.sway).0) "far" 260 "sky" SKY "fog" {"near" 60 "far" 190})
     else: orbit-camera(s)
 
 defn orbit-camera(s):
@@ -232,7 +232,16 @@ defn prints(s):
     else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.prints)) "mesh" "cylinder" "rots" vec(mapcat(\(_.rot) s.prints))
                    "scales" vec(mapcat(\(vector(_.r 0.03 _.r)) s.prints)) "color" "#4a3a2c60" "unlit" true))
 
-defn dust(s):
+# A cloud never comes in at the window: from the seat it would be a wall.
+defn clouds(s):
+  eye =: if(s.inside s.pilot.eye nil)
+  =>: if(eye filterv(\(v3-dist(_.at eye) > (3 + (_.r * 1.2))) s.dust) s.dust)
+
+defn dust(s0):
+  s =: assoc(s0 "dust" clouds(s0))
+  =>: dust-of(s)
+
+defn dust-of(s):
   if empty?(s.dust):
     then: vector()
     else: vector(hash-map("meshes" vec(mapcat(\(_.at) s.dust)) "mesh" "sphere" "scales" mapv(\(_.r * (0.4 + _.age)) s.dust)
@@ -255,7 +264,7 @@ defn inside-out(s):
 
 defn world(s):
   vec: concat(vector(camera(s) {"light3d" [-0.55 -1 -0.5] "color" "#fff0d6" "ambient" "#66738c" "shadows" {"distance" 90 "size" 2048 "cascades" 2}} {"mesh" "yard" "pos" [-80 0 -80] "color" "#a98a62"} trees(s))
-    if(s.inside inside-out(s) mapcat(partial(draw-mech s.heights) s.mechs)) prints(s) dust(s) shells(s) bursts(s)
+    if(s.inside inside-out(s) mapcat(partial(draw-mech s.heights) s.mechs)) if(s.foe draw-mech(s.heights s.foe) []) prints(s) dust(s) shells(s) bursts(s)
     if(s.marks mapcat(\(draw-marks(_ s.heights tune(_ s.knobs))) s.mechs) []))
 
 # ---- the panel ----
@@ -300,20 +309,50 @@ defn cockpit-hud(s):
         vector({"rect" [470 269 7 2] "color" "#ffffffc0"} {"rect" [483 269 7 2] "color" "#ffffffc0"} {"rect" [479 260 2 7] "color" "#ffffffc0"} {"rect" [479 273 2 7] "color" "#ffffffc0"})
         if(hit vector(hash-map("circle" vector(hit.0 hit.1 13) "color" if((m.load > 0) "#ff9a4dd0" "#8ff0b0d0") "fill" false "line" 2)) [])
         if((p.on > 1.1) mapcat(name cockpit-bars(m tune(m s.knobs))) [])
+        hurt-glass(s) fight-hud(s)
         if((p.on < 0.5) vector(hash-map("rect" vector(0 0 SW SH) "color" vector(0.02 0.025 0.03 (1 - (p.on * 2))))) [])
-        ui-view(s.ui) vector(label("點地面開火　拖曳轉頭　W S 油門　A D 轉身　C 下車" 330 16 "#ffffffd0" 13))))
+        ui-view(s.ui) vector(label(if(s.foe "點對手鎖定開火，靠近就揮爪　拖曳轉頭　W S 油門　A D 轉身" "點地面開火　拖曳轉頭　W S 油門　A D 轉身　C 下車") 300 16 "#ffffffd0" 13))))
+
+# Red at the side that a blow came from, and a word when the balance is nearly gone.
+defn hurt-glass(s):
+  m =: first(s.mechs)
+  h =: s.hurt || {"a" 0 "side" 0}
+  red =: \(hash-map("rect" _1 "color" vector(1 0.12 0.06 (_2 * h.a))))
+  low =: (m.balance || 1) < 0.35
+  =>: vec(concat(if((h.a > 0.02) vector(red([0 0 960 540] 0.08) red([0 0 70 540] (0.5 * max(0 (- h.side)))) red([890 0 70 540] (0.5 * max(0 h.side)))) [])
+        cond(m.down vector(hash-map("text" "倒地，正在站起來" "x" 480 "y" 96 "size" 22 "align" "center" "font" "ui" "color" "#ff7a5c"))
+          (low && (mod((s.t * 3) 1) < 0.6)) vector(hash-map("text" "失去平衡" "x" 480 "y" 96 "size" 22 "align" "center" "font" "ui" "color" "#ffb040"))
+          true [])))
+
+# How much balance each has left, over its head, and how often each has gone over.
+defn fight-hud(s):
+  if s.foe:
+    then:
+      cam =: camera(s)
+      own =: if(s.inside [] tag(cam first(s.mechs) "你" "#5ee08a"))
+      =>: vec(concat(own tag(cam s.foe str(int(away(first(s.mechs) s.foe)) " 公尺") "#ff6a4c")
+            vector(hash-map("text" str("你 " s.score.1 "　對手 " s.score.0) "x" 480 "y" 40 "size" 16 "align" "center" "font" "ui" "color" "#ffffff"))))
+    else: vector()
+
+defn tag(cam m name color):
+  at =: cam3-project(cam v3-add(chest(m) [0 4.2 0]) SW SH)
+  =>: if(at vector(
+        {"rect" vector((at.0 - 32) max(78 at.1) 64 6) "color" "#10141cc0"}
+        {"rect" vector((at.0 - 31) (max(78 at.1) + 1) (62 * (m.balance || 1)) 4) "color" color}
+        hash-map("text" name "x" at.0 "y" (max(78 at.1) - 17) "size" 12 "align" "center" "font" "ui" "color" "#ffffff")) [])
 
 defn named(cam a b):
   at =: cam3-project(cam m4-apply(a v3(-0.285 (b.1 - 0.341) 0.89)) SW SH)
   =>: if(at vector(label(b.0 at.0 (at.1 - 6) "#9fe8c0" 11)) [])
 
 defn yard-hud(s):
-  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 282] "color" "#10141cb0"}
-      label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui)
+  vec: concat(vector({"rect" [0 0 236 540] "color" "#10141cd0"} {"rect" [688 8 264 314] "color" "#10141cb0"}
+      label("零件決定走法" 16 12 "#ffffff" 18)) facts(s) ui-view(s.ui) fight-hud(s)
       vector(label(hint(s) 560 514 "#ffffffd0" 14)))
 
 defn hint(s):
   =>: cond(
+        s.foe "點對手會鎖定開火，靠近就揮爪　WASD 走"
         some(\(some(holds? _.arms)) s.mechs) "點一個地方，把樹丟過去　WASD 走　拖曳轉鏡頭"
         (s.gun == "torso") "點樹，爪子會走過去拿　點地面開火　E 砸　WASD 走"
         (s.arm != "none") "點近處的樹，觸手拔起來　點遠處開火　WASD 走"

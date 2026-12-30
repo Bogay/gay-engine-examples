@@ -11,6 +11,7 @@
 #   Click      fire at that spot (or Space); on a tree close by: arms pull it up, and the next click throws it
 #                                                          H  other gun     V  its lift on and off
 #   C          get in and out: W S push the throttle, A D or a drag turn your eyes, and the gun follows them
+#   B          another mech comes to fight, or goes. Click it to keep the aim on it
 #   F          slow motion     drag: turn the camera       wheel: nearer, farther
 
 defn config()::
@@ -48,7 +49,7 @@ defn trees-on(hs): filterv(\(hyp(_.at.0 _.at.2) > 7) mapv(partial(plant hs) rang
 
 defn init(env):
   hs =: heights-of(1)
-  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "inside" false "pilot" nil "throttle" 0 "shells" [] "waves" [] "auto" true "marks" false
+  s =: hash-map("ui" ui-new({"theme" {"font" "ui" "size" 14 "accent" "#ff9a4d"}}) "knobs" KNOBS "mode" 1 "part" "std" "gun" "giant" "arm" "tentacle" "hands" 2 "thrown" [] "lift" true "target" nil "manual" false "demo" 3 "press" nil "foe" nil "score" [0 0] "lock" false "hurt" nil "inside" false "sway" 1 "pilot" nil "throttle" 0 "shells" [] "waves" [] "auto" true "marks" false
          "raw" false "slow" false "heights" hs "mechs" mechs-for(1 "std" "giant" "tentacle" 2 true hs) "trees" trees-on(hs) "dust" [] "prints" [] "shake" 0 "t" 0
          "drag" false "cam" {"at" [0 3 0] "yaw" 0.7 "pitch" 0.24 "dist" 46})
   =>: apply(fx s concat(all-meshes() vector(ground-fx(hs)) sounds()))
@@ -120,7 +121,7 @@ defn hands-on(s in ui):
       # Letting it walk by itself again takes the lever back to nothing.
       slid =: if(ui-clicked?(ui "auto") 0 ui-value(ui "throttle" s.throttle))
       s2 =: assoc(s "throttle" clamp((slid + (push * 0.9 * in.dt)) 0 1) "manual" (s.manual || moved))
-      =>: if(moved assoc(s2 "pilot" assoc(s.pilot "to" vector((s.pilot.to.0 + turn) (s.pilot.to.1 + lift)))) s2)
+      =>: if(moved assoc(s2 "pilot" assoc(s.pilot "to" vector((s.pilot.to.0 + turn) (s.pilot.to.1 + lift))) "lock" false) s2)
 
 # What the pilot looks at without being told: the hand that is at work, or ahead while nobody has aimed yet.
 defn watched(s):
@@ -140,14 +141,72 @@ defn get-in-out(s): if(s.inside assoc(s "inside" false "throttle" 0) assoc(s "in
 
 defn go-mech(s want dt m):
   led =: hyp(want.0 want.1) > 0
-  m =: if((s.auto && not(s.manual)) find-chore(s m dt) m)
+  opp =: if((s.auto && s.foe && not(m.down)) s.foe nil)
+  m =: if((s.auto && not(s.manual) && not(s.foe)) find-chore(s m dt) m)
   tree =: if(m.errand get(s.trees m.errand) nil)
   m =: if((led || (tree && tree.down)) assoc(m "errand" nil) m)
-  r =: cond((m.errand && not(led)) run-errand(m tree) s.auto wander(s m dt) true vector(m want))
-  aimed =: squat(if(s.manual r.0 pick-target(s r.0 dt)) s dt)
+  duel =: if((opp && not(led) && not(m.errand)) fight(m opp s.t dt) nil)
+  r =: cond(duel if(s.manual vector(m duel.1) duel) (m.errand && not(led)) run-errand(m tree) s.auto wander(s m dt) true vector(m want))
+  aimed =: squat(if((s.manual || duel) r.0 pick-target(s r.0 dt)) s dt)
   # A body with a waist looks at what its hands are doing.
-  goal =: hand-goal(s r.0) || if(s.manual s.target aimed.pick)
+  goal =: hand-goal(s r.0) || cond(s.manual s.target duel duel.2 true aimed.pick)
   =>: step-mech(aimed assoc(s.knobs "raw" s.raw) r.1 goal s.heights dt)
+
+# ---- the other one ----
+
+defn call-foe(s):
+  m =: first(s.mechs)
+  far =: hyp(m.x m.z)
+  way =: if((far > 20) vector((- (m.x / far)) (- (m.z / far))) vector(clojure::math/sin(m.yaw) clojure::math/cos(m.yaw)))
+  foe =: new-hands("box" "heavy" "torso" "mixed" 2 true (m.x + (way.0 * 30)) (m.z + (way.1 * 30)) s.heights)
+  yaw =: clojure::math/atan2((- way.0) (- way.1))
+  =>: assoc(s "foe" settle(assoc(foe "side" 1 "look" "foe" "yaw" yaw "aim" yaw "head" yaw "wy" yaw "circle" -1) s.heights) "score" [0 0] "lock" false "manual" false "target" nil
+        "cam" assoc(s.cam "dist" max(s.cam.dist 40)))
+
+defn go-foe(s dt):
+  opp =: apply(min-key partial(away s.foe) s.mechs)
+  r =: fight(s.foe opp s.t dt)
+  # A mech that lies there does nothing until it is up again.
+  =>: step-mech(if(s.foe.down s.foe r.0) assoc(s.knobs "raw" s.raw) r.1 r.2 s.heights dt)
+
+# Both on one list, so that shots, arms and dust treat them alike; and off it again.
+defn both(s): if(s.foe assoc(s "mechs" conj(s.mechs s.foe)) s)
+defn parted(s): if(s.foe assoc(s "foe" last(s.mechs) "mechs" vec(butlast(s.mechs))) s)
+
+defn keep-apart(s):
+  if s.foe:
+    then:
+      v =: apart(first(s.mechs) s.foe)
+      =>: assoc(update-in(s ["mechs" 0] moved-by v) "foe" moved-by(s.foe vector((- v.0) (- v.1))))
+    else: s
+
+# Shots, claws and thrown trees that met a body in this tick: [state effects...].
+defn trade-blows(s dt):
+  faded =: if(s.hurt assoc(s "hurt" update-in(s.hurt ["a"] \(_ * (1 - min(1 (dt * 2.6)))))) s)
+  all =: if(s.foe blows(s.mechs s.bursts s.thrown s.trees) [])
+  if empty?(all):
+    then: vector(faded)
+    else:
+      worn =: mapv(\(spent(s.mechs side-of(_) _)) s.mechs)
+      after =: reduce(partial(take-blow s.knobs) worn all)
+      over =: (fn [side] count(filter(\(went-over?(get(worn _) get(after _) side)) range(count(after)))))
+      mine =: first(filter(\(_.0 == 0) all))
+      stopped =: mapv(\(if(met(s.mechs (_.side || 0) get(s.trees _.tree).at 1) assoc(_ "v" v3-scale(_.v 0.15) "spent" true) _)) s.thrown)
+      far =: filterv(\(_.2 != 0.22) all)
+      s2 =: assoc(faded "mechs" after "thrown" stopped "score" vector((s.score.0 + over(0)) (s.score.1 + over(1)))
+              "waves" vec(concat(s.waves map(\(wave-of(_.3 0.2 1.6 true)) far)))
+              "dust" vec(take-last(150 concat(s.dust mapcat(\(puffs(_.3 7 6 0.7 0.7 0.6)) all))))
+              "shake" max(s.shake if(mine 0.75 0.2))
+              "hurt" if(mine hurt-from(first(after) mine.1 mine.2) faded.hurt))
+      =>: vector(s2 hash-map("sound" "thump" "pitch" 0.7 "volume" 1) hash-map("sound" "shot" "pitch" 0.5 "volume" 0.6))
+
+defn went-over?(before after side): (side-of(after) == side) && some?(after.down) && nil?(before.down)
+
+# Which side of the window a blow came from: -1 left, 1 right.
+defn hurt-from(m dir power):
+  l =: turn2((- cabin-yaw(m)) dir.0 dir.2)
+  n =: max(0.01 hyp(l.0 l.1))
+  =>: hash-map("a" clamp((0.5 + power) 0 1) "side" (l.0 / n))
 
 # Left to itself, a mech with a claw goes for a tree every few seconds: it takes one, strikes the next.
 defn find-chore(s m dt):
@@ -207,14 +266,15 @@ defn good-tree?(m tree):
 # ---- shells: they fly along the barrel until they meet the ground ----
 
 defn new-shell(m):
-  hash-map("at" m.fired.at "dir" m.fired.dir "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" gun-of(m).blast "hit" false)
+  hash-map("at" m.fired.at "dir" m.fired.dir "side" side-of(m) "gone" 0 "r" if(giant?(m) 0.55 0.14) "blast" gun-of(m).blast "hit" false)
 
 # In short strides, so that a quick shell doesn't pass through a hill.
-defn fly(hs dt b): reduce((fn [b i] fly-on(hs ((170 * dt) / 4) b)) b range(4))
-defn fly-on(hs far b):
+defn fly(hs mechs dt b): reduce((fn [b i] fly-on(hs mechs ((170 * dt) / 4) b)) b range(4))
+defn fly-on(hs mechs far b):
   at =: v3-add(b.at v3-scale(b.dir far))
   g =: ground(hs at.0 at.2)
-  =>: if(b.hit b if((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) assoc(b "at" at "gone" (b.gone + far))))
+  on =: if(b.hit nil met(mechs b.side at 0))
+  =>: if((b.hit || on) if(b.hit b assoc(b "at" at "hit" true "on" on)) if((at.1 <= g) assoc(b "at" v3(at.0 g at.2) "hit" true) assoc(b "at" at "gone" (b.gone + far))))
 
 defn puffs(at n fast r life a): mapv(partial(cloud at n fast r life a) range(n))
 defn cloud(at n fast r life a i):
@@ -234,7 +294,7 @@ defn down-by(waves tree):
 defn after-shots(s dt):
   shots =: filterv(\(_.fired) s.mechs)
   fell =: filterv(\(_.fell) s.mechs)
-  flown =: mapv(partial(fly s.heights dt) concat(s.shells map(new-shell shots)))
+  flown =: mapv(partial(fly s.heights s.mechs dt) concat(s.shells map(new-shell shots)))
   hits =: filterv(\(_.hit) flown)
   big =: filterv(giant? shots)
   under =: \(put-foot(s.heights vector(_.fired.at.0 _.fired.at.2)))
@@ -247,8 +307,8 @@ defn after-shots(s dt):
               mapcat(\(puffs(put-foot(s.heights vector(_.x _.z)) 22 11 1.8 1.2 0.5)) fell)
               mapcat((fn [m] map(\(first(puffs(get-in(m ["feet" _ "at"]) 1 2 1.3 0.8 0.4))) m.on)) slide)
               mapcat(\(blown(s _)) whirl))
-  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) hits)
-  s2 =: assoc(s "shells" filterv(\(not(_.hit) && (_.gone < 260)) flown)
+  scars =: map(\(hash-map("at" v3-add(_.at [0 0.05 0]) "rot" [0 0 0] "r" (_.blast * 1.1))) filter(\(not(_.on)) hits))
+  s2 =: assoc(s "bursts" hits "shells" filterv(\(not(_.hit) && (_.gone < 260)) flown)
           "waves" filterv(\(_.age < 3) concat(map(\(assoc(_ "age" (_.age + dt))) s.waves) new))
           "dust" vec(take-last(150 concat(s.dust clouds))) "prints" vec(take-last(60 concat(s.prints scars)))
           "trees" if(empty?(hits) s.trees mapv(partial(down-by new) s.trees))
@@ -303,14 +363,16 @@ defn fly-one(s dt r f):
 defn willing(s m):
   busy =: some(\(_.tree || (_.do != "rest")) m.arms)
   =>: mapv((fn [a] cond(
-        ((a.part == "feeler") || (a.part == "cannon")) a
+        ((a.part == "feeler") || (a.part == "cannon") || (s.foe && (a.part == "claw") && (a.do == "rest"))) a
         ((a.do == "hold") && (a.since > 1.6) && not(a.throw)) assoc(a "throw" far-tree(s m a))
         (not(busy) && (a.do == "rest") && (a.since > if(m.link 9 5)) && m.lift) reach-near(s.trees a)
         true a)) m.arms)
 
 defn far-tree(s m a):
+  other =: if(s.foe first(filter(\(side-of(_) != side-of(m)) s.mechs)) nil)
   near =: filterv(\(good-tree?(m _)) s.trees)
-  =>: if(empty?(near) v3-add(first(a.pts) m4-apply-dir(m.mat [0 0 30])) get(near mod(int((s.t * 7)) count(near))).at)
+  =>: if(other chest(other) far-off-tree(s m a near))
+defn far-off-tree(s m a near): if(empty?(near) v3-add(first(a.pts) m4-apply-dir(m.mat [0 0 30])) get(near mod(int((s.t * 7)) count(near))).at)
 
 # The arm goes for tree i if there is one close by and in reach.
 defn reach-tree(a trees i id=i): assoc(act(a "reach") "tree" id "r" max(1.15 (0.75 * get-in(trees [i "size"]))))
@@ -356,7 +418,9 @@ defn after-steps(s dt):
 defn follow(s in dt):
   n =: count(s.mechs)
   up =: if(get-in(GUNS [s.gun "float"]) 2.5 0)
-  mid =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) vector(0 (up * n) 0) s.mechs) (1.0 / n))
+  foe =: if(s.foe vector(s.foe.x (s.foe.y * 0.9) s.foe.z) nil)
+  all =: v3-scale(reduce(\(v3-add(_1 vector(_2.x (_2.y * 0.9) _2.z))) vector(0 (up * n) 0) s.mechs) (1.0 / n))
+  mid =: if(foe v3-lerp(all foe 0.42) all)
   c =: s.cam
   held =: s.drag && in.mouse.down && not(s.inside)
   =>: assoc(c "at" v3-lerp(c.at mid min(1 (dt * 3)))
@@ -377,9 +441,11 @@ defn mode-button(mode ui i):
 defn cockpit-panel(ui s):
   m =: first(s.mechs)
   ui =: ui-button(ui "inside" [840 12 104 30] "下車")
+  ui =: ui-button(ui "foe" [726 12 104 30] if(s.foe "收掉對手" "叫對手來") {"color" "#7a2418" "disabled" not(duels?(s))})
   ui =: ui-button(ui "part" [16 12 150 26] str("換腿：" get-in(PARTS [s.part "name"])))
   ui =: ui-button(ui "arm" [16 44 104 26] str("手：" get-in(ARMS [s.arm "name"])))
   ui =: ui-button(ui "hands" [124 44 42 26] str(s.hands " 隻") {"disabled" (s.arm == "none")})
+  ui =: ui-button(ui "sway" [16 76 104 26] str("晃動：" get(SWAYS s.sway).1))
   ui =: ui-slider(ui-label(ui "油門" 16 482) "throttle" [56 480 180 24] s.throttle {"min" 0 "max" 1 "step" 0.05})
   ui =: ui-toggle(ui "auto" [16 510 140 22] "自己走" s.auto)
   ui =: ui-button(ui "smash" [716 480 96 48] "砸下去" {"disabled" not(some(claw? m.arms))})
@@ -412,6 +478,7 @@ defn gun-panel(ui s):
   ui =: ui-button(ui "hands" [872 220 68 26] str(s.hands " 隻") {"disabled" (s.arm == "none")})
   ui =: ui-button(ui "smash" [700 252 240 26] "爪子砸下去" {"disabled" not(some(\(some(claw? _.arms)) s.mechs))})
   ui =: ui-button(ui "arm" [700 220 166 26] str("手：" get-in(ARMS [s.arm "name"])))
+  ui =: ui-button(ui "foe" [700 284 240 28] if(s.foe "收掉對手" "叫對手來打") {"color" "#7a2418" "disabled" not(duels?(s))})
   =>: ui-button(ui "lift" [824 164 116 48] if(s.lift "關反重力" "開反重力") {"color" if(s.lift "#1e6f92" "#2c3442") "disabled" not(lifts?(s))})
 
 # Is there a part on it that needs the lift?
@@ -465,7 +532,11 @@ defn set-lift(s on): assoc(s "lift" on "mechs" mapv(\(assoc(_ "lift" on)) s.mech
 
 # Every claw that is free comes down on what is clicked on, or on the ground in front.
 defn claw?(a): a.part == "claw"
-defn order-smash(s): assoc(s "mechs" mapv(\(assoc(_ "arms" mapv(\(if((claw?(_) && (_.do == "rest")) strike(_ nil) _)) _.arms))) s.mechs))
+defn order-smash(s): assoc(s "mechs" mapv(\(assoc(_ "arms" mapv(partial(told-to-smash s.foe) _.arms))) s.mechs))
+defn told-to-smash(foe a):
+  c =: if(foe chest(foe) nil)
+  mark =: if((c && not(foe.down) && (v3-dist(c first(a.pts)) < 9.5)) c nil)
+  =>: if((claw?(a) && (a.do == "rest")) strike(a mark) a)
 
 defn can-fire?(m): armed?(m) && (not(gun-of(m).torso) || some?(first(cannons(m))))
 
@@ -504,8 +575,8 @@ defn clicked-errand(s ray k):
 
 # ---- aiming with the mouse or a finger: a tap fires, a drag turns the camera ----
 
-defn over-yard?(s m): if(s.inside ((m.y < 472) && (m.y > if((m.x < 176) 76 46))) over-ground?(m))
-defn over-ground?(m): (m.x > 236) && not((m.x > 688) && (m.y < 290))
+defn over-yard?(s m): if(s.inside ((m.y < 472) && (m.y > if((m.x < 176) 106 46))) over-ground?(m))
+defn over-ground?(m): (m.x > 236) && not((m.x > 688) && (m.y < 322))
 
 # Where the line from the eye through the pointer meets the ground.
 defn point-at(s x y):
@@ -525,13 +596,35 @@ defn point(s in):
   m =: in.mouse
   press =: if(m.pressed if(over-yard?(s m) [m.x m.y] nil) s.press)
   tap =: m.released && s.press && (hyp((m.x - s.press.0) (m.y - s.press.1)) < 7)
-  hover =: s.manual && not(s.inside) && not(m.down) && over-yard?(s m) && not(zero?(hyp(m.dx m.dy)))
+  hover =: s.manual && not(s.inside) && not(s.lock) && not(m.down) && over-yard?(s m) && not(zero?(hyp(m.dx m.dy)))
   s2 =: assoc(s "press" press)
-  s3 =: if((tap || hover) assoc(s2 "target" point-at(s m.x m.y) "manual" true) s2)
+  # A tap on the other mech keeps the aim on it until something else is tapped or the pilot looks away.
+  foe? =: tap && on-foe?(s m.x m.y)
+  s3 =: if((tap || hover) assoc(s2 "target" if(foe? chest(s.foe) point-at(s m.x m.y)) "manual" true "lock" boolean(foe?)) s2)
   # The pilot looks at what was tapped, and the gun follows the eyes.
   s3 =: if((tap && s.inside) assoc(s3 "pilot" assoc(s.pilot "to" eyes-to(s.pilot.eye s3.target))) s3)
-  used =: if(tap use-arms(s3 m.x m.y) vector(s3 true))
+  close =: foe? && some(\(away(_ s.foe) < 9) s.mechs)
+  s3 =: if(close order-smash(s3) s3)
+  used =: if((tap && not(foe?)) use-arms(s3 m.x m.y) vector(s3 not(tap)))
   =>: if(used.1 used.0 order-fire(used.0))
+
+defn on-foe?(s x y):
+  if s.foe:
+    then:
+      ray =: cam3-ray(camera(s) x y SW SH)
+      to =: v3-sub(chest(s.foe) ray3-at(ray 0))
+      way =: v3-sub(ray3-at(ray 1) ray3-at(ray 0))
+      along =: v3-dot(to way)
+      =>: (along > 0) && (v3-len(v3-sub(to v3-scale(way along))) < (2.6 + (along * 0.025)))
+    else: false
+
+# With the aim kept on the other one, the target goes where it goes, and the pilot's eyes too.
+defn hold-aim(s):
+  if (s.lock && s.foe):
+    then:
+      c =: chest(s.foe)
+      =>: if(s.inside assoc(s "target" c "pilot" assoc(s.pilot "to" eyes-to(s.pilot.eye c))) assoc(s "target" c))
+    else: if((s.inside && s.manual) assoc(s "target" along-eyes(s)) s)
 
 defn drop-leg(m):
   n =: count(m.on)
@@ -550,6 +643,9 @@ defn flip(s ui in id key):
   v =: ui-value(ui id get(s id))
   =>: assoc(s id if(get(in.pressed key) not(v) v))
 
+# A centipede and the whole row fight nobody.
+defn duels?(s): not((s.mode == TRAIN) || (s.mode == ALL))
+
 defn commands(s ui in):
   mode =: first(filter(\(asked?(ui in str("mode" _) str((_ + 1)))) range(6)))
   s =: if(mode rebuild(assoc(with-set(s mode) "mode" mode "cam" assoc(s.cam "dist" far-for(mode with-set(s mode).gun) "yaw" if((mode == TRAIN) -0.95 s.cam.yaw)))) s)
@@ -559,16 +655,20 @@ defn commands(s ui in):
   s =: if(asked?(ui in "gun" "h") fit-arms(swap-gun(s next-gun(s.gun)) s.gun) s)
   s =: if(asked?(ui in "arm" "r") swap-arm(s next-arm(s.arm s.gun)) s)
   s =: if((asked?(ui in "hands" "n") && (s.arm != "none")) swap-arm(assoc(s "hands" get({2 4 4 6 6 2} s.hands)) s.arm) s)
+  s =: if(ui-clicked?(ui "sway") assoc(s "sway" mod(inc(s.sway) 3)) s)
   s =: if(asked?(ui in "smash" "e") order-smash(s) s)
+  s =: if(not(duels?(s)) assoc(s "foe" nil "lock" false) s)
+  s =: if((asked?(ui in "foe" "b") && duels?(s)) if(s.foe assoc(s "foe" nil "lock" false) call-foe(s)) s)
   s =: if((asked?(ui in "lift" "v") && lifts?(s)) set-lift(s not(s.lift)) s)
   s =: if(asked?(ui in "fire" "space") order-fire(s) s)
-  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
+  =>: if(ui-clicked?(ui "reset") rebuild(assoc(s "foe" nil "lock" false "manual" false "target" nil "lift" true "knobs" assoc(KNOBS "rough" s.knobs.rough) "raw" false "slow" false "auto" true)) s)
 
 # The ground changed under them: feet, trees and mesh are put on it again.
 defn new-ground(s):
   hs =: heights-of(s.knobs.rough)
   mechs =: mapv(\(settle(assoc(_ "vx" 0 "vz" 0) hs)) s.mechs)
-  =>: assoc(s "heights" hs "mechs" mechs "prints" [] "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
+  foe =: if(s.foe settle(assoc(s.foe "vx" 0 "vz" 0 "down" nil) hs) nil)
+  =>: assoc(s "heights" hs "mechs" mechs "foe" foe "prints" [] "trees" mapv(\(assoc(_ "at" vector(_.at.0 ground(hs _.at.0 _.at.2) _.at.2))) s.trees))
 
 defn update(s in):
   ui =: ui-end(panel(ui-begin(s.ui in) s))
@@ -580,13 +680,15 @@ defn update(s in):
   want =: if(s2.inside lever-way(s2) steer-keys(s2 in))
   s3 =: assoc(s2 "auto" (s2.auto && (hyp(want.0 want.1) == 0.0)) "drag" if(in.mouse.pressed over-yard?(s2 in.mouse) s2.drag))
   s3 =: point(s3 in)
-  s3 =: if((s3.inside && s3.manual) assoc(s3 "target" along-eyes(s3)) s3)
+  s3 =: hold-aim(s3)
   dt =: in.dt * if(s3.slow 0.25 1)
   s4 =: assoc(s3 "mechs" if((s3.mode == TRAIN) go-train(s3 want dt) mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
+  s4 =: keep-apart(if(s3.foe assoc(s4 "foe" go-foe(s3 dt)) s4))
   s5 =: in-seat(assoc(s4 "cam" follow(s4 in in.dt)) dt)
-  stepped =: after-steps(assoc(s5 "hum" nil) dt)
+  stepped =: after-steps(both(assoc(s5 "hum" nil)) dt)
   worked =: work-arms(first(stepped) dt)
   shot =: after-shots(first(worked) dt)
-  heard =: concat(rest(stepped) rest(worked) rest(shot) if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
-  out =: vec(cons(first(shot) heard))
+  fought =: trade-blows(first(shot) dt)
+  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(fought) if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  out =: vec(cons(parted(first(fought)) heard))
   =>: apply(fx if(moved conj(out ground-fx(s5.heights)) out))

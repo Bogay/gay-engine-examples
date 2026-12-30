@@ -19,6 +19,9 @@ are, E brings the claws down, and V switches the lift off and on. The heavy box 
 C gets into the cockpit and out again. W S push the throttle lever, A D or a drag turn your eyes, and the
 upper body and the gun follow them. A click fires at what you clicked on, or sends the claw for that tree.
 
+B calls another mech that fights yours, and sends it away again. Click it to keep the aim on it; close by, the
+claw strikes too. Left to itself, your mech fights as well.
+
 ## How it works
 
 - `src/10-parts.ys` is data: where a chassis has its hips, and how long, heavy and thick a leg is.
@@ -48,12 +51,16 @@ upper body and the gun follow them. A click fires at what you clicked on, or sen
   while that part of the hull is left out. It has no movement of its own: the walk, the springs and the shots
   move the cabin, the pilot's head and the charm on the window lag behind it on springs, and the instruments
   read the numbers that the walk uses.
+- `src/49-fight.ys` is what a blow does. There is no animation of being hit: a blow gives the body a speed, a
+  tilt and a jolt and takes some of its balance, and the feet step after the body by the rule that makes them
+  walk. With no balance left the body goes over its feet and comes back to them, while the legs only join the
+  two, and the hands reach for the ground.
 - The view only draws the pose that these worked out.
 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
 `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms `tests/wheels.ys` drives
-and `tests/cockpit.ys` sits in every one of them.
+`tests/cockpit.ys` sits in every one of them and `tests/fight.ys` knocks them over.
 
 All numbers are first guesses. The font is a subset of [Huninn](https://github.com/justfont/Huninn) (OFL 1.1).
