@@ -22,7 +22,7 @@ upper body and the gun follow them. A click fires at what you clicked on, or sen
 B calls another mech that fights yours, and sends it away again. Click it to keep the aim on it; close by, the
 claw strikes too. Left to itself, your mech fights as well.
 
-M gives the whole mech to another maker, and in the end mixes them. There are four, and none makes everything:
+M gives the whole mech to another maker, and in the end mixes them. Four of them build to the same plugs, and none makes everything:
 
 | Maker | Doesn't make | Only it makes |
 |---|---|---|
@@ -57,8 +57,8 @@ troops drive round them, and the fuel tanks blow up. Start over puts it up again
 
 The minus key brings an outpost up out of the sand north of the yard, and sends it under again. Three masts outside of it carry a shield: no shell gets in
 while two of them stand, but feet do. Four guns stand on its towers, and over its keep floats one that nothing holds. It shoots at the ship when that is there.
-When both blocks of the core inside the keep are broken, the rest goes up. Left to itself your mech goes for the masts, then for the guns, then through the
-gate. Troops that are called while it is up come out of that gate.
+When both blocks of the core inside the keep are broken, the rest goes up. Left to itself your mech goes for the masts, then for the guns, then in through the
+gate, close up to the keep. Troops that are called while it is up come out of that gate.
 
 Two more towns lie 250 metres out, and a ring road joins the three. The dock town makes steel, 青苗鎮 grows food and 黑井鎮 pumps fuel. Six trucks go round
 by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
