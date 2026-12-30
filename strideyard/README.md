@@ -22,7 +22,8 @@ more skips the rest of it. The mech waits while
 its pilot is out; call it from far off and it comes, and the pilot may walk about until it is there.
 
 On foot, W A S D walks and Shift runs, a click on the ground goes there, a drag turns the camera and the wheel moves it. `'` or a click on a shop goes to it, and what is
-sold there can be bought on foot; only the paint booth wants the mech inside. Houses, rocks, trees and feet are in the way, and nothing hurts.
+sold there can be bought on foot; only the paint booth wants the mech inside. `\` or 搭火車 walks to the nearest platform and waits for the train: it
+stands at least 14 seconds and for as long as someone is on the way in, one sits down at a window (a drag looks round), and C gets off at the next town. Houses, rocks, trees and feet are in the way, and nothing hurts.
 
 In the seat, W S push the throttle lever, A D or a drag turn your eyes, and the
 upper body and the gun follow them. Two small screens beside the window show what a pilot can't see: on the left what is
@@ -177,6 +178,8 @@ makers side by side: put one together from the pieces of several there and take 
   and climbs, with the same IK as a mech's legs. `tests/board.ys` gets into every kind of mech and out again, `tests/board-ticks.ys` with the panel kept between ticks as in play.
 - `src/99-stroll.ys` is the pilot on foot: what is told (keys, a tap, a shop), what is in the way, and the camera. The soles stay where they are at a walk and at a run,
   as the step goes by the metres walked. `tests/stroll.ys` runs into a rock and a house, and buys something.
+- `src/99-ride.ys` is going by train: the platforms (`on-station` gives a place on one as away from the rails and along them), how high one stands there, and the way
+  through the door to the seat. `src/99-ride-view.ys` has the car and the platforms. `tests/ride.ys` goes from one town to another.
 - `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends five pictures a second, and a picture is the yard drawn once more, small.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast

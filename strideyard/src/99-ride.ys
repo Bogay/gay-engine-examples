@@ -1,0 +1,163 @@
+!ys-0
+
+# Going by train. Every town has a platform where the last car stops (COACH, src/75-rail.ys). Who is on foot walks up to it, gets in while the train
+# stands, sits down at a window, and gets off at any town. The mech stays where it was left.
+
+COACH =: 8
+# How high the car's floor is over the rails. A platform is as high.
+FLOOR-UP =: 0.95
+DECK-IN =: 2.25
+DECK-OUT =: 6.3
+DECK-HALF =: 7
+RAMP-END =: 11.6
+RAMP-HALF =: 1.7
+
+# Across and up the car, from the platform through the door to a seat that looks out at the side of the towns.
+RIDE-WAY =:: [[3.2, 0.95, 0], [0.1, 0.95, 0], [0.1, 0.95, 2.35], [0.98, 0.95, 2.35]]
+RIDE-LONG =: way-long(RIDE-WAY)
+RIDE-PACE =: 1.7
+
+# ---- the platforms: x, z and the way round of each, and places on them as [away from the rails, along them] ----
+
+defn stop-place(n highs): car-at(highs (get(HALTS n) - get-in(CARS [COACH 0])) get-in(CARS [COACH 1]) nil 1)
+STATIONS =: let([flat vec(repeat(TIES 0))] mapv(\(stop-place(_ flat)) range(3)))
+defn on-station(n x z): let([p get(STATIONS n)] turn2((- p.3) (x - p.0) (z - p.2)))
+defn off-station(n u v): let([p get(STATIONS n) q turn2(p.3 u v)] vector((p.0 + q.0) (p.2 + q.1)))
+defn station-near(x z): apply(min-key \(let([p get(STATIONS _)] hyp((p.0 - x) (p.2 - z)))) range(3))
+# Nothing grows there.
+defn station-land?(x z): let([q on-station(station-near(x z) x z)] ((q.0 > 0) && (q.0 < (RAMP-END + 3)) && (abs(q.1) < (DECK-HALF + 2))))
+
+defn deck-top(s n): stop-place(n s.rail.highs).1 + FLOOR-UP
+defn ramp-foot(s n): let([q off-station(n RAMP-END 0)] ground(s.heights q.0 q.1))
+# How high one stands: on the sand, on a platform or on its ramp.
+defn stand-high(s x z):
+  low =: ground(s.heights x z)
+  n =: station-near(x z)
+  q =: on-station(n x z)
+  =>: cond(
+        ((q.0 < DECK-IN) || (q.0 > RAMP-END) || (abs(q.1) > DECK-HALF)) low
+        (q.0 <= DECK-OUT) deck-top(s n)
+        (abs(q.1) < RAMP-HALF) max(low lerp(deck-top(s n) ramp-foot(s n) ((q.0 - DECK-OUT) / (RAMP-END - DECK-OUT))))
+        true low)
+# Nobody climbs an edge or falls off one: along it one slides.
+defn step-place(s from to):
+  high =: stand-high(s from.0 from.1)
+  ok? =: \(abs((stand-high(s _.0 _.1) - high)) < 0.4)
+  if ok?(to):
+    then: to
+    else:
+      n =: station-near(to.0 to.1)
+      a =: on-station(n from.0 from.1)
+      b =: on-station(n to.0 to.1)
+      =>: first(filter(ok? vector(off-station(n a.0 b.1) off-station(n b.0 a.1)))) || from
+# Out of the way of a train.
+defn beside-car(p c):
+  if ((abs(c.0 - p.0) + abs(c.2 - p.1)) > 16):
+    then: p
+    else:
+      q =: turn2((- c.3) (p.0 - c.0) (p.1 - c.2))
+      o =: turn2(c.3 if((q.0 < 0) -2.2 2.2) q.1)
+      =>: if(((abs(q.0) < 2.2) && (abs(q.1) < 10)) vector((c.0 + o.0) (c.2 + o.1)) p)
+defn beside-train(s p): reduce(beside-car p s.rail.cars)
+
+# ---- the train ----
+
+defn riding?(s): boolean((walks?(s) && s.crew.ride))
+defn seated?(s): riding?(s) && (s.crew.ride.p >= RIDE-LONG)
+# It stands for as long as someone is on the way in or out, and at least so many seconds.
+TRAIN-WAITS =: 14
+defn may-leave?(s r):
+  ride =: if(walks?(s) s.crew.ride nil)
+  =>: (r.since >= TRAIN-WAITS) && not((ride && ((ride.p < RIDE-LONG) || (ride.goal == 0))))
+# About how many seconds until it stands at a town.
+defn due(r n):
+  gap =: line-ahead(r get(HALTS n))
+  between =: count(filter(\((_ != n) && (line-ahead(r get(HALTS _)) < gap)) range(3)))
+  =>: if((r.stand && (r.to == n)) 0 ((gap / 19) + 6 + (between * (TRAIN-WAITS + 8))))
+
+# ---- the pilot's part ----
+
+# Where to go for the train: round it if one comes from its far side, up the ramp, and to the door.
+defn train-spot(s):
+  c =: s.crew
+  n =: c.train
+  q =: on-station(n c.at.0 c.at.2)
+  round =: DECK-HALF + 5
+  =>: cond(
+        ((q.0 < 3) && ((q.0 < DECK-IN) || (abs(q.1) > DECK-HALF)) && (q.1 > (1 - round))) off-station(n min(q.0 -3.5) (- round))
+        (((q.0 <= DECK-OUT) && (abs(q.1) <= DECK-HALF)) || ((abs(q.1) < 1.2) && (q.0 < (RAMP-END + 3)))) off-station(n 3.2 0)
+        (q.0 < RAMP-END) off-station(n (RAMP-END + 1.5) q.1)
+        true off-station(n (RAMP-END + 1.5) 0))
+defn at-door?(s): let([q on-station(s.crew.train s.crew.at.0 s.crew.at.2)] ((q.0 > DECK-IN) && (q.0 < 4.2) && (abs(q.1) < 0.7)))
+defn boards-train(s):
+  c =: s.crew
+  if (c.train && s.rail.stand && (s.rail.to == c.train) && not(s.rail.off) && at-door?(s)):
+    then: assoc(s "crew" merge(c hash-map("train" nil "goal" nil "called" false "wish" [0 0] "pace" 0 "ride" {"p" 0 "goal" RIDE-LONG "out" false "look" [0 0]})))
+    else: s
+
+defn ride-spot(s p): let([q along-stops(RIDE-WAY min(1 (p / RIDE-LONG)))] on-car(get(s.rail.cars COACH) q.0 q.1 q.2))
+defn ride-yaw(s ride):
+  c =: get(s.rail.cars COACH)
+  if (ride.p >= RIDE-LONG):
+    then: c.3 + 1.5708
+    else:
+      a =: along-stops(RIDE-WAY (ride.p / RIDE-LONG))
+      b =: along-stops(RIDE-WAY clamp(((ride.p + if((ride.goal > 0) 0.15 -0.15)) / RIDE-LONG) 0 1))
+      =>: if((v3-dist(a b) < 0.01) s.crew.yaw (c.3 + clojure::math/atan2((b.0 - a.0) (b.2 - a.2))))
+defn step-ride(s dt):
+  c =: s.crew
+  r =: s.rail
+  ride =: c.ride
+  # Who thinks better of it on the way out turns round.
+  goal =: cond(not(ride.out) RIDE-LONG r.stand 0 true ride.goal)
+  moves =: r.stand && (ride.p != goal)
+  p =: if(moves inch(ride.p goal (RIDE-PACE * dt)) ride.p)
+  new =: assoc(ride "p" p "goal" goal)
+  yaw =: ride-yaw(s new)
+  =>: cond(
+        r.off assoc(s "crew" merge(c hash-map("ride" nil "at" let([q on-car(get(r.cars COACH) 5 0 0)] foot-point(s.heights q)))))
+        ((goal == 0) && (p <= 0)) assoc(s "crew" merge(c hash-map("ride" nil "at" ride-spot(s 0) "step" 0 "pace" 0)))
+        true assoc(s "crew" merge(c hash-map("ride" new "at" ride-spot(s p) "step" if(moves (c.step + ((RIDE-PACE * dt) / STRIDE)) 0)
+                                    "yaw" if(moves (c.yaw + (wrap-angle(yaw - c.yaw) * min(1 (dt * 9)))) if((p >= RIDE-LONG) yaw c.yaw))))))
+
+# Told to go by train, or not to; and in the train, to get off where it stops next, or not to.
+defn train-told(s):
+  c =: s.crew
+  =>: cond(
+        not(walks?(s)) s
+        c.ride assoc-in(s ["crew" "ride" "out"] not(c.ride.out))
+        c.train assoc(s "crew" assoc(c "train" nil))
+        true assoc(mall-led(s true) "crew" assoc(c "train" station-near(c.at.0 c.at.2) "goal" nil "called" false)))
+
+# ---- what is seen from the seat, and said about it ----
+
+defn window-view?(s): seated?(s) && (s.window != false)
+defn window-eye(s):
+  c =: get(s.rail.cars COACH)
+  look =: s.crew.ride.look
+  eye =: on-car(c 1.0 (FLOOR-UP + 1.2) 2.35)
+  =>: hash-map("camera3d" eye "target" v3-add(eye from-angles((c.3 + 1.5708 + look.0) (look.1 - 0.05))) "up" [0 1 0] "fov" 62 "near" 0.05)
+defn look-round(s in):
+  if (s.drag && in.mouse.down):
+    then:
+      a =: s.crew.ride.look
+      =>: assoc-in(s ["crew" "ride" "look"] vector(clamp((a.0 + (in.mouse.dx * 0.0035)) -2.6 2.6) clamp((a.1 + (in.mouse.dy * 0.0035)) -0.9 0.9)))
+    else: s
+
+defn town-name(n): get-in(TOWNS [n "name"])
+defn train-says(s):
+  r =: s.rail
+  c =: s.crew
+  n =: if(c.ride r.to c.train)
+  secs =: int(due(r n))
+  =>: cond(
+        r.off "火車出軌了，下一班正在準備"
+        (c.ride && r.stand) str("停在" town-name(r.to) if(c.ride.out "，下車中" "，馬上開車"))
+        c.ride str("下一站 " town-name(r.to) "，大約 " secs " 秒" if(c.ride.out "，到站下車" ""))
+        (r.stand && (r.to == n)) str("火車在" town-name(n) "月台，快上車")
+        true str("去" town-name(n) "月台等車，大約 " secs " 秒"))
+defn ride-panel(ui s):
+  ui =: ui-button(ui "train" [800 12 144 32] cond(s.crew.ride.out "不下車了" s.rail.stand "在這裡下車" true "下一站下車") {"color" "#1e6f92"})
+  =>: ui-toggle(ui "window" [16 510 140 22] "看窗外" (s.window != false))
+defn train-hud(s):
+  =>: if((s.crew.ride || s.crew.train) vector(hash-map("rect" vector(330 12 300 28) "color" "#10141cc8") label(train-says(s) 342 18 "#ffd9a8" 15)) [])
