@@ -1,0 +1,99 @@
+!ys-0
+
+# The files of the checked out commit as circles in the circles of their
+# folders. The chosen commit's files light up; while the history plays, files
+# are there from the commit that made them.
+
+TINTS =: hash-map("rs" "#e8b89a" "ys" "#a9c9b4" "js" "#e6d38a" "mjs" "#e6d38a" "py" "#a7bfe0" "md" "#c9cfd4" "yaml" "#cdb9dd" "png" "#e7bccb" "ttf" "#e7bccb" "html" "#ecc3a0" "wgsl" "#9fd0d2" "glb" "#e7bccb")
+defn tint-of(path): get(TINTS last(clojure::string/split(path /\./)) "#c4ced3")
+
+# The map's middle and radius now.
+defn map-at(s): mapv(\(_1 + ((_2 - _1) * s.zoom)) MAP MAP-WIDE)
+
+defn lit(s): keep-indexed(\(when(get(s.place _2.path) vector(_1 nth(s.map.marks get(s.place _2.path)) _2))) get(detail(s) "files"))
+
+defn file-under(s m):
+  c =: map-at(s)
+  hit =: fn([[i k f]] (clojure::math/hypot((m.x - (c.0 + (k.0 * c.2))) (m.y - (c.1 + (k.1 * c.2)))) < max(6 (k.2 * c.2))))
+  =>: when(s.map first(first(filter(hit lit(s)))))
+
+defn ring-color(depth): if((depth == 0) "#e6ebed" if(odd?(depth) "#ffffff" "#eef2f3"))
+
+defn map-view(s):
+  if s.map:
+    then:
+      c =: map-at(s)
+      row =: nth(s.rows s.sel).i
+      born =: s.born
+      marks =: if(s.play filterv(\((get(born _.3) || 1000000) >= row) s.map.marks) s.map.marks)
+      rings =: hash-map("circles" vec(mapcat(\(take(3 _)) s.map.rings)) "colors" mapv(\(ring-color(_.3)) s.map.rings))
+      dots =: hash-map("circles" vec(mapcat(\(take(3 _)) marks)) "colors" mapv(\(nth(s.tints _.3)) marks))
+      base =: hash-map("group" vector(rings dots) "x" c.0 "y" c.1 "scale" c.2)
+      =>: concat([base] names(s c) if(s.play play-marks(s c) lit-marks(s c)))
+    else: vector()
+
+defn names(s c): map(\(folder-name(_ c)) filter(\((_.3 == 1) && ((_.2 * c.2) > 25)) s.map.rings))
+defn folder-name(r c):
+  text =: fitted(r.4 (r.2 * c.2 * 1.7) {"font" "outfit" "size" 12})
+  =>: prose(text (c.0 + (r.0 * c.2)) ((c.1 + ((r.1 - r.2) * c.2)) + 1) {"size" 12 "align" "center" "color" "#52606b" "outline" [2.5 "#f4f6f6"]})
+
+defn lit-marks(s c):
+  ink =: get(LINES chosen(s).ink)
+  all =: lit(s)
+  pop =: clamp(((s.t - (s.sel-t || 0)) * 4) 0 1)
+  big =: 1 + ((1 - pop) * 1.5)
+  spot =: \(vector((c.0 + (_.0 * c.2)) (c.1 + (_.1 * c.2)) (max(3.5 (_.2 * c.2)) * big)))
+  now =: first(filter(\(_.0 == s.file) all))
+  p =: when(now spot(now.1))
+  dots =: when(seq(all) vector(hash-map("circles" vec(mapcat(\(spot(_.1)) all)) "color" ink)))
+  now =:
+    when p:
+        vector:
+          hash-map("polyline" vector(p.0 p.1 (DIFF-X + 14) p.1 (DIFF-X + 14) DIFF-Y) "color" ink "width" 3 "joint" "round")
+          hash-map("circle" vector(p.0 p.1 (p.2 + 3)) "color" "#ffffff")
+          hash-map("circle" vector(p.0 p.1 (p.2 + 3)) "color" ink "fill" false "line" 3)
+  =>: concat(dots now)
+
+defn faded(color a): str(color fmt-hex(clamp(a 0 1)))
+defn fmt-hex(a):
+  n =: int((a * 255))
+  =>: str(get("0123456789abcdef" quot(n 16)) get("0123456789abcdef" rem(n 16)))
+
+defn play-marks(s c):
+  play =: s.play
+  px =: fn([x y] vector((c.0 + (x * c.2)) (c.1 + (y * c.2))))
+  hot =: vec(play.heat)
+  mark =: \(nth(s.map.marks _))
+  who =: sort-by(\(_.1.t) play.who)
+  left =: \(clamp((1 - ((s.t - _) / GLOW)) 0 1))
+  now =: nth(s.log chosen(s).i)
+  k =: 1 - (play.pos / max(1 (count(s.rows) - 1)))
+  knob =: SCRUB.0 + (k * SCRUB.2)
+  shine =: when(seq(hot) vector(hash-map("circles" vec(mapcat(fn([[f t]] conj(px(mark(f).0 mark(f).1) (max(3 (mark(f).2 * c.2)) + (6 * left(t))))) hot)) "colors" mapv(fn([[f t]] faded("#e2382e" left(t))) hot))))
+  people =: concat(mapcat(fn([[name a]] threads(s c name a px mark)) who) mapcat(fn([[name a]] puck(s name a px)) who))
+  below =:
+      vector:
+        prose(now.3 (LIST-W + 26) (TOP + 16) {"size" 34})
+        prose(fitted(now.4 560 {"font" "outfit" "size" 15}) (LIST-W + 226) (TOP + 30) {"size" 15 "color" GREY})
+        hash-map("line" vector(SCRUB.0 SCRUB.1 (SCRUB.0 + SCRUB.2) SCRUB.1) "color" "#c3ccd1" "width" 5 "cap" "round")
+        hash-map("line" vector(SCRUB.0 SCRUB.1 knob SCRUB.1) "color" "#e2382e" "width" 5 "cap" "round")
+        hash-map("circle" vector(knob SCRUB.1 9) "color" "#ffffff")
+        hash-map("circle" vector(knob SCRUB.1 9) "color" "#e2382e" "fill" false "line" 4)
+  =>: concat(shine people below)
+
+# From an author to what their last commit touched.
+defn threads(s c name a px mark):
+  p =: px(a.x a.y)
+  k =: clamp((1 - ((s.t - a.t) / 0.9)) 0 1)
+  =>: when(((k > 0) && seq(a.files)) vector(hash-map("polylines" mapv(\(into(p px(mark(_).0 mark(_).1))) a.files) "color" faded(get(LINES a.ink) (k * 0.6)) "width" 2)))
+
+defn puck(s name a px):
+  p =: px(a.x a.y)
+  ink =: get(LINES a.ink)
+  w =: text-width(name {"font" "outfit" "size" 14}) + 16
+  =>:
+    vector:
+      hash-map("circle" vector(p.0 p.1 9) "color" "#ffffff")
+      hash-map("circle" vector(p.0 p.1 9) "color" ink "fill" false "line" 4)
+      hash-map("rect" vector((p.0 + 15) (p.1 - 11) w 22) "color" ink)
+      prose(name (p.0 + 23) (p.1 - 9) {"color" "#ffffff"})
