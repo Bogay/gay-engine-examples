@@ -1,0 +1,41 @@
+!ys-0
+
+# Sappers: squads that carry powder kegs to the walls (KEG in src/10-tide.ys). Within LIT ranks of a wall their fuses
+# burn. Who gets there sets the powder off: beside a piece it breaks the piece, at the city it hurts the city's wall.
+
+# The city and the three rows with the most pieces, as z. Always four, for the shader.
+defn hot-rows(s):
+  rows =: sort-by(\(- _.1) frequencies(mapv(second keys(s.forts))))
+  =>: vec(take(4 concat([0.0] mapv(\(piece-z(_.0)) rows) repeat(3 999.0))))
+
+defn sappers-in(t k): if((get(t.sums k) > 0) filterv(\((nth(get(t.kinds k) _) == KEG) && (nth(get(t.ranks k) _) > 0)) range(LANES)) [])
+
+# A step before each wall: who stands there now goes off. A squad is lit in a few places, and the rest catches.
+defn arrive(s t z):
+  k =: slot-at(t.march z)
+  way =: way-at(t.way z)
+  city =: z == -2
+  cols =: mapv(first filter(\(_.1 == quot((- (z + 3)) 4)) keys(s.forts)))
+  near? =: \(let([x (_ + nth(way _))] (city || some(fn([c] (abs((lane(piece-x(c)) - x)) < 9)) cols))))
+  =>: reduce(\(light(_1 (_2 + nth(way _2)) z)) t filter(near? sappers-in(t k)))
+defn sappers(s):
+  t =: assoc(s.tide "hot" hot-rows(s))
+  =>:
+    if empty?(t.came) || (t.mix.1 == 0):
+      then: assoc(s "tide" t)
+      else:
+        t2 =: reduce(partial(arrive s) t conj(mapv(\(int((_ - 2))) filter(\(_ < 0) t.hot)) -2))
+        first? =: not(s.told) && some(\(seq(sappers-in(t slot-at(t.march (_ - LIT))))) filter(\(_ <= 0) t.hot))
+        s2 =: assoc(s "tide" t2 "came-in" ((s.came-in || 0) + reduce(+ 0 mapv(\(count(sappers-in(t _.0))) t.came))) "came-near" ((s.came-near || 0) + count(sappers-in(t slot-at(t.march (apply(min filter(\(_ <= 0) t.hot)) - LIT))))) "came-home" ((s.came-home || 0) + (count(t2.fuses) - count(t.fuses))))
+        =>: if(first? note(assoc(s2 "told" true) "工兵點火了！別讓他們走到牆邊") s2)
+
+# The kegs whose fuse has burnt down. Those at the foot of the city's wall take some of it along.
+BREACH =: 0.02
+defn kegs(s dt):
+  all =: mapv(\(vector(_.0 _.1 (_.2 - dt))) s.tide.fuses)
+  ripe =: filterv(\(_.2 <= 0) all)
+  r =: if(has?(s "bigkeg") 7.5 4.6)
+  home =: count(filter(\(_.1 > -5) ripe))
+  =>: if(empty?(all) vector(s []) vector(
+        assoc(s "breach" home "tide" assoc(s.tide "fuses" filterv(\(_.2 > 0) all)) "booms" into(s.booms mapv(\(boom((_.0 - MIDDLE) _.1 r "keg")) ripe)))
+        mapv(\(vector(_.0 min(-0.5 _.1) r 64 true)) ripe)))

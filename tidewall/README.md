@@ -17,7 +17,9 @@ whole field with about a million orcs and buys everything; F1 shows the frame ra
 ## Who comes
 
 - Squads with shields (blue) take a quarter of what falls on them, but fire, rail, rockets, feet and beams go through.
-- Squads with powder kegs (red, blinking) blow up when one of them dies, and light the kegs near them.
+- Sappers carry powder kegs to the walls, with shields in front and overhead (`src/46-sappers.ys`). Shot far off they only
+  fall. Within 14 ranks of a wall their fuses burn (they flash), and from then on a hit sets the kegs off, one after the
+  other. Who gets there blows up a piece of wall, or hurts the city's wall.
 - Siege beasts have a life of their own (`src/45-foes.ys`) and beat on the wall. Kings come at 4, 8 and 12 minutes.
 - Golden orcs run across the field with a sack, and are gone if nobody stops them.
 

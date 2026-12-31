@@ -26,8 +26,9 @@ defkernel new-rank(n thick):
   mapv(\(let([w max(0.02 clump(_ n)) r frac(43758.5453 * abs(clojure::math/sin((_ * 12.9898) + (n * 78.233))))] clamp((floor((thick * 1.8 * w) + r) + 0.0) 0.0 64.0))) range(128))
 
 # What sort of orc stands in each cell of a rank: they march in squads, one in each 14 lanes by 10 ranks. A squad behind
-# shields takes a quarter of what comes from above (a blast that pierces takes all), and one with powder
-# kegs blows up when it is hit, and lights its neighbours.
+# shields takes a quarter of what comes from above (a blast that pierces takes all). A squad of sappers carries powder
+# kegs to the walls: it has shields in front and overhead as well. They light their fuses only near a wall ("hot"), and
+# from then on a hit sets the keg off, and that one the next. Shot before, they fall and nothing blows up.
 SHIELD =: 1.0
 KEG =: 2.0
 defkernel new-kinds(n shields kegs):
@@ -40,10 +41,10 @@ defkernel new-kinds(n shields kegs):
       u =: (((x - (14 * c)) / 14) - 0.5) + (0.09 * clojure::math/sin((i * 2.3) + (n * 5.1)))
       v =: (((n - (10 * g)) / 10) - 0.45) + (0.09 * clojure::math/sin((i * 4.7) + (n * 2.9)))
       r =: if((((u * u) + (v * v)) < 0.2) frac(43758.5453 * abs(clojure::math/sin((c * 12.9898) + (g * 78.233) + 5))) 0.6)
-      =>: if((r < shields) 1.0 if((r > (1 - kegs)) 2.0 0.0))
+      =>: if((r < shields) 1.0 if((r > (1 - kegs)) if((v < -0.15) 1.0 2.0) 0.0))
 
 # The rank with `harm` heads fewer in each cell nearer than `half` to lane x.
-defkernel hit-rank(row kinds way x half harm guarded): mapv(\(let([n nth(row _)] if((abs((_ + nth(way _)) - x) < half) max(0.0 (n - if((nth(kinds _) == 1.0) guarded harm))) n))) range(128))
+defkernel hit-rank(row kinds way x half harm guarded): mapv(\(let([n nth(row _)] if((abs((_ + nth(way _)) - x) < half) max(0.0 (n - if((nth(kinds _) >= 1.0) guarded harm))) n))) range(128))
 # The heads in the lanes nearer than `half` to x.
 defkernel heads-near(row way x half): reduce(fn([a i] (a + if((abs((i + nth(way i)) - x) < half) nth(row i) 0.0))) 0.0 range(128))
 # The first cell with kegs that lost someone, or -1.
@@ -53,7 +54,7 @@ defkernel heads(row): reduce(fn([a i] (a + clojure::math/ceil(nth(row i)))) 0.0 
 defkernel top-of(row): reduce(fn([a i] max(a nth(row i))) 0.0 range(128))
 
 EMPTY =: vec(repeat(LANES 0.0))
-defn new-tide(): hash-map("ranks" vec(repeat(RANKS EMPTY)) "tops" vec(repeat(RANKS 0.0)) "sums" vec(repeat(RANKS 0.0)) "kinds" vec(repeat(RANKS EMPTY)) "mix" [0 0] "fuses" [] "way" STRAIGHT "laid" [] "climbed" [] "march" 0.0 "alive" 0.0 "came" [] "blasts" [] "later" [])
+defn new-tide(): hash-map("ranks" vec(repeat(RANKS EMPTY)) "tops" vec(repeat(RANKS 0.0)) "sums" vec(repeat(RANKS 0.0)) "kinds" vec(repeat(RANKS EMPTY)) "mix" [0 0] "fuses" [] "hot" [0.0 999.0 999.0 999.0] "way" STRAIGHT "laid" [] "climbed" [] "march" 0.0 "alive" 0.0 "came" [] "blasts" [] "later" [])
 
 # Where the rank in slot k is: 0 at the far edge, RANKS at the wall.
 defn depth-of(march k): mod((march - k) RANKS)
@@ -82,6 +83,10 @@ MOST =: 12
 # How far out a blast has to be for its dead to fall over the cliff ("edge" counts them).
 EDGE =: 42
 
+# How many ranks before a wall the sappers light their fuses. "hot" has the z of the city wall and of rows of pieces.
+LIT =: 14
+defn hot?(t z): some(\((z <= _) && (z > (_ - LIT))) t.hot)
+
 defn hit-slot(x half harm pierce t k):
   if get(t.sums k) > 0:
     then:
@@ -89,7 +94,7 @@ defn hit-slot(x half harm pierce t k):
       kinds =: get(t.kinds k)
       way =: way-at(t.way rank-z(t.march k))
       row =: hit-rank(old kinds way x half harm if(pierce harm (harm / 4)))
-      lit =: if((t.mix.1 > 0) lit-at(old row kinds) -1)
+      lit =: if(((t.mix.1 > 0) && hot?(t rank-z(t.march k))) lit-at(old row kinds) -1)
       t =: if((lit >= 0) light(t (lit + nth(way int(lit))) rank-z(t.march k)) t)
       sum =: heads(row)
       =>: assoc(t "ranks" assoc(t.ranks k row) "sums" assoc(t.sums k sum) "alive" (t.alive - (get(t.sums k) - sum)))

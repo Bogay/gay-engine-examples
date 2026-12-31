@@ -39,7 +39,7 @@ defn view(s): vector()
         return {"style": style, "seed": seed, "error": (r.stdout + r.stderr)[-600:]}
     s = json.loads(state.read_text())
     s = s.get("state", s)
-    keep = {k: s[k] for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked", "by")}
+    keep = {k: s.get(k) for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked", "by", "came-in", "came-near", "came-home")}
     return {"style": style, "seed": seed, "won": bool(s["won"]), "lost": bool(s["lost"]), **keep}
 
 
@@ -96,6 +96,13 @@ def shares(runs):
         print(f"{k:10}" + "".join(f"{100 * g.get(k, 0) / n:>8.1f}%" for g, n in sums))
 
 
+def sappers(runs):
+    """How many of the sappers live to light their fuses, and how many set the powder off at a wall."""
+    for r in runs:
+        if r.get("came-in"):
+            print(f"{r['style']:11}{r['came-in']:>7} came {100 * r['came-near'] / r['came-in']:>4.0f}% lit their fuse, {r['came-home']:>5} charges at a wall")
+
+
 def prices(runs):
     """What was earned from one time of the plan to the next, over the runs that lasted that long."""
     times = [12 * i for i in range(1, 11)] + [120 + 35 * i for i in range(1, 15)] + [610 + 42 * i for i in range(1, 7)]
@@ -129,5 +136,6 @@ if __name__ == "__main__":
     table(runs)
     cards(runs)
     shares(runs)
+    sappers(runs)
     if a.timed:
         prices(runs)
