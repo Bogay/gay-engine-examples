@@ -230,7 +230,7 @@ makers side by side: put one together from the pieces of several there and take 
   goes through (`reached?`, `goal-says`, `goal-place`). In the yard with everything `s.tale` is nil. `src/99-tale-view.ys` has its buttons, the line and the mark.
   `tests/tale.ys` plays it up to the big mech, and `tests/build.ys` goes on from there; the other tests begin with `to-yard`.
 - `src/99-build.ys` is the big mech of a new game: which part is on sale where (`BIG-STAGES`, `BIG-COSTS`, `offers`), how it comes down in the booth, and the machine that isn't driven
-  (`s.spare`; its parts are in `s.purse.big`, its paint in `s.purse.other`), which `swap-spare` changes with the one in use..
+  (`s.spare`; its parts are in `s.purse.big`, its paint in `s.purse.other`), which `swap-spare` changes with the one in use.
 - `src/99-bore.ys` is the small machine's drill and hoppers, which of its tools there are (`KITS`, `kit-of`, `put-kit`) and the shop where a new game buys them (`TOOLS`, `s.purse.tools`).
   Rocks, pieces and the smelter are those of `src/89-mine.ys`. `src/99-bore-view.ys` is how tools, shop and card look. `tests/bore.ys` drills, sells and buys.
 - `src/99-mark.ys` is the sign that takes the place of the cross on what the small machine or a drill can work on: a pick, an axe, a sprout or a tray, green with an E, or
