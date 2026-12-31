@@ -74,6 +74,11 @@ back. Left to itself it sows what is bare, picks what is ripe and brings a full 
 冷光麥 is quick, 扇菜 is slow and brings the most, 沙瓜 is between them. Nothing grows dry: the long arm that turns over the field waters what it passes, and
 stands still in a sand storm. Click a patch or the store to send it there, or press E for the nearest patch.
 
+] once more gives it a crane, for outposts of your own. Four stakes mark each of three free lots: by the field, by the smelter and in the south. It takes steel
+that the town has to spare, folded into packs, four at a time, and from outside of the lot sends one after another over on a beam to unfold in its place: a home, a mast, a
+core, a greenhouse, walls and towers. Click a lot to choose it, or press E for the nearest. Once the core and the two towers with guns stand, they shoot at
+raiders, and raiders shoot back; a hole is mended as it was built. Big mechs go round it, and yours break nothing of it with their feet.
+
 The makers have a street west of the yard, one shop each, built the way they build: a hall of plates, three slender fins, a yard of beams under a crane,
 floating slabs and a ribbed husk. What only that house makes turns slowly on a table in front. The ' key sends your mech, big or small, to the nearest shop, and
 so does a click on one; close by, a card shows a coat of the house's paint, a charm for the cockpit and a trim for the hull, for coins and a few crystals. What is
@@ -178,6 +183,9 @@ makers side by side: put one together from the pieces of several there and take 
   where they take it. `tests/worker.ys` lets it cut, load and sell.
 - `src/35-farm-plan.ys` says where the field and its beds are, `src/97-farm.ys` is what grows and the work on it, and `src/98-farm-view.ys` how it looks. The ground
   under it is made level in `src/20-ground.ys`. `tests/farm.ys` sows, waters, picks and sells.
+- `src/37-base-plan.ys` says where the three lots for the player's own outposts are and what is built on them, as rows like those of the towns' houses. `src/98-crane.ys` is
+  the small machine's crane: steel folded at the smelter, a place on the ring round the lot, a pack on a beam. Which block is next is only the first one that
+  is missing, so building and mending are the same work. `src/98-crane-view.ys` is how it looks. `tests/crane.ys` loads, builds, mends and defends one.
 - `src/36-mall-plan.ys` says where the makers' street and its shops are, `src/99-mall.ys` is what they sell and how a visit goes, and `src/99-mall-view.ys` how
   shops, paint and trims look. What is owned and worn lies in the purse (`s.purse.owns`, `s.purse.wears`). `tests/mall.ys` walks there and buys.
 - `src/99-paint.ys` is the paint booth. A paint scheme is plain data by kind of part (`{"legs" {"color" "red" "surface" "carbon"}}`), so it fits any mech; `known-paint`

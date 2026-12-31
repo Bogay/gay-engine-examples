@@ -1,0 +1,102 @@
+!ys-0
+
+# With the crane on, the small machine folds steel into packs, builds an outpost out of them, and mends it.
+
+started =: test-init(1)
+mini =: test-idle(test-step(test-idle(started 5) {"pressed" ["["]}) 2)
+farmer =: test-step(mini {"pressed" ["]"]})
+crane =: test-step(farmer {"pressed" ["]"]})
+hand =: \(first(_.mechs))
+put-at =: (fn [s x z yaw] assoc(s "mechs" vector(assoc(settle(assoc(hand(s) "x" x "z" z "yaw" yaw "aim" yaw "head" yaw "wy" yaw "vx" 0 "vz" 0) s.heights) "way" 0))))
+# How many blocks stands on lot k.
+defn on-lot(s k): lot-count(s k)
+
+# It goes for steel by itself, and comes back with four packs.
+at-smelter =: put-at(assoc-in(crane ["trade" "stock"] [[60 30 40] [40 60 35] [35 40 60]]) CRANE-SPOT.0 (CRANE-SPOT.1 - CRANE-SPOT.2) 0)
+folds =: vec(take(20 iterate(\(test-idle(_ 10)) at-smelter)))
+packed =: first(filter(\(_.crane.rack == CRANE-PACKS) folds))
+
+one-fold =: fold-steel(at-smelter hand(at-smelter) 0.05)
+
+# On the ring round lot 1.
+lot =: get(LOTS 1)
+by-lot =: put-at(assoc(packed "crane" assoc(packed.crane "lot" 1 "job" nil)) (lot.x + WORK-R) lot.z -1.5708)
+steps =: vec(take(90 iterate(\(test-idle(_ 10)) by-lot)))
+on-beam =: first(filter(\(let([a _.crane.act] (boolean(a) && (a.t > 1.0) && (a.t < 1.4)))) steps))
+opening =: first(filter(\(let([a _.crane.act] (boolean(a) && (a.t > 1.8) && (a.t < 2.5)))) steps))
+one-up =: first(filter(\(on-lot(_ 1) == 1) steps))
+all-set =: first(filter(\(_.crane.rack == 0) steps))
+off-early =: test-idle(test-step(on-beam {"keys" ["w"]}) 5)
+no-floor =: crane-on(assoc(all-set "crane" assoc(on-beam.crane "act" {"t" 2.69} "job" hash-map("do" "set" "lot" 1 "n" (first(lot-houses(1)) + 1) "i" 2))) 0.05)
+
+# A lot with everything on it but one block in the wall and one below others.
+defn whole-lot(s k): assoc(s "town" town-of(assoc(s.town "houses" reduce((fn [hs n] assoc-in(hs [n "hp"] mapv(BEARS get(hs n).kinds))) s.town.houses lot-houses(k))) vector(BASE-TOWN)))
+built =: whole-lot(packed 1)
+holed =: block-off(built (first(lot-houses(1)) + 5) 1)
+
+# Whatever is built, the big mech keeps off it and the small one goes round the walls.
+gate =: lot-place(1 0 (WORK-R + 0.5))
+inside =: lot-place(1 -8 0)
+big =: test-idle(test-step(built {"pressed" ["["]}) 2)
+big-in =: test-idle(put-at(assoc(big "auto" false) (lot.x + BIG-OFF + 2) lot.z 0) 3)
+small-in =: test-idle(put-at(assoc(built "auto" false) inside.0 inside.1 0) 6)
+
+# From inside it finds its way out by the gate, for a block and for steel.
+nearly =: put-at(assoc(block-off(built (first(lot-houses(1)) + 10) 1) "auto" true) lot-place(1 -5 4).0 lot-place(1 -5 4).1 0)
+outside =: (fn [rack x z] test-idle(put-at(assoc-in(assoc-in(nearly ["crane" "rack"] rack) ["crane" "job"] nil) lot-place(1 x z).0 lot-place(1 x z).1 0) 900))
+to-set =: outside(4 -5 4)
+to-fetch =: outside(0 -4 -0.5)
+
+# A long one is kept off too, and breaks nothing where it lies.
+long-one =: test-idle(test-step(big {"pressed" ["4"]}) 2)
+shift-x =: lot.x - hand(long-one).x
+shift-z =: (lot.z + 17) - hand(long-one).z
+laid-over =: assoc(long-one "auto" false "mechs" mapv(\(assoc(_ "x" (_.x + shift-x) "z" (_.z + shift-z))) long-one.mechs))
+crept =: test-idle(laid-over 30)
+
+# Raiders before the gate.
+raider =: first(filter(\(_.side == 1) test-step(started {"pressed" ["o"]}).troops.units))
+raid =: assoc(built "troops" hash-map("wave" 1 "since" 0 "calm" 0 "units" [] ))
+far-from =: (fn [n] assoc(raid "troops" assoc(raid.troops "units" vector(assoc(raider "x" (lot.x + 40) "z" lot.z)))))
+shots =: vec(take(60 iterate(\(let([r own-guns(_ 0.05)] assoc(first(r) "t" (_.t + 0.05)))) far-from(1))))
+no-core =: block-off(far-from(1) (first(lot-houses(1)) + LOT-HEART) 1)
+
+# Taps and keys.
+quiet =: assoc(packed "auto" false "crane" assoc(packed.crane "job" nil "lot" nil))
+keyed =: test-step(quiet {"pressed" ["e"]})
+mid =: lot-mid(quiet 1)
+eyed =: assoc(quiet "cam" assoc(quiet.cam "at" mid "dist" 40 "pitch" 0.7))
+there =: cam3-project(camera(eyed) v3-add(mid [0 2 0]) SW SH)
+tapped =: tap-work(eyed there.0 there.1)
+again =: test-step(packed {"pressed" ["]"]})
+rough =: base-kept(built.town new-town(heights-of(2)))
+
+ready-made =: set(map(\(get(_ "mesh-make")) concat(all-meshes() weather-meshes() salvage-meshes() mine-meshes() wood-meshes() farm-meshes() crane-meshes() mall-meshes() board-meshes() coach-meshes() relic-meshes() brood-meshes() worker-meshes() land-meshes())))
+bare-names =: remove(\(contains?(ready-made _)) keep(\(_.mesh) mapcat(draw-builder vector(crane folds.5 on-beam opening built))))
+
+=>: check(
+  expect("the tools go round, from wood to field to crane" [hand(farmer).kit hand(crane).kit craning?(crane) wooding?(again)] ["farm" "crane" true true])
+  expect("without a pack it goes for steel first" crane.crane.job {"do" "fetch"})
+  expect("four packs lie on its back" [packed.crane.rack packed.crane.fly] [CRANE-PACKS []])
+  expect("each is two of the town's steel" (at-smelter.trade.stock.0.0 - first(one-fold).trade.stock.0.0) BRICKS)
+  expect("the first block of the home goes up" [one-up.crane.set stands?(get(one-up.town.houses first(lot-houses(1))) 0)] [1 true])
+  expect("four packs, four blocks, and then for more" [on-lot(all-set 1) all-set.crane.set] [4 4])
+  expect("walking off keeps the pack" [off-early.crane.act off-early.crane.rack on-lot(off-early 1)] vector(nil on-beam.crane.rack on-lot(on-beam 1)))
+  expect("a block with nothing under it falls" [on-lot(first(no-floor) 1) count(first(no-floor).town.pieces)] [4 (count(all-set.town.pieces) + 3)])
+  expect("a lot that lacks nothing is done" [lot-gap(built 1) on-lot(built 1)] [nil lot-size(built 1)])
+  expect("a hole is the next job" select-keys(put-job(holed 1) ["n" "i"]) hash-map("n" (first(lot-houses(1)) + 5) "i" 1))
+  expect("and with no other told, that lot comes first" goal-lot(assoc-in(holed ["crane" "lot"] nil) hand(holed)) 1)
+  truthy("the big one is off the lot" \(_ > (BIG-OFF + 2.4)) lot-far(hand(big-in) 1))
+  expect("nothing of it is broken by either" [on-lot(big-in 1) on-lot(small-in 1)] vector(lot-size(built 1) lot-size(built 1)))
+  truthy("the small one can't stand in a wall" \(_ > 1) hyp((hand(small-in).x - inside.0) (hand(small-in).z - inside.1)))
+  truthy("from inside it comes out for a block" \(_ > 12) lot-far(hand(to-set) 1))
+  truthy("and for steel" \(_ > 12) lot-far(hand(to-fetch) 1))
+  expect("a centipede breaks nothing of it" [long?(crept.mode) on-lot(crept 1)] vector(true lot-size(built 1)))
+  truthy("and its head is off the lot" \(_ > (LOT-R + 2)) lot-far(hand(crept) 1))
+  truthy("its guns shoot at raiders" \(_ > 1) count(filter(\(_.side == 0) last(shots).shells)))
+  expect("but not without the core" own-gun(no-core 1 0) nil)
+  expect("raiders may shoot at the core and the two towers" count(base-marks(built)) 3)
+  expect("the key takes the nearest lot" keyed.crane.order.do "build")
+  expect("a tap picks that lot" [tapped.1 tapped.0.crane.order] [true {"do" "build" "lot" 1}])
+  expect("on new ground it still stands" count(filter(pos? mapcat(\(get(rough.houses _).hp) lot-houses(1)))) lot-size(built 1))
+  expect("no part of it lacks a mesh" set(remove(\(contains?(set(["cube" "cylinder" "sphere" "yard" "land"]) _)) bare-names)) set([])))
