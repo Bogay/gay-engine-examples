@@ -21,6 +21,17 @@ issue or pull request and a line on how. The gallery's page for a game lists its
 it. Add a row when you add an entry to a log, and change a row's `state` when the engine
 answers it; `gay script tools/friction_check.ys` says where the two files differ.
 
+## Checks
+
+`.github/workflows/ci.yml` checks the games and apps a pull request changes, on an engine built from
+the engine's main: `gay test`, `gay lint` and a headless `gay shot`, or `gay-server lint` and `test`.
+Gaugeloft is left out, as it needs an engine build of its own. The engine's nightly check runs the same
+on every folder here. To run it yourself, from an engine checkout after `just build`:
+
+```bash
+gay script scripts/examples-check.ys --examples ../gay-engine-examples --only sprout,foundry
+```
+
 ## Tools
 
 `tools/*.ys` are command-line tools in YS, run from this folder with `gay script`
