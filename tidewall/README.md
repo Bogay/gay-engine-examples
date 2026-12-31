@@ -43,6 +43,11 @@ Q builds: the left button puts a piece of wall, the right one takes it back. The
 and squeezes through the gaps, where a blast takes many more of them. Where the walls close the field, the horde climbs
 over the weakest piece and treads it down; what fell can be put up again after fifteen seconds.
 
+They don't all walk into the same gap either. Once a second they weigh how many are on their way for each open cell of a
+row of walls, and it counts for more when many of them die there (`crush`). When it is too much, up to four other pieces are
+stormed as well: weak ones, away from the gap and from the columns where the most fell of late (`targets`). When the guns
+thin them out, they leave the wall alone again.
+
 The lanes bend. `src/05-way.ys` makes a table of how far each lane is pushed aside at each depth, for any set of blocked
 cells, so that none crosses another and none goes through a wall. The blasts and the shaders both read it, so the counts
 stay exact. It is made anew when a wall is put or falls: about 4 ms for which cells lead on to the city wall, and then
