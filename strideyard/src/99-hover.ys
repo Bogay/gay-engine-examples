@@ -25,6 +25,8 @@ PARKS =: mapv((fn [g]
 
 defn new-flyer(hs n bay):
   =>: placed(hs hash-map("id" str("flyer" n) "n" n "kind" "flyer" "look" get(LOOKS n) "side" 0 "do" "stand" "bay" bay "next" bay "dir" 1 "p" get(PARKS bay).p "k" 0 "v" 0 "lift" 0 "trips" 0 "wait" (3 + (n * 4)) "hp" get(TROOPS "flyer").hp))
+# On new ground they stand and fly over that.
+defn hover-on(h hs): assoc(h "flyers" mapv(\(if(alive?(_) placed(hs _) _)) h.flyers))
 defn new-hover(hs):
   p =: mall-place(6.3 9)
   =>: hash-map("flyers" mapv(\(new-flyer(hs _ get([0 6 10 4 7 1 11 2] _))) range(count(LOOKS))) "bike" hash-map("x" p.0 "z" p.1 "yaw" (MALL-YAW + 0.5) "up" 0 "lean" 0 "comes" false))
@@ -133,9 +135,10 @@ defn step-glide(s dt):
   vel =: if((gone < (0.9 * fast * dt)) vector(((to.0 - from.0) / dt) ((to.1 - from.1) / dt)) vel)
   turn =: if((fast > 0.8) wrap-angle(clojure::math/atan2(vel.0 vel.1) - c.yaw) 0)
   swing =: turn * min(1 (dt * 6))
+  way =: towards(c to dt)
   there =: c.goal && (hyp((c.goal.0 - to.0) (c.goal.1 - to.1)) < 1.6)
   stuck =: if((c.goal && (gone < (0.6 * dt))) (c.stuck + dt) 0)
-  s2 =: assoc(s "crew" merge(c hash-map("at" v3(to.0 stand-high(s to.0 to.1) to.1) "vel" vel "pace" fast "step" 0 "yaw" (c.yaw + swing) "stuck" stuck "goal" if((there || (stuck > 1.5)) nil c.goal)
+  s2 =: assoc(s "crew" merge(c way hash-map("at" v3(to.0 stand-high(s to.0 to.1) to.1) "vel" vel "pace" fast "step" 0 "yaw" (c.yaw + swing) "stuck" stuck "goal" if((there || (stuck > 1.5)) nil way.goal)
           "lean" lerp((c.lean || 0) clamp((-0.05 * fast * turn) -0.5 0.5) min(1 (dt * 6))))))
   # Up to the train one goes on foot.
   =>: if((c.train && let([q on-station(c.train to.0 to.1)] (hyp(q.0 q.1) < 24))) off-bike(s2) s2)
@@ -153,19 +156,22 @@ defn step-bike(s dt):
 defn mount(s):
   c =: s.crew
   b =: s.hover.bike
+  # Sent somewhere else on the way to it, one doesn't get on in passing.
   =>: cond(
+        ((c.goal != vector(b.x b.z)) || s.mall.go || c.train) assoc(s "crew" assoc(c "mounts" false))
         (bike-gap(s) < 0.9) assoc(s "crew" merge(c hash-map("mounts" false "bike" true "goal" nil "vel" [0 0] "at" v3(b.x stand-high(s b.x b.z) b.z) "yaw" b.yaw "lean" 0)))
-        nil?(c.goal) assoc(s "crew" assoc(c "mounts" false))
         true s)
 defn fly-bike(s b dt):
   calls =: b.comes && walks?(s) && not(s.crew.ride)
   q =: if(calls turn2(s.crew.yaw -1.7 0.6) [0 0])
-  to =: if(calls free-place(s vector((s.crew.at.0 + q.0) (s.crew.at.2 + q.1))) vector(b.x b.z))
+  # Called off, it still looks for a place where nothing stands.
+  to =: free-place(s if(calls vector((s.crew.at.0 + q.0) (s.crew.at.2 + q.1)) vector(b.x b.z)))
+  close =: if(calls 3 0.6)
   dx =: to.0 - b.x
   dz =: to.1 - b.z
   far =: hyp(dx dz)
-  up =: inch(b.up if((far > 3) BIKE-HIGH 0) (11 * dt))
-  go =: min(far (dt * min(26 max(1.5 (far * 1.6))) * smooth(clamp((up / (0.8 * BIKE-HIGH)) if((far < 3) 0.3 0) 1))))
+  up =: inch(b.up if((far > close) BIKE-HIGH 0) (11 * dt))
+  go =: min(far (dt * min(26 max(1.5 (far * 1.6))) * smooth(clamp((up / (0.8 * BIKE-HIGH)) if((far < close) 0.3 0) 1))))
   n =: max(0.01 far)
   yaw =: if((far > 3) (b.yaw + (wrap-angle(clojure::math/atan2(dx dz) - b.yaw) * min(1 (dt * 3)))) b.yaw)
   =>: merge(b hash-map("x" (b.x + (go * (dx / n))) "z" (b.z + (go * (dz / n))) "yaw" yaw "up" up "lean" 0 "comes" (calls && ((far > 0.3) || (up > 0)))))
