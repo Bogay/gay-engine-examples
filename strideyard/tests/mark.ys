@@ -1,0 +1,66 @@
+!ys-0
+
+# The sign in place of the cross: what it says about what is looked at, that a click and E do just that, and that an order lasts although the
+# throttle was up or a key was held.
+
+key =: \(test-step(_1 {"pressed" vector(_2)}))
+hand =: \(first(_.mechs))
+quiet =: \(assoc-in(_ ["brood" "units"] []))
+seated =: quiet(test-idle(key(key(key(test-init(1) "enter") "c") "c") 30))
+# In front of x, z at d metres, looking at it: the glass point of the thing itself is handed to `mark-at`.
+by =: (fn [s x z d] test-idle(assoc(s "mechs" vector(set-in-dock(hand(s) (x - d) z 1.5708 s.heights))) 40))
+spot =: (fn [s x y z] let([p cam3-project(camera(s) v3(x y z) SW SH)] vector(p.0 p.1)))
+seen =: (fn [s at] let([p spot(s at.0 at.1 at.2) k mark-at(s p.0 p.1)] vector(k.do k.no)))
+rock =: get(ROCKS 0)
+on-rock =: \(vector(rock.x (get(_.mine.foot 0) + 1.4) rock.z))
+at-rock =: by(seated rock.x rock.z 9)
+smelter =: \(vector(SMELTER-AT.0 (_.mine.floor + 4) SMELTER-AT.1))
+at-smelter =: by(assoc-in(seated ["gear" "mine"] ["ore"]) SMELTER-AT.0 SMELTER-AT.1 16)
+bare =: let([r new-rock(rock)] assoc(r "left" mapv((fn [_] 0) r.left)))
+full =: assoc-in(at-rock ["gear" "mine"] vec(repeat(60 "ore")))
+
+all-tools =: assoc-in(seated ["purse" "tools"] {"saw" true "farm" true "hopper" true})
+big-tree =: first(filter(\(fellable?(all-tools _)) range(count(all-tools.trees))))
+tree =: get(all-tools.trees big-tree)
+on-tree =: vector(tree.at.0 (tree.at.1 + 1.6) tree.at.2)
+cutter =: by(put-kit(all-tools "wood") tree.at.0 tree.at.2 7)
+bed =: first(BEDS)
+on-bed =: \(vector(bed.x (_.farm.floor + 0.4) bed.z))
+picker =: assoc-in(by(put-kit(all-tools "farm") bed.x bed.z 7) ["farm" "beds" 0] {"crop" "grain" "grow" 0.2})
+empty-bed =: assoc-in(picker ["farm" "beds" 0 "crop"] nil)
+
+# Looks at the rock with the pointer, then does something with the throttle up or W held.
+aimed =: (fn [s at] let([p spot(s at.0 at.1 at.2)] assoc(s "pointer" vector(p.0 p.1 s.t))))
+order-of =: \(vector(_.bore.job.do _.bore.job.rock))
+go =: (fn [s n in] reduce((fn [a _] test-step(a in)) s range(n)))
+lever-up =: assoc(at-rock "throttle" 1)
+e-now =: (fn [s in] key(aimed(s on-rock(s)) "e"))
+e-lever =: test-idle(e-now(lever-up nil) 30)
+w-held =: go(at-rock 5 {"keys" {"w" true}})
+e-held =: go(test-step(aimed(w-held on-rock(w-held)) {"keys" {"w" true} "pressed" ["e"]}) 20 {"keys" {"w" true}})
+walked-off =: test-step(test-idle(e-held 2) {"keys" {"w" true} "pressed" ["w"]})
+
+# A shop far behind a rock, both on one line from the seat: the click is for the rock, as the sign says.
+store =: first(STORES)
+to-store =: let([w v3-norm(v3((store.x - rock.x) 0 (store.z - rock.z)))] vector(w.0 w.2))
+lined-up =: test-idle(assoc(seated "mechs" vector(set-in-dock(hand(seated) (rock.x - (9 * to-store.0)) (rock.z - (9 * to-store.1)) clojure::math/atan2(to-store.0 to-store.1) seated.heights))) 40)
+on-both =: spot(lined-up store.x (lined-up.mall.floor + 4) store.z)
+clicked =: test-step(test-step(lined-up {"mouse" {"x" on-both.0 "y" on-both.1 "down" true "pressed" true}}) {"mouse" {"x" on-both.0 "y" on-both.1 "released" true}})
+
+=>: check(
+  expect("a rock can be dug" seen(at-rock on-rock(at-rock)) ["dig" nil])
+  expect("not with the hopper full" seen(full on-rock(full)) ["dig" "礦斗滿了，先送去熔爐"])
+  expect("nor one with nothing left" seen(assoc-in(at-rock ["mine" "rocks" 0] bare) on-rock(at-rock)) ["dig" "挖光了，過一陣子會長回來"])
+  expect("the smelter takes a load" seen(at-smelter smelter(at-smelter)) ["melt" nil])
+  expect("but no empty hopper" seen(assoc-in(at-smelter ["gear" "mine"] []) smelter(at-smelter)) ["melt" "礦斗是空的"])
+  expect("a tree is for the saw" seen(cutter on-tree) ["cut" nil])
+  expect("which the drill is not" seen(put-kit(cutter "bore") on-tree) ["cut" "按 ] 換鋸子"])
+  expect("and which has to be bought first" seen(assoc-in(put-kit(cutter "bore") ["purse" "tools"] {}) on-tree) ["cut" "要先買鋸子"])
+  expect("an empty bed can be tended" seen(empty-bed on-bed(picker)) ["tend" nil])
+  expect("a growing one not yet" seen(picker on-bed(picker)) ["tend" "還沒熟"])
+  expect("a shop behind the rock is on the same line" some?(shop-on(lined-up cam3-ray(camera(lined-up) on-both.0 on-both.1 SW SH))) true)
+  expect("and the click is for the rock" [mark-at(lined-up on-both.0 on-both.1).do clicked.bore.order.do clicked.mall.go] ["dig" "dig" nil])
+  expect("nothing in the sky" mark-at(at-rock 4 4) nil)
+  expect("E does what the sign shows, with the throttle up" order-of(e-lever) ["dig" 0])
+  expect("and with W still held" order-of(e-held) ["dig" 0])
+  expect("W pressed again ends it" walked-off.bore.job nil))

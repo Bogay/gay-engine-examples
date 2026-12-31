@@ -228,6 +228,9 @@ makers side by side: put one together from the pieces of several there and take 
   `tests/tale.ys` plays it to its last goal; the other tests begin with `to-yard`.
 - `src/99-bore.ys` is the small machine's drill and hoppers, which of its tools there are (`KITS`, `kit-of`, `put-kit`) and the shop where a new game buys them (`TOOLS`, `s.purse.tools`).
   Rocks, pieces and the smelter are those of `src/89-mine.ys`. `src/99-bore-view.ys` is how tools, shop and card look. `tests/bore.ys` drills, sells and buys.
+- `src/99-mark.ys` is the sign that takes the place of the cross on what the small machine or a drill can work on: a pick, an axe, a sprout or a tray, green with an E, or
+  amber with a bar and the reason. `mark-at` finds the thing for the sign, the click and E alike, so they can't differ. `at-ease` begins every order: keys held from before
+  don't end it, a fresh press does (`tests/mark.ys`).
 - `src/99-near.ys` shows from where a load can be dropped at the smelter, the sawmill and the field's store: a ring of lamps, amber as you come and green inside, the same
   on the small machine's dashboard, and a pot that comes down to you. `drops-here?` is what both the lamps and E go by. `tests/near.ys` stands on both sides of the rings.
 - `src/99-keep.ys` is the save: `tale-kept` is what goes into the slot `tale`, `known-tale` checks and mends what comes out of it, and `keep-tale` says when it is written.
