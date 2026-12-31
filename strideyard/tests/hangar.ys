@@ -1,0 +1,67 @@
+!ys-0
+
+# The base: its docks, getting into another mech there, the way home, and mending.
+
+at-first =: test-init(1)
+# Where the mech is put for a test: inside the gate.
+put =: (fn [s x z yaw] let([p hq-place(x z)] assoc(s "auto" false "mechs" vector(set-in-dock(first(s.mechs) p.0 p.1 yaw s.heights)) "cam" assoc(s.cam "at" vector(p.0 3 p.1)))))
+idle =: (fn [s n] reduce((fn [a i] test-step(a {})) s range(n)))
+until =: (fn [s ok? n] loop([a s i 0] if((ok?(a) || (i >= n)) vector(a i) recur(test-step(a {}) (i + 1)))))
+
+on-open =: put(at-first 7 -8 2.4)
+filled =: idle(on-open 500)
+
+# Home: into the dock of its kind, and round. From far off: tests/hangar-way.ys.
+sent =: assoc-in(update-in(on-open ["mechs" 0] drop-leg) ["hangar" "go"] true)
+just-whole =: until(sent (fn [a] (count(first(a.mechs).on) == 4)) 2400).0
+came =: until(sent (fn [a] let([m first(a.mechs) d get(DOCKS 1)] ((dock-far(m 1) < 1.6) && (count(m.on) == 4) && (abs(wrap-angle((m.yaw - d.yaw))) < 0.03)))) 2400)
+came-home =: came.0
+
+# On foot beside the two-legged one.
+d0 =: get(DOCKS 0)
+next-to =: turn2(d0.yaw 0 6)
+on-foot-now =: assoc(came-home "hangar" assoc(came-home.hangar "go" nil) "crew" {"foot" true "at" vector((d0.x + next-to.0) came-home.mechs.0.y (d0.z + next-to.1)) "yaw" 0 "step" 0 "by" "none" "out" 0 "open" 0 "p" 0.0 "stuck" 0 "pace" 0})
+on-foot-now =: idle(assoc(on-foot-now "cam" assoc(came-home.cam "at" vector(HQ-AT.0 3 HQ-AT.1))) 60)
+took =: test-step(on-foot-now {"pressed" ["c"]})
+seated =: until(took (fn [a] a.inside) 1500)
+# The same with the old one left on the open ground: it walks in by itself.
+left-out =: put(on-foot-now 0 14 1)
+took2 =: test-step(assoc(left-out "cam" on-foot-now.cam) {"pressed" ["c"]})
+walked =: until(took2 (fn [a] get(a.hangar.docks 1)) 2500)
+back =: change-mode(took 1)
+# A third one is taken while that one still walks.
+third =: idle(take-out(assoc-in(took2 ["mechs" 0] set-in-dock(first(took2.mechs) d0.x d0.z d0.yaw took2.heights)) 2) 2)
+# Taken by its number from far off, where no dock is filled.
+from-afar =: idle(change-mode(assoc-in(filled ["cam" "at"] [-60 3 60]) 2) 1)
+little =: take-out(on-foot-now 5)
+
+# Broken, and quiet for long enough.
+n =: HQ-FIRST + 2
+broken =: assoc(at-first "t" 100 "town" town-of(assoc-in(at-first.town ["houses" n "hp"] [0 0 0 0 0 0]) [8]))
+mended-all =: reduce((fn [a i] mend-hq(assoc(a "t" (a.t + 1.4)) 1.4)) broken range(7))
+early =: mend-hq(assoc-in(broken ["town" "struck" 8] 95) 1.4)
+
+flat =: (fn [k] mapv(\(let([a (_ * 0.7) p hq-place((k * clojure::math/sin(a)) (k * clojure::math/cos(a)))] ground(at-first.heights p.0 p.1))) range(9)))
+=>: check(
+    expect("the ground under the base is level" ((apply(max concat(flat(10) flat(36))) - apply(min concat(flat(10) flat(36)))) < 0.01) true)
+    expect("every house of it stands from the start" every?(\(every?(pos? _.hp)) drop(HQ-FIRST at-first.town.houses)) true)
+    expect("no tree grows in it" some(\(hq-land?(_.at.0 _.at.2)) at-first.trees) nil)
+    expect("nothing is built far from it" some(some? test-step(at-first {}).hangar.docks) nil)
+    expect("every dock but the player's own is filled" mapv(some? filled.hangar.docks) [true false true true true true])
+    expect("each with a mech of its kind" mapv(\(_ && _.m.kind) filled.hangar.docks) ["two" nil "eight" "box" "bug" "work"])
+    expect("whose lights are out" some(\(_.unlit) filled.hangar.docks.0.draw) nil)
+    expect("it comes home, is turned to the middle and gets its leg back" (came.1 < 2400) true)
+    expect("all of that can be drawn" every?(\(seq(world(_))) [filled just-whole came-home sent took took2 little mended-all]) true)
+    expect("beside a dock its mech is offered" near-dock(on-foot-now) 0)
+    expect("C gets into that one" vector(took.mode first(took.mechs).kind boolean(boards?(took)) took.gun) [0 "two" true "twin"])
+    expect("the other stays in its dock" took.hangar.leaver nil)
+    expect("and one sits in it soon" (seated.1 < 1500) true)
+    expect("one that was left outside its dock walks home" vector(took2.hangar.leaver.k (walked.1 < 2500)) [1 true])
+    expect("also when a third one is taken meanwhile" vector(third.mode third.hangar.leaver.k some?(third.hangar.docks.1)) [2 1 false])
+    expect("a dock seen from far off is empty too once its mech is out" from-afar.hangar.docks.2 nil)
+    expect("it keeps what it wore" select-keys(back.purse.garage.1 ["gun" "arm" "part"]) {"gun" "giant" "arm" "tentacle" "part" "std"})
+    expect("the small machine has a stand too" vector(little.mode first(little.mechs).kind little.big) [8 "work" 1])
+    expect("a broken tower is raised again" get-in(mended-all.town ["houses" n "hp"]) mapv(\(get(BEARS _)) get-in(broken.town ["houses" n "kinds"])))
+    expect("but not while it is shot at" apply(+ get-in(early.town ["houses" n "hp"])) 0)
+    expect("from dock to dock it goes over the middle" by-hq({"x" get(DOCKS 0).x "z" get(DOCKS 0).z} vector(get(DOCKS 4).x get(DOCKS 4).z 1)) hq-via(0 0))
+    expect("and who passes goes round it" vector(by-hq({"x" 0 "z" 0} [10 10 3]) count(rounds-for({"x" 0 "z" 0} [10 10 3]))) vector([10 10 3] count(AROUND))))
