@@ -1,0 +1,110 @@
+!ys-0
+
+# The mech: Strideyard's heavy box with two cannons. The parts are its meshes (assets/mech-*.glb, made by
+# tools/bake_mech.py); the walk here is a small one of its own, because there are only two legs and the
+# ground is flat. Each foot that comes down tells the game where, and the game takes the orcs there.
+
+HIP =:: [1.75, -0.6, 0]
+ANKLE =: 0.55
+STANCE =: 2.15
+RIDE =: 4.59
+ELBOW =:: [3.57, -0.28, -0.47]
+SHOULDER =:: [2.55, 1.75, 0.3]
+FOREARM =: 3.4
+
+defn turn2(yaw x z): vector(((x * clojure::math/cos(yaw)) + (z * clojure::math/sin(yaw))) ((z * clojure::math/cos(yaw)) - (x * clojure::math/sin(yaw))))
+defn wrap-angle(a): a - (6.283185307 * floor((a + 3.14159265) / 6.283185307))
+defn hyp(x z): sqrt((x * x) + (z * z))
+
+defn home-of(m i ahead):
+  p =: turn2(m.yaw if((i == 0) (- STANCE) STANCE) 0)
+  =>: vector((m.x + p.0 + (m.vx * ahead)) 0.0 (m.z + p.1 + (m.vz * ahead)))
+
+defn new-mech(x z):
+  m =: hash-map("x" x "z" z "yaw" 3.14159265 "vx" 0.0 "vz" 0.0 "dip" 0.0 "vdip" 0.0 "aim" 3.14159265 "lift" 0.0 "side" 0 "kick" [0.0 0.0] "roll" 0.0)
+  =>: assoc(m "feet" vector(hash-map("at" home-of(m 0 0) "step" nil) hash-map("at" home-of(m 1 0) "step" nil)))
+
+defn step-time(speed): clamp((2.6 / max(1 speed)) 0.2 0.55)
+
+# One foot: in the air it goes on toward its place, and says "down" in the tick it lands.
+defn move-foot(m time dt i):
+  foot =: nth(m.feet i)
+  if foot.step:
+    then:
+      t =: foot.step.t + (dt / time)
+      to =: home-of(m i (0.55 * time))
+      from =: foot.step.from
+      e =: t * t * (3 - (2 * t))
+      if t >= 1:
+        then: hash-map("at" to "step" nil "down" true)
+        else: hash-map("at" vector((from.0 + ((to.0 - from.0) * e)) (1.5 * clojure::math/sin(t * 3.14159265)) (from.2 + ((to.2 - from.2) * e))) "step" hash-map("t" t "from" from))
+    else: dissoc(foot "down")
+
+defn far-off(m i):
+  p =: nth(m.feet i).at
+  h =: home-of(m i 0.12)
+  =>: hyp((p.0 - h.0) (p.2 - h.2))
+
+defn lift-one(m):
+  if some(\(_.step) m.feet):
+    then: m
+    else:
+      i =: if((far-off(m 0) > far-off(m 1)) 0 1)
+      =>: if((far-off(m i) > 0.9) assoc-in(m ["feet" i "step"] hash-map("t" 0.0 "from" nth(m.feet i).at)) m)
+
+# way: where to go, no longer than 1. goal: the point on the ground that the cannons look at.
+defn step-mech(m way goal speed dt):
+  k =: min(1 (dt * 5))
+  vx =: m.vx + (((way.0 * speed) - m.vx) * k)
+  vz =: m.vz + (((way.1 * speed) - m.vz) * k)
+  fast =: hyp(vx vz)
+  yaw =: if((fast > 0.6) (m.yaw + clamp(wrap-angle((clojure::math/atan2(vx vz) - m.yaw)) (dt * -3) (dt * 3))) m.yaw)
+  to =: clojure::math/atan2((goal.0 - m.x) (goal.2 - m.z))
+  aim =: m.aim + (wrap-angle((to - m.aim)) * min(1 (dt * 9)))
+  far =: max(6 hyp((goal.0 - m.x) (goal.2 - m.z)))
+  lift =: m.lift + ((clojure::math/atan2(-6 far) - m.lift) * min(1 (dt * 9)))
+  m2 =: merge(m hash-map("x" clamp((m.x + (vx * dt)) -58 58) "z" clamp((m.z + (vz * dt)) -96 -5) "vx" vx "vz" vz "yaw" yaw "aim" aim "lift" lift))
+  time =: step-time(fast)
+  feet =: mapv(partial(move-foot m2 time dt) range(2))
+  down =: filterv(\(_.down) feet)
+  v =: (m.vdip - (3.2 * count(down))) - (((m.dip * 90) + (m.vdip * 11)) * dt)
+  up0 =: feet.0.at.1
+  up1 =: feet.1.at.1
+  =>: lift-one(merge(m2 hash-map("feet" feet "vdip" v "dip" (m.dip + (v * dt)) "roll" ((m.roll * 0.85) + (0.15 * 0.05 * (up0 - up1))) "landed" mapv(\(_.at) down) "kick" mapv(\((_ * 0.86)) m.kick))))
+
+# ---- where its parts are ----
+
+defn body-mat(m): m4-compose(vector(m.x (RIDE + m.dip) m.z) vector(0 m.yaw m.roll) 1)
+defn torso-mat(m): m4-compose(vector(m.x (RIDE + 0.8 + (m.dip * 1.2)) m.z) vector((0 - (m.lift * 0.15)) m.aim m.roll) 1)
+
+# The elbow and the muzzle of an arm. A shot pushes the whole forearm back.
+defn arm-at(m i):
+  t =: torso-mat(m)
+  s =: if((i == 0) -1 1)
+  back =: nth(m.kick i)
+  shoulder =: m4-apply(t v3((s * SHOULDER.0) SHOULDER.1 SHOULDER.2))
+  elbow =: m4-apply(t v3((s * ELBOW.0) ELBOW.1 (ELBOW.2 - back)))
+  way =: v3-norm(m4-apply-dir(t v3((s * -0.09) (clojure::math/sin(m.lift) * 0.9) 1)))
+  =>: hash-map("shoulder" shoulder "elbow" elbow "way" way "tip" v3-add(elbow v3-scale(way (FOREARM + 0.8))))
+
+# ---- drawing ----
+
+defn part(name at): hash-map("mesh" str("mech-" name) "matrix" at "texture" "skin-rock" "repeat" true "filter" "linear")
+defn rod(a b r color): hash-map("mesh" "cylinder" "matrix" m4-mul(m4-along(v3-lerp(a b 0.5) b) m4-scale(vector(r v3-dist(a b) r))) "color" color)
+
+defn draw-leg(m body i):
+  foot =: nth(m.feet i).at
+  s =: if((i == 0) -1 1)
+  hip =: m4-apply(body v3((s * HIP.0) HIP.1 0))
+  ankle =: v3(foot.0 (foot.1 + ANKLE) foot.2)
+  front =: turn2(m.yaw 0 1)
+  leg =: ik-two-bone-3d(hip ankle 2 2 v3(front.0 0 front.1))
+  =>: vector(part("foot" m4-compose(foot vector(0 m.yaw 0) 1)) part("thigh" m4-along(hip leg.joint leg.side)) part("shin" m4-along(leg.joint ankle leg.side)))
+
+defn draw-arm(m i):
+  a =: arm-at(m i)
+  =>: vector(part("arm" m4-along(a.shoulder a.elbow [0 -1 0])) part("cannon" m4-along(a.elbow a.tip [0 -1 0])))
+
+defn draw-mech(m):
+  body =: body-mat(m)
+  =>: vec(concat(vector(part("hull" body) part("torso" torso-mat(m))) draw-leg(m body 0) draw-leg(m body 1) draw-arm(m 0) draw-arm(m 1)))

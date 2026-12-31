@@ -1,0 +1,200 @@
+!ys-0
+
+# The field, the wall, the fire and the numbers on the screen.
+
+# ---- the ground ----
+
+# Where shells fell, by its place in the world: r is burnt earth, g what orcs leave.
+defshader scorch(uv color):
+  blasts =: param(vec4 10)
+  c =: image("scorch" uv)
+  x =: (uv.x * 128) - 0.5
+  z =: (uv.y * 128) - 128
+  hit =:
+    reduce _ 0 range-max(n 10):
+      fn(a i):
+        b =: blasts.$i
+        d =: distance(vec2(x z) b.xy) / max(b.z 0.01)
+        =>: max(a if((b.w > 0) (1 - smoothstep(0.25 1.05 (d + (0.25 * noise2(uv * 90))))) 0))
+  =>: vec4(max((c.r * 0.9985) hit) max((c.g * 0.9993) (hit * 0.8)) 0 1)
+
+defn scorch-canvas(t):
+  =>: hash-map("canvas" "scorch" "size" [256 256] "background" "#000000" "feedback" true
+        "draw" vector(hash-map("rect" [0 0 256 256] "shader" "scorch" "params" hash-map("n" count(t.blasts) "blasts" if(empty?(t.blasts) [[0 0 0 0]] t.blasts)))))
+
+defshader ground(uv color):
+  p =: world-pos.xz
+  a =: noise2(p * 0.13)
+  b =: noise2(p * 0.9)
+  c =: noise2(p * 5)
+  dust =: mix(vec3(0.10 0.078 0.056) vec3(0.20 0.155 0.105) ((a * 0.6) + (b * 0.3) + (c * 0.2)))
+  at =: vec2(((p.x + 64) / 128) ((p.y + 128) / 128))
+  on =: step(abs(p.x) 64) * step(-128 p.y) * step(p.y 0)
+  s =: image("scorch" clamp(at 0 1)) * on
+  mud =: mix(dust vec3(0.10 0.115 0.035) (s.g * (0.35 + (0.5 * b))))
+  burnt =: mix(mud vec3(0.02 0.016 0.014) (s.r * (0.45 + (0.5 * c))))
+  haze =: smoothstep(45 150 distance(world-pos cam-pos))
+  =>: vec4(mix((burnt * (scene-light * 1.0)) vec3(0.52 0.27 0.17) haze) 1)
+
+# ---- fire ----
+
+defshader-vertex blaze(pos):
+  age =: param(float each)
+  seed =: param(float each)
+  size =: param(float each)
+  n =: (noise3((world-normal * 2.2) + vec3(seed (0 - (age * 2)) 0)) * 0.7) + (noise3((world-normal * 6) + vec3(seed (0 - (age * 3)) 4)) * 0.35)
+  =>: pos + (world-normal * size * ((n - 0.4) * 0.9))
+
+defshader blaze(uv color):
+  age =: param(float each)
+  seed =: param(float each)
+  size =: param(float each)
+  n =: (noise3((world-normal * 3.1) + vec3(seed (age * -3) 0)) * 0.6) + (noise3((world-normal * 8.3) + vec3(seed (age * -5) 2)) * 0.5)
+  heat =: saturate(1.25 - (age * 2.3) - (n * 0.55))
+  fire =: mix(vec3(0.05 0.035 0.03) vec3(2.6 0.75 0.12) smoothstep(0 0.45 heat))
+  c =: mix(fire vec3(5 3.6 1.7) smoothstep(0.5 1 heat))
+  face =: abs(dot(world-normal view-dir))
+  =>: vec4(c (smoothstep(0 0.5 face) * (1 - smoothstep(0.45 1 (age + (n * 0.25))))))
+
+defshader ring(uv color):
+  age =: param(float each)
+  hot =: param(float each)
+  d =: distance(uv vec2(0.5 0.5)) * 2
+  at =: sqrt(age)
+  w =: smoothstep((at - 0.28) at d) * (1 - smoothstep(at (at + 0.05) d))
+  =>: vec4(mix(vec3(0.5 0.34 0.2) vec3(2.4 1.1 0.35) hot) (w * (1 - age)))
+
+defn boom-draws(s):
+  fires =: filterv(\(_.kind != "step") s.booms)
+  =>: filterv(some?
+        vector(
+          if((count(s.booms) > 0) hash-map("meshes" vec(mapcat(\(vector(_.x 0.12 _.z)) s.booms)) "mesh" "plane" "scales" mapv(\(_.r * 3.2) s.booms) "shader" "ring" "unlit" true "blend" "add"
+            "params" hash-map("age" mapv(\(min(1 _.t)) s.booms) "hot" mapv(\(if((_.kind == "step") 0 1)) s.booms))) nil)
+          if((count(fires) > 0) hash-map("meshes" vec(mapcat(\(vector(_.x (_.r * (0.15 + (0.55 * _.t))) _.z)) fires)) "mesh" "sphere" "scales" mapv(\(_.r * (0.9 + (0.8 * sqrt(_.t)))) fires) "shader" "blaze" "unlit" true
+            "params" hash-map("age" mapv(\(_.t) fires) "seed" mapv(\((_.x * 3.7) + _.z) fires) "size" mapv(\(_.r * 0.5) fires))) nil)))
+
+defn shell-at(b):
+  p =: v3-lerp(b.from b.to b.t)
+  =>: v3(p.0 (p.1 + ((b.arc || 0) * 4 * b.t * (1 - b.t))) p.2)
+defn shell-draw(b):
+  a =: shell-at(b)
+  tail =: shell-at(assoc(b "t" max(0 (b.t - (0.07 / b.time)))))
+  =>: hash-map("ribbon" vec(concat(tail a)) "width" 0.24 "color" [4 2.2 0.7] "unlit" true "blend" "add")
+
+defn beam-draw(s):
+  if s.beam:
+    then:
+      x =: if((s.beam.way > 0) (-64 + (128 * s.beam.t)) (64 - (128 * s.beam.t)))
+      from =: v3-add(v3(s.mech.x (RIDE + 5.2) s.mech.z) [0 0 0])
+      far =: s.beam.from - beam-far(s.levels.beam)
+      near =: s.beam.from
+      =>:
+        vector:
+          hash-map("ribbon" vec(concat(from v3(x 0.3 near) v3(x 0.3 max(far -127)))) "width" 1.3 "color" [0.5 1.6 3.2 0.7] "unlit" true "blend" "add")
+          hash-map("ribbon" vec(concat(from v3(x 0.35 near) v3(x 0.35 max(far -127)))) "width" 0.35 "color" [3 4 5] "unlit" true "blend" "add")
+    else: vector()
+
+# ---- the wall and what is behind it ----
+
+WALL-H =: 3.4
+defn blocks(at size color): hash-map("meshes" vec(apply(concat at)) "mesh" "cube" "scales" vec(apply(concat size)) "color" color)
+TEETH =: mapv(\(vector((-66 + (_ * 2.2)) (WALL-H + 0.35) 0.6)) range(61))
+TOWERS =: mapv(\(vector((-64 + (_ * 16)) 2.6 1.4)) range(9))
+HOUSES =: mapv(\(let([h (1.5 + (3 * rnd01((_ + 9))))] vector(vector((-70 + (_ * 2.9)) (h / 2) (6.5 + (7 * rnd01((_ + 40))))) vector((1.8 + rnd01(_)) h (1.8 + rnd01((_ + 70))))))) range(48))
+CITY =:
+  vector:
+    hash-map("mesh" "cube" "pos" vector(0 (WALL-H / 2) 1.4) "scale" vector(136 WALL-H 2.2) "color" "#5b5048")
+    blocks(TEETH mapv(\(do(_ [1.1 0.8 0.6])) TEETH) "#6a5d52")
+    blocks(TOWERS mapv(\(do(_ [2.6 5.2 3])) TOWERS) "#4d443e")
+    blocks(mapv(first HOUSES) mapv(second HOUSES) "#3b3533")
+    hash-map("meshes" vec(mapcat(\(vector(_.0.0 (_.0.1 * 1.3) (_.0.2 - ((_.1.2 / 2) + 0.02)))) HOUSES)) "mesh" "cube" "scale" [0.5 0.3 0.05] "color" [2.6 1.5 0.5] "unlit" true)
+# Three ridges, one behind the other, on one upright sheet: the farther, the paler.
+defshader-fn ridge(x k): (noise((x * 5) + k) * 0.5) + (noise((x * 13) + k) * 0.28) + (noise((x * 41) + k) * 0.12) + (noise((x * 120) + k) * 0.05)
+defshader hills(uv color):
+  y =: uv.y
+  a =: 0.12 + (0.34 * ridge(uv.x 3))
+  b =: 0.24 + (0.42 * ridge(uv.x 21))
+  d =: 0.34 + (0.62 * ridge(uv.x 47))
+  far =: vec3(0.62 0.33 0.2)
+  c =: if((y < a) vec3(0.23 0.12 0.1) if((y < b) vec3(0.34 0.18 0.13) vec3(0.47 0.25 0.17)))
+  =>: vec4(mix(far c smoothstep(0 0.4 y)) step(y max(a max(b d))))
+HILLS =:: {mesh: plane, pos: [0, 20, -190], rot: [1.5708, 0, 0], scale: [460, 1, 46], shader: hills, unlit: true}
+
+defn tower-guns(s):
+  n =: s.levels.towers
+  =>: if((n == 0) [] vector(hash-map("meshes" vec(mapcat(\(vector(tower-x(nth([3 4 2 5 1 6 0 7] _)) 5.7 1)) range(n))) "mesh" "cylinder" "rot" [-0.8 0 0] "scale" [0.8 2.2 0.8] "color" "#8a8f98")))
+
+# ---- the camera ----
+
+defn camera(s):
+  m =: s.mech
+  j =: s.shake * 0.45
+  dx =: j * clojure::math/sin(s.n * 2.3)
+  dy =: j * clojure::math/cos(s.n * 3.1)
+  =>: hash-map("camera3d" vector(((m.x * 0.82) + dx) (17.5 + dy) (m.z + 21)) "target" vector(((m.x * 0.86) + dx) (1.5 + dy) (m.z - 13)) "fov" 56 "far" 420
+        "sky" hash-map("top" "#3a3148" "horizon" "#e59a63" "bottom" "#5a3a2a"))
+
+SUN =:: {light3d: [0.5, -0.62, -0.6], color: [1.5, 1.05, 0.7], ambient: [0.4, 0.4, 0.48], shadows: {distance: 60, size: 2048}}
+
+defn lamps(s): mapv(\(hash-map("light3d" true "pos" vector(_.x 2.5 _.z) "color" "#ff9a40" "range" (_.r * 3.5) "energy" (3 * (1 - _.t)))) filterv(\((_.kind != "step") && (_.t < 0.6)) take-last(12 s.booms)))
+
+defn goal-mark(s): if(s.goal vector(hash-map("mesh" "plane" "pos" vector(s.goal.0 0.14 s.goal.2) "scale" 4 "shader" "ring" "unlit" true "blend" "add" "params" {"age" 0.4 "hot" 0})) [])
+
+defn field(s dt):
+  m =: s.mech
+  world =: vec(concat(vector(camera(s) SUN hash-map("mesh" "plane" "pos" [0 0 -60] "scale" 420 "shader" "ground" "unlit" true) HILLS) CITY tower-guns(s) draw-mech(m)
+             draw-tide(s.tide (m.z - 24) (m.z + 21)) goal-mark(s) beam-draw(s) mapv(shell-draw s.shells) boom-draws(s) lamps(s)))
+  =>: vector(tide-canvas(s.tide dt) scorch-canvas(s.tide) postfx/scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}}))
+
+# ---- the numbers ----
+
+defn label(t x y size color): hash-map("text" t "x" x "y" y "size" size "color" color "font" "ui")
+defn right(l): assoc(l "align" "right")
+defn mid(l): assoc(l "align" "center")
+defn dark(l): assoc(l "shadow" [1 2 "#000000b0"])
+
+SHOP-X =: 1022
+SHOP-Y =: 70
+ROW =: 52
+defn row-box(i): vector(SHOP-X (SHOP-Y + (i * ROW)) 248 (ROW - 4))
+
+defn shop-row(s i):
+  g =: nth(GOODS i)
+  l =: get(s.levels g.id)
+  x =: SHOP-X
+  y =: SHOP-Y + (i * ROW)
+  full =: topped?(g.id l)
+  cost =: price(g.id l)
+  can =: not(full) && (s.gold >= cost)
+  ink =: if(can "#ffffff" "#b9aca0")
+  =>: concat(
+        vector(label(g.name (x + 10) (y + 5) 17 ink)
+          label(gives(g.id l) (x + 10) (y + 27) 13 "#d9b98f")
+          right(label(if(full "滿級" short(cost)) (x + 238) (y + 5) 17 if(can "#ffd76a" "#8d8078")))
+          right(label(str("Lv " l) (x + 238) (y + 27) 13 "#9d9088")))
+        if((full || can) [] vector(hash-map("rect" vector(x (y + (ROW - 7)) (248 * clamp((s.gold / cost) 0 1)) 3) "color" "#b8863a"))))
+
+defn shop-ui(ui s):
+  =>: reduce(fn([u i] ui-button(u str("buy-" nth(IDS i)) row-box(i) "" {"color" if((s.gold >= price(nth(IDS i) get(s.levels nth(IDS i)))) "#5a3b22e0" "#241b18d0")})) ui range(count(GOODS)))
+
+defn over-panel?(s in): (in.mouse.x > (SHOP-X - 6)) || ((in.mouse.y > 650) && (in.mouse.x < 560))
+
+defn hud(s):
+  w =: clamp((s.wall / wall-of-hp(s.levels.wall)) 0 1)
+  =>: vec(concat(
+        vector(
+          dark(label(short(s.tide.alive) 24 14 44 "#ffffff")) dark(label("場上的獸人" 26 64 15 "#f0c79a"))
+          dark(label(short(s.kills) 250 14 44 "#ffd76a")) dark(label(str("擊倒　每秒 " short(s.rate)) 252 64 15 "#f0c79a"))
+          dark(right(label(if(s.stress "壓力測試" short(s.gold)) 1262 16 32 "#ffd76a"))) dark(label(if(s.stress "" "賞金") SHOP-X 28 16 "#f0c79a"))
+          hash-map("rect" [24 664 420 16] "color" "#1a1310c0") hash-map("rect" vector(26 666 (416 * w) 12) "color" if((s.hurt > 0) "#ff6a4a" "#9cc27a"))
+          dark(label(str("城牆 " short(s.wall) " / " short(wall-of-hp(s.levels.wall))) 26 640 16 "#ffffff"))
+          dark(label(str("號角 " s.horn " / " s.levels.lure) 110 691 16 "#ffffff"))
+          dark(label("滑鼠瞄準（自動開火）　按住地面或 W A S D 走過去踩" 470 694 13 "#e8d5c0")))
+        if(s.note vector(dark(mid(label(s.note.text 510 120 34 vector(1 0.86 0.5 min(1 s.note.t)))))) [])
+        if((s.levels.sky > 0) vector(dark(label(if((s.next-sky > 0) str("天火 " int(clojure::math/ceil(s.next-sky)) " 秒") "天火好了：空白鍵") 240 691 16 if((s.next-sky > 0) "#b0a090" "#ffd76a")))) [])))
+
+defn end-card(s):
+  t =: int(s.won.t)
+  =>: vector(hash-map("rect" [260 190 500 230] "color" "#1a1310e8") mid(label("一百萬隻倒下了" 510 214 38 "#ffd76a"))
+        mid(label(str("花了 " quot(t 60) " 分 " rem(t 60) " 秒，城牆破了 " s.won.breaks " 次") 510 276 19 "#ffffff"))
+        mid(label(str("場上最多同時有 " short(s.best) " 隻") 510 306 19 "#ffffff")))

@@ -1,0 +1,103 @@
+!ys-0
+
+# The tide: a million orcs as numbers of heads.
+#
+# No orc has data of its own. The field is LANES wide and RANKS deep, and a cell holds how many orcs
+# stand in it, 0 to PACK. All of them walk at one speed, so a rank keeps its cells from the day it comes
+# to the wall: only `march` grows. A blast takes heads from the cells it reaches, and nothing else is
+# touched. The picture is made from the same numbers on the graphics card (src/20-tide-view.ys).
+
+LANES =: 128
+RANKS =: 128
+PACK =: 64
+MIDDLE =: 63.5
+
+# Ranks a second.
+PACE =: 3.2
+
+defn frac(x): x - floor(x)
+defn rnd01(i): frac(43758.5453 * abs(clojure::math/sin((i * 12.9898) + 4.1)))
+
+# How thick the tide comes at lane i of rank n: they march in clumps with gaps between.
+defn clump(i n): 0.55 + (0.3 * clojure::math/sin((i * 0.11) + (n * 0.07))) + (0.25 * clojure::math/sin(((i * 0.23) - (n * 0.13)) + 1.7)) + (0.2 * clojure::math/sin((n * 0.31) + (i * 0.02)))
+
+# A new rank, `thick` heads a cell on the average. Past the cap the gaps fill up as well.
+defkernel new-rank(n thick):
+  mapv(\(let([w max(0.02 clump(_ n)) r frac(43758.5453 * abs(clojure::math/sin((_ * 12.9898) + (n * 78.233))))] clamp((floor((thick * 1.8 * w) + r) + 0.0) 0.0 64.0))) range(128))
+
+# The rank with `harm` heads fewer in each cell nearer than `half` to lane x.
+defkernel hit-rank(row x half harm): mapv(\(let([n nth(row _)] if((abs(_ - x) < half) max(0.0 (n - harm)) n))) range(128))
+defkernel heads(row): reduce(fn([a i] (a + clojure::math/ceil(nth(row i)))) 0.0 range(128))
+
+defkernel top-of(row): reduce(fn([a i] max(a nth(row i))) 0.0 range(128))
+
+EMPTY =: vec(repeat(LANES 0.0))
+defn new-tide(): hash-map("ranks" vec(repeat(RANKS EMPTY)) "tops" vec(repeat(RANKS 0.0)) "sums" vec(repeat(RANKS 0.0)) "march" 0.0 "alive" 0.0 "came" [] "blasts" [] "later" [])
+
+# Where the rank in slot k is: 0 at the far edge, RANKS at the wall.
+defn depth-of(march k): mod((march - k) RANKS)
+defn slot-at(march z): int(mod(floor(((march - RANKS) - z) + 0.5) RANKS))
+defn rank-z(march k): depth-of(march k) - RANKS
+
+# The next step of the march. A rank that arrives leaves the field: its heads are in "landed".
+defn march-on(t by thick):
+  to =: t.march + by
+  new =: range((int(floor(t.march)) + 1) (int(floor(to)) + 1))
+  =>: reduce(partial(rank-in thick) assoc(t "march" to "came" [] "landed" 0.0) new)
+defn rank-in(thick t n):
+  k =: mod(n RANKS)
+  row =: new-rank(n thick)
+  sum =: heads(row)
+  gone =: get(t.sums k)
+  =>: assoc(t "ranks" assoc(t.ranks k row) "tops" assoc(t.tops k top-of(row)) "sums" assoc(t.sums k sum) "alive" ((t.alive - gone) + sum) "landed" (t.landed + gone) "came" conj(t.came vector(k row)))
+
+# ---- blasts ----
+#
+# A blast is [x z r harm]: a circle, x in lanes and z in ranks before the wall (so -40). A stripe is
+# [x wide far -harm]: the lanes from x on, from `far` up to the z in "from". The card takes MOST a tick,
+# and what is over waits for the next.
+
+MOST =: 10
+
+defn hit-slot(x half harm t k):
+  if get(t.sums k) > 0:
+    then:
+      row =: hit-rank(get(t.ranks k) x half harm)
+      sum =: heads(row)
+      =>: assoc(t "ranks" assoc(t.ranks k row) "sums" assoc(t.sums k sum) "alive" (t.alive - (get(t.sums k) - sum)))
+    else: t
+
+defn hit-circle(t b):
+  x z r harm =: b
+  lo =: int(floor(max((- RANKS) (z - r))))
+  hi =: int(clojure::math/ceil(min(0 (z + r))))
+  =>:
+    reduce _ t range(lo inc(hi)):
+      fn(t line):
+        k =: slot-at(t.march line)
+        off =: rank-z(t.march k) - z
+        in =: (r * r) - (off * off)
+        =>: if((in > 0) hit-slot(x sqrt(in) harm t k) t)
+
+defn hit-stripe(from t b):
+  x wide far harm =: b
+  =>:
+    reduce _ t range(RANKS):
+      fn(t k):
+        z =: rank-z(t.march k)
+        =>: if(((z >= far) && (z <= from)) hit-slot(((x + (wide / 2)) - 0.5) (wide / 2) (- harm) t k) t)
+
+defn strike(t blasts from):
+  all =: vec(concat(t.later blasts))
+  now =: vec(take(MOST all))
+  was =: t.alive
+  t2 =: reduce(\(if((_2.3 > 0) hit-circle(_1 _2) hit-stripe(from _1 _2))) t now)
+  =>: assoc(t2 "blasts" now "later" vec(drop(MOST all)) "from" from "killed" (was - t2.alive))
+
+# How many stand in the cell nearest to x z.
+defn heads-at(t x z): nth(get(t.ranks slot-at(t.march z)) int(clamp(round(x) 0 (LANES - 1))))
+
+# The thickest of a few places picked by chance, for the guns that aim by themselves.
+defn thick-spot(t seed near far n):
+  spot =: \(vector((4 + (120 * rnd01((seed + (_ * 7.3))))) (near + ((far - near) * rnd01((seed + (_ * 3.1) + 50))))))
+  =>: reduce(\(if((heads-at(t _2.0 _2.1) > heads-at(t _1.0 _1.1)) _2 _1)) spot(0) mapv(spot range(1 n)))
