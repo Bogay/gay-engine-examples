@@ -1,0 +1,166 @@
+# Checks on every pull request, every merge queue entry and every push to main: the games and
+# apps a change touches, on an engine built from ysengine's main. Each gets what the engine's
+# nightly check gives every folder here (ysengine's scripts/examples-check.ys): `gay test`,
+# `gay lint` and a headless shot, or `gay-server lint` and `test` for a server app. That nightly
+# check, not this one, tells when a new engine breaks a game nobody touched.
+#
+# Free: the repository is public, and standard GitHub-hosted runners cost nothing there.
+# Pull requests from forks run with a read-only token and no secrets.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    # mq/pr-N is a queued pull request on top of main: GAYtekeeper, the merge queue
+    # (ysengine's apps/gaytekeeper), merges it when `check` is green there.
+    branches: [main, "mq/**"]
+  workflow_dispatch:
+    inputs:
+      games:
+        description: "The folders to check, separated by commas"
+        required: true
+
+# A newer push to the same pull request or mq/ branch stops the older run. Each push to main
+# has a group of its own, so a red one names the push that broke main.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # The merge queue waits for this job by its name.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: games
+          # The commit before too: what changed is told from it. A pull request is checked out
+          # as GitHub's merge of it, whose first parent is main; a queue entry has one parent, main.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Which games changed
+        id: changed
+        env:
+          ASKED: ${{ inputs.games }}
+          BEFORE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before || '' }}
+        run: |
+          cd games
+          if [ -n "$ASKED" ]; then
+            games=$ASKED
+          else
+            # A push by hand can bring several commits.
+            base=HEAD^
+            if [ -n "$BEFORE" ] && git fetch -q --depth 1 origin "$BEFORE"; then base=$BEFORE; fi
+            games=$(git diff --name-only --no-renames -z "$base" HEAD | tr '\0' '\n' | grep / | cut -d/ -f1 | sort -u |
+              while read -r d; do
+                if [ -e "$d/main.ys" ] || [ -e "$d/app.yaml" ]; then echo "$d"; fi
+              done | paste -sd,)
+            # This workflow changed: one small game shows that it still works.
+            if [ -z "$games" ] && ! git diff --quiet "$base" HEAD -- .github; then games=sprout; fi
+          fi
+          echo "games=$games" >>"$GITHUB_OUTPUT"
+          echo "Games and apps to check: ${games:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The engine's main
+        id: engine
+        if: steps.changed.outputs.games != ''
+        run: |
+          git clone -q --depth 1 https://github.com/Bogay/ysengine engine
+          echo "sha=$(git -C engine rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the built engine
+        id: built
+        if: steps.changed.outputs.games != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            engine/target/release/gay
+            engine/target/release/gay-server
+          key: engine-${{ steps.engine.outputs.sha }}
+
+      - name: Install packages
+        # What `gay` links to (ALSA, udev), and lavapipe, a GPU in software for the shots.
+        if: steps.changed.outputs.games != ''
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libasound2-dev libudev-dev mesa-vulkan-drivers
+
+      - name: Restore the engine's built dependencies
+        id: deps
+        if: steps.changed.outputs.games != '' && steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            engine/target
+          key: engine-deps-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: engine-deps-
+
+      - name: Build the engine
+        if: steps.changed.outputs.games != '' && steps.built.outputs.cache-hit != 'true'
+        working-directory: engine
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release --locked -p gay-engine -p gay-server
+
+      - name: Save the built engine
+        # Before the games run, so that a push that fixes one doesn't build it again.
+        if: steps.changed.outputs.games != '' && steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            engine/target/release/gay
+            engine/target/release/gay-server
+          key: engine-${{ steps.engine.outputs.sha }}
+
+      - name: Save the engine's built dependencies
+        # From main only, whose caches every pull request can read, and once per Cargo.lock.
+        if: github.ref == 'refs/heads/main' && steps.changed.outputs.games != '' && steps.built.outputs.cache-hit != 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            engine/target
+          key: engine-deps-${{ hashFiles('engine/Cargo.lock') }}
+
+      - name: Check the games
+        if: steps.changed.outputs.games != ''
+        working-directory: engine
+        env:
+          GAMES: ${{ steps.changed.outputs.games }}
+        run: target/release/gay script scripts/examples-check.ys --examples ../games --only "$GAMES"
+
+      - name: Results on the summary page
+        if: ${{ !cancelled() && steps.changed.outputs.games != '' }}
+        run: |
+          [ -s engine/out/examples-check/summary.md ] || exit 0
+          cat engine/out/examples-check/summary.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: What the failed checks said
+        if: ${{ failure() }}
+        run: |
+          for log in engine/out/examples-check/*/*.log; do
+            [ -e "$log" ] || continue
+            echo "::group::$log"; tail -n 200 "$log"; echo "::endgroup::"
+          done
+
+      - name: Keep the logs and pictures
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-logs
+          path: |
+            engine/out/examples-check/*/*.log
+            engine/out/examples-check/shots/
+          if-no-files-found: ignore
