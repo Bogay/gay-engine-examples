@@ -39,7 +39,7 @@ defn view(s): vector()
         return {"style": style, "seed": seed, "error": (r.stdout + r.stderr)[-600:]}
     s = json.loads(state.read_text())
     s = s.get("state", s)
-    keep = {k: s[k] for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked")}
+    keep = {k: s[k] for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked", "by")}
     return {"style": style, "seed": seed, "won": bool(s["won"]), "lost": bool(s["lost"]), **keep}
 
 
@@ -78,6 +78,24 @@ def cards(runs):
     print("cards a run:", round(mean([len(r["picked"]) for r in runs] or [0]), 1))
 
 
+def shares(runs):
+    """Of a hundred that fell, how many each weapon took: in each part of the runs, and in all."""
+    parts = [(0, 240), (240, 480), (480, 720), (720, 901)]
+    at = lambda r, t: next((x[9] for x in reversed(r["trace"]) if x[0] <= t), {})
+    sums = []
+    for a, b in parts + [(0, 901)]:
+        got = {}
+        for r in runs:
+            if "error" not in r:
+                old, new = at(r, a), at(r, b)
+                for k in new:
+                    got[k] = got.get(k, 0) + new[k] - old.get(k, 0)
+        sums.append((got, sum(got.values()) or 1))
+    print(f"{'kills by':10}" + "".join(f"{x:>9}" for x in ("0-4m", "4-8m", "8-12m", "12-15m", "all")))
+    for k in sorted(sums[-1][0], key=lambda k: -sums[-1][0][k]):
+        print(f"{k:10}" + "".join(f"{100 * g.get(k, 0) / n:>8.1f}%" for g, n in sums))
+
+
 def prices(runs):
     """What was earned from one time of the plan to the next, over the runs that lasted that long."""
     times = [12 * i for i in range(1, 11)] + [120 + 35 * i for i in range(1, 15)] + [610 + 42 * i for i in range(1, 7)]
@@ -110,5 +128,6 @@ if __name__ == "__main__":
     Path(a.out).write_text(json.dumps(runs))
     table(runs)
     cards(runs)
+    shares(runs)
     if a.timed:
         prices(runs)
