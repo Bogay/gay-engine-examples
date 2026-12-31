@@ -65,7 +65,7 @@ defn from-seat(s):
 
 # ---- what to do next ----
 
-GOALS =:: [board, dig, fill, melt, earn, hopper, haul, tools]
+GOALS =:: [board, dig, fill, melt, earn, hopper, haul, tools, legs, body, hands, mount, big-haul]
 defn price-of(id): first(filter(\(_.0 == id) TOOLS)).2
 defn aboard?(s): s.inside || outside?(s)
 defn reached?(s id):
@@ -79,15 +79,26 @@ defn reached?(s id):
         "hopper" has-tool?(s "hopper")
         "haul" ((got >= LARGE-HOPPER) || has-kit?(s "wood") || has-kit?(s "farm"))
         "tools" (has-kit?(s "wood") || has-kit?(s "farm"))
+        "legs" boolean(get-in(s.purse ["big" id]))
+        "body" boolean(get-in(s.purse ["big" id]))
+        "hands" boolean(get-in(s.purse ["big" id]))
+        "mount" (s.mode == BOX)
+        "big-haul" ((s.mode == BOX) && (got >= HOPPER))
         true)
 defn goal-of(s): get(GOALS s.tale.goal)
 defn tool-goal?(s): boolean((s.tale && ((goal-of(s) == "hopper") || (goal-of(s) == "tools"))))
+defn part-goal?(s): boolean((s.tale && on-offer?(s) && (goal-of(s) == stage-of(s.purse.big))))
+# These are done on foot as well.
+defn afoot-goal?(s): tool-goal?(s) || (part-goal?(s) && part-pays?(s)) || (goal-of(s) == "mount")
+defn part-says(s):
+  name =: get(BIG-NAMES goal-of(s))
+  =>: if(part-pays?(s) str("去商店街挑大機甲的" name "（'）") str("存錢買大機甲的" name "，還差 " (get(BIG-COSTS goal-of(s)) - s.purse.coins) " 元"))
 defn goal-says(s):
   id =: goal-of(s)
   got =: count(load-of(s))
   short =: \(if((s.purse.coins >= price-of(_)) "" str("，還差 " (price-of(_) - s.purse.coins) " 元")))
   # The shops take the pilot on foot too.
-  =>: if((id && (id != "board") && not(tool-goal?(s)) && walks?(s)) "回到機甲上（C）"
+  =>: if((id && (id != "board") && not(afoot-goal?(s)) && walks?(s)) "回到機甲上（C）"
         case(id
           "board" "爬上去（C）"
           "dig" "去西邊的礦場挖一塊礦（點礦石，或按 E）"
@@ -97,6 +108,11 @@ defn goal-says(s):
           "hopper" str("去深脈礦具買大礦斗（'）" short("hopper"))
           "haul" str("用大礦斗載滿一趟（" got "／" LARGE-HOPPER "）")
           "tools" str("去深脈礦具買鋸子或農具（'）" short("saw"))
+          "legs" part-says(s)
+          "body" part-says(s)
+          "hands" part-says(s)
+          "mount" if(walks?(s) "走到塗裝間，坐上大機甲（C）" "大機甲組好了，下車去坐上它（C）")
+          "big-haul" str("用大機甲載滿一趟（" got "／" HOPPER "）")
           nil))
 defn goal-place(s):
   m =: first(s.mechs)
@@ -106,10 +122,12 @@ defn goal-place(s):
   =>: cond(
         nil?(id) nil
         tool-goal?(s) up(TOOLS-AT)
+        (part-goal?(s) && part-pays?(s)) let([p get(STORES part-shop(s))] up(vector(p.x p.z)))
+        (id == "mount") up(PAINT-AT)
         walks?(s) up([m.x m.z])
         ((id == "melt") || full?(s)) up(SMELTER-AT)
         s.bore.act nil
-        true let([i if((s.bore.job && s.bore.job.rock) s.bore.job.rock nearest-rock(s.mine m))] (i && up(vector(get(ROCKS i).x get(ROCKS i).z)))))
+        true let([job (s.mine.job || s.bore.job) i if((job && job.rock) job.rock nearest-rock(s.mine m))] (i && up(vector(get(ROCKS i).x get(ROCKS i).z)))))
 
 # A goal that was reached before its turn is passed over.
 defn step-tale(s0 dt):
