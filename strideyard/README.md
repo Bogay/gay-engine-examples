@@ -117,6 +117,10 @@ lattice towers. In each dock stands the mech of its kind that you aren't in, wit
 machine. Get into another one and the one you left walks home by itself. In its own dock a mech gets its missing legs back, and a turntable brings it round
 to face the way out. What is shot to pieces there is put back block by block once it is quiet.
 
+Some of it is only to be looked at: a square before the town with a mech of bronze on a plinth, a clock tower that shows and strikes the hours (and is raised again when it is
+shot down), strings of lamps over the street, which go with their houses, the makers' signs over their shops, a garden that floats behind the town on three cables, and far out what is
+left of a colossus.
+
 Two buses go round with the trucks, one each way, and stop where people wait. Over the road fly the towns' own machines: scooters, taxis, vans, and one that
 sells noodles. They come down between two houses, stand a while and go on to another place, and nobody sets out for a town that is being fought over. When the
 one with the noodles stands in the pilot's town, 去吃麵 walks to its counter; a bowl costs three coins, and one runs faster for a minute and a half.
@@ -216,6 +220,8 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/38-hq-plan.ys` is where the base lies: its houses are rows like the towns', and `by-hq` finds the way in and out through the gate. `src/99-hangar.ys` is
   the docks: what stands in them follows from which mech the player is in, and each is a picture made once. `src/99-hangar-view.ys` draws them, and
   `tests/hangar.ys` and `tests/hangar-way.ys` go home, change mechs and break a tower.
+- `src/36-decor-plan.ys` is where the square and the clock tower are, since the ground is level there and mechs walk round. `src/99-decor.ys` casts the statue from a
+  mech's own parts, one mesh a tick, and strikes the clock; `src/99-decor-view.ys` has the rest. `tests/decor.ys` checks them.
 - `src/99-hover.ys` is what hovers for the towns' people. Where a flyer is follows from how far along the road it is and how far it is out of its place between the houses;
   a place belongs to one flyer from when that sets out for it. The pilot's scooter is a walk that takes long to get fast and to stop. `src/99-hover-view.ys` draws them and the
   buses, which are trucks without goods to the rest of the code. `tests/hover.ys` lets them fly for four minutes, rides and eats.
