@@ -1,0 +1,90 @@
+!ys-0
+
+# Saving the new game. One slot, `tale`, holds what the player owns and how far they are; the yard round it (trees, rocks, the field, the trucks)
+# begins as it always does. It is written every KEEP-EVERY seconds when something changed, at once when a goal is reached or something is
+# bought, and on the way to the title. s.slot is what the slot holds, or nil.
+#
+# A slot comes from outside, so `known-tale` takes what this version knows of it and mends the rest: a number out of its range, a
+# thing that no shop sells, paint that isn't one. Goals are kept by name, so that a later version may have others between them.
+
+KEEP-EVERY =: 10
+TALE-SLOT =: "tale"
+# A shared scheme goes with the paint so that it keeps its author (src/99-share.ys). A file as large as this is no paint.
+FROM-MOST =: 200000
+
+defn tenth(n): clojure::math/round((n * 10)) / 10.0
+
+defn tale-kept(s):
+  m =: first(s.mechs)
+  p =: s.purse
+  from =: get-in(p ["paint-from" "bytes"])
+  =>: hash-map("version" 1 "goal" (goal-of(s) || "end")
+        "purse" hash-map("coins" p.coins "crystals" p.crystals "owns" vec(sort(keys((p.owns || {})))) "wears" (p.wears || {}) "found" vec(sort(keys((p.found || {})))) "paint" (p.paint || {}) "from" if((from && (count(from) < FROM-MOST)) from nil))
+        "signed" select-keys((s.signed || {}) ["title" "author" "license"])
+        "mech" vector(tenth(m.x) tenth(m.z) tenth(wrap-angle(m.yaw))) "pilot" if((walks?(s) && not(s.crew.ride)) vector(tenth(s.crew.at.0) tenth(s.crew.at.2)) nil) "aboard" boolean(aboard?(s))
+        "rack" mapv(\(_.size) s.wood.rack) "logs" s.wood.sold "hour" tenth((s.weather.hour * 100)) "calm" int(s.weather.next))
+
+# ---- what may be trusted of it ----
+
+defn in-range(v lo hi other): if(number?(v) clamp(v lo hi) other)
+defn list-of(v): if(sequential?(v) vec(v) [])
+defn map-of(v): if(map?(v) v {})
+defn all-wares(): set(for([id MAKES w FOR-SALE] str(id "-" w.0)))
+defn known-purse(v):
+  p =: map-of(v)
+  sold =: all-wares()
+  owns =: into({} mapv(\(vector(_ true)) filter(\(contains?(sold _)) list-of(p.owns))))
+  wears =: into({} filter(\(get(owns str(_.1 "-" _.0))) map-of(p.wears)))
+  paint =: known-paint(map-of(p.paint))
+  got =: if((string?(p.from) && (count(p.from) < FROM-MOST)) creation/open(p.from PAINT-TAKES) nil)
+  scheme =: if((got && got.ok) known-paint(try(json/load(got.data) catch(Exception e nil))) {})
+  from =: if(seq(scheme) merge(select-keys(got ["title" "author" "license" "content" "from"]) hash-map("scheme" scheme "bytes" p.from)) nil)
+  =>: hash-map("coins" int(in-range(p.coins 0 9999999 0)) "crystals" int(in-range(p.crystals 0 9999999 0)) "owns" owns "wears" wears "paint" paint "paint-from" from
+        "found" into({} mapv(\(vector(_ true)) filter(\(_ == "eye") list-of(p.found)))))
+defn known-place(v lo hi): if((sequential?(v) && (count(v) >= 2) && every?(number? v)) mapv(\(clamp(_ lo hi)) v) nil)
+defn known-tale(d):
+  if (map?(d) && (get(d "version") == 1)):
+    then:
+      by =: map-of(d.signed)
+      =>: hash-map("goal" if((d.goal == "end") "end" (first(filter(\(get(GOALS _) == d.goal) range(count(GOALS)))) || 0))
+            "purse" known-purse(d.purse) "signed" into({} filter(\(string?(_.1) && (count(_.1) < 100)) select-keys(by ["title" "author" "license"])))
+            "mech" (known-place(d.mech -66 66) || STARTS-AT.mech) "pilot" known-place(d.pilot -400 400) "aboard" boolean(d.aboard)
+            "rack" vec(take(ON-RACK mapv(\(clamp(_ 0.5 2)) filter(number? list-of(d.rack))))) "logs" int(in-range(d.logs 0 9999999 0))
+            "hour" (in-range(d.hour 0 99.9 30) / 100.0) "calm" in-range(d.calm 0 TALE-CALM 600))
+    else: nil
+
+# ---- in and out ----
+
+# What was kept when the game started: nil if it is nothing that this game wrote.
+defn slot-of-env(env): let([d saved-data(env TALE-SLOT)] if(known-tale(d) d nil))
+
+defn from-slot(s0):
+  k =: known-tale(s0.slot)
+  s =: to-tale(s0)
+  hs =: s.heights
+  m =: set-in-dock(first(s.mechs) k.mech.0 k.mech.1 (get(k.mech 2) || 0) hs)
+  s =: assoc(s "mechs" vector(m) "purse" k.purse "signed" k.signed "tale" assoc(s.tale "goal" if((k.goal == "end") count(GOALS) k.goal))
+         "wood" assoc(s.wood "rack" mapv(\(hash-map("size" _)) k.rack) "sold" k.logs) "weather" assoc(s.weather "hour" k.hour "next" k.calm))
+  at =: k.pilot || vector((m.x + 3) (m.z + 3))
+  =>: if(k.aboard
+        assoc(in-there(s) "cam" assoc(s.cam "at" v3(m.x m.y m.z) "yaw" (m.yaw + 3.14159)))
+        assoc(s "crew" assoc(s.crew "at" v3(at.0 stand-high(s at.0 at.1) at.1)) "cam" assoc(s.cam "at" v3(at.0 (ground(hs at.0 at.1) + 1.5) at.1))))
+
+# What has to be on the disk at once.
+defn keep-now?(was new): not(was) || (was.goal != new.goal) || (get-in(was ["purse" "owns"]) != new.purse.owns) || (get-in(was ["purse" "paint"]) != new.purse.paint)
+# [state effects], once a tick.
+defn keep-tale(s dt):
+  if (not(s.tale) || s.title):
+    then: vector(s [])
+    else:
+      left =: (s.tale.keep || KEEP-EVERY) - dt
+      # The goal and what is bought are looked at as often as the mark is.
+      look =: (left <= 0) || (s.tale.beat == 0.3)
+      new =: if(look tale-kept(s) nil)
+      put =: look && ((left <= 0) || keep-now?(s.slot new)) && (new != s.slot)
+      s2 =: assoc-in(s ["tale" "keep"] if(((left <= 0) || put) KEEP-EVERY left))
+      =>: if(put vector(assoc(s2 "slot" new) vector(save-effect(new TALE-SLOT))) vector(s2 []))
+# To the title, with what was played so far on the disk.
+defn leave-tale(s):
+  kept =: if(s.tale tale-kept(s) s.slot)
+  =>: if(s.tale fx(to-title(assoc(s "slot" kept)) save-effect(kept TALE-SLOT)) to-title(s))
