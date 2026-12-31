@@ -25,6 +25,8 @@ On foot, W A S D walks and Shift runs, a click on the ground goes there, a drag 
 sold there can be bought on foot; only the paint booth wants the mech inside. `\` or 搭火車 walks to the nearest platform and waits for the train: it
 stands at least 14 seconds and for as long as someone is on the way in, one sits down at a window (a drag looks round), and C gets off at the next town. Houses, rocks, trees and feet are in the way, and nothing hurts.
 
+E or 叫機車 calls the pilot's own scooter: it rises over the roofs, comes and sets itself down. E beside it gets on; W A S D rides, Shift goes faster, E gets off.
+
 In the seat, W S push the throttle lever, A D or a drag turn your eyes, and the
 upper body and the gun follow them. Two small screens beside the window show what a pilot can't see: on the left what is
 behind, turned round like a mirror, and on the right what the hands and feet do below. A click fires at what you clicked on, or sends the claw for that tree.
@@ -107,6 +109,10 @@ gate, close up to the keep. Troops that are called while it is up come out of th
 Two more towns lie 250 metres out, and a ring road joins the three. The dock town makes steel, 青苗鎮 grows food and 黑井鎮 pumps fuel. Six trucks go round
 by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
 The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town and what mends it.
+
+Two buses go round with the trucks, one each way, and stop where people wait. Over the road fly the towns' own machines: scooters, taxis, vans, and one that
+sells noodles. They come down between two houses, stand a while and go on to another place, and nobody sets out for a town that is being fought over. When the
+one with the noodles stands in the pilot's town, 去吃麵 walks to its counter; a bowl costs three coins, and one runs faster for a minute and a half.
 
 Each town has one machine that builds: two rails on four legs that stand over a whole house. The legs slide through its corners, so it climbs
 as the house grows and lifts a leg right over a roof. At the road its two arms fold steel into packs, and over the lot they let them down
@@ -200,6 +206,9 @@ makers side by side: put one together from the pieces of several there and take 
   the feet that bear, `stride-of` moves them, `step-beam` is its light and `step-eye` the eye on its new owner. `src/99-relic-view.ys` draws it.
 - `src/99-ride.ys` is going by train: the platforms (`on-station` gives a place on one as away from the rails and along them), how high one stands there, and the way
   through the door to the seat. `src/99-ride-view.ys` has the car and the platforms. `tests/ride.ys` goes from one town to another.
+- `src/99-hover.ys` is what hovers for the towns' people. Where a flyer is follows from how far along the road it is and how far it is out of its place between the houses;
+  a place belongs to one flyer from when that sets out for it. The pilot's scooter is a walk that takes long to get fast and to stop. `src/99-hover-view.ys` draws them and the
+  buses, which are trucks without goods to the rest of the code. `tests/hover.ys` lets them fly for four minutes, rides and eats.
 - `src/64-screens.ys` has the two cameras on the hull and their screens. Each sends five pictures a second, and a picture is the yard drawn once more, small.
 - `src/65-ship-trim.ys` has the small things that show how big the ship is: windows, crates, guns as large as a mech's.
 - `src/67-ship-parts.ys` has its two big guns and its legs, which have meshes of their own. A leg is two lengths of armour with a mast

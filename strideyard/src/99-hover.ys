@@ -1,0 +1,214 @@
+!ys-0
+
+# What the towns' people get about with: small machines that hover. Eight of them fly over the ring road from town to town, one lane
+# for each way and one over the other, and come down between two houses: scooters, taxis, vans, and one that sells noodles where it
+# stands. One more scooter is the player's own; the pilot on foot calls it, and it comes.
+#
+# Where a flyer is follows from two numbers: p, how far along the road it is, and k, how far it is out of its bay (0 on the ground
+# between the houses, 1 in its lane). A bay belongs to one flyer from when that sets out for it.
+
+LOOKS =:: [scooter, taxi, van, stall, scooter, van, taxi, scooter]
+CRUISE =:: {scooter: 17, taxi: 15, van: 12, stall: 11}
+# Over the ground: the one way, and the other. A mech on the road is taller, so they rise over it.
+LANE-UP =:: [9, 12.5]
+OVER-MECHS =: 14
+RISE-TIME =: 4.5
+# How high it hovers where it stands.
+AFLOAT =: 0.3
+
+# Between which houses: [x, z, town].
+GAPS =:: [[-36.5, 57, 0], [-4.5, 57, 0], [26.5, 58, 0], [-26.5, 77.5, 0], [7, 77.5, 0], [36, 78, 0], [-223, -110.5, 1], [-223, -128, 1], [-201, -115.5, 1], [-200, -134, 1], [223, -111.5, 2], [223, -125, 2], [201, -109, 2], [200, -131, 2]]
+# With how far along the road it is and which way it looks, away from the road.
+PARKS =: mapv((fn [g]
+  let([i apply(min-key (fn [i] let([p get(ROAD i)] hyp((p.0 - g.0) (p.1 - g.1)))) range(SPOTS)) p get(ROAD i)]
+    hash-map("x" g.0 "z" g.1 "town" g.2 "p" (i * (RING / SPOTS)) "yaw" clojure::math/atan2((g.0 - p.0) (g.1 - p.1))))) GAPS)
+
+defn new-flyer(hs n bay):
+  =>: placed(hs hash-map("id" str("flyer" n) "n" n "kind" "flyer" "look" get(LOOKS n) "side" 0 "do" "stand" "bay" bay "next" bay "dir" 1 "p" get(PARKS bay).p "k" 0 "v" 0 "lift" 0 "trips" 0 "wait" (3 + (n * 4)) "hp" get(TROOPS "flyer").hp))
+defn new-hover(hs):
+  p =: mall-place(6.3 9)
+  =>: hash-map("flyers" mapv(\(new-flyer(hs _ get([0 6 10 4 7 1 11 2] _))) range(count(LOOKS))) "bike" hash-map("x" p.0 "z" p.1 "yaw" (MALL-YAW + 0.5) "up" 0 "lean" 0 "comes" false))
+
+# ---- where it is ----
+
+defkernel placed(hs f):
+  bay =: get(PARKS f.bay)
+  low =: ground(hs bay.x bay.z) + AFLOAT
+  if (f.k == 0):
+    then: assoc(f "x" bay.x "y" low "z" bay.z "yaw" bay.yaw "rx" 0 "rz" 0)
+    else:
+      a =: road-at((f.p + (f.dir * 1.5)))
+      b =: road-at((f.p - (f.dir * 1.5)))
+      way =: clojure::math/atan2((a.0 - b.0) (a.1 - b.1))
+      o =: turn2(way -2 0)
+      x =: ((a.0 + b.0) / 2) + o.0
+      z =: ((a.1 + b.1) / 2) + o.1
+      high =: ground(hs x z) + get(LANE-UP if((f.dir > 0) 0 1)) + f.lift
+      # Down first over to the place, and then straight down.
+      over =: smooth(min(1 ((1 - f.k) / 0.6)))
+      down =: smooth(clamp(((0.7 - f.k) / 0.7) 0 1))
+      turn =: way + (wrap-angle(bay.yaw - way) * smooth(min(1 ((1 - f.k) * 2))))
+      =>: assoc(f "x" lerp(x bay.x over) "y" lerp(high low down) "z" lerp(z bay.z over) "yaw" turn "rx" (0.011 * f.v) "rz" 0)
+
+# ---- where to ----
+
+# Nobody sets out from a town that is being fought over, or for it.
+defn uneasy?(s town): ((town == 0) && boolean((s.foe || s.troops || s.ship || awake?(s)))) || ((s.t - get(s.town.struck town)) < QUIET)
+defn free-bays(all): let([held set(mapcat(\(vector(_.bay _.next)) all))] filterv(\(not(contains?(held _))) range(count(PARKS))))
+# One of the free bays, another every time, and more often in another town.
+defn next-bay(s all f):
+  here =: get(PARKS f.bay).town
+  free =: filterv(\(not(uneasy?(s get(PARKS _).town))) free-bays(all))
+  away =: filterv(\(get(PARKS _).town != here) free)
+  few =: if(empty?(away) free away)
+  =>: if(empty?(few) nil get(few int((count(few) * frac(rnd01(((f.n * 37) + (f.trips * 11) + 5)))))))
+
+# The one that sells noodles stays while somebody is there or on the way.
+defn guest?(s f): (f.look == "stall") && walks?(s) && (hyp((s.crew.at.0 - f.x) (s.crew.at.2 - f.z)) < if(s.crew.hungry 160 8))
+
+defn step-flyer(s dt all f):
+  hs =: s.heights
+  =>: case(f.do
+        "stand" parked(s dt all f)
+        "rise" let([k min(1 (f.k + (dt / RISE-TIME)))] placed(hs assoc(f "k" k "do" if((k == 1) "go" "rise") "bay" if((k == 1) f.next f.bay))))
+        "land" let([k max(0 (f.k - (dt / RISE-TIME)))] placed(hs merge(f hash-map("k" k "v" 0 "lift" (f.lift * k)) if((k == 0) hash-map("do" "stand" "wait" (12 + (14 * frac(rnd01((f.trips + (f.n * 7))))))) {}))))
+        flies(s dt all f))
+defn parked(s dt all f):
+  wait =: if(guest?(s f) max(3 f.wait) max(0 (f.wait - dt)))
+  to =: if(((wait > 0) || uneasy?(s get(PARKS f.bay).town)) nil next-bay(s all f))
+  if to:
+    then:
+      p =: get(PARKS f.bay).p
+      far =: ahead-by(p get(PARKS to).p 1)
+      =>: assoc(f "wait" 0 "do" "rise" "next" to "p" p "dir" if((far < (RING / 2)) 1 -1) "trips" inc(f.trips))
+    # The flap over the counter is down again before it leaves.
+    else: assoc(f "wait" wait "open" inch((f.open || 0) if((wait > 2) 1 0) (0.8 * dt)))
+defn flies(s dt all f):
+  gap =: ahead-by(f.p get(PARKS f.bay).p f.dir)
+  gap =: if((gap > (RING - 8)) 0 gap)
+  # It keeps behind who flies before it in the same lane, and doesn't fly into who comes up to it.
+  others =: map(\(ahead-by(f.p _.p f.dir) - 7) filter(\((_.n != f.n) && alive?(_) && (_.dir == f.dir) && ((_.do == "go") || (_.k > 0.4))) all))
+  free =: max(0 apply(min gap filter(\(_ < (RING / 2)) others)))
+  v =: max(0 (f.v + clamp((min((get(CRUISE f.look) * (1 - (0.4 * s.weather.dust))) sqrt((7 * free))) - f.v) (-14 * dt) (5 * dt))))
+  eye =: road-at((f.p + (f.dir * 14)))
+  over =: if(some(\(hyp((_.x - eye.0) (_.z - eye.1)) < 24) s.mechs) OVER-MECHS 0)
+  f2 =: assoc(f "v" v "p" mod((f.p + (f.dir * v * dt)) RING) "lift" inch(f.lift over (9 * dt)))
+  =>: placed(s.heights if(((gap < 0.8) && (v < 2.4)) assoc(f2 "do" "land") f2))
+
+# ---- the player's own ----
+
+BIKE =: 15
+BIKE-FAST =: 25
+BIKE-HIGH =: 22
+defn biking?(s): walks?(s) && boolean(s.crew.bike)
+defn bike-gap(s): hyp((s.hover.bike.x - s.crew.at.0) (s.hover.bike.z - s.crew.at.2))
+
+# Told: get off, get on when it stands near, or else let it come, or not.
+defn bike-told(s):
+  c =: s.crew
+  b =: s.hover.bike
+  =>: cond(
+        (not(walks?(s)) || c.ride) s
+        c.bike off-bike(s)
+        ((bike-gap(s) < 6) && (b.up <= 0)) assoc(mall-led(s true) "crew" assoc(c "goal" vector(b.x b.z) "mounts" true "train" nil "hungry" false))
+        true assoc-in(s ["hover" "bike" "comes"] not(b.comes)))
+defn off-bike(s):
+  c =: s.crew
+  q =: turn2(c.yaw 1.1 0)
+  p =: free-place(s vector((c.at.0 + q.0) (c.at.2 + q.1)))
+  =>: assoc(s "crew" merge(c hash-map("bike" false "vel" nil "pace" 0 "goal" nil "at" v3(p.0 stand-high(s p.0 p.1) p.1))))
+
+# Riding is a walk that takes long to get fast and to stop: the speed follows the wish.
+defn step-glide(s dt):
+  c =: s.crew
+  wish =: c.wish || [0 0]
+  old =: c.vel || [0 0]
+  k =: min(1 (dt * if((hyp(wish.0 wish.1) > 0) 1.7 2.6)))
+  vel =: vector((old.0 + ((wish.0 - old.0) * k)) (old.1 + ((wish.1 - old.1) * k)))
+  from =: vector(c.at.0 c.at.2)
+  to =: step-place(s from free-place(s beside-train(s vector((from.0 + (vel.0 * dt)) (from.1 + (vel.1 * dt))))))
+  gone =: hyp((to.0 - from.0) (to.1 - from.1))
+  fast =: hyp(vel.0 vel.1)
+  # Along a wall only the part of the speed is left that goes along it.
+  vel =: if((gone < (0.9 * fast * dt)) vector(((to.0 - from.0) / dt) ((to.1 - from.1) / dt)) vel)
+  turn =: if((fast > 0.8) wrap-angle(clojure::math/atan2(vel.0 vel.1) - c.yaw) 0)
+  swing =: turn * min(1 (dt * 6))
+  there =: c.goal && (hyp((c.goal.0 - to.0) (c.goal.1 - to.1)) < 1.6)
+  stuck =: if((c.goal && (gone < (0.6 * dt))) (c.stuck + dt) 0)
+  s2 =: assoc(s "crew" merge(c hash-map("at" v3(to.0 stand-high(s to.0 to.1) to.1) "vel" vel "pace" fast "step" 0 "yaw" (c.yaw + swing) "stuck" stuck "goal" if((there || (stuck > 1.5)) nil c.goal)
+          "lean" lerp((c.lean || 0) clamp((-0.05 * fast * turn) -0.5 0.5) min(1 (dt * 6))))))
+  # Up to the train one goes on foot.
+  =>: if((c.train && let([q on-station(c.train to.0 to.1)] (hyp(q.0 q.1) < 24))) off-bike(s2) s2)
+defn step-afoot(s dt): if(biking?(s) step-glide(s dt) step-stroll(s dt))
+
+# It rises over the roofs, comes, and goes down beside who called it.
+defn step-bike(s dt):
+  b =: s.hover.bike
+  c =: s.crew
+  =>: cond(
+        biking?(s) assoc-in(s ["hover" "bike"] merge(b hash-map("x" c.at.0 "z" c.at.2 "yaw" c.yaw "up" 0 "lean" (c.lean || 0) "comes" false)))
+        (walks?(s) && c.mounts) mount(s)
+        ((b.comes && walks?(s) && not(c.ride)) || (b.up > 0)) assoc-in(s ["hover" "bike"] fly-bike(s b dt))
+        true s)
+defn mount(s):
+  c =: s.crew
+  b =: s.hover.bike
+  =>: cond(
+        (bike-gap(s) < 0.9) assoc(s "crew" merge(c hash-map("mounts" false "bike" true "goal" nil "vel" [0 0] "at" v3(b.x stand-high(s b.x b.z) b.z) "yaw" b.yaw "lean" 0)))
+        nil?(c.goal) assoc(s "crew" assoc(c "mounts" false))
+        true s)
+defn fly-bike(s b dt):
+  calls =: b.comes && walks?(s) && not(s.crew.ride)
+  q =: if(calls turn2(s.crew.yaw -1.7 0.6) [0 0])
+  to =: if(calls free-place(s vector((s.crew.at.0 + q.0) (s.crew.at.2 + q.1))) vector(b.x b.z))
+  dx =: to.0 - b.x
+  dz =: to.1 - b.z
+  far =: hyp(dx dz)
+  up =: inch(b.up if((far > 3) BIKE-HIGH 0) (11 * dt))
+  go =: min(far (dt * min(26 max(1.5 (far * 1.6))) * smooth(clamp((up / (0.8 * BIKE-HIGH)) if((far < 3) 0.3 0) 1))))
+  n =: max(0.01 far)
+  yaw =: if((far > 3) (b.yaw + (wrap-angle(clojure::math/atan2(dx dz) - b.yaw) * min(1 (dt * 3)))) b.yaw)
+  =>: merge(b hash-map("x" (b.x + (go * (dx / n))) "z" (b.z + (go * (dz / n))) "yaw" yaw "up" up "lean" 0 "comes" (calls && ((far > 0.3) || (up > 0)))))
+
+# ---- noodles ----
+
+NOODLES =: 3
+FED =: 90
+FED-RUN =: 1.3
+# It stands with its counter to the road.
+defn stall-of(s): first(filter(\((_.look == "stall") && alive?(_)) s.hover.flyers))
+defn open-stall(s): let([f stall-of(s)] if((f && (f.do == "stand")) f nil))
+defn counter-of(f): let([q turn2(f.yaw 0 -3)] vector((f.x + q.0) (f.z + q.1)))
+defn stall-gap(s f): let([p counter-of(f)] hyp((s.crew.at.0 - p.0) (s.crew.at.2 - p.1)))
+defn noodles?(s): let([f open-stall(s)] boolean((f && (stall-gap(s f) < 150))))
+defn eat-or-go(s):
+  f =: open-stall(s)
+  c =: s.crew
+  =>: cond(
+        nil?(f) s
+        (stall-gap(s f) > 2) assoc(mall-led(s true) "crew" assoc(c "goal" counter-of(f) "hungry" true "train" nil "mounts" false))
+        (s.purse.coins < NOODLES) s
+        true assoc(update-in(s ["purse" "coins"] \(_ - NOODLES)) "crew" assoc(c "fed" FED "hungry" false "yaw" f.yaw) "dust" vec(take-last(150 concat(s.dust puffs(v3(f.x (f.y + 1.6) f.z) 3 0.4 0.3 1.2 0.25))))))
+# What is left of the way on foot: a full belly, and a wish for one that ends with the walk.
+defn digest(s dt):
+  c =: s.crew
+  =>: if((walks?(s) && (c.fed || c.hungry)) assoc(s "crew" assoc(c "fed" if((c.fed && (c.fed > dt)) (c.fed - dt) nil) "hungry" boolean((c.hungry && c.goal)))) s)
+
+# ---- told, and a tick later: [state effects...] ----
+
+defn hover-told(s ui in):
+  s =: if((walks?(s) && asked?(ui in "bike" "e")) bike-told(s) s)
+  =>: if((walks?(s) && not(s.crew.ride) && ui-clicked?(ui "noodles")) eat-or-go(s) s)
+
+defn step-hover(s dt):
+  stamps =: stamps-of(s)
+  one =: (fn [all i]
+    let([f get(all i)]
+      assoc(all i cond(
+            alive?(f) let([g step-flyer(s dt all f)] if((empty?(s.bursts) && empty?(stamps)) g hurt-troop(s.bursts stamps g)))
+            (f.dead > 25) new-flyer(s.heights f.n first(free-bays(all)))
+            true step-wreck(s.heights dt f)))))
+  now =: reduce(one s.hover.flyers range(count(s.hover.flyers)))
+  lost =: filterv(\(_.dead == 0) now)
+  s2 =: digest(step-bike(assoc-in(s ["hover" "flyers"] now) dt) dt)
+  =>: if(empty?(lost) vector(s2) vector(assoc(s2 "waves" vec(concat(s2.waves map(\(wave-of(body-at(_) 0.12 2.2 true)) lost)))) {"sound" "boom" "pitch" 1.4 "volume" 0.35}))
