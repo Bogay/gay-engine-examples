@@ -5,7 +5,9 @@
 #   hold left   on the ground: the mech walks there, and its feet take whom they meet
 #   W A S D     walk
 #   space       sky fire, once it is bought
-#   1 2 ...     buy the first, second ... thing of the shop
+#   1 2 3       the weapon: cannons, fire, rail (the wheel goes through them); they come with the kills
+#   E, F        rockets, the leap (the right button too)
+#   B           buy the cheapest thing there is
 #   - and =     the horn one step down and up
 #   F9          it plays by itself
 # The horde is numbers of heads in cells (src/10-tide.ys), and the graphics card draws each orc from them
@@ -25,7 +27,7 @@ defn config()::
 
 defn init(env):
   s =: assoc(new-game() "title" true "ui" ui-new({"theme" {"font" "ui" "size" 17 "accent" "#ffb04a" "bg" "#241b18d0" "hover" "#6b4526f0"}}) "auto" false)
-  =>: apply(fx s concat(orc-meshes() sounds()))
+  =>: apply(fx s concat(orc-meshes() foe-meshes() FIRE-FAN sounds()))
 
 defn kept(s): select-keys(s ["ui" "auto" "wake"])
 
@@ -40,7 +42,17 @@ defn titled(s in):
         ui-clicked?(ui "stress") fx(merge(new-stress() kept(s)) play-sound("horn"))
         true battle(self-way(self-play(assoc(s "horn" 12 "wall" 1000000 "levels" merge(NO-LEVELS {"harm" 6 "wide" 5 "rate" 3 "stomp" 4 "wall" 12 "towers" 3})))) in.dt false))
 
-KEYS =:: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q']
+# The weapon taken in hand by a key, a click or the wheel.
+defn take-arm(s in ui):
+  open =: mapv(\(_.id) filterv(partial(has-arm? s) ARMS))
+  asked =: first(filter(\((get(in.pressed _.key) || ui-clicked?(ui str("arm-" _.id)))) ARMS))
+  wheel =: in.mouse.wheel || 0
+  at =: count(take-while(\(_ != s.arm) open))
+  =>: cond(
+        (asked && has-arm?(s asked)) assoc(s "arm" asked.id)
+        (wheel != 0) assoc(s "arm" nth(open mod((at + if((wheel > 0) 1 -1)) count(open))))
+        true s)
+defn wanted-skill?(in ui over a): get(in.pressed a.key) || ui-clicked?(ui str("arm-" a.id)) || ((a.id == "leap") && in.pressed.mouse-right && not(over))
 
 defn ending(s ui):
   =>: if(s.won ui-button(ui "on" [410 360 200 42] "繼續打") ui)
@@ -49,10 +61,11 @@ defn playing(s in):
   ui =: shop-ui(ui-begin(s.ui in) s)
   ui =: ui-button(ui "less" [24 686 34 28] "-")
   ui =: ui-button(ui "more" [62 686 34 28] "+")
+  ui =: arms-ui(ui s)
   ui =: ending(s ui)
   ui =: ui-end(ui)
   s =: assoc(s "ui" ui)
-  bought =: concat(filter(\(ui-clicked?(ui str("buy-" _))) IDS) keep(\(if(get(in.pressed nth(KEYS _)) nth(IDS _) nil)) range(count(IDS))))
+  bought =: filterv(some? concat(filter(\(ui-clicked?(ui str("buy-" _))) IDS) vector(if(in.pressed.b cheapest(s) nil))))
   had =: s.spent
   s =: reduce(buy s bought)
   paid =: s.spent > had
@@ -61,8 +74,11 @@ defn playing(s in):
   s =: if(ui-clicked?(ui "on") assoc(s "won" nil) s)
   s =: if(in.pressed.f9 assoc(s "auto" not(s.auto)) s)
   s =: if(in.pressed.escape assoc(s "leave" true) s)
-  s =: if(s.auto self-way(self-play(s)) steer(s in (over-panel?(s in) || boolean(s.won))))
-  s2 =: battle(s in.dt (in.pressed.space || (s.auto && (s.levels.sky > 0) && (mod(s.n 90) == 0))))
+  over =: over-panel?(s in) || boolean(s.won)
+  s =: if(s.auto self-way(self-play(s)) take-arm(steer(s in over) in ui))
+  asked =: filterv(partial(wanted-skill? in ui over) SKILLS)
+  s =: reduce(use-skill s mapv(\(_.id) asked))
+  s2 =: battle(s in.dt (boolean(some(\(_.id == "sky") asked)) || (s.auto && (s.levels.sky > 0) && (mod(s.n 90) == 0))))
   =>: apply(fx s2 heard(s s2 paid))
 
 defn update(s in):
@@ -77,4 +93,4 @@ defn view(s):
           vector(hash-map("rect" [0 0 1280 720] "color" "#1a0f0a70") dark(mid(label("獸潮" 640 170 110 "#ffd76a"))) dark(mid(label("從幾隻，打到一百萬隻" 640 310 26 "#ffffff"))))
           concat(hud(s) if(s.won end-card(s) [])))
         ui-view(s.ui)
-        if(s.title [] mapcat(partial(shop-row s) range(count(GOODS))))))
+        if(s.title [] concat(mapcat(partial(shop-row s) range(count(GOODS))) mapcat(partial(arm-slot s) range(count(ROW-OF-ARMS)))))))

@@ -1,0 +1,138 @@
+!ys-0
+
+# The big ones: a few with a life of their own, among the many that are only numbers.
+#   brute   a siege beast: walks with the tide, and beats on the wall until it is down
+#   king    the same, twice the size: comes at 10,000 kills and at each ten times more
+#   gold    runs across the field with a sack, and is gone after a while
+
+FOES =::
+  brute: {name: 攻城巨獸, size: 1, wide: 2.2, life: 12, worth: 1.5, beat: 0.05}
+  king: {name: 巨獸王, size: 1.8, wide: 3.8, life: 110, worth: 9, beat: 0.12}
+  gold: {name: 黃金獸人, size: 0.5, wide: 1.6, life: 2.5, worth: 5, beat: 0}
+MOST-FOES =: 14
+
+defn foe-life(kind horn): get(FOES kind).life * pow(1.38 horn)
+# So many seconds of the tide's own bounty.
+defn foe-worth(s kind): floor((20 + (410 * min(60 thick-of(s.levels.lure)))) * get(FOES kind).worth * bounty-of(s.levels.bounty))
+defn new-foe(s kind):
+  life =: foe-life(kind s.horn)
+  side =: if((rnd01((s.n + 3)) < 0.5) -1 1)
+  =>: if((kind == "gold")
+        hash-map("kind" kind "x" (side * 62.0) "z" (-22 - (30 * rnd01(s.n))) "vx" (side * -8.5) "life" life "full" life "hurt" 0.0 "t" 0.0)
+        hash-map("kind" kind "x" if((kind == "king") 0.0 (-50 + (100 * rnd01(s.n)))) "z" -120.0 "vx" 0.0 "life" life "full" life "hurt" 0.0 "t" 0.0))
+
+defn brute-wait(horn): max(2.5 (13 - (0.65 * horn)))
+defn call-foes(s dt):
+  brute =: s.next-brute - dt
+  gold =: s.next-gold - dt
+  room =: count(s.foes) < MOST-FOES
+  s2 =: assoc(s "next-brute" if((brute <= 0) brute-wait(s.horn) brute) "next-gold" if((gold <= 0) (22 + (16 * rnd01(s.n))) gold))
+  s2 =: if(((brute <= 0) && room && (s.horn >= 6)) assoc(s2 "foes" conj(s2.foes new-foe(s "brute"))) s2)
+  =>: if(((gold <= 0) && (s.horn >= 2)) assoc(s2 "foes" conj(s2.foes new-foe(s "gold"))) s2)
+
+defn walk-foe(dt f):
+  z =: if((f.kind == "gold") f.z min(-1.6 (f.z + (PACE * dt))))
+  =>: assoc(f "x" (f.x + (f.vx * dt)) "z" z "t" (f.t + dt) "hurt" max(0 (f.hurt - (dt * 6))))
+
+# What the blasts take from one. One that goes through shields does three times as much to thick hides.
+defn hit-foe(blasts f):
+  wide =: get(FOES f.kind).wide
+  took =:
+    reduce _ 0 blasts:
+      fn(a b):
+        on =: if((b.3 > 0)
+                (hyp(((b.0 - MIDDLE) - f.x) (b.1 - f.z)) < (b.2 + wide))
+                ((f.z >= b.2) && (abs((b.0 - MIDDLE) - f.x) < wide)))
+        =>: if(on (a + (abs(b.3) * if(b.4 1.5 1))) a)
+  =>: if((took > 0) assoc(f "life" (f.life - took) "hurt" 1.0) f)
+
+defn foes-hit(s blasts):
+  if empty?(s.foes):
+    then: s
+    else:
+      all =: mapv(partial(hit-foe blasts) s.foes)
+      dead =: filterv(\(_.life <= 0) all)
+      gone =: \((_.kind == "gold") && (abs(_.x) > 63))
+      s2 =: assoc(s "foes" filterv(\((_.life > 0) && not(gone(_))) all) "felled" count(dead) "gold" (s.gold + reduce(+ 0 mapv(\(foe-worth(s _.kind)) dead))) "booms" into(s.booms mapv(\(boom(_.x _.z (get(FOES _.kind).wide * 2) "fall")) dead)))
+      best =: first(filter(\(_.kind != "brute") dead))
+      =>: if(best note(assoc(s2 "beast" best.kind) str(get(FOES best.kind).name "倒下！賞金 +" short(foe-worth(s best.kind)))) s2)
+
+# A beast at the wall strikes every other second: how much of the wall it takes in this tick.
+defn beaten(s dt): reduce(+ 0 mapv(\(if((_.z > -2) (get(FOES _.kind).beat * (dt / 2)) 0)) s.foes))
+
+# ---- drawing: boxes in one mesh, and two legs ----
+
+defn box(x y z w h d rgb):
+  l =: x - w
+  r =: x + w
+  b =: y - h
+  t =: y + h
+  n =: z - d
+  f =: z + d
+  =>:
+    vector:
+      wall-of([l b f] [r b f] [r t f] [l t f] [0 0 1] rgb)
+      wall-of([r b n] [l b n] [l t n] [r t n] [0 0 -1] rgb)
+      wall-of([r b f] [r b n] [r t n] [r t f] [1 0 0] rgb)
+      wall-of([l b n] [l b f] [l t f] [l t n] [-1 0 0] rgb)
+      wall-of([l t f] [r t f] [r t n] [l t n] [0 1 0] rgb)
+
+HIDE-B =:: [0.3, 0.42, 0.2]
+PALE =:: [0.42, 0.52, 0.26]
+PLATE =:: [0.3, 0.3, 0.34]
+BONE =:: [0.85, 0.78, 0.6]
+WOOD =:: [0.32, 0.2, 0.11]
+BLOOD =:: [0.5, 0.12, 0.08]
+BRUTE-BODY =:
+  vec:
+    concat:
+      box(0 3.1 0 1.25 0.95 0.8 HIDE-B)
+      box(0 2.3 0.05 1.0 0.35 0.75 WOOD)
+      box(0 3.2 0.72 0.85 0.6 0.18 PLATE)
+      box(-1.45 3.85 0 0.62 0.42 0.7 PLATE)
+      box(1.45 3.85 0 0.62 0.42 0.7 PLATE)
+      box(-1.45 4.4 0 0.12 0.35 0.12 BONE)
+      box(1.45 4.4 0 0.12 0.35 0.12 BONE)
+      box(0 4.25 0.55 0.52 0.48 0.5 PALE)
+      box(0 3.95 0.98 0.4 0.18 0.2 PALE)
+      box(-0.3 4.2 1.12 0.08 0.24 0.08 BONE)
+      box(0.3 4.2 1.12 0.08 0.24 0.08 BONE)
+      box(0 4.72 0.6 0.56 0.1 0.52 BLOOD)
+      box(-1.62 2.75 0.2 0.36 0.85 0.38 PALE)
+      box(-1.62 1.95 0.75 0.34 0.32 0.75 HIDE-B)
+BRUTE-ARM =: vec(concat(box(0 -0.75 0 0.38 0.85 0.4 PALE) box(0 -1.6 0.7 0.34 0.32 0.75 HIDE-B) box(0 -1.5 1.35 0.16 1.5 0.16 WOOD) box(0 0.15 1.35 0.42 0.75 0.42 PLATE) box(0 0.15 1.35 0.6 0.16 0.6 BONE)))
+BRUTE-LEG =: vec(concat(box(0 -0.85 0 0.42 0.9 0.45 HIDE-B) box(0 -1.75 0.15 0.48 0.22 0.65 PLATE)))
+
+defn boxes-mesh(name faces):
+  =>: hash-map("mesh-make" name
+        "positions" vec(mapcat(\(apply(concat _.p)) faces))
+        "normals" vec(mapcat(\(apply(concat repeat(4 _.n))) faces))
+        "colors" vec(mapcat(\(apply(concat repeat(4 conj(_.c 1)))) faces))
+        "indices" vec(mapcat(\(let([a (_ * 4)] vector(a (a + 1) (a + 2) a (a + 2) (a + 3)))) range(count(faces)))))
+defn foe-meshes(): vector(boxes-mesh("brute-body" BRUTE-BODY) boxes-mesh("brute-arm" BRUTE-ARM) boxes-mesh("brute-leg" BRUTE-LEG))
+
+defn draw-foe(f):
+  size =: get(FOES f.kind).size
+  rich =: f.kind == "gold"
+  pace =: if(rich 11 (3.4 / sqrt(size)))
+  at-wall =: f.z > -2
+  p =: clojure::math/sin(f.t * pace)
+  walk =: if(at-wall 0.08 0.55)
+  yaw =: if(rich if((f.vx > 0) 1.57 -1.57) (0.06 * p))
+  color =: cond((f.hurt > 0.8) [1.7 1.5 1.3] rich [3.2 2.0 0.35] (f.kind == "king") [1.25 0.75 0.7] true [1 1 1])
+  body =: m4-compose(vector(f.x (0.12 * abs(p) * size) f.z) vector(0 yaw (0.05 * p)) size)
+  swing =: if(at-wall (-1.2 + (1.3 * clojure::math/sin(f.t * 3.14159265))) (-0.25 + (0.3 * p)))
+  one =: \(hash-map("mesh" _1 "matrix" m4-mul(body m4-compose(_2 vector(_3 0 0) 1)) "color" color))
+  wide =: 1.6 * size
+  up =: (5.6 * size) + if(rich 0.8 0)
+  part =: clamp((f.life / f.full) 0 1)
+  =>:
+    vector:
+      one("brute-body" [0 0 0] 0)
+      one("brute-arm" [1.65 3.55 0.1] swing)
+      one("brute-leg" [-0.62 2.0 0] (walk * p))
+      one("brute-leg" [0.62 2.0 0] (- (walk * p)))
+      hash-map("mesh" "cube" "pos" vector(f.x up f.z) "scale" vector((wide * 2) 0.3 0.1) "color" "#1a1310" "unlit" true)
+      hash-map("mesh" "cube" "pos" vector((f.x - (wide * (1 - part))) up (f.z + 0.08)) "scale" vector((wide * 2 * part) 0.2 0.1) "color" if(rich [2 1.4 0.3] [1.6 0.3 0.15]) "unlit" true)
+
+defn draw-foes(s): vec(mapcat(draw-foe s.foes))

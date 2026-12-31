@@ -1,0 +1,125 @@
+!ys-0
+
+# What the mech can do besides its cannons. Each comes with the kills, and all of them grow with the shop's
+# "main gun" (harm), "blast" (wide) and, for the fire, "rate".
+#   weapons   one at a time, fired all the while: cannons (1), fire (2), rail (3)
+#   skills    when they are ready: rockets (E), the leap (F or the right button), the sky (space, bought)
+
+ARMS =::
+- {id: gun, key: '1', name: 主砲, about: 範圍大，怕盾, from: 0}
+- {id: fire, key: '2', name: 噴火, about: 近身，燒穿盾, from: 150}
+- {id: rail, key: '3', name: 磁軌砲, about: 貫穿一直線, from: 1500}
+SKILLS =::
+- {id: rockets, key: 'e', name: 飛彈, sign: E, wait: 12, from: 400}
+- {id: leap, key: 'f', name: 躍擊, sign: F, wait: 9, from: 4000}
+- {id: sky, key: 'space', name: 天火, sign: SP, wait: 42, from: 0}
+
+defn has-arm?(s a): s.freed || (s.kills >= a.from)
+defn has-skill?(s a): if((a.id == "sky") (s.levels.sky > 0) (s.freed || (s.kills >= a.from)))
+defn skill-left(s a): if((a.id == "sky") s.next-sky (get(s.waits a.id) || 0))
+
+defn quarter(x): max(0.25 (floor(x * 4) / 4.0))
+defn aim-way(s):
+  x =: s.aim.0 - s.mech.x
+  z =: s.aim.2 - s.mech.z
+  far =: max(0.01 hyp(x z))
+  =>: vector((x / far) (z / far))
+
+# ---- fire: three circles before the mech, some eight times a second ----
+
+PUFF =: 0.13
+defn flames(s dt):
+  wait =: s.next-shot - dt
+  if wait > 0:
+    then: vector(assoc(s "next-shot" wait "burning" true) [])
+    else:
+      way =: aim-way(s)
+      harm =: quarter(harm-of(s.levels.harm) * rate-of(s.levels.rate) * 0.11)
+      grow =: 1 + (0.04 * s.levels.wide)
+      =>: vector(assoc(s "next-shot" PUFF "burning" true)
+            mapv(\(circle((s.mech.x + (way.0 * _.0 * grow)) (s.mech.z + (way.1 * _.0 * grow)) (_.1 * grow) harm true)) [[5 2.6] [10 3.6] [16.5 5]]))
+
+# ---- rail: a slug that takes a line, four units a tick ----
+
+SLUG =: 4.0
+defn rail(s dt):
+  wait =: s.next-shot - dt
+  if wait > 0:
+    then: assoc(s "next-shot" wait)
+    else:
+      way =: aim-way(s)
+      tip =: arm-at(s.mech s.barrel).tip
+      slug =: hash-map("x" tip.0 "z" tip.2 "from" tip "way" way "n" 0)
+      =>: assoc(s "next-shot" 1.5 "barrel" (1 - s.barrel) "slugs" conj(s.slugs slug) "mech" assoc-in(s.mech ["kick" s.barrel] 1.6) "railed" inc((s.railed || 0)) "shake" max(s.shake 0.5))
+defn fly-slugs(s):
+  if empty?(s.slugs):
+    then: vector(s [])
+    else:
+      harm =: min(64 (2 * harm-of(s.levels.harm)))
+      r =: 2.0 + (0.12 * s.levels.wide)
+      on =: mapv(\(assoc(_ "x" (_.x + (SLUG * _.way.0)) "z" (_.z + (SLUG * _.way.1)) "n" inc(_.n))) s.slugs)
+      live =: filterv(\((_.n < 40)) on)
+      hits =: filterv(\((_.z > -127) && (_.z < 0) && (abs(_.x) < 64)) live)
+      =>: vector(assoc(s "slugs" live) mapv(\(circle(_.x _.z r harm true)) hits))
+
+# ---- skills ----
+
+defn spend(s id): assoc(s "waits" assoc(s.waits id first(filter(\(_.id == id) SKILLS)).wait))
+
+ROCKETS =: 12
+defn rocket(s i):
+  a =: (i * 2.4) + s.n
+  off =: 2.6 * sqrt(i)
+  foe =: if((count(s.foes) > 0) nth(s.foes mod(i count(s.foes))) nil)
+  # Every third one goes for a beast.
+  to =: if((foe && (mod(i 3) == 0) && (foe.z > -100)) vector(foe.x 0.0 foe.z) vector(clamp((s.aim.0 + (off * clojure::math/cos(a))) -63 63) 0.0 min(-1 (s.aim.2 + (off * clojure::math/sin(a))))))
+  from =: v3((s.mech.x + ((mod(i 4) * 0.6) - 0.9)) (RIDE + 4.4) s.mech.z)
+  =>: hash-map("from" from "to" to "t" 0.0 "time" (0.7 + (0.07 * i)) "arc" (12 + mod(i 5)) "r" (2.8 + (0.22 * s.levels.wide)) "harm" min(64 (2 * harm-of(s.levels.harm))) "kind" "rocket" "pierce" true)
+defn rockets(s): assoc(spend(s "rockets") "shells" into(s.shells mapv(partial(rocket s) range(ROCKETS))) "launched" inc((s.launched || 0)))
+
+LEAP =: 0.95
+defn leap(s):
+  way =: aim-way(s)
+  far =: min(44 hyp((s.aim.0 - s.mech.x) (s.aim.2 - s.mech.z)))
+  to =: vector(clamp((s.mech.x + (way.0 * far)) -58 58) clamp((s.mech.z + (way.1 * far)) -96 -5))
+  =>: assoc(spend(s "leap") "leap" hash-map("t" 0.0 "from" vector(s.mech.x s.mech.z) "to" to) "goal" nil)
+
+# In the air the mech's place is the leap's, and its feet hang under it.
+defn leaping(s dt):
+  l =: s.leap
+  if l:
+    then:
+      t =: min(1 (l.t + (dt / LEAP)))
+      up =: 9 * 4 * t * (1 - t)
+      m =: assoc(s.mech "x" lerp(l.from.0 l.to.0 t) "z" lerp(l.from.1 l.to.1 t) "vx" 0.0 "vz" 0.0 "up" up "landed" [])
+      tuck =: min(1.1 (up * 0.3))
+      m =: assoc(m "feet" mapv(\(let([h home-of(m _ 0)] hash-map("at" vector(h.0 (up + tuck) h.2) "step" nil))) range(2)))
+      if t >= 1:
+        then:
+          r =: 7 + (1.3 * stomp-of(s.levels.stomp))
+          =>: vector(add-boom(assoc(s "leap" nil "mech" assoc(m "up" 0.0 "vdip" -9.0) "shake" 1.5 "landings" inc((s.landings || 0))) boom(m.x m.z r "slam")) vector(circle(m.x m.z r 64 true)))
+        else: vector(assoc(s "leap" assoc(l "t" t) "mech" m) [])
+    else: vector(s [])
+
+defn use-skill(s id):
+  a =: first(filter(\(_.id == id) SKILLS))
+  =>: cond(
+        (not(has-skill?(s a)) || (skill-left(s a) > 0)) s
+        (id == "rockets") rockets(s)
+        ((id == "leap") && not(s.leap)) leap(s)
+        true s)
+defn cool(s dt): assoc(s "waits" into({} mapv(\(vector(_.0 max(0 (_.1 - dt)))) s.waits)))
+
+# The weapon in hand: [state blasts].
+defn shoot(s dt):
+  s =: assoc(s "burning" false)
+  =>: cond(
+        s.leap vector(s [])
+        (s.arm == "fire") flames(s dt)
+        (s.arm == "rail") vector(rail(s dt) [])
+        true vector(fire(s dt) []))
+
+# What has just been won, to say so.
+defn news(s before):
+  a =: if(s.freed nil first(filter(\((_.from > before) && (_.from <= s.kills)) concat(ARMS SKILLS))))
+  =>: if(a note(s str("新的" if(a.about "武器" "技能") "：" a.name "（" (a.sign || a.key) "）")) s)

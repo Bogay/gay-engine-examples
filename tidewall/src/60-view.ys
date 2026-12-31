@@ -6,12 +6,12 @@
 
 # Where shells fell, by its place in the world: r is burnt earth, g what orcs leave.
 defshader scorch(uv color):
-  blasts =: param(vec4 10)
+  blasts =: param(vec4 12)
   c =: image("scorch" uv)
   x =: (uv.x * 128) - 0.5
   z =: (uv.y * 128) - 128
   hit =:
-    reduce _ 0 range-max(n 10):
+    reduce _ 0 range-max(n 12):
       fn(a i):
         b =: blasts.$i
         d =: distance(vec2(x z) b.xy) / max(b.z 0.01)
@@ -20,7 +20,7 @@ defshader scorch(uv color):
 
 defn scorch-canvas(t):
   =>: hash-map("canvas" "scorch" "size" [256 256] "background" "#000000" "feedback" true
-        "draw" vector(hash-map("rect" [0 0 256 256] "shader" "scorch" "params" hash-map("n" count(t.blasts) "blasts" if(empty?(t.blasts) [[0 0 0 0]] t.blasts)))))
+        "draw" vector(hash-map("rect" [0 0 256 256] "shader" "scorch" "params" blast-params(t))))
 
 defshader ground(uv color):
   p =: world-pos.xz
@@ -64,12 +64,13 @@ defshader ring(uv color):
   w =: smoothstep((at - 0.28) at d) * (1 - smoothstep(at (at + 0.05) d))
   =>: vec4(mix(vec3(0.5 0.34 0.2) vec3(2.4 1.1 0.35) hot) (w * (1 - age)))
 
+DUST =:: {step: true, slam: true, fall: true}
 defn boom-draws(s):
-  fires =: filterv(\(_.kind != "step") s.booms)
+  fires =: filterv(\(not(get(DUST _.kind))) s.booms)
   =>: filterv(some?
         vector(
           if((count(s.booms) > 0) hash-map("meshes" vec(mapcat(\(vector(_.x 0.12 _.z)) s.booms)) "mesh" "plane" "scales" mapv(\(_.r * 3.2) s.booms) "shader" "ring" "unlit" true "blend" "add"
-            "params" hash-map("age" mapv(\(min(1 _.t)) s.booms) "hot" mapv(\(if((_.kind == "step") 0 1)) s.booms))) nil)
+            "params" hash-map("age" mapv(\(min(1 _.t)) s.booms) "hot" mapv(\(if(get(DUST _.kind) 0 1)) s.booms))) nil)
           if((count(fires) > 0) hash-map("meshes" vec(mapcat(\(vector(_.x (_.r * (0.15 + (0.55 * _.t))) _.z)) fires)) "mesh" "sphere" "scales" mapv(\(_.r * (0.9 + (0.8 * sqrt(_.t)))) fires) "shader" "blaze" "unlit" true
             "params" hash-map("age" mapv(\(_.t) fires) "seed" mapv(\((_.x * 3.7) + _.z) fires) "size" mapv(\(_.r * 0.5) fires))) nil)))
 
@@ -80,6 +81,30 @@ defn shell-draw(b):
   a =: shell-at(b)
   tail =: shell-at(assoc(b "t" max(0 (b.t - (0.07 / b.time)))))
   =>: hash-map("ribbon" vec(concat(tail a)) "width" 0.24 "color" [4 2.2 0.7] "unlit" true "blend" "add")
+
+# ---- the other arms ----
+
+defshader flame(uv color):
+  n =: noise2(vec2((uv.x * 5) ((uv.y * 4) - (time * 9)))) + (0.5 * noise2(vec2((uv.x * 13) ((uv.y * 11) - (time * 17)))))
+  side =: 1 - smoothstep(0.25 1 (abs((uv.x * 2) - 1) + (0.35 * n)))
+  c =: mix(vec3(4 2.6 0.9) vec3(2.2 0.4 0.05) uv.y)
+  =>: vec4((c * (0.5 + n)) (side * (1 - smoothstep(0.45 1 (uv.y + (0.3 * n)))) * smoothstep(0 0.06 uv.y)))
+FIRE-FAN =: vector(hash-map("mesh-make" "fire-fan" "positions" [-0.35 0 0 0.35 0 0 1.3 -0.75 4 -1.3 -0.75 4 0 -0.4 0 0 0.4 0 0 0.5 4 0 -1.1 4] "normals" vec(apply(concat repeat(8 [0 1 0]))) "uvs" [0 0 1 0 1 1 0 1 0 0 1 0 1 1 0 1] "indices" [0 1 2 0 2 3 4 5 6 4 6 7]))
+defn fire-fans(s i):
+  grow =: 1 + (0.04 * s.levels.wide)
+  a =: arm-at(s.mech i)
+  =>: mapv(\(hash-map("mesh" "fire-fan" "matrix" m4-compose(a.tip vector((0.1 + (0.12 * _)) (s.mech.aim + (0.16 * (_ - 1))) (0.6 * _)) vector((1.5 * grow) (2.2 * grow) (4.6 * grow))) "shader" "flame" "unlit" true "blend" "add")) range(3))
+defn fire-draw(s): if(s.burning mapcat(partial(fire-fans s) range(2)) [])
+
+defn slug-draw(b):
+  back =: max(0 (b.n - 14))
+  y =: 1.6 + (3 / (1 + b.n))
+  tail =: v3((b.from.0 + (b.way.0 * SLUG * back)) if((back == 0) b.from.1 y) (b.from.2 + (b.way.1 * SLUG * back)))
+  line =: vec(concat(tail v3(b.x y b.z)))
+  =>: vector(hash-map("ribbon" line "width" 1.1 "color" [0.5 0.9 3.4 0.6] "unlit" true "blend" "add") hash-map("ribbon" line "width" 0.3 "color" [4 4.5 6] "unlit" true "blend" "add"))
+
+# Where the leap will come down.
+defn leap-mark(s): if(s.leap vector(hash-map("mesh" "plane" "pos" vector(s.leap.to.0 0.15 s.leap.to.1) "scale" (15 - (6 * s.leap.t)) "shader" "ring" "unlit" true "blend" "add" "params" {"age" 0.5 "hot" 1})) [])
 
 defn beam-draw(s):
   if s.beam:
@@ -131,20 +156,20 @@ defn camera(s):
   j =: s.shake * 0.45
   dx =: j * clojure::math/sin(s.n * 2.3)
   dy =: j * clojure::math/cos(s.n * 3.1)
-  =>: hash-map("camera3d" vector(((m.x * 0.82) + dx) (17.5 + dy) (m.z + 21)) "target" vector(((m.x * 0.86) + dx) (1.5 + dy) (m.z - 13)) "fov" 56 "far" 420
+  =>: hash-map("camera3d" vector(((m.x * 0.82) + dx) (17.5 + dy + ((m.up || 0) * 0.45)) (m.z + 21)) "target" vector(((m.x * 0.86) + dx) (1.5 + dy + ((m.up || 0) * 0.45)) (m.z - 13)) "fov" 56 "far" 420
         "sky" hash-map("top" "#3a3148" "horizon" "#e59a63" "bottom" "#5a3a2a"))
 
 SUN =:: {light3d: [0.5, -0.62, -0.6], color: [1.5, 1.05, 0.7], ambient: [0.4, 0.4, 0.48], shadows: {distance: 60, size: 2048}}
 
-defn lamps(s): mapv(\(hash-map("light3d" true "pos" vector(_.x 2.5 _.z) "color" "#ff9a40" "range" (_.r * 3.5) "energy" (3 * (1 - _.t)))) filterv(\((_.kind != "step") && (_.t < 0.6)) take-last(12 s.booms)))
+defn lamps(s): mapv(\(hash-map("light3d" true "pos" vector(_.x 2.5 _.z) "color" "#ff9a40" "range" (_.r * 3.5) "energy" (3 * (1 - _.t)))) filterv(\(not(get(DUST _.kind)) && (_.t < 0.6)) take-last(12 s.booms)))
 
 defn goal-mark(s): if(s.goal vector(hash-map("mesh" "plane" "pos" vector(s.goal.0 0.14 s.goal.2) "scale" 4 "shader" "ring" "unlit" true "blend" "add" "params" {"age" 0.4 "hot" 0})) [])
 
 defn field(s dt):
   m =: s.mech
-  world =: vec(concat(vector(camera(s) SUN hash-map("mesh" "plane" "pos" [0 0 -60] "scale" 420 "shader" "ground" "unlit" true) HILLS) CITY tower-guns(s) draw-mech(m)
+  world =: vec(concat(vector(camera(s) SUN hash-map("mesh" "plane" "pos" [0 0 -60] "scale" 420 "shader" "ground" "unlit" true) HILLS) CITY tower-guns(s) draw-mech(m) draw-foes(s) fire-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
              draw-tide(s.tide camera(s).camera3d) goal-mark(s) beam-draw(s) mapv(shell-draw s.shells) boom-draws(s) lamps(s)))
-  =>: vector(tide-canvas(s.tide dt) scorch-canvas(s.tide) postfx/scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}}))
+  =>: conj(tide-canvas(s.tide dt) scorch-canvas(s.tide) postfx/scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}}))
 
 # ---- the numbers ----
 
@@ -177,7 +202,37 @@ defn shop-row(s i):
 defn shop-ui(ui s):
   =>: reduce(fn([u i] ui-button(u str("buy-" nth(IDS i)) row-box(i) "" {"color" if((s.gold >= price(nth(IDS i) get(s.levels nth(IDS i)))) "#5a3b22e0" "#241b18d0")})) ui range(count(GOODS)))
 
-defn over-panel?(s in): (in.mouse.x > (SHOP-X - 6)) || ((in.mouse.y > 650) && (in.mouse.x < 560))
+defn over-panel?(s in): (in.mouse.x > (SHOP-X - 6)) || ((in.mouse.y > 650) && (in.mouse.x < 1012))
+
+# ---- the row of weapons and skills ----
+
+SLOTS-X =: 470
+defn arm-box(i): vector((SLOTS-X + (i * 90)) 658 84 54)
+ROW-OF-ARMS =: vec(concat(ARMS SKILLS))
+defn arms-ui(ui s): reduce(fn([u i] ui-button(u str("arm-" nth(ROW-OF-ARMS i).id) arm-box(i) "" {"color" if((nth(ROW-OF-ARMS i).id == s.arm) "#8a5a24f0" "#241b18d0")})) ui range(count(ROW-OF-ARMS)))
+
+defn arm-slot(s i):
+  a =: nth(ROW-OF-ARMS i)
+  x y w =: arm-box(i)
+  skill =: i >= count(ARMS)
+  open =: if(skill has-skill?(s a) has-arm?(s a))
+  left =: if((skill && open) skill-left(s a) 0)
+  ready =: open && (left <= 0)
+  low =: cond(
+           (not(open) && (a.id == "sky")) "右邊買"
+           not(open) str("擊倒 " short(a.from))
+           (left > 0) str(int(clojure::math/ceil(left)) " 秒")
+           true if(skill "好了" if((a.id == s.arm) "使用中" "換上")))
+  =>: vec(concat(
+        vector(
+          label((a.sign || a.key) (x + 6) (y + 5) 12 "#c9a87a")
+          mid(label(a.name (x + 46) (y + 9) 18 if(open if(ready "#ffffff" "#b9aca0") "#7d7168")))
+          mid(label(low (x + 42) (y + 33) 13 if((skill && ready) "#ffd76a" "#b0a090"))))
+        if((left > 0) vector(hash-map("rect" vector(x (y + 50) (w * (1 - clamp((left / max(a.wait left)) 0 1))) 4) "color" "#b8863a")) [])))
+
+defn king-bar(s):
+  k =: first(filter(\(_.kind == "king") s.foes))
+  =>: if(k vector(hash-map("rect" [400 66 440 14] "color" "#1a1310c0") hash-map("rect" vector(402 68 (436 * clamp((k.life / k.full) 0 1)) 10) "color" "#e0483a") dark(mid(label("巨獸王" 620 40 20 "#ffb09a")))) [])
 
 defn hud(s):
   w =: clamp((s.wall / wall-of-hp(s.levels.wall)) 0 1)
@@ -189,9 +244,9 @@ defn hud(s):
           hash-map("rect" [24 664 420 16] "color" "#1a1310c0") hash-map("rect" vector(26 666 (416 * w) 12) "color" if((s.hurt > 0) "#ff6a4a" "#9cc27a"))
           dark(label(str("城牆 " short(s.wall) " / " short(wall-of-hp(s.levels.wall))) 26 640 16 "#ffffff"))
           dark(label(str("號角 " s.horn " / " s.levels.lure) 110 691 16 "#ffffff"))
-          dark(label("滑鼠瞄準（自動開火）　按住地面或 W A S D 走過去踩" 470 694 13 "#e8d5c0")))
+          dark(label("滑鼠瞄準　按住地面或 W A S D 走過去踩　滾輪換武器　B 買最便宜的" 470 638 13 "#e8d5c0")))
         if(s.note vector(dark(mid(label(s.note.text 510 120 34 vector(1 0.86 0.5 min(1 s.note.t)))))) [])
-        if((s.levels.sky > 0) vector(dark(label(if((s.next-sky > 0) str("天火 " int(clojure::math/ceil(s.next-sky)) " 秒") "天火好了：空白鍵") 240 691 16 if((s.next-sky > 0) "#b0a090" "#ffd76a")))) [])))
+        king-bar(s)))
 
 defn end-card(s):
   t =: int(s.won.t)
