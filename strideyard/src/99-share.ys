@@ -1,0 +1,138 @@
+!ys-0
+
+# A paint scheme as a file for others, and one that somebody sent (the engine's `creation` plugin). What the file holds is the scheme as
+# src/99-paint.ys keeps it, as JSON. A scheme from outside is tried on like any other, over what is worn: nobody pays before they saw it.
+#
+# s.mall.page is "share" while the card asks for a name; s.mall.guest is what was opened last, and s.purse.paint-from the same for the paint
+# that was paid for: {"scheme" "bytes" "content" "title" "author" "license" "from"}. As long as nothing in it is changed, it goes on as the
+# file that it came in. s.signed is what was written last time.
+
+GAME-ID =: "gay-engine-website.bogay.workers.dev/strideyard"
+PAINT-TAKES =: hash-map("games" vector(GAME-ID) "kinds" {"paint" 1})
+SHARED =: "user://shared/paint.gay"
+LICENSES =::
+- [CC-BY-4.0, 可以改，要寫我]
+- [CC0-1.0, 隨便用]
+- [none, 只給人塗]
+SAYS =::
+  too-big: 這個檔案太大，不會是塗裝
+  damaged: 這個檔案壞了，或不是 .gay 檔
+  not-creation: 這個檔案裡沒有塗裝
+  newer: 這是新版遊戲存的塗裝，更新後才能開
+  game: 這是別的遊戲的檔案
+  kind: 這個檔案裡沒有塗裝
+  files: 這個檔案裡沒有塗裝
+
+# ---- out ----
+
+# What is seen is what is shared, and only what this game knows.
+defn share-paint(s): known-paint((paint-now(s) || {}))
+defn paint-origin(s): if(s.mall.draft (s.mall.guest || s.purse.paint-from) s.purse.paint-from)
+defn as-it-came?(s): let([o paint-origin(s)] boolean((o && (o.scheme == share-paint(s)))))
+# Of a licence that the game doesn't know nobody can say here what it allows.
+defn may-change?(o): boolean(((o.license != "none") && some(\(_.0 == o.license) LICENSES)))
+defn cut-words(t n): if((count(t) > n) str(subs(t 0 (n - 1)) "…") t)
+defn told-title(o n): if(o.title str("「" cut-words(o.title n) "」") "沒有名稱的塗裝")
+defn told-author(o): if(o.author str("檔案上寫著作者是 " cut-words(o.author 12)) "檔案上沒寫作者")
+
+defn pack-paint(s):
+  by =: s.signed || {}
+  words =: filter(\(seq(_.1)) vector(vector("title" trim(str(by.title))) vector("author" trim(str(by.author))) vector("license" if((by.license == "none") nil by.license))))
+  from =: paint-origin(s)
+  =>: creation/pack(merge(hash-map("game" GAME-ID "kind" "paint" "version" 1 "type" "json" "data" json/dump(share-paint(s))) into({} mapv(vec words)) if(from hash-map("from" creation/from(vector(from))) {})))
+
+# A file's name that every disk takes.
+defn paint-file(title):
+  t =: trim(clojure::string/replace(str(title) /[\/\\:*?"<>|\x00-\x20]+/ " "))
+  t =: clojure::string/replace(t /^[. ]+|[. ]+$/ "")
+  =>: str(if(empty?(t) "塗裝" t) ".gay")
+
+defn mall-ask(s e): assoc(s "mall" assoc(s.mall "asks" conj((s.mall.asks || []) e)))
+defn mall-says(s text): assoc(s "mall" assoc(s.mall "says" text))
+# The asks of this tick, out of the state: [state asks].
+defn mall-asks(s): if(s.mall.asks vector(assoc(s "mall" dissoc(s.mall "asks")) s.mall.asks) vector(s []))
+
+defn save-paint(s):
+  o =: paint-origin(s)
+  same =: as-it-came?(s)
+  made =: if(same {"ok" true "bytes" o.bytes} pack-paint(s))
+  s =: assoc(s "mall" assoc(s.mall "file" paint-file(if(same o.title get(s.signed "title")))))
+  =>: if(made.ok mall-ask(s fs-write-bytes("paint-kept" SHARED made.bytes)) mall-says(s "名稱或作者太長了"))
+
+# ---- in ----
+
+# Somebody's scheme over the paint that is worn, on what this machine has: the rest would be paid for and not seen.
+defn fits-here(s scheme):
+  one =: (fn [slot] let([q get(scheme slot)] if((q && (slot == "legs") && (s.part == "ghost")) dissoc(q "sticker") q)))
+  =>: into({} filter(\(seq(_.1)) mapv(\(vector(_ one(_))) slots-on(s))))
+
+defn open-paint(s bytes):
+  got =: creation/open(bytes PAINT-TAKES)
+  scheme =: if(got.ok known-paint(try(json/load(got.data) catch(Exception e nil))) {})
+  fit =: fits-here(s scheme)
+  p =: merge((s.purse.paint || {}) fit)
+  guest =: if(got.ok merge(select-keys(got ["title" "author" "license" "content" "from"]) hash-map("scheme" scheme "bytes" bytes)) nil)
+  =>: cond(
+        not(got.ok) mall-says(s get(SAYS got.code SAYS.damaged))
+        empty?(scheme) mall-says(s SAYS.not-creation)
+        empty?(fit) mall-says(s "這份塗裝沒有這台機甲用得到的部位")
+        true mall-says(assoc(s "mall" assoc(s.mall "page" nil "guest" guest "draft" if((p == (s.purse.paint || {})) nil p) "sprayed" s.t)) str(told-title(guest 14) if((p == (s.purse.paint || {})) "，和現在的一樣" "") "\n" told-author(guest))))
+
+# What the player's disk answered.
+defn share-answers(s in):
+  got =: fs-answer(in "paint-open")
+  s =: cond(not(at-paint?(s)) s get(got "bytes") open-paint(s got.bytes) fs-error(in "paint-open") mall-says(s "這個檔案打不開") true s)
+  s =: cond(fs-ok?(in "paint-kept") mall-ask(s fs-offer("paint-out" SHARED (s.mall.file || "塗裝.gay"))) fs-error(in "paint-kept") mall-says(s "檔案存不起來") true s)
+  =>: cond(
+        fs-cancelled?(in "paint-out") s
+        fs-ok?(in "paint-out") mall-says(assoc(s "mall" assoc(s.mall "page" nil)) "存好了，可以把檔案傳給別人")
+        fs-error(in "paint-out") mall-says(s "檔案存不起來")
+        true s)
+
+# ---- the card ----
+
+FIELDS =:: [paint-title, paint-author]
+# While a name is being written, the keys are letters and nothing else.
+defn writes?(s): boolean((at-paint?(s) && (s.mall.page == "share") && some(\(ui-focused?(s.ui _)) FIELDS)))
+defn keys-off(s in): if(writes?(s) assoc(in "pressed" {} "released" {} "keys" {}) in)
+
+defn door-buttons(ui s):
+  ui =: ui-button(ui "paint-share" [572 326 54 24] "分享" {"color" "#1e5a6a" "size" 13 "disabled" empty?(share-paint(s))})
+  =>: ui-button(ui "paint-open" [630 326 60 24] "開檔案" {"color" "#1e5a6a" "size" 13})
+
+defn share-panel(ui s):
+  by =: s.signed || {}
+  same =: as-it-came?(s)
+  ui =: ui-button(ui "share-back" [620 300 70 24] "返回" {"color" "#2c3548" "size" 13})
+  ui =: if(same ui
+          let([a ui-text-field(ui "paint-title" [310 328 300 26] str(by.title) {"max" 40 "placeholder" "這套塗裝的名稱"}) b ui-text-field(a "paint-author" [310 360 300 26] str(by.author) {"max" 25 "placeholder" "你想怎麼署名"})]
+            reduce((fn [u i] let([l get(LICENSES i)] ui-button(u str("license-" l.0) vector((310 + (i * 127)) 394 122 26) l.1 {"color" if((by.license == l.0) "#c8561e" "#2c3548") "size" 13}))) b range(3))))
+  =>: ui-button(ui "share-save" [250 446 220 28] "存成檔案" {"color" "#8a5a24" "disabled" not((same || by.license))})
+
+# What a click did, or nil when it was none of these.
+defn share-commands(s ui):
+  license =: first(filter(\(ui-clicked?(ui str("license-" _))) mapv(first LICENSES)))
+  write =: (fn [key id] assoc(s "signed" assoc((s.signed || {}) key ui-value(ui id ""))))
+  page =: (fn [p] assoc(s "mall" assoc(s.mall "page" p "says" nil)))
+  =>: cond(
+        ui-clicked?(ui "paint-share") page("share")
+        ui-clicked?(ui "share-back") page(nil)
+        ui-clicked?(ui "paint-open") mall-ask(s fs-open-file("paint-open" [".gay"] "bytes"))
+        ui-clicked?(ui "share-save") save-paint(s)
+        license assoc(s "signed" assoc((s.signed || {}) "license" license))
+        ui-changed?(ui "paint-title") write("title" "paint-title")
+        ui-changed?(ui "paint-author") write("author" "paint-author")
+        true nil)
+
+defn share-hud(s):
+  o =: paint-origin(s)
+  same =: as-it-came?(s)
+  about =: cond(same "這是別人的塗裝，你沒有改過，會照原來的檔案送出去。" o str("改自" told-title(o 10) "，會寫在檔案裡。" if(may-change?(o) "" "它沒說可以改，先問過作者。")) not(get(s.signed "license")) "先選別人可以怎麼用。給出去就收不回來。" true "別人開檔案就能試穿，付漆錢才算數。")
+  =>: vec(concat(vector(label("分享塗裝" 252 302 "#ff8a5a" 17) label(about 252 428 "#9fb0c0" 12))
+        if(same vector(label(told-title(o 24) 252 340 "#dfe6ee" 16) label(told-author(o) 252 368 "#dfe6ee" 13))
+          vector(label("名稱" 252 334 "#dfe6ee" 13) label("作者" 252 366 "#dfe6ee" 13) label("別人" 252 400 "#dfe6ee" 13)))))
+# Over the card, one line of it under the other.
+defn says-hud(s):
+  lines =: if(s.mall.says vec(clojure::string/split(s.mall.says /\n/)) [])
+  top =: 288 - (6 + (18 * count(lines)))
+  =>: if(empty?(lines) [] vec(cons(hash-map("rect" vector(350 top 346 (6 + (18 * count(lines)))) "color" "#10141ce0") map-indexed((fn [i t] label(t 360 (top + 5 + (i * 18)) "#ffd9a8" 13)) lines))))
