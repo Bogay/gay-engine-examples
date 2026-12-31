@@ -1,0 +1,61 @@
+!ys-0
+
+# The pixel look: the scene drawn small, with dark outlines and a palette of its own, and shown in big pixels. The
+# numbers and buttons are drawn over it as sharp as ever. Drawing fewer pixels also takes less of the graphics card.
+
+LOW-W =: 427
+LOW-H =: 240
+
+# Fourteen is what a shader has room for. How the colours look (sRGB): what the land, the orcs, the fire and the sky need.
+PALETTE =::
+- [0.07, 0.05, 0.08]
+- [0.20, 0.12, 0.13]
+- [0.35, 0.21, 0.17]
+- [0.51, 0.32, 0.22]
+- [0.67, 0.44, 0.29]
+- [0.82, 0.62, 0.44]
+- [0.98, 0.91, 0.72]
+- [0.17, 0.23, 0.14]
+- [0.34, 0.43, 0.19]
+- [0.55, 0.62, 0.30]
+- [0.22, 0.29, 0.44]
+- [0.44, 0.57, 0.75]
+- [0.90, 0.36, 0.12]
+- [0.99, 0.74, 0.25]
+
+defshader-fn bayer2(x y): (2 * mod((x + y) 2)) + mod(y 2)
+defshader-fn bayer4(x y): (4 * bayer2(mod(x 2) mod(y 2))) + bayer2(mod(floor(x / 2) 2) mod(floor(y / 2) 2))
+
+defshader pixel-look(uv color):
+  palette =: param(vec3 14)
+  px =: 1 / size
+  d =: depth(uv)
+  far =: max(max(depth((uv + vec2(px.x 0))) depth((uv - vec2(px.x 0)))) max(depth((uv + vec2(0 px.y))) depth((uv - vec2(0 px.y)))))
+  here =: sample(uv).rgb
+  step-in =: max(max(distance(here sample((uv + vec2(px.x 0))).rgb) distance(here sample((uv - vec2(px.x 0))).rgb)) max(distance(here sample((uv + vec2(0 px.y))).rgb) distance(here sample((uv - vec2(0 px.y))).rgb)))
+  # What stands before something much farther off gets a dark edge, if it can be seen at all: smoke that has gone still
+  # has a depth. Far away that would be all edge.
+  edge =: smoothstep(0.05 0.09 ((far - d) / d)) * (1 - smoothstep(38 60 d)) * smoothstep(0.02 0.06 step-in)
+  c =: pow(max(here vec3(0 0 0)) vec3(0.4545 0.4545 0.4545))
+  grey =: dot(c vec3(0.3 0.59 0.11))
+  vivid =: clamp((mix(vec3(grey) c 1.02) * 0.97) 0 1) * mix(1 0.42 edge)
+  t =: ((bayer4(mod(floor(xy.x) 4) mod(floor(xy.y) 4)) + 0.5) / 16) - 0.5
+  c2 =: vivid + (t * 0.075)
+  best =:
+    reduce _ vec4(palette.0 1000) range(14):
+      fn(best i):
+        p =: palette.$i
+        off =: (c2 - p) * vec3(0.9 1.25 0.75)
+        e =: dot(off off)
+        =>: if((e < best.w) vec4(p e) best)
+  =>: vec4(pow(best.rgb vec3(2.2 2.2 2.2)) 1)
+
+defshader big-pixels(uv color): vec4(image-pixel("low" uv).rgb 1)
+
+# The commands that show the scene `world` with these effects, in one look or the other.
+defn show-scene(world fx pixels):
+  =>: if(pixels
+        vector(
+          hash-map("canvas" "low" "size" vector(LOW-W LOW-H) "background" "#000000" "draw" vector(postfx/scene(world assoc(fx "custom" [{"posts" [{"post" "pixel-look" "params" {"palette" PALETTE}}]}]))))
+          hash-map("rect" [0 0 1280 720] "shader" "big-pixels"))
+        vector(postfx/scene(world fx)))

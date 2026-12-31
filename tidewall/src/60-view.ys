@@ -31,6 +31,10 @@ defshader ground(uv color):
   at =: vec2(((p.x + 64) / 128) ((p.y + 128) / 128))
   on =: step(abs(p.x) 64) * step(-128 p.y) * step(p.y 0)
   s =: image("scorch" clamp(at 0 1)) * on
+  # Bare rock along the edge.
+  bare =: smoothstep(62.5 65.5 (abs(p.x) + (2.2 * (b - 0.5))))
+  dust =: mix(dust (vec3(0.27 0.19 0.125) * (0.55 + (0.7 * c))) bare)
+  dust =: dust * (1 - (0.75 * smoothstep(65.4 67.4 (abs(p.x) + (1.6 * (c - 0.5))))))
   mud =: mix(dust vec3(0.10 0.115 0.035) (s.g * (0.35 + (0.5 * b))))
   burnt =: mix(mud vec3(0.02 0.016 0.014) (s.r * (0.45 + (0.5 * c))))
   haze =: smoothstep(45 150 distance(world-pos cam-pos))
@@ -47,7 +51,9 @@ defshader rock(uv color):
   band =: noise(((p.y * 1.6) + (noise2(p.xz * 0.5) * 2)))
   c =: mix(vec3(0.022 0.03 0.04) vec3(0.06 0.075 0.09) ((band * 0.6) + (noise3(p * 2.4) * 0.5)))
   haze =: smoothstep(45 150 distance(world-pos cam-pos))
-  =>: vec4(mix((c * scene-light * smoothstep(-1.5 2.5 p.y)) vec3(0.52 0.27 0.17) haze) 1)
+  # Dark at the foot, and those in the gap fade into it.
+  foot =: if((p.y < -2) smoothstep(-34 -2 p.y) smoothstep(-1.5 2.5 p.y))
+  =>: vec4(mix((c * scene-light * foot) vec3(0.52 0.27 0.17) haze) 1)
 CRAGS =: hash-map("meshes" vec(mapcat(\(vector(_.0 (_.2 * 0.35) _.1)) ROCKS)) "mesh" "sphere" "scales" vec(mapcat(\(vector((_.2 * 1.85) (_.2 * 2.3) (_.2 * 1.85))) ROCKS)) "shader" "rock" "params" hash-map("seed" mapv(\((_.0 * 1.3)) ROCKS)))
 
 # ---- fire ----
@@ -105,7 +111,7 @@ defshader flame(uv color):
   =>: vec4((c * (0.55 + (0.6 * n))) (side * (1 - smoothstep(0.35 0.95 (uv.y + (0.7 * (n - 0.5))))) * smoothstep(0 0.06 uv.y)))
 FIRE-FAN =: vector(hash-map("mesh-make" "fire-fan" "positions" [-0.35 0 0 0.35 0 0 1.3 -0.75 4 -1.3 -0.75 4 0 -0.4 0 0 0.4 0 0 0.5 4 0 -1.1 4] "normals" vec(apply(concat repeat(8 [0 1 0]))) "uvs" [0 0 1 0 1 1 0 1 0 0 1 0 1 1 0 1] "indices" [0 1 2 0 2 3 4 5 6 4 6 7]))
 defn fire-fans(s i):
-  grow =: 1 + (0.04 * s.levels.wide)
+  grow =: 1 + (0.1 * s.levels.wide)
   a =: arm-at(s.mech i)
   =>: mapv(\(hash-map("mesh" "fire-fan" "matrix" m4-compose(a.tip vector((0.1 + (0.12 * _)) (s.mech.aim + (0.16 * (_ - 1))) (0.6 * _)) vector((3.4 * grow) (3 * grow) (4.4 * grow))) "shader" "flame" "unlit" true)) range(3))
 defn fire-draw(s): if(s.burning mapcat(partial(fire-fans s) range(2)) [])
@@ -157,10 +163,10 @@ defshader hills(uv color):
   far =: vec3(0.62 0.33 0.2)
   c =: if((y < a) vec3(0.23 0.12 0.1) if((y < b) vec3(0.34 0.18 0.13) vec3(0.47 0.25 0.17)))
   =>: vec4(mix(far c smoothstep(0 0.4 y)) step(y max(a max(b d))))
-HILLS =:: {mesh: plane, pos: [0, 20, -190], rot: [1.5708, 0, 0], scale: [460, 1, 46], shader: hills, unlit: true}
+HILLS =:: {mesh: plane, pos: [0, 20, -190], rot: [1.5708, 0, 0], scale: [700, 1, 46], shader: hills, unlit: true}
 
 defn tower-guns(s):
-  n =: s.levels.towers
+  n =: towers-of(s.levels.towers)
   =>: if((n == 0) [] vector(hash-map("meshes" vec(mapcat(\(vector(tower-x(nth([3 4 2 5 1 6 0 7] _)) 5.7 1)) range(n))) "mesh" "cylinder" "rot" [-0.8 0 0] "scale" [0.8 2.2 0.8] "color" "#8a8f98")))
 
 # ---- the camera ----
@@ -181,9 +187,9 @@ defn goal-mark(s): if(s.goal vector(hash-map("mesh" "plane" "pos" vector(s.goal.
 
 defn field(s dt):
   m =: s.mech
-  world =: vec(concat(vector(camera(s) SUN hash-map("mesh" "plane" "pos" [0 0 -60] "scale" 420 "shader" "ground" "unlit" true) HILLS CRAGS) CITY tower-guns(s) draw-mech(m) draw-foes(s) draw-forts(s) fire-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
+  world =: vec(concat(vector(camera(s) SUN HILLS CRAGS) LAND CITY tower-guns(s) draw-mech(m) draw-foes(s) draw-forts(s) fire-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
              draw-tide(s.tide camera(s).camera3d) goal-mark(s) beam-draw(s) mapv(shell-draw s.shells) boom-draws(s) lamps(s)))
-  =>: conj(tide-canvas(s.tide dt) scorch-canvas(s.tide) postfx/scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}}))
+  =>: concat(tide-canvas(s.tide dt) vector(scorch-canvas(s.tide)) show-scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}} s.pixels))
 
 # ---- the numbers ----
 
@@ -203,18 +209,18 @@ defn shop-row(s i):
   x =: SHOP-X
   y =: SHOP-Y + (i * ROW)
   full =: topped?(g.id l)
-  cost =: price(g.id l)
+  cost =: price(s g.id)
   can =: not(full) && (s.gold >= cost)
   ink =: if(can "#ffffff" "#b9aca0")
   =>: concat(
         vector(label(g.name (x + 10) (y + 5) 17 ink)
           label(gives(g.id l) (x + 10) (y + 25) 13 "#d9b98f")
-          right(label(if(full "滿級" short(cost)) (x + 238) (y + 5) 17 if(can "#ffd76a" "#8d8078")))
+          right(label(cond(full "滿級" (cost == 0) "免費" true short(cost)) (x + 238) (y + 5) 17 if(can "#ffd76a" "#8d8078")))
           right(label(str("Lv " l) (x + 238) (y + 25) 13 "#9d9088")))
-        if((full || can) [] vector(hash-map("rect" vector(x (y + (ROW - 6)) (248 * clamp((s.gold / cost) 0 1)) 3) "color" "#b8863a"))))
+        if((full || can) [] vector(hash-map("rect" vector(x (y + (ROW - 6)) (248 * clamp((s.gold / max(1 cost)) 0 1)) 3) "color" "#b8863a"))))
 
 defn shop-ui(ui s):
-  =>: reduce(fn([u i] ui-button(u str("buy-" nth(IDS i)) row-box(i) "" {"color" if((s.gold >= price(nth(IDS i) get(s.levels nth(IDS i)))) "#5a3b22e0" "#241b18d0")})) ui range(count(GOODS)))
+  =>: reduce(fn([u i] ui-button(u str("buy-" nth(IDS i)) row-box(i) "" {"color" if((s.gold >= price(s nth(IDS i))) "#5a3b22e0" "#241b18d0")})) ui range(count(GOODS)))
 
 defn over-panel?(s in): (in.mouse.x > (SHOP-X - 6)) || ((in.mouse.y > 650) && (in.mouse.x < 1012))
 
@@ -248,7 +254,7 @@ defn arm-slot(s i):
 
 defn king-bar(s):
   k =: first(filter(\(_.kind == "king") s.foes))
-  =>: if(k vector(hash-map("rect" [400 66 440 14] "color" "#1a1310c0") hash-map("rect" vector(402 68 (436 * clamp((k.life / k.full) 0 1)) 10) "color" "#e0483a") dark(mid(label("巨獸王" 620 40 20 "#ffb09a")))) [])
+  =>: if(k vector(hash-map("rect" [480 90 440 14] "color" "#1a1310c0") hash-map("rect" vector(482 92 (436 * clamp((k.life / k.full) 0 1)) 10) "color" "#e0483a") dark(mid(label("巨獸王" 700 66 18 "#ffb09a")))) [])
 
 defn hud(s):
   w =: clamp((s.wall / wall-of-hp(s.levels.wall)) 0 1)
@@ -259,13 +265,23 @@ defn hud(s):
           dark(right(label(if(s.stress "壓力測試" short(s.gold)) 1262 16 32 "#ffd76a"))) dark(label(if(s.stress "" "賞金") SHOP-X 28 16 "#f0c79a"))
           hash-map("rect" [24 664 420 16] "color" "#1a1310c0") hash-map("rect" vector(26 666 (416 * w) 12) "color" if((s.hurt > 0) "#ff6a4a" "#9cc27a"))
           dark(label(str("城牆 " short(s.wall) " / " short(wall-of-hp(s.levels.wall))) 26 640 16 "#ffffff"))
-          dark(label(str("號角 " s.horn " / " s.levels.lure) 110 691 16 "#ffffff"))
-          dark(label(if(s.build "左鍵放牆，右鍵收回，再按 Q 離開。留缺口獸人會擠過去，全封死牠們就爬牆拆牆" "滑鼠瞄準　按住地面或 W A S D 走過去踩　滾輪換武器　B 買最便宜的　Q 蓋牆") 470 638 13 if(s.build "#ffe08a" "#e8d5c0"))))
+          dark(label(str("號角 " fmt-fixed(s.horn 1) if((s.call > 0) str("（多叫 " s.call "）") "")) 110 691 16 "#ffffff"))
+          dark(label(if(s.build "左鍵放牆，右鍵收回，再按 Q 離開。留缺口獸人會擠過去，全封死牠們就爬牆拆牆" "滑鼠瞄準　按住地面或 W A S D 走過去踩　滾輪換武器　B 買最便宜的　Q 蓋牆　P 換畫面") 470 638 13 if(s.build "#ffe08a" "#e8d5c0"))))
         if(s.note vector(dark(mid(label(s.note.text 510 120 34 vector(1 0.86 0.5 min(1 s.note.t)))))) [])
-        king-bar(s)))
+        clock-bar(s) king-bar(s)))
+
+# The minutes left, and the kings on the way.
+defn clock-bar(s):
+  t =: int(max(0 (RUN - s.t)))
+  part =: clamp((s.t / RUN) 0 1)
+  text =: str(quot(t 60) if((rem(t 60) < 10) ":0" ":") rem(t 60))
+  marks =: mapv(\(hash-map("rect" vector(((560 + (280 * (_ / RUN))) - 2) 46 4 16) "color" "#ffb09a")) KINGS)
+  bar =: hash-map("rect" vector(560 50 (280 * part) 8) "color" if((s.t >= last(KINGS)) "#e0483a" "#b8863a"))
+  =>: if(s.stress [] concat(vector(dark(mid(label(text 700 12 30 "#ffffff"))) hash-map("rect" [560 50 280 8] "color" "#1a1310c0") bar) marks))
 
 defn end-card(s):
-  t =: int(s.won.t)
-  =>: vector(hash-map("rect" [260 190 500 230] "color" "#1a1310e8") mid(label("一百萬隻倒下了" 510 214 38 "#ffd76a"))
-        mid(label(str("花了 " quot(t 60) " 分 " rem(t 60) " 秒，城牆破了 " s.won.breaks " 次") 510 276 19 "#ffffff"))
-        mid(label(str("場上最多同時有 " short(s.best) " 隻") 510 306 19 "#ffffff")))
+  won =: boolean(s.won)
+  t =: int(if(won s.won.t s.lost.t))
+  =>: vector(hash-map("rect" [260 190 500 230] "color" "#1a1310e8") mid(label(if(won "守住了！" "城破了") 510 214 38 if(won "#ffd76a" "#ff8a6a")))
+        mid(label(str("撐了 " quot(t 60) " 分 " rem(t 60) " 秒，擊倒 " short(s.kills) " 隻") 510 276 19 "#ffffff"))
+        mid(label(str("場上最多同時有 " short(s.best) " 隻，城牆破了 " s.breaks " 次") 510 306 19 "#ffffff")))
