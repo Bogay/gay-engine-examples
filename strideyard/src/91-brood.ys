@@ -10,6 +10,9 @@ BROOD =: 7
 BLADES =: 5
 HATCH-EVERY =: 25
 THEFT-EVERY =: 9
+# The small machine has no fist to hit them with: they come to it less often, and stay away longer after a fright.
+THEFT-SMALL =: 20
+SHY =: 15
 LEAP-TIME =: 0.75
 GNAW =: 7
 
@@ -55,7 +58,9 @@ defn edge-of(x z r u):
   d =: max(0.1 off-from(u x z))
   =>: vector((x + (r * ((u.x - x) / d))) (z + (r * ((u.z - z) / d))))
 # A mech with something in its hopper can be smelt from far off, and so can one that drills.
-defn smells?(s m): (m.tool == "drill") && not(m.down) && ((count(load-of(s)) > 0) || some(biting? m.arms))
+# Of the small machine they mind only the large hopper.
+defn digs-here?(s m): (m.tool == "drill") || (boring?(s) && (hopper-most(s) > SMALL-HOPPER))
+defn smells?(s m): digs-here?(s m) && not(m.down) && ((count(load-of(s)) > 0) || some(biting? m.arms))
 
 defn set-on(u do to food=nil): assoc(u "do" do "to" to "food" food "t" 0 "there" false)
 defn go-home(u): set-on(u "home" get(HOLES mod(u.id count(HOLES))))
@@ -68,12 +73,12 @@ defn wish(s u):
   a =: (u.id * 2.4) + (s.t * 0.05)
   ring =: vector((m.x + (9.5 * clojure::math/sin(a))) (m.z + (9.5 * clojure::math/cos(a))))
   =>: case(u.do
-        "rock" cond((near && (u.t > 1)) set-on(u "come" ring) ((s.mine.heat > 0.4) && (luck < 0.1) && nil?(u.carry)) set-on(u "bask" edge-of(SMELTER-AT.0 SMELTER-AT.1 (SMELTER-R + 2.5) u)) ((luck < 0.015) && nil?(u.carry)) graze(s u) true u)
+        "rock" cond((near && (u.t > if(worker?(m) SHY 1))) set-on(u "come" ring) ((s.mine.heat > 0.4) && (luck < 0.1) && nil?(u.carry)) set-on(u "bask" edge-of(SMELTER-AT.0 SMELTER-AT.1 (SMELTER-R + 2.5) u)) ((luck < 0.015) && nil?(u.carry)) graze(s u) true u)
         "come" cond(not(near) go-home(u) ((s.brood.theft <= 0) && (count(load-of(s)) > 0) && (far < 15)) set-on(u "stalk" ring) true assoc(u "to" ring))
         "stalk" if(near u go-home(u))
         "graze" if(plenty?(s.mine u.food) u go-home(u))
         "bask" if((s.mine.heat < 0.05) go-home(u) u)
-        "flee" if((u.t > 1.4) if((near && (luck < 0.6)) set-on(u "come" ring) go-home(u)) u)
+        "flee" if((u.t > 1.4) if((near && (luck < 0.6) && not(worker?(m))) set-on(u "come" ring) go-home(u)) u)
         u)
 # They leave at least half of a rock, so that the mine is never eaten up.
 defn plenty?(n i): left-in(n i) > (0.5 * apply(+ map(\(_.most) get(ROCKS i).cols)))
@@ -194,7 +199,7 @@ defn step-brood(s dt):
   hatch =: if((count(units) < BROOD) (b.hatch - dt) HATCH-EVERY)
   born =: hatch <= 0
   units =: if(born conj(units new-creature(s.heights b.born)) units)
-  room =: (m.tool == "drill") && not(full?(s))
+  room =: ((m.tool == "drill") || boring?(s)) && not(full?(s))
   got =: filterv(partial(taken-up? s m room) b.drops)
   got =: if((count(got) > 1) subvec(got 0 1) got)
   drops =: if(empty?(got) b.drops filterv(\(_ != first(got)) b.drops))
@@ -204,7 +209,7 @@ defn step-brood(s dt):
   gnawed =: filterv(\(_.1 == "rock") took)
   mine =: reduce(gnaw-off s.mine map(\(_.0.food) gnawed))
   mine =: if(empty?(got) mine assoc(mine "bits" vec(concat(mine.bits map(\(hash-map("from" _.at "kind" _.kind "to" if(room "hopper" "pocket") "t" 0 "spin" _.spin)) got)))))
-  s2 =: assoc(s "mine" mine "brood" hash-map("units" units "drops" drops "chips" chips "born" if(born (b.born + 1) b.born) "hatch" if(born HATCH-EVERY hatch) "tick" (b.tick + 1) "said" if(stolen 4 max(0 (b.said - dt))) "theft" if(some(\(_.1 == "leap") took) THEFT-EVERY (b.theft - dt)))
+  s2 =: assoc(s "mine" mine "brood" hash-map("units" units "drops" drops "chips" chips "born" if(born (b.born + 1) b.born) "hatch" if(born HATCH-EVERY hatch) "tick" (b.tick + 1) "said" if(stolen 4 max(0 (b.said - dt))) "theft" if(some(\(_.1 == "leap") took) if(worker?(m) THEFT-SMALL THEFT-EVERY) (b.theft - dt)))
           "dust" if(empty?(dead) s.dust vec(take-last(150 concat(s.dust mapcat(\(puffs(body-at(_) 6 3 0.6 0.8 0.5)) dead))))))
   s2 =: if((stolen && (count(load-of(s2)) > 0)) assoc-in(s2 ["gear" "mine"] vec(butlast(load-of(s2)))) s2)
   near =: some(\(hyp((_.x - s.cam.at.0) (_.z - s.cam.at.2)) < 90) dead)

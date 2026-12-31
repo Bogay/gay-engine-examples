@@ -25,7 +25,7 @@ defn new-farm(hs):
 defn farm-on(f hs): assoc(f "floor" ground(hs FARM-AT.0 FARM-AT.1) "store" (0.1 + apply(max map(\(let([q turn2(_ 0 3)] ground(hs (STORE-AT.0 + q.0) (STORE-AT.1 + q.1)))) range(6)))))
 
 defn farming?(s): s.farm.on && worker?(first(s.mechs))
-defn work-act(s): cond(s.farm.on s.farm.act s.crane.on s.crane.act true s.wood.act)
+defn work-act(s): cond(s.bore.on s.bore.act s.farm.on s.farm.act s.crane.on s.crane.act true s.wood.act)
 defn ripe?(b): boolean(b.crop) && (b.grow >= 1)
 defn wants?(b): nil?(b.crop) || ripe?(b)
 defn bed-far(m i): hyp((get(BEDS i).x - m.x) (get(BEDS i).z - m.z))
@@ -46,10 +46,11 @@ defn next-farm(s m):
 
 # As set-wood-job (src/95-worker.ys). Whichever tools are off have no job.
 defn set-work-job(s led):
-  if not(farming?(s)):
+  if (boring?(s) || not(farming?(s))):
     then:
+      s =: cond(boring?(s) set-bore-job(s led) s.bore.job assoc(s "bore" assoc(s.bore "job" nil "order" nil "act" nil)) true s)
       s =: set-crane-job(if(s.farm.job assoc(s "farm" assoc(s.farm "job" nil "order" nil)) s) led)
-      =>: if(craning?(s) s set-wood-job(s led))
+      =>: if((craning?(s) || boring?(s)) s set-wood-job(s led))
     else:
       m =: first(s.mechs)
       f =: s.farm
@@ -64,7 +65,7 @@ defn farm-spot(job): if((job.do == "store") vector(STORE-AT.0 STORE-AT.1 (STORE-
 defn farm-there?(m job): let([p farm-spot(job)] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + if((job.do == "store") 1 0.3))))
 defn work-way(s m):
   f =: s.farm
-  =>: cond(s.crane.on crane-way(s m) not(f.on) wood-way(s m) f.act vector(m [0 0] f.act.at) f.job way-to(m farm-spot(f.job) 1) true nil)
+  =>: cond(s.bore.on bore-way(s m) s.crane.on crane-way(s m) not(f.on) wood-way(s m) f.act vector(m [0 0] f.act.at) f.job way-to(m farm-spot(f.job) 1) true nil)
 
 # ---- a tap and the keys ----
 
@@ -79,7 +80,7 @@ defn tap-farm(s x y):
         (off(i) < 1.6) vector(s true)
         ((near-line(ray STORE-AT.0 (s.farm.store + 1.8) STORE-AT.1) < 3.6) && (count(s.farm.crate) > 0)) vector(told-farm(s {"do" "store"}) true)
         true vector(s false))
-defn tap-work(s x y): cond(s.farm.on tap-farm(s x y) s.crane.on tap-crane(s x y) true tap-wood(s x y))
+defn tap-work(s x y): cond(s.bore.on tap-bore(s x y) s.farm.on tap-farm(s x y) s.crane.on tap-crane(s x y) true tap-wood(s x y))
 
 defn farm-commands(s ui in):
   m =: first(s.mechs)
@@ -94,16 +95,10 @@ defn farm-commands(s ui in):
         true s)
 defn next-crop(id): get(CROP-IDS mod((index-of-crop(id) + 1) count(CROP-IDS)))
 defn index-of-crop(id): first(filter(\(get(CROP-IDS _) == id) range(count(CROP-IDS))))
-# The other tools: for wood, for the field, the crane. What is on the back waits with the tools that carried it.
-defn hands-empty(s): drop-crane(drop-farm(drop-work(s)))
-defn next-kit(s): cond(s.farm.on "crane" s.crane.on "wood" true "farm")
-defn swap-kit(s):
-  kit =: next-kit(s)
-  s2 =: hands-empty(s)
-  =>: assoc(s2 "farm" assoc(s2.farm "on" (kit == "farm") "order" nil "job" nil) "crane" assoc(s2.crane "on" (kit == "crane") "order" nil "job" nil) "wood" assoc(s2.wood "order" nil "job" nil))
+# The other tools, one after another: src/99-bore.ys.
 defn work-commands(s0 ui in):
-  s =: if(asked?(ui in "kit" "]") swap-kit(s0) s0)
-  =>: cond(s.farm.on farm-commands(s ui in) s.crane.on crane-commands(s ui in) true wood-commands(s ui in))
+  s =: if(asked?(ui in "kit" "]") put-kit(s0 next-kit(s0)) s0)
+  =>: cond(s.bore.on bore-commands(s ui in) s.farm.on farm-commands(s ui in) s.crane.on crane-commands(s ui in) true wood-commands(s ui in))
 
 # ---- the work itself ----
 

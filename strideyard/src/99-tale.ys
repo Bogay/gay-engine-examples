@@ -14,14 +14,6 @@ WORN-OUT =: into({} mapv(\(vector(_ {"surface" "rust"})) SLOTS))
 # West of the yard, in the sun, with the mine and the ancient stones in sight.
 STARTS-AT =:: {mech: [-65, 24], pilot: [-60, 33]}
 
-# The first goal is a tree. One stands near by, and none is in sight of the start that can't be cut: a click on it would do nothing.
-FIRST-TREE =:: [-57, 21]
-defn first-trees(s):
-  x =: FIRST-TREE.0
-  z =: FIRST-TREE.1
-  cuts? =: (fn [i] let([p get(s.trees i).at] ((hyp((p.0 - STARTS-AT.mech.0) (p.2 - STARTS-AT.mech.1)) > 20) || fellable?(s i))))
-  =>: conj(mapv(\(get(s.trees _)) filter(cuts? range(count(s.trees)))) hash-map("at" v3(x ground(s.heights x z) z) "rot" [0 1.3 0] "size" 1.0 "down" false))
-
 # The yard as it is at first. What is known of meshes stays, as the engine has them already.
 defn to-yard(s): merge(whole-yard(s.heights) select-keys(s ["built" "ui" "calm" "slot"]))
 
@@ -32,7 +24,7 @@ defn to-tale(s0):
   from =: STARTS-AT.pilot
   look =: clojure::math/atan2((from.0 - at.0) (from.1 - at.1))
   s =: rebuild(assoc(with-set(s WORK) "mode" WORK "gear" assoc(new-gear() "on" {})))
-  =>: assoc(s "mechs" vector(set-in-dock(first(s.mechs) at.0 at.1 (look + 0.5) hs)) "auto" false "trees" first-trees(s) "tale" {"goal" 0 "mark" nil "beat" 0}
+  =>: assoc(s "mechs" vector(set-in-dock(first(s.mechs) at.0 at.1 (look + 0.5) hs)) "auto" false "bore" assoc(s.bore "on" true) "tale" {"goal" 0 "mark" nil "beat" 0}
         "purse" assoc(new-purse() "paint" WORN-OUT) "weather" assoc(new-weather() "hour" TALE-HOUR "day" TALE-DAY "next" TALE-CALM)
         "crew" hash-map("foot" true "called" false "at" foot-point(hs v3(from.0 0 from.1)) "p" 0.0 "yaw" (look + 3.14159) "step" 0 "out" 0 "open" 0 "pace" 0 "stuck" 0)
         "cam" assoc(s.cam "at" v3(from.0 (ground(hs from.0 from.1) + 1.5) from.1) "yaw" look "pitch" 0.2 "dist" far-for(WORK "seat")))
@@ -51,8 +43,8 @@ defn title-told(s ui in):
 # Behind the title the yard goes on, and nobody touches it.
 defn untouched(in): assoc(in "pressed" {} "released" {} "keys" {} "mouse" merge(in.mouse {"down" false "pressed" false "released" false "wheel" 0 "dx" 0 "dy" 0}))
 
-# The keys of the new game: walking, getting in, the street, the train, and the work itself. On foot E would call a scooter.
-TALE-KEYS =:: [c, v, e, "'", "\\"]
+# The keys of the new game: walking, getting in, the street, the train, and the work itself with the tools for it. On foot E would call a scooter.
+TALE-KEYS =:: [c, v, e, h, "]", "'", "\\"]
 defn tale-keys(s in):
   if s.tale:
     then: assoc(in "pressed" select-keys(in.pressed if(walks?(s) filterv(\(_ != "e") TALE-KEYS) TALE-KEYS)))
@@ -69,38 +61,55 @@ defn look-over(s ui in):
 # Whoever gets out does so from the seat, and the machine doesn't go on without them.
 defn from-seat(s):
   s =: if(outside?(s) assoc(s "inside" true "pilot" new-pilot(first(s.mechs))) s)
-  =>: if((s.tale && s.inside) assoc(s "wood" assoc(s.wood "order" nil "job" nil)) s)
+  =>: if((s.tale && s.inside) no-jobs(s) s)
 
 # ---- what to do next ----
 
-GOALS =:: [board, cut, load, sell, shops]
+GOALS =:: [board, dig, fill, melt, earn, hopper, haul, tools]
+defn price-of(id): first(filter(\(_.0 == id) TOOLS)).2
 defn aboard?(s): s.inside || outside?(s)
 defn reached?(s id):
-  w =: s.wood
+  got =: count(load-of(s))
   =>: case(id
         "board" aboard?(s)
-        "cut" (seq(w.rack) || (w.sold > 0))
-        "load" ((count(w.rack) >= ON-RACK) || (w.sold > 0))
-        "sell" (w.sold > 0)
-        "shops" some?(s.mall.at)
+        "dig" ((got > 0) || (s.mine.sold > 0))
+        "fill" ((got >= hopper-most(s)) || (s.mine.sold > 0))
+        "melt" (s.mine.sold > 0)
+        "earn" (has-tool?(s "hopper") || (s.purse.coins >= price-of("hopper")))
+        "hopper" has-tool?(s "hopper")
+        "haul" ((got >= LARGE-HOPPER) || has-kit?(s "wood") || has-kit?(s "farm"))
+        "tools" (has-kit?(s "wood") || has-kit?(s "farm"))
         true)
 defn goal-of(s): get(GOALS s.tale.goal)
+defn tool-goal?(s): boolean((s.tale && ((goal-of(s) == "hopper") || (goal-of(s) == "tools"))))
 defn goal-says(s):
   id =: goal-of(s)
+  got =: count(load-of(s))
+  short =: \(if((s.purse.coins >= price-of(_)) "" str("，還差 " (price-of(_) - s.purse.coins) " 元")))
   # The shops take the pilot on foot too.
-  =>: if((id && (id != "board") && (id != "shops") && walks?(s)) "回到機甲上（C）"
-        case(id "board" "爬上去（C）" "cut" "砍一棵樹（點樹，或按 E）" "load" str("把木架裝滿（" count(s.wood.rack) "／" ON-RACK "）") "sell" "把木頭送去鋸木廠（E）" "shops" "去商店街看看（'）" nil))
+  =>: if((id && (id != "board") && not(tool-goal?(s)) && walks?(s)) "回到機甲上（C）"
+        case(id
+          "board" "爬上去（C）"
+          "dig" "去西邊的礦場挖一塊礦（點礦石，或按 E）"
+          "fill" str("把礦斗裝滿（" got "／" hopper-most(s) "）")
+          "melt" "把礦石送去熔爐（E）"
+          "earn" str("再挖幾趟，存錢買大礦斗" short("hopper"))
+          "hopper" str("去深脈礦具買大礦斗（'）" short("hopper"))
+          "haul" str("用大礦斗載滿一趟（" got "／" LARGE-HOPPER "）")
+          "tools" str("去深脈礦具買鋸子或農具（'）" short("saw"))
+          nil))
 defn goal-place(s):
   m =: first(s.mechs)
   up =: (fn [p] v3(p.0 ground(s.heights p.0 p.1) p.1))
   id =: goal-of(s)
+  # Where the work is: a rock, or the smelter once the hopper is full.
   =>: cond(
         nil?(id) nil
-        (id == "shops") up(MALL-AT)
+        tool-goal?(s) up(TOOLS-AT)
         walks?(s) up([m.x m.z])
-        (id == "sell") up(MILL-AT)
-        s.wood.act nil
-        true let([i if(s.wood.job s.wood.job.tree nearest-tree(s m))] (i && up(work-at(get(s.trees i))))))
+        ((id == "melt") || full?(s)) up(SMELTER-AT)
+        s.bore.act nil
+        true let([i if((s.bore.job && s.bore.job.rock) s.bore.job.rock nearest-rock(s.mine m))] (i && up(vector(get(ROCKS i).x get(ROCKS i).z)))))
 
 # A goal that was reached before its turn is passed over.
 defn step-tale(s0 dt):
@@ -112,6 +121,6 @@ defn step-tale(s0 dt):
       n =: t.goal
       done =: (n < count(GOALS)) && reached?(s get(GOALS n))
       s2 =: if(done assoc-in(s ["tale" "goal"] inc(n)) s)
-      # Looking for the nearest tree goes through all of them, so it is done a few times a second.
+      # Where it is and what is kept (src/99-keep.ys) are looked at a few times a second.
       due =: done || (t.beat <= 0)
       =>: assoc(s2 "tale" merge(s2.tale if(due hash-map("mark" goal-place(s2) "beat" 0.3) hash-map("beat" (t.beat - dt)))))

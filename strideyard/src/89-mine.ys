@@ -56,7 +56,7 @@ defn step-rocks(n dt):
 defn driller?(a): (a.part == "claw") && (made-of(a.make.2).root == "drill")
 defn load-of(s): s.gear.mine || []
 defn coming(s): count(filter(\(_.to == "hopper") s.mine.bits))
-defn full?(s): (count(load-of(s)) + coming(s)) >= HOPPER
+defn full?(s): (count(load-of(s)) + coming(s)) >= hopper-most(s)
 defn rock-far(m i): hyp((get(ROCKS i).x - m.x) (get(ROCKS i).z - m.z))
 defn nearest-rock(n m): let([left filterv(partial(richest? n) range(count(ROCKS)))] if(empty?(left) nil apply(min-key partial(rock-far m) left)))
 
@@ -129,25 +129,28 @@ defn off-one(m o):
   dx =: m.x - o.0
   dz =: m.z - o.1
   d =: max(0.1 hyp(dx dz))
-  in =: (o.2 + 2.6) - d
+  in =: (o.2 + if(worker?(m) 1.5 2.6)) - d
   =>: if((in > 0) moved-by(m vector((in * (dx / d)) (in * (dz / d)))) m)
 
 # ---- what is told by hand ----
 
 defn sent-to(s o): assoc(s "mine" assoc(s.mine "order" o) "manual" false "target" nil "throttle" 0 "lock" false)
 defn near-line(ray x y z): v3-len(v3-cross(v3-sub(v3(x y z) ray3-at(ray 0)) v3-sub(ray3-at(ray 1) ray3-at(ray 0))))
+defn rock-under(s ray):
+  on =: filterv(\(let([p get(ROCKS _)] (near-line(ray p.x (get(s.mine.foot _) + 1.6) p.z) < (p.r + 0.6)))) filter(partial(richest? s.mine) range(count(ROCKS))))
+  from =: ray3-at(ray 0)
+  =>: if(empty?(on) nil apply(min-key \(hyp((get(ROCKS _).x - from.0) (get(ROCKS _).z - from.2))) on))
+defn smelter-under?(s ray): near-line(ray SMELTER-AT.0 (s.mine.floor + 4) SMELTER-AT.1) < 4.5
 # A tap on a rock or on the smelter: [state was-it-one].
 defn tap-mine(s x y):
   if not(first(s.mechs).tool == "drill"):
     then: vector(s false)
     else:
       ray =: cam3-ray(camera(s) x y SW SH)
-      on =: filterv(\(let([p get(ROCKS _)] (near-line(ray p.x (get(s.mine.foot _) + 1.6) p.z) < (p.r + 0.6)))) filter(partial(richest? s.mine) range(count(ROCKS))))
-      from =: ray3-at(ray 0)
-      i =: if(empty?(on) nil apply(min-key \(hyp((get(ROCKS _).x - from.0) (get(ROCKS _).z - from.2))) on))
+      i =: rock-under(s ray)
       =>: cond(
             i vector(sent-to(s hash-map("do" "dig" "rock" i)) true)
-            (near-line(ray SMELTER-AT.0 (s.mine.floor + 4) SMELTER-AT.1) < 4.5) vector(sent-to(s {"do" "deliver"}) true)
+            smelter-under?(s ray) vector(sent-to(s {"do" "deliver"}) true)
             true vector(s false))
 
 # The key that strikes sends a mech with drills to the nearest rock, and to the smelter once its hopper is full or when it stands there.
@@ -214,7 +217,8 @@ defn cut-piece(n i j):
 
 # ---- the hopper and the smelter ----
 
-defn hopper-mat(m): m4-mul(maw-mat(m) m4-translate(v3(0 if(gun-of(m).torso -0.2 0) -0.65)))
+defn hopper-mat(m): if(worker?(m) shifted(turret-mat(m) [0 0.6 -0.9]) hopper-on(m))
+defn hopper-on(m): m4-mul(maw-mat(m) m4-translate(v3(0 if(gun-of(m).torso -0.2 0) -0.65)))
 defn hopper-mouth(m): m4-apply(hopper-mat(m) [0 1.1 -0.5])
 defn crucible(s): v3(SMELTER-AT.0 (s.mine.floor + 5.6) SMELTER-AT.1)
 
@@ -235,9 +239,11 @@ defn arrived(s b):
         true assoc(s "purse" update-in(s.purse ["coins"] \(_ + price(s))) "trade" update-in(s.trade ["stock" 0 0] \(min(FULL (_ + 1))))
                "mine" assoc(s.mine "heat" min(1 (s.mine.heat + 0.3)) "sold" (s.mine.sold + 1))))
 
+# The small machine has a job of its own (src/99-bore.ys).
 defn empty-out(s m dt):
-  job =: s.mine.job
-  =>: if((job && (job.do == "deliver") && (count(load-of(s)) > 0) && at-job?(m job) && (s.mine.pour <= 0))
+  small =: boring?(s)
+  job =: if(small s.bore.job s.mine.job)
+  =>: if((job && (job.do == "deliver") && (count(load-of(s)) > 0) && if(small bore-there?(m job) at-job?(m job)) && (s.mine.pour <= 0))
         assoc(s "gear" assoc(s.gear "mine" vec(butlast(load-of(s)))) "mine" assoc(s.mine "pour" 0.24 "bits" conj(s.mine.bits hash-map("from" hopper-mouth(m) "kind" last(load-of(s)) "to" "smelter" "t" 0 "spin" s.t))))
         assoc-in(s ["mine" "pour"] max(0 (s.mine.pour - dt))))
 
@@ -245,7 +251,7 @@ defn empty-out(s m dt):
 
 defn step-mine(s0 dt):
   m =: first(s0.mechs)
-  busy =: (m.tool == "drill") || seq(s0.mine.bits) || (s0.mine.heat > 0)
+  busy =: (m.tool == "drill") || boring?(s0) || seq(s0.mine.bits) || (s0.mine.heat > 0)
   s =: if(long?(s0.mode) s0 assoc(s0 "mechs" mapv(off-rocks s0.mechs)))
   s =: assoc(s "mine" step-rocks(s.mine dt))
   =>: if(busy dig-on(s first(s.mechs) dt) vector(s))

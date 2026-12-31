@@ -9,7 +9,9 @@ Sliders change their weight, stride, tempo and stance; buttons swap their parts 
     gay run strideyard
 
 The title has two doors. 新遊戲 begins a game: the player owns one rusty small machine and no money, a button is there only for what they own, and one
-line at the top says what to do next, with a light that stands at the place. Nothing works by itself there: one order (a click, or E) is one tree or one way to the sawmill. V looks at the machine from outside and
+line at the top says what to do next, with a light that stands at the place. Nothing works by itself there: one order (a click, or E) fills the hopper at one rock, or empties it at the smelter. The machine has a drill and a
+bucket for two pieces. What it earns buys more at 深脈礦具, the shop with its back to the mine: a hopper for eight, a saw for the woods, tools for the field, and ] changes between them. The
+large hopper is what the silicon creatures smell; they come one at a time, and feet send them off for a while. V looks at the machine from outside and
 back from the seat. A day takes forty minutes, and in the first hour no sand comes.
 It is saved by itself, every ten seconds and whenever a goal is reached or something is bought: 繼續 at the title goes on with what the player owned, where they were. The trees and rocks
 are as at the start again. A new game takes the place of the one that is kept, and asks once more before it does.
@@ -89,6 +91,8 @@ stands still in a sand storm. Click a patch or the store to send it there, or pr
 that the town has to spare, folded into packs, four at a time, and from outside of the lot sends one after another over on a beam to unfold in its place: a home, a mast, a
 core, a greenhouse, walls and towers. Click a lot to choose it, or press E for the nearest. Once the core and the two towers with guns stand, they shoot at
 raiders, and raiders shoot back; a hole is mended as it was built. Big mechs go round it, and yours break nothing of it with their feet.
+
+Once more, and it has a drill for one hand and a hopper for eight pieces on its back, for the same rocks and the same smelter as the big mech's mining gear.
 
 The makers have a street west of the yard, one shop each, built the way they build: a hall of plates, three slender fins, a yard of beams under a crane,
 floating slabs and a ribbed husk. What only that house makes turns slowly on a table in front. The ' key sends your mech, big or small, to the nearest shop, and
@@ -222,6 +226,8 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/99-tale.ys` is the title and the new game: `to-tale` makes its first state, `TALE-KEYS` are the only keys it has, and `GOALS` is what the line at the top
   goes through (`reached?`, `goal-says`, `goal-place`). In the yard with everything `s.tale` is nil. `src/99-tale-view.ys` has its buttons, the line and the mark.
   `tests/tale.ys` plays it to its last goal; the other tests begin with `to-yard`.
+- `src/99-bore.ys` is the small machine's drill and hoppers, which of its tools there are (`KITS`, `kit-of`, `put-kit`) and the shop where a new game buys them (`TOOLS`, `s.purse.tools`).
+  Rocks, pieces and the smelter are those of `src/89-mine.ys`. `src/99-bore-view.ys` is how tools, shop and card look. `tests/bore.ys` drills, sells and buys.
 - `src/99-keep.ys` is the save: `tale-kept` is what goes into the slot `tale`, `known-tale` checks and mends what comes out of it, and `keep-tale` says when it is written.
   `tests/keep.ys` sends a game through it, and slots that are broken.
 - `src/99-share.ys` packs a scheme with the engine's `creation` plugin and opens one. `known-paint` checks what is in it, and what this machine has no part for is left
