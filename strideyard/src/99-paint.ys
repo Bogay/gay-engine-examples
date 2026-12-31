@@ -164,9 +164,11 @@ defn slots-on(s):
 # What is picked now, as slots. After a change of machine the one that was picked may be gone.
 defn slot-picked(s): if(some(\(_ == s.mall.slot) slots-on(s)) s.mall.slot "all")
 defn picked-slots(s): if((slot-picked(s) == "all") slots-on(s) [slot-picked(s)])
+# The same for one kind of paint: legs that float have no shin, and so no place for a sticker.
+defn slots-for(s kind): filterv(\(not(((kind == "sticker") && (_ == "legs") && (s.part == "ghost")))) picked-slots(s))
 defn paint-owed(s): if(s.mall.draft paint-costs((s.purse.paint || {}) s.mall.draft) 0)
 defn try-paint(s kind id):
-  p =: repaint((paint-now(s) || {}) picked-slots(s) kind id)
+  p =: repaint((paint-now(s) || {}) slots-for(s kind) kind id)
   =>: assoc(s "mall" assoc(s.mall "draft" if((p == (s.purse.paint || {})) nil p) "sprayed" s.t))
 defn pay-paint(s):
   owed =: paint-owed(s)
@@ -195,17 +197,20 @@ defn paint-commands(s ui):
 defn paint-panel(ui0 s):
   slot =: slot-picked(s)
   there =: set(cons("all" slots-on(s)))
-  has =: (fn [kind id] let([q (paint-now(s) || {})] every?(\((get-in(q [_ kind]) == id) && (id || (kind != "color") || not(some(get(q _ {}) ROLES)))) picked-slots(s))))
+  has =: (fn [kind id] let([q (paint-now(s) || {})] every?(\((get-in(q [_ kind]) == id) && (id || (kind != "color") || not(some(get(q _ {}) ROLES)))) slots-for(s kind))))
   row =: (fn [ui0 ids x y w h draw] reduce((fn [ui k] draw(ui get(ids k) vector((x + (k * w)) y (w - 4) h))) ui0 range(count(ids))))
   tint =: tint-picked(s)
   ui0 =: row(ui0 conj(TINT-ORDER "sticker") 250 356 64 24 (fn [ui id r] ui-button(ui str("tint-" id) r get(TINTS id) {"color" if((id == tint) "#c8561e" "#2c3548") "size" 13})))
   ui1 =: row(ui0 vec(cons("all" SLOTS)) 250 326 64 24 (fn [ui id r] ui-button(ui str("slot-" id) r get(SLOT-NAMES id) {"color" if((id == slot) "#c8561e" "#2c3548") "size" 13 "disabled" not(contains?(there id))})))
   colors =: (fn [ui1] row(ui-button(ui1 "paint-none" [250 386 50 24] "原色" {"color" if(has(tint nil) "#1e5a6a" "#2c3548") "size" 13}) PAINT-ORDER 304 386 32 24 (fn [ui id r] ui-button(ui str("paint-" id) r if(has(tint id) "●" "") {"color" get(PAINTS id) "size" 13}))))
   number =: number-id(number-now(s))
-  small =: (fn [ui id r text on] ui-button(ui str("number-" id) r text {"color" if(on "#1e5a6a" "#2c3548") "size" 13}))
+  bare =: empty?(slots-for(s "sticker"))
+  # Nothing is lit where there is no place for one.
+  worn? =: \(not(bare) && has("sticker" _))
+  small =: (fn [ui id r text on] ui-button(ui str("number-" id) r text {"color" if(on "#1e5a6a" "#2c3548") "size" 13 "disabled" bare}))
   stickers =: (fn [ui1]
-    let([a row(ui-button(ui1 "stick-none" [250 386 50 24] "不貼" {"color" if(has("sticker" nil) "#1e5a6a" "#2c3548") "size" 13}) STICKER-ORDER 304 386 32 24 (fn [ui id r] ui-button(ui str("stick-" id) r "" {"color" if(has("sticker" id) "#1e8a9a" "#2c3548")})))]
-      small(small(small(a "less" [568 386 26 24] "-" false) "this" [598 386 40 24] subs(number 1) has("sticker" number)) "more" [642 386 26 24] "+" false)))
+    let([a row(ui-button(ui1 "stick-none" [250 386 50 24] "不貼" {"color" if(worn?(nil) "#1e5a6a" "#2c3548") "size" 13 "disabled" bare}) STICKER-ORDER 304 386 32 24 (fn [ui id r] ui-button(ui str("stick-" id) r "" {"color" if(worn?(id) "#1e8a9a" "#2c3548") "disabled" bare})))]
+      small(small(small(a "less" [568 386 26 24] "-" false) "this" [598 386 40 24] subs(number 1) worn?(number)) "more" [642 386 26 24] "+" false)))
   ui2 =: if((tint == "sticker") stickers(ui1) colors(ui1))
   ui3 =: row(ui-button(ui2 "surface-none" [250 416 50 24] "原樣" {"color" if(has("surface" nil) "#1e5a6a" "#2c3548") "size" 13}) SURFACE-ORDER 304 416 77 24 (fn [ui id r] ui-button(ui str("surface-" id) r get(SURFACE-NAMES id) {"color" if(has("surface" id) "#1e5a6a" "#2c3548") "size" 13})))
   owed =: paint-owed(s)
@@ -214,7 +219,7 @@ defn paint-panel(ui0 s):
         ui3)
 PAINT-CARD =:: [236, 292, 460, 190]
 defn paint-hud(s):
-  vector: hash-map("rect" PAINT-CARD "color" "#10141ce0") hash-map("rect" vector(236 292 4 190) "color" "#ff8a5a") label("三層漆行" 252 302 "#ff8a5a" 17) label(str("錢 " s.purse.coins) 330 305 "#dfe6ee" 13) label(str("每處 整片 " COLOR-COSTS "　單色 " ROLE-COSTS "　表面 " SURFACE-COSTS "　貼紙 " STICKER-COSTS) 396 306 "#9fb0c0" 11)
+  vector: hash-map("rect" PAINT-CARD "color" "#10141ce0") hash-map("rect" vector(236 292 4 190) "color" "#ff8a5a") label("三層漆行" 252 302 "#ff8a5a" 17) label(str("錢 " s.purse.coins) 330 305 "#dfe6ee" 13) label(str("每處 整片" COLOR-COSTS " 單色" ROLE-COSTS " 表面" SURFACE-COSTS " 貼紙" STICKER-COSTS) 396 306 "#9fb0c0" 11)
 
 # The pictures on the buttons of the stickers, over the panel.
 defn sticker-icons(s):
