@@ -1,0 +1,80 @@
+!ys-0
+
+# Experiment: every orc is a pixel. The picture `orcs` (1024 by 1024, kept on the graphics card) holds where each
+# of 1,048,576 orcs stands, and its shader takes one step for each, round the rocks. The game itself knows
+# nothing of them: it can't read the picture.
+
+defn config():: {title: Agents, width: 1280, height: 720, tick-rate: 60, graphics: {hdr: true}, engine: '0.8'}
+
+ROCKS =:: [[-30, -58, 7, 0], [8, -44, 6, 0], [40, -70, 8, 0], [-8, -84, 5.5, 0], [26, -28, 4.5, 0], [-52, -34, 5, 0]]
+
+# A picture's 16-bit numbers are too coarse for a place in a field this large, so a place is kept in two: the whole
+# units, and the rest (0 to 1). x in r and g, z in b and a.
+defshader step-orcs(uv color):
+  rocks =: param(vec4 6)
+  p =: image-pixel("orcs" (xy / 1024))
+  who =: hash2(floor(xy))
+  x =: p.r + p.g
+  z =: p.b + p.a
+  # The way: down the field, and round what stands in it.
+  dir =:
+    reduce _ vec2(0 1) range(6):
+      fn(d i):
+        k =: rocks.$i
+        off =: vec2(x z) - k.xy
+        far =: length(off)
+        near =: smoothstep((k.z + 9) k.z far)
+        side =: if((off.x < 0) -1 1)
+        round =: (vec2((0 - off.y) off.x) * side) / max(far 0.01)
+        out =: off / max(far 0.01)
+        way =: if((round.y < 0) (round * -1) round)
+        =>: mix(d (way + (out * 0.7 * step(far (k.z + 0.6)))) (near * step(off.y k.z)))
+  go =: (normalize(dir) * (2.6 + (1.2 * who))) / 60
+  nx =: x + go.x
+  nz =: z + go.y
+  blast =: param(vec4)
+  hit =: distance(vec2(nx nz) blast.xy) < blast.z
+  gone =: (p.b > -0.5) || hit
+  first =: p.b > -0.001
+  fx =: (hash3(vec3(floor(xy) time)) * 128) - 64
+  fz =: if((time < 0.1) (0 - 1 - (127 * hash3(vec3(floor(xy) 7)))) -128)
+  ax =: if(gone fx nx)
+  az =: if(gone fz nz)
+  =>: vec4(floor(ax) fract(ax) floor(az) fract(az))
+
+defshader-vertex orc(pos):
+  tile =: param(vec2 each)
+  p =: image-pixel("orcs" (((tile * vec2(64 32)) + floor(uv) + 0.5) / 1024))
+  who =: hash2((tile * vec2(64 32)) + floor(uv))
+  up =: abs(sin((time * 9) + (who * 20))) * 0.07
+  =>: vec3((p.r + p.g) up (p.b + p.a)) + (pos * (0.85 + (0.4 * who)))
+defshader orc(uv color):
+  sun =: max(0 dot(world-normal vec3(-0.5 0.62 0.6)))
+  =>: vec4((color.rgb * ((vec3(1.5 0.98 0.6) * sun) + vec3(0.3 0.34 0.46)) * smoothstep(-0.1 0.4 world-pos.y)) 1)
+
+defn quad4(a n): vec(apply(concat repeat(a n)))
+BODY =:: [-0.1, 0, 0.05, 0.1, 0, 0.05, 0.12, 0.3, 0.05, -0.12, 0.3, 0.05, -0.09, 0.3, 0.06, 0.09, 0.3, 0.06, 0.07, 0.44, -0.06, -0.07, 0.44, -0.06]
+defn herd():
+  all =: range(2048)
+  =>: hash-map("mesh-make" "herd"
+      "positions" vec(apply(concat repeat(2048 BODY)))
+      "normals" vec(apply(concat repeat(2048 concat(quad4(4 [0 0.3 0.95]) quad4(4 [0 0.9 0.4])))))
+      "colors" vec(apply(concat repeat(2048 concat(quad4(4 [0.3 0.24 0.2 1]) quad4(4 [0.36 0.5 0.23 1])))))
+      "uvs" vec(mapcat(\(apply(concat repeat(8 vector((mod(_ 64) + 0.5) (quot(_ 64) + 0.5))))) all))
+      "indices" vec(mapcat(\(let([a (_ * 8)] mapv(fn([f] (f + a)) [0 1 2 0 2 3 4 5 6 4 6 7]))) all)))
+
+TILES =: vec(for([j range(32) i range(16)] [i j]))
+FLAT =: vec(apply(concat TILES))
+SPOTS =: vec(repeat((512 * 3) 0))
+defn init(env): fx({"n" 0} herd())
+defn update(s in): assoc(s "n" inc(s.n))
+defn view(s):
+  boom =: if((mod(s.n 45) == 0) vector((-40 + mod((s.n * 7) 80)) -30 6 0) [0 0 0 0])
+  =>:
+    vector:
+      hash-map("canvas" "orcs" "size" [1024 1024] "background" "#00000000" "feedback" true "draw" vector(hash-map("post" "step-orcs" "params" hash-map("rocks" ROCKS "blast" boom))))
+      hash-map("camera3d" [0 32 14] "target" [0 0 -34] "fov" 56 "far" 420 "sky" hash-map("top" "#3a3148" "horizon" "#e59a63" "bottom" "#5a3a2a"))
+      hash-map("light3d" [0.5 -0.62 -0.6] "color" [1.5 1.05 0.7] "ambient" [0.4 0.4 0.48])
+      hash-map("mesh" "plane" "pos" [0 0 -60] "scale" 300 "color" "#6a4a30")
+      hash-map("meshes" vec(mapcat(\(vector(_.0 0.5 _.1)) ROCKS)) "mesh" "sphere" "scales" mapv(\(_.2 * 2) ROCKS) "color" "#6b625c")
+      hash-map("meshes" SPOTS "mesh" "herd" "shader" "orc" "unlit" true "params" hash-map("tile" FLAT))

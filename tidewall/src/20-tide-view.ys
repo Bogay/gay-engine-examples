@@ -9,19 +9,37 @@
 
 FLY =: 1.6
 
+# How far each lane is pushed aside at each depth (src/05-way.ys), as a picture: 0 to 1 for -16 to 16.
+defshader-fn way-of(v): (floor((v * 2048) + 0.5) / 64) - 16
+defshader way(uv color):
+  rocks =: param(vec3 6)
+  x =: floor(xy.x) - 63.5
+  z =: floor(xy.y) - 127.5
+  to =:
+    reduce _ x range(6):
+      fn(x k):
+        c =: rocks.$k
+        u =: x - c.x
+        f =: (z - c.y) / (1.5 * c.z)
+        b =: (c.z + 0.8) * exp(0 - (f * f))
+        =>: c.x + (if((u < 0) -1 1) * sqrt((u * u) + (b * b)))
+  =>: vec4(vec3(((floor(((clamp(to -63.5 63.5) - x) * 64) + 0.5) / 64) + 16) / 32) 1)
+WAY-CANVAS =: hash-map("canvas" "way" "size" [128 128] "background" "#808080" "draw" vector(hash-map("rect" [0 0 128 128] "shader" "way" "params" hash-map("rocks" ROCKS))))
+
 defshader tide(uv color):
   blasts =: param(vec4 12)
   c =: image("tide" uv)
   lane =: floor(xy.x)
   slot =: floor(xy.y)
   z =: mod(((march - slot) + 256) 128) - 128
+  at =: lane + way-of(image-pixel("way" (vec2((lane + 0.5) (floor(z + 128) + 0.5)) / 128)).r)
   # Shields: a quarter gets by.
   guard =: if((abs((image("kinds" uv).r * 4) - 1) < 0.5) 0.25 1)
   harm =:
     reduce _ 0 range-max(n 12):
       fn(a i):
         b =: blasts.$i
-        dx =: lane - b.x
+        dx =: at - b.x
         dz =: z - b.y
         round =: if((((dx * dx) + (dz * dz)) < (b.z * b.z)) b.w 0)
         stripe =: if(((dx > -0.5) && (dx < (b.y - 0.5)) && (z >= b.z) && (z <= from)) (0 - b.w) 0)
@@ -51,6 +69,7 @@ defn tide-canvas(t dt):
   sorts =: mapv(\(hash-map("rects" get(SLOTS _.0) "colors" kind-colours(get(t.kinds _.0)))) t.came)
   step =: hash-map("rect" [0 0 128 128] "shader" "tide" "params" merge(blast-params(t) hash-map("march" mod(t.march 128) "from" (t.from || 0) "step" (dt / FLY))))
   =>: vector(
+        WAY-CANVAS
         hash-map("canvas" "kinds" "size" [128 128] "background" "#000000" "feedback" true "draw" vec(cons(hash-map("rect" [0 0 128 128] "shader" "kept-kinds") sorts)))
         hash-map("canvas" "tide" "size" [128 128] "background" "#0000ff" "feedback" true "draw" vec(cons(step came))))
 defshader kept-kinds(uv color): vec4(image("kinds" uv).rgb 1)
@@ -77,7 +96,8 @@ defshader-vertex orc(pos):
   alive =: here && (head < ((c.r * 64) - 0.02))
   flying =: here && (head < ((c.g * 64) - 0.02)) && (c.b < 0.99)
   z =: (depth - 127.5) - at.y
-  x =: (cell.x - 64) + at.x + (0.35 * sin((z * 0.21) + (who * 6)))
+  lane =: (cell.x - 64) + at.x + (0.35 * sin((z * 0.21) + (who * 6)))
+  x =: lane + ((image("way" (vec2((lane + 64) (z + 128)) / 128)).r * 32) - 16)
   # A thin crowd is of big ones, so that the first few orcs can be seen; packed, they are smaller.
   big =: (0.85 + (0.4 * who)) * mix(1.9 1 smoothstep(0 0.3 c.g)) * wide
   # Walking, and up the wall at the end of the way.
@@ -109,7 +129,9 @@ defshader orc(uv color):
   low =: smoothstep(-0.05 0.42 world-pos.y)
   # Its sort, by where it stands: near enough for a colour.
   slot =: mod(((march - world-pos.z) + 128.5) 128)
-  kind =: image("kinds" ((vec2(floor(world-pos.x + 64) floor(slot)) + 0.5) / 128)).r * 4
+  # Back from where it is to its lane: a few steps toward it.
+  lane =: reduce(fn([l i] mix(l (world-pos.x - ((image("way" (vec2((l + 64) (world-pos.z + 128)) / 128)).r * 32) - 16)) 0.6)) world-pos.x range(4))
+  kind =: image("kinds" ((vec2(floor(lane + 64) floor(slot)) + 0.5) / 128)).r * 4
   shield =: step(0.5 kind) * step(kind 1.5)
   keg =: step(1.5 kind)
   skin =: mix(mix(color.rgb vec3(0.2 0.3 0.46) (shield * 0.65)) vec3(0.75 0.1 0.04) (keg * 0.8))

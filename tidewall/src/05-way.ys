@@ -1,0 +1,46 @@
+!ys-0
+
+# The way round the rocks.
+#
+# The orcs of the tide keep their lane and their rank, and only the lanes bend: beside a rock each is pushed
+# aside, the near ones the most, so that none crosses another. So the way is a table, how far each lane is
+# pushed at each depth, and what is hit is still counted cell by cell. src/20-tide-view.ys draws the same table
+# for the graphics card.
+
+# x z radius, in the world's units. They stand clear of the wall, where the lanes must be straight again.
+ROCKS =:: [[-31, -56, 6.5], [9, -46, 5.5], [41, -64, 8], [-7, -82, 5.5], [27, -31, 4.5], [-50, -34, 5]]
+ROCK-NUMBERS =: vec(apply(concat ROCKS))
+
+# The far end of the push at its side: what is at x beside a rock with half a width of b goes to sqrt(x^2 + b^2).
+defkernel way-row(z rocks):
+  mapv _ range(128):
+    fn(i):
+      x =: i - 63.5
+      to =:
+        reduce _ x range(6):
+          fn(x k):
+            u =: x - nth(rocks (3 * k))
+            r =: nth(rocks ((3 * k) + 2))
+            f =: (z - nth(rocks ((3 * k) + 1))) / (1.5 * r)
+            b =: (r + 0.8) * clojure::math/exp((0 - (f * f)))
+            =>: nth(rocks (3 * k)) + (if((u < 0) -1 1) * sqrt((u * u) + (b * b)))
+      # In steps of 1/64, so that the card has the very same number.
+      =>: floor(((max(-63.5 min(63.5 to)) - x) * 64) + 0.5) / 64
+
+WAY =: mapv(\(way-row((_ - 127.5) ROCK-NUMBERS)) range(128))
+STRAIGHT =: vec(repeat(128 vec(repeat(128 0.0))))
+
+defn way-at(way z): nth(way int(clamp(floor(z + 128) 0 127)))
+# Where one that walks in the lane of x is at z.
+defn bent(x z): x + nth(way-at(WAY z) int(clamp(floor(x + 64) 0 127)))
+
+# A point that would lie in a rock, moved to its edge.
+defn beside-rocks(x z room):
+  =>:
+    reduce _ vector(x z) ROCKS:
+      fn(p k):
+        dx =: p.0 - k.0
+        dz =: p.1 - k.1
+        far =: max(0.01 sqrt((dx * dx) + (dz * dz)))
+        need =: k.2 + room
+        =>: if((far < need) vector((k.0 + ((dx / far) * need)) (k.1 + ((dz / far) * need))) p)

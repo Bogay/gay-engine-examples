@@ -37,6 +37,14 @@ What it can't do: an orc of the tide has no will of its own. It can't go round a
 points. The few beasts have data of their own for that.
 The sort of an orc is one more number for its cell, in a second canvas (`kinds`).
 
+## Round the rocks
+
+The lanes bend. `src/05-way.ys` makes a table of how far each lane is pushed aside at each depth, so that none crosses
+another and none goes through a rock; the blasts and the shaders both read it. The counts stay exact, and other
+obstacles only need another table. `bench/agents` is the other way that was tried: every orc is a pixel of a 1024 by
+1024 `feedback` canvas and finds its own way. It draws a million, but the game can't read the picture, so it doesn't know
+who died or who came to the wall.
+
 ## Files
 
 `src/30-mech.ys` is the mech: box parts made in Strideyard and baked by `tools/bake_mech.py`, with a small gait of
