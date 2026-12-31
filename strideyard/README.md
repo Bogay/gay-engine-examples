@@ -13,6 +13,9 @@ line at the top says what to do next, with a light that stands at the place. Not
 bucket for two pieces. What it earns buys more at 深脈礦具, the shop with its back to the mine: a hopper for eight, a saw for the woods, tools for the field, and ] changes between them. The
 large hopper is what the silicon creatures smell; they come one at a time, and feet send them off for a while. V looks at the machine from outside and
 back from the seat. A day takes forty minutes, and in the first hour no sand comes.
+After the tools come the parts of the first big mech, the box mech, for coins alone: the legs with the hull (120; heavy ones from two makers, wheels from two), the body (180, three
+makers) and the hands (240, all five, with drills on them and a hopper for twelve behind). Each comes down on chains in the paint booth across the street, and any key ends the look at
+it. When it is whole, C on foot beside it gets the pilot in, and the small machine waits where it was left; C beside that one changes back.
 It is saved by itself, every ten seconds and whenever a goal is reached or something is bought: 繼續 at the title goes on with what the player owned, where they were. The trees and rocks
 are as at the start again. A new game takes the place of the one that is kept, and asks once more before it does.
 試玩場 is the yard with everything in it, as the rest of this page tells it.
@@ -225,7 +228,9 @@ makers side by side: put one together from the pieces of several there and take 
   the part, so it follows the shape without a mesh of its own. `tests/stickers.ys` checks where it falls.
 - `src/99-tale.ys` is the title and the new game: `to-tale` makes its first state, `TALE-KEYS` are the only keys it has, and `GOALS` is what the line at the top
   goes through (`reached?`, `goal-says`, `goal-place`). In the yard with everything `s.tale` is nil. `src/99-tale-view.ys` has its buttons, the line and the mark.
-  `tests/tale.ys` plays it to its last goal; the other tests begin with `to-yard`.
+  `tests/tale.ys` plays it up to the big mech, and `tests/build.ys` goes on from there; the other tests begin with `to-yard`.
+- `src/99-build.ys` is the big mech of a new game: which part is on sale where (`BIG-STAGES`, `BIG-COSTS`, `offers`), how it comes down in the booth, and the machine that isn't driven
+  (`s.spare`; its parts are in `s.purse.big`, its paint in `s.purse.other`), which `swap-spare` changes with the one in use..
 - `src/99-bore.ys` is the small machine's drill and hoppers, which of its tools there are (`KITS`, `kit-of`, `put-kit`) and the shop where a new game buys them (`TOOLS`, `s.purse.tools`).
   Rocks, pieces and the smelter are those of `src/89-mine.ys`. `src/99-bore-view.ys` is how tools, shop and card look. `tests/bore.ys` drills, sells and buys.
 - `src/99-mark.ys` is the sign that takes the place of the cross on what the small machine or a drill can work on: a pick, an axe, a sprout or a tray, green with an E, or
