@@ -1,0 +1,83 @@
+!ys-0
+
+# What the title and the new game have on the glass, and the light that stands where to go next.
+
+TALE-GOLD =: "#ffcf7a"
+
+defn title-panel(ui s):
+  ui =: ui-button(ui "new-game" [64 300 220 44] "新遊戲" {"color" "#b8561e" "size" 20})
+  =>: ui-button(ui "yard" [64 356 220 34] "試玩場" {"color" "#2c3442" "size" 15})
+defn title-hud(s):
+  =>: vec(concat(vector({"rect" [0 0 348 540] "color" "#0c1018a0"} label("Strideyard" 60 120 "#ffffff" 54) label("從一台生鏽的小機甲開始" 64 198 TALE-GOLD 18)) ui-view(s.ui) vector(label("什麼都有，隨便玩" 64 398 "#c9d2dc" 13))))
+
+# ---- the new game's own buttons ----
+
+MALL-SPOT =:: [16, 46, 104, 28]
+defn tale-panel(ui0 s):
+  ui =: ui-button(ui0 "title" [16 12 104 28] "回標題" {"color" "#2c3548"})
+  =>: cond(
+        riding?(s) ride-panel(ui s)
+        walks?(s) tale-walk-panel(ui s)
+        s.crew way-panel(ui s)
+        true tale-seat-panel(ui s))
+defn tale-walk-panel(ui s):
+  ui =: ui-button(ui "inside" [800 12 144 32] cond(comes?(s) "直接上機" (mech-gap(s) > CALLED) "叫機甲過來" true "上機") {"color" "#1e6f92"})
+  ui =: ui-toggle(ui "runs" [16 510 140 22] "用跑的" boolean(s.runs))
+  ui =: ui-button(ui "train" [16 80 104 28] if(s.crew.train "不搭車了" "搭火車") {"color" "#1e5a6a"})
+  =>: mall-panel(ui s MALL-SPOT)
+defn tale-seat-panel(ui s):
+  ui =: ui-button(ui "inside" [840 12 104 30] "下車")
+  ui =: ui-button(ui "outside" [728 12 104 30] if(s.inside "看外面" "坐進去看"))
+  ui =: if(s.inside ui-slider(ui-label(ui "油門" 16 482) "throttle" [56 480 180 24] s.throttle {"min" 0 "max" 1 "step" 0.05}) ui)
+  =>: mall-panel(wood-seat(ui s) s MALL-SPOT)
+
+# ---- what is said ----
+
+defn centred(t x y size color): hash-map("text" t "x" x "y" y "size" size "align" "center" "color" color "font" "ui")
+defn goal-line(s):
+  t =: goal-says(s)
+  # In the train and on the way to it, that has the place at the top.
+  y =: if((walks?(s) && (s.crew.ride || s.crew.train)) 46 12)
+  =>: if(t vector(hash-map("rect" vector(310 y 340 30) "color" "#10141cd0") hash-map("rect" vector(310 y 4 30) "color" TALE-GOLD) centred(t 480 (y + 6) 16 TALE-GOLD)) [])
+defn tale-hint(s):
+  =>: cond(
+        riding?(s) "拖曳轉頭　C 下車"
+        walks?(s) "WASD 走　Shift 跑　點地面走過去　拖曳轉鏡頭"
+        s.crew ""
+        s.inside "W S 油門　A D 轉身　拖曳轉頭　V 看外面"
+        true "WASD 走　點一棵樹去砍　拖曳轉鏡頭　V 坐進去看")
+defn tale-hud(s):
+  over =: concat(goal-mark(s) if((walks?(s) && ((s.purse.coins + s.wood.sold) > 0)) vector(label(str("錢 " s.purse.coins) 132 17 "#ffffff" 16)) []))
+  own =: cond(
+           s.inside cockpit-hud(s)
+           walks?(s) vec(concat(train-hud(s) mall-hud(s) ui-view(s.ui) sticker-icons(s) if(comes?(s) vector(centred(str("機甲正在走過來，還有 " int(mech-gap(s)) " 公尺") 846 52 13 "#ffd9a8")) [])))
+           s.crew ui-view(s.ui)
+           true vec(concat(mine-hud(s) mall-hud(s) ui-view(s.ui) sticker-icons(s))))
+  =>: vec(concat(own over goal-line(s) vector(centred(tale-hint(s) 480 516 13 "#ffffffd0"))))
+
+# ---- the mark ----
+
+defn mark-far(s): let([p s.tale.mark b if(walks?(s) s.crew.at let([m first(s.mechs)] v3(m.x 0 m.z)))] hyp((p.0 - b.0) (p.2 - b.2)))
+defn marks?(s): s.tale && s.tale.mark && not(s.title || boards?(s)) && (mark-far(s) > 5)
+# How far it is, over the place. What is out of the picture has it at the edge that is nearer to it.
+defn goal-mark(s):
+  if not(marks?(s)):
+    then: vector()
+    else:
+      cam =: camera(s)
+      p =: v3-add(s.tale.mark [0 3.4 0])
+      at =: cam3-project(cam p SW SH)
+      seen =: at && (at.0 > 30) && (at.0 < (SW - 30)) && (at.1 > 60) && (at.1 < (SH - 80))
+      eye =: cam.camera3d
+      yaw =: \(clojure::math/atan2((_.0 - eye.0) (_.2 - eye.2)))
+      left =: wrap-angle(yaw(p) - yaw(cam.target)) > 0
+      x =: cond(seen at.0 (at && (at.0 > 30) && (at.0 < (SW - 30))) at.0 left 34 true (SW - 34))
+      y =: cond(seen at.1 at clamp(at.1 140 (SH - 100)) true 270)
+      =>: vector(hash-map("circle" vector(x y 7) "color" TALE-GOLD) hash-map("circle" vector(x y 11) "color" "#ffcf7a90" "fill" false "line" 2) centred(str(int(mark-far(s)) " 公尺") clamp(x 40 (SW - 40)) (y + 15) 12 "#ffffff"))
+defn draw-tale(s):
+  if marks?(s):
+    then:
+      p =: s.tale.mark
+      k =: 0.16 + (0.05 * clojure::math/sin(s.t * 3))
+      =>: vector(hash-map("mesh" "cylinder" "pos" v3-add(p [0 14 0]) "scale" [0.5 28 0.5] "color" vector(1 0.72 0.3 k) "unlit" true "blend" "add"))
+    else: vector()
