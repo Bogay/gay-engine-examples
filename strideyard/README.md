@@ -91,6 +91,7 @@ bought once can be put on and taken off for nothing, and every machine you drive
 Across the street is a booth where a mech has its paint changed. Hull, arms, legs and gun each get a colour out of twelve and a surface: rust, camouflage,
 carbon fibre, stripes or bare steel. A colour goes over the whole part (整片), or takes the place of one of the three that its maker used: main (主色), second (副色) and accent (點綴), which
 is also the colour of what glows. A part can have a sticker too (貼紙): one of eight emblems and stripes, or a number from 00 to 99. What is picked shows at once, and is paid for afterwards; walking out leaves it as it was.
+分享 saves what the mech wears as a `.gay` file, with a title, a name and what others may do with it; 開檔案 tries somebody else's on, and it costs what one's own would.
 
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
@@ -211,6 +212,8 @@ makers side by side: put one together from the pieces of several there and take 
   their place, so a mesh is never made again for a colour. `tests/paint.ys` has one tried, paid for and left.
 - `src/99-stickers.ys` says which stickers there are and where on each part one lies (`STICKER-SPOTS`). The same shader lays it on from both sides, by where a point is on
   the part, so it follows the shape without a mesh of its own. `tests/stickers.ys` checks where it falls.
+- `src/99-share.ys` packs a scheme with the engine's `creation` plugin and opens one. `known-paint` checks what is in it, and what this machine has no part for is left
+  out. A file that wasn't changed goes on as it came, and a changed one says what it was made from. `tests/share.ys` sends one there and back.
 - `src/88-ears.ys` leaves one loud bang of many at once; `buses` in `config()` turns the rest down, so a battle stays under what speakers take.
 - `src/99-board.ys` is getting in and out: one number says how far the pilot is on the way, and the hands and knees are told where to be, so the soles are always on
   the finger that carries them. `ROOFS` says for every body where the hatch, the davit and the way down are. `src/99-board-view.ys` is how the pilot walks, holds on
