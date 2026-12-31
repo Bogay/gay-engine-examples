@@ -11,7 +11,7 @@ gay test tidewall
 Keys: the mouse aims and the weapon in hand fires by itself; hold the left button on the ground or W A S D to walk
 (the feet take whom they meet). 1, 2, 3 or the wheel change the weapon (cannons, fire, rail), E fires rockets, F or
 the right button leaps, space calls the sky fire. They come with the kills, the sky fire from the shop. B buys the
-cheapest thing, - and = turn the horn, P changes between the pixel look and the smooth one, T shows how many each weapon took, F9 plays by itself, Esc goes back to the title. "壓力測試" on the title fills the
+cheapest thing, - and = turn the horn (more orcs, 60% more income a step), P changes between the pixel look and the smooth one, T shows how many each weapon took, F9 plays by itself, Esc goes back to the title. "壓力測試" on the title fills the
 whole field with about a million orcs and buys everything; F1 shows the frame rate.
 
 ## Who comes

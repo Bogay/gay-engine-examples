@@ -40,6 +40,12 @@ defn tide-at-time(t):
   =>: a.1 + ((b.1 - a.1) * ((m - a.0) / (b.0 - a.0)))
 defn horn-of(s): if(s.stress 18 min(18 (tide-at-time(s.t) + s.call)))
 
+# What an orc is worth with the horn turned up. Five times as many come at +4, and paid in full they made the run easier
+# than without: the money is shared, and each step of the horn adds three fifths of the usual income.
+defn worth-of(s):
+  crowd =: \(min(50.0 thick-of(_)))
+  =>: if((s.stress || (s.call == 0)) 1.0 ((crowd(min(18 tide-at-time(s.t))) / crowd(horn-of(s))) * (1 + (0.6 * s.call))))
+
 # ---- where the player wants to go and to shoot ----
 
 defn ground-under(cam mouse):
@@ -98,16 +104,17 @@ defn land-shells(s dt):
   s2 =: assoc(s "shells" filterv(\(_.t < 1) all) "booms" into(s.booms mapv(\(boom(_.to.0 _.to.2 _.r _.kind)) down)))
   =>: vector(s2 mapv(\(first(whose(_.kind vector(circle(_.to.0 _.to.2 _.r _.harm _.pierce))))) down))
 
-# The beam goes once over the lanes, from one side to the other: each tick takes the lanes it passed.
+# The beam goes once over a patch where the player aims, from one side to the other: each tick takes the lanes it passed.
+# Over the whole field it did four fifths of the killing by itself.
 SWEEP =: 1.5
 defn beam(s dt):
   l =: s.levels.beam
   =>: cond(
         (l == 0) vector(s [])
-        s.beam let([t (s.beam.t + (dt / SWEEP)) a (128 * s.beam.t) b (128 * min(1 t)) x if((s.beam.way > 0) a (128 - b))]
+        s.beam let([t (s.beam.t + (dt / SWEEP)) w beam-wide(l) a (w * s.beam.t) b (w * min(1 t)) x (s.beam.left + if((s.beam.way > 0) a (w - b)))]
                  vector(assoc(s "beam" if((t >= 1) nil assoc(s.beam "t" t))) vector(vector(x (b - a) max(-127 (s.beam.from - beam-far(l))) (- beam-harm(l)) true))))
         (s.next-beam > 0) vector(assoc(s "next-beam" (s.next-beam - dt)) [])
-        true vector(assoc(s "next-beam" beam-wait(l) "beam" hash-map("t" 0.0 "way" if(even?(s.swept || 0) 1 -1) "from" (s.mech.z - 1)) "swept" inc((s.swept || 0))) []))
+        true vector(assoc(s "next-beam" beam-wait(l) "beam" hash-map("t" 0.0 "way" if(even?(s.swept || 0) 1 -1) "left" (lane(clamp(s.aim.0 -60 60)) - (beam-wide(l) / 2)) "from" min(-1 (s.aim.2 + (beam-far(l) / 2)))) "swept" inc((s.swept || 0))) []))
 
 # Sky fire: a ring that grows over half a second and leaves nobody.
 defn sky(s dt want):
@@ -127,7 +134,8 @@ defn stomps(s):
 
 defn wall(s dt):
   full =: wall-of-hp(s.levels.wall)
-  came =: s.tide.landed || 0
+  # Those who were called hit harder: at the end the field is full whatever the horn says.
+  came =: (s.tide.landed || 0) * (1 + (0.15 * s.call))
   hp =: min(full (s.wall + (full * 0.02 * dt))) - (came + (full * (beaten(s dt) + (BREACH * (s.breach || 0)))))
   =>: cond(
         s.stress assoc(s "wall" full)
@@ -193,7 +201,7 @@ defn battle(s0 dt want-sky):
   won =: if(s.broke 0 tide.killed)
   # Kills a second, over about the last second.
   rate =: s.rate + (((won / dt) - s.rate) * min(1 (dt * 1.2)))
-  s2 =: assoc(s "tide" tide "by" if(s.broke s.by merge-with(+ s.by tide.by)) "fear" if(s.broke s.fear afraid(s.fear tide.blasts won)) "broke" false "kills" (s.kills + won) "gold" (s.gold + ((won + if((has?(s "edge") && not(s.broke)) (2 * tide.edge) 0)) * bounty-of(s.levels.bounty))) "rate" rate "best" max(s.best tide.alive))
+  s2 =: assoc(s "tide" tide "by" if(s.broke s.by merge-with(+ s.by tide.by)) "fear" if(s.broke s.fear afraid(s.fear tide.blasts won)) "broke" false "kills" (s.kills + won) "gold" (s.gold + ((won + if((has?(s "edge") && not(s.broke)) (2 * tide.edge) 0)) * bounty-of(s.levels.bounty) * worth-of(s))) "rate" rate "best" max(s.best tide.alive))
   =>: cards-due(news(cheer(clock(s2 s0.t) s.kills) s.kills) s.kills)
 
 # ---- it plays by itself (F9): for the clips and for tuning the prices ----
