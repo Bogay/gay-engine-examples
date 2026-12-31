@@ -90,7 +90,7 @@ bought once can be put on and taken off for nothing, and every machine you drive
 
 Across the street is a booth where a mech has its paint changed. Hull, arms, legs and gun each get a colour out of twelve and a surface: rust, camouflage,
 carbon fibre, stripes or bare steel. A colour goes over the whole part (整片), or takes the place of one of the three that its maker used: main (主色), second (副色) and accent (點綴), which
-is also the colour of what glows. What is picked shows at once, and is paid for afterwards; walking out leaves it as it was.
+is also the colour of what glows. A part can have a sticker too (貼紙): one of eight emblems and stripes, or a number from 00 to 99. What is picked shows at once, and is paid for afterwards; walking out leaves it as it was.
 
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
@@ -209,6 +209,8 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/99-paint.ys` is the paint booth. A paint scheme is plain data by kind of part (`{"legs" {"color" "red" "surface" "carbon"}}`), so it fits any mech; `known-paint`
   takes out what this game doesn't know. The shader `three-colors` finds the maker's three colours in a mesh by what they are (`OLD-COLORS`) and puts the player's in
   their place, so a mesh is never made again for a colour. `tests/paint.ys` has one tried, paid for and left.
+- `src/99-stickers.ys` says which stickers there are and where on each part one lies (`STICKER-SPOTS`). The same shader lays it on from both sides, by where a point is on
+  the part, so it follows the shape without a mesh of its own. `tests/stickers.ys` checks where it falls.
 - `src/88-ears.ys` leaves one loud bang of many at once; `buses` in `config()` turns the rest down, so a battle stays under what speakers take.
 - `src/99-board.ys` is getting in and out: one number says how far the pilot is on the way, and the hands and knees are told where to be, so the soles are always on
   the finger that carries them. `ROOFS` says for every body where the hatch, the davit and the way down are. `src/99-board-view.ys` is how the pilot walks, holds on
@@ -252,6 +254,7 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/58-cabins.ys` has a cockpit for every house.
 - `src/65-bench.ys` is the bench: one part by itself, moved the way the game moves it.
 - `assets/skin-*.png` is the makers' paint and `assets/surface-*.png` the booth's surfaces, both made by `tools/strideyard_skins.py`.
+- `assets/stickers.png` is the booth's stickers, made by `tools/strideyard_stickers.py`.
 - `src/71-debris.ys` is what becomes of a block that breaks, `src/77-weather.ys` the day and the sand, `src/78-salvage.ys` and `src/80-maw.ys` the
   machines that eat wrecks, and `src/81-fort.ys` the outpost.
 - `src/83-halo.ys` lets what shines spread its light, and nothing else.
