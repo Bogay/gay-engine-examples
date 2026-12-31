@@ -1,0 +1,140 @@
+!ys-0
+
+# What the cross (or the pointer) is on, and whether something can be done with it. One answer, `mark-at`, is behind all three: the sign that takes
+# the place of the cross, what a click does, and what E does. So what the sign shows is what happens. A sign in amber with a bar through it says
+# why not in a few words under it.
+
+# How far off a thing is still marked: what the tools in hand are for, and anything else.
+MARK-FAR =: 60
+MARK-CLOSE =: 14
+# How long the pointer counts from the seat after it was moved (seconds). Then the cross does again.
+POINTS-FOR =: 2.5
+
+# A thing with some height, looked at along a ray: how near the ray comes to it.
+defn off-tall(ray x z low high): apply(min mapv(\(near-line(ray x (low + ((high - low) * _)) z)) [0 0.33 0.67 1]))
+defn rock-off(s ray i):
+  p =: get(ROCKS i)
+  foot =: get(s.mine.foot i)
+  top =: apply(max mapv(\(col-top(s.mine i _).1) range(count(p.cols))))
+  =>: off-tall(ray p.x p.z (foot + 1) max((foot + 1.6) (top - 0.5)))
+defn tree-off(ray tree):
+  p =: work-at(tree)
+  =>: if(tree.down near-line(ray p.0 (tree.at.1 + (0.3 * tree.size)) p.1) off-tall(ray p.0 p.1 (tree.at.1 + 0.6) (tree.at.1 + (3.4 * tree.size))))
+
+KIT-NAME =:: {bore: 鑽頭, wood: 鋸子, farm: 農具}
+TOOL-FOR =:: {dig: bore, melt: bore, cut: wood, sell: wood, tend: farm, store: farm}
+
+# Why it can't be done now, or nil.
+defn why-not(s do i):
+  kit =: get(TOOL-FOR do)
+  big =: first(s.mechs).tool == "drill"
+  bed =: if((do == "tend") get(s.farm.beds i) nil)
+  =>: cond(
+        (not(big) && (kit-of(s) != kit)) if(has-kit?(s kit) str("按 ] 換" get(KIT-NAME kit)) str("要先買" get(KIT-NAME kit)))
+        (do == "dig") cond(not(richest?(s.mine i)) "挖光了，過一陣子會長回來" full?(s) "礦斗滿了，先送去熔爐" true nil)
+        (do == "melt") if((count(load-of(s)) > 0) nil "礦斗是空的")
+        (do == "cut") cond((count(s.wood.rack) >= ON-RACK) "木架滿了，先送去鋸木廠" get(s.trees i).young "還太小" not(fellable?(s i)) "這棵砍不到" true nil)
+        (do == "sell") if((count(s.wood.rack) > 0) nil "木架是空的")
+        (do == "tend") cond(nil?(bed.crop) nil not(ripe?(bed)) "還沒熟" crate-full?(s) "籃子滿了，先送去冷藏倉" true nil)
+        (do == "store") if((count(s.farm.crate) > 0) nil "籃子是空的")
+        true nil)
+
+# Who can do any of it: somebody sits in a machine with tools for it.
+defn marks-for?(s):
+  m =: first(s.mechs)
+  =>: boolean((not(s.title || s.bench || s.crew || m.down || (s.watch == "trade")) && ((worker?(m) && not(s.crane.on)) || (m.tool == "drill"))))
+
+# What is at x, y on the glass: {do, i (which one), no (why not, or nil)}, or nil.
+defn mark-at(s x y):
+  m =: first(s.mechs)
+  if not(marks-for?(s)):
+    then: nil
+    else:
+      ray =: cam3-ray(camera(s) x y SW SH)
+      from =: ray3-at(ray 0)
+      kit =: if((m.tool == "drill") "bore" kit-of(s))
+      reach =: \(if((get(TOOL-FOR _) == kit) MARK-FAR MARK-CLOSE))
+      far =: (fn [x z] hyp((x - m.x) (z - m.z)))
+      seen =: (fn [do i x z off] vector(do i hyp((x - from.0) (z - from.2)) off))
+      place =: (fn [do at y r] if((far(at.0 at.1) < reach(do)) let([off near-line(ray at.0 y at.1)] if((off < r) seen(do nil at.0 at.1 off) nil)) nil))
+      rocks =: keep((fn [i] let([p get(ROCKS i)] if((far(p.x p.z) < reach("dig")) if((rock-off(s ray i) < (p.r + 0.4)) seen("dig" i p.x p.z 0) nil) nil))) range(count(ROCKS)))
+      trees =: if(worker?(m) keep((fn [i] let([t get(s.trees i)] if((far(t.at.0 t.at.2) < reach("cut")) let([off tree-off(ray t)] if((off < 1.2) seen("cut" i t.at.0 t.at.2 off) nil)) nil))) range(count(s.trees))) [])
+      beds =: if((worker?(m) && (far(FARM-AT.0 FARM-AT.1) < (reach("tend") + 14)))
+                keep((fn [i] let([p get(BEDS i)] if((far(p.x p.z) < reach("tend")) let([off near-line(ray p.x (s.farm.floor + 0.4) p.z)] if((off < 1.6) seen("tend" i p.x p.z off) nil)) nil))) range(count(BEDS))) [])
+      houses =: vector(place("melt" SMELTER-AT (s.mine.floor + 4) 4.5) if(worker?(m) place("sell" MILL-AT (s.mine.mill + 2.5) 4) nil) if(worker?(m) place("store" STORE-AT (s.farm.store + 1.8) 3.6) nil))
+      all =: vec(concat(rocks trees beds filter(some? houses)))
+      # The nearest one, and among patches side by side the one that is hit best.
+      one =: if(empty?(all) nil apply(min-key \(_.2 + (3 * _.3)) all))
+      =>: if(one hash-map("do" one.0 "i" one.1 "no" why-not(s one.0 one.1)) nil)
+
+# The sign now: the same with its place on the glass. In the green lamps' reach E empties the load, whatever is looked at.
+defn mark-now(s):
+  if (s.foe || not(marks-for?(s))):
+    then: nil
+    else:
+      m =: first(s.mechs)
+      mid =: vector((SW / 2) (SH / 2))
+      p =: s.pointer
+      here =: if((p && (not(s.inside) || ((s.t - p.2) < POINTS-FOR))) p nil)
+      by-hand =: if(here mark-at(s here.0 here.1) nil)
+      =>: cond(
+            drops-here?(s m) assoc({"no" nil} "do" get({"smelt" "melt" "mill" "sell" "store" "store"} bound-for(s m)) "at" if(s.inside mid (here || mid)))
+            by-hand assoc(by-hand "at" here)
+            s.inside let([k mark-at(s mid.0 mid.1)] if(k assoc(k "at" mid) nil))
+            true nil)
+# The pointer counts where it was moved to, over the world and not over a button.
+defn follow-pointer(s in):
+  p =: in.mouse
+  moved =: not(zero?(hyp(p.dx p.dy))) || p.pressed
+  =>: cond(not(moved) s (p.down && not(p.pressed)) assoc(s "pointer" nil) over-yard?(s p) assoc(s "pointer" vector(p.x p.y s.t)) true assoc(s "pointer" nil))
+
+# Does what the sign says.
+defn obey(s k):
+  o =: case(k.do "dig" hash-map("do" "dig" "rock" k.i) "melt" {"do" "deliver"} "cut" hash-map("do" "cut" "tree" k.i) "sell" {"do" "sell"} "tend" tend(k.i) {"do" "store"})
+  =>: case(get(TOOL-FOR k.do) "bore" if((first(s.mechs).tool == "drill") sent-to(s o) told-bore(s o)) "wood" told-wood(s o) told-farm(s o))
+# A tap: [state was-it-something]. What can't be done takes the tap too, so that nothing else comes of it.
+defn tap-mark(s x y):
+  k =: mark-at(s x y)
+  busy =: s.wood.act || s.farm.act
+  =>: cond(nil?(k) vector(s false) (k.no || busy) vector(s true) true vector(obey(s k) true))
+# E: what the sign shows, or nil when that is nothing that can be done.
+defn mark-told(s in):
+  k =: if((get(in.pressed "e") && not(s.wood.act || s.farm.act)) mark-now(s) nil)
+  =>: if((k && not(k.no)) obey(s k) nil)
+
+# ---- orders, and the hand that is still on the lever ----
+
+# What every order begins with: the machine goes by itself now. `hush`: keys that were held down before the order don't end it. They count again
+# once they are let go, or when another one is pressed.
+defn at-ease(s): assoc(s "manual" false "target" nil "throttle" 0 "lock" false "hush" true)
+WALK-KEYS =:: [w, a, s, d, up, down, left, right]
+defn step-hush(s ui in):
+  held =: filterv(\(get(in.keys _)) WALK-KEYS)
+  fresh =: some(\(get(in.pressed _)) WALK-KEYS) || not(every?(set(s.held) held)) || ui-changed?(ui "throttle")
+  =>: assoc(s "held" held "hush" (s.hush && not(fresh || empty?(held))))
+defn hushed(s in): if(s.hush assoc(in "keys" apply(dissoc in.keys WALK-KEYS)) in)
+
+# ---- the sign ----
+
+CAN =: "#8dffb4"
+CANT =: "#ffb35c"
+# Each a few lines round the middle, 24 across.
+MARKS =::
+  dig: [[[-9, -3], [-5, -8], [2, -9], [8, -6], [11, -1]], [[3, -8], [-8, 9]]]
+  cut: [[[-7, 10], [4, -7]], [[1, -10], [9, -5], [11, 2], [2, -3], [1, -10]]]
+  drop: [[[0, -11], [0, 1]], [[-5, -4], [0, 1], [5, -4]], [[-10, 0], [-8, 9], [8, 9], [10, 0]]]
+  tend: [[[0, 10], [0, -2]], [[0, 0], [-8, -3], [-9, -9], [-2, -7], [0, 0]], [[0, 2], [7, -1], [9, -7], [3, -5], [0, 2]]]
+defn mark-lines(do): get(MARKS case(do "dig" "dig" "cut" "cut" "tend" "tend" "drop"))
+defn draw-aim-sign(k):
+  x =: k.at.0
+  y =: k.at.1
+  ink =: if(k.no CANT CAN)
+  line =: (fn [c w pts] hash-map("polyline" mapv(\(vector((x + (1.3 * _.0)) (y + (1.3 * _.1)))) pts) "color" c "width" w "joint" "round" "cap" "round"))
+  wide =: if(k.no ((14 * count(k.no)) + 16) 0)
+  # A key's cap with E on it, or the bar and the reason.
+  more =: if(k.no
+            vector(line("#0c1018" 7 [[-14, 14], [14, -14]]) line(CANT 3 [[-14, 14], [14, -14]]) hash-map("rect" vector((x - (wide / 2)) (y + 33) wide 22) "color" "#0c1018d0") centred(k.no x (y + 37) 14 "#ffe2bd"))
+            vector(hash-map("rect" vector((x + 19) (y + 13) 18 18) "color" "#0c1018") hash-map("rect" vector((x + 20) (y + 14) 16 15) "color" CAN) centred("E" (x + 28) (y + 14) 13 "#0c1018")))
+  =>: vec(concat(vector(hash-map("circle" vector(x y 26) "color" "#0c1018b8") hash-map("circle" vector(x y 26) "color" ink "fill" false "line" 2.5))
+        mapv(partial(line if(k.no "#ffb35cb0" ink) 3.4) mark-lines(k.do)) more))
+defn mark-hud(s): let([k mark-now(s)] if(k draw-aim-sign(k) []))
