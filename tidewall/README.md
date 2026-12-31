@@ -21,6 +21,8 @@ buys everything; F1 shows the frame rate.
   the blasts, at most ten, and takes the heads off by itself (`src/20-tide-view.ys`).
 - One mesh holds 16 by 16 cells of eight orcs. It is drawn once for each tile and layer that is in use, and the
   vertex shader looks up its cell: heads that are there walk, those the last blast took fly, the rest are folded away.
+- Only tiles in the picture are drawn. The first sixteen heads of a cell get an orc each; past that one orc stands
+  for three heads, or six far away (`DETAIL`). With a full field that is 6 million vertices a frame in place of 31.
 - So an update costs the same with ten orcs as with a million, and the limit is the graphics card.
 
 What it can't do: an orc has no will of its own. It can't go round a rock, pick a target or carry its own hit
