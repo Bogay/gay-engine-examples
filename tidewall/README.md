@@ -33,15 +33,22 @@ whole field with about a million orcs and buys everything; F1 shows the frame ra
   for three heads, or six far away (`DETAIL`). With a full field that is 6 million vertices a frame in place of 31.
 - So an update costs the same with ten orcs as with a million, and the limit is the graphics card.
 
-What it can't do: an orc of the tide has no will of its own. It can't go round a rock, pick a target or carry its own hit
+What it can't do: an orc of the tide has no will of its own. It can't choose its own way, pick a target or carry its own hit
 points. The few beasts have data of their own for that.
 The sort of an orc is one more number for its cell, in a second canvas (`kinds`).
 
-## Round the rocks
+## Round the rocks and the walls
 
-The lanes bend. `src/05-way.ys` makes a table of how far each lane is pushed aside at each depth, so that none crosses
-another and none goes through a rock; the blasts and the shaders both read it. The counts stay exact, and other
-obstacles only need another table. `bench/agents` is the other way that was tried: every orc is a pixel of a 1024 by
+Q builds: the left button puts a piece of wall, the right one takes it back. The tide goes round whatever stands there
+and squeezes through the gaps, where a blast takes many more of them. Where the walls close the field, the horde climbs
+over the weakest piece and treads it down; what fell can be put up again after fifteen seconds.
+
+The lanes bend. `src/05-way.ys` makes a table of how far each lane is pushed aside at each depth, for any set of blocked
+cells, so that none crosses another and none goes through a wall. The blasts and the shaders both read it, so the counts
+stay exact. It is made anew when a wall is put or falls: about 4 ms for which cells lead on to the city wall, and then
+eight rows a tick. The shaders ease towards it, so the orcs walk over to their new way. `src/48-forts.ys` has the pieces.
+
+`bench/agents` is the other way that was tried: every orc is a pixel of a 1024 by
 1024 `feedback` canvas and finds its own way. It draws a million, but the game can't read the picture, so it doesn't know
 who died or who came to the wall.
 

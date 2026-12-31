@@ -1,0 +1,43 @@
+!ys-0
+
+# Walls that the player builds: the way round any of them, and what happens where the field is closed.
+
+defn walled(ks): reduce(put-fort assoc(new-game() "levels" ALL-LEVELS) ks)
+defn row-of-walls(cols): walled(mapv(\(vector(_ 9)) cols))
+defn settled(s): if(s.plan recur(lay(s)) s)
+defn at(way d i): (i + 0.5) + nth(nth(way d) i)
+# Lanes that go through a wall or a rock, and lanes that crossed.
+defn wrong(s):
+  way =: s.tide.way
+  rows =: reduce(with-piece GROUND remove(set(s.climbs) keys(s.forts)))
+  =>: count(for([d range(RANKS) i range(LANES) :when ((nth(nth(rows d) int(clamp(floor(at(way d i)) 0 127))) == 0.0) || ((i > 0) && (at(way d i) < at(way d (i - 1)))))] i))
+
+none =: settled(row-of-walls([]))
+funnel =: settled(row-of-walls([0 1 2 3 4 5 6 9 10 11 12 13 14 15]))
+corner =: settled(row-of-walls(range(1 16)))
+zigzag =: settled(walled(concat(mapv(\(vector(_ 6)) range(0 11)) mapv(\(vector(_ 18)) range(5 16)))))
+shut =: settled(row-of-walls(range(16)))
+twice =: settled(walled(concat(mapv(\(vector(_ 9)) range(16)) [[3 5] [4 5]])))
+in-gap =: count(filter(\((at(funnel.tide.way piece-row(9) _) > 56) && (at(funnel.tide.way piece-row(9) _) < 72)) range(LANES)))
+
+# A full field marches on a closed one: the climbed piece wears down, falls, and leaves a gap.
+weak =: assoc(shut "tide" assoc(march-on(new-tide() 128.0 3.0) "way" shut.tide.way "climbed" shut.tide.climbed) "forts" update-vals(shut.forts \(assoc(_ "hp" if((_.hp > 0) 900.0 0)))))
+defn step(s i): hold(assoc(s "n" (100 + i) "tide" march-on(s.tide (PACE / 60) 3.0)) [] (1 / 60))
+worn =: reduce(step weak range(25))
+fallen =: reduce(step weak range(600))
+# The blast that takes a crowd in the gap takes as many as stood in the whole rank.
+full =: assoc(march-on(new-tide() 128.0 6000.0) "way" funnel.tide.way)
+open =: assoc(march-on(new-tide() 128.0 6000.0) "way" none.tide.way)
+bang =: \(strike(_ vector([64 -37 6 64 true]) 0).killed)
+
+=>: check(
+  expect("nobody in a wall or a rock, no lane over another" mapv(wrong [none funnel corner zigzag shut twice]) [0 0 0 0 0 0])
+  expect("all lanes go through the gap" in-gap LANES)
+  expect("only a closed field is climbed" mapv(\(count(_.climbs)) [none funnel corner zigzag shut twice]) [0 0 0 0 1 1])
+  truthy("climbers wear the piece down" \((_ < 900) && (_ > 0)) get(worn.forts shut.climbs.0).hp)
+  expect("then it falls" get(fallen.forts shut.climbs.0) nil)
+  expect("and the way is open" fallen.climbs [])
+  expect("what fell comes back later" count(fallen.lost) 1)
+  truthy("a blast in the gap takes many more" \(_ > 4) (bang(full) / bang(open)))
+  expect("no more pieces than there are" count(walled(for([r range(2 6) c range(16)] [c r])).forts) forts-of(8))
+  expect("a piece taken back can be put again" forts-left(take-fort(funnel [0 9])) (forts-left(funnel) + 1)))

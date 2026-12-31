@@ -1,38 +1,126 @@
 !ys-0
 
-# The way round the rocks.
+# The way round what stands in the field: rocks, and the walls that the player builds.
 #
-# The orcs of the tide keep their lane and their rank, and only the lanes bend: beside a rock each is pushed
-# aside, the near ones the most, so that none crosses another. So the way is a table, how far each lane is
-# pushed at each depth, and what is hit is still counted cell by cell. src/20-tide-view.ys draws the same table
-# for the graphics card.
+# The orcs of the tide keep their lane and their rank, and only the lanes bend, so that none crosses another. So
+# the way is a table: for each depth (128 rows, 0 at the far edge) how far each of the 128 lanes is pushed aside.
+# What is hit is still counted cell by cell, and the graphics card gets the same table (src/20-tide-view.ys).
+#
+# It is made in two passes. From the wall back to the far edge: which cells lead on to the wall, for one that
+# goes one cell aside a row, or two where one is not enough. Then from the far edge on: each lane goes to the
+# nearest of those cells and drifts home, or, where an opening has more lanes than cells, evenly over it.
+# The second pass is spread over some ticks, PER-TICK rows in each, and a row is in force from its tick on.
 
-# x z radius, in the world's units. They stand clear of the wall, where the lanes must be straight again.
+# x z radius, in the world's units.
 ROCKS =:: [[-31, -56, 6.5], [9, -46, 5.5], [41, -64, 8], [-7, -82, 5.5], [27, -31, 4.5], [-50, -34, 5]]
-ROCK-NUMBERS =: vec(apply(concat ROCKS))
+PER-TICK =: 8
 
-# The far end of the push at its side: what is at x beside a rock with half a width of b goes to sqrt(x^2 + b^2).
-defkernel way-row(z rocks):
+# A piece of wall lies on a grid: column c of 8 units, row r of 4, two ranks deep.
+PIECE-COLS =: 16
+PIECE-TALL =: 3.2
+defn piece-x(c): (c * 8) - 60.0
+defn piece-z(r): (r * -4.0) - 1
+defn piece-row(r): 126 - (r * 4)
+
+ONES =: vec(repeat(128 1.0))
+defn rock-free?(x z): not(some(\((sqrt(((x - _.0) * (x - _.0)) + ((z - _.1) * (z - _.1))) < (_.2 + 0.9))) ROCKS))
+GROUND =: mapv(fn([d] mapv(\(if(rock-free?((_ - 63.5) (d - 127.5)) 1.0 0.0)) range(128))) range(128))
+defn close-cells(row c): reduce(\(assoc(_1 ((c * 8) + _2) 0.0)) row range(8))
+defn with-piece(rows k): reduce(fn([rows d] assoc(rows d close-cells(nth(rows d) k.0))) rows vector(piece-row(k.1) (piece-row(k.1) + 1)))
+
+# The cells of a row from which one can go on to an open cell of the next.
+defkernel one-aside(free next):
+  mapv(\(if((nth(free _) > 0) max(nth(next max(0 (_ - 1))) nth(next _) nth(next min(127 (_ + 1)))) 0.0)) range(128))
+defkernel two-aside(free next):
+  mapv(\(if((nth(free _) > 0) max(nth(next max(0 (_ - 2))) nth(next max(0 (_ - 1))) nth(next _) nth(next min(127 (_ + 1))) nth(next min(127 (_ + 2)))) 0.0)) range(128))
+defn leads-on(free next steep): cond((next == ONES) free (steep == 1) one-aside(free next) true two-aside(free next))
+defkernel any-open(row): reduce(fn([a i] max(a nth(row i))) 0.0 range(128))
+
+# The rows from which the wall can be reached, or the depth where the field is closed.
+defn passes(rows steep):
+  loop d 126, next rows.127, out list(rows.127):
+    if d < 0:
+      then: hash-map("rows" vec(out))
+      else:
+        row =: leads-on(rows.$d next steep)
+        if any-open(row) > 0:
+          then: recur((d - 1) row cons(row out))
+          else: hash-map("closed" d)
+
+# One row on: `at` are the lanes' places (0 to 128), `open` the cells that may be used. One that isn't in such a cell
+# goes to the nearest: the last one before it, or the next.
+defn last-open(open): vec(rest(reductions(fn([a i] if((nth(open i) > 0) i a)) -999 range(128))))
+defn next-open(open): vec(reverse(rest(reductions(fn([a i] if((nth(open i) > 0) i a)) 999 range(127 -1 -1)))))
+defkernel to-open(at before after):
   mapv _ range(128):
     fn(i):
-      x =: i - 63.5
-      to =:
-        reduce _ x range(6):
-          fn(x k):
-            u =: x - nth(rocks (3 * k))
-            r =: nth(rocks ((3 * k) + 2))
-            f =: (z - nth(rocks ((3 * k) + 1))) / (1.5 * r)
-            b =: (r + 0.8) * clojure::math/exp((0 - (f * f)))
-            =>: nth(rocks (3 * k)) + (if((u < 0) -1 1) * sqrt((u * u) + (b * b)))
-      # In steps of 1/64, so that the card has the very same number.
-      =>: floor(((max(-63.5 min(63.5 to)) - x) * 64) + 0.5) / 64
+      x =: nth(at i)
+      c =: max(0 min(127 floor(x)))
+      a =: nth(before c)
+      b =: nth(after c)
+      =>: if((a == c) x if(((c - a) <= (b - c)) (a + 0.9) (b + 0.1)))
 
-WAY =: mapv(\(way-row((_ - 127.5) ROCK-NUMBERS)) range(128))
+# For each cell the first one of its opening, and the first past it.
+defn starts(open): vec(rest(reductions(fn([a i] if((nth(open i) == 0.0) (i + 1) a)) 0 range(128))))
+defn ends(open): vec(reverse(rest(reductions(fn([a i] if((nth(open i) == 0.0) i a)) 128 range(127 -1 -1)))))
+# How many lanes are in each opening, by the cell it starts at, and how many are before it.
+defkernel cell-of(at): mapv(\(max(0 min(127 floor(nth(at _))))) range(128))
+
+# Where a lane drifts to: home, or where there are more lanes than cells, evenly over the opening.
+defkernel drift(at first-cell past lanes before):
+  mapv _ range(128):
+    fn(i):
+      x =: nth(at i)
+      c =: max(0 min(127 floor(x)))
+      a =: nth(first-cell c)
+      b =: nth(past c)
+      n =: nth(lanes a)
+      even =: a + ((((i - nth(before a)) + 0.5) / max(1 n)) * (b - a))
+      crowd =: max(0.0 min(1.0 (((n / max(1 (b - a))) - 1) * 3)))
+      to =: (((i + 0.5) * (1 - crowd)) + (even * crowd)) - x
+      =>: max((a + 0.1) min((b - 0.1) (x + max(-1.5 min(1.5 (to * 0.25))))))
+
+# What is kept of a row: the push aside, in steps of 1/8, so that the card has the very same number.
+defkernel pushed(at): mapv(\(floor((((nth(at _) - _) - 0.5) * 8) + 0.5) / 8) range(128))
+
+NONE =: vec(repeat(128 0))
+HOME =: mapv(\(_ + 0.5) range(128))
 STRAIGHT =: vec(repeat(128 vec(repeat(128 0.0))))
+
+# A new way: the walls that stand, by their place. Where they close the field, the weakest piece there is climbed.
+defn plan(forts):
+  loop shut vec(keys(forts)), climbed []:
+    rows =: reduce(with-piece GROUND shut)
+    p =: passes(rows 1)
+    p =: if(p.rows p passes(rows 2))
+    if p.rows:
+      then: hash-map("rows" p.rows "climbed" climbed "d" 0 "at" HOME)
+      else:
+        near =: filterv(\((abs((piece-row(_.1) - p.closed)) < 24)) shut)
+        weak =: apply(min-key \((get(forts _).hp + abs((_.0 - 7.5)))) if(empty?(near) shut near))
+        recur: remove(\(_ == weak) shut) conj(climbed weak)
+
+# The next rows of a plan that is being made: [plan rows], a row as [depth push].
+defn plan-on(p):
+  loop p p, out []:
+    if (count(out) >= PER-TICK) || (p.d > 127):
+      then: vector(p out)
+      else:
+        open =: nth(p.rows p.d)
+        at =: to-open(p.at last-open(open) next-open(open))
+        first-cell =: starts(open)
+        cells =: mapv(\(nth(first-cell _)) cell-of(at))
+        lanes =: reduce(\(assoc(_1 _2 (nth(_1 _2) + 1))) NONE cells)
+        before =: reduce(\(assoc(_1 nth(cells _2) _2)) NONE range(127 -1 -1))
+        at =: drift(at first-cell ends(open) lanes before)
+        recur: assoc(p "at" at "d" inc(p.d)) conj(out vector(p.d pushed(at)))
+
+# The way round the rocks alone, for the start of a game.
+WAY =: loop([p plan(hash-map()) way STRAIGHT] if((p.d > 127) way let([q plan-on(p)] recur(q.0 reduce(\(assoc(_1 _2.0 _2.1)) way q.1)))))
 
 defn way-at(way z): nth(way int(clamp(floor(z + 128) 0 127)))
 # Where one that walks in the lane of x is at z.
-defn bent(x z): x + nth(way-at(WAY z) int(clamp(floor(x + 64) 0 127)))
+defn bent(way x z): x + nth(way-at(way z) int(clamp(floor(x + 64) 0 127)))
 
 # A point that would lie in a rock, moved to its edge.
 defn beside-rocks(x z room):

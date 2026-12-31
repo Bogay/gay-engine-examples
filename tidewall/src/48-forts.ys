@@ -1,0 +1,103 @@
+!ys-0
+
+# The walls that the player builds. A piece lies on a grid of 16 columns (src/05-way.ys) and turns the whole tide
+# aside: what goes through a gap goes thick, so a blast there takes many more.
+#   forts    the pieces that stand, by [column row]: hp, t (since it was put there)
+#   lost     seconds until each fallen piece can be put up again
+#   climbed  where the way is closed, the weakest piece is no obstacle: they climb over it, and each takes one
+#            hp off, so it falls and is a real gap
+
+REBUILD =: 15
+ROWS-FREE =:: [2, 22]
+defn forts-left(s): forts-of(s.levels.forts) - (count(s.forts) + count(s.lost))
+defn piece-at(aim): vector(int(clamp(floor((aim.0 + 64) / 8) 0 15)) int(clamp(round((-1 - aim.2) / 4.0) ROWS-FREE.0 ROWS-FREE.1)))
+# Nothing left to close there: the whole piece would stand in a rock.
+defn on-rock?(k): every?(\(_ == 0.0) mapcat(\(subvec(nth(GROUND (piece-row(k.1) + _)) (k.0 * 8) ((k.0 * 8) + 8))) [0 1]))
+defn fort-room?(s k): not(get(s.forts k)) && (forts-left(s) > 0) && not(on-rock?(k))
+
+# The walls are others now: the lanes look for their way again.
+defn replan(s):
+  p =: plan(s.forts)
+  =>: assoc(s "plan" p "tide" assoc(s.tide "climbed" mapv(\(vector(piece-x(_.0) piece-z(_.1))) p.climbed)) "climbs" p.climbed)
+
+defn put-fort(s k): if(fort-room?(s k) replan(assoc(s "forts" assoc(s.forts k hash-map("hp" fort-hp(s.levels.forts) "t" 0.0)))) s)
+# Taken back whole it can be put up at once; a broken one has to be mended first.
+defn take-fort(s k):
+  f =: get(s.forts k)
+  =>: if(f replan(assoc(s "forts" dissoc(s.forts k) "lost" if((f.hp < (0.9 * fort-hp(s.levels.forts))) conj(s.lost (REBUILD / 2)) s.lost))) s)
+defn build(s put take): cond(put put-fort(s piece-at(s.aim)) take take-fort(s piece-at(s.aim)) true s)
+
+# How many step over a climbed piece in this tick: the ranks that came to it.
+defn climbers(s k):
+  z =: piece-z(k.1)
+  slot =: slot-at(s.tide.march z)
+  =>: if((get(s.over k) == slot) 0 heads-near(get(s.tide.ranks slot) way-at(s.tide.way rank-z(s.tide.march slot)) lane(piece-x(k.0)) 4.6))
+defn wear(s full blasts dt k f):
+  x =: lane(piece-x(k.0))
+  z =: piece-z(k.1)
+  climbed =: some(\(_ == k) s.climbs)
+  burnt =: count(filter(\((hyp((_.0 - x) (_.1 - z)) < (_.2 + 3))) blasts))
+  hp =: f.hp - ((full * 0.12 * burnt) + if(climbed climbers(s k) 0))
+  =>: assoc(f "t" (f.t + dt) "hp" if(climbed hp min(full (hp + (full * 0.02 * dt)))))
+
+defn hold(s blasts dt):
+  s =: assoc(s "tide" assoc(s.tide "laid" if((s.n < 2) s.tide.laid [])) "lost" filterv(\(_ > 0) mapv(\(_ - dt) s.lost)))
+  if empty?(s.forts) && not(s.plan):
+    then: s
+    else:
+      full =: fort-hp(s.levels.forts)
+      all =: into({} mapv(\(vector(_.0 wear(s full blasts dt _.0 _.1))) s.forts))
+      down =: filterv(\(get(all _).hp <= 0) keys(all))
+      s2 =: assoc(s "forts" apply(dissoc all down) "over" into({} mapv(\(vector(_ slot-at(s.tide.march piece-z(_.1)))) s.climbs)))
+      s2 =:
+        if empty?(down):
+          then: s2
+          else: note(replan(assoc(s2 "lost" into(s.lost repeat(count(down) REBUILD)) "shake" max(s.shake 0.9) "booms" into(s.booms mapv(\(boom(piece-x(_.0) piece-z(_.1) 5 "fall")) down)))) "一塊擋牆被拆垮了")
+      =>: if(s2.plan lay(s2) s2)
+
+# The next rows of the new way are in force.
+defn lay(s):
+  p rows =: plan-on(s.plan)
+  way =: reduce(\(assoc(_1 _2.0 _2.1)) s.tide.way rows)
+  =>: assoc(s "plan" if((p.d > 127) nil p) "tide" assoc(s.tide "way" way "laid" vec(concat(s.tide.laid mapv(first rows)))))
+
+# ---- the bot's: one row from the sides to the middle, and then a second behind it ----
+
+PLACES =: vec(mapcat(fn([r] mapv(\(vector(_ r)) [0 15 1 14 2 13 3 12 4 11 5 10 6])) [8 13]))
+defn self-build(s):
+  k =: first(filter(partial(fort-room? s) PLACES))
+  =>: if(k put-fort(s k) s)
+
+# ---- drawing ----
+
+STONE =:: [0.2, 0.185, 0.17]
+STONE-B =:: [0.26, 0.24, 0.215]
+TIMBER =:: [0.24, 0.13, 0.06]
+SPIKE =:: [0.42, 0.44, 0.5]
+defn fort-parts():
+  =>:
+    vec:
+      concat:
+        box(0 1.2 0 3.95 1.2 0.75 STONE)
+        box(0 2.5 0 4.0 0.14 0.95 TIMBER)
+        box(0 0.35 0 4.0 0.35 1.0 STONE-B)
+        mapcat(\(box((-3.3 + (_ * 2.2)) 2.95 0 0.62 0.36 0.6 STONE-B)) range(4))
+        mapcat(\(box((-3.7 + (_ * 1.85)) 1.35 -0.95 0.16 1.35 0.16 TIMBER)) range(5))
+        mapcat(\(box((-2.8 + (_ * 1.85)) 0.95 -1.35 0.08 0.08 0.6 SPIKE)) range(4))
+defn fort-meshes(): vector(boxes-mesh("fort" fort-parts()))
+
+defn draw-fort(full k f):
+  part =: clamp((f.hp / full) 0 1)
+  x =: piece-x(k.0)
+  z =: piece-z(k.1)
+  # It comes out of the ground, and leans over the more it has lost.
+  rise =: 1 - pow((1 - min(1 (f.t * 3))) 3)
+  body =: hash-map("mesh" "fort" "pos" vector(x (-3.2 * (1 - rise)) z) "rot" vector((0.3 * (1 - part)) 0 0) "color" vector((0.6 + (0.4 * part)) (0.45 + (0.55 * part)) (0.4 + (0.6 * part))))
+  =>: if((part > 0.98) vector(body) vector(body
+        hash-map("mesh" "cube" "pos" vector(x 5 z) "scale" [6 0.34 0.1] "color" "#1a1310" "unlit" true)
+        hash-map("mesh" "cube" "pos" vector((x - (3 * (1 - part))) 5 (z + 0.08)) "scale" vector((6 * part) 0.22 0.1) "color" if((part > 0.4) [0.9 0.75 0.3] [1.6 0.3 0.15]) "unlit" true)))
+defn draw-forts(s):
+  full =: fort-hp(s.levels.forts)
+  k =: piece-at(s.aim)
+  ghost =: hash-map("mesh" "fort" "pos" vector(piece-x(k.0) 0.05 piece-z(k.1)) "color" if(fort-room?(s k) [0.5 2.2 0.9 0.6] [2.4 0.5 0.3 0.6]) "unlit" true)
+  =>: concat(mapcat(\(draw-fort(full _.0 _.1)) s.forts) if((s.build && not(get(s.forts k))) vector(ghost) []))
