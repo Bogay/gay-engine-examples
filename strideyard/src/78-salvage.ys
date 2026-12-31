@@ -14,9 +14,10 @@ BITE =: 7.2
 HEAPS =: 12
 MOUTH =:: [0, 1.1, 3.2]
 
-# Two free places near the dock town, off the road and the line, and far enough from the houses to turn round.
-defn roomy?(p): every?((fn [k] let([q turn2((k * 0.7854) 0 7)] not(built-on?((p.0 + q.0) (p.1 + q.1)) || on-road?((p.0 + q.0) (p.1 + q.1)) || on-rail?((p.0 + q.0) (p.1 + q.1))))) range(8))
-YARDS =: vec(take(EATERS filter(roomy? sort-by(\(hyp((_.0 - 0) (_.1 - 88))) for([x (range -48 49 16) z (range 22 111 11)] vector(x z))))))
+# Two places near the dock town, one on each side of the street, off the road and the line, and far enough from the houses to turn round.
+YARDS =:: [[-32, 110], [-24, 44]]
+# tests/salvage.ys asks this of them.
+defn roomy?(p): every?((fn [k] let([q turn2((k * 0.7854) 0 7)] not(built-on?((p.0 + q.0) (p.1 + q.1)) || on-road?((p.0 + q.0) (p.1 + q.1)) || on-rail?((p.0 + q.0) (p.1 + q.1)) || square-land?((p.0 + q.0) (p.1 + q.1))))) range(8))
 
 defn new-eater(hs n):
   at =: get(YARDS n)
@@ -46,13 +47,23 @@ defn train-near?(s u):
   comes =: (hyp((c.0 - x) (c.2 - z)) < 110) && (s.rail.v > 1)
   =>: (comes || some(\(hyp((_.0 - x) (_.2 - z)) < 15) s.rail.cars)) && on-rail?(x z) && not(on-rail?(u.x u.z))
 
+# It waits beside the road when, going on, it would come close to a truck that drives there. One that is on the road already goes on.
+defn truck-near?(s u):
+  way =: turn2(u.yaw 0 11)
+  meets =: (fn [o p]
+    let([wx (o.v * clojure::math/sin(p.3)) wz (o.v * clojure::math/cos(p.3)) rx (u.x - p.0) rz (u.z - p.2) vx (way.0 - wx) vz (way.1 - wz)
+         t clamp((- (((rx * vx) + (rz * vz)) / max(1 ((vx * vx) + (vz * vz))))) 0 1.8)]
+      ((abs(((rx * wz) - (rz * wx))) > (4.5 * o.v)) && (hyp((rx + (t * vx)) (rz + (t * vz))) < 6))))
+  near =: filter(\(alive?(_) && (_.v > 1) && (hyp((_.x - u.x) (_.z - u.z)) < 50)) s.trade.trucks)
+  =>: boolean(some((fn [o] some(partial(meets o) o.parts)) near))
+
 # Every THINK ticks: where to, whom to give way to, and whether it is stuck.
 defn plan(s u):
   heap =: if(((u.do == "home") || (u.do == "go")) if((u.bales < BALES) best-heap(s u) nil) nil)
   do =: cond(((u.do == "eat") || (u.do == "unload")) u.do heap "go" ((u.bales > 0) || (u.do == "go")) "back" true u.do)
   home =: get(YARDS u.n)
   moved =: hyp((u.x - u.was.0) (u.z - u.was.1))
-  slow =: if((((do == "go") || (do == "back")) && (moved < 0.8) && not(u.hold)) (u.slow + 1) 0)
+  slow =: if((((do == "go") || (do == "back")) && (moved < 0.8) && not(u.hold) && not(truck-near?(s u))) (u.slow + 1) 0)
   # Stuck behind something: for a while it goes another way.
   around =: if((slow > 5) 9 max(0 (u.round - 1)))
   aim =: if((do == "go") vector(heap.x heap.z) home)
@@ -70,6 +81,7 @@ defn roll-out(s u dt):
   parked =: (u.do == "home") || (u.do == "unload") || (u.do == "eat") || u.hold
   =>: cond(
         parked assoc(u "v" 0 "w" 0)
+        truck-near?(s u) assoc(u "v" (u.v * max(0 (1 - (dt * 6)))) "w" 0)
         close let([off facing(u vector(heap.x heap.z)) w clamp((off * 2.5) -1 1)] assoc(u "v" (u.v * max(0 (1 - (dt * 8)))) "yaw" wrap-angle(u.yaw + (w * dt)) "do" if((abs(off) < 0.06) "eat" "go") "t" 0))
         true drive-troop(s.heights s.town u nil dt))
 

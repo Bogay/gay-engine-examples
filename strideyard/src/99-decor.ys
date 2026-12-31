@@ -1,0 +1,67 @@
+!ys-0
+
+# What the towns put up only to be looked at: the square with its statue, the clock tower, strings of lamps over the street, the
+# makers' signs over their shops, a garden that floats behind the town, and far out what is left of a colossus.
+#
+# s.decor holds the statue ("draw", and "left": the parts of it that have no mesh yet), the "strings", and "hour", which the clock struck last.
+
+# ---- the strings of lamps ----
+
+# The street's houses stand in two rows of seven (HOMES in src/71-town.ys), and from each to the one across hangs a string of lamps,
+# as long as both have their second storey. They never move, so what is drawn is made once for the ground: "line" and "bulbs".
+BULBS =: 9
+defn hung?(s i): some(pos? drop((get(HOMES i).3 * get(HOMES i).4) get(s.town.houses i).hp))
+defn string-of(hs i):
+  a =: get(HOMES i)
+  b =: get(HOMES (i + 7))
+  from =: v3(a.0 (new-house(hs i a).at.1 + 6.6) (a.1 + (a.4 * 2.0) + 0.2))
+  to =: v3(b.0 (new-house(hs (i + 7) b).at.1 + 6.6) (b.1 - (b.4 * 2.0) - 0.2))
+  at =: (fn [u] v3-sub(v3-lerp(from to u) v3(0 (4.2 * u * (1 - u)) 0)))
+  =>: hash-map("a" i "b" (i + 7) "line" hash-map("ribbon" vec(mapcat(\(at((_ / 8.0))) range(9))) "width" 0.05 "color" "#20242c")
+        "bulbs" vec(mapcat(\(v3-sub(at(((_ + 0.5) / BULBS)) [0 0.16 0])) range(BULBS))))
+
+# ---- the statue: a mech of the game's own parts, all of one stuff ----
+
+STATUE-SET =:: {gun: torso, arm: claw, hands: 2, part: heavy, make: rock, lift: true}
+STATUE-SIZE =: 0.72
+PLINTH-UP =: 2.6
+BRONZE =:: [0.6, 0.86, 0.72]
+
+defn statue-of(hs):
+  bare =: merge({"mechs" [] "thrown" [] "heights" hs} hash-map("cam" {"dist" 1 "yaw" 0} "mode" BOX) STATUE-SET hash-map("make" house(STATUE-SET.make)))
+  =>: set-in-dock(first(rebuild(bare).mechs) SQUARE-AT.0 SQUARE-AT.1 3.14159265 hs)
+defn new-decor(hs):
+  m =: statue-of(hs)
+  =>: hash-map("hour" nil "strings" mapv(partial(string-of hs) range(7)) "m" m "left" vec(distinct(mapcat(with-kits mech-keys(m)))) "has" set([]) "draw" [])
+# A part without its colours, under a name of its own.
+defn cast-in(e): if(get(e "mesh-make") assoc(dissoc(e "colors") "mesh-make" str("cast-" get(e "mesh-make"))) nil)
+defn cast-draw(hs d):
+  at =: v3(SQUARE-AT.0 ground(hs SQUARE-AT.0 SQUARE-AT.1) SQUARE-AT.1)
+  up =: m4-mul(m4-compose(v3-add(at v3(0 PLINTH-UP 0)) [0 0 0] STATUE-SIZE) m4-translate(v3-scale(at -1)))
+  one =: \(hash-map("mesh" str("cast-" _.mesh) "matrix" m4-mul(up _.matrix) "color" BRONZE))
+  =>: mapv(one filterv(\(_.matrix && not(_.unlit) && contains?(d.has str("cast-" _.mesh))) draw-mech(hs d.m)))
+# One mesh in a tick, and when all are there it stands.
+defn step-statue(s):
+  d =: s.decor
+  key =: first(d.left)
+  if key:
+    then:
+      made-now =: filterv(some? mapv(cast-in build(key)))
+      d2 =: assoc(d "left" vec(rest(d.left)) "has" into(d.has mapv(\(get(_ "mesh-make")) made-now)))
+      =>: vec(cons(assoc(s "decor" if(empty?(d2.left) assoc(d2 "draw" cast-draw(s.heights d2)) d2)) made-now))
+    else: vector(s)
+
+# ---- the clock ----
+
+defn clock-up?(s): get(last(s.town.houses).hp 5) > 0
+# It strikes when an hour is full, louder the nearer one is.
+defn strike-hour(s):
+  hour =: int((s.weather.hour * 24))
+  far =: hyp((s.cam.at.0 - CLOCK-ROW.0) (s.cam.at.2 - CLOCK-ROW.1))
+  loud =: 0.5 * max(0 (1 - (far / 130)))
+  =>: vector(assoc-in(s ["decor" "hour"] hour) if((s.decor.hour && (s.decor.hour != hour) && not(s.weather.goal) && clock-up?(s) && (loud > 0.02)) hash-map("sound" "chime" "pitch" 0.5 "volume" loud) nil))
+
+defn step-decor(s dt):
+  a =: step-statue(s)
+  b =: strike-hour(first(a))
+  =>: vec(cons(first(b) concat(rest(a) filter(some? rest(b)))))
