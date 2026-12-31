@@ -70,7 +70,7 @@ scout is from 青雀精工 and marks the other mech, and the mite from 蛻殼生
 yard stand nine rocks of six-sided columns, some with crystals on top. Left to itself the mech does the whole round: it drills a rock down piece by piece
 until the hopper is full, walks to the smelter by the dock town, and empties it there. Ore becomes steel for the town and coins for you, more of them when
 steel is short; crystals are kept. Click a rock or the smelter to send it there, or press E for the nearest rock (the smelter, once the hopper is
-full); W A S D takes over at any moment. A rock grows back after a while.
+full or the lamps in the ground round it are green); W A S D takes over at any moment. A rock grows back after a while.
 
 Small silicon creatures live round those rocks and eat them. Folded up, one is a stone among stones; opened, it is a bunch of dark columns that walks on
 five blades. A hopper with ore in it wakes them: they gather round the mech, and now and then one jumps on its back and makes off with a piece. Feet and
@@ -228,6 +228,8 @@ makers side by side: put one together from the pieces of several there and take 
   `tests/tale.ys` plays it to its last goal; the other tests begin with `to-yard`.
 - `src/99-bore.ys` is the small machine's drill and hoppers, which of its tools there are (`KITS`, `kit-of`, `put-kit`) and the shop where a new game buys them (`TOOLS`, `s.purse.tools`).
   Rocks, pieces and the smelter are those of `src/89-mine.ys`. `src/99-bore-view.ys` is how tools, shop and card look. `tests/bore.ys` drills, sells and buys.
+- `src/99-near.ys` shows from where a load can be dropped at the smelter, the sawmill and the field's store: a ring of lamps, amber as you come and green inside, the same
+  on the small machine's dashboard, and a pot that comes down to you. `drops-here?` is what both the lamps and E go by. `tests/near.ys` stands on both sides of the rings.
 - `src/99-keep.ys` is the save: `tale-kept` is what goes into the slot `tale`, `known-tale` checks and mends what comes out of it, and `keep-tale` says when it is written.
   `tests/keep.ys` sends a game through it, and slots that are broken.
 - `src/99-share.ys` packs a scheme with the engine's `creation` plugin and opens one. `known-paint` checks what is in it, and what this machine has no part for is left
