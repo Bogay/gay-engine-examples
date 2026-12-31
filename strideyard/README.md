@@ -10,7 +10,9 @@ Sliders change their weight, stride, tempo and stance; buttons swap their parts 
 
 The title has two doors. 新遊戲 begins a game: the player owns one rusty small machine and no money, a button is there only for what they own, and one
 line at the top says what to do next, with a light that stands at the place. Nothing works by itself there: one order (a click, or E) is one tree or one way to the sawmill. V looks at the machine from outside and
-back from the seat. A day takes forty minutes, and in the first hour no sand comes. It is a beginning: more goals follow, and nothing is saved yet.
+back from the seat. A day takes forty minutes, and in the first hour no sand comes.
+It is saved by itself, every ten seconds and whenever a goal is reached or something is bought: 繼續 at the title goes on with what the player owned, where they were. The trees and rocks
+are as at the start again. A new game takes the place of the one that is kept, and asks once more before it does.
 試玩場 is the yard with everything in it, as the rest of this page tells it.
 
 W A S D walks, 1 2 3 pick the legs, 4 is the centipede, 5 the heavy box and 6 shows
@@ -220,6 +222,8 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/99-tale.ys` is the title and the new game: `to-tale` makes its first state, `TALE-KEYS` are the only keys it has, and `GOALS` is what the line at the top
   goes through (`reached?`, `goal-says`, `goal-place`). In the yard with everything `s.tale` is nil. `src/99-tale-view.ys` has its buttons, the line and the mark.
   `tests/tale.ys` plays it to its last goal; the other tests begin with `to-yard`.
+- `src/99-keep.ys` is the save: `tale-kept` is what goes into the slot `tale`, `known-tale` checks and mends what comes out of it, and `keep-tale` says when it is written.
+  `tests/keep.ys` sends a game through it, and slots that are broken.
 - `src/99-share.ys` packs a scheme with the engine's `creation` plugin and opens one. `known-paint` checks what is in it, and what this machine has no part for is left
   out. A file that wasn't changed goes on as it came, and a changed one says what it was made from. `tests/share.ys` sends one there and back.
 - `src/88-ears.ys` leaves one loud bang of many at once; `buses` in `config()` turns the rest down, so a battle stays under what speakers take.
