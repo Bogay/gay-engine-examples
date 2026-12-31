@@ -89,7 +89,8 @@ so does a click on one; close by, a card shows a coat of the house's paint, a ch
 bought once can be put on and taken off for nothing, and every machine you drive wears it.
 
 Across the street is a booth where a mech has its paint changed. Hull, arms, legs and gun each get a colour out of twelve and a surface: rust, camouflage,
-carbon fibre, stripes or bare steel. What is picked shows at once, and is paid for afterwards; walking out leaves it as it was.
+carbon fibre, stripes or bare steel. A colour goes over the whole part (整片), or takes the place of one of the three that its maker used: main (主色), second (副色) and accent (點綴), which
+is also the colour of what glows. What is picked shows at once, and is paid for afterwards; walking out leaves it as it was.
 
 0 calls the battleship that the yard was dug for, 330 metres of it, and sends it away again. The hull is rock's, the guns wren's and the
 engines drift's; its stern was never finished, and the insects have a nest in it. It hovers on six engines and banks into
@@ -206,7 +207,8 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/36-mall-plan.ys` says where the makers' street and its shops are, `src/99-mall.ys` is what they sell and how a visit goes, and `src/99-mall-view.ys` how
   shops, paint and trims look. What is owned and worn lies in the purse (`s.purse.owns`, `s.purse.wears`). `tests/mall.ys` walks there and buys.
 - `src/99-paint.ys` is the paint booth. A paint scheme is plain data by kind of part (`{"legs" {"color" "red" "surface" "carbon"}}`), so it fits any mech; `known-paint`
-  takes out what this game doesn't know. `tests/paint.ys` has one tried, paid for and left.
+  takes out what this game doesn't know. The shader `three-colors` finds the maker's three colours in a mesh by what they are (`OLD-COLORS`) and puts the player's in
+  their place, so a mesh is never made again for a colour. `tests/paint.ys` has one tried, paid for and left.
 - `src/88-ears.ys` leaves one loud bang of many at once; `buses` in `config()` turns the rest down, so a battle stays under what speakers take.
 - `src/99-board.ys` is getting in and out: one number says how far the pilot is on the way, and the hands and knees are told where to be, so the soles are always on
   the finger that carries them. `ROOFS` says for every body where the hatch, the davit and the way down are. `src/99-board-view.ys` is how the pilot walks, holds on
