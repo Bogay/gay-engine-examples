@@ -1,0 +1,242 @@
+!ys-0
+
+# The small machine's third tool: a crane that builds outposts. At the smelter it folds steel into packs and stacks them on its back. At a
+# lot it stands outside, and the tip of the crane takes a pack and sends it over on a beam to where a block is missing, where it
+# unfolds. Blocks go up in the order of LOT-ROWS (src/37-base-plan.ys), from the ground up, so a hole shot in a wall is only the next
+# block to set. Until it is fixed, a block is a thing on a beam, and is back on the rack when the work is left.
+# When its core and two of its towers stand, their guns keep raiders away.
+
+CRANE-PACKS =: 4
+# What is left to the town, whose own machine and trucks need steel too.
+STEEL-LEFT =: 8
+SETTING =: 2.7
+# When in the setting the pack leaves the rack, arrives, and has unfolded.
+PACK-OFF =: 0.45
+PACK-THERE =: 1.5
+CRANE-SPOT =: vector(SMELTER-AT.0 SMELTER-AT.1 (SMELTER-R + 2.6))
+# The crane, seen from the body: where it turns, and how long its two halves are.
+CRANE-ROOT =:: [0, 2.3, -0.82]
+CRANE-ARM =: 2.0
+# How far from the middle of a lot a big mech is kept, so that its feet come down outside of the walls.
+BIG-OFF =: LOT-R + 3
+OWN-GUN =:: {range: 75, wait: 2.2, blast: 1.2, long: 2.7, quick: 1.6}
+
+defn new-crane(): hash-map("on" false "lot" nil "order" nil "job" nil "act" nil "rack" 0 "fly" [] "pour" 0 "tip" [0 2.6 1.1] "set" 0 "guns" vec(for([k range(count(LOTS)) g LOT-GUNS] vector(lot-yaw(k) 0 1 0))))
+
+# ---- the lots ----
+
+BASE-FROM =: count(HOMES) + count(FORT)
+defn lot-houses(k): range((BASE-FROM + (k * count(LOT-ROWS))) (BASE-FROM + ((k + 1) * count(LOT-ROWS))))
+defn lot-gap(s k): first(filter(\(some?(first-gap(get(s.town.houses _)))) lot-houses(k)))
+defn lot-begun?(s k): some(\(some(pos? get(s.town.houses _).hp)) lot-houses(k))
+defn lot-count(s k): apply(+ map(\(count(filter(pos? get(s.town.houses _).hp))) lot-houses(k)))
+defn lot-size(s k): apply(+ map(\(count(get(s.town.houses _).hp)) lot-houses(k)))
+defn lot-far(m k): hyp((get(LOTS k).x - m.x) (get(LOTS k).z - m.z))
+defn lot-mid(s k): let([l get(LOTS k)] v3(l.x ground(s.heights l.x l.z) l.z))
+defn nearest-open(s m ks): let([open filterv(\(some?(lot-gap(s _))) ks)] if(empty?(open) nil apply(min-key partial(lot-far m) open)))
+# On new ground what was built stands where it stood.
+defn base-kept(old new):
+  hp =: (fn [n] get(old.houses n).hp)
+  =>: town-of(assoc(new "houses" vec(map-indexed((fn [n h] if((h.town == BASE-TOWN) assoc(h "hp" hp(n)) h)) new.houses))) vector(BASE-TOWN))
+
+# ---- which tool, and what it is to do ----
+
+defn craning?(s): s.crane.on && worker?(first(s.mechs))
+defn wooding?(s): not(s.farm.on) && not(s.crane.on)
+defn steel-here(s): get-in(s.trade.stock [0 0])
+defn steel-for-it?(s): steel-here(s) >= (STEEL-LEFT + BRICKS)
+defn crane-load(c): c.rack + count(c.fly)
+
+# The lot it is at: the one it was told, then the one it was at, then any that is begun and lacks something, then the nearest.
+defn goal-lot(s m):
+  c =: s.crane
+  mine =: filterv(partial(lot-begun? s) range(count(LOTS)))
+  =>: cond((c.lot && lot-gap(s c.lot)) c.lot seq(mine) nearest-open(s m mine) true nearest-open(s m range(count(LOTS))))
+defn put-job(s k):
+  n =: lot-gap(s k)
+  =>: if(n hash-map("do" "set" "lot" k "n" n "i" first-gap(get(s.town.houses n))) nil)
+defn fetch-on?(s job): job && (job.do == "fetch") && (seq(s.crane.fly) || ((s.crane.rack < CRANE-PACKS) && (steel-for-it?(s) || (s.crane.rack == 0))))
+defn crane-valid?(s o): cond(nil?(o) false (o.do == "fetch") boolean(fetch-on?(s o)) true some?(lot-gap(s o.lot)))
+defn next-crane(s k): cond(fetch-on?(s s.crane.job) s.crane.job nil?(k) nil (s.crane.rack == 0) {"do" "fetch"} true put-job(s k))
+
+# As set-wood-job (src/95-worker.ys).
+defn set-crane-job(s led):
+  if not(craning?(s)):
+    then: if(s.crane.job assoc(s "crane" assoc(s.crane "job" nil "order" nil)) s)
+    else:
+      m =: first(s.mechs)
+      c =: s.crane
+      on =: not(m.down) && not(led)
+      order =: if((on && crane-valid?(s c.order)) c.order nil)
+      job =: cond(not(on) nil c.act c.job order if((order.do == "fetch") order next-crane(s order.lot)) s.auto next-crane(s goal-lot(s m)) true nil)
+      =>: assoc(s "crane" assoc(c "order" order "job" job "act" if(on c.act nil)))
+
+# ---- the way there ----
+
+# It works from a ring round the lot, on the side where the block is.
+defn work-bearing(s m job):
+  l =: get(LOTS job.lot)
+  p =: block-at(get(s.town.houses job.n) job.i)
+  own =: clojure::math/atan2((m.x - l.x) (m.z - l.z))
+  side =: clojure::math/atan2((p.0 - l.x) (p.2 - l.z))
+  =>: if((hyp((p.0 - l.x) (p.2 - l.z)) < 6.5) own (side + clamp(wrap-angle(own - side) -1.2 1.2)))
+defn on-spot?(s m job):
+  l =: get(LOTS job.lot)
+  own =: clojure::math/atan2((m.x - l.x) (m.z - l.z))
+  =>: (abs((lot-far(m job.lot) - WORK-R)) < 1.5) && (abs(wrap-angle(work-bearing(s m job) - own)) < 0.08)
+defn block-of(s job): block-at(get(s.town.houses job.n) job.i)
+defn crane-way(s m):
+  c =: s.crane
+  job =: c.job
+  =>: cond(
+        nil?(job) nil
+        c.act vector(m [0 0] block-of(s job))
+        (job.do == "fetch") way-to(m CRANE-SPOT 1)
+        (lot-far(m job.lot) > (WORK-R + 3)) way-to(m vector(get(LOTS job.lot).x get(LOTS job.lot).z (WORK-R + 0.5)) 1)
+        true ring-way(s m job))
+defn ring-way(s m job):
+  l =: get(LOTS job.lot)
+  d =: max(0.1 lot-far(m job.lot))
+  out =: vector(((m.x - l.x) / d) ((m.z - l.z) / d))
+  off =: wrap-angle(work-bearing(s m job) - clojure::math/atan2(out.0 out.1))
+  # Along the ring as far as the bearing says, and back to it when it has come off it.
+  along =: clamp((off * 4) -1 1)
+  back =: clamp((WORK-R - d) -1 1)
+  want =: vector(((out.1 * along) + (out.0 * back)) (((- out.0) * along) + (out.1 * back)))
+  n =: max(1 hyp(want.0 want.1))
+  =>: if(on-spot?(s m job) vector(m [0 0] block-of(s job)) vector(m vector((want.0 / n) (want.1 / n)) if((abs(off) < 0.3) block-of(s job) nil)))
+
+# ---- a tap and the keys ----
+
+defn told-crane(s o): assoc(s "crane" assoc(s.crane "order" o "lot" if(o.lot o.lot s.crane.lot)) "manual" false "target" nil "throttle" 0 "lock" false)
+defn tap-crane(s x y):
+  ray =: cam3-ray(camera(s) x y SW SH)
+  off =: (fn [k] let([p lot-mid(s k)] near-line(ray p.0 (p.1 + 2) p.2)))
+  k =: apply(min-key off range(count(LOTS)))
+  =>: cond(
+        s.crane.act vector(s true)
+        (near-line(ray SMELTER-AT.0 (s.mine.floor + 2) SMELTER-AT.1) < 5) vector(told-crane(s {"do" "fetch"}) true)
+        ((off(k) < 11) && lot-gap(s k)) vector(told-crane(s hash-map("do" "build" "lot" k)) true)
+        true vector(s false))
+defn crane-commands(s ui in):
+  k =: nearest-open(s first(s.mechs) range(count(LOTS)))
+  =>: cond(
+        s.crane.act s
+        ui-clicked?(ui "fetch") told-crane(s {"do" "fetch"})
+        (asked?(ui in "build" "e") && k) told-crane(s hash-map("do" "build" "lot" k))
+        true s)
+
+# ---- the work itself ----
+
+defn begin-crane(s m):
+  c =: s.crane
+  job =: c.job
+  ready =: job && (job.do == "set") && (c.rack > 0) && on-spot?(s m job)
+  yaw =: if(ready let([p block-of(s job)] bearing-to(m vector(p.0 p.2))) 0)
+  =>: if((ready && (abs(wrap-angle(yaw - m.head)) < 0.35) && (hyp(m.vx m.vz) < 0.3)) assoc(s "crane" assoc(c "act" hash-map("t" 0))) s)
+
+# A place on the rack, seen from the body.
+defn pack-place(i): v3(0 (1.05 + (0.13 * i)) -1.36)
+# Where the tip of the crane wants to be, seen from the body.
+defn tip-goal(c):
+  t =: get(c.act "t")
+  =>: cond((seq(c.fly) || (t && (t < PACK-OFF))) v3-add(pack-place(c.rack) [0 0.75 0]) t [0 4.0 1.9] true [0 2.6 1.1])
+defn tip-at(m c): m4-apply(turret-mat(m) c.tip)
+
+# Where a pack is on its way: [its middle, its turn, how wide it is (1 is a whole block), how far it has unfolded].
+defn pack-pose(s m):
+  c =: s.crane
+  h =: get(s.town.houses c.job.n)
+  at =: v3-sub(block-of(s c.job) v3(0 (STOREY / 2) 0))
+  t =: c.act.t
+  from =: m4-apply(turret-mat(m) pack-place((c.rack - 1)))
+  k =: smooth(clamp(((t - PACK-OFF) / (PACK-THERE - PACK-OFF)) 0 1))
+  tip =: v3-sub(tip-at(m c) [0 0.35 0])
+  p =: if((k < 0.3) v3-lerp(from tip (k / 0.3)) v3-lerp(tip v3-add(at [0 0.2 0]) ((k - 0.3) / 0.7)))
+  # It comes down on its place from above, over what stands in front of it.
+  over =: v3(0 (9 * max(0 (k - 0.3)) * (1 - k)) 0)
+  =>: vector(v3-add(p over) (m.head + (wrap-angle((h.turn - m.head)) * k)) lerp(0.2 1 smooth(((k - 0.25) / 0.75))) smooth(clamp(((t - PACK-THERE) / (SETTING - PACK-THERE)) 0 1)))
+
+# One tick of it: [state sounds...].
+defn crane-on(s dt):
+  c =: s.crane
+  t =: c.act.t + dt
+  job =: c.job
+  h =: get(s.town.houses job.n)
+  now =: \((c.act.t < _) && (t >= _))
+  if (t < SETTING):
+    then: vector(assoc(s "crane" assoc(c "act" hash-map("t" t))) if(now(PACK-OFF) {"sound" "whoosh" "volume" 0.3 "pitch" 0.8} if(now(PACK-THERE) {"sound" "creak" "volume" 0.35 "pitch" 1.3} nil)))
+    else:
+      # What it was to stand on may have been shot away meanwhile.
+      flat =: h.nx * h.nz
+      held =: (job.i < flat) || (get(h.hp (job.i - flat)) > 0)
+      s2 =: if(held block-up(s job.n job.i) lets-fall(s block-of(s job) h.coat))
+      =>: vector(assoc(s2 "crane" assoc(c "act" nil "job" nil "rack" (c.rack - 1) "set" (c.set + if(held 1 0)))) {"sound" "thump" "volume" 0.6 "pitch" 0.7})
+defn drop-crane(s): if(s.crane.act assoc(s "crane" assoc(s.crane "act" nil "job" nil)) s)
+
+# ---- folding steel ----
+
+# One pack after another comes out of the smelter and flies to the rack.
+defn fold-steel(s m dt):
+  c =: s.crane
+  at-it =: craning?(s) && c.job && (c.job.do == "fetch") && (hyp((CRANE-SPOT.0 - m.x) (CRANE-SPOT.1 - m.z)) < (CRANE-SPOT.2 + 1))
+  give =: at-it && (c.pour <= 0) && (crane-load(c) < CRANE-PACKS) && steel-for-it?(s)
+  moved =: mapv(\(_ + (dt / 0.8)) c.fly)
+  there =: count(filter(\(_ >= 1) moved))
+  left =: filterv(\(_ < 1) moved)
+  c2 =: assoc(c "fly" if(give conj(left 0) left) "rack" (c.rack + there) "pour" if(give 0.55 max(0 (c.pour - dt))))
+  =>: if((empty?(c.fly) && not(give) && (c.pour <= 0)) vector(s)
+        vector(assoc(s "crane" c2 "trade" if(give update-in(s.trade ["stock" 0 0] \(_ - BRICKS)) s.trade)) if((there > 0) {"sound" "thump" "volume" 0.3 "pitch" 1.5} nil)))
+
+# ---- the guns of an outpost ----
+
+# Its gun stands on tower g (of LOT-GUNS) of lot k, or nil while that or the core lacks a block.
+defn own-gun(s k g):
+  at =: BASE-FROM + (k * count(LOT-ROWS))
+  whole =: \(every?(pos? get(s.town.houses (at + _)).hp))
+  row =: get(LOT-GUNS g)
+  =>: if((whole(row) && whole(LOT-HEART)) v3-add(roof-of(get(s.town.houses (at + row))) [0 1.3 0]) nil)
+defn own-goal(s p):
+  foe =: if((s.foe && not(s.foe.down)) vector(chest(s.foe)) [])
+  near =: filterv(\((v3-dist(_ p) < OWN-GUN.range) && seen-from?(s p.0 p.2 _ OWN-GUN.range)) concat(foe map(body-at troops-of(s 1))))
+  =>: if(empty?(near) nil apply(min-key \(v3-dist(_ p)) near))
+defn own-guns(s dt):
+  k =: OWN-GUN
+  one =: (fn [i g] let([p own-gun(s quot(i 2) mod(i 2)) goal if(p own-goal(s p) nil)]
+                    if(goal small-gun(g p goal k.long FORT-LOW k.quick (k.wait * (0.8 + (0.4 * share01((s.t + i))))) some-miss(s.t i 3) (fn [a b] true) dt) vector(if(p swivelled(g lot-yaw(quot(i 2)) 0 0.5 dt) g) nil))))
+  turns =: vec(map-indexed(one s.crane.guns))
+  fired =: vec(keep(second turns))
+  =>: vector(assoc(s "crane" assoc(s.crane "guns" mapv(first turns)) "shells" if(empty?(fired) s.shells vec(concat(s.shells map(\(assoc(fort-shell(_.at _.to k.blast 130 "rock") "side" 0)) fired)))))
+        if(empty?(fired) nil {"sound" "shot" "pitch" 1.2 "volume" 0.35}))
+# What raiders may shoot at: the core, and what carries a gun.
+defn base-marks(s): if(empty?(get(s.town.draw BASE-TOWN)) [] marks-of-base(s))
+defn marks-of-base(s):
+  up =: filterv(\(stands?(get(s.town.houses _) 0)) for([k range(count(LOTS)) r cons(LOT-HEART LOT-GUNS)] (BASE-FROM + (k * count(LOT-ROWS)) + r)))
+  =>: mapv(\(vector(str("base" _) block-at(get(s.town.houses _) 0) 2)) up)
+
+# ---- a tick later: [state sounds...] ----
+
+# The small machine can't walk through a wall, and the big ones keep off a lot where something stands.
+defn off-walls(s m):
+  if worker?(m):
+    then: let([p beside-houses(s.town m.x m.z 1.3)] if(((p.0 == m.x) && (p.1 == m.z)) m moved-by(m vector((p.0 - m.x) (p.1 - m.z)))))
+    else:
+      near =: filterv(\((lot-far(m _) < (BIG-OFF + 2.6)) && lot-begun?(s _)) range(count(LOTS)))
+      =>: reduce(\(off-one(_1 vector(get(LOTS _2).x get(LOTS _2).z BIG-OFF))) m near)
+
+defn step-builder(s0 dt):
+  s =: if((long?(s0.mode) || (empty?(get(s0.town.draw BASE-TOWN)) && not(worker?(first(s0.mechs))))) s0 assoc(s0 "mechs" mapv(partial(off-walls s0) s0.mechs)))
+  m =: first(s.mechs)
+  guns =: if(empty?(get(s.town.draw BASE-TOWN)) vector(s nil) own-guns(s dt))
+  folded =: fold-steel(first(guns) m dt)
+  s =: first(folded)
+  heard =: vector(second(guns) second(folded))
+  if not(craning?(s)):
+    then: vec(cons(s filter(some? heard)))
+    else:
+      s =: if((s.crane.job && not(s.crane.act) && not(m.down)) begin-crane(s m) s)
+      m =: assoc(with-hands(s m nil dt) "kit" "crane")
+      c =: s.crane
+      s =: assoc(s "mechs" assoc(s.mechs 0 m) "crane" assoc(c "tip" v3-lerp(c.tip tip-goal(c) min(1 (dt * 6)))))
+      worked =: if(s.crane.act crane-on(s dt) vector(s))
+      =>: vec(concat(vector(first(worked)) filter(some? conj(heard get(worked 1)))))

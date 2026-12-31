@@ -9,7 +9,7 @@ BLOCK =: 4
 STOREY =: 3.2
 # What a block can bear. A fuel tank bears little and blows up.
 BEARS =:: {shop: 3, room: 3, top: 3, hut: 1.5, hall: 3.5, roof: 2.5, frame: 2, cistern: 2, stack: 4, mouth: 4, fuel: 1.6, green: 1, silo: 3, dome: 3, mill: 3, pump: 3,
-  wall: 6, rampart: 5, door: 5, bastion: 6, parapet: 5, vault: 5, brace: 1.5, core: 8, lid: 6, hold: 5, mast0: 6, mast1: 5, mast2: 4, mast3: 4}
+  wall: 6, fence: 4, rampart: 5, door: 5, bastion: 6, parapet: 5, vault: 5, brace: 1.5, core: 8, lid: 6, hold: 5, mast0: 6, mast1: 5, mast2: 4, mast3: 4}
 
 # [x, z, turn, blocks across, blocks deep, storeys, what it is, colour, which town (0 when left out)]
 HOMES =::
@@ -61,8 +61,10 @@ HOMES =::
 - [201, -143, 1.57, 3, 2, 2, flats, 3, 2]
 - [224, -150, 1.57, 2, 2, 2, hall, 1, 2]
 - [186, -138, 0.0, 1, 1, 7, chimney, 2, 2]
-# The outpost is built of the same blocks (src/33-fort-plan.ys): towns 4 to 6 are its ring, its keep and its masts.
-STREET =: vec(concat(HOMES FORT))
+# The outpost is built of the same blocks (src/33-fort-plan.ys): towns 4 to 6 are its ring, its keep and its masts. Town 7 is what the
+# player builds (src/37-base-plan.ys).
+STREET =: vec(concat(HOMES FORT BASE))
+defn of-fort?(h): (h.town > 3) && (h.town < 7)
 # Where the street is.
 TOWN-MID =:: [0, 68]
 # What tints the plates of a house.
@@ -84,6 +86,8 @@ defn block-kind(h n c y):
         "bastion" if((y == (tall - 1)) "parapet" "bastion")
         "keep" cond((y == 0) "vault" (y == 3) "lid" (c == 4) "core" even?(c) "vault" true "brace")
         "hold" "hold"
+        "fence" "fence"
+        "heart" get(["vault" "core" "lid"] y)
         "mast" str("mast" y)
         "mill" if((y == (tall - 1)) "mill" "stack")
         cond((y == 0) "shop" (y < (tall - 1)) "room" ((frac(rnd01((n * 31) + c)) < 0.35) && (tall > 2)) "hut" true "top"))
@@ -97,7 +101,7 @@ defn new-house(hs n h):
   kinds =: vec(for([y range(h.5) c range(flat)] block-kind(h n c y)))
   =>: hash-map("at" v3(h.0 (low - 0.1) h.1) "turn" h.2 "nx" h.3 "nz" h.4 "ny" h.5 "coat" get(COATS h.7) "kinds" kinds "hp" mapv(\(if(((get(h 8) || 0) > 3) 0 get(BEARS _))) kinds) "r" hyp(wide deep) "town" (get(h 8) || 0))
 
-defn new-town(hs): town-of(hash-map("houses" vec(map-indexed(partial(new-house hs) STREET)) "pieces" [] "rubble" [] "struck" vec(repeat(7 -99)) "draw" vec(repeat(7 [])) "ward" nil) [0 1 2 3])
+defn new-town(hs): town-of(hash-map("houses" vec(map-indexed(partial(new-house hs) STREET)) "pieces" [] "rubble" [] "struck" vec(repeat(8 -99)) "draw" vec(repeat(8 [])) "ward" nil) [0 1 2 3])
 
 # On new ground the houses stand up again.
 # What stands is drawn from four lists: one for each town and one for the rubble, and only those that `changed` are made anew.
@@ -184,12 +188,14 @@ defn step-town(s dt):
   t =: s.town
   hs =: s.heights
   walkers =: s.mechs
-  bodies =: filter(\(seq(get(PLACES town-key(_.x _.z)))) walkers)
-  stamps =: stamps-of(s)
+  # The small machine is not heavy enough to break a wall: it is kept out of the houses (src/98-crane.ys).
+  heavy-ones =: filterv(\(not(worker?(_))) walkers)
+  bodies =: filter(\(seq(get(PLACES town-key(_.x _.z)))) heavy-ones)
+  stamps =: if((count(heavy-ones) == count(walkers)) stamps-of(s) filterv(\(_.2 != 0) stamps-of(s)))
   strikes =: vec(concat(map(blow-of s.bursts) map(stamp-blow filter(\(seq(get(PLACES town-key(_.0.0 _.0.2)))) stamps)) map(body-blow bodies)))
   # What lies about is kicked by every foot, also where no house is near.
   blows =: if((empty?(t.pieces) && empty?(t.rubble)) strikes vec(concat(map(blow-of s.bursts) map(stamp-blow stamps) map(body-blow walkers))))
-  done =: if(empty?(strikes) [] mapv(\(hit-house(warded(t strikes _) _)) t.houses))
+  done =: if(empty?(strikes) [] mapv(\(if(empty?(get(t.draw _.town)) vector(_ [] []) hit-house(warded(t strikes _) _))) t.houses))
   hurt =: filterv(\((count(_.1) + count(_.2)) > 0) done)
   broken =: vec(mapcat((fn [d] mapcat(partial(bits-of d.0 strikes) d.1)) hurt))
   fallen =: vec(mapcat((fn [d] map(partial(whole-of d.0 strikes) d.2)) hurt))
