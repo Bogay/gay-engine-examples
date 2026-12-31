@@ -22,7 +22,8 @@ defn tale-kept(s):
         "purse" hash-map("coins" p.coins "crystals" p.crystals "owns" vec(sort(keys((p.owns || {})))) "wears" (p.wears || {}) "found" vec(sort(keys((p.found || {})))) "paint" (p.paint || {}) "from" if((from && (count(from) < FROM-MOST)) from nil))
         "signed" select-keys((s.signed || {}) ["title" "author" "license"])
         "mech" vector(tenth(m.x) tenth(m.z) tenth(wrap-angle(m.yaw))) "pilot" if((walks?(s) && not(s.crew.ride)) vector(tenth(s.crew.at.0) tenth(s.crew.at.2)) nil) "aboard" boolean(aboard?(s))
-        "rack" mapv(\(_.size) s.wood.rack) "logs" s.wood.sold "hour" tenth((s.weather.hour * 100)) "calm" int(s.weather.next))
+        "tools" vec(sort(keys((p.tools || {})))) "kit" kit-of(s) "load" vec(load-of(s)) "ores" s.mine.sold
+        "rack" mapv(\(_.size) s.wood.rack) "logs" s.wood.sold "crate" s.farm.crate "crops" s.farm.sold "hour" tenth((s.weather.hour * 100)) "calm" int(s.weather.next))
 
 # ---- what may be trusted of it ----
 
@@ -46,9 +47,13 @@ defn known-tale(d):
   if (map?(d) && (get(d "version") == 1)):
     then:
       by =: map-of(d.signed)
+      tools =: into({} mapv(\(vector(_ true)) filter(\(some((fn [t] (t.0 == _)) TOOLS)) list-of(d.tools))))
+      owner =: hash-map("tale" {} "purse" hash-map("tools" tools))
       =>: hash-map("goal" if((d.goal == "end") "end" (first(filter(\(get(GOALS _) == d.goal) range(count(GOALS)))) || 0))
             "purse" known-purse(d.purse) "signed" into({} filter(\(string?(_.1) && (count(_.1) < 100)) select-keys(by ["title" "author" "license"])))
             "mech" (known-place(d.mech -66 66) || STARTS-AT.mech) "pilot" known-place(d.pilot -400 400) "aboard" boolean(d.aboard)
+            "tools" tools "kit" if(has-kit?(owner d.kit) d.kit "bore") "load" vec(take(hopper-most(assoc(owner "mechs" [{"kind" "work"}])) filter(\((_ == "ore") || (_ == "gem")) list-of(d.load)))) "ores" int(in-range(d.ores 0 9999999 0))
+            "crate" vec(take(IN-CRATE filter(\(some?(get(CROPS _))) list-of(d.crate)))) "crops" int(in-range(d.crops 0 9999999 0))
             "rack" vec(take(ON-RACK mapv(\(clamp(_ 0.5 2)) filter(number? list-of(d.rack))))) "logs" int(in-range(d.logs 0 9999999 0))
             "hour" (in-range(d.hour 0 99.9 30) / 100.0) "calm" in-range(d.calm 0 TALE-CALM 600))
     else: nil
@@ -63,15 +68,17 @@ defn from-slot(s0):
   s =: to-tale(s0)
   hs =: s.heights
   m =: set-in-dock(first(s.mechs) k.mech.0 k.mech.1 (get(k.mech 2) || 0) hs)
-  s =: assoc(s "mechs" vector(m) "purse" k.purse "signed" k.signed "tale" assoc(s.tale "goal" if((k.goal == "end") count(GOALS) k.goal))
+  s =: assoc(s "mechs" vector(m) "purse" assoc(k.purse "tools" k.tools) "signed" k.signed "tale" assoc(s.tale "goal" if((k.goal == "end") count(GOALS) k.goal))
+         "gear" assoc(s.gear "mine" k.load) "mine" assoc(s.mine "sold" k.ores) "farm" assoc(s.farm "crate" k.crate "sold" k.crops)
          "wood" assoc(s.wood "rack" mapv(\(hash-map("size" _)) k.rack) "sold" k.logs) "weather" assoc(s.weather "hour" k.hour "next" k.calm))
+  s =: put-kit(s k.kit)
   at =: k.pilot || vector((m.x + 3) (m.z + 3))
   =>: if(k.aboard
         assoc(in-there(s) "cam" assoc(s.cam "at" v3(m.x m.y m.z) "yaw" (m.yaw + 3.14159)))
         assoc(s "crew" assoc(s.crew "at" v3(at.0 stand-high(s at.0 at.1) at.1)) "cam" assoc(s.cam "at" v3(at.0 (ground(hs at.0 at.1) + 1.5) at.1))))
 
 # What has to be on the disk at once.
-defn keep-now?(was new): not(was) || (was.goal != new.goal) || (get-in(was ["purse" "owns"]) != new.purse.owns) || (get-in(was ["purse" "paint"]) != new.purse.paint)
+defn keep-now?(was new): not(was) || (was.tools != new.tools) || (was.goal != new.goal) || (get-in(was ["purse" "owns"]) != new.purse.owns) || (get-in(was ["purse" "paint"]) != new.purse.paint)
 # [state effects], once a tick.
 defn keep-tale(s dt):
   if (not(s.tale) || s.title):

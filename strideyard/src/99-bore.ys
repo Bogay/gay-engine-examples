@@ -1,0 +1,167 @@
+!ys-0
+
+# The small machine's mining tools: a hand drill on its right arm and a hopper on its back. It walks up to a rock (src/34-mine-plan.ys), holds a
+# column with one hand and drills into it with the other, and every time it is through, a piece comes off and goes into the hopper. A full hopper goes to
+# the smelter. The rocks, the pieces in the air, the smelter and what is in the hopper (s.gear.mine) are the same as for a big mech (src/89-mine.ys).
+#
+# What a new game has to buy first is here too: s.purse.tools holds the ids of TOOLS that are paid for. In the yard with everything all of them are there.
+
+BORING =: 3.2
+# How far before the wrist the tip of the drill is, and how many pieces go into the hopper that comes with the machine, and into the large one.
+BORE-LONG =: 0.95
+SMALL-HOPPER =: 2
+LARGE-HOPPER =: 8
+# How far from a rock's outside it stands, and how far to the side it may be and still reach the column.
+BORE-STANDS =: 1.6
+BORE-SIDE =: 0.45
+
+defn new-bore(): hash-map("on" false "order" nil "job" nil "act" nil)
+defn boring?(s): boolean(s.bore.on) && worker?(first(s.mechs))
+
+# ---- which tools there are ----
+
+KITS =:: [wood, farm, crane, bore]
+# id, name on the card, coins. Two trips with the small hopper bring what the large one costs, and one or two with that a saw.
+TOOLS =:: [[hopper, 大礦斗, 50], [saw, 鋸子和木架, 90], [farm, 農具和籃子, 90]]
+defn has-tool?(s id): boolean((not(s.tale) || get-in(s.purse ["tools" id])))
+defn has-kit?(s kit): case(kit "bore" true "wood" has-tool?(s "saw") "farm" has-tool?(s "farm") nil?(s.tale))
+defn kit-of(s): cond(s.farm.on "farm" s.crane.on "crane" s.bore.on "bore" true "wood")
+defn next-kit(s):
+  i =: first(filter(\(get(KITS _) == kit-of(s)) range(4)))
+  =>: first(filter(partial(has-kit? s) map(\(get(KITS mod((i + _) 4))) (range 1 5))))
+# What is on the back waits with the tools that carried it.
+defn hands-empty(s): drop-crane(drop-farm(drop-work(assoc(s "bore" assoc(s.bore "act" nil)))))
+defn put-kit(s kit):
+  s2 =: hands-empty(s)
+  one =: (fn [z id] assoc(z "on" (kit == id) "order" nil "job" nil))
+  =>: assoc(s2 "farm" one(s2.farm "farm") "crane" one(s2.crane "crane") "bore" one(s2.bore "bore") "wood" assoc(s2.wood "order" nil "job" nil))
+# Without a job it only stands there, whichever tools are on.
+defn no-jobs(s): reduce(\(assoc(_1 _2 assoc(get(_1 _2) "order" nil "job" nil))) s ["wood" "farm" "bore"])
+
+defn hopper-most(s): if(worker?(first(s.mechs)) if(has-tool?(s "hopper") LARGE-HOPPER SMALL-HOPPER) HOPPER)
+
+# ---- what it is to do ----
+
+defn bore-valid?(s o): order-valid?(s o)
+defn next-bore(s m):
+  i =: if(full?(s) nil nearest-rock(s.mine m))
+  =>: cond(i hash-map("do" "dig" "rock" i) (count(load-of(s)) > 0) {"do" "deliver"} true nil)
+# As set-wood-job (src/95-worker.ys). An order to dig goes on until the hopper is full.
+defn set-bore-job(s led):
+  m =: first(s.mechs)
+  b =: s.bore
+  on =: not(m.down)
+  order =: if((on && not(led) && bore-valid?(s b.order)) b.order nil)
+  job =: cond(not(on) nil order order (led || not(s.auto)) nil bore-valid?(s b.job) b.job true next-bore(s m))
+  job =: if((job && (job.do == "dig")) assoc(job "col" next-column(s.mine m job)) job)
+  =>: assoc(s "bore" assoc(b "order" order "job" job "act" if((job && b.act && (job.do == "dig") && (job.rock == b.act.rock) && (job.col == b.act.col)) b.act nil)))
+
+# How far round the rock a column is from where the machine stands. The one in the middle comes last.
+defn column-off(m p j):
+  c =: get(p.cols j)
+  own =: clojure::math/atan2((m.x - p.x) (m.z - p.z))
+  =>: if((j == 0) 0 wrap-angle(clojure::math/atan2(c.x c.z) - own))
+defn next-column(n m job):
+  p =: get(ROCKS job.rock)
+  left =: get-in(n ["rocks" job.rock "left"])
+  =>: if((job.col && (get(left job.col) > 0)) job.col apply(min-key \((abs(column-off(m p _)) + if((_ == 0) 9 0))) filter(\(get(left _) > 0) range(count(left)))))
+
+defn bore-spot(job): if((job.do == "deliver") vector(SMELTER-AT.0 SMELTER-AT.1 (SMELTER-R + 2.6)) let([p get(ROCKS job.rock)] vector(p.x p.z (p.r + BORE-STANDS))))
+defn bore-there?(m job):
+  p =: bore-spot(job)
+  near =: hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + if((job.do == "deliver") 1 0.35))
+  =>: near && ((job.do == "deliver") || (abs(column-off(m get(ROCKS job.rock) job.col)) < BORE-SIDE))
+# Up to the rock, and then along its outside until the column is in front.
+defn bore-way(s m):
+  job =: s.bore.job
+  if nil?(job):
+    then: nil
+    else:
+      p =: bore-spot(job)
+      off =: if((job.do == "dig") column-off(m get(ROCKS job.rock) job.col) 0)
+      =>: cond(
+            s.bore.act vector(m [0 0] s.bore.act.at)
+            ((abs(off) < BORE-SIDE) || (hyp((p.0 - m.x) (p.1 - m.z)) > (p.2 + 4))) way-to(m p 1)
+            true vector(m along-ring(m p.0 p.1 (p.2 + 0.6) off) nil))
+
+# ---- a tap and the keys ----
+
+defn told-bore(s o): assoc(s "bore" assoc(s.bore "order" o "job" o) "manual" false "target" nil "throttle" 0 "lock" false)
+defn tap-bore(s x y):
+  ray =: cam3-ray(camera(s) x y SW SH)
+  i =: rock-under(s ray)
+  =>: cond(
+        (i && not(full?(s))) vector(told-bore(s hash-map("do" "dig" "rock" i)) true)
+        i vector(s true)
+        (smelter-under?(s ray) && (count(load-of(s)) > 0)) vector(told-bore(s {"do" "deliver"}) true)
+        true vector(s false))
+defn bore-commands(s ui in):
+  m =: first(s.mechs)
+  go =: asked?(ui in "bore" "e")
+  got =: count(load-of(s)) > 0
+  i =: if(go nearest-rock(s.mine m) nil)
+  =>: cond(
+        (got && (ui-clicked?(ui "melt") || (go && (full?(s) || bore-there?(m {"do" "deliver"}))))) told-bore(s {"do" "deliver"})
+        (i && not(full?(s))) told-bore(s hash-map("do" "dig" "rock" i))
+        true s)
+
+# ---- the work itself ----
+
+defn begin-bore(s m):
+  job =: s.bore.job
+  ready =: job && (job.do == "dig") && not(full?(s)) && bore-there?(m job)
+  p =: if(ready col-top(s.mine job.rock job.col) nil)
+  yaw =: if(ready bearing-to(m [p.0 p.2]) 0)
+  if (ready && (abs(wrap-angle(yaw - m.head)) < 0.35) && (hyp(m.vx m.vz) < 0.3)):
+    then:
+      d =: way-of(yaw)
+      r =: 0.6 * get(ROCKS job.rock).size
+      # Into the side of the column, as high as the arm is long at most.
+      at =: v3((p.0 - (d.0 * r)) min((p.1 - 0.25) (get(s.mine.foot job.rock) + 1.5)) (p.2 - (d.1 * r)))
+      =>: assoc(s "bore" assoc(s.bore "act" hash-map("do" "bore" "rock" job.rock "col" job.col "t" 0 "face" d "at" at)))
+    else: s
+
+# As hand-marks (src/95-worker.ys): the wrist stays as far off as the drill is long, on the line that the arm points along.
+defn marks-boring(m a):
+  arm =: m.arms.1.pts
+  way =: v3-norm(v3-sub(last(arm) get(arm 1)))
+  w =: vector((- a.face.1) a.face.0)
+  on =: a.t > 0
+  shake =: if(on v3(0 (0.03 * clojure::math/sin((a.t * 47))) (0.02 * clojure::math/sin((a.t * 61)))) [0 0 0])
+  =>: vector(v3-add(a.at v3(((w.0 * -0.5) - (a.face.0 * 0.2)) 0.3 ((w.1 * -0.5) - (a.face.1 * 0.2)))) v3-add(v3-sub(a.at v3-scale(way (BORE-LONG - 0.12))) shake) [0 1 0])
+
+# One tick of it: [state sounds...].
+defn bore-on(s m a0 dt):
+  a =: assoc(a0 "t" (a0.t + if(saw-on?(m a0) dt (0.4 * dt))))
+  beat =: mod(s.t 0.3) < dt
+  s1 =: if(beat dusted(s puffs(a.at 3 1.2 0.3 0.7 0.5)) s)
+  if (a.t < BORING):
+    then: vec(cons(assoc(s1 "bore" assoc(s1.bore "act" a)) if(beat vector(hash-map("sound" "grind" "volume" 0.35 "pitch" (1.2 + (0.2 * frac(rnd01(s.t)))))) [])))
+    else:
+      n =: cut-piece(s1.mine a.rock a.col)
+      n =: assoc-in(n ["bits" (count(n.bits) - 1) "from"] a.at)
+      =>: vector(assoc(dusted(s1 puffs(a.at 6 2.4 0.5 0.8 0.5)) "mine" n "bore" assoc(s1.bore "act" nil)) {"sound" "shot" "pitch" 0.8 "volume" 0.25})
+
+# ---- a tick later: [state sounds...] ----
+
+defn step-bore(s0 dt):
+  m =: first(s0.mechs)
+  if not(boring?(s0)):
+    then: vector(if((worker?(m) && (m.kit == "bore")) assoc(s0 "mechs" assoc(s0.mechs 0 dissoc(m "kit"))) s0))
+    else:
+      s =: if((not(s0.bore.act) && not(m.down)) begin-bore(s0 m) s0)
+      s =: assoc(s "mechs" assoc(s.mechs 0 assoc(with-hands(s m s.bore.act dt) "kit" "bore")))
+      =>: if(s.bore.act bore-on(s first(s.mechs) s.bore.act dt) vector(s))
+
+# ---- the tool shop ----
+
+# Buys it and puts it on. What is paid for is put on for nothing.
+defn take-tool(s t):
+  id =: t.0
+  p =: s.purse
+  worn =: \(if(worker?(first(s.mechs)) put-kit(_ get({"hopper" "bore" "saw" "wood" "farm" "farm"} id)) _))
+  =>: cond(
+        has-tool?(s id) worn(s)
+        (p.coins >= t.2) worn(assoc(s "purse" assoc(p "coins" (p.coins - t.2) "tools" assoc((p.tools || {}) id true))))
+        true s)
+defn tool-commands(s ui): let([t first(filter(\(ui-clicked?(ui str("tool-" _.0))) TOOLS))] if(t take-tool(s t) s))
