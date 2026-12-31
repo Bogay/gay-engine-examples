@@ -54,6 +54,8 @@ defn ahead-by(p to dir): mod(((to - p) * dir) RING)
 # ---- the trucks ----
 
 TRUCKS =: 6
+# Two buses go with them, one each way (src/99-hover-view.ys draws them). They carry people, no goods.
+BUSES =: 2
 FAST =: 14
 LANE =: 1.9
 # Where its cab and its two trailers are, back from the front.
@@ -62,8 +64,8 @@ LONG =: 17
 
 defn new-truck(hs id):
   home =: mod(id 3)
-  dir =: if((id < 3) 1 -1)
-  =>: posed(hs hash-map("id" str("truck" id) "n" id "kind" "truck" "side" 0 "dir" dir "p" (get(STOPS home) - (dir * 30 * (1 + quot(id 3)))) "v" 0 "to" home "wait" 0 "bays" [nil nil] "hp" get(TROOPS "truck").hp "roll" 0))
+  dir =: if(((id < 3) || (id == TRUCKS)) 1 -1)
+  =>: posed(hs hash-map("id" str("truck" id) "n" id "kind" "truck" "bus" (id >= TRUCKS) "side" 0 "dir" dir "p" (get(STOPS home) - (dir * 30 * (1 + quot(id 3)))) "v" 0 "to" home "wait" 0 "bays" [nil nil] "hp" get(TROOPS "truck").hp "roll" 0))
 
 # One part of it: [x y z yaw pitch roll] in its own lane.
 defkernel pose-at(hs p dir):
@@ -104,14 +106,14 @@ defn step-truck(s dt all stock u):
   v =: max(0 (u.v + clamp((goal - u.v) (-12 * dt) (4 * dt))))
   u2 =: posed(s.heights assoc(u "v" v "p" mod((u.p + (u.dir * v * dt)) RING) "roll" (u.roll + ((v * dt) / 0.45)) "wait" max(0 (u.wait - dt))))
   =>: cond(
-        ((u.wait > 1.5) && (u2.wait <= 1.5)) let([d deal(stock u.to u.bays)] vector(assoc(u2 "bays" d.1) d.0))
+        (not(u.bus) && (u.wait > 1.5) && (u2.wait <= 1.5)) let([d deal(stock u.to u.bays)] vector(assoc(u2 "bays" d.1) d.0))
         ((u.wait > 0) && (u2.wait == 0)) vector(assoc(u2 "to" next-town(u.to u.dir) "p" (u2.p + (u.dir * 0.01))) stock)
-        ((u.wait == 0) && (gap < 0.8) && (v < 1)) vector(assoc(u2 "wait" 3 "v" 0) stock)
+        ((u.wait == 0) && (gap < 0.8) && (v < 1)) vector(assoc(u2 "wait" if(u.bus 7 3) "v" 0) stock)
         true vector(u2 stock))
 
 # ---- the towns' work ----
 
-defn new-trade(hs): hash-map("stock" [[60 30 40] [40 60 35] [35 40 60]] "trucks" mapv(partial(new-truck hs) range(TRUCKS)) "rigs" mapv(new-rig range(3)) "lost" 0)
+defn new-trade(hs): hash-map("stock" [[60 30 40] [40 60 35] [35 40 60]] "trucks" mapv(partial(new-truck hs) range((TRUCKS + BUSES))) "rigs" mapv(new-rig range(3)) "lost" 0)
 
 defn on-roads(hs): assoc(new-trade(hs) "road" road-of(hs) "lamps" lamps-on(hs))
 
@@ -155,15 +157,15 @@ defn truck-marks(s):
 # ---- looking at it ----
 
 # What the button shows one after another: a truck on its way, then the towns, then the mech again.
-VIEWS =:: [看車隊, 看火車, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看回收車, 看鷹架機, 看機甲]
-SEEN =:: [null, null, 2, 1, 0, null, null]
+VIEWS =:: [看車隊, 看火車, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看回收車, 看鷹架機, 看麵攤車, 看機甲]
+SEEN =:: [null, null, 2, 1, 0, null, null, null]
 defn watched-truck(s): first(filter(alive? s.trade.trucks)) || first(s.trade.trucks)
 defn watched-eater(s): first(filter(\(alive?(_) && (_.do != "home")) s.salvage.eaters)) || first(s.salvage.eaters)
 # The one that is out at a house, or else that of the dock town.
 defn watched-rig(s): first(filter(\(_.go) s.trade.rigs)) || first(s.trade.rigs)
 defn trade-eye(s):
   town =: get(SEEN s.seen)
-  =>: cond((s.seen == 6) v3-sub(watched-rig(s).at [0 5 0]) (s.seen == 5) body-at(watched-eater(s)) town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) (s.seen == 1) on-car(get(s.rail.cars 1) 0 3 0) true let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
+  =>: cond((s.seen == 6) v3-sub(watched-rig(s).at [0 5 0]) (s.seen == 7) body-at(stall-of(s) || first(s.hover.flyers)) (s.seen == 5) body-at(watched-eater(s)) town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) (s.seen == 1) on-car(get(s.rail.cars 1) 0 3 0) true let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
 # Beside the train and behind its engine, on the side away from the town.
 defn beside-rail(s):
   c =: get(s.rail.cars 1)
@@ -187,5 +189,6 @@ defn trade-commands(s ui in):
           (n == 0) assoc(s "watch" "trade" "seen" 0 "cam" assoc(s.cam "dist" 34 "pitch" 0.3))
           (n == 1) assoc(s "seen" 1 "cam" assoc(s.cam "dist" 60 "pitch" 0.5))
           (n == 6) assoc(s "seen" 6 "cam" assoc(s.cam "dist" 46 "pitch" 0.35))
+          (n == 7) assoc(s "seen" 7 "cam" assoc(s.cam "dist" 20 "pitch" 0.3))
           (n == 5) assoc(s "seen" 5 "cam" assoc(s.cam "dist" 24 "pitch" 0.35))
           true assoc(s "seen" n "cam" assoc(s.cam "dist" 95 "pitch" 0.45))))

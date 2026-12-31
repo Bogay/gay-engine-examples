@@ -1,0 +1,130 @@
+!ys-0
+
+# The towns' flyers and the bus, and the pilot's own scooter: it comes when it is called, carries one about, and there are noodles.
+
+key =: (fn [s k] test-step(s {"pressed" [k]}))
+start =: test-idle(test-init(1) 5)
+# Only what hovers has to go on for this, and that is much quicker.
+DT =: 0.05
+tick =: (fn [s] first(step-hover(assoc(s "t" (s.t + DT) "bursts" [] "waves" []) DT)))
+bare =: assoc(start "mechs" [])
+
+# ---- the places between the houses ----
+
+wall-gap =: (fn [g] apply(min mapv((fn [h] let([q turn2((- h.2) (g.0 - h.0) (g.1 - h.1))] hyp(max(0 (abs(q.0) - (h.3 * 2))) max(0 (abs(q.1) - (h.4 * 2)))))) HOMES)))
+lamp-gap =: (fn [g] apply(min mapv(\(hyp((_.0 - g.0) (_.1 - g.1))) LAMPS)))
+
+# ---- four minutes of coming and going ----
+
+note-day =: (fn [a _]
+  let([s tick(a.s) all s.hover.flyers was a.s.hover.flyers
+       near for([i range(8) j range((i + 1) 8)] let([p get(all i) q get(all j)] hyp(hyp((p.x - q.x) (p.z - q.z)) (p.y - q.y))))
+       held map(\(_.bay) filter(\(_.do == "stand") all))
+       hop map(\(v3-dist(v3(_1.x _1.y _1.z) v3(_2.x _2.y _2.z))) all was)]
+    hash-map("s" s "near" apply(min a.near near) "hop" apply(max a.hop hop) "shared" (a.shared || (count(set(held)) < count(held)))
+             "in-wall" (a.in-wall || some(\(walled?(s.town v3(_.x (_.y + 0.8) _.z))) all)) "towns" into(a.towns map(\(vector(_.n get(PARKS _.bay).town)) filter(\(_.do == "stand") all))))))
+day =: reduce(note-day hash-map("s" bare "near" 99 "hop" 0 "shared" false "in-wall" false "towns" set([])) range(4800))
+trips =: mapv(\(_.trips) day.s.hover.flyers)
+
+# ---- a mech in the way, a fight, and a hit ----
+
+aloft =: (fn [s n] assoc-in(s ["hover" "flyers" n] merge(get(s.hover.flyers n) {"do" "go" "bay" 6 "next" 6 "k" 1 "p" 40 "dir" 1 "v" 15})))
+blocked =: let([p road-at(100)] assoc(aloft(start 0) "mechs" vector(assoc(first(start.mechs) "x" p.0 "z" p.1))))
+over-it =: mapv(\(get(_.hover.flyers 0)) take(120 iterate(tick blocked)))
+passing =: apply(min-key \(abs((_.p - 100))) over-it)
+war =: last(take(700 iterate(tick assoc(bare "troops" {"units" []}))))
+f0 =: get(start.hover.flyers 0)
+hit =: first(step-hover(assoc(start "bursts" vector(hash-map("at" body-at(f0) "side" 1 "blast" 4 "on" nil))) DT))
+mended-one =: last(take(700 iterate(tick assoc(hit "mechs" []))))
+
+# ---- the scooter ----
+
+afoot =: reduce(key start ["5" "c" "c" "c" "c"])
+put-at =: (fn [s x z] assoc(s "crew" assoc(s.crew "at" v3(x stand-high(s x z) z) "goal" nil "pace" 0) "auto" false))
+far-off-one =: put-at(afoot -5 40)
+called =: key(far-off-one "e")
+come =: test-idle(called 900)
+to-it =: key(come "e")
+on-it =: test-idle(to-it 120)
+hold-key =: (fn [s ks n] last(take((n + 1) iterate(\(test-step(_ hash-map("keys" ks))) s))))
+ridden =: hold-key(on-it ["w"] 150)
+fast =: hold-key(ridden ["w" "shift"] 120)
+coasted =: test-idle(fast 260)
+got-off =: key(coasted "e")
+# Straight at a house of the street.
+at-wall =: hold-key(assoc(put-at(on-it 3 44) "cam" assoc(on-it.cam "yaw" 3.14159)) ["w"] 150)
+in-home =: \(walled?(_.town v3(_.crew.at.0 (_.crew.at.1 + 0.6) _.crew.at.2)))
+cab =: first(filter(\(_.n == 0) start.trade.trucks)).parts.1
+by-truck =: beside-train(start vector((cab.0 + 0.2) cab.2))
+to-train =: train-told(put-at(on-it (get-in(STATIONS [0 0]) + 60) 70))
+by-train =: last(take(400 iterate((fn [s] step-afoot(assoc(s "crew" assoc(s.crew "wish" stroll-wish(s {"keys" {}}))) DT)) to-train)))
+
+# ---- round houses, and where a scooter comes down that nobody waits for ----
+
+afoot-tick =: (fn [s] step-afoot(assoc(s "crew" assoc(s.crew "wish" stroll-wish(s {"keys" {}}))) DT))
+walk-to =: (fn [s from to] let([s0 put-at(s from.0 from.1)] last(take(700 iterate(afoot-tick assoc(s0 "crew" assoc(s0.crew "goal" to)))))))
+WALKS-ROUND =:: [[[-46, 44], [-46, 86]], [[17, 44], [17, 68]], [[3, 44], [3, 68]], [[-40, 40], [-46, 68]], [[-14, 70], [-14, 40]]]
+short-by =: (fn [s w] let([e walk-to(s w.0 w.1).crew] vector(hyp((e.at.0 - w.1.0) (e.at.2 - w.1.1)) e.goal)))
+walked-round =: mapv(partial(short-by afoot) WALKS-ROUND)
+rode-round =: mapv(partial(short-by on-it) WALKS-ROUND)
+in-vain =: walk-to(afoot [-46 44] [-46 56])
+over-roof =: (fn [x z] assoc-in(afoot ["hover" "bike"] {"x" x "z" z "yaw" 0 "up" 22 "lean" 0 "comes" false}))
+downs =: mapv(\(last(take(300 iterate(tick over-roof(_.0 _.1)))).hover.bike) [[3 57] [-46 56] [-19 77] [34 58]])
+in-a-wall =: \(in-house?(afoot.town _.x _.z))
+passing-by =: tick(assoc(come "crew" assoc(come.crew "mounts" true "goal" [0 0] "at" v3(come.hover.bike.x come.crew.at.1 come.hover.bike.z))))
+rougher =: new-ground(assoc-in(start ["knobs" "rough"] 2))
+off-ground =: mapv(\(_.y - ground(rougher.heights _.x _.z)) filter(\(_.do == "stand") rougher.hover.flyers))
+
+# ---- noodles ----
+
+shut =: assoc-in(afoot ["hover" "flyers"] mapv(\(if((_.look == "stall") merge(_ {"bay" 1 "next" 1 "do" "stand" "k" 0 "wait" 20}) _)) afoot.hover.flyers))
+open-one =: tick(assoc(shut "purse" assoc(shut.purse "coins" 5)))
+hungry =: put-at(open-one -4 48)
+walking-there =: eat-or-go(hungry)
+at-stall =: last(take(400 iterate((fn [s] tick(step-afoot(assoc(s "crew" assoc(s.crew "wish" stroll-wish(s {"keys" {}}))) DT))) walking-there)))
+fed =: eat-or-go(at-stall)
+pace-of =: (fn [s] let([w stroll-wish(assoc(s "crew" assoc(s.crew "goal" nil)) {"keys" {"w" true "shift" true}})] hyp(w.0 w.1)))
+
+# ---- the bus ----
+
+bus =: first(filter(\(_.bus) start.trade.trucks))
+near-stop =: assoc(bus "p" (get(STOPS bus.to) - (bus.dir * 3)) "v" 1)
+rides =: vec(take(300 iterate((fn [a] step-truck(bare DT [] a.1 a.0)) vector(near-stop start.trade.stock))))
+stood =: count(filter(\(_.0.wait > 0) rides))
+
+=>: check(
+  truthy(str("every place is free of walls, at least " apply(min mapv(wall-gap GAPS))) \(_ > 1.9) apply(min mapv(wall-gap GAPS)))
+  truthy(str("and of lamps " apply(min mapv(lamp-gap GAPS))) \(_ > 3) apply(min mapv(lamp-gap GAPS)))
+  truthy(str("all of them get about " trips) \(every?(pos? _)) trips)
+  truthy(str("and see more than one town, " count(day.towns) " visits") \(_ > 14) count(day.towns))
+  expect("no two stand in one place" day.shared false)
+  truthy(str("none flies into another, " day.near " apart at least") \(_ > 2.3) day.near)
+  truthy(str("none jumps, at most " day.hop) \(_ < 1.4) day.hop)
+  expect("none flies through a house" boolean(day.in-wall) false)
+  truthy(str("over a mech it flies higher, " passing.lift) \(_ > 8) passing.lift)
+  expect("while troops fight in the dock town nobody sets out there" every?(\(not((_.do == "rise") && (get(PARKS _.bay).town == 0))) war.hover.flyers) true)
+  expect("a hit brings one down" get(hit.hover.flyers 0).dead 0)
+  expect("and a new one comes for it" alive?(get(mended-one.hover.flyers 0)) true)
+  truthy("the scooter rises when it is called" \(_ > 5) test-idle(called 60).hover.bike.up)
+  truthy(str("and comes to the pilot, " bike-gap(come)) \(_ < 3) bike-gap(come))
+  expect("and stands there" [come.hover.bike.up come.hover.bike.comes] [0.0 false])
+  expect("one gets on" [biking?(come) biking?(on-it)] [false true])
+  truthy(str("it is fast, " ridden.crew.pace) \(_ > 12) ridden.crew.pace)
+  truthy(str("and faster with Shift, " fast.crew.pace) \(_ > (ridden.crew.pace + 3)) fast.crew.pace)
+  truthy(str("let go it comes to rest, " coasted.crew.pace) \(_ < 0.3) coasted.crew.pace)
+  expect("one gets off again beside it" [biking?(got-off) (bike-gap(got-off) > 0.8)] [false true])
+  expect("a house stops it" [in-home(at-wall) (at-wall.crew.at.2 < 53.1)] [false true])
+  truthy("one is kept beside a truck" \(_ > 1.6) hyp((by-truck.0 - cab.0) (by-truck.1 - cab.2)))
+  expect("on the way to the train one gets off by oneself" biking?(by-train) false)
+  truthy(str("one walks round houses " walked-round) \(every?((fn [w] (w.0 < 0.6)) _)) walked-round)
+  truthy(str("and rides round them " rode-round) \(every?((fn [w] (w.0 < 3)) _)) rode-round)
+  expect("a walk to where nobody can go ends" in-vain.crew.goal nil)
+  expect("a scooter that nobody waits for comes down beside the houses" mapv(\(vector(in-a-wall(_) (_.up <= 0))) downs) [[false true] [false true] [false true] [false true]])
+  expect("who goes past it on the way elsewhere doesn't get on" [biking?(passing-by) passing-by.crew.mounts] [false false])
+  truthy(str("on new ground the parked ones stand on it " off-ground) \(every?((fn [y] (abs((y - 0.3)) < 0.01)) _)) off-ground)
+  truthy(str("one walks to the counter, " stall-gap(at-stall open-stall(at-stall))) \(_ < 2) stall-gap(at-stall open-stall(at-stall)))
+  expect("a bowl costs three" [at-stall.purse.coins fed.purse.coins] [5 2])
+  truthy("and one runs faster after it" \(_.1 > (_.0 * 1.2)) vector(pace-of(at-stall) pace-of(fed)))
+  expect("nobody eats without money" eat-or-go(assoc(fed "purse" {"coins" 1})).purse.coins 1)
+  truthy(str("the bus stands at a stop for a while, " stood) \((_ > 120) && (_ < 160)) stood)
+  expect("and takes no goods" [last(rides).0.bays last(rides).1] [[nil nil] start.trade.stock]))
