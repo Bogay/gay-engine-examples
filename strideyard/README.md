@@ -77,7 +77,7 @@ stands still in a sand storm. Click a patch or the store to send it there, or pr
 ] once more gives it a crane, for outposts of your own. Four stakes mark each of three free lots: by the field, by the smelter and in the south. It takes steel
 that the town has to spare, folded into packs, four at a time, and from outside of the lot sends one after another over on a beam to unfold in its place: a home, a mast, a
 core, a greenhouse, walls and towers. Click a lot to choose it, or press E for the nearest. Once the core and the two towers with guns stand, they shoot at
-raiders, and raiders shoot back; a hole is mended as it was built. Big mechs go round it.
+raiders, and raiders shoot back; a hole is mended as it was built. Big mechs go round it, and yours break nothing of it with their feet.
 
 The makers have a street west of the yard, one shop each, built the way they build: a hall of plates, three slender fins, a yard of beams under a crane,
 floating slabs and a ribbed husk. What only that house makes turns slowly on a table in front. The ' key sends your mech, big or small, to the nearest shop, and
