@@ -1,0 +1,73 @@
+!ys-0
+
+# The building machines: they fetch steel at the road, walk over a lot and set one block after the other, from the ground up.
+
+start =: test-init(1)
+on =: (fn [s bursts] assoc(first(step-trade(assoc(s "bursts" bursts "mechs" [] "shells" [] "dust" []) 0.05)) "t" (s.t + 0.05)))
+alone =: (fn [s n] reduce((fn [s _] on(s [])) s range(n)))
+rig-of =: \(first(_.trade.rigs))
+up =: (fn [s n] count(filter(pos? get-in(s ["town" "houses" n "hp"]))))
+torn =: (fn [s n is] assoc-in(s ["town" "houses" n "hp"] vec(map-indexed((fn [i v] if(contains?(set(is) i) 0 v)) get-in(s ["town" "houses" n "hp"])))))
+fresh =: assoc(alone(start 2) "t" 100)
+house-0 =: get(start.town.houses 0)
+every-one =: range(count(house-0.hp))
+
+# A whole house, looked at every quarter of a second.
+each =: vec(take(640 iterate(\(alone(_ 5)) torn(fresh 0 every-one))))
+stood =: mapv(\(up(_ 0)) each)
+hanging =: some((fn [s] let([h get(s.town.houses 0)] some(\((get(h.hp _) > 0) && (_ >= 6) && (get(h.hp (_ - 6)) <= 0)) every-one))) each)
+most-at-once =: apply(max map(- rest(stood) stood))
+legs-long =: apply(max mapcat((fn [s] map(\(v3-dist(get(rig-of(s).feet _).at sleeve-at(rig-of(s) _))) range(4))) each))
+at-work =: filterv(\(some?(rig-of(_).go) && not(rig-of(_).walks)) each)
+# Nothing it is made of goes through a house: no foot stands in one, and no roof is over the deck.
+in-wall =: some((fn [s] some(\(let([f get(rig-of(s).feet _)] (not(f.from) && walled?(s.town v3-add(f.at [0 1.5 0]))))) range(4))) each)
+too-low =: some((fn [s] (tops-below(s assoc(rig-of(s) "walks" false)) > (rig-of(s).at.1 + 0.3))) at-work)
+on-road =: some((fn [s] some(\(let([f get(rig-of(s).feet _).at] (apply(min map((fn [q] hyp((q.0 - f.0) (q.1 - f.2))) ROAD)) < 3.2))) range(4))) map(\(get(each _)) (range 0 640 40)))
+steel-before =: (2 * RACK-FULL * BRICKS)
+
+# A block that hangs over a hole is taken off, and comes back.
+holed =: vec(take(240 iterate(\(alone(_ 5)) torn(fresh 0 [6]))))
+fewest =: apply(min map(\(up(_ 0)) holed))
+# Five over a gap at the ground are more than its rack holds.
+tall-0 =: count(get(start.town.houses 5).hp)
+undermined =: alone(torn(fresh 5 [0]) 3000)
+
+# While a house is shot at nobody builds, and a mech on the lot is waited for.
+under-fire =: alone(assoc(torn(fresh 0 every-one) "town" assoc(torn(fresh 0 every-one).town "struck" vec(repeat(7 120)))) 300)
+guest =: assoc(torn(fresh 0 every-one) "mechs" [{"x" house-0.at.0 "z" house-0.at.2}])
+# One that comes when the first blocks stand already.
+begun =: first(filter(\((up(_ 0) >= 4) && every?((fn [a] nil?(a.job)) rig-of(_).arms)) each))
+visited =: reduce((fn [s _] assoc(first(step-trade(assoc(s "bursts" [] "mechs" guest.mechs "shells" [] "dust" []) 0.05)) "t" (s.t + 0.05))) begun range(300))
+
+# An arm that is shot loses what it holds, the other goes on, and at the road it is made good.
+holding =: first(filter(\(get-in(rig-of(_) ["arms" 0 "hold"]) == "pack") at-work))
+shot =: on(holding vector(hash-map("at" load-at(rig-of(holding) get(rig-of(holding).arms 0)) "side" 0 "blast" 16)))
+one-armed =: nth(iterate(\(alone(_ 5)) shot) 60)
+made-good =: nth(iterate(\(alone(_ 20)) shot) 180)
+
+# Every town has one, and each reaches every house of its town.
+reach =: (fn [n]
+  let([h get(start.town.houses n) c rig-stand(start h.town n 0) r assoc(new-rig(h.town) "at" v3(c.x 30 c.z) "yaw" c.yaw "g" c.g)]
+    apply(max for([i range((h.nx * h.nz))] let([q over-block(r block-at(h i))] hyp(apply(min map(\(abs((q.1 - (rig-side(_) * c.g)))) [0 1])) max(0 (abs(q.2) - 9.6))))))))
+far-reach =: apply(max map(reach filter(\(get(start.town.houses _).town < 3) range(count(start.town.houses)))))
+no-steel =: alone(assoc-in(assoc-in(torn(fresh 0 every-one) ["trade" "rigs" 0 "packs"] [0 0]) ["trade" "stock"] [[0 0 0] [0 0 0] [0 0 0]]) 60)
+
+=>: check(
+  expect("a house of 18 blocks stands again" last(stood) 18)
+  expect("nothing in it ever hangs in the air" hanging nil)
+  truthy(str("at most " most-at-once " blocks at once") \(_ <= 2) most-at-once)
+  truthy(str("the legs are long enough, " legs-long " m") \(_ < RIG-LEG) legs-long)
+  expect("no foot in a house, and no roof over its deck" [in-wall too-low] [nil nil])
+  expect("nor a foot on the road" on-road nil)
+  expect("it waits at the road when all is done" [rig-of(last(each)).go rig-of(last(each)).walks] [nil false])
+  truthy("a block over a hole is taken off first" \(_ < 17) fewest)
+  expect("and all is whole in the end" up(last(holed) 0) 18)
+  expect("also where more hangs over it than the rack holds" up(undermined 5) tall-0)
+  expect("nobody builds while shots are fresh" up(under-fire 0) 0)
+  expect("a lot with a mech on it is left alone" next-lot(guest rig-of(guest)) nil)
+  expect("also when it comes while the house is being built" up(visited 0) up(begun 0))
+  truthy("an arm that is hit is lost, with its load" \(_) (some?(holding) && get-in(rig-of(shot) ["arms" 0 "lost"]) && (count(shot.town.pieces) > count(holding.town.pieces))))
+  truthy("the machine then goes to the road" \(_) nil?(rig-of(one-armed).go))
+  expect("where it is made-good, and the house gets done" [some(\(_.lost) rig-of(made-good).arms) up(made-good 0)] [nil 18])
+  truthy(str("an arm reaches " far-reach " m at most") \(_ < ARM-FAR) far-reach)
+  expect("without steel it has no packs" rig-of(no-steel).packs [0 0]))

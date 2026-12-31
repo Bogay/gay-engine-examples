@@ -12,7 +12,7 @@ FULL =: 99
 YIELD =: 0.9
 NEEDS =: 0.3
 LOAD =: 10
-# What a block costs, and how long after the last hit the builders come out.
+# What a block costs, and how long after the last hit the building machines (src/74-rigs.ys) go on.
 BRICKS =: 2
 QUIET =: 8
 
@@ -111,7 +111,7 @@ defn step-truck(s dt all stock u):
 
 # ---- the towns' work ----
 
-defn new-trade(hs): hash-map("stock" [[60 30 40] [40 60 35] [35 40 60]] "trucks" mapv(partial(new-truck hs) range(TRUCKS)) "build" 0 "lost" 0)
+defn new-trade(hs): hash-map("stock" [[60 30 40] [40 60 35] [35 40 60]] "trucks" mapv(partial(new-truck hs) range(TRUCKS)) "rigs" mapv(new-rig range(3)) "lost" 0)
 
 defn on-roads(hs): assoc(new-trade(hs) "road" road-of(hs) "lamps" lamps-on(hs))
 
@@ -120,25 +120,8 @@ defn work(dt i goods):
   gain =: YIELD * if(short?(goods i) 0.3 1)
   =>: mapv(\(clamp((get(goods _) + (dt * if((_ == i) gain (- NEEDS)))) 0 FULL)) range(3))
 
-# The first block of a town that is missing and has something to stand on: [house, block], or nil.
-defn missing(s town):
-  who =: s.mechs
-  clear =: (fn [h] not(some(\(hyp((_.x - h.at.0) (_.z - h.at.2)) < (h.r + 4)) who)))
-  gap =: (fn [h] let([flat (h.nx * h.nz)] first(filter(\((get(h.hp _) <= 0) && ((_ < flat) || (get(h.hp (_ - flat)) > 0))) range(count(h.hp))))))
-  =>: first(for([n range(count(s.town.houses)) :let [h get(s.town.houses n)] :when ((h.town == town) && some(zero? h.hp) && clear(h)) :let [i gap(h)] :when i] vector(n i)))
-
-# Builders put up one block at a time, from the ground, and clear away what lies about.
-defn rebuild-one(s town):
-  m =: if(((get-in(s.trade.stock [town 0]) > 6) && ((s.t - get(s.town.struck town)) > QUIET)) missing(s town) nil)
-  =>: if(nil?(m) s
-        let([h get(s.town.houses m.0) kind get(h.kinds m.1) at block-at(h m.1) near (fn [r] (hyp((r.at.0 - h.at.0) (r.at.2 - h.at.2)) < (h.r + 8))) gone set(take(3 filter(near s.town.rubble)))]
-          assoc(s "town" town-of(assoc(s.town "houses" assoc-in(s.town.houses [m.0 "hp" m.1] get(BEARS kind)) "rubble" filterv(\(not(contains?(gone _))) s.town.rubble)) [town 3])
-            "trade" update-in(s.trade ["stock" town 0] \(_ - BRICKS))
-            "dust" vec(take-last(150 concat(s.dust puffs(v3-sub(at [0 1.6 0]) 6 2 1.1 0.9 0.4)))))))
-
 # ---- a tick later: [state effects...] ----
 
-BUILD-EVERY =: 0.9
 defn step-trade(s dt):
   t =: s.trade
   stock =: vec(map-indexed(partial(work dt) t.stock))
@@ -149,12 +132,11 @@ defn step-trade(s dt):
   fuel =: for([u lost k range(2) :when ((get(u.bays k) || {}).good == 2)] let([p get(u.parts (k + 1))] v3(p.0 (p.1 + 1.5) p.2)))
   # A lost one is made good at its town after a while.
   back =: mapv(\(if((_.dead && (_.dead > 25)) new-truck(s.heights _.n) _)) hit)
-  build =: t.build + dt
-  s2 =: assoc(s "trade" assoc(t "stock" driven.1 "trucks" back "build" if((build > BUILD-EVERY) 0 build) "lost" (t.lost + count(lost)))
+  s2 =: assoc(s "trade" assoc(t "stock" driven.1 "trucks" back "lost" (t.lost + count(lost)))
           "shells" if(empty?(fuel) s.shells vec(concat(s.shells map(fuel-burst fuel))))
           "waves" if(empty?(lost) s.waves vec(concat(s.waves map(\(wave-of(body-at(_) 0.15 3.4 true)) lost)))))
-  s3 =: if((build > BUILD-EVERY) reduce(rebuild-one s2 range(3)) s2)
-  =>: if(empty?(lost) vector(s3) vector(s3 {"sound" "boom" "pitch" 1.1 "volume" 0.5}))
+  built =: step-rigs(s2 dt)
+  =>: if(empty?(lost) built conj(built {"sound" "boom" "pitch" 1.1 "volume" 0.5}))
 
 # A trailer that is hit counts as much as the cab.
 defn hurt-truck(bursts stamps u):
@@ -173,13 +155,15 @@ defn truck-marks(s):
 # ---- looking at it ----
 
 # What the button shows one after another: a truck on its way, then the towns, then the mech again.
-VIEWS =:: [看車隊, 看火車, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看回收車, 看機甲]
-SEEN =:: [null, null, 2, 1, 0, null]
+VIEWS =:: [看車隊, 看火車, 看黑井鎮, 看青苗鎮, 看船塢鎮, 看回收車, 看鷹架機, 看機甲]
+SEEN =:: [null, null, 2, 1, 0, null, null]
 defn watched-truck(s): first(filter(alive? s.trade.trucks)) || first(s.trade.trucks)
 defn watched-eater(s): first(filter(\(alive?(_) && (_.do != "home")) s.salvage.eaters)) || first(s.salvage.eaters)
+# The one that is out at a house, or else that of the dock town.
+defn watched-rig(s): first(filter(\(_.go) s.trade.rigs)) || first(s.trade.rigs)
 defn trade-eye(s):
   town =: get(SEEN s.seen)
-  =>: cond((s.seen == 5) body-at(watched-eater(s)) town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) (s.seen == 1) on-car(get(s.rail.cars 1) 0 3 0) true let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
+  =>: cond((s.seen == 6) v3-sub(watched-rig(s).at [0 5 0]) (s.seen == 5) body-at(watched-eater(s)) town let([a get(TOWNS town).at] v3(a.0 (ground(s.heights a.0 a.1) + 4) a.1)) (s.seen == 1) on-car(get(s.rail.cars 1) 0 3 0) true let([p second(watched-truck(s).parts)] v3(p.0 (p.1 + 1.5) p.2)))
 # Beside the train and behind its engine, on the side away from the town.
 defn beside-rail(s):
   c =: get(s.rail.cars 1)
@@ -202,5 +186,6 @@ defn trade-commands(s ui in):
         cond((n >= count(SEEN)) see(assoc(s "seen" 0) false)
           (n == 0) assoc(s "watch" "trade" "seen" 0 "cam" assoc(s.cam "dist" 34 "pitch" 0.3))
           (n == 1) assoc(s "seen" 1 "cam" assoc(s.cam "dist" 60 "pitch" 0.5))
+          (n == 6) assoc(s "seen" 6 "cam" assoc(s.cam "dist" 46 "pitch" 0.35))
           (n == 5) assoc(s "seen" 5 "cam" assoc(s.cam "dist" 24 "pitch" 0.35))
           true assoc(s "seen" n "cam" assoc(s.cam "dist" 95 "pitch" 0.45))))

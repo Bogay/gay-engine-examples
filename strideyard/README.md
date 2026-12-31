@@ -101,7 +101,11 @@ gate, close up to the keep. Troops that are called while it is up come out of th
 
 Two more towns lie 250 metres out, and a ring road joins the three. The dock town makes steel, 青苗鎮 grows food and 黑井鎮 pumps fuel. Six trucks go round
 by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
-The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town.
+The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town and what mends it.
+
+Each town has one machine that builds: two rails on four legs that stand over a whole house. The legs slide through its corners, so it climbs
+as the house grows and lifts a leg right over a roof. At the road its two arms fold steel into packs, and over the lot they let them down
+one by one, from the ground up, where they unfold into rooms. A shot at an arm costs it the arm and what it holds until it is back at the road.
 
 A day takes six minutes, and the period key turns it on to the next morning, noon, evening or night. In the dark the towns' lamps and all headlights
 go on. Now and then, or with the slash key, a wall of sand comes over the plain. In it nobody sees far, so all guns that aim for themselves reach less far, and trucks slow down.
@@ -203,6 +207,8 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/73-trade.ys` is the road, the trucks and what the towns make, need and build. A truck has no route: it always goes on round the ring, leaves a
   load where it is scarcer than at the other town that needs it, and takes what is made there. Where a truck is follows from one number, how
   far along the road it is, and its trailers are the same number a little less. `src/74-trade-view.ys` draws it.
+- `src/74-rigs.ys` is the building machine: `rig-stand` is where it stands for a house, `rig-walk` and `rig-steps` get it there, `house-job` picks
+  the next block and `arm-step` goes through an arm's plan. A block counts for the house only when it is fixed. `src/75-rigs-view.ys` draws it.
 - `src/32-tracks.ys` is where the railway lies, `src/75-rail.ys` the train, the cranes and the gates, and `src/76-rail-view.ys` draws them. The
   crane is one number that goes from 0 to 1 for every load: where the hook is and whose the load is are both read from it, so what is seen is what
   is done. The ring wheels turn by how far the train has gone, the core and the
@@ -224,7 +230,7 @@ makers side by side: put one together from the pieces of several there and take 
 `tests/` walks every chassis with every leg part, at the ends of the sliders and with legs missing, and
 measures that standing feet don't move, legs reach their feet, knees never fold the other way and
 neighbours never lift together. `tests/gun.ys` fires the gun and drops it, `tests/arms.ys` throws a tree,
-`tests/board-all.ys` gets into every mech there is, `tests/relic.ys` wakes the ancient machine and brings it down, `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
+`tests/board-all.ys` gets into every mech there is, `tests/relic.ys` wakes the ancient machine and brings it down, `tests/rigs.ys` has a house built up again, `tests/train.ys` walks the centipede, `tests/box.ys` works the box's arms, `tests/wheels.ys` drives,
 `tests/cockpit.ys` sits in every one of them, `tests/fight.ys` knocks them over and `tests/ship-aim.ys` shoots with the ship, `tests/troops.ys` lets the squads fight, `tests/town.ys` takes houses down, `tests/trade.ys` runs the towns for seven minutes, `tests/rail.ys` the train for five, and `tests/bench.ys` checks that a
 part's joints stay where the bones end.
 
