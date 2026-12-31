@@ -1,0 +1,59 @@
+!ys-0
+
+# Each card, by what it changes in the battle, and how three of them are dealt.
+
+DT =: 1 / 60.0
+full =: assoc(new-stress() "fill" false "foes" [] "tide" march-on(new-tide() 128.0 20.0) "next-tower" 99.0 "next-brute" 999.0 "next-gold" 999.0)
+defn with-card(id): assoc(full "cards" hash-map(id true))
+defn count-of(s k): count(get(s k))
+defn both(f id): vector(f(full) f(with-card(id)))
+
+# Cards that are dealt.
+fresh =: deal(assoc(new-game() "horn" 1 "n" 77))
+seen =: \(set(mapcat(fn([n] deal(assoc(_ "n" n)).offer) range(60))))
+early =: seen(assoc(new-game() "horn" 1))
+late =: seen(full)
+mine =: mapv(\(first(deal(assoc(full "arm" "rail" "n" _)).offer)) range(8))
+had =: seen(assoc(full "cards" into({} mapv(\(vector(_.id true)) drop(2 CARDS)))))
+none =: deal(assoc(full "due" 2 "cards" into({} mapv(\(vector(_.id true)) CARDS))))
+
+# What each does.
+shoot-n =: fn([s n] reduce(fn([a i] shoot(a DT).0) assoc(s "arm" "gun" "next-shot" 0.0 "shots" 0) range(n)))
+shells-of =: \(shoot-n(_ 120).shells)
+volley =: \(count(use-skill(_ "rockets").shells))
+slugs =: \(count(rail(assoc(_ "next-shot" 0.0) DT).slugs))
+leap-wait =: \(use-skill(_ "leap").waits.leap)
+lob =: \(first(towers(assoc(_ "next-tower" 0.0) DT).shells))
+beast =: \(foes-hit(assoc(_ "foes" [{"kind" "king" "x" 0.0 "z" -40.0 "vx" 0.0 "life" 100 "full" 100 "hurt" 0.0 "t" 0.0}]) vector(circle(0 -40 3 60 false))))
+at-edge =: \(battle(assoc(_ "gold" 0 "burst" vector(circle(50 -40 5 64 true)) "arm" "rail" "next-shot" 9.0) DT false))
+kegs-r =: \(first(kegs(assoc(_ "tide" assoc(_.tide "fuses" [[60 -40 0.0]])) DT).1))
+wall-down =: \(hold(assoc(_ "forts" {[7 9] {"hp" -1000000000 "t" 1.0}}) [] DT).burst)
+lit =: \(catch-fire(assoc(_ "forts" {[7 9] {"hp" 100 "t" 1.0}}) vector([lane(piece-x(7)) piece-z(9) 5 1 true])))
+burning =: \(reduce(fn([k n] (k + count(wall-fires(assoc(lit(_) "n" n)).1))) 0 range(32)))
+flood =: \(wall(assoc(_ "stress" false "breaks" REACTOR "wall" 1 "tide" assoc(_.tide "landed" 1000000000.0)) DT))
+
+=>: check(
+  expect("three to choose from" count(fresh.offer) 3)
+  expect("all different" count(set(fresh.offer)) 3)
+  expect("nothing for what one doesn't have" filterv(\(get(early _)) ["rain" "fork" "leaper" "spotter" "bigkeg"]) [])
+  expect("all of them for one who has all" count(late) count(CARDS))
+  expect("the first belongs to the weapon in use or to the walls or towers" filterv(\(not(get(set(["fork" "burst" "firewall" "spotter"]) _))) mine) [])
+  expect("one that is had doesn't come again" had set(["firewall" "bigkeg"]))
+  expect("none left, nothing to choose" [none.offer none.due] [nil 0])
+  expect("a reroll costs one" [reroll(fresh).rerolls reroll(assoc(fresh "rerolls" 0)).rerolls] [2 0])
+  expect("kills and a king give one" [cards-due(assoc(new-game() "kills" 401) 399).due beast(with-card("hunter")).due] [1 1])
+  expect("a taken card is had, and the table is clear" [take-card(assoc(fresh "due" 1) "edge").cards take-card(assoc(fresh "due" 1) "edge").offer] [{"edge" true} nil])
+  expect("bigger kegs" (kegs-r(with-card("bigkeg")).2 > kegs-r(full).2) true)
+  truthy("gold for those who fall over the edge" \(_ > 2.5) (at-edge(with-card("edge")).gold / at-edge(full).gold))
+  truthy("a step loads the gun" \(_ > 1.5) (count(shells-of(assoc(with-card("quick") "quick" 99))) / count(shells-of(full))))
+  expect("a falling wall goes off" both(\(count(wall-down(_))) "burst") [0 1])
+  expect("each fifth shell is a giant" (apply(max mapv(\(_.r) shells-of(with-card("fifth")))) > apply(max mapv(\(_.r) shells-of(full)))) true)
+  expect("twice the rockets" both(volley "rain") vector(ROCKETS (2 * ROCKETS)))
+  expect("three slugs" both(slugs "fork") [1 3])
+  expect("half the wait to leap" (leap-wait(with-card("leaper")) * 2) (leap-wait(full) * 1.0))
+  expect("towers hit harder" (lob(with-card("spotter")).harm >= lob(full).harm) true)
+  expect("a beast falls sooner" both(\(count(beast(_).foes)) "hunter") [1 0])
+  expect("and goes off" count(beast(with-card("hunter")).burst) 1)
+  expect("one more break" both(\(boolean(flood(_).lost)) "reactor") [true false])
+  expect("the wall is whole again" (take-card(assoc(full "wall" 1) "reactor").wall > 1000) true)
+  expect("flames light a wall, and it burns those beside it" both(\((burning(_) > 0)) "firewall") [false true]))

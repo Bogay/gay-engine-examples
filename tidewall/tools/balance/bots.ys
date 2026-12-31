@@ -7,6 +7,7 @@
 EVEN =: into({} mapv(\(vector(_ 1.0)) IDS))
 defn style(arms weights more): merge(hash-map("arms" arms "buys" merge(EVEN weights) "skills" true "build" true "looks" 8 "slow" 30) more)
 ALL-ARMS =:: [gun, fire, rail]
+# "nocards" plays without cards, and "card-..." with that one from the third minute: what a card is worth.
 STYLES =:
   merge(
     hash-map(
@@ -20,6 +21,8 @@ STYLES =:
       "tower" style(["gun"] {"towers" 4 "beam" 4 "wall" 3 "sky" 2} {})
       "walker" style(["gun"] {"stomp" 4 "legs" 4 "wall" 2} {"walks" true})
       "greedy" style(ALL-ARMS {"bounty" 4} {"call" 1}))
+    hash-map("nocards" style(ALL-ARMS {} {"cards" "none"}))
+    into({} mapv(\(vector(str("card-" _.id) style(ALL-ARMS {} {"cards" _.id}))) CARDS))
     into({} mapv(\(vector(str("no-" _) style(ALL-ARMS hash-map(_ 0) {}))) IDS)))
 
 defn index-in(xs x): count(take-while(\(_ != x) xs))
@@ -54,9 +57,18 @@ defn sim-play(st s):
   s =: if((ripe && TIMED) assoc(s "gold" 1000000000000) s)
   =>: if(ripe assoc(buy(s id) "wish" nil "gold" if(TIMED gold (s.gold - price(s id))) "log" conj(s.log vector((floor(s.t * 10) / 10.0) id))) s)
 
-defn sim-start(seed): assoc(new-game() "seed" seed "n" (seed * 977) "log" [] "trace" [])
+# A bot takes one of the three by chance: which are good is what the runs are to show.
+defn sim-cards(st s):
+  only =: st.cards
+  =>: cond(
+        only assoc(if(((s.t > 150) && (only != "none") && not(has?(s only))) take-card(s only) s) "due" 0 "offer" nil)
+        (s.due > 0) let([d deal(s)]
+          if(d.offer let([id nth(d.offer int((chance(s 5) * count(d.offer))))] assoc(take-card(d id) "picked" conj(s.picked vector(floor(s.t) d.offer id)))) d))
+        true s)
+
+defn sim-start(seed): assoc(new-game() "seed" seed "n" (seed * 977) "log" [] "trace" [] "picked" [])
 defn sim-tick(st s):
-  s =: self-way(sim-play(st s))
+  s =: self-way(sim-play(st sim-cards(st s)))
   s2 =: battle(s 0.0166666667 (st.skills && (s.levels.sky > 0) && (mod(s.n 90) == 0)))
   s2 =: assoc(s2 "earned" ((s.earned || 0) + max(0 (s2.gold - s.gold))))
   =>: if((mod(s2.n 900) == 0) assoc(s2 "trace" conj(s2.trace vector(floor(s2.t) floor(s2.kills) floor(s2.tide.alive) (s2.wall / wall-of-hp(s2.levels.wall)) s2.breaks count(s2.stormed) count(s2.broken-forts) count(filter(\(_.kind == "king") s2.foes)) floor(s2.earned)))) s2)

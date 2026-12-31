@@ -39,7 +39,7 @@ defn view(s): vector()
         return {"style": style, "seed": seed, "error": (r.stdout + r.stderr)[-600:]}
     s = json.loads(state.read_text())
     s = s.get("state", s)
-    keep = {k: s[k] for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled")}
+    keep = {k: s[k] for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked")}
     return {"style": style, "seed": seed, "won": bool(s["won"]), "lost": bool(s["lost"]), **keep}
 
 
@@ -63,6 +63,21 @@ def table(runs):
               f"{mean(r['breaks'] for r in rs):>7.1f}{mean(len(r['log']) for r in rs):>7.1f}{f(g[0]):>10}{f(g[1]):>7}{f(g[2]):>8}{max(g[3], default=0):>9.0f}")
 
 
+def cards(runs):
+    """How often each card was offered and taken, and how the runs with it went."""
+    runs = [r for r in runs if r.get("picked")]
+    seen, had = {}, {}
+    for r in runs:
+        for _, offer, got in r["picked"]:
+            for c in offer:
+                seen[c] = seen.get(c, 0) + 1
+            had.setdefault(got, []).append(r)
+    for c in sorted(seen, key=lambda c: -seen[c]):
+        rs = had.get(c, [])
+        print(f"{c:10} offered {seen[c]:3} taken {len(rs):3}  won {sum(r['won'] for r in rs):2}  time {mean([r['t'] for r in rs] or [0]):4.0f}")
+    print("cards a run:", round(mean([len(r["picked"]) for r in runs] or [0]), 1))
+
+
 def prices(runs):
     """What was earned from one time of the plan to the next, over the runs that lasted that long."""
     times = [12 * i for i in range(1, 11)] + [120 + 35 * i for i in range(1, 15)] + [610 + 42 * i for i in range(1, 7)]
@@ -83,15 +98,17 @@ if __name__ == "__main__":
     p.add_argument("out")
     p.add_argument("--styles", default=STYLES)
     p.add_argument("--seeds", type=int, default=2)
+    p.add_argument("--first", type=int, default=1, help="the first seed")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--limit", type=int, default=90)
     p.add_argument("--timed", action="store_true", help="buy by the plan, and print the prices that would keep it")
     a = p.parse_args()
     with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(a.jobs) as pool:
-        jobs = [(Path(d), st, k, a.limit, a.timed) for k in range(1, a.seeds + 1) for st in a.styles.split(",")]
+        jobs = [(Path(d), st, k, a.limit, a.timed) for k in range(a.first, a.first + a.seeds) for st in a.styles.split(",")]
         runs = list(pool.map(lambda j: play(*j), jobs))
     runs.sort(key=lambda r: a.styles.split(",").index(r["style"]))
     Path(a.out).write_text(json.dumps(runs))
     table(runs)
+    cards(runs)
     if a.timed:
         prices(runs)

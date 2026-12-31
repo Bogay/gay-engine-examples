@@ -1,0 +1,74 @@
+!ys-0
+
+# Cards: one of three, at some numbers of kills and for each king that falls. The shop sells numbers, a card changes
+# how it is played. "with" is what it belongs to (a weapon, a skill or a good), and it is only dealt to someone who has
+# that; the first of the three belongs to what the player uses now. What each does is where it happens:
+# has?(s "id") finds the places.
+
+CARDS =::
+- {id: firewall, name: 火牆, with: fire, about: [火焰掃過擋牆，, 牆會燒八秒，, 燒傷旁邊的獸人]}
+- {id: bigkeg, name: 烈性火藥, with: kegs, about: [炸藥兵炸得更大，, 但擋牆也傷得更重]}
+- {id: edge, name: 推下懸崖, with: null, about: [在懸崖邊倒下的獸人，, 賞金三倍]}
+- {id: quick, name: 踏步裝填, with: gun, about: [每次落腳後，, 主砲射速加倍一秒]}
+- {id: burst, name: 玉石俱焚, with: forts, about: [擋牆垮掉時炸開，, 清掉周圍的獸人]}
+- {id: fifth, name: 第五發, with: gun, about: [主砲每五發，, 有一發兩倍大、兩倍重]}
+- {id: rain, name: 飛彈雨, with: rockets, about: [每次發射的飛彈，, 從 12 枚變成 24 枚]}
+- {id: fork, name: 三叉磁軌, with: rail, about: [磁軌砲一次, 射出三道]}
+- {id: leaper, name: 跳躍狂, with: leap, about: [躍擊等待減半，, 落地範圍更大]}
+- {id: spotter, name: 觀測兵, with: towers, about: [城牆砲塔專挑, 最擠的地方打，, 威力加倍]}
+- {id: hunter, name: 獵獸人, with: null, about: [巨獸受到兩倍傷害，, 倒下時炸開一大片]}
+- {id: reactor, name: 備用反應爐, with: null, about: [城牆立刻修好，, 還可以多破一次]}
+
+CARD-KILLS =:: [400, 6000, 60000, 400000]
+REROLLS =: 3
+
+defn has?(s id): boolean(get(s.cards id))
+defn card(id): first(filter(\(_.id == id) CARDS))
+
+# Whether the thing it belongs to is there.
+defn usable?(s c):
+  arm =: first(filter(\(_.id == c.with) concat(ARMS SKILLS)))
+  =>: cond(
+        has?(s c.id) false
+        nil?(c.with) true
+        (c.with == "kegs") (s.horn >= 5)
+        (c.with == "forts") true
+        arm if(some(\(_.id == arm.id) ARMS) has-arm?(s arm) has-skill?(s arm))
+        true (get(s.levels c.with) > 0))
+defn close-to?(s c): (c.with == s.arm) || ((c.with == "forts") && (count(s.forts) > 3)) || ((c.with == "towers") && (s.levels.towers > 1))
+
+# Three to choose from, by chance.
+defn deal(s):
+  seed =: (s.n * 1.37) + (s.rerolls * 41.3) + (count(s.cards) * 7.9)
+  mixed =: sort-by(first map-indexed(fn([i c] vector(rnd01((seed + (3.1 * i))) c)) CARDS))
+  all =: filterv(partial(usable? s) mapv(second mixed))
+  mine =: first(filter(partial(close-to? s) all))
+  ids =: vec(take(3 distinct(mapv(\(_.id) if(mine cons(mine all) all)))))
+  =>: assoc(s "offer" if(empty?(ids) nil ids) "due" if(empty?(ids) 0 s.due))
+defn reroll(s): if((s.rerolls > 0) deal(assoc(s "rerolls" dec(s.rerolls))) s)
+defn take-card(s id):
+  s2 =: assoc(s "cards" assoc(s.cards id true) "offer" nil "due" max(0 (s.due - 1)))
+  =>: if((id == "reactor") assoc(s2 "wall" wall-of-hp(s2.levels.wall)) s2)
+
+# How many more to choose, by the kills before and now.
+defn cards-due(s before): if(s.stress s assoc(s "due" (s.due + count(filter(\((before < _) && (s.kills >= _)) CARD-KILLS)))))
+
+# ---- the three on the screen ----
+
+defn card-box(i): vector((148 + (332 * i)) 236 320 250)
+defn cards-ui(ui s):
+  ui =: reduce(fn([u i] ui-button(u str("card-" i) card-box(i) "" {"color" "#2b1d18f4"})) ui range(count(s.offer)))
+  =>: if((s.rerolls > 0) ui-button(ui "reroll" [520 508 240 40] str("重抽（R，剩 " s.rerolls " 次）")) ui)
+defn card-draw(s i):
+  c =: card(nth(s.offer i))
+  x y =: card-box(i)
+  belongs =: cond(
+               (c.with == "kegs") "炸藥兵"
+               (c.with == "forts") "擋牆"
+               c.with or(get-in(BY-ID [c.with "name"]) first(filter(\(_.id == c.with) concat(ARMS SKILLS))).name)
+               true "通用")
+  =>: concat(
+        vector(hash-map("rect" vector(x y 320 5) "color" "#ffb04a") label(str((i + 1)) (x + 14) (y + 16) 18 "#c9a87a") right(label(belongs (x + 304) (y + 18) 15 "#d9b98f")) mid(label(c.name (x + 160) (y + 56) 32 "#ffffff")))
+        map-indexed(fn([k line] mid(label(line (x + 160) (y + 122 + (30 * k)) 19 "#f0dcc4"))) c.about))
+defn cards-draw(s): vec(concat(vector(dark(mid(label("選一張" 640 176 40 "#ffd76a")))) mapcat(partial(card-draw s) range(count(s.offer)))))
+defn cards-had(s): map-indexed(fn([i c] dark(label(c.name 26 (96 + (20 * i)) 14 "#ffcf8a"))) filter(\(has?(s _.id)) CARDS))

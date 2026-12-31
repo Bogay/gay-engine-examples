@@ -11,15 +11,29 @@ gay test tidewall
 Keys: the mouse aims and the weapon in hand fires by itself; hold the left button on the ground or W A S D to walk
 (the feet take whom they meet). 1, 2, 3 or the wheel change the weapon (cannons, fire, rail), E fires rockets, F or
 the right button leaps, space calls the sky fire. They come with the kills, the sky fire from the shop. B buys the
-cheapest thing, - and = turn the horn, F9 plays by itself, Esc goes back to the title. "壓力測試" on the title fills the
+cheapest thing, - and = turn the horn, P changes between the pixel look and the smooth one, F9 plays by itself, Esc goes back to the title. "壓力測試" on the title fills the
 whole field with about a million orcs and buys everything; F1 shows the frame rate.
 
 ## Who comes
 
 - Squads with shields (blue) take a quarter of what falls on them, but fire, rail, rockets, feet and beams go through.
 - Squads with powder kegs (red, blinking) blow up when one of them dies, and light the kegs near them.
-- Siege beasts have a life of their own (`src/45-foes.ys`) and beat on the wall. A king comes at 10,000 kills.
+- Siege beasts have a life of their own (`src/45-foes.ys`) and beat on the wall. Kings come at 4, 8 and 12 minutes.
 - Golden orcs run across the field with a sack, and are gone if nobody stops them.
+
+## A run
+
+A run is fifteen minutes. The horde grows by the clock (`TIDES` in `src/50-play.ys`), the last three minutes are the full
+field, and who still stands then has won. The wall can fall twice; the third time the run is lost.
+
+- The shop (`src/40-shop.ys`) sells plain numbers. A price depends on how many things were bought so far.
+- A king that falls makes the next thing in the shop free.
+- Cards (`src/49-cards.ys`) change how it is played: one of three, at 400, 6,000, 60,000 and 400,000 kills and for each
+  king. Only cards for what the player has are dealt, and the first belongs to what is in use. R deals again, three times.
+
+`tools/balance/run.py` lets bots with different ways to play go through whole runs without a picture, and prints how each
+fared, how long it waited for its upgrades and which cards it was offered and took. `card-<id>` plays with one card alone,
+`nocards` with none, `no-<good>` without a thing from the shop. Bots can't tell whether it is fun.
 
 ## How a million orcs fit
 

@@ -101,12 +101,13 @@ defn climbers(s k):
   slot =: slot-at(s.tide.march z)
   =>: if((get(s.over k) == slot) 0 heads-near(get(s.tide.ranks slot) way-at(s.tide.way rank-z(s.tide.march slot)) lane(piece-x(k.0)) 4.6))
 defn wear(s full blasts dt k f):
+  hurt =: if(has?(s "bigkeg") 0.25 0.12)
   x =: lane(piece-x(k.0))
   z =: piece-z(k.1)
   climbed =: some(\(_ == k) s.climbs)
   burnt =: count(filter(\((hyp((_.0 - x) (_.1 - z)) < (_.2 + 3))) blasts))
-  hp =: f.hp - ((full * 0.12 * burnt) + if(climbed (TREAD * climbers(s k)) 0))
-  =>: assoc(f "t" (f.t + dt) "hp" if(climbed hp min(full (hp + (full * 0.02 * dt)))))
+  hp =: f.hp - ((full * hurt * burnt) + if(climbed (TREAD * climbers(s k)) 0))
+  =>: assoc(f "t" (f.t + dt) "fire" max(0 ((f.fire || 0) - dt)) "hp" if(climbed hp min(full (hp + (full * 0.02 * dt)))))
 
 defn hold(s blasts dt):
   s =: minds(s)
@@ -118,10 +119,11 @@ defn hold(s blasts dt):
       all =: into({} mapv(\(vector(_.0 wear(s full blasts dt _.0 _.1))) s.forts))
       down =: filterv(\(get(all _).hp <= 0) keys(all))
       s2 =: assoc(s "forts" apply(dissoc all down) "over" into({} mapv(\(vector(_ slot-at(s.tide.march piece-z(_.1)))) s.climbs)))
+      s2 =: assoc(s2 "burst" into(s.burst if(has?(s "burst") mapv(\(circle(piece-x(_.0) piece-z(_.1) 13 64 true)) down) [])))
       s2 =:
         if empty?(down):
           then: s2
-          else: note(replan(assoc(s2 "broken-forts" into(s.broken-forts repeat(count(down) REBUILD)) "shake" max(s.shake 0.9) "booms" into(s.booms mapv(\(boom(piece-x(_.0) piece-z(_.1) 5 "fall")) down)))) "一塊擋牆被拆垮了")
+          else: note(replan(assoc(s2 "broken-forts" into(s.broken-forts repeat(count(down) REBUILD)) "shake" max(s.shake 0.9) "booms" into(s.booms mapv(\(boom(piece-x(_.0) piece-z(_.1) if(has?(s "burst") 11 5) if(has?(s "burst") "keg" "fall"))) down)))) "一塊擋牆被拆垮了")
       =>: if(s2.plan lay(s2) s2)
 
 # The next rows of the new way are in force.
@@ -129,6 +131,20 @@ defn lay(s):
   p rows =: plan-on(s.plan)
   way =: reduce(\(assoc(_1 _2.0 _2.1)) s.tide.way rows)
   =>: assoc(s "plan" if((p.d > 127) nil p) "tide" assoc(s.tide "way" way "laid" vec(concat(s.tide.laid mapv(first rows)))))
+
+# ---- walls on fire (a card) ----
+
+# What the flames of this tick have touched burns for eight seconds, and burns those who press by it.
+defn catch-fire(s flames):
+  hit? =: \(let([x lane(piece-x(_.0)) z piece-z(_.1)] some(fn([b] (hyp((b.0 - x) (b.1 - z)) < (b.2 + 3.5))) flames)))
+  =>: if((empty?(flames) || not(has?(s "firewall"))) s
+        assoc(s "forts" into({} mapv(\(if(hit?(_.0) vector(_.0 assoc(_.1 "fire" 8.0)) _)) s.forts))))
+defn wall-fires(s):
+  on =: filterv(\(((_.1.fire || 0) > 0) && (mod((s.n + (_.0.0 * 5) + (_.0.1 * 3)) 16) == 0)) s.forts)
+  harm =: max(0.5 (0.5 * harm-of(s.levels.harm)))
+  =>: if(empty?(on) vector(s []) vector(
+        assoc(s "booms" into(s.booms mapv(\(boom(piece-x(_.0.0) piece-z(_.0.1) 3.4 "shell")) on)))
+        mapv(\(circle(piece-x(_.0.0) piece-z(_.0.1) 7 harm true)) on)))
 
 # ---- the bot's: one row from the sides to the middle, and then a second behind it ----
 
