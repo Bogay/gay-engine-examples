@@ -1,0 +1,183 @@
+!ys-0
+
+# The docks of the base (src/38-hq-plan.ys). In each stands the mech of its kind that the player isn't in, with the parts it had when
+# it was left. On foot one gets into any of them; the one that was left walks home by itself, and its dock's turntable brings it
+# round to face the middle. A mech that is walked into its own dock gets its legs back there. What gets broken at the base is put
+# back block by block once it is quiet.
+#
+# s.purse.garage keeps what each mech wears, by its mode. s.hangar holds what stands there now: "docks" ({set m draw}, or nil while
+# empty), "leaver" ({k m}: who walks home), "next" (what the next dock is to hold, while its meshes are made), "open" (how far each
+# dock's arms are held out), "go" (the player's mech is on its way).
+
+# What they wear before anyone changed it.
+GARAGE =:: {0: {gun: twin, arm: claw, hands: 2, part: bird, make: wren}, 1: {gun: giant, arm: tentacle, hands: 2, part: std, make: rock}, 2: {gun: rings, arm: tentacle, hands: 4, part: std, make: drift},
+  4: {gun: torso, arm: mixed, hands: 2, part: heavy, make: rivet}, 6: {gun: mantis, arm: mixed, hands: 4, part: mantid, make: moult}}
+SET-KEYS =:: [gun, arm, hands, part, make, lift]
+
+defn new-hangar(): hash-map("docks" vec(repeat(6 nil)) "open" vec(repeat(6 0)) "leaver" nil "go" nil "mend" 0)
+defn garage-set(s mode):
+  own =: get((s.purse.garage || {}) mode)
+  q =: get(GARAGE mode)
+  =>: cond(own own q assoc(q "make" house(q.make) "lift" true) true {})
+# What the mech wears that is about to be left. While the small machine is out, that is what waits at home.
+defn stowed(s):
+  mode =: if((s.mode == WORK) (s.big || 1) s.mode)
+  set =: if((s.mode == WORK) assoc(merge(AT-FIRST select-keys((s.kept || {}) SET-KEYS)) "make" s.make) select-keys(s SET-KEYS))
+  =>: if((get(GARAGE mode) && s.purse) assoc(s "purse" assoc(s.purse "garage" assoc((s.purse.garage || {}) mode set))) s)
+
+# ---- what stands in a dock ----
+
+# On its feet at a place, facing one way, with nothing moving.
+defn set-in-dock(m x z yaw hs):
+  =>: settle(merge(m hash-map("x" x "z" z "yaw" yaw "aim" yaw "head" yaw "wy" yaw "vx" 0 "vz" 0 "w" 0 "vhead" 0 "vwy" 0 "vel" 0 "vwp" 0 "wp" 0 "el" 0 "order" false "errand" nil "squat" 1)) hs)
+defn from-garage(s mode):
+  bare =: assoc(s "mechs" [] "thrown" [])
+  =>: rebuild(if((mode == WORK) assoc(with-set(bare WORK) "mode" WORK) assoc(merge(bare garage-set(s mode)) "mode" mode)))
+# Its lights are out: nobody is in it.
+defn next-in(s k set):
+  d =: get(DOCKS k)
+  =>: hash-map("k" k "set" set "m" set-in-dock(first(from-garage(s d.mode).mechs) d.x d.z d.yaw s.heights))
+defn fill-dock(s q):
+  m =: q.m
+  d =: get(DOCKS q.k)
+  =>: hash-map("set" q.set "m" m "draw" filterv(\(not(_.unlit)) draw-own(assoc(s "crew" if((d.mode == WORK) {} nil)) m)))
+
+SEEN-AT =: 85
+# One after the other: the meshes that are still missing for the next one are made one in a tick, and then it stands there. So coming
+# near costs no long frame. [state effects...]
+defn tend-docks(s):
+  h =: s.hangar
+  gone =: if(h.leaver h.leaver.k -1)
+  near =: off-hq(s.cam.at.0 s.cam.at.2) < SEEN-AT
+  taken =: (fn [k] ((get(DOCKS k).mode == s.mode) || (k == gone)))
+  docks =: if(near vec(map-indexed((fn [k d] if(taken(k) nil d)) h.docks)) h.docks)
+  set-of =: (fn [k] vector(garage-set(s get(DOCKS k).mode) paint-now(s) get-in(s.purse ["wears" "coat"])))
+  k =: if(near first(filter((fn [k] (not(taken(k)) && not(get(docks k) && (get(docks k).set == set-of(k))))) range(count(DOCKS)))) nil)
+  same =: k && h.next && (h.next.k == k) && (h.next.set == set-of(k))
+  next =: cond(nil?(k) nil same h.next true next-in(s k set-of(k)))
+  lacks =: if(next first(filter(\(not(contains?(s.built _))) mapcat(with-kits mech-keys(next.m)))) nil)
+  =>: cond(
+        lacks vec(cons(assoc(s "hangar" assoc(h "docks" docks "next" next) "built" conj(s.built lacks)) build(lacks)))
+        next vector(assoc(s "hangar" assoc(h "docks" assoc(docks k fill-dock(s next)) "next" nil)))
+        true vector(assoc(s "hangar" assoc(h "docks" docks "next" nil))))
+
+defn docked(s): mapv(\(_.m) filterv(some? s.hangar.docks))
+defn docked-near(s): if((walks?(s) && (off-hq(s.crew.at.0 s.crew.at.2) < HQ-R)) docked(s) [])
+# The dock that whoever is on foot stands at, when there is a mech in it.
+defn near-dock(s):
+  if (walks?(s) && not(s.crew.ride) && not(s.crew.bike) && (off-hq(s.crew.at.0 s.crew.at.2) < HQ-R)):
+    then:
+      far =: (fn [k] let([d get(DOCKS k)] hyp((s.crew.at.0 - d.x) (s.crew.at.2 - d.z))))
+      k =: apply(min-key far range(count(DOCKS)))
+      =>: if((get(s.hangar.docks k) && (far(k) < 9) && (far(k) < mech-gap(s))) k nil)
+    else: nil
+
+# The one in dock k is the player's now, where it stands, and the other one goes home.
+defn take-out(s0 k):
+  d =: get(DOCKS k)
+  old =: first(s0.mechs)
+  at =: dock-for(s0.mode)
+  s =: stowed(s0)
+  s =: if((s.mode == WORK) back-home(s) s)
+  s =: if((d.mode == WORK) change-mode(s WORK) assoc(from-garage(s d.mode) "thrown" let-fall(s)))
+  m =: set-in-dock(first(s.mechs) d.x d.z d.yaw s.heights)
+  home? =: nil?(at) || (dock-far(old at) < 3)
+  =>: assoc(s "mechs" vector(m) "auto" false "manual" false "target" nil "foe" if(duels?(s) s.foe nil) "cam" assoc(s.cam "dist" far-for(s.mode s.gun))
+        "hangar" assoc(s.hangar "go" nil "docks" assoc(s.hangar.docks k nil) "leaver" if(home? nil hash-map("k" at "m" assoc(old "errand" nil "order" false)))))
+
+# ---- walking home ----
+
+defn dock-far(m k): let([d get(DOCKS k)] hyp((m.x - d.x) (m.z - d.z)))
+defn own-dock(s m): if((s.mode == ALL) get({"two" 0 "four" 1 "eight" 2} m.kind) dock-for(s.mode))
+# A long one has no dock, and lies down on the open ground.
+defn hq-way(s m): let([k own-dock(s m) d if(k get(DOCKS k) {"x" 104 "z" -92}) w way-to(m vector(d.x d.z 0.8) 3)] vector(m w.1 nil))
+
+TURNTABLE =: 0.7
+# One that stands in its dock is turned to face the middle.
+defn turned-home(m k hs dt):
+  d =: get(DOCKS k)
+  off =: wrap-angle(d.yaw - m.yaw)
+  yaw =: m.yaw + clamp(off (-1 * TURNTABLE * dt) (TURNTABLE * dt))
+  =>: if((abs(off) < 0.02) m set-in-dock(m m.x m.z yaw hs))
+
+defn step-leaver(s dt):
+  l =: s.hangar.leaver
+  d =: get(DOCKS l.k)
+  if (dock-far(l.m l.k) < 1.2):
+    then:
+      m =: turned-home(l.m l.k s.heights dt)
+      =>: if((m == l.m) nil assoc(l "m" m))
+    else:
+      m =: off-hq-walls(s step-mech(l.m KNOBS way-to(l.m vector(d.x d.z 0.8) 3).1 nil s.heights dt))
+      =>: assoc(l "m" first(first(work-arms(assoc(s "mechs" vector(m)) dt)).mechs))
+
+# ---- what is in the way of mechs: walls, and who stands in a dock ----
+
+defn off-hq-walls(s m):
+  if ((m.x < 62) || (m.z > -8)):
+    then: m
+    else:
+      p =: beside-houses(s.town m.x m.z 2.2)
+      m =: if(((p.0 == m.x) && (p.1 == m.z)) m moved-by(m vector((p.0 - m.x) (p.1 - m.z))))
+      =>: reduce(\(off-one(_1 vector(_2.x _2.z 2.6))) m docked(s))
+
+# ---- service ----
+
+defn serviced(s dt):
+  m =: first(s.mechs)
+  k =: own-dock(s m)
+  still =: k && not(long?(s.mode) || (s.mode == ALL) || boards?(s) || m.down) && (dock-far(m k) < 1.6) && (hyp(m.vx m.vz) < 0.3) && not(some(at-work? m.arms))
+  if still:
+    then:
+      now =: turned-home(m k s.heights dt)
+      whole =: count(now.on) == count(chassis-of(now).legs)
+      =>: vector(assoc(s "mechs" vector(if(whole now set-in-dock(all-legs(now s.heights) now.x now.z now.yaw s.heights)))) if(whole nil {"sound" "thump" "pitch" 1.6 "volume" 0.5}))
+    else: vector(s nil)
+
+# The base mends itself: from the ground up, a block at a time.
+HQ-QUIET =: 15
+MEND-EVERY =: 1.4
+HQ-FIRST =: count(STREET) - count(HQ)
+defn hurt-block(t): first(for([n (range HQ-FIRST count(STREET)) :let [h get(t.houses n)] i range(count(h.hp)) :when (get(h.hp i) < get(BEARS get(h.kinds i)))] vector(n i)))
+defn mend-hq(s dt):
+  due =: s.hangar.mend + dt
+  if ((due < MEND-EVERY) || ((s.t - get(s.town.struck HQ-TOWN)) < HQ-QUIET)):
+    then: assoc-in(s ["hangar" "mend"] min(due MEND-EVERY))
+    else:
+      b =: hurt-block(s.town)
+      s =: assoc-in(s ["hangar" "mend"] 0)
+      =>: if(b assoc(s "town" town-of(assoc-in(s.town ["houses" b.0 "hp" b.1] get(BEARS get-in(s.town ["houses" b.0 "kinds" b.1]))) vector(HQ-TOWN))) s)
+
+# ---- a tick ----
+
+defn dock-busy?(s k): boolean((get(s.hangar.docks k) || ((get(DOCKS k).mode == s.mode) && (dock-far(first(s.mechs) k) < 1.6) && (hyp(first(s.mechs).vx first(s.mechs).vz) < 0.3))))
+defn step-hangar(s0 dt):
+  s =: if((s0.mode == ALL) assoc(s0 "mechs" mapv(partial(off-hq-walls s0) s0.mechs)) assoc(s0 "mechs" assoc(s0.mechs 0 off-hq-walls(s0 first(s0.mechs)))))
+  done =: serviced(s dt)
+  s =: mend-hq(first(done) dt)
+  l =: s.hangar.leaver
+  # Whoever is called back by its number is not on the way home any more.
+  l =: if((l && (get(DOCKS l.k).mode != s.mode)) step-leaver(s dt) nil)
+  s =: assoc-in(s ["hangar" "leaver"] l)
+  tended =: tend-docks(s)
+  s =: first(tended)
+  open =: vec(map-indexed((fn [k o] clamp((o + (dt * if(dock-busy?(s k) 0.8 -1.2))) 0 1)) s.hangar.open))
+  =>: vec(cons(assoc-in(s ["hangar" "open"] open) concat(rest(tended) filter(some? vector(second(done))))))
+
+# ---- told ----
+
+defn hangar-commands(s ui):
+  if (ui-clicked?(ui "hangar") && not(riding?(s))):
+    then:
+      p =: hq-place(0 8)
+      off =: mall-led(s true)
+      =>: cond(
+            s.hangar.go off
+            walks?(s) assoc(off "crew" assoc(s.crew "goal" p "train" nil "mounts" false "hungry" false))
+            true assoc(off "hangar" assoc(off.hangar "go" true) "manual" false "target" nil "throttle" 0 "lock" false))
+    else: s
+defn hangar-panel(ui s at): ui-button(ui "hangar" at cond(walks?(s) "去基地" s.hangar.go "離開基地" true "回基地") {"color" "#1e5a6a"})
+defn dock-name(k): let([mode get(DOCKS k).mode] if((mode == WORK) "小型採集機" str(get(MODES mode) "機甲")))
+defn hangar-hud(s):
+  k =: near-dock(s)
+  =>: if(k vector(hash-map("rect" vector(714 52 230 24) "color" "#10141cc0") label(str("C　坐上" dock-name(k)) 722 57 "#ffd9a8" 14)) [])

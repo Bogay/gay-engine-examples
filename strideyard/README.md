@@ -25,6 +25,8 @@ On foot, W A S D walks and Shift runs, a click on the ground goes there, a drag 
 sold there can be bought on foot; only the paint booth wants the mech inside. `\` or 搭火車 walks to the nearest platform and waits for the train: it
 stands at least 14 seconds and for as long as someone is on the way in, one sits down at a window (a drag looks round), and C gets off at the next town. Houses, rocks, trees and feet are in the way, and nothing hurts.
 
+回基地 on the panel walks the mech home to its base in the south-east, into the dock of its kind. On foot 去基地 runs there, and C beside a dock gets into the mech that stands in it.
+
 E or 叫機車 calls the pilot's own scooter: it rises over the roofs, comes and sets itself down. E beside it gets on; W A S D rides, Shift goes faster, E gets off.
 
 In the seat, W S push the throttle lever, A D or a drag turn your eyes, and the
@@ -109,6 +111,11 @@ gate, close up to the keep. Troops that are called while it is up come out of th
 Two more towns lie 250 metres out, and a ring road joins the three. The dock town makes steel, 青苗鎮 grows food and 黑井鎮 pumps fuel. Six trucks go round
 by themselves and carry what the others need. A town that lacks something makes less, and one that has steel builds up again what was shot down.
 The troops against you shoot at the trucks as well. The comma key follows a truck, then shows each town and what mends it.
+
+The base lies in the south-east of the yard: a command tower, quarters, a greenhouse, water and fuel behind a low wall, and a half ring of five docks between
+lattice towers. In each dock stands the mech of its kind that you aren't in, with the parts it had when you left it, and beside the greenhouse the small
+machine. Get into another one and the one you left walks home by itself. In its own dock a mech gets its missing legs back, and a turntable brings it round
+to face the way out. What is shot to pieces there is put back block by block once it is quiet.
 
 Two buses go round with the trucks, one each way, and stop where people wait. Over the road fly the towns' own machines: scooters, taxis, vans, and one that
 sells noodles. They come down between two houses, stand a while and go on to another place, and nobody sets out for a town that is being fought over. When the
@@ -206,6 +213,9 @@ makers side by side: put one together from the pieces of several there and take 
   the feet that bear, `stride-of` moves them, `step-beam` is its light and `step-eye` the eye on its new owner. `src/99-relic-view.ys` draws it.
 - `src/99-ride.ys` is going by train: the platforms (`on-station` gives a place on one as away from the rails and along them), how high one stands there, and the way
   through the door to the seat. `src/99-ride-view.ys` has the car and the platforms. `tests/ride.ys` goes from one town to another.
+- `src/38-hq-plan.ys` is where the base lies: its houses are rows like the towns', and `by-hq` finds the way in and out through the gate. `src/99-hangar.ys` is
+  the docks: what stands in them follows from which mech the player is in, and each is a picture made once. `src/99-hangar-view.ys` draws them, and
+  `tests/hangar.ys` and `tests/hangar-way.ys` go home, change mechs and break a tower.
 - `src/99-hover.ys` is what hovers for the towns' people. Where a flyer is follows from how far along the road it is and how far it is out of its place between the houses;
   a place belongs to one flyer from when that sets out for it. The pilot's scooter is a walk that takes long to get fast and to stop. `src/99-hover-view.ys` draws them and the
   buses, which are trucks without goods to the rest of the code. `tests/hover.ys` lets them fly for four minutes, rides and eats.
