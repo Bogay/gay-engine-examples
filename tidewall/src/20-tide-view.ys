@@ -24,7 +24,22 @@ defshader way(uv color):
         b =: (c.z + 0.8) * exp(0 - (f * f))
         =>: c.x + (if((u < 0) -1 1) * sqrt((u * u) + (b * b)))
   =>: vec4(vec3(((floor(((clamp(to -63.5 63.5) - x) * 64) + 0.5) / 64) + 16) / 32) 1)
-WAY-CANVAS =: hash-map("canvas" "way" "size" [128 128] "background" "#808080" "draw" vector(hash-map("rect" [0 0 128 128] "shader" "way" "params" hash-map("rocks" ROCKS))))
+# The same table backward: from where an orc is to its lane, so that a pixel of it knows its sort by one look.
+defshader way-back(uv color):
+  rocks =: param(vec3 6)
+  x =: xy.x - 64
+  z =: xy.y - 128
+  to =:
+    reduce _ x range(6):
+      fn(x k):
+        c =: get(rocks (5 - k))
+        u =: x - c.x
+        f =: (z - c.y) / (1.5 * c.z)
+        b =: (c.z + 0.8) * exp(0 - (f * f))
+        =>: c.x + (if((u < 0) -1 1) * sqrt(max(0 ((u * u) - (b * b)))))
+  =>: vec4(vec3(((to - x) + 16) / 32) 1)
+defn way-canvas(name): hash-map("canvas" name "size" [128 128] "background" "#808080" "draw" vector(hash-map("rect" [0 0 128 128] "shader" name "params" hash-map("rocks" ROCKS))))
+WAYS =: mapv(way-canvas ["way" "way-back"])
 
 defshader tide(uv color):
   blasts =: param(vec4 12)
@@ -68,8 +83,8 @@ defn tide-canvas(t dt):
   came =: mapv(\(hash-map("rects" get(SLOTS _.0) "colors" rank-colours(get(t.ranks _.0)))) t.came)
   sorts =: mapv(\(hash-map("rects" get(SLOTS _.0) "colors" kind-colours(get(t.kinds _.0)))) t.came)
   step =: hash-map("rect" [0 0 128 128] "shader" "tide" "params" merge(blast-params(t) hash-map("march" mod(t.march 128) "from" (t.from || 0) "step" (dt / FLY))))
-  =>: vector(
-        WAY-CANVAS
+  =>: conj(
+        WAYS
         hash-map("canvas" "kinds" "size" [128 128] "background" "#000000" "feedback" true "draw" vec(cons(hash-map("rect" [0 0 128 128] "shader" "kept-kinds") sorts)))
         hash-map("canvas" "tide" "size" [128 128] "background" "#0000ff" "feedback" true "draw" vec(cons(step came))))
 defshader kept-kinds(uv color): vec4(image("kinds" uv).rgb 1)
@@ -129,8 +144,7 @@ defshader orc(uv color):
   low =: smoothstep(-0.05 0.42 world-pos.y)
   # Its sort, by where it stands: near enough for a colour.
   slot =: mod(((march - world-pos.z) + 128.5) 128)
-  # Back from where it is to its lane: a few steps toward it.
-  lane =: reduce(fn([l i] mix(l (world-pos.x - ((image("way" (vec2((l + 64) (world-pos.z + 128)) / 128)).r * 32) - 16)) 0.6)) world-pos.x range(4))
+  lane =: world-pos.x + ((image("way-back" (vec2((world-pos.x + 64) (world-pos.z + 128)) / 128)).r * 32) - 16)
   kind =: image("kinds" ((vec2(floor(lane + 64) floor(slot)) + 0.5) / 128)).r * 4
   shield =: step(0.5 kind) * step(kind 1.5)
   keg =: step(1.5 kind)
@@ -193,7 +207,8 @@ defn orc-meshes(): vector(orc-tile("orc-near" NEAR) orc-tile("orc-far" FAR))
 TILES =: quot(LANES SIDE)
 # The tiles of row j in layer l, flat, one after the other. They never change, so they are made once.
 ROWS =: mapv(fn([j] vec(mapcat(\(vector((_ * SIDE) (j * SIDE))) range(TILES)))) range(TILES))
-SPOTS =: mapv(\(vec(repeat((3 * _) 0))) range(((TILES * 8) + (TILES * 8) + 1)))
+# As many as a detail can ever ask for: every row, and one in two parts, with all eight layers.
+SPOTS =: mapv(\(vec(repeat((3 * _) 0))) range((((TILES + 1) * TILES * 8) + 1)))
 
 # How a row is drawn by how far off it is: up to `far` from the camera, with this mesh, and past the first
 # sixteen heads of a cell one orc for `skip` heads, `wide` times as big.
