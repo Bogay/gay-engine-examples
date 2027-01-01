@@ -9,7 +9,7 @@ defn title-panel(ui s):
   ui =: if(has ui-button(ui "go-on" [64 300 220 44] "繼續" {"color" "#b8561e" "size" 20}) ui)
   ui =: ui-button(ui "new-game" if(has [64 356 220 34] [64 300 220 44]) if(s.sure "確定重來？" "新遊戲") if(has {"color" "#2c3442" "size" 15} {"color" "#b8561e" "size" 20}))
   ui =: ui-button(ui "yard" vector(64 if(has 402 356) 220 34) "試玩場" {"color" "#2c3442" "size" 15})
-  =>: ui-button(ui "maze" vector(64 if(has 474 428) 220 34) "試走：遠古機器裡面" {"color" "#1e5a6a" "size" 15})
+  =>: ui-button(ui "last" vector(64 if(has 474 428) 220 34) "試玩：最後一戰" {"color" "#1e5a6a" "size" 15})
 defn title-hud(s):
   =>: vec(concat(vector({"rect" [0 0 348 540] "color" "#0c1018a0"} label("Strideyard" 60 120 "#ffffff" 54) label("從一台生鏽的小機甲開始" 64 198 TALE-GOLD 18)) ui-view(s.ui)
         vector(label(if(s.sure "再按一次，原來的存檔會被換掉" "試玩場什麼都有，隨便玩") 64 if(s.slot 444 398) "#c9d2dc" 13)) if(s.slot vector(label(str("存檔：錢 " get-in(s.slot ["purse" "coins"])) 64 272 "#ffffff" 14)) [])))
@@ -25,10 +25,10 @@ defn tale-panel(ui0 s):
         s.crew way-panel(ui s)
         true tale-seat-panel(ui s))
 defn tale-walk-panel(ui s):
-  ui =: ui-button(ui "inside" [800 12 144 32] cond(near-spare?(s) if((s.spare.mode == WORK) "坐上小機甲" "坐上大機甲") comes?(s) "直接上機" (mech-gap(s) > CALLED) "叫機甲過來" true "上機") {"color" "#1e6f92"})
+  ui =: if(on-maze?(s) ui ui-button(ui "inside" [800 12 144 32] cond(near-spare?(s) if((s.spare.mode == WORK) "坐上小機甲" "坐上大機甲") comes?(s) "直接上機" (mech-gap(s) > CALLED) "叫機甲過來" true "上機") {"color" "#1e6f92"}))
   ui =: ui-toggle(ui "runs" [16 510 140 22] "用跑的" boolean(s.runs))
-  ui =: ui-button(ui "train" [16 80 104 28] if(s.crew.train "不搭車了" "搭火車") {"color" "#1e5a6a"})
-  =>: mall-panel(ui s MALL-SPOT)
+  ui =: if(s.still ui ui-button(ui "train" [16 80 104 28] if(s.crew.train "不搭車了" "搭火車") {"color" "#1e5a6a"}))
+  =>: if(on-maze?(s) ui mall-panel(ui s MALL-SPOT))
 defn tale-seat-panel(ui s):
   ui =: ui-button(ui "inside" [840 12 104 30] "下車")
   ui =: ui-button(ui "outside" [728 12 104 30] if(s.inside "看外面" "坐進去看"))
@@ -43,13 +43,16 @@ defn tale-seat-panel(ui s):
 defn centred(t x y size color): hash-map("text" t "x" x "y" y "size" size "align" "center" "color" color "font" "ui")
 defn goal-line(s):
   t =: goal-says(s)
+  # As wide as a long one needs.
+  x =: 480 - max(170 (20 + (8 * count((t || "")))))
   # In the train and on the way to it, that has the place at the top.
   y =: if((walks?(s) && (s.crew.ride || s.crew.train)) 46 12)
-  =>: if(t vector(hash-map("rect" vector(310 y 340 30) "color" "#10141cd0") hash-map("rect" vector(310 y 4 30) "color" TALE-GOLD) centred(t 480 (y + 6) 16 TALE-GOLD)) [])
+  =>: if(t vector(hash-map("rect" vector(x y (2 * (480 - x)) 30) "color" "#10141cd0") hash-map("rect" vector(x y 4 30) "color" TALE-GOLD) centred(t 480 (y + 6) 16 TALE-GOLD)) [])
 defn tale-taps(s): if((s.mode != WORK) "點礦石去挖" get({"bore" "點礦石去挖" "wood" "點一棵樹去砍" "farm" "點一格田去顧"} kit-of(s)))
 defn tale-hint(s):
   =>: cond(
         riding?(s) "拖曳轉頭　C 下車"
+        on-maze?(s) "WASD 走，往梯子走就會爬　Shift 跑　E 敲　拖曳轉鏡頭"
         walks?(s) "WASD 走　Shift 跑　點地面走過去　拖曳轉鏡頭"
         s.crew ""
         s.inside "W S 油門　A D 轉身　拖曳轉頭　V 看外面"
@@ -65,15 +68,15 @@ defn tale-hud(s):
 
 # ---- the mark ----
 
-defn mark-far(s): let([p s.tale.mark b if(walks?(s) s.crew.at let([m first(s.mechs)] v3(m.x 0 m.z)))] hyp((p.0 - b.0) (p.2 - b.2)))
-defn marks?(s): s.tale && s.tale.mark && not(s.title || boards?(s) || showing?(s)) && (mark-far(s) > 5)
+defn mark-far(s): let([p s.tale.mark b if(walks?(s) s.crew.at let([m first(s.mechs)] v3(m.x 0 m.z)))] if(on-maze?(s) v3-dist(p b) hyp((p.0 - b.0) (p.2 - b.2))))
+defn marks?(s): s.tale && s.tale.mark && not(s.title || boards?(s) || showing?(s) || last-shown?(s)) && (mark-far(s) > if(on-maze?(s) 2.5 5))
 # How far it is, over the place. What is out of the picture has it at the edge that is nearer to it.
 defn goal-mark(s):
   if not(marks?(s)):
     then: vector()
     else:
       cam =: camera(s)
-      p =: v3-add(s.tale.mark [0 3.4 0])
+      p =: v3-add(s.tale.mark v3(0 if(on-maze?(s) 1.4 3.4) 0))
       at =: cam3-project(cam p SW SH)
       seen =: at && (at.0 > 30) && (at.0 < (SW - 30)) && (at.1 > 60) && (at.1 < (SH - 80))
       eye =: cam.camera3d
@@ -86,7 +89,7 @@ defn goal-mark(s):
       hid =: sign && (hyp((sign.at.0 - x) (sign.at.1 - y)) < 70)
       =>: if(hid [] vector(hash-map("circle" vector(x y 7) "color" TALE-GOLD) hash-map("circle" vector(x y 11) "color" "#ffcf7a90" "fill" false "line" 2) centred(str(int(mark-far(s)) " 公尺") clamp(x 40 (SW - 40)) (y + 15) 12 "#ffffff")))
 defn draw-tale(s):
-  if marks?(s):
+  if marks?(s) && not(on-maze?(s)):
     then:
       p =: s.tale.mark
       k =: 0.16 + (0.05 * clojure::math/sin(s.t * 3))

@@ -1,0 +1,117 @@
+!ys-0
+
+# What the last fight looks like (src/99-last.ys). The crystals that can be broken have the violet of the machine's own light, the others are the
+# blue of the mine. One that is in reach burns white. Each that breaks takes some light out of the machine.
+
+GEM-SIZES =:: {foot0: 1.7, foot3: 1.7, drum: 0.42, roof: 0.5, clock: 0.5, head: 0.45, crown: 0.75}
+RED-LIGHT =:: [1, 0.28, 0.12]
+
+defn last-meshes():
+  =>: vector(
+        name-mesh("crew-pick" vector(rod(0.022 0.95 STEEL [0 0.42 0] "y") boxy(0.07 0.09 0.34 0.02 SAFETY [0 0.86 0]) boxy(0.05 0.06 0.5 0.02 STEEL [0 0.86 0.05]))))
+
+# How much light is left in it, 0 to 1.
+defn old-power(s):
+  w =: s.still
+  flicker =: \(if((share01((s.t * 11)) > 0.5) _1 _2))
+  =>: case(w.do
+        "rise" clamp(((w.t - 2) / 5) 0.1 1)
+        "fall" ((1 - clamp((w.t / 4.2) 0 1)) * flicker(0.9 0.25))
+        "down" 0
+        ((1 - (0.13 * (count(INNER-GEMS) - count(whole-gems(w INNER-GEMS))))) * if((w.claw.do == "slam") 1.6 1)))
+# Lamps of its own that go on for good, so that one finds the way down again.
+defn still-lit(s): max(old-power(s) 0.18)
+
+defn draw-gems(s):
+  w =: s.still
+  near =: if(walks?(s) gem-by-pilot(s) gem-by-mech(s))
+  power =: old-power(s)
+  one =: (fn [id]
+    let([left gem-left(w id) p v3-add(w.at gem-at(w id)) size get(GEM-SIZES id)
+         shake if(((get(w.hot id) || 0) > 0) 0.12 0)
+         k (0.5 + (0.22 * clojure::math/sin(((s.t * if((id == near) 11 3)) + p.1))) + if((id == near) 0.35 0))
+         hot (PAST-WHITE * k) white if((id == near) 0.5 0.22)
+         asleep ((id == "crown") && not(inner-open?(w)))]
+      if((left == 0)
+        vector(hash-map("mesh" "relic-stump" "matrix" m4-compose(p [0 0 0] (min(1.3 (1.5 - (0.45 * size))) * size)) "color" "#ffffff"))
+        vector(assoc(hash-map("mesh" "relic-crystal" "matrix" m4-compose(v3-add(p v3((shake * clojure::math/sin((s.t * 90))) 0 0)) vector(0 p.0 0) (size * (0.64 + (0.12 * left))))) "unlit" true
+            "color" if(asleep vector((0.1 * power) (0.3 * power) (0.36 * power) 1) vector((hot * lerp(0.72 1 white)) (hot * lerp(0.2 0.95 white)) hot 1)))))))
+  lamp =: (fn [id] hash-map("light3d" true "pos" v3-add(w.at v3-add(gem-at(w id) [0 1.6 0])) "color" "#c070ff" "range" 7 "energy" if((id == near) 5 2.4)))
+  lit =: first(whole-gems(w INNER-GEMS))
+  =>: concat(mapcat(one keys(GEMS)) if(lit vector(lamp(lit)) []))
+
+defn ring-line(p r wide color): hash-map("ribbon" vec(mapcat(\(let([a (_ * 0.3141593)] v3((p.0 + (r * clojure::math/sin(a))) p.1 (p.2 + (r * clojure::math/cos(a)))))) range(21))) "width" wide "color" color "blend" "add" "unlit" true)
+# Where a claw will come down glows first.
+defn draw-claw-mark(s):
+  c =: s.still.claw
+  if (c.do == "aim"):
+    then:
+      k =: clamp((c.t / CLAW-AIMS) 0 1)
+      p =: v3-add(s.still.at v3-add(c.at [0 0.12 0]))
+      blink =: 0.55 + (0.45 * clojure::math/sin((s.t * lerp(8 30 k))))
+      color =: vector(RED-LIGHT.0 RED-LIGHT.1 RED-LIGHT.2 (0.35 + (0.65 * blink)))
+      =>: vector(ring-line(p CLAW-R 0.16 color) ring-line(p (CLAW-R * (1 - k)) 0.1 color) hash-map("light3d" true "pos" v3-add(p [0 1 0]) "color" "#ff5a28" "range" 6 "energy" (4 * k)))
+    else: vector()
+
+defn draw-gaze(s):
+  r =: as-relic(s)
+  =>: case(r.beam.do
+        "load" draw-warning(s r (r.beam.t / BEAM-LOADS))
+        "sweep" light-line(eye-spot(s) beam-end(s.heights r) 0.9 OLD-LIGHT)
+        [])
+defn draw-last(s): if(s.still.gems concat(draw-gems(s) draw-claw-mark(s) draw-gaze(s)) [])
+
+# Where its wrist is, from where it hangs: over the one it is after, down on them, and back; and on the sand once it is over.
+defn wrist-at(s side rests):
+  w =: s.still
+  c =: w.claw || {}
+  mine =: c.at && (c.side == side)
+  over =: if(mine v3-add(c.at v3((side * 2) 14.5 -2)) rests)
+  down =: if(mine v3-add(c.at v3((side * 1.6) 8.6 -1.6)) rests)
+  low =: cond((w.do == "fall") smooth(clamp(((w.t - 1) / 3.4) 0 1)) (w.do == "down") 1 true 0)
+  hung =: cond(
+           not(mine) rests
+           (c.do == "aim") v3-lerp(rests over smooth(clamp((c.t / 0.8) 0 1)))
+           (c.do == "slam") v3-lerp(over down clamp((c.t / CLAW-SLAMS) 0 1))
+           (c.do == "rest") v3-lerp(down rests smooth(clamp(((c.t - 0.45) / (CLAW-RESTS - 0.45)) 0 1)))
+           true rests)
+  =>: if((low > 0) v3-lerp(hung v3((side * 18) (KNEELS + 0.4) 14) low) hung)
+
+# ---- the pilot at it ----
+
+POSE-DOWN =:: {hip: 0.42, lean: 0.9, feet: [[-0.16, 0, -0.35], [0.16, 0, -0.1]], hands: [[-0.3, 0.05, 0.5], [0.3, 0.05, 0.5]]}
+# Back and up, then down in front.
+defn swing-hands(t):
+  k =: if((t < 0.17) smooth((t / 0.17)) (1 - smooth(clamp(((t - 0.17) / (SWING-HITS - 0.17)) 0 1))))
+  =>: vector(lerp(0.78 1.72 k) lerp(0.5 -0.02 k) lerp(1.5 -0.5 k))
+defn pose-swing(t):
+  h =: swing-hands(t)
+  =>: hash-map("hip" 0.84 "lean" lerp(0.05 0.3 clamp((h.2 / 1.5) 0 1)) "feet" [[-0.14, 0, -0.22] [0.15, 0, 0.2]] "hands" vector(v3(-0.08 h.0 h.1) v3(0.08 (h.0 + 0.05) (h.1 + 0.05))))
+defn last-pose(c): cond(((c.dazed || 0) > 0) POSE-DOWN c.swing pose-swing(c.swing) true nil)
+defn draw-pick(s mat):
+  c =: s.crew
+  if (c.swing && not(dazed?(s))):
+    then: let([h swing-hands(c.swing)] vector(mesh-at("crew-pick" m4-mul(mat m4-compose(v3(0 (h.0 - 0.05) h.1) vector(h.2 0 0))))))
+    else: vector()
+
+# ---- what is seen of its coming and its end ----
+
+# From before it and low, so that it stands against the sky.
+defn last-camera(s o):
+  w =: s.still
+  if not(last-shown?(s)):
+    then: o
+    else:
+      a =: cond((w.do == "rise") (-0.42 + (0.025 * w.t)) (w.do == "fall") (0.35 + (0.03 * w.t)) true (0.515 + (0.02 * w.t)))
+      far =: if((w.do == "rise") 64 58)
+      p =: v3((w.base.0 + (far * clojure::math/sin(a))) 0 (w.base.2 + (far * clojure::math/cos(a))))
+      jolt =: 0.6 * s.shake * clojure::math/sin((s.t * 71))
+      eye =: v3(p.0 (max(ground(s.heights p.0 p.2) (w.base.1 - MAZE-UP)) + 5 + jolt) p.2)
+      =>: merge(o hash-map("camera3d" eye "target" v3-add(w.base v3(0 (if((w.do == "rise") 9 (10 - (5 * smooth(clamp((w.t / 4) 0 1)) * if((w.do == "fall") 1 0)) - if((w.do == "down") 5 0))) + jolt) 0)) "fov" 46))
+
+defn card-panel(ui s): ui-button(ui "go-on" [400 420 160 40] "繼續逛" {"color" "#b8561e" "size" 18})
+defn card-hud(s):
+  n =: s.mine.sold
+  =>: vec(concat(vector({"rect" [0 0 960 60] "color" "#000000"} {"rect" [0 340 960 200] "color" "#000000d8"} centred("遠古機器倒下了" 480 358 30 "#ffffff")
+        centred(if((n > 0) str("從一台生鏽的小機甲開始，賣了 " n " 塊礦，走到了這裡。") "從腳爬到頭頂，你把它敲倒了。") 480 396 15 TALE-GOLD)) ui-view(s.ui)
+        vector(centred("謝謝你玩到這裡" 480 480 15 "#c9d2dc"))))

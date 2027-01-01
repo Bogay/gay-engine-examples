@@ -1,0 +1,254 @@
+!ys-0
+
+# The last fight of a new game. Drilling with the big mech wakes the ancient machine (src/99-maze.ys), which comes up out of the sand where the
+# ring of stones was. Crystals drive it. Two have grown over the ladders on its legs, and only a mech's claws break those. Four are inside, for
+# the pilot on foot. The last is on its head, too hard for any tool, until the machine hits it with its own claws, which come down where the
+# pilot stands. Nobody dies: its light throws one over, and who is hit by a claw lands in the head again.
+#
+# What s.still has for it: "do" (rise, up, fall, down) and "t" the seconds of that, "gems" how many blows each crystal can still take and "hot"
+# how long each is out of reach of the next, "beam" its light (as the one in src/99-relic.ys) and "claw" {"do" wait, aim, slam, rest, "t", "side",
+# "at"}. "card" is there from the end until it has been read.
+
+WAKES-AFTER =: 5
+COMES-UP =: 8.5
+RISE-FROM =: 44
+GIVES-WAY =: 5.5
+KNEELS =: 4.4
+FOOT-GEMS =:: [foot0, foot3]
+INNER-GEMS =:: [drum, roof, clock, head]
+GEMS =: into({} mapv(\(vector(_ 3)) concat(FOOT-GEMS INNER-GEMS ["crown"])))
+GEM-R =: 0.75
+HIT-R =: 2.3
+# A blow on foot: how long it takes, and when in it the tool meets the crystal.
+SWING =: 0.5
+SWING-HITS =: 0.28
+# How near a mech has to stand to a crystal on a leg, from its arms.
+SMASH-R =: 10
+# Between which distances its light looks for somebody. Nearer than that it can't see down.
+BEAM-NEAR =: 13
+BEAM-FAR =: 62
+CLAW-AIMS =: 1.5
+CLAW-SLAMS =: 0.2
+CLAW-RESTS =: 1.3
+CLAW-R =: 1.5
+
+defn goal-number(id): first(filter(\(get(GOALS _) == id) range(count(GOALS))))
+defn holds-up?(w): w.do == "up"
+defn gem-left(w id): get(w.gems id) || 0
+defn whole-gems(w ids): filterv(\(gem-left(w _) > 0) ids)
+defn inner-open?(w): empty?(whole-gems(w INNER-GEMS))
+# Where a crystal is, from the middle of the deck. The one on the drum goes round with it.
+defn gem-at(w id):
+  on-leg =: (fn [i] let([l get(w.legs i)] v3-add(l.foot v3-add(v3-scale(l.out 3.3) [0 0.2 0]))))
+  =>: case(id
+        "foot0" on-leg(0)
+        "foot3" on-leg(3)
+        "drum" round-at((w.turn + 1.0471976) 5.5 0)
+        "roof" round-at(3.1415927 6.6 ROOF)
+        "clock" round-at(0.5235988 7.2 CLOCK)
+        "head" v3(0 HEAD-UP 3.6)
+        v3(0 CROWN 0))
+defn level-far(a b): hyp((a.0 - b.0) (a.2 - b.2))
+# What one can't walk through: a crystal that is still whole. Away from it one can always go.
+defn by-gem?(w p to):
+  =>: boolean(some((fn [id] let([g gem-at(w id) d level-far(g to)] ((abs((g.1 - to.1)) < 1) && (d < GEM-R) && (d < level-far(g p))))) whole-gems(w INNER-GEMS)))
+# A ladder that a crystal has grown over is no way up.
+defn way-open?(w l): not(l.gem) || not(w.gems) || (gem-left(w l.gem) == 0)
+
+# ---- how it gets there, and where it is in a game that goes on ----
+
+defn rise-down(t): RISE-FROM * (1 - smooth(clamp((t / (COMES-UP - 1)) 0 1)))
+defn new-last(hs do):
+  w =: new-still(hs)
+  over =: do == "down"
+  w =: if(over knelt(hs w w.at KNEELS) w)
+  =>: merge(w hash-map("do" do "t" 0 "base" w.at "gems" if(over {} GEMS) "hot" {} "claw" {"do" "wait" "t" 0 "side" 1} "beam" {"do" "wait" "t" 0}))
+# The same machine with its deck so much lower. Its feet stay, so the knees go up.
+defn knelt(hs w base low):
+  at =: v3-sub(base v3(0 low 0))
+  legs =: mapv(\(still-leg(hs at _.i)) w.legs)
+  =>: assoc(w "at" at "base" base "legs" legs "ways" into(vec(mapcat(\(leg-ways(get(legs _))) CLIMB-LEGS)) subvec(w.ways 6)))
+# Begun anew from its feet, or over.
+defn with-last(s):
+  =>: cond(
+        (s.tale.goal >= count(GOALS)) assoc(s "still" new-last(s.heights "down"))
+        (s.tale.goal >= goal-number("feet")) assoc(s "still" new-last(s.heights "up") "tale" assoc(s.tale "goal" goal-number("feet")))
+        true s)
+defn wakes-up(s):
+  =>: assoc(s "still" assoc(new-last(s.heights "rise") "at" v3-sub(new-still(s.heights).at v3(0 RISE-FROM 0))) "throttle" 0 "manual" false "mine" assoc(s.mine "order" nil "job" nil))
+
+# The last fight alone, from the title: with the big mech and everything that is for sale. Nothing of it is kept.
+LAST-SLOT =::
+  version: 1
+  goal: feet
+  purse: {coins: 200}
+  big: {legs: rivet, part: heavy, body: rock, hands: rivet}
+  drives: big
+  aboard: true
+  mech: [-56, 14, -1.9]
+  tools: [hopper, saw, farm]
+defn to-last(s0):
+  s =: from-slot(assoc(s0 "slot" LAST-SLOT))
+  =>: assoc(s "slot" s0.slot "tale" assoc(s.tale "trial" true))
+
+# ---- blows ----
+
+defn hurt-gem(s id by):
+  w =: s.still
+  left =: max(0 (gem-left(w id) - 1))
+  p =: v3-add(w.at v3-add(gem-at(w id) [0 0.6 0]))
+  chips =: chips-of(hash-map("x" p.0 "y" p.1 "z" p.2 "size" if((left == 0) 1.5 0.6)))
+  s2 =: let-drop(assoc(s "still" assoc(w "gems" assoc(w.gems id left) "hot" assoc(w.hot id by))) [] chips)
+  =>: if((left == 0)
+        vector(assoc(s2 "shake" max(s.shake 0.45)) {"sound" "chime" "pitch" 0.6 "volume" 1} {"sound" "creak" "pitch" 0.45 "volume" 0.9} {"sound" "boom" "pitch" 0.5 "volume" 0.5})
+        vector(assoc(s2 "shake" max(s.shake 0.06)) hash-map("sound" "chime" "pitch" (1.7 - (0.2 * left)) "volume" 0.7)))
+
+# The crystal that the pilot can reach, or that the mech's claws can.
+defn gem-by-pilot(s):
+  p =: in-maze(s s.crew.at)
+  =>: if((on-maze?(s) && not(on-way?(s)) && holds-up?(s.still)) first(filter(\(let([g gem-at(s.still _)] ((level-far(g p) < HIT-R) && (abs((g.1 - p.1)) < 1.2)))) whole-gems(s.still conj(INNER-GEMS "crown")))) nil)
+defn mech-far(s id): let([m first(s.mechs) g v3-add(s.still.at gem-at(s.still id))] hyp((m.x - g.0) (m.z - g.2)))
+defn gem-by-mech(s):
+  ids =: if((s.still && holds-up?(s.still) && not(s.crew) && some(claw? first(s.mechs).arms)) whole-gems(s.still FOOT-GEMS) [])
+  near =: filterv(\(mech-far(s _) < SMASH-R) ids)
+  =>: if(empty?(near) nil apply(min-key \(mech-far(s _)) near))
+defn smash-gem(s id):
+  mark =: v3-add(s.still.at v3-add(gem-at(s.still id) [0 2.4 0]))
+  =>: at-ease(assoc(update-in(s ["mechs" 0 "arms"] (fn [all] mapv(\(if((claw?(_) && (_.do != "strike") && (_.do != "wind")) strike(_ mark) _)) all))) "mine" assoc(s.mine "order" nil "job" nil)))
+
+defn dazed?(s): boolean((s.crew && ((s.crew.dazed || 0) > 0)))
+# What the pilot does with E, or with a tap, on the machine.
+defn last-told(s in):
+  =>: if((in.strikes && gem-by-pilot(s) && not(s.crew.swing || dazed?(s))) assoc(s "crew" assoc(s.crew "swing" 0)) s)
+# No tool gets through the one on the head.
+defn step-swing(s dt):
+  c =: s.crew
+  id =: if((c && c.swing) gem-by-pilot(s) nil)
+  if not((c && c.swing)):
+    then: vector(s)
+    else:
+      t =: c.swing + dt
+      g =: if(id v3-add(s.still.at gem-at(s.still id)) nil)
+      yaw =: if(g (c.yaw + (wrap-angle((clojure::math/atan2((g.0 - c.at.0) (g.2 - c.at.2)) - c.yaw)) * min(1 (dt * 14)))) c.yaw)
+      s2 =: assoc(s "crew" assoc(c "swing" if((t >= SWING) nil t) "yaw" yaw))
+      now =: id && (c.swing < SWING-HITS) && (t >= SWING-HITS)
+      =>: cond(
+            (now && (id == "crown")) vector(s2 {"sound" "thump" "pitch" 2.2 "volume" 0.5})
+            now hurt-gem(s2 id 0)
+            true vector(s2))
+defn step-smash(s):
+  hits =: \(let([g v3-add(s.still.at gem-at(s.still _))] some(\((level-far(_.at g) < 4.8) && ((_.at.1 - g.1) < 7)) fists(s))))
+  id =: first(filter(\(((get(s.still.hot _) || 0) <= 0) && hits(_)) whole-gems(s.still FOOT-GEMS)))
+  =>: if(id hurt-gem(s id 0.75) vector(s))
+
+# ---- its light ----
+
+# Who it sees: the mech, or the pilot on the sand.
+defn seen-by(s):
+  c =: s.crew
+  m =: first(s.mechs)
+  who =: cond(on-maze?(s) nil (walks?(s) && not(c.ride)) hash-map("x" c.at.0 "z" c.at.2) c nil true hash-map("x" m.x "z" m.z "vx" m.vx "vz" m.vz))
+  far =: if(who hyp((who.x - s.still.at.0) (who.z - s.still.at.2)) 0)
+  =>: if((who && (far > BEAM-NEAR) && (far < BEAM-FAR)) who nil)
+defn eye-spot(s): m4-apply(m4-compose(s.still.at vector(0 eye-turn(s) 0)) [0 21.9 6.6])
+# As the walking one is for the rules of its light, which hangs a little lower there.
+defn as-relic(s): hash-map("at" v3-add(eye-spot(s) [0 1.6 0]) "beam" s.still.beam)
+defn step-gaze(s dt):
+  r =: as-relic(s)
+  out =: step-beam(s r seen-by(s) dt)
+  =>: into(vector(assoc(s "still" assoc(s.still "beam" out.0) "shells" vec(concat(s.shells out.1)))) out.2)
+# Whoever is on foot where it comes down is thrown over, away from it.
+defn step-thrown(s dt):
+  c =: s.crew
+  if not((c && walks?(s) && not(c.ride))):
+    then: s
+    else:
+      hit =: if((on-maze?(s) || dazed?(s)) nil first(filter(\(_.own && (v3-dist(_.at c.at) < 3)) s.bursts)))
+      left =: max(0 ((c.dazed || 0) - dt))
+      away =: if(hit level-dir(v3-add(v3-sub(c.at hit.at) [0.01 0 0])) c.flung)
+      to =: if((away && (left > 0.6)) step-place(s vector(c.at.0 c.at.2) free-place(s vector((c.at.0 + (away.0 * dt * 7)) (c.at.2 + (away.2 * dt * 7))))) nil)
+      =>: cond(
+            hit assoc(s "crew" assoc(c "dazed" 1.5 "flung" away "swing" nil "pace" 0 "goal" nil) "shake" max(s.shake 0.3))
+            (left == 0) if(c.dazed assoc(s "crew" dissoc(c "dazed" "flung")) s)
+            to assoc(s "crew" assoc(c "dazed" left "at" v3(to.0 stand-high(s to.0 to.1) to.1)))
+            true assoc(s "crew" assoc(c "dazed" left)))
+
+# ---- its claws ----
+
+defn on-crown?(s): on-maze?(s) && not(on-way?(s)) && (abs((s.crew.on.y - CROWN)) < 0.1)
+# It follows who it is after only at first.
+defn step-claw(s dt):
+  w =: s.still
+  c =: assoc(w.claw "t" (w.claw.t + dt))
+  p =: in-maze(s s.crew.at)
+  put =: \(assoc(s "still" assoc(w "claw" _)))
+  =>: case(c.do
+        "wait" if((on-crown?(s) && inner-open?(w) && not(dazed?(s)) && (c.t > 0.9)) vector(put(assoc(c "do" "aim" "t" 0 "side" (- c.side) "at" p)) {"sound" "lift-on" "pitch" 0.6 "volume" 0.8}) vector(put(c)))
+        "aim" if((c.t >= CLAW-AIMS) vector(put(assoc(c "do" "slam" "t" 0)) {"sound" "whoosh" "pitch" 0.5 "volume" 1}) vector(put(if((on-crown?(s) && (c.t < (0.45 * CLAW-AIMS))) assoc(c "at" p) c))))
+        "slam" if((c.t >= CLAW-SLAMS) claw-lands(put(assoc(c "do" "rest" "t" 0)) c.at) vector(put(c)))
+        vector(put(if((c.t >= CLAW-RESTS) assoc(c "do" "wait" "t" 0) c))))
+defn claw-lands(s at):
+  p =: in-maze(s s.crew.at)
+  caught =: on-crown?(s) && (level-far(p at) < CLAW-R)
+  heavy =: vector({"sound" "boom" "pitch" 0.6 "volume" 0.9} {"sound" "slam" "pitch" 0.7 "volume" 0.9})
+  s2 =: assoc(s "shake" 0.6 "dust" vec(take-last(150 concat(s.dust puffs(v3-add(s.still.at at) 9 5 0.7 0.8 0.5)))))
+  =>: if(caught
+        into(vector(put-on(s2 v3(0 HEAD-UP -3.7) hash-map("y" HEAD-UP) {"pace" 0 "step" 0 "dazed" 1.1 "swing" nil})) heavy)
+        into(hurt-gem(s2 "crown" 0) heavy))
+
+# ---- a tick of all of it ----
+
+# One step after the other, each [state sounds...].
+defn in-turn(s steps): reduce((fn [a f] let([b f(first(a))] into(vector(first(b)) concat(rest(a) rest(b))))) vector(s) steps)
+
+defn step-last(s0 dt):
+  w =: s0.still
+  s =: assoc(s0 "still" assoc(w "t" (w.t + dt) "hot" into({} mapv(\(vector(_.0 max(0 (_.1 - dt)))) w.hot))))
+  =>: case(w.do
+        "rise" in-turn(s vector(partial(rises dt)))
+        "up" in-turn(s vector(step-smash \(step-swing(_ dt)) \(step-gaze(_ dt)) \(vector(step-thrown(_ dt))) \(if(walks?(_) step-claw(_ dt) vector(_))) gives-way))
+        "fall" goes-down(s dt)
+        vector(step-thrown(s dt)))
+defn rises(dt s):
+  w =: s.still
+  over =: w.t >= COMES-UP
+  at =: v3-sub(w.base v3(0 rise-down(w.t) 0))
+  s2 =: assoc(s "still" if(over assoc(w "at" w.base "do" "up" "t" 0) assoc(w "at" at)) "shake" max(s.shake 0.16))
+  p =: get(w.legs mod(int((w.t * 12)) KNEES))
+  s2 =: if(beat?(w.t dt 0.07) more-dust(s2 puffs(put-foot(s.heights vector((w.at.0 + p.knee.0) (w.at.2 + p.knee.2))) 5 6 2.6 1.5 0.5)) s2)
+  =>: into(vector(s2) if(over [{"sound" "boom" "pitch" 0.35 "volume" 1}] if(beat?(w.t dt 0.6) [{"sound" "grind" "pitch" 0.45 "volume" 0.6}] [])))
+defn gives-way(s):
+  w =: s.still
+  =>: if((gem-left(w "crown") > 0) vector(s) vector(assoc(s "still" assoc(w "do" "fall" "t" 0 "beam" {"do" "wait" "t" 0}) "shake" 0.7) {"sound" "creak" "pitch" 0.35 "volume" 1} {"sound" "lift-off" "pitch" 0.5 "volume" 1}))
+# Its legs give way in three jerks, and who is on it goes down with it.
+defn fall-low(t):
+  part =: \(smooth(clamp(((t - _) / 0.9) 0 1)))
+  =>: KNEELS * ((0.2 * part(0.7)) + (0.3 * part(1.9)) + (0.5 * part(3.2)))
+defn goes-down(s dt):
+  w =: s.still
+  w2 =: knelt(s.heights w w.base fall-low(w.t))
+  over =: w.t >= GIVES-WAY
+  s2 =: assoc(s "still" if(over assoc(w2 "do" "down" "t" 0 "card" true) w2))
+  s2 =: if(on-maze?(s) assoc-in(s2 ["crew" "at"] v3-add(s.crew.at v3-sub(w2.at w.at))) s2)
+  hits =: some(\(beat-at?(w.t dt _)) [1.5 2.7 4.0])
+  dust =: if(hits for([l w.legs] puffs(v3-add(w.at l.foot) 7 9 2.4 1.5 0.5)) [])
+  =>: if(hits vector(assoc(s2 "shake" 0.8 "dust" vec(take-last(150 concat(s.dust apply(concat dust))))) {"sound" "boom" "pitch" 0.4 "volume" 1} {"sound" "creak" "pitch" 0.5 "volume" 1}) vector(s2))
+defn beat-at?(t dt at): (t >= at) && ((t - dt) < at)
+
+# ---- what is told at the end ----
+
+defn last-shown?(s): boolean((s.still && ((s.still.do == "rise") || (s.still.do == "fall") || s.still.card)))
+defn card-told(s ui in):
+  =>: if((s.still && s.still.card && (ui-clicked?(ui "go-on") || get(in.pressed "enter"))) assoc(s "still" dissoc(s.still "card")) s)
+
+# Where to go for it: the crystal that is next, or the nearer of the ladders while nobody is up there.
+defn last-place(s):
+  w =: s.still
+  from =: if(walks?(s) s.crew.at let([m first(s.mechs)] v3(m.x 0 m.z)))
+  nearest =: \(apply(min-key (fn [p] level-far(p from)) _))
+  up =: \(v3-add(w.at _))
+  =>: case(goal-of(s)
+        "feet" nearest(mapv(\(up(gem-at(w _))) (seq(whole-gems(w FOOT-GEMS)) || FOOT-GEMS)))
+        "climb" if(on-maze?(s) up(gem-at(w (first(whole-gems(w INNER-GEMS)) || "head"))) nearest(mapv(\(up(get(w.ways _).low)) [0 3])))
+        "crown" up(gem-at(w "crown"))
+        nil)

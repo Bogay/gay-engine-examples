@@ -21,7 +21,7 @@ defn from-kept(p): let([from get-in(p ["paint-from" "bytes"])] if((from && (coun
 defn tale-kept(s):
   m =: first(s.mechs)
   p =: s.purse
-  =>: hash-map("version" 1 "goal" (goal-of(s) || "end")
+  =>: hash-map("version" 1 "goal" (goal-of(s) || "won")
         "purse" hash-map("coins" p.coins "crystals" p.crystals "owns" vec(sort(keys((p.owns || {})))) "wears" (p.wears || {}) "found" vec(sort(keys((p.found || {})))) "paint" (p.paint || {}) "from" from-kept(p) "other" if(p.other hash-map("paint" (p.other.paint || {}) "from" from-kept(p.other)) nil))
         "big" (p.big || {}) "drives" if((s.mode == BOX) "big" "small") "spare" if(s.spare hash-map("at" place-kept(s.spare.m) "load" s.spare.load) nil)
         "signed" select-keys((s.signed || {}) ["title" "author" "license"])
@@ -62,13 +62,13 @@ defn known-purse(v):
   =>: hash-map("coins" int(in-range(p.coins 0 9999999 0)) "crystals" int(in-range(p.crystals 0 9999999 0)) "owns" owns "wears" wears "paint" coat.paint "paint-from" coat.paint-from "other" if(map?(p.other) known-coat(p.other) nil)
         "found" into({} mapv(\(vector(_ true)) filter(\(_ == "eye") list-of(p.found)))))
 defn known-place(v lo hi): if((sequential?(v) && (count(v) >= 2) && every?(number? v)) mapv(\(clamp(_ lo hi)) v) nil)
-# Which goal it is, or "end". Nobody is past a part of the big mech that isn't there: saves from before it ended at the tools, and a mended one
+# Which goal it is, or "won". "end" is from before the ancient machine came, when the full hopper was the end. Nobody is past a part of the big mech that isn't there: saves from before it ended at the tools, and a mended one
 # may have lost some.
 defn known-goal(v big):
   at =: (fn [id] first(filter(\(get(GOALS _) == id) range(count(GOALS)))))
-  i =: if((v == "end") count(GOALS) (at(v) || 0))
+  i =: cond((v == "won") count(GOALS) (v == "end") at("wake") true (at(v) || 0))
   most =: if(all-there?(big) count(GOALS) at((stage-of(big) || "legs")))
-  =>: let([k min(i most)] if((k == count(GOALS)) "end" k))
+  =>: let([k min(i most)] if((k == count(GOALS)) "won" k))
 defn known-tale(d):
   if (map?(d) && (get(d "version") == 1)):
     then:
@@ -107,10 +107,10 @@ defn from-slot(s0):
   s =: to-tale(s0)
   hs =: s.heights
   m =: set-in-dock(first(s.mechs) k.mech.0 k.mech.1 (get(k.mech 2) || 0) hs)
-  s =: assoc(s "mechs" vector(m) "purse" assoc(k.purse "tools" k.tools "big" k.big) "signed" k.signed "tale" assoc(s.tale "goal" if((k.goal == "end") count(GOALS) k.goal))
+  s =: assoc(s "mechs" vector(m) "purse" assoc(k.purse "tools" k.tools "big" k.big) "signed" k.signed "tale" assoc(s.tale "goal" if((k.goal == "won") count(GOALS) k.goal))
          "gear" assoc(s.gear "mine" k.load) "mine" assoc(s.mine "sold" k.ores) "farm" assoc(s.farm "crate" k.crate "sold" k.crops)
          "wood" assoc(s.wood "rack" mapv(\(hash-map("size" _)) k.rack) "sold" k.logs) "weather" assoc(s.weather "hour" k.hour "next" k.calm))
-  s =: with-spare(put-kit(s k.kit) k)
+  s =: with-last(with-spare(put-kit(s k.kit) k))
   m =: first(s.mechs)
   at =: k.pilot || vector((m.x + if((k.drives == "big") 5 3)) (m.z + if((k.drives == "big") 5 3)))
   =>: if(k.aboard
@@ -121,7 +121,7 @@ defn from-slot(s0):
 defn keep-now?(was new): not(was) || (was.tools != new.tools) || (was.big != new.big) || (was.drives != new.drives) || (was.goal != new.goal) || (get-in(was ["purse" "owns"]) != new.purse.owns) || (get-in(was ["purse" "paint"]) != new.purse.paint)
 # [state effects], once a tick.
 defn keep-tale(s dt):
-  if (not(s.tale) || s.title):
+  if (not(s.tale) || s.title || s.tale.trial):
     then: vector(s [])
     else:
       left =: (s.tale.keep || KEEP-EVERY) - dt
@@ -133,7 +133,7 @@ defn keep-tale(s dt):
       =>: if(put vector(assoc(s2 "slot" new) vector(save-effect(new TALE-SLOT))) vector(s2 []))
 # To the title, with what was played so far on the disk. The yard's ground may have been made rougher: a game begins on that of the start.
 defn leave-tale(s):
-  kept =: if(s.tale tale-kept(s) nil)
+  kept =: if((s.tale && not(s.tale.trial)) tale-kept(s) nil)
   hs =: if((s.knobs.rough == KNOBS.rough) s.heights heights-of(KNOBS.rough))
   =>: cond(
         kept fx(to-title(assoc(s "slot" kept)) save-effect(kept TALE-SLOT))

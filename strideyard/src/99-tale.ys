@@ -39,7 +39,7 @@ defn title-told(s ui in):
         (ui-clicked?(ui "new-game") && s.slot && not(s.sure)) assoc(s "sure" true)
         asked?(ui in "new-game" "enter") assoc(to-tale(s) "slot" nil)
         ui-clicked?(ui "yard") to-yard(s)
-        ui-clicked?(ui "maze") apply(fx to-maze(s) concat(maze-meshes() tower-meshes()))
+        ui-clicked?(ui "last") to-last(s)
         true nil)
 # Behind the title the yard goes on, and nobody touches it.
 defn untouched(in): assoc(in "pressed" {} "released" {} "keys" {} "mouse" merge(in.mouse {"down" false "pressed" false "released" false "wheel" 0 "dx" 0 "dy" 0}))
@@ -48,7 +48,8 @@ defn untouched(in): assoc(in "pressed" {} "released" {} "keys" {} "mouse" merge(
 TALE-KEYS =:: [c, v, e, h, "]", "'", "\\"]
 defn tale-keys(s in):
   if s.tale:
-    then: assoc(in "pressed" select-keys(in.pressed if(walks?(s) filterv(\(_ != "e") TALE-KEYS) TALE-KEYS)))
+    # On foot E is for the crystals of the ancient machine (src/99-last.ys).
+    then: assoc(in "strikes" boolean((s.still && walks?(s) && get(in.pressed "e"))) "pressed" select-keys(in.pressed if(walks?(s) filterv(\(_ != "e") TALE-KEYS) TALE-KEYS)))
     else: in
 
 # Aboard, but seen from outside.
@@ -66,7 +67,7 @@ defn from-seat(s):
 
 # ---- what to do next ----
 
-GOALS =:: [board, dig, fill, melt, earn, hopper, haul, tools, legs, body, hands, mount, big-haul]
+GOALS =:: [board, dig, fill, melt, earn, hopper, haul, tools, legs, body, hands, mount, big-haul, wake, feet, climb, crown]
 defn price-of(id): first(filter(\(_.0 == id) TOOLS)).2
 defn aboard?(s): s.inside || outside?(s)
 defn reached?(s id):
@@ -85,6 +86,10 @@ defn reached?(s id):
         "hands" boolean(get-in(s.purse ["big" id]))
         "mount" (s.mode == BOX)
         "big-haul" ((s.mode == BOX) && (got >= HOPPER))
+        "wake" boolean((s.still && not(s.still.do == "rise")))
+        "feet" (empty?(whole-gems(s.still FOOT-GEMS)) || on-maze?(s))
+        "climb" inner-open?(s.still)
+        "crown" (s.still.do == "down")
         true)
 defn goal-of(s): get(GOALS s.tale.goal)
 defn tool-goal?(s): boolean((s.tale && ((goal-of(s) == "hopper") || (goal-of(s) == "tools"))))
@@ -94,12 +99,13 @@ defn afoot-goal?(s): tool-goal?(s) || (part-goal?(s) && part-pays?(s)) || (goal-
 defn part-says(s):
   name =: get(BIG-NAMES goal-of(s))
   =>: if(part-pays?(s) str("去商店街挑大機甲的" name "（'）") str("存錢買大機甲的" name "，還差 " (get(BIG-COSTS goal-of(s)) - s.purse.coins) " 元"))
+defn count-of(s ids): str("（" (count(ids) - count(whole-gems(s.still ids))) "／" count(ids) "）")
 defn goal-says(s):
   id =: goal-of(s)
   got =: count(load-of(s))
   short =: \(if((s.purse.coins >= price-of(_)) "" str("，還差 " (price-of(_) - s.purse.coins) " 元")))
   # The shops take the pilot on foot too.
-  =>: if((id && (id != "board") && not(afoot-goal?(s)) && walks?(s)) "回到機甲上（C）"
+  =>: if((id && not(some(\(_ == id) ["board" "climb" "crown"])) && not(afoot-goal?(s)) && walks?(s)) "回到機甲上（C）"
         case(id
           "board" "爬上去（C）"
           "dig" "去西邊的礦場挖一塊礦（點礦石，或按 E）"
@@ -114,6 +120,10 @@ defn goal-says(s):
           "hands" part-says(s)
           "mount" if(walks?(s) "走到塗裝間，坐上大機甲（C）" "大機甲組好了，下車去坐上它（C）")
           "big-haul" str("用大機甲載滿一趟（" got "／" HOPPER "）")
+          "wake" if(full?(s) "把礦石送去熔爐（E）" "再挖幾塊礦，地底下好像有東西")
+          "feet" str("用爪子砸開腳上的水晶（E）" count-of(s FOOT-GEMS))
+          "climb" cond(on-maze?(s) str("敲碎裡面的水晶（E）" count-of(s INNER-GEMS)) walks?(s) "從腳上的梯子爬上去" true "下車（C），從腳上的梯子爬上去")
+          "crown" if(on-maze?(s) "頭頂的水晶太硬，引它自己的爪子來砸" "回到它的頭頂")
           nil))
 defn goal-place(s):
   m =: first(s.mechs)
@@ -122,6 +132,7 @@ defn goal-place(s):
   # Where the work is: a rock, or the smelter once the hopper is full.
   =>: cond(
         nil?(id) nil
+        s.still last-place(s)
         tool-goal?(s) up(TOOLS-AT)
         (part-goal?(s) && part-pays?(s)) let([p get(STORES part-shop(s))] up(vector(p.x p.z)))
         (id == "mount") up(PAINT-AT)
