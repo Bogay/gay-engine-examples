@@ -35,7 +35,7 @@ defn ready?(m):
   x z =: mini-at(m)
   =>: (m.wait <= 0) && (hyp((m.spot.0 - x) (m.spot.2 - z)) < MINI-FAR)
 defn mini-shell(s m):
-  tip =: v3-scale(arm-at(m m.side).tip MINI)
+  tip =: v3-scale(mini-tip(m) MINI)
   =>: hash-map("from" tip "to" m.spot "t" 0.0 "time" 0.3 "r" (3.6 + (0.8 * s.levels.wide)) "harm" harm-of(s.levels.harm) "kind" "mini")
 
 defn minis(s dt):
@@ -47,5 +47,44 @@ defn minis(s dt):
   shot =: \(if(ready?(_) assoc(_ "wait" MINI-WAIT "side" (1 - _.side) "kick" assoc(_.kick _.side 0.9)) _))
   =>: assoc(s "minis" mapv(shot all) "shells" into(s.shells shells))
 
+# ---- its looks ----
+#
+# Few shapes and light colours, so that it can't be taken for the big one: a round body with an eye, one barrel on top and
+# two thin legs. Nothing of the big mech's meshes is used.
+
 SHRINK =: m4-scale(vector(MINI MINI MINI))
-defn draw-minis(s): mapcat(\(mapv(fn([p] assoc(p "matrix" m4-mul(SHRINK p.matrix))) draw-mech(_))) (s.minis || []))
+SHELL =:: [0.86, 0.78, 0.58]
+BAND =:: [0.9, 0.34, 0.08]
+STEEL =:: [0.16, 0.16, 0.2]
+# The middle of the body, and where its barrel starts and ends in the body's own axes.
+SEAT =: 4.1
+GUN-BACK =:: [0, 2.0, -0.9]
+GUN-TIP =:: [0, 2.15, 4.2]
+
+defn pod-mat(m): m4-compose(vector(m.x (SEAT + m.dip) m.z) vector((m.lift * -0.2) m.aim m.roll) 1)
+defn mini-tip(m): m4-apply(pod-mat(m) v3(GUN-TIP.0 GUN-TIP.1 GUN-TIP.2))
+defn on-pod(mat mesh at size rgb): hash-map("mesh" mesh "matrix" m4-mul(mat m4-compose(at [0 0 0] size)) "color" rgb)
+
+defn mini-leg(m mat i):
+  s =: if((i == 0) -1 1)
+  foot =: nth(m.feet i).at
+  hip =: m4-apply(mat v3((s * 1.5) -0.9 0))
+  ankle =: v3(foot.0 (foot.1 + 0.35) foot.2)
+  front =: turn2(m.yaw 0 1)
+  # The knee points back, as a bird's does.
+  leg =: ik-two-bone-3d(hip ankle 2.3 2.3 v3((- front.0) 0 (- front.1)))
+  =>: vector(rod(hip leg.joint 0.8 STEEL) rod(leg.joint ankle 0.65 SHELL)
+        hash-map("mesh" "cube" "matrix" m4-compose(vector(foot.0 (foot.1 + 0.22) foot.2) vector(0 m.yaw 0) [1.5 0.5 2.2]) "color" BAND))
+
+defn draw-mini(m):
+  mat =: pod-mat(m)
+  back =: m4-apply(mat v3(GUN-BACK.0 GUN-BACK.1 (GUN-BACK.2 - (0.9 * (m.kick.0 + m.kick.1)))))
+  tip =: v3-add(mini-tip(m) v3-sub(back m4-apply(mat v3(GUN-BACK.0 GUN-BACK.1 GUN-BACK.2))))
+  =>: vec(concat(
+        vector(on-pod(mat "sphere" [0 0 0] [4.4 3.8 4.2] SHELL) on-pod(mat "cylinder" [0 -0.25 0] [4.56 0.7 4.4] BAND)
+          on-pod(mat "sphere" [0 0.75 1.55] [1.7 1.3 1.4] STEEL)
+          assoc(on-pod(mat "sphere" [0 0.8 2.0] [0.95 0.75 0.9] [0.5 2.6 3.2]) "unlit" true)
+          rod(back tip 1.0 STEEL) rod(v3-lerp(back tip 0.78) tip 1.45 BAND))
+        mini-leg(m mat 0) mini-leg(m mat 1)))
+
+defn draw-minis(s): mapcat(\(mapv(fn([p] assoc(p "matrix" m4-mul(SHRINK p.matrix))) draw-mini(_))) (s.minis || []))
