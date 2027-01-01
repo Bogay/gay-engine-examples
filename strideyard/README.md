@@ -42,6 +42,9 @@ On foot, W A S D walks and Shift runs, a click on the ground goes there, a drag 
 sold there can be bought on foot; only the paint booth wants the mech inside. `\` or 搭火車 walks to the nearest platform and waits for the train: it
 stands at least 14 seconds and for as long as someone is on the way in, one sits down at a window (a drag looks round), and C gets off at the next town. Houses, rocks, trees and feet are in the way, and nothing hurts.
 
+The small machine goes by train too. Past the platform, where the lamps of a marked place turn green under it, E calls the train. It takes the machine on its flat last car
+to the wild land east of 黑井鎮, where there is more ore and another smelter, and from the same kind of place there it goes home.
+
 回基地 on the panel walks the mech home to its base in the south-east, into the dock of its kind. On foot 去基地 runs there, and C beside a dock gets into the mech that stands in it.
 
 E or 叫機車 calls the pilot's own scooter: it rises over the roofs, comes and sets itself down. E beside it gets on; W A S D rides, Shift goes faster, E gets off.
@@ -270,6 +273,9 @@ makers side by side: put one together from the pieces of several there and take 
   card. `tests/last.ys` is the mech's part, `tests/last-up.ys` the pilot's, and `tests/last-climb.ys` plays it from the sand to the end in one go.
 - `src/99-ride.ys` is going by train: the platforms (`on-station` gives a place on one as away from the rails and along them), how high one stands there, and the way
   through the door to the seat. `src/99-ride-view.ys` has the car and the platforms. `tests/ride.ys` goes from one town to another.
+- `src/99-haul.ys` takes the small machine along on the train's flat last car, between two marked places (`PADS`): past the platform in the yard, and by the gate of the wild land.
+  On one of them E calls the train, which then comes at once and goes straight there; a field lifts the machine over. `src/99-haul-view.ys` draws the car, the places and their lamps,
+  and `tests/haul.ys` walks there, rides out, walks in through the gate and rides home.
 - `src/38-hq-plan.ys` is where the base lies: its houses are rows like the towns', and `by-hq` finds the way in and out through the gate. `src/99-hangar.ys` is
   the docks: what stands in them follows from which mech the player is in, and each is a picture made once. `src/99-hangar-view.ys` draws them, and
   `tests/hangar.ys` and `tests/hangar-way.ys` go home, change mechs and break a tower.
