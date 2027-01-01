@@ -9,7 +9,6 @@
 #   E, F        rockets, the leap (the right button too)
 #   Q           walls: the left button puts a piece, the right one takes it back
 #   B           buy the cheapest thing there is
-#   - and =     call for fewer or more than the tide brings by itself
 #   P           the look: big pixels or smooth
 #   F9          it plays by itself
 # The horde is numbers of heads in cells (src/10-tide.ys), and the graphics card draws each orc from them
@@ -28,10 +27,11 @@ defn config()::
   requires: [postfx, synth]
 
 defn init(env):
-  s =: assoc(new-game() "title" true "ui" ui-new({"theme" {"font" "ui" "size" 17 "accent" "#ffb04a" "bg" "#241b18d0" "hover" "#6b4526f0"}}) "auto" false "pixels" true)
-  =>: apply(fx s concat(orc-meshes() foe-meshes() rock-meshes() land-meshes() city-meshes() FIRE-FAN sounds()))
+  s =: assoc(merge(new-game() career-of(env.saves)) "title" true "ui" ui-new({"theme" {"font" "ui" "size" 17 "accent" "#ffb04a" "bg" "#241b18d0" "hover" "#6b4526f0"}}) "auto" false "pixels" true)
+  =>: apply(fx s concat(orc-meshes() foe-meshes() rock-meshes() land-meshes() city-meshes() FIRE-FAN TONGUE sounds()))
 
-defn kept(s): select-keys(s ["ui" "auto" "wake" "pixels" "counts"])
+KEPT =: into(["ui" "auto" "wake" "pixels" "counts"] CAREER)
+defn kept(s): select-keys(s KEPT)
 
 defn titled(s in):
   ui =: ui-begin(s.ui in)
@@ -40,9 +40,9 @@ defn titled(s in):
   ui =: ui-end(ui)
   s =: assoc(s "ui" ui)
   =>: cond(
-        (ui-clicked?(ui "play") || in.pressed.enter) fx(merge(new-game() kept(s)) play-sound("horn"))
+        (ui-clicked?(ui "play") || in.pressed.enter) if((s.runs == 0) assoc(s "again" true) assoc(s "hangar" true))
         ui-clicked?(ui "stress") fx(merge(new-stress() kept(s)) play-sound("horn"))
-        true battle(self-way(self-play(assoc(s "t" 540 "wall" 1000000 "levels" merge(NO-LEVELS {"harm" 3 "wide" 2 "rate" 2 "stomp" 2 "wall" 5 "towers" 1 "forts" 3})))) in.dt false))
+        true battle(self-way(self-play(assoc(s "t" 540 "wall" 1000000 "levels" merge(NO-LEVELS {"gun" 3 "stomp" 2 "wall" 5 "towers" 1 "forts" 3})))) in.dt false))
 
 # The weapon taken in hand by a key, a click or the wheel.
 defn take-arm(s in ui):
@@ -57,12 +57,10 @@ defn take-arm(s in ui):
 defn wanted-skill?(in ui over a): get(in.pressed a.key) || ui-clicked?(ui str("arm-" a.id)) || ((a.id == "leap") && in.pressed.mouse-right && not(over))
 
 defn ending(s ui):
-  =>: cond(s.won ui-button(ui "on" [410 360 200 42] "繼續打") s.lost ui-button(ui "again" [410 360 200 42] "再守一次") true ui)
+  =>: cond(s.won ui-button(ui-button(ui "on" [290 370 200 42] "繼續打") "home" [530 370 200 42] "回機庫") s.lost ui-button(ui "home" [410 370 200 42] "回機庫") true ui)
 
 defn playing(s in):
   ui =: shop-ui(ui-begin(s.ui in) s)
-  ui =: ui-button(ui "less" [24 686 34 28] "-")
-  ui =: ui-button(ui "more" [62 686 34 28] "+")
   ui =: arms-ui(ui s)
   ui =: ending(s ui)
   ui =: ui-end(ui)
@@ -71,12 +69,10 @@ defn playing(s in):
   had =: s.spent
   s =: reduce(buy s bought)
   paid =: s.spent > had
-  s =: if((ui-clicked?(ui "less") || get(in.pressed "-")) assoc(s "call" max(0 (s.call - 1))) s)
-  s =: if((ui-clicked?(ui "more") || get(in.pressed "=")) assoc(s "call" min(CALLS inc(s.call))) s)
   s =: if(ui-clicked?(ui "on") assoc(s "won" nil) s)
   s =: if(in.pressed.f9 assoc(s "auto" not(s.auto)) s)
   s =: if(in.pressed.escape assoc(s "leave" true) s)
-  s =: if(ui-clicked?(ui "again") assoc(s "again" true) s)
+  s =: if(ui-clicked?(ui "home") assoc(s "leave" true) s)
   over =: over-panel?(s in) || boolean(s.won)
   s =: if((in.pressed.q || ui-clicked?(ui "arm-build")) assoc(s "build" not(s.build)) s)
   s =: if(s.auto self-way(self-play(s)) take-arm(steer(s in over) in ui))
@@ -85,7 +81,17 @@ defn playing(s in):
   s =: reduce(use-skill s mapv(\(_.id) asked))
   s2 =: battle(s in.dt (boolean(some(\(_.id == "sky") asked)) || (s.auto && (s.levels.sky > 0) && (mod(s.n 90) == 0))))
   s2 =: if((s2.due > 0) let([d deal(s2)] cond(nil?(d.offer) d s2.auto take-card(d first(d.offer)) true assoc(d "ui" ui-end(cards-ui(ui-begin(d.ui in) d))))) s2)
+  s2 =: cond(not(s2.fork) s2 (s2.auto || s2.offer) self-or-later(s2) true assoc(s2 "ui" ui-end(fork-ui(ui-begin(s2.ui in) s2))))
   =>: apply(fx s2 heard(s s2 paid))
+# A fork waits until the cards are off the table.
+defn self-or-later(s): if(s.auto self-fork(s) s)
+
+# A weapon at a fork: the battle waits.
+defn refitting(s in):
+  ui =: ui-end(fork-ui(ui-begin(s.ui in) s))
+  s =: still(assoc(s "ui" ui))
+  at =: first(filter(\((ui-clicked?(ui str("form-" _)) || get(in.pressed str((_ + 1))))) range(count(s.fork.ids))))
+  =>: if(at fx(assoc(take-form(s nth(s.fork.ids at)) "ui" ui-end(ui-begin(s.ui in))) play-sound("buy")) s)
 
 # While it stands still, nothing new may come to the pictures that the card keeps (src/20-tide-view.ys).
 defn still(s): assoc(s "tide" assoc(s.tide "blasts" [] "came" [] "laid" []))
@@ -104,22 +110,25 @@ defn update(s in):
   s =: if(in.pressed.p assoc(s "pixels" not(s.pixels)) s)
   s =: if(in.pressed.t assoc(s "counts" not(s.counts)) s)
   =>: cond(
-        s.leave let([t new-game()] assoc(merge(t kept(s)) "title" true "auto" false))
+        s.leave let([p settle(s)] saved(assoc(merge(new-game() kept(p)) "title" true "auto" false "hangar" (p.runs > 0))))
+        s.again fx(start-run(s KEPT) play-sound("horn"))
+        (s.title && s.hangar) hangar(s in)
         s.title titled(s in)
-        s.again fx(merge(new-game() kept(s)) play-sound("horn"))
+        ((s.lost || s.won) && not(s.paid) && not(s.stress)) saved(settle(still(s)))
         s.lost stopped(still(s) in)
         s.offer choosing(s in)
+        s.fork refitting(s in)
         true playing(s in))
 
 # It is over: only the button works.
 defn stopped(s in):
   ui =: ui-end(ending(s ui-begin(s.ui in)))
-  =>: assoc(s "ui" ui "again" (ui-clicked?(ui "again") || in.pressed.enter) "leave" boolean(in.pressed.escape))
+  =>: assoc(s "ui" ui "leave" (ui-clicked?(ui "home") || boolean(in.pressed.enter || in.pressed.escape)))
 
 defn view(s):
   =>: vec(concat(field(s 0.0166667)
-        if(s.title
-          vector(hash-map("rect" [0 0 1280 720] "color" "#1a0f0a70") dark(mid(label("獸潮" 640 170 110 "#ffd76a"))) dark(mid(label("從幾隻，打到一百萬隻" 640 310 26 "#ffffff"))))
-          concat(hud(s) cards-had(s) if((s.counts && not(s.won || s.lost || s.offer)) shares-draw(s 34 430 300) []) cond((s.won || s.lost) end-card(s) s.offer [{"rect" [0 0 1280 720] "color" "#120a08a8"}] true [])))
+        if(s.title if(s.hangar [{"rect" [0 0 1280 720] "color" "#120a08d8"}]
+          vector(hash-map("rect" [0 0 1280 720] "color" "#1a0f0a70") dark(mid(label("獸潮" 640 170 110 "#ffd76a"))) dark(mid(label("從幾隻，打到一百萬隻" 640 310 26 "#ffffff")))))
+          concat(hud(s) cards-had(s) if((s.counts && not(s.won || s.lost || s.offer || s.fork)) shares-draw(s 34 430 300) []) cond((s.won || s.lost) end-card(s) (s.offer || s.fork) [{"rect" [0 0 1280 720] "color" "#120a08a8"}] true [])))
         ui-view(s.ui)
-        if(s.title [] if(s.offer cards-draw(s)  concat(mapcat(partial(shop-row s) range(count(GOODS))) mapcat(partial(arm-slot s) range(count(ROW-OF-ARMS))))))))
+        if(s.title if(s.hangar hangar-draw(s) []) cond(s.lost [] s.offer cards-draw(s) s.fork fork-draw(s) true concat(mapcat(partial(shop-row s) range(count(GOODS))) mapcat(partial(arm-slot s) range(count(ROW-OF-ARMS))))))))

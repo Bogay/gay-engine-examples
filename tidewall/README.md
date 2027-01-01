@@ -11,7 +11,7 @@ gay test tidewall
 Keys: the mouse aims and the weapon in hand fires by itself; hold the left button on the ground or W A S D to walk
 (the feet take whom they meet). 1, 2, 3 or the wheel change the weapon (cannons, fire, rail), E fires rockets, F or
 the right button leaps, space calls the sky fire. They come with the kills, the sky fire from the shop. B buys the
-cheapest thing, - and = turn the horn (more orcs, 60% more income a step), P changes between the pixel look and the smooth one, T shows how many each weapon took, F9 plays by itself, Esc goes back to the title. "壓力測試" on the title fills the
+cheapest thing, P changes between the pixel look and the smooth one, T shows how many each weapon took, F9 plays by itself, Esc ends the run. "壓力測試" on the title fills the
 whole field with about a million orcs and buys everything; F1 shows the frame rate.
 
 ## Who comes
@@ -26,19 +26,46 @@ whole field with about a million orcs and buys everything; F1 shows the frame ra
 ## A run
 
 A run is fifteen minutes. The horde grows by the clock (`TIDES` in `src/50-play.ys`), the last three minutes are the full
-field, and who still stands then has won. The wall can fall twice; the third time the run is lost.
+field, and who still stands then has won. When the wall falls the run is lost, unless the reactor was trained: then it
+clears the field, once or twice. The bounty is worked out for a thinner tide (`PAID`), so a harder one makes nobody richer.
 
-- The shop (`src/40-shop.ys`) sells plain numbers. A price depends on how many things were bought so far.
+- The shop (`src/40-shop.ys`) sells levels. A price depends on how many things were bought so far.
 - A king that falls makes the next thing in the shop free and mends half the city's wall. By itself the wall mends slowly,
   up to 1% a second with the shop's upgrade (`mend`).
-- Small mechs (`src/46-minis.ys`) keep a strip of the field each: one from the start, up to five.
+- Small mechs (`src/46-minis.ys`) keep a strip of the field each: up to four from the shop, and one from the start once
+  the hangar unlocked it.
 - In the last minute the far field fills up again as fast as it is shot empty (`reinforce`).
 - Cards (`src/49-cards.ys`) change how it is played: one of three, at 400, 6,000, 60,000 and 400,000 kills and for each
-  king. Only cards for what the player has are dealt, and the first belongs to what is in use. R deals again, three times.
+  king, and some have to be unlocked first. Only cards for what the player has are dealt, and the first belongs to what is in use. R deals again, once at first.
+
+## The weapons
+
+Each of the three weapons (`src/41-weapons.ys`) has a row of its own in the shop, with six levels. Every level makes it
+stronger, and the second, fourth and sixth are a fork: one of two forms that change how it is fired, and the arms on the
+mech change with it.
+
+| Weapon | Level 2 | Level 4 | Level 6 |
+| --- | --- | --- | --- |
+| Cannons | four barrels, or one heavy one | shells that split, or go through shields | a barrage to and fro, or a giant shell every 4 s |
+| Fire | burning ground, or a long lance | fire that spreads, or melts beasts | larger fires, or a whirl round the mech |
+| Rail | thicker the longer it waits, or fast | back from the cliffs, or a crackling line | across the whole field, or four marks at once |
+
+The skills, towers and small mechs are as strong as the best weapon.
+
+## Between the runs
+
+A run gives merits for its time and its kills, lost or won (`src/52-merits.ys`), and the hangar sells unlocks for them: the
+second form of each fork, weapons from the start, the first small mech, two packs of cards, and training for damage, wall,
+bounty, the reactor and new deals. A win opens the next step of the horn (up to +5), which brings half as many orcs again,
+harder kings and more merits. It is kept in the save slot `main`.
+
+A fresh start is meant to fall to the first king at about five minutes, and to win for the first time after some five
+runs.
 
 `tools/balance/run.py` lets bots with different ways to play go through whole runs without a picture, and prints how each
 fared, how long it waited for its upgrades and which cards it was offered and took. `card-<id>` plays with one card alone,
-`nocards` with none, `no-<good>` without a thing from the shop. Bots can't tell whether it is fun.
+`nocards` with none, `no-<good>` without a thing from the shop, and `--full 2` with everything unlocked and the horn at +2.
+`tools/balance/careers.py` plays run after run, and spends the merits between them. Bots can't tell whether it is fun.
 
 ## How a million orcs fit
 
@@ -79,9 +106,9 @@ who died or who came to the wall.
 ## Files
 
 `src/30-mech.ys` is the mech: box parts made in Strideyard and baked by `tools/bake_mech.py`, with a small gait of
-its own. The small mechs' parts (`assets/mini-*.glb`) are in `tools/mini_parts.ys`, made of the same plates, joints
+its own. The small mechs' parts (`assets/mini-*.glb`) are in `tools/mini_parts.ys`, and the seven forearms (`assets/arm-*.glb`) in `tools/arm_parts.ys`, made of the same plates, joints
 and hoses: put that file in a copy of Strideyard's `src/` and bake `mini-parts()` the same way. The wall, its towers and guns, and the walls one builds are in
 `tools/wall_parts.ys` (`wall-parts()`), baked likewise. `src/57-rocks.ys` makes the rocks and what lies on the field, and
 `tools/make_ground.py` the grain of ground and rock (`assets/land.png`). `src/40-shop.ys` holds the prices, `src/50-play.ys` one tick of the battle, and the bot for F9.
 `assets/ui.ttf` is Noto Sans TC Bold (OFL, `assets/ui-LICENSE.txt`) with only the letters that the game uses: make
-it anew when a text changes.
+it anew with `tools/font.py` when a text changes.

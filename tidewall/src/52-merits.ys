@@ -1,0 +1,115 @@
+!ys-0
+
+# What stays from run to run. A run gives merits, won or lost, and the hangar sells unlocks for them: most open a new
+# way to play (the second form of each fork, cards, the small mech), three make the numbers a little better. The horn
+# goes up one step at a time: a win with it at the highest step opens the next. tools/balance/careers.py plays whole
+# careers, and the prices here come from it.
+
+# What the save keeps, and how it starts.
+FRESH =:: {merits: 0, owned: {}, ranks: {}, top: 0, pick: 0, runs: 0, wins: 0, record: 0}
+CAREER =: vec(keys(FRESH))
+defn career-of(saves): merge(FRESH select-keys(get((saves || {}) "main") CAREER))
+defn saved(s): fx(s hash-map("save" select-keys(s CAREER) "slot" "main"))
+
+GEAR =::
+- {id: mini, name: 隨行小機甲, about: [一開場就有, 一台跟著打], cost: 50}
+- {id: early-fire, name: 噴火先裝, about: [一開場, 就能換上], cost: 50}
+- {id: early-rail, name: 磁軌砲先裝, about: [一開場, 就能換上], cost: 90}
+- {id: pack-a, name: 火藥卡包, about: [多三張卡, 會被抽到], cost: 70}
+- {id: pack-b, name: 獵人卡包, about: [多兩張卡, 會被抽到], cost: 110}
+TRAINING =::
+- {id: harm, name: 火力, about: 所有武器更痛, costs: [40, 80, 140]}
+- {id: wall, name: 城牆, about: 城牆更厚, costs: [40, 80, 140]}
+- {id: gold, name: 賞金, about: 每隻多拿一點, costs: [40, 80, 140]}
+- {id: reactor, name: 反應爐, about: 城牆破了還能救一次, costs: [60, 130]}
+- {id: reroll, name: 重抽, about: 每場多一次, costs: [40, 90]}
+FORM-COSTS =:: [45, 70, 100]
+# The second form of each fork: a row for each fork, a column for each weapon.
+defn refit-of(n arm):
+  f =: nth(nth(get(FORMS arm) n) 1)
+  =>: hash-map("id" f.id "name" f.name "about" f.about "cost" nth(FORM-COSTS n))
+REFITS =: vec(mapcat(\(mapv(partial(refit-of _) WEAPONS)) range(3)))
+
+defn rank(s id): get((s.ranks || {}) id) || 0
+defn price-of(s g): if(g.costs get(g.costs rank(s g.id)) g.cost)
+defn had?(s g): if(g.costs (rank(s g.id) >= count(g.costs)) own?(s g.id))
+defn unlock(s g):
+  if had?(s g) || (s.merits < price-of(s g)):
+    then: s
+    else:
+      s2 =: assoc(s "merits" (s.merits - price-of(s g)))
+      =>: if(g.costs assoc(s2 "ranks" assoc((s.ranks || {}) g.id inc(rank(s g.id)))) assoc(s2 "owned" assoc((s.owned || {}) g.id true)))
+
+# ---- a run begins and ends ----
+
+defn start-run(s keys):
+  g =: merge(new-game() select-keys(s keys))
+  =>: assoc(g "wall" wall-full(g) "rerolls" inc(rank(g "reroll")) "call" min((g.pick || 0) (g.top || 0)))
+
+# Ten for each minute, eight for each digit of the kills after the second, and eighty for a win; each step of the horn
+# adds a third.
+defn earned(s):
+  digits =: max(0 (clojure::math/log10(max(1 s.kills)) - 2))
+  base =: (s.t / 6.0) + (8 * digits) + if(s.won 80 0)
+  =>: int(base * (1 + (0.34 * s.call)))
+# The run is paid once, however it ends.
+defn settle(s):
+  if s.paid || s.stress || s.title:
+    then: s
+    else:
+      opens =: boolean(s.won) && (s.call >= s.top) && (s.top < CALLS)
+      got =: earned(s)
+      s2 =: assoc(s "paid" got "merits" (s.merits + got) "runs" inc(s.runs) "wins" (s.wins + if(s.won 1 0)) "record" max(s.record int(s.t)))
+      =>: if(opens assoc(s2 "opened" true "top" inc(s.top) "pick" inc(s.top)) s2)
+
+# ---- the hangar ----
+
+ITEMS =: vec(concat(
+  map-indexed(fn([i g] assoc(g "box" vector((40 + (264 * mod(i 3))) (132 + (100 * quot(i 3))) 252 90))) REFITS)
+  map-indexed(fn([i g] assoc(g "box" vector((40 + (158 * i)) 482 148 112))) GEAR)
+  map-indexed(fn([i g] assoc(g "box" vector(860 (132 + (72 * i)) 380 64))) TRAINING)))
+SALLY =:: [860, 596, 380, 78]
+
+defn can?(s g): not(had?(s g)) && (s.merits >= price-of(s g))
+defn hangar-ui(ui s):
+  ui =: reduce(fn([u g] ui-button(u str("item-" g.id) g.box "" {"color" cond(had?(s g) "#3d4a2ce8" can?(s g) "#5a3b22f0" true "#241b18e0")})) ui ITEMS)
+  ui =: if((s.top > 0) ui-button(ui-button(ui "less" [860 500 54 54] "-") "more" [1186 500 54 54] "+") ui)
+  =>: ui-button(ui "sally" SALLY "出擊" {"size" 32 "color" "#8a5a24f4"})
+
+defn hangar(s in):
+  ui =: ui-end(hangar-ui(ui-begin(s.ui in) s))
+  s =: assoc(s "ui" ui)
+  item =: first(filter(\(ui-clicked?(ui str("item-" _.id))) ITEMS))
+  step =: if((ui-clicked?(ui "more") || get(in.pressed "=")) 1 0) - if((ui-clicked?(ui "less") || get(in.pressed "-")) 1 0)
+  =>: cond(
+        (item && can?(s item)) fx(saved(unlock(s item)) play-sound("buy"))
+        (step != 0) saved(assoc(s "pick" clamp((s.pick + step) 0 s.top)))
+        (ui-clicked?(ui "sally") || in.pressed.enter) assoc(s "again" true)
+        in.pressed.escape assoc(s "hangar" false)
+        true s)
+
+defn item-draw(s g):
+  x y w =: g.box
+  had =: had?(s g)
+  ink =: if((had || can?(s g)) "#ffffff" "#a89c92")
+  cost =: cond(had if(g.costs "練滿了" "已解鎖") true str(price-of(s g)))
+  tag =: if(had "#b6d48a" if(can?(s g) "#ffd76a" "#8d8078"))
+  =>: cond(
+        g.costs concat(
+          vector(label(g.name (x + 14) (y + 10) 21 ink) label(g.about (x + 14) (y + 40) 14 "#d9b98f") right(label(cost ((x + w) - 14) (y + 12) 19 tag)))
+          mapv(\(hash-map("rect" vector((((x + w) - 36) - (26 * _)) (y + 44) 22 8) "color" if((((count(g.costs) - 1) - _) < rank(s g.id)) "#ffb04a" "#5a4a40"))) range(count(g.costs))))
+        (w > 200) vector(label(g.name (x + 12) (y + 9) 20 ink) right(label(cost ((x + w) - 12) (y + 11) 17 tag)) label(g.about.0 (x + 12) (y + 41) 14 "#d9b98f") label(g.about.1 (x + 12) (y + 62) 14 "#d9b98f"))
+        true vector(mid(label(g.name (x + (w / 2)) (y + 10) 18 ink)) mid(label(g.about.0 (x + (w / 2)) (y + 39) 14 "#d9b98f")) mid(label(g.about.1 (x + (w / 2)) (y + 59) 14 "#d9b98f")) mid(label(cost (x + (w / 2)) (y + 84) 17 tag))))
+COLUMNS =:: [[主砲, 40], [噴火, 304], [磁軌砲, 568]]
+defn hangar-draw(s):
+  horn =: if((s.top == 0) "第一次守住，就能把號角吹得更響" str("號角 +" s.pick))
+  =>: vec(concat(
+        vector(
+          label("機庫" 40 22 44 "#ffd76a") label("戰功換來的東西，每一場都在" 150 46 16 "#d9b98f")
+          right(label(str("戰功 " s.merits) 1240 26 36 "#ffd76a"))
+          label(str("出擊 " s.runs " 次，守住 " s.wins " 次") 1100 104 15 "#d9b98f")
+          label("整備" 860 102 19 "#f0c79a") label("裝備" 40 450 19 "#f0c79a")
+          mid(label(horn 1050 if((s.top == 0) 516 506) if((s.top == 0) 17 24) "#ffffff")))
+        if((s.top > 0) vector(mid(label(str("來得更多，戰功 +" (34 * s.pick) "%") 1050 538 14 "#d9b98f"))) [])
+        mapv(\(label(str(_.0 "的第二種改裝") _.1 102 17 "#f0c79a")) COLUMNS)
+        mapcat(partial(item-draw s) ITEMS)))

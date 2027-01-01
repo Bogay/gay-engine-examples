@@ -15,17 +15,19 @@ GAY = os.environ.get("GAY", "gay")
 STYLES = "all,random,gun,fire,rail,nowall,builder,tower,walker,greedy"
 
 
-def play(root, style, seed, limit, timed):
+def play(root, style, seed, limit, timed, full=None):
     game = root / f"{style}-{seed}"
     (game / "src").mkdir(parents=True)
     for f in (GAME / "src").glob("*.ys"):
         shutil.copy(f, game / "src")
     shutil.copytree(GAME / "assets", game / "assets")
     shutil.copy(GAME / "tools/balance/bots.ys", game / "src/90-bots.ys")
+    start = f"sim-start({seed})" if full is None else f"sim-full({seed} {full})"
     text = (GAME / "main.ys").read_text()
     text = text[: text.index("defn update(s in):")] + f"""STYLE =: get(STYLES "{style}")
 TIMED =: {str(timed).lower()}
-defn update(s in): if(s.trace sim-many(STYLE s 60) sim-start({seed}))
+CAREERS =: 0
+defn update(s in): if(s.trace sim-many(STYLE s 60) {start})
 defn view(s): vector()
 """
     (game / "main.ys").write_text(text)
@@ -36,7 +38,7 @@ defn view(s): vector()
     except subprocess.TimeoutExpired:
         return {"style": style, "seed": seed, "error": "over the time limit"}
     if r.returncode:
-        return {"style": style, "seed": seed, "error": (r.stdout + r.stderr)[-600:]}
+        return {"style": style, "seed": seed, "error": (r.stdout + r.stderr)[:600]}
     s = json.loads(state.read_text())
     s = s.get("state", s)
     keep = {k: s.get(k) for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked", "by", "came-in", "came-near", "came-home", "mended", "struck")}
@@ -127,9 +129,10 @@ if __name__ == "__main__":
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--limit", type=int, default=90)
     p.add_argument("--timed", action="store_true", help="buy by the plan, and print the prices that would keep it")
+    p.add_argument("--full", type=int, help="everything unlocked and trained between the runs, with the horn this many steps up")
     a = p.parse_args()
     with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(a.jobs) as pool:
-        jobs = [(Path(d), st, k, a.limit, a.timed) for k in range(a.first, a.first + a.seeds) for st in a.styles.split(",")]
+        jobs = [(Path(d), st, k, a.limit, a.timed, a.full) for k in range(a.first, a.first + a.seeds) for st in a.styles.split(",")]
         runs = list(pool.map(lambda j: play(*j), jobs))
     runs.sort(key=lambda r: a.styles.split(",").index(r["style"]))
     Path(a.out).write_text(json.dumps(runs))

@@ -8,24 +8,28 @@ EVEN =: into({} mapv(\(vector(_ 1.0)) IDS))
 defn style(arms weights more): merge(hash-map("arms" arms "buys" merge(EVEN weights) "skills" true "build" true "looks" 8 "slow" 30) more)
 ALL-ARMS =:: [gun, fire, rail]
 # "person" plays as the one person did whose run is known: gun and fire, and the horn at +2 until the wall breaks.
+# person0, burner0 and railer0 put most into one weapon, and use the one that is the strongest.
 # "nocards" plays without cards, and "card-..." with that one from the third minute: what a card is worth.
 STYLES =:
   merge(
     hash-map(
       "all" style(ALL-ARMS {} {})
       "random" style(ALL-ARMS {} {"looks" 1 "slow" 60 "chance" true})
-      "gun" style(["gun"] {"harm" 1.7 "wide" 3 "rate" 3 "towers" 1.5 "wall" 1.5} {"skills" false "build" false})
-      "fire" style(["fire"] {"harm" 3 "wide" 2 "rate" 3 "legs" 2 "wall" 1.5} {"skills" false "build" false})
-      "rail" style(["rail"] {"harm" 3 "wide" 3 "wall" 1.5} {"skills" false "build" false})
+      "gun" style(["gun"] {"gun" 3 "fire" 0 "rail" 0 "towers" 1.5 "wall" 1.5} {"skills" false "build" false})
+      "fire" style(["fire"] {"fire" 3 "gun" 0 "rail" 0 "legs" 2 "wall" 1.5} {"skills" false "build" false})
+      "rail" style(["rail"] {"rail" 3 "gun" 0 "fire" 0 "wall" 1.5} {"skills" false "build" false})
       "shooter" style(["gun"] {} {})
       "burner" style(["fire"] {} {})
       "expert" style(ALL-ARMS {"beam" 5 "bounty" 3 "towers" 1.5 "wall" 1.5} {"looks" 40 "slow" 8 "horn" 4})
       "person" style(["gun" "fire"] {"towers" 1.5 "sky" 1.5} {"looks" 40 "slow" 8 "horn" 2 "careful" true})
+      "person0" style(ALL-ARMS {"gun" 2.6 "fire" 0.8 "rail" 0.8 "towers" 1.3 "sky" 1.5} {"looks" 40 "slow" 8 "best" true})
+      "burner0" style(ALL-ARMS {"gun" 0.5 "fire" 2.6 "rail" 0.8 "towers" 1.3 "sky" 1.5} {"looks" 40 "slow" 8 "best" true})
+      "railer0" style(ALL-ARMS {"gun" 0.8 "fire" 0.5 "rail" 2.6 "towers" 1.3 "sky" 1.5} {"looks" 40 "slow" 8 "best" true})
       "expert0" style(ALL-ARMS {"beam" 5 "bounty" 3 "towers" 1.5 "wall" 1.5} {"looks" 40 "slow" 8})
       "expert2" style(ALL-ARMS {"beam" 5 "bounty" 3 "towers" 1.5 "wall" 1.5} {"looks" 40 "slow" 8 "horn" 2})
       "expert-nobeam" style(ALL-ARMS {"beam" 0 "bounty" 3 "towers" 1.5 "wall" 1.5} {"looks" 40 "slow" 8 "horn" 4})
       "nowall" style(ALL-ARMS {"forts" 0} {"build" false})
-      "builder" style(["gun"] {"forts" 3 "wall" 2 "wide" 2 "rate" 2 "harm" 2} {"skills" false})
+      "builder" style(["gun"] {"forts" 3 "wall" 2 "gun" 2} {"skills" false})
       "tower" style(["gun"] {"towers" 4 "beam" 4 "wall" 3 "sky" 2} {})
       "walker" style(["gun"] {"stomp" 4 "legs" 4 "wall" 2} {"walks" true})
       "greedy" style(ALL-ARMS {"bounty" 4} {"call" 1}))
@@ -38,26 +42,26 @@ defn index-in(xs x): count(take-while(\(_ != x) xs))
 TIMES =: vec(concat(mapv(\((12 * (_ + 1))) range(10)) mapv(\((120 + (35 * (_ + 1)))) range(14)) mapv(\((610 + (42 * (_ + 1)))) range(6)) [9999]))
 defn chance(s k): rnd01((s.n * 0.731) + (k * 17.3) + (s.seed * 101.7))
 defn wish(s st):
-  open =: filterv(\((get(st.buys _) > 0) && not(topped?(_ get(s.levels _)))) IDS)
+  open =: filterv(\((get(st.buys _) > 0)) open-goods(s))
   at =: \((if(st.chance (3 * chance(s count(_))) ((get(BY-ID _).weight * (1 + (4.0 * (get(s.levels _) / get(BY-ID _).top)))) / get(st.buys _))) + (0.4 * rnd01((s.spent * 3.7) + (s.seed * 9.1) + (2.3 * index-in(IDS _))))))
   =>: if(empty?(open) nil apply(min-key at open))
 
 defn sim-play(st s):
   foe =: first(filter(\(_.z > -70) s.foes))
-  open =: filterv(\(has-arm?(s first(filter(fn([a] a.id == _) ARMS)))) st.arms)
-  arm =: cond(empty?(open) "gun" (foe && some(\(_ == "rail") open)) "rail" st.chance nth(open mod(quot(s.n 500) count(open))) ((mod(quot(s.n 300) 3) == 1) && some(\(_ == "fire") open)) "fire" some(\(_ == "gun") open) "gun" true last(open))
+  open =: filterv(\(has-arm?(s first(filter(fn([a] (a.id == _)) ARMS)))) st.arms)
+  arm =: cond(empty?(open) "gun" st.best apply(max-key \((get(s.levels _) + if((foe && (_ == "rail")) 1.5 0))) reverse(vec(open))) (foe && some(\(_ == "rail") open)) "rail" st.chance nth(open mod(quot(s.n 500) count(open))) ((mod(quot(s.n 300) 3) == 1) && some(\(_ == "fire") open)) "fire" some(\(_ == "gun") open) "gun" true last(open))
   far =: if((arm == "fire") max(-40 (s.mech.z - 18)) max(-60 (s.mech.z - 34)))
   spot =: if((mod(s.n st.slow) == 0) thick-spot(s.tide ((s.seed * 13.7) + s.n) -4 far st.looks) nil)
   s =: if(spot assoc(s "aim" vector((spot.0 - MIDDLE) 0.0 spot.1) "arm" arm "spot" spot) s)
   # A hand is never still: the aim goes to and fro over the place.
   s =: if((s.spot && (s.arm != "rail")) assoc(s "aim" vector(((s.spot.0 - MIDDLE) + (9 * clojure::math/sin((s.n * 0.09)))) 0.0 (s.spot.1 + (4 * clojure::math/sin((s.n * 0.05)))))) s)
-  s =: if((foe && (s.arm == "rail")) assoc(s "aim" vector(foe.x 0.0 foe.z)) s)
+  s =: if((foe && ((s.arm == "rail") || (st.best && (foe.kind == "king")))) assoc(s "aim" vector(foe.x 0.0 foe.z)) s)
   every =: if(st.walks 60 150)
   s =: if((mod(s.n every) == 0) assoc(s "goal" if(st.walks s.aim vector((s.aim.0 * 0.8) 0.0 max(-30 min(-9 (s.aim.2 + 8)))))) s)
   s =: if((st.skills && (mod(s.n 60) == 0)) use-skill(s "rockets") s)
   s =: if((st.skills && (mod(s.n 600) == 300)) use-skill(s "leap") s)
   s =: if((st.build && (mod(s.n 60) == 7)) self-build(s) s)
-  s =: if(st.call assoc(s "call" if(((s.t > 60) && (s.t < 660) && (s.wall > (0.9 * wall-of-hp(s.levels.wall)))) st.call 0)) s)
+  s =: if(st.call assoc(s "call" if(((s.t > 60) && (s.t < 660) && (s.wall > (0.9 * wall-full(s)))) st.call 0)) s)
   # The horn turned up for the whole run, as a good player does.
   s =: if(st.horn assoc(s "call" if(((s.t > 20) && not(st.careful && (s.breaks > 0))) st.horn 0)) s)
   # It keeps one wish until it can pay for it, as a person does.
@@ -69,10 +73,16 @@ defn sim-play(st s):
   s =: if((ripe && TIMED) assoc(s "gold" 1000000000000) s)
   =>: if(ripe assoc(buy(s id) "wish" nil "gold" if(TIMED gold (s.gold - price(s id))) "log" conj(s.log vector((floor(s.t * 10) / 10.0) id))) s)
 
+# Which form at a fork: st.forms lists those it wants, and else chance says.
+defn sim-fork(st s):
+  mine =: first(filter(\(some(partial(== _) (st.forms || []))) s.fork.ids))
+  =>: take-form(s (mine || nth(s.fork.ids int((chance(s 9) * count(s.fork.ids))))))
+
 # A bot takes one of the three by chance: which are good is what the runs are to show.
 defn sim-cards(st s):
   only =: st.cards
   =>: cond(
+        s.fork sim-fork(st s)
         only assoc(if(((s.t > 150) && (only != "none") && not(has?(s only))) take-card(s only) s) "due" 0 "offer" nil)
         (s.due > 0) let([d deal(s)]
           if(d.offer let([id nth(d.offer int((chance(s 5) * count(d.offer))))] assoc(take-card(d id) "picked" conj(s.picked vector(floor(s.t) d.offer id)))) d))
@@ -83,5 +93,22 @@ defn sim-tick(st s):
   s =: self-way(sim-play(st sim-cards(st s)))
   s2 =: battle(s 0.0166666667 (st.skills && (s.levels.sky > 0) && (mod(s.n 90) == 0)))
   s2 =: assoc(s2 "earned" ((s.earned || 0) + max(0 (s2.gold - s.gold))))
-  =>: if((mod(s2.n 900) == 0) assoc(s2 "trace" conj(s2.trace vector(floor(s2.t) floor(s2.kills) floor(s2.tide.alive) (s2.wall / wall-of-hp(s2.levels.wall)) s2.breaks count(s2.stormed) count(s2.broken-forts) count(filter(\(_.kind == "king") s2.foes)) floor(s2.earned) s2.by))) s2)
+  =>: if((mod(s2.n 900) == 0) assoc(s2 "trace" conj(s2.trace vector(floor(s2.t) floor(s2.kills) floor(s2.tide.alive) (s2.wall / wall-full(s2)) s2.breaks count(s2.stormed) count(s2.broken-forts) count(filter(\(_.kind == "king") s2.foes)) floor(s2.earned) s2.by))) s2)
 defn sim-many(st s n): if(((n == 0) || s.lost || s.won) s sim-many(st sim-tick(st s) (n - 1)))
+
+# ---- careers: run after run with what the merits bought (careers.py) ----
+
+# The small mech first, and then what is cheapest, with some chance: as one who doesn't know what is best.
+defn sim-liking(s k g): price-of(s g) * if((g.id == "mini") 0.1 (0.6 + chance(s (k + count(g.name)))))
+defn sim-shop(s k):
+  can =: filterv(partial(can? s) ITEMS)
+  =>: if((empty?(can) || (k == 0)) s sim-shop(unlock(s apply(min-key partial(sim-liking s k) can)) (k - 1)))
+defn sim-next(s):
+  p =: settle(s)
+  row =: hash-map("t" floor(s.t) "won" boolean(s.won) "call" s.call "kills" floor(s.kills) "got" p.paid "breaks" s.breaks "spent" s.spent "merits" p.merits "owned" count(p.owned) "ranks" p.ranks "king" reduce(max 0 mapv(\(_.life / _.full) filter(\(_.kind == "king") s.foes))))
+  p =: sim-shop(p 40)
+  seed =: s.seed + 1
+  =>: merge(start-run(p CAREER) hash-map("seed" seed "n" (seed * 977) "log" [] "trace" [] "picked" [] "rows" conj((s.rows || []) row)))
+defn sim-career(st s n): if(((n == 0) || (count(s.rows) >= CAREERS)) s sim-career(st if((s.lost || s.won) sim-next(s) sim-tick(st s)) (n - 1)))
+# Everything unlocked and trained, at one step of the horn.
+defn sim-full(seed call): merge(start-run(hash-map("owned" into({} mapv(\(vector(_.id true)) ITEMS)) "ranks" hash-map("harm" 3 "wall" 3 "gold" 3 "reactor" 2 "reroll" 2) "top" call "pick" call "merits" 0 "runs" 9 "wins" 1 "record" 0) CAREER) hash-map("seed" seed "n" (seed * 977) "log" [] "trace" [] "picked" []))

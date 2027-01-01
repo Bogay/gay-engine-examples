@@ -1,0 +1,215 @@
+!ys-0
+
+# How the three weapons grow. Each has a row of its own in the shop, six levels. Every level makes it stronger, and the
+# second, the fourth and the sixth are a fork: one of two forms, which change how it is fired and how the arms look.
+# The second form of a fork has to be unlocked between the runs (src/52-merits.ys); until then the first is taken.
+# form?(s "id") finds the places where a form does what it says.
+
+FORMS =::
+  gun:
+  - [{id: quad, name: 四管連射, about: [射速將近兩倍，, 每發輕一點、小一點]},
+     {id: heavy, name: 單發重砲, about: [射速減半，每發, 又重又大，打穿巨獸]}]
+  - [{id: cluster, name: 子母彈, about: [落地再散成, 一圈小炸彈]},
+     {id: piercer, name: 穿甲彈, about: [盾牌擋不住，, 對巨獸多一半傷害]}]
+  - [{id: barrage, name: 彈幕, about: [砲彈左右來回掃，, 鋪滿眼前一整片]},
+     {id: crater, name: 天坑, about: [每四秒一發巨彈，, 炸出一個大坑]}]
+  fire:
+  - [{id: napalm, name: 凝固汽油, about: [燒過的地面, 會再燒四秒]},
+     {id: lance, name: 火焰槍, about: [又長又窄的火柱，, 射程兩倍]}]
+  - [{id: spread, name: 蔓延, about: [地上的火, 會往旁邊跳]},
+     {id: melt, name: 熔甲, about: [對巨獸五倍傷害，, 火也更烈]}]
+  - [{id: sea, name: 火海, about: [地上的火更大，, 燒得更久]},
+     {id: whirl, name: 火旋風, about: [兩道火柱, 繞著機甲轉]}]
+  rail:
+  - [{id: charge, name: 蓄能砲, about: [射得慢但粗得多，, 越久沒射越粗]},
+     {id: fast, name: 速射磁軌, about: [射速兩倍多，, 每發細一點]}]
+  - [{id: bounce, name: 跳彈, about: [打到兩側懸崖, 會彈回來]},
+     {id: arc, name: 殘留電弧, about: [彈道留下電流，, 走過去就倒]}]
+  - [{id: sun, name: 貫日, about: [貫穿全場，, 每四發有一發極粗]},
+     {id: lock, name: 多重鎖定, about: [同時射向, 三個別的目標]}]
+FORM-BY-ID =: into({} mapv(\(vector(_.id _)) mapcat(\(apply(concat _)) vals(FORMS))))
+WEAPONS =:: [gun, fire, rail]
+# The level at which each fork comes.
+FORKS =:: [2, 4, 6]
+
+defn form?(s id): boolean(get(s.forms id))
+# Unlocked between the runs.
+defn own?(s id): s.freed || boolean(get((s.owned || {}) id))
+defn choices(s arm n):
+  two =: nth(get(FORMS arm) n)
+  =>: if(own?(s two.1.id) two [two.0])
+defn take-form(s id): assoc(s "forms" assoc(s.forms id true) "fork" nil)
+# A weapon that came to a fork: with one way open it is taken at once.
+defn come-to-fork(s arm):
+  n =: index-of-fork(get(s.levels arm))
+  if n:
+    then:
+      two =: choices(s arm n)
+      =>: if((count(two) == 1) note(take-form(s two.0.id) str(get(BY-ID arm).name "：" two.0.name)) assoc(s "fork" hash-map("arm" arm "n" n "ids" mapv(\(_.id) two))))
+    else: s
+defn index-of-fork(l): first(filter(\(nth(FORKS _) == l) range(count(FORKS))))
+# The first form of every fork, for the stress test.
+FIRST-FORMS =: into({} mapv(\(vector(_.0.id true)) apply(concat vals(FORMS))))
+
+# The old shop had three rows of five levels for what one weapon's six levels give now.
+defn grown(l): l * 0.84
+defn strength(s): 1 + (0.2 * ((s.ranks || {}).harm || 0))
+defn arm-harm(s id): harm-of(grown((get(s.levels id) || 0))) * strength(s)
+defn arm-wide(s id): grown((get(s.levels id) || 0))
+# What towers, small mechs, rockets and burning walls go by: the best weapon there is.
+defn best-level(s): grown(apply(max mapv(\((get(s.levels _) || 0)) WEAPONS)))
+defn best-harm(s): harm-of(best-level(s)) * strength(s)
+
+# ---- cannons ----
+
+defn gun-rate(s): rate-of(arm-wide(s "gun")) * cond(form?(s "quad") 1.8 form?(s "heavy") 0.5 true 1)
+defn gun-harm(s): min(64 (arm-harm(s "gun") * cond(form?(s "quad") 0.62 form?(s "heavy") 2.4 true 1)))
+defn gun-radius(s): wide-of(arm-wide(s "gun")) * cond(form?(s "quad") 0.85 form?(s "heavy") 1.45 true 1)
+CRATER-WAIT =: 4.0
+defn fire(s dt):
+  wait =: s.next-shot - dt
+  s =: assoc(s "next-crater" max(0 ((s.next-crater || 0) - dt)))
+  if wait > 0:
+    then: assoc(s "next-shot" wait)
+    else:
+      i =: s.barrel
+      tip =: arm-at(s.mech i).tip
+      way =: aim-way(s)
+      off =: if(form?(s "barrage") (13 * clojure::math/sin(((s.shots || 0) * 0.55))) 0)
+      to =: vector(clamp((s.aim.0 - (way.1 * off)) -63.5 63.5) 0.0 min(-1 (s.aim.2 + (way.0 * off))))
+      giant =: form?(s "crater") && (s.next-crater <= 0)
+      shell =: hash-map("from" tip "to" if(giant s.aim to) "t" 0.0 "time" clamp((v3-dist(tip to) / 90) 0.12 0.8) "r" if(giant 17 gun-radius(s)) "harm" if(giant 64 gun-harm(s)) "kind" if(giant "giant" "shell") "by" "shell" "pierce" (giant || form?(s "piercer") || form?(s "heavy")) "split" cond((giant || not(form?(s "cluster"))) 0 form?(s "quad") 3 true 6))
+      =>: assoc(s "next-shot" max(0 (wait + (1 / gun-rate(s)))) "next-crater" if(giant CRATER-WAIT s.next-crater) "barrel" (1 - i) "shells" conj(s.shells shell) "mech" assoc-in(s.mech ["kick" i] if((giant || form?(s "heavy")) 1.5 0.9)) "shots" inc((s.shots || 0)))
+
+# What a shell throws about where it lands.
+defn bomblets(b): mapv(partial(bomblet b) range((b.split || 0)))
+defn bomblet(b i):
+  a =: (i * (6.28318 / b.split)) + (b.to.0 * 1.7)
+  far =: b.r * 1.35
+  =>: hash-map("from" vector(b.to.0 0.4 b.to.2) "to" vector((b.to.0 + (far * clojure::math/cos(a))) 0.0 min(-0.6 (b.to.2 + (far * clojure::math/sin(a))))) "t" 0.0 "time" (0.22 + (0.05 * mod(i 3))) "arc" 3 "r" (b.r * 0.55) "harm" (b.harm * 0.6) "kind" "shell" "by" "shell" "pierce" b.pierce)
+
+# ---- fire ----
+#
+# Circles before the mech, some eight times a second. "embers" are places on the ground that go on burning, or
+# crackle after a rail shot: x, z, r, harm, t (seconds left) and kind.
+
+PUFF =: 0.13
+EMBERS =: 26
+TICKS =: 15
+defn fire-harm(s): quarter(arm-harm(s "fire") * rate-of(arm-wide(s "fire")) * 0.1 * if(form?(s "melt") 1.35 1) * if(form?(s "lance") 1.5 1))
+defn fire-grow(s): 1 + (0.11 * arm-wide(s "fire"))
+# Each [far r] of a puff.
+defn fire-line(s): if(form?(s "lance") [[5 3] [12 3.6] [20 4.2] [29 4.8] [38 5.4]] [[5 4] [12 6.5] [21 8.5]])
+defn new-ember(x z r harm t kind): hash-map("x" x "z" z "r" r "harm" harm "t" t "full" t "kind" kind "hops" 0)
+# One that burns there already burns on.
+defn add-ember(s e):
+  near? =: \((_.kind == e.kind) && (hyp((_.x - e.x) (_.z - e.z)) < (0.55 * e.r)))
+  old =: s.embers || []
+  =>: cond(
+        ((e.z > -0.5) || (abs(e.x) > 64)) s
+        some(near? old) assoc(s "embers" mapv(\(if(near?(_) assoc(_ "t" max(_.t e.t) "harm" e.harm) _)) old))
+        true assoc(s "embers" vec(take-last(EMBERS conj(old e)))))
+defn flames(s dt):
+  wait =: s.next-shot - dt
+  if wait > 0:
+    then: vector(assoc(s "next-shot" wait "burning" true) [])
+    else:
+      harm =: fire-harm(s)
+      grow =: fire-grow(s)
+      n =: inc((s.puffs || 0))
+      line =: fire-line(s)
+      on =: \(circle((s.mech.x + (_2.0 * _1.0 * grow)) (s.mech.z + (_2.1 * _1.0 * grow)) (_1.1 * grow) harm true))
+      turn =: \(vector(clojure::math/sin(((n * 0.45) + _)) clojure::math/cos(((n * 0.45) + _))))
+      way =: aim-way(s)
+      wide =: if(form?(s "whirl") mapcat(fn([a] mapv(\(on(_ turn(a))) [[7 4] [14 5.5] [22 7]])) [0 3.14159]) [])
+      drop =: nth(line mod(n count(line)))
+      lasts =: if(form?(s "sea") 7.0 4.0)
+      size =: 4.2 * grow * if(form?(s "sea") 1.45 1)
+      e =: new-ember((s.mech.x + (way.0 * drop.0 * grow)) (s.mech.z + (way.1 * drop.0 * grow)) size (harm * 0.8) lasts "fire")
+      lays =: (form?(s "napalm") || form?(s "spread") || form?(s "sea")) && (mod(n 3) == 0)
+      s2 =: assoc(s "next-shot" PUFF "burning" true "puffs" n)
+      =>: vector(if(lays add-ember(s2 e) s2) vec(concat(mapv(\(on(_ way)) line) wide)))
+
+# One tick of what burns on the ground: [state blasts].
+defn smoulder(s dt):
+  old =: s.embers || []
+  if empty?(old):
+    then: vector(s [])
+    else:
+      due =: filterv(\((mod((s.n + (4 * _.0)) TICKS) == 0)) vec(map-indexed(vector old)))
+      left =: filterv(\(_.t > 0) mapv(\(assoc(_ "t" (_.t - dt))) old))
+      # A fire jumps to a place beside it, once a second, three times over at the most.
+      jumps =: if((form?(s "spread") && (mod(s.n 20) == 0)) filterv(\((_.kind == "fire") && (_.hops < 3) && (_.t > 1)) left) [])
+      from =: if(empty?(jumps) nil nth(jumps mod(quot(s.n 20) count(jumps))))
+      a =: 6.28318 * rnd01(s.n)
+      s2 =: assoc(s "embers" left)
+      s3 =: if(from add-ember(s2 assoc(from "x" (from.x + (from.r * 1.5 * clojure::math/cos(a))) "z" (from.z + (from.r * 1.5 * clojure::math/sin(a))) "hops" inc(from.hops) "t" (from.full * 0.8))) s2)
+      =>: vector(s3 mapv(\(vector(lane(_.1.x) min(-0.5 _.1.z) _.1.r _.1.harm true if((_.1.kind == "fire") "ember" "volt"))) due))
+
+# ---- rail: a slug that takes a line, four units a tick ----
+
+SLUG =: 4.0
+RAIL-WAIT =: 1.5
+defn rail-wait(s): RAIL-WAIT * cond(form?(s "charge") 1.6 form?(s "fast") 0.42 true 1)
+# How thick and how hard: an old charge is worth up to twice as much.
+defn rail-force(s): cond(form?(s "charge") (1.7 * clamp(((s.charged || 0) / 3.0) 1 2)) form?(s "fast") 0.75 true 1)
+defn slug-to(s tip way r harm): hash-map("x" tip.0 "z" tip.2 "from" tip "way" way "n" 0 "left" if(form?(s "sun") 70 40) "r" r "harm" harm)
+# Where the slugs beside the first go: beasts, or the thickest places.
+defn other-marks(s):
+  foes =: mapv(\(vector(_.x _.z)) filterv(\(_.z > -110) s.foes))
+  spots =: mapv(\(let([at thick-spot(s.tide (s.n + (_ * 31)) -10 -90 12)] vector((at.0 - MIDDLE) at.1))) range(3))
+  =>: vec(take(3 concat(foes spots)))
+defn rail(s dt):
+  wait =: s.next-shot - dt
+  if wait > 0:
+    then: assoc(s "next-shot" wait)
+    else:
+      way =: aim-way(s)
+      tip =: arm-at(s.mech s.barrel).tip
+      force =: rail-force(s)
+      huge =: form?(s "sun") && (mod((s.railed || 0) 4) == 3)
+      r =: (2.0 + (0.29 * arm-wide(s "rail"))) * force * if(form?(s "sun") 1.3 1) * if(huge 2.6 1)
+      harm =: min(64 (2 * arm-harm(s "rail") * force * if(huge 2 1)))
+      to =: \(let([x (_.0 - tip.0) z (_.1 - tip.2) far max(0.01 hyp(x z))] vector((x / far) (z / far))))
+      more =: if(form?(s "lock") mapv(\(slug-to(s tip to(_) (r * 0.8) harm)) other-marks(s)) [])
+      =>: assoc(s "next-shot" rail-wait(s) "charged" 0 "barrel" (1 - s.barrel) "slugs" into(s.slugs cons(slug-to(s tip way r harm) more)) "mech" assoc-in(s.mech ["kick" s.barrel] if(form?(s "fast") 0.8 1.6)) "railed" inc((s.railed || 0)) "shake" max(s.shake if(huge 1.2 if(form?(s "fast") 0.25 0.5))))
+# One step of a slug. One that bounces starts a new line at the cliff.
+defn fly-slug(s b):
+  x =: b.x + (SLUG * b.way.0)
+  z =: b.z + (SLUG * b.way.1)
+  on =: assoc(b "x" x "z" z "n" inc(b.n) "left" dec(b.left))
+  =>: if((form?(s "bounce") && (abs(x) > 62) && ((x * b.way.0) > 0) && (z > -126)) assoc(on "way" vector((- b.way.0) b.way.1) "from" v3(x 1.6 z) "n" 0 "left" max(on.left 24)) on)
+defn fly-slugs(s):
+  if empty?(s.slugs):
+    then: vector(s [])
+    else:
+      live =: filterv(\((_.left > 0) && (_.z > -132) && (_.z < 4)) mapv(partial(fly-slug s) s.slugs))
+      hits =: filterv(\((_.z > -127) && (_.z < 0) && (abs(_.x) < 64)) live)
+      s2 =: assoc(s "slugs" live)
+      s3 =: if(form?(s "arc") reduce(\(add-ember(_1 new-ember(_2.x _2.z 3.2 (_2.harm * 0.25) 2.2 "volt"))) s2 filterv(\(mod(_.n 2) == 0) hits)) s2)
+      =>: vector(s3 mapv(\(circle(_.x _.z _.r _.harm true)) hits))
+
+# ---- the two on the screen ----
+
+defn fork-box(i): vector((240 + (420 * i)) 226 380 270)
+defn fork-ui(ui s): reduce(fn([u i] ui-button(u str("form-" i) fork-box(i) "" {"color" "#2b1d18f4"})) ui range(count(s.fork.ids)))
+defn form-draw(s i):
+  f =: get(FORM-BY-ID nth(s.fork.ids i))
+  x y =: fork-box(i)
+  =>: concat(
+        vector(hash-map("rect" vector(x y 380 5) "color" "#ffb04a") label(str((i + 1)) (x + 14) (y + 16) 18 "#c9a87a") mid(label(f.name (x + 190) (y + 62) 38 "#ffffff")))
+        map-indexed(fn([k line] mid(label(line (x + 190) (y + 138 + (34 * k)) 21 "#f0dcc4"))) f.about))
+defn fork-draw(s):
+  =>: vec(concat(vector(dark(mid(label(str(get(BY-ID s.fork.arm).name "的第" nth(["一" "二" "三"] s.fork.n) "次改裝") 640 166 38 "#ffd76a")))) mapcat(partial(form-draw s) range(count(s.fork.ids)))))
+
+# ---- how the arms look ----
+
+# The mesh of the forearm, and its size: a little larger with each form.
+defn arm-look(s):
+  had =: count(filter(\(form?(s _.id)) apply(concat (get(FORMS s.arm) || []))))
+  =>: vector(
+        case(s.arm
+          "fire" if(form?(s "lance") "arm-lance" "arm-fire")
+          "rail" cond(form?(s "charge") "arm-charge" form?(s "fast") "arm-fast" true "arm-rail")
+          cond(form?(s "quad") "arm-quad" form?(s "heavy") "arm-heavy" true "mech-cannon"))
+        (1 + (0.07 * had)))

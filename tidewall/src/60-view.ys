@@ -80,7 +80,7 @@ defshader ring(uv color):
 
 DUST =:: {step: true, slam: true, fall: true}
 # The ring on the ground shows how far a blast goes. Its smoke stays smaller, or a big one near by hides the mech.
-defn ball(b): case(b.kind "sky" b.r "mini" 3.0 min(6 b.r))
+defn ball(b): case(b.kind "sky" b.r "giant" 11 "mini" 3.0 min(6 b.r))
 defn boom-draws(s):
   fires =: filterv(\(not(get(DUST _.kind))) s.booms)
   =>: filterv(some?
@@ -96,7 +96,7 @@ defn shell-at(b):
 defn shell-draw(b):
   a =: shell-at(b)
   tail =: shell-at(assoc(b "t" max(0 (b.t - (0.07 / b.time)))))
-  =>: hash-map("ribbon" vec(concat(tail a)) "width" 0.24 "color" [4 2.2 0.7] "unlit" true "blend" "add")
+  =>: hash-map("ribbon" vec(concat(tail a)) "width" if((b.kind == "giant") 1.1 min(0.6 (0.05 * b.r))) "color" [4 2.2 0.7] "unlit" true "blend" "add")
 
 # ---- the other arms ----
 
@@ -107,17 +107,59 @@ defshader flame(uv color):
   =>: vec4((c * (0.55 + (0.6 * n))) (side * (1 - smoothstep(0.35 0.95 (uv.y + (0.7 * (n - 0.5))))) * smoothstep(0 0.06 uv.y)))
 FIRE-FAN =: vector(hash-map("mesh-make" "fire-fan" "positions" [-0.35 0 0 0.35 0 0 1.3 -0.75 4 -1.3 -0.75 4 0 -0.4 0 0 0.4 0 0 0.5 4 0 -1.1 4] "normals" vec(apply(concat repeat(8 [0 1 0]))) "uvs" [0 0 1 0 1 1 0 1 0 0 1 0 1 1 0 1] "indices" [0 1 2 0 2 3 4 5 6 4 6 7]))
 defn fire-fans(s i):
-  grow =: 1 + (0.15 * s.levels.wide)
+  grow =: fire-grow(s)
+  size =: if(form?(s "lance") vector(1.5 (1.6 * grow) (9 * grow)) vector((3.4 * grow) (3 * grow) (4.4 * grow)))
   a =: arm-at(s.mech i)
-  =>: mapv(\(hash-map("mesh" "fire-fan" "matrix" m4-compose(a.tip vector((0.1 + (0.12 * _)) (s.mech.aim + (0.16 * (_ - 1))) (0.6 * _)) vector((3.4 * grow) (3 * grow) (4.4 * grow))) "shader" "flame" "unlit" true)) range(3))
-defn fire-draw(s): if(s.burning mapcat(partial(fire-fans s) range(2)) [])
+  =>: mapv(\(hash-map("mesh" "fire-fan" "matrix" m4-compose(a.tip vector((0.1 + (0.12 * _)) (s.mech.aim + (0.16 * (_ - 1))) (0.6 * _)) size) "shader" "flame" "unlit" true)) range(3))
+# The two that turn round the mech.
+defn whirl-fans(s):
+  turn =: (s.puffs || 0) * 0.45
+  grow =: fire-grow(s)
+  =>: mapv(\(hash-map("mesh" "fire-fan" "matrix" m4-compose(vector(s.mech.x 2.2 s.mech.z) vector(0.04 (turn + _) 0) vector((5 * grow) (3 * grow) (5.4 * grow))) "shader" "flame" "unlit" true)) [0 3.14159])
+defn fire-draw(s): if(s.burning concat(mapcat(partial(fire-fans s) range(2)) if(form?(s "whirl") whirl-fans(s) [])) [])
+
+# What burns on the ground: tongues of fire that stand in a ring, or a crackle that lies flat.
+defshader tongue(uv color):
+  seed =: param(float each)
+  part =: param(float each)
+  x =: abs((uv.x * 2) - 1)
+  n =: noise2(vec2(((uv.x * 3) + seed) ((uv.y * 3) - (time * 4)))) + (0.5 * noise2(vec2(((uv.x * 8) + seed) ((uv.y * 7) - (time * 8)))))
+  # Broad at the foot and ragged at the top.
+  high =: (1.05 - (x * x)) * (0.3 + (0.42 * n)) * smoothstep(0 0.2 part)
+  a =: 1 - smoothstep((high * 0.75) high uv.y)
+  c =: mix(vec3(2.6 1.5 0.35) vec3(1.3 0.22 0.02) smoothstep(0 0.75 (uv.y / max(high 0.05))))
+  =>: vec4(c (a * 0.9))
+defshader crackle(uv color):
+  seed =: param(float each)
+  part =: param(float each)
+  p =: (uv * 2) - 1
+  d =: length(p)
+  n =: noise2((p * 4) + vec2(seed floor(time * 14))) - 0.5
+  m =: noise2((p * 7) + vec2(floor(time * 17) seed)) - 0.5
+  line =: max((1 - smoothstep(0.02 0.1 abs(n))) (0.7 * (1 - smoothstep(0.02 0.09 abs(m)))))
+  =>: vec4((vec3(0.7 1.5 3.4) * line) ((1 - smoothstep(0.55 1 d)) * smoothstep(0 0.3 part)))
+TONGUE =: vector(hash-map("mesh-make" "tongue" "positions" [-1 0 0 1 0 0 1 2 0 -1 2 0] "normals" [0 1 0 0 1 0 0 1 0 0 1 0] "uvs" [0 0 1 0 1 1 0 1] "indices" [0 1 2 0 2 3]))
+TONGUES =:: [[0, 0.1], [0.62, 0.35], [-0.62, 0.3], [0.33, -0.45], [-0.35, -0.5]]
+# Low beside the mech and behind it, so that they don't hide it.
+defn tongue-size(s h):
+  near =: clamp(((s.mech.z - h.0.z) / 14) 0.12 1)
+  =>: min(3.4 (h.0.r * 0.55)) * near
+defn embers-draw(s):
+  all =: s.embers || []
+  hot =: vec(mapcat(fn([e] mapv(\(vector(e _)) TONGUES)) filterv(\(_.kind == "fire") all)))
+  cold =: filterv(\(_.kind != "fire") all)
+  =>: concat(
+        if(empty?(hot) [] vector(hash-map("meshes" vec(mapcat(\(vector((_.0.x + (_.1.0 * _.0.r)) 0.05 (_.0.z + (_.1.1 * _.0.r)))) hot)) "mesh" "tongue" "scales" mapv(partial(tongue-size s) hot) "shader" "tongue" "unlit" true
+          "params" hash-map("seed" mapv(\((_.0.x * 3.1) + (_.1.0 * 9) + _.0.z) hot) "part" mapv(\(_.0.t / _.0.full) hot)))))
+        if(empty?(cold) [] vector(hash-map("meshes" vec(mapcat(\(vector(_.x 0.2 _.z)) cold)) "mesh" "plane" "scales" mapv(\(_.r * 2) cold) "shader" "crackle" "unlit" true "blend" "add"
+          "params" hash-map("seed" mapv(\((_.x * 3.1) + _.z) cold) "part" mapv(\(_.t / _.full) cold))))))
 
 defn slug-draw(b):
   back =: max(0 (b.n - 14))
   y =: 1.6 + (3 / (1 + b.n))
   tail =: v3((b.from.0 + (b.way.0 * SLUG * back)) if((back == 0) b.from.1 y) (b.from.2 + (b.way.1 * SLUG * back)))
   line =: vec(concat(tail v3(b.x y b.z)))
-  =>: vector(hash-map("ribbon" line "width" 1.1 "color" [0.5 0.9 3.4 0.6] "unlit" true "blend" "add") hash-map("ribbon" line "width" 0.3 "color" [4 4.5 6] "unlit" true "blend" "add"))
+  =>: vector(hash-map("ribbon" line "width" (0.5 * b.r) "color" [0.5 0.9 3.4 0.6] "unlit" true "blend" "add") hash-map("ribbon" line "width" (0.14 * b.r) "color" [4 4.5 6] "unlit" true "blend" "add"))
 
 # Where the leap will come down.
 defn leap-mark(s): if(s.leap vector(hash-map("mesh" "plane" "pos" vector(s.leap.to.0 0.15 s.leap.to.1) "scale" (15 - (6 * s.leap.t)) "shader" "ring" "unlit" true "blend" "add" "params" {"age" 0.5 "hot" 1})) [])
@@ -223,7 +265,7 @@ defn goal-mark(s): if(s.goal vector(hash-map("mesh" "plane" "pos" vector(s.goal.
 
 defn field(s dt):
   m =: s.mech
-  world =: vec(concat(vector(camera(s) SUN HILLS) CRAGS LITTER LAND CITY tower-guns(s) draw-mech(m) draw-minis(s) draw-foes(s) draw-forts(s) fire-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
+  world =: vec(concat(vector(camera(s) SUN HILLS) CRAGS LITTER LAND CITY tower-guns(s) draw-mech(m arm-look(s)) draw-minis(s) draw-foes(s) draw-forts(s) fire-draw(s) embers-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
              draw-tide(s.tide camera(s).camera3d) goal-mark(s) beam-draw(s) mapv(shell-draw s.shells) boom-draws(s) lamps(s)))
   =>: concat(tide-canvas(s.tide dt) vector(scorch-canvas(s.tide)) show-scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}} s.pixels))
 
@@ -245,18 +287,19 @@ defn shop-row(s i):
   x =: SHOP-X
   y =: SHOP-Y + (i * ROW)
   full =: topped?(g.id l)
+  shut =: shut?(s g.id)
   cost =: price(s g.id)
-  can =: not(full) && (s.gold >= cost)
+  can =: not(full) && not(shut) && (s.gold >= cost)
   ink =: if(can "#ffffff" "#b9aca0")
   =>: concat(
         vector(label(g.name (x + 10) (y + 5) 17 ink)
-          label(gives(g.id l) (x + 10) (y + 25) 13 "#d9b98f")
-          right(label(cond(full "滿級" (cost == 0) "免費" true short(cost)) (x + 238) (y + 5) 17 if(can "#ffd76a" "#8d8078")))
+          label(if(shut str("擊倒 " short(first(filter(\(_.id == g.id) ARMS)).from) " 開放") gives(s g.id l)) (x + 10) (y + 25) 13 "#d9b98f")
+          right(label(cond(full "滿級" shut "" (cost == 0) "免費" true short(cost)) (x + 238) (y + 5) 17 if(can "#ffd76a" "#8d8078")))
           right(label(str("Lv " l) (x + 238) (y + 25) 13 "#9d9088")))
-        if((full || can) [] vector(hash-map("rect" vector(x (y + (ROW - 6)) (248 * clamp((s.gold / max(1 cost)) 0 1)) 3) "color" "#b8863a"))))
+        if((full || can || shut) [] vector(hash-map("rect" vector(x (y + (ROW - 6)) (248 * clamp((s.gold / max(1 cost)) 0 1)) 3) "color" "#b8863a"))))
 
 defn shop-ui(ui s):
-  =>: reduce(fn([u i] ui-button(u str("buy-" nth(IDS i)) row-box(i) "" {"color" if((s.gold >= price(s nth(IDS i))) "#5a3b22e0" "#241b18d0")})) ui range(count(GOODS)))
+  =>: reduce(fn([u i] ui-button(u str("buy-" nth(IDS i)) row-box(i) "" {"color" if(((s.gold >= price(s nth(IDS i))) && not(shut?(s nth(IDS i)))) "#5a3b22e0" "#241b18d0")})) ui range(count(GOODS)))
 
 defn over-panel?(s in): (in.mouse.x > (SHOP-X - 6)) || ((in.mouse.y > 650) && (in.mouse.x < 1012))
 
@@ -293,15 +336,15 @@ defn king-bar(s):
   =>: if(k vector(hash-map("rect" [480 90 440 14] "color" "#1a1310c0") hash-map("rect" vector(482 92 (436 * clamp((k.life / k.full) 0 1)) 10) "color" "#e0483a") dark(mid(label("巨獸王" 700 66 18 "#ffb09a")))) [])
 
 defn hud(s):
-  w =: clamp((s.wall / wall-of-hp(s.levels.wall)) 0 1)
+  w =: clamp((s.wall / wall-full(s)) 0 1)
   =>: vec(concat(
         vector(
           dark(label(short(s.tide.alive) 24 14 44 "#ffffff")) dark(label("場上的獸人" 26 64 15 "#f0c79a"))
           dark(label(short(s.kills) 250 14 44 "#ffd76a")) dark(label(str("擊倒　每秒 " short(s.rate)) 252 64 15 "#f0c79a"))
           dark(right(label(if(s.stress "壓力測試" short(s.gold)) 1262 16 32 "#ffd76a"))) dark(label(if(s.stress "" "賞金") SHOP-X 28 16 "#f0c79a"))
           hash-map("rect" [24 664 420 16] "color" "#1a1310c0") hash-map("rect" vector(26 666 (416 * w) 12) "color" if((s.hurt > 0) "#ff6a4a" "#9cc27a"))
-          dark(label(str("城牆 " short(s.wall) " / " short(wall-of-hp(s.levels.wall))) 26 640 16 "#ffffff"))
-          dark(label(str("號角 " fmt-fixed(s.horn 1) if((s.call > 0) str("（多叫 " s.call "，收入 +" (60 * s.call) "%）") "")) 110 691 16 "#ffffff"))
+          dark(label(str("城牆 " short(s.wall) " / " short(wall-full(s))) 26 640 16 "#ffffff"))
+          dark(label(str("號角 " fmt-fixed(s.horn 1) if((s.call > 0) str("（+" s.call "，收入 +" (35 * s.call) "%）") "")) 26 691 16 "#ffffff"))
           dark(label(if(s.build "左鍵放牆，右鍵收回，再按 Q 離開。留缺口獸人會擠過去，全封死牠們就爬牆拆牆" "滑鼠瞄準　按住地面或 W A S D 走過去踩　B 買最便宜的　Q 蓋牆　P 換畫面　T 擊倒統計") 470 638 13 if(s.build "#ffe08a" "#e8d5c0"))))
         if(s.note vector(dark(mid(label(s.note.text 510 120 34 vector(1 0.86 0.5 min(1 s.note.t)))))) [])
         clock-bar(s) king-bar(s)))
@@ -316,7 +359,7 @@ defn clock-bar(s):
   =>: if(s.stress [] concat(vector(dark(mid(label(text 700 12 30 "#ffffff"))) hash-map("rect" [560 50 280 8] "color" "#1a1310c0") bar) marks))
 
 # Which weapons took the most: a bar for each of the first six.
-NAMES-OF =:: {shell: 主砲, fire: 噴火, rail: 磁軌砲, lob: 城牆砲塔, beam: 掃射光束, sky: 天火, step: 踩踏, leap: 躍擊, rocket: 飛彈, mini: 小機甲, keg: 工兵的炸藥, burst: 卡片爆炸, wall: 火牆, other: 其他}
+NAMES-OF =:: {shell: 主砲, fire: 噴火, rail: 磁軌砲, ember: 地上的火, volt: 殘留電弧, lob: 城牆砲塔, beam: 掃射光束, sky: 天火, step: 踩踏, leap: 躍擊, rocket: 飛彈, mini: 小機甲, keg: 工兵的炸藥, burst: 卡片爆炸, wall: 火牆, other: 其他}
 defn shares(s):
   all =: max(1 reduce(+ 0 vals(s.by)))
   =>: mapv(\(vector(_.0 _.1 (_.1 / all))) take(6 sort-by(\(- _.1) filter(\(_.1 >= 1) s.by))))
@@ -329,6 +372,7 @@ defn shares-draw(s x y w):
 defn end-card(s):
   won =: boolean(s.won)
   t =: int(if(won s.won.t s.lost.t))
-  =>: into(shares-draw(s 270 436 480) vector(hash-map("rect" [260 190 500 230] "color" "#1a1310e8") mid(label(if(won "守住了！" "城破了") 510 214 38 if(won "#ffd76a" "#ff8a6a")))
+  =>: into(shares-draw(s 270 436 480) vector(hash-map("rect" [260 190 500 234] "color" "#1a1310e8") mid(label(if(won "守住了！" "城破了") 510 214 38 if(won "#ffd76a" "#ff8a6a")))
         mid(label(str("撐了 " quot(t 60) " 分 " rem(t 60) " 秒，擊倒 " short(s.kills) " 隻") 510 276 19 "#ffffff"))
-        mid(label(str("場上最多同時有 " short(s.best) " 隻，城牆破了 " s.breaks " 次") 510 306 19 "#ffffff"))))
+        mid(label(str("場上最多同時有 " short(s.best) " 隻，城牆破了 " s.breaks " 次") 510 304 19 "#ffffff"))
+        mid(label(str("得到戰功 " (s.paid || 0) if(s.opened str("，號角 +" s.top " 開放了") "")) 510 332 21 "#ffd76a"))))

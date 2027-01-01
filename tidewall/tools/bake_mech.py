@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn meshes of Strideyard's heavy box mech into assets/mech-<part>.glb, and those of mini_parts.ys into assets/mini-<part>.glb.
+"""Turn meshes of Strideyard's heavy box mech into assets/mech-<part>.glb, and those of mini_parts.ys, arm_parts.ys and wall_parts.ys.
 
 bake_mech.py STATE.json ASSETS: STATE.json is a `gay shot --state` whose state holds `eff`, a list of
 mesh-make effects (Strideyard's `build` of the mech's parts, or `mini-parts()` of mini_parts.ys put in its src/)."""
@@ -7,7 +7,7 @@ import json, struct, sys
 
 NAMES = {'hull-box-rock': 'mech-hull', 'torso-box-rock': 'mech-torso', 'arm-up-rock': 'mech-arm', 'arm-cannon-rock': 'mech-cannon',
          'foot-heavy-rock': 'mech-foot', 'thigh-heavy-rock': 'mech-thigh', 'shin-heavy-rock': 'mech-shin',
-         **{n: n for n in ('mini-pod', 'mini-gun', 'mini-thigh', 'mini-shin', 'mini-foot', 'wall-run', 'wall-tower', 'wall-gun', 'wall-fort')}}
+         **{n: n for n in ('arm-quad', 'arm-heavy', 'arm-fire', 'arm-lance', 'arm-rail', 'arm-charge', 'arm-fast', 'mini-pod', 'mini-gun', 'mini-thigh', 'mini-shin', 'mini-foot', 'wall-run', 'wall-tower', 'wall-gun', 'wall-fort')}}
 
 
 def lin(c):

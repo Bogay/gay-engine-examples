@@ -11,9 +11,9 @@ NEED-STEP =: 2
 HARM =:: [1, 4, 12, 26, 44, 64]
 
 GOODS =::
-- {id: harm, name: 主砲威力, about: 每格打倒, weight: 1.1, top: 5}
-- {id: wide, name: 爆炸範圍, about: 半徑, weight: 1.1, top: 5}
-- {id: rate, name: 射速, about: 每秒, weight: 1, top: 5}
+- {id: gun, name: 主砲, about: 一格一格變強, weight: 1.1, top: 6}
+- {id: fire, name: 噴火, about: 近身, weight: 1.0, top: 6}
+- {id: rail, name: 磁軌砲, about: 貫穿, weight: 1.0, top: 6}
 - {id: stomp, name: 踩踏, about: 腳下半徑, weight: 0.8, top: 5}
 - {id: legs, name: 腿力, about: 每秒走, weight: 0.6, top: 3}
 - {id: towers, name: 城牆砲塔, about: 自動開火, weight: 0.9, top: 4}
@@ -38,9 +38,15 @@ defn bought(s): reduce(+ 0 vals(s.levels))
 # A king that fell pays for one.
 defn price(s id): if(((s.gift || 0) > 0) 0 floor((need(bought(s)) * get(BY-ID id).weight)))
 defn topped?(id level): level >= get(BY-ID id).top
+# A weapon that hasn't come yet can't be made stronger.
+defn shut?(s id): some(\((_.id == id) && not(has-arm?(s _))) ARMS)
+defn open-goods(s): filterv(\(not(topped?(_ get(s.levels _)) || shut?(s _))) IDS)
 
 defn thick-of(l): if((l >= 18) 6000.0 (0.05 * pow(1.52 l)))
-defn harm-of(l): nth(HARM l)
+# Between two levels of the table as well.
+defn harm-of(l):
+  i =: min(int(l) (count(HARM) - 2))
+  =>: nth(HARM i) + ((nth(HARM (i + 1)) - nth(HARM i)) * (l - i))
 defn wide-of(l): 4.2 + (1.3 * l)
 defn rate-of(l): 2.0 * pow(1.43 l)
 defn stomp-of(l): 2.5 + (0.9 * l)
@@ -52,34 +58,36 @@ defn beam-wait(l): 9.5 - (1.4 * l)
 defn beam-wide(l): 28 + (8 * l)
 defn beam-far(l): 10 + (3 * l)
 defn beam-harm(l): 8 + (6 * l)
-defn wall-of-hp(l): floor(200 * pow(3.7 l))
-# One goes along from the start.
-defn minis-of(l): 1 + l
+defn wall-of-hp(l): floor(500 * pow(3.07 l))
+# The same with what was trained between the runs (src/52-merits.ys).
+defn wall-at(s l): floor(wall-of-hp(l) * (1 + (0.2 * rank(s "wall"))))
+defn wall-full(s): wall-at(s s.levels.wall)
+# One goes along from the start, once it is unlocked.
+defn minis-of(s l): l + if(own?(s "mini") 1 0)
 # How much of the whole wall is mended in a second.
 defn mend-of(l): 0.004 + (0.0015 * l)
 defn forts-of(l): 2 + (4 * l)
 defn fort-hp(l): floor(1200 * pow(3.8 l))
 defn bounty-of(l): pow(1.3 l)
+defn trained(s): 1 + (0.15 * rank(s "gold"))
 defn sky-wait(l): 42 - (8 * l)
 defn sky-wide(l): 20 + (4 * l)
 
 defn one-place(x): fmt-fixed(x 1)
 
 # What a level gives, in a few letters for the shop.
-defn gives(id l):
+defn gives(s id l):
   =>: case(id
-        "harm" str("每格 " harm-of(l) " 隻")
-        "wide" str("半徑 " one-place(wide-of(l)))
-        "rate" str("每秒 " one-place(rate-of(l)) " 發")
+        ("gun" "fire" "rail") if(index-of-fork(inc(l)) "下一級：改裝" if((l >= 6) "完全體" "更重、更大、更快"))
         "stomp" str("半徑 " one-place(stomp-of(l)))
         "legs" str("速度 " one-place(legs-of(l)))
         "towers" if((l == 0) "還沒有" str(towers-of(l) " 座"))
         "beam" if((l == 0) "還沒有" str("每 " one-place(beam-wait(l)) " 秒，寬 " beam-wide(l)))
-        "wall" str("撐 " short(wall-of-hp(l)) " 隻")
+        "wall" str("撐 " short(wall-at(s l)) " 隻")
         "mend" str("每秒 " fmt-fixed((100 * mend-of(l)) 2) "%")
-        "mini" str(minis-of(l) " 台")
+        "mini" if((minis-of(s l) == 0) "還沒有" str(minis-of(s l) " 台"))
         "forts" str(forts-of(l) " 塊，每塊撐 " short(fort-hp(l)))
-        "bounty" str("每隻 " fmt-fixed(bounty-of(l) 2))
+        "bounty" str("每隻 " fmt-fixed((bounty-of(l) * trained(s)) 2))
         "sky" if((l == 0) "還沒有" str("每 " int(sky-wait(l)) " 秒"))
         "")
 
@@ -93,14 +101,17 @@ defn short(n):
 
 # The cheapest thing that the money is enough for.
 defn cheapest(s):
-  can =: filterv(\((not(topped?(_ get(s.levels _))) && (s.gold >= price(s _)))) IDS)
+  can =: filterv(\((s.gold >= price(s _))) open-goods(s))
   =>: if(empty?(can) nil apply(min-key \(price(s _)) can))
 
 defn buy(s id):
   l =: get(s.levels id)
   cost =: price(s id)
-  if (s.gold >= cost) && not(topped?(id l)):
+  if (s.gold >= cost) && not(topped?(id l)) && not(shut?(s id)) && not(s.fork):
     then:
       s2 =: assoc(s "gold" (s.gold - cost) "levels" assoc(s.levels id inc(l)) "spent" inc(s.spent) "gift" max(0 ((s.gift || 0) - 1)))
-      =>: if((id == "wall") assoc(s2 "wall" (s.wall + (wall-of-hp(inc(l)) - wall-of-hp(l)))) s2)
+      =>: cond(
+            (id == "wall") assoc(s2 "wall" (s.wall + (wall-at(s inc(l)) - wall-at(s l))))
+            some(\(_ == id) WEAPONS) come-to-fork(s2 id)
+            true s2)
     else: s
