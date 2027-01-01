@@ -213,6 +213,9 @@ makers side by side: put one together from the pieces of several there and take 
 - A level changes the numbers by `GROWTH` (`src/10-parts.ys`) and puts a kit on the part, a mesh of its own from
   `src/57-levels.ys`. The part itself is the same for all three.
 - `src/51-gear.ys` and `src/62-lamp-jet.ys` have what the small houses sell, and `src/61-gear-view.ys` how it is drawn.
+- `src/19-map.ys` is the map: every place that was put somewhere on purpose, the corners of the road and the railway, and the towns' houses.
+  To add a place, write a row there: `clear` keeps the trees off it and `even` makes the ground under it level. What a place looks like
+  and what goes on there is in its own files. `tests/map.ys` finds a row that lies on another place, a house, the road or the railway.
 - `src/31-land.ys` is the land round the yard, 3.5 kilometres in a coarse grid that the yard's fine one lies in, and
   `src/66-land-view.ys` what stands on it: woods, the cranes that built the ship, and a town.
 - `src/93-hulls.ys` has the hulls for two, four and eight legs and the centipede's armour; `src/94-turrets.ys` the twin gun, the giant
