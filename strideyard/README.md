@@ -141,8 +141,8 @@ Two buses go round with the trucks, one each way, and stop where people wait. Ov
 sells noodles. They come down between two houses, stand a while and go on to another place, and nobody sets out for a town that is being fought over. When the
 one with the noodles stands in the pilot's town, 去吃麵 walks to its counter; a bowl costs three coins, and one runs faster for a minute and a half.
 
-Each town has one machine that builds: two rails on four legs that stand over a whole house. The legs slide through its corners, so it climbs
-as the house grows and lifts a leg right over a roof. At the road its two arms fold steel into packs, and over the lot they let them down
+Each town has one machine that builds: two rails that float over a whole house on four lifters. It goes up
+as the house grows, and straight over the roofs to the next one. At the road its two arms fold steel into packs, and over the lot they let them down
 one by one, from the ground up, where they unfold into rooms. A shot at an arm costs it the arm and what it holds until it is back at the road.
 
 A day takes six minutes, and the period key turns it on to the next morning, noon, evening or night. In the dark the towns' lamps and all headlights
@@ -275,7 +275,7 @@ makers side by side: put one together from the pieces of several there and take 
 - `src/73-trade.ys` is the road, the trucks and what the towns make, need and build. A truck has no route: it always goes on round the ring, leaves a
   load where it is scarcer than at the other town that needs it, and takes what is made there. Where a truck is follows from one number, how
   far along the road it is, and its trailers are the same number a little less. `src/74-trade-view.ys` draws it.
-- `src/74-rigs.ys` is the building machine: `rig-stand` is where it stands for a house, `rig-walk` and `rig-steps` get it there, `house-job` picks
+- `src/74-rigs.ys` is the building machine: `rig-stand` is where it stands for a house, `rig-walk` floats it there, over the roofs, `house-job` picks
   the next block and `arm-step` goes through an arm's plan. A block counts for the house only when it is fixed. `src/75-rigs-view.ys` draws it.
 - `src/32-tracks.ys` is where the railway lies, `src/75-rail.ys` the train, the cranes and the gates, and `src/76-rail-view.ys` draws them. The
   crane is one number that goes from 0 to 1 for every load: where the hook is and whose the load is are both read from it, so what is seen is what

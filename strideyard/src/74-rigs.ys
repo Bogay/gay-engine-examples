@@ -1,19 +1,20 @@
 !ys-0
 
-# The machine that builds the houses up again, one in each town: a frame on two rails that stands over a lot on four legs. The legs
-# slide through its corners, so it climbs up them as the house grows, and pulls one up over a roof that stands in its way.
+# The machine that builds the houses up again, one in each town: a frame on two rails that floats over a lot on four lifters. It goes
+# up as the house grows, and straight over the roofs to the next lot, but never lower than they are.
 # On each rail runs an arm. At the road it takes steel from the pile and folds it into packs; over a lot an arm lowers a pack to
 # where a block is missing, and it unfolds there. Until it is fixed it is only a thing that hangs from an arm.
 # A place on it is [across, along], from its middle; its deck is at.1.
 
 RIG-LOW =: 9.5
-RIG-LEG =: 36
 # The rails reach further back than forward, since the packs lie there.
 RIG-BACK =: 14.6
 RIG-FRONT =: 10.2
-# How far outside the rails and how far forward and back the feet stand.
-FEET-OUT =: 1.5
-FEET-LONG =: 8
+# How far outside the rails, over the deck, and forward and back the lifters hang, and how far they lean at full pace.
+LIFTER-OUT =: 2.1
+LIFTER-UP =: 0.5
+LIFTER-LONG =: 8
+LIFTER-LEAN =: 0.34
 RACK-AT =:: [2.3, -12.2]
 RACK-UP =: 0.5
 PACK-UP =: 0.4
@@ -25,9 +26,9 @@ LINE-SHORT =: 1
 ARM-FAR =: 9.5
 RIG-ARM =: 5.5
 ARM-HP =: 14
-RIG-FAST =: 4
+RIG-FAST =: 6
 OPENS =: 0.7
-FOOT-WAYS =:: [[-1, -1], [1, 1], [1, -1], [-1, 1]]
+LIFTER-WAYS =:: [[-1, -1], [1, 1], [1, -1], [-1, 1]]
 
 # ---- where it stands ----
 
@@ -52,24 +53,16 @@ defn rig-place(r x z): let([q turn2(r.yaw x z)] vector((r.at.0 + q.0) (r.at.2 + 
 defn rig-side(k): if((k == 0) -1 1)
 defn rig-arm(k): hash-map("x" (rig-side(k) * 3) "z" -5 "drop" LINE-SHORT "hp" ARM-HP "lost" false "plan" [] "job" nil "hold" nil "open" nil)
 
-# The nearest place beside the road, for a foot that would stand on it.
-defkernel off-road(p):
-  near =: reduce((fn [best q] let([d hyp((q.0 - p.0) (q.1 - p.1))] if((d < best.0) vector(d q.0 q.1) best))) [5 0 0] ROAD)
-  =>: if((near.0 >= 5) p vector((near.1 + ((p.0 - near.1) * (5 / max(0.1 near.0)))) (near.2 + ((p.1 - near.2) * (5 / max(0.1 near.0))))))
-defn rig-foot(s r ahead i):
-  w =: get(FOOT-WAYS i)
-  p =: rig-place(r (w.0 * (r.g + FEET-OUT)) (w.1 * FEET-LONG))
-  q =: off-road(vector((p.0 + (r.v.0 * ahead)) (p.1 + (r.v.1 * ahead))))
-  =>: put-foot(s.heights beside-houses(s.town q.0 q.1 1.5))
-defn sleeve-at(r i): let([w get(FOOT-WAYS i) p rig-place(r (w.0 * (r.g + FEET-OUT)) (w.1 * FEET-LONG))] v3(p.0 r.at.1 p.1))
+defn lifter-at(r i): let([w get(LIFTER-WAYS i) p rig-place(r (w.0 * (r.g + LIFTER-OUT)) (w.1 * LIFTER-LONG))] v3(p.0 (r.at.1 + LIFTER-UP) p.1))
+# Which way is up for the lifters: they lean to where it goes.
+defn lifter-lean(r): let([k (LIFTER-LEAN / RIG-FAST)] v3-norm(v3((r.v.0 * k) 1 (r.v.1 * k))))
 
 defn new-rig(town):
   c =: rig-stand(nil town nil 0)
-  =>: hash-map("town" town "at" v3(c.x 12 c.z) "yaw" c.yaw "g" c.g "v" [0 0] "go" nil "walks" false "clear" 0 "t" (town * 0.1) "feet" [] "pair" nil "packs" vector(RACK-FULL RACK-FULL) "arms" mapv(rig-arm [0 1]))
-# The first tick puts it on the ground.
+  =>: hash-map("town" town "at" v3(c.x 12 c.z) "yaw" c.yaw "g" c.g "v" [0 0] "go" nil "walks" false "clear" 0 "t" (town * 0.1) "down" true "packs" vector(RACK-FULL RACK-FULL) "arms" mapv(rig-arm [0 1]))
+# The first tick puts it over the ground.
 defn rig-down(s r):
-  r =: assoc(r "at" v3(r.at.0 (ground(s.heights r.at.0 r.at.2) + RIG-LOW) r.at.2))
-  =>: assoc(r "feet" mapv(\(hash-map("at" rig-foot(s r 0 _))) range(4)))
+  =>: assoc(r "down" false "at" v3(r.at.0 (ground(s.heights r.at.0 r.at.2) + RIG-LOW) r.at.2))
 
 # ---- what stands around it ----
 
@@ -79,60 +72,22 @@ defn house-top(h):
   =>: if(nil?(up) h.at.1 (h.at.1 + (STOREY * (quot(up flat) + 1))))
 # How high the houses go that its frame is over, or soon will be.
 defn tops-below(s r):
-  under? =: (fn [h] let([q turn2((- r.yaw) (h.at.0 - r.at.0) (h.at.2 - r.at.2)) more (h.r + if(r.walks 5 0.5))] ((h.town == r.town) && (abs(q.0) < (r.g + 1 + more)) && (q.1 < (RIG-FRONT + more)) && (q.1 > (- (RIG-BACK + more))))))
+  under? =: (fn [h] let([q turn2((- r.yaw) (h.at.0 - r.at.0) (h.at.2 - r.at.2)) more (h.r + if(r.walks 6 0.5))] ((abs(q.0) < (r.g + LIFTER-OUT + 1 + more)) && (q.1 < (RIG-FRONT + more)) && (q.1 > (- (RIG-BACK + more))))))
   =>: apply(max -99 map(house-top filter(under? s.town.houses)))
-# The highest roof on the way of a foot.
-defn roofs-between(s a b):
-  roof =: (fn [p] apply(max -99 map(house-top filter(\(some?(block-in(_ v3(p.0 (_.at.1 + 1) p.2)))) map(\(get(s.town.houses _)) get(PLACES town-key(p.0 p.2)))))))
-  =>: apply(max map(\(roof(v3-lerp(a b _))) [0.12 0.3 0.5 0.7 0.88]))
-
-# ---- its walk ----
-
-# The two feet of a pair go together, across from each other. A foot goes straight up, over what is there, and down.
-defn foot-gone(foot t):
-  k =: smooth(((t - 0.22) / 0.56))
-  p =: v3-lerp(foot.from foot.to k)
-  up =: smooth(min(1 (t * 3.5) ((1 - t) * 3.5)))
-  =>: v3(p.0 lerp(p.1 foot.high up) p.2)
-defn lifts-foot(s r i to):
-  a =: get(r.feet i).at
-  =>: hash-map("at" a "from" a "to" to "high" (max(a.1 to.1 roofs-between(s a to)) + 1.6))
-# [the rig, the places where a foot came down]
-defn rig-steps(s r dt):
-  if r.pair:
-    then:
-      t =: r.pair.t + (dt / r.pair.long)
-      now =: mapv((fn [i] let([f get(r.feet i)] if(some(\(_ == i) r.pair.feet) if((t >= 1) hash-map("at" f.to) assoc(f "at" foot-gone(f t))) f))) range(4))
-      =>: vector(assoc(r "feet" now "pair" if((t >= 1) nil assoc(r.pair "t" t))) if((t >= 1) mapv(\(get(now _).at) r.pair.feet) []))
-    else:
-      ahead =: if(r.walks 1.6 0)
-      to =: mapv(partial(rig-foot s r ahead) range(4))
-      off =: mapv(\(let([a get(r.feet _).at b get(to _)] hyp((a.0 - b.0) (a.2 - b.2)))) range(4))
-      pair =: if((max(get(off 0) get(off 1)) >= max(get(off 2) get(off 3))) [0 1] [2 3])
-      far =: apply(max off)
-      if (far < if(r.walks 1.2 0.3)):
-        then: vector(assoc(r "stands" not(r.walks)) [])
-        else:
-          up =: mapv(\(lifts-foot(s r _ get(to _))) pair)
-          high =: apply(max map(\(_.high - _.at.1) up))
-          =>: vector(assoc(r "stands" false "feet" reduce((fn [fs k] assoc(fs get(pair k) get(up k))) r.feet [0 1]) "pair" hash-map("feet" pair "t" 0 "long" (1.1 + (0.09 * high)))) [])
+# ---- how it gets there ----
 
 defn rig-walk(s r dt):
   c =: rig-stand(s r.town r.go r.yaw)
-  to =: r.via || vector(c.x c.z)
-  dx =: to.0 - r.at.0
-  dz =: to.1 - r.at.2
+  dx =: c.x - r.at.0
+  dz =: c.z - r.at.2
   d =: hyp(dx dz)
   a =: c.yaw - r.yaw
-  # It waits for feet that lag, and until its deck is over the roofs.
-  lag =: apply(max map(\(let([f get(r.feet _).at q sleeve-at(r _)] hyp((f.0 - q.0) (f.2 - q.2)))) range(4)))
-  fast =: min(RIG-FAST (if(r.via 2 0.1) + (0.7 * d))) * clamp(((13 - lag) / 4) 0 1) * if((r.at.1 > (r.clear + 0.4)) 1 0)
+  # It waits until its deck is over the roofs.
+  fast =: min(RIG-FAST (0.1 + (0.7 * d))) * if((r.at.1 > (r.clear + 0.4)) 1 0)
   v =: v3-lerp(v3(r.v.0 0 r.v.1) v3-scale(v3(dx 0 dz) (fast / max(0.01 d))) min(1 (dt * 1.5)))
   k =: min(1 (dt * 2))
-  # The corner on its way only has to be passed.
-  r =: if((r.via && (d < 2.5)) assoc(r "via" nil) r)
-  there =: nil?(r.via) && (hyp((c.x - r.at.0) (c.z - r.at.2)) < 0.1) && (abs(a) < 0.01) && (abs((c.g - r.g)) < 0.03)
-  =>: if(there assoc(r "at" v3(c.x r.at.1 c.z) "yaw" c.yaw "g" c.g "v" [0 0] "walks" false)
+  there =: (d < 0.1) && (abs(a) < 0.01) && (abs((c.g - r.g)) < 0.03)
+  =>: if(there assoc(r "at" v3(c.x r.at.1 c.z) "yaw" c.yaw "g" c.g "v" [0 0] "walks" false "stands" true)
         assoc(r "at" v3((r.at.0 + (v.0 * dt)) r.at.1 (r.at.2 + (v.2 * dt))) "v" vector(v.0 v.2)
           "yaw" (r.yaw + clamp((a * k) (-0.3 * dt) (0.3 * dt))) "g" (r.g + clamp(((c.g - r.g) * k) (- dt) dt))))
 
@@ -281,22 +236,22 @@ defn rig-goes(s r):
   spent =: some(\(_ <= 0) r.packs) || some(\(_.lost) r.arms)
   lot =: if(spent nil next-lot(s r))
   goal =: cond(spent nil some?(lot) lot torn-lot?(s r) r.go true nil)
-  =>: if((goal == r.go) r assoc(r "go" goal "walks" true "stands" false "via" rig-via(s r goal)))
-# It goes along a row of houses and across it, not aslant, or its legs would lean through walls. Of the two corners it takes the one with the lower roofs.
-defn rig-via(s r goal):
-  c =: rig-stand(s r.town goal r.yaw)
-  q =: turn2((- r.yaw) (c.x - r.at.0) (c.z - r.at.2))
-  low =: \(tops-below(s assoc(r "at" v3(_.0 r.at.1 _.1))))
-  =>: apply(min-key low vector(rig-place(r 0 q.1) rig-place(r q.0 0)))
+  =>: if((goal == r.go) r let([q assoc(r "go" goal "walks" true "stands" false)] assoc(q "clear" tops-below(s q))))
+# Sand flies up under the lifters of one that is low: the places on the ground.
+defn blown-sand(s r dt):
+  low =: (r.at.1 - ground(s.heights r.at.0 r.at.2)) < (RIG-LOW + 4)
+  i =: mod(int((r.t / 0.2)) 4)
+  p =: lifter-at(r i)
+  =>: if((low && beat?(r.t dt 0.2)) vector(put-foot(s.heights vector(p.0 p.2))) [])
 
-# ---- a tick later: [state rig sounds] ----
+# ---- a tick later: [state rig places where sand flies up] ----
 
 defn rig-want(s r):
   h =: if((r.go && not(r.walks)) get(s.town.houses r.go) nil)
   gap =: if(h first-gap(h) nil)
   =>: max((r.clear + 1.5) (ground(s.heights r.at.0 r.at.2) + RIG-LOW) if(gap (h.at.1 + ((quot(gap (h.nx * h.nz)) + 1) * STOREY) + 1.5) -99))
 defn step-rig(s dt r0):
-  r =: if(empty?(r0.feet) rig-down(s r0) r0)
+  r =: if(r0.down rig-down(s r0) r0)
   thinks =: beat?((r.t + dt) dt 0.25)
   r =: assoc(r "t" (r.t + dt) "clear" if(thinks tops-below(s r) r.clear))
   q =: reduce(partial(hurt-arm s.bursts dt) vector(s r) [0 1])
@@ -306,16 +261,14 @@ defn step-rig(s dt r0):
   busy =: some(\(some?(_.job) || seq(_.plan)) r.arms)
   want =: if(busy r.at.1 rig-want(s r))
   r =: if(busy r assoc(r "at" v3(r.at.0 toward(r.at.1 want (3.2 * dt)) r.at.2)))
-  r =: if((r.walks && not(busy)) rig-walk(s r dt) r)
-  stepped =: if((r.walks || r.pair || not(r.stands)) rig-steps(s r dt) vector(r []))
-  r =: stepped.0
+  r =: if((r.walks && not(busy)) rig-walk(s r dt) assoc(r "stands" not(r.walks)))
   # Nothing is built while shots are fresh.
   calm =: (s.t - get(s.town.struck r.town)) > QUIET
   ready =: calm && r.stands && not(r.walks) && (abs((r.at.1 - want)) < 0.05)
   r =: if((ready && thinks) sets-to(s r) r)
   # Its picture is only made anew when it has moved.
-  moved =: busy || r.walks || r.pair || (r.at != r0.at) || (r.arms != r0.arms) || nil?(r.draw)
-  =>: vector(s if(moved assoc(r "draw" rig-look(s r)) r) stepped.1)
+  moved =: busy || r.walks || (r.at != r0.at) || (r.arms != r0.arms) || nil?(r.draw)
+  =>: vector(s if(moved assoc(r "draw" rig-look(s r)) r) if(moved blown-sand(s r dt) []))
 defn sets-to(s r):
   r2 =: reduce((fn [r k] let([a get(r.arms k) job if((a.lost || a.job) nil arm-job(s r k))] if(job assoc(r "arms" assoc(r.arms k assoc(a "job" job "plan" job.plan))) r))) r [0 1])
   =>: if(some(\(_.job) r2.arms) r2 rig-goes(s r2))
@@ -323,11 +276,5 @@ defn sets-to(s r):
 # All three: [state sounds...].
 defn step-rigs(s dt):
   each =: reduce((fn [q r] let([o step-rig(q.0 dt r)] vector(o.0 conj(q.1 o.1) into(q.2 o.2)))) vector(s [] []) s.trade.rigs)
-  landed =: each.2
   s2 =: assoc(each.0 "trade" assoc(each.0.trade "rigs" each.1))
-  if empty?(landed):
-    then: vector(s2)
-    else:
-      heard =: some(\(hyp((_.0 - s.cam.at.0) (_.2 - s.cam.at.2)) < 110) landed)
-      s3 =: assoc(s2 "dust" vec(take-last(150 concat(s2.dust mapcat(\(puffs(_ 5 4 1.3 1 0.45)) landed)))))
-      =>: if(heard vector(s3 {"sound" "thump" "pitch" 0.7 "volume" 0.4}) vector(s3))
+  =>: vector(if(empty?(each.2) s2 assoc(s2 "dust" vec(take-last(150 concat(s2.dust mapcat(\(puffs(_ 2 5 1.2 1.1 0.3)) each.2)))))))
