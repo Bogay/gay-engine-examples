@@ -27,15 +27,16 @@ defn sit(m p look shake t dt):
   own =: v3(v3-dot(dv v3(a.0 a.1 a.2)) v3-dot(dv v3(a.4 a.5 a.6)) v3-dot(dv v3(a.8 a.9 a.10)))
   each =: mapv(\(spring(get(p.off _) (get(p.voff _) - (0.22 * get(own _))) 0 15 0.45 dt)) range(3))
   hung =: spring(p.swing (p.vswing + (own.0 * 0.9)) (m.rz * -1) 5.5 0.05 dt)
-  to =: cond((look == true) vector(cabin-yaw(m) -0.06) look glance(cabin-yaw(m) eyes-to(eye look)) true p.to)
+  to =: cond((look == true) vector(cabin-yaw(m) -0.06) look glance(m eyes-to(eye look)) true p.to)
   near =: vector((cabin-yaw(m) + clamp(wrap-angle(to.0 - cabin-yaw(m)) -1.9 1.9)) clamp(to.1 -0.6 0.6))
   k =: min(1 (dt * if(look 4 11)))
   =>: hash-map("eye" eye "v" v "off" mapv(\(clamp(_.0 -0.13 0.13)) each) "voff" mapv(\(_.1) each) "swing" clamp(hung.0 -1 1) "vswing" hung.1
         "to" near "yaw" (p.yaw + (wrap-angle(near.0 - p.yaw) * k)) "pitch" (p.pitch + ((near.1 - p.pitch) * k)) "on" (p.on + dt)
         "shake" vector((shake * 0.07 * clojure::math/sin(t * 71)) (shake * 0.07 * clojure::math/sin(t * 83)) 0))
 
-# Watching the hands, the eyes stay on the window; what is lower is on a screen (src/64-screens.ys).
-defn glance(yaw to): vector((yaw + clamp(wrap-angle(to.0 - yaw) -0.5 0.5)) clamp(to.1 -0.24 0.24))
+# Watching the hands, the eyes stay on the window; what is lower is on a screen (src/64-screens.ys). The open cage has no window, so there
+# they go down to the work itself.
+defn glance(m to): let([yaw cabin-yaw(m)] vector((yaw + clamp(wrap-angle(to.0 - yaw) -0.5 0.5)) clamp(to.1 if(worker?(m) -0.6 -0.24) 0.24)))
 
 # The yaw and pitch from one point to another.
 defn eyes-to(from at):
@@ -79,6 +80,18 @@ defn cockpit-side(k):
 
 defn lever(): name-mesh("lever" vector(rod(0.018 0.3 STEEL [0 0.15 0] "y") boxy(0.055 0.13 0.06 0.018 RUBBER [0 0.32 0]) boxy(0.03 0.03 0.02 0.006 [0.6 0.06 0.03] [0 0.37 -0.03]) rod(0.05 0.04 DARK [0 0 0] "y")))
 
+# What the three instruments are drawn on. In a room that is the cabin, where they stand in a row under the window. The open cage has them on a
+# panel at each side, turned to the pilot, so that nothing stands between the eyes and the hands.
+# Each: [which side, how high on its panel, how large, where the row has it].
+SIDE-DIALS =:: {level: [1, 0.075, 0.8, 0], feet: [1, -0.075, 0.8, 0.43], bars: [-1, 0, 1, -0.43]}
+defn side-turn(k): vector(0.2 (k * 0.65) 0)
+defn side-panel(k): m4-compose(v3((k * 0.62) -0.24 0.76) side-turn(k))
+# A box on one, at a place of the panel's own.
+defn panel-box(k w h d color at): vector(first(boxy(w h d 0.01 color [0 0 0])) hash-map("rot" side-turn(k) "pos" m4-apply(side-panel(k) v3-sub(at v3(0 (h / 2) 0)))))
+defn dial-at(m a id):
+  d =: get(SIDE-DIALS id)
+  =>: if(worker?(m) m4-mul(a m4-mul(side-panel(d.0) m4-compose(v3((-1 * d.2 * d.3) (d.1 + (0.35 * d.2)) (-0.925 * d.2)) [0 0 0] d.2))) a)
+
 # ---- what is drawn: the room, its levers and its three screens ----
 
 # A flat box on a screen: c is the middle of the screen, right and up are as the pilot sees them.
@@ -98,12 +111,12 @@ defn feet-screen(a mechs):
   =>: vec(cons(if(long glow-at(a 0.43 0 0 0.02 0.17 "#24433a") glow-at(a 0.43 0 0 0.05 0.09 "#24433a"))
         mapv((fn [id] glow-at(a 0.43 if((at(id.0 id.1).0 > 0) -0.06 0.06) far(id.0 id.1) 0.028 if(long 0.011 0.028) if(get-in(mechs [id.0 "feet" id.1 "step"]) AMBER GREEN) 0 0.006)) all)))
 
-# The horizon, as the cabin really leans.
-defn level-screen(a m):
+# The horizon, as the cabin a really leans. at: what it is drawn on, when that isn't the cabin itself.
+defn level-screen(a m at=a):
   roll =: clojure::math/asin(clamp(a.1 -1 1))
   tilt =: clamp((clojure::math/asin(clamp(a.9 -1 1)) * -0.3) -0.06 0.06)
-  =>: vector(glow-at(a 0 0 tilt 0.26 0.005 GREEN (roll * 1.5) 0.006) glow-at(a 0 0 0 0.05 0.004 AMBER 0 0.003) glow-at(a 0 -0.1 0 0.03 0.004 "#3a6a58") glow-at(a 0 0.1 0 0.03 0.004 "#3a6a58")
-        glow-at(a 0 0 0.075 0.3 0.003 "#24433a") glow-at(a 0 (wrap-angle(cabin-yaw(m) - m.yaw) * -0.045) 0.075 0.016 0.014 AMBER 0 0.006))
+  =>: vector(glow-at(at 0 0 tilt 0.26 0.005 GREEN (roll * 1.5) 0.006) glow-at(at 0 0 0 0.05 0.004 AMBER 0 0.003) glow-at(at 0 -0.1 0 0.03 0.004 "#3a6a58") glow-at(at 0 0.1 0 0.03 0.004 "#3a6a58")
+        glow-at(at 0 0 0.075 0.3 0.003 "#24433a") glow-at(at 0 (wrap-angle(cabin-yaw(m) - m.yaw) * -0.045) 0.075 0.016 0.014 AMBER 0 0.006))
 
 defn bar-on(a up share color): vector(glow-at(a -0.43 0.05 up 0.18 0.018 "#152a24") glow-at(a -0.43 (0.05 - (0.09 * (1 - share))) up max(0.002 (0.18 * share)) 0.018 color 0 0.006))
 
@@ -140,8 +153,8 @@ defn draw-cockpit(mechs p u throttle):
         hash-map("light3d" true "pos" m4-apply(a [0 0.3 0.1]) "color" look.3 "range" 2.2 "energy" 1.1))
       if((glows?(seat) && not(worker?(m))) vector(hash-map("mesh" str("glow-cockpit-" k) "matrix" a "unlit" true "fog" false)) [])
       if(worker?(m) [] lit(1.4 better-seat(a level-of(seat) p.on)))
-      lit(0.5 feet-screen(a mechs)) lit(0.8 level-screen(a m))
-      lit(1.1 mapcat(\(bar-on(a _.1 _.2 _.3)) cockpit-bars(m u)))))
+      lit(0.5 feet-screen(dial-at(m a "feet") mechs)) lit(0.8 level-screen(a m dial-at(m a "level")))
+      lit(1.1 mapcat(\(bar-on(dial-at(m a "bars") _.1 _.2 _.3)) cockpit-bars(m u)))))
 
 # The hull part that the room stands in for. The giant gun is so big that the room sits on its roof.
 defn hidden-part(m): if((armed?(m) && not(giant?(m))) str(if(gun-of(m).torso "torso" m.gun) "-" m.kind) nil)
