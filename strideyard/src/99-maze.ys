@@ -3,11 +3,31 @@
 # A trial: the ancient machine as one that was made to be worked on. It squats and stands still, and who is on foot climbs a leg, goes
 # in by a gangway, waits until the wall that turns has a door before the bridge, and comes out on the roof. `s.still` is that machine.
 #
+# Over the roof stand two more storeys and a head. Two lifts that hang on one chain go up from the roof (ROOF) to the floor with the clock
+# (CLOCK), whose hands are the way to the middle; from there a ladder leads into the head (HEAD-UP), and another out on the crown (CROWN).
+#
 # Everything here is measured from the middle of its deck: x and z level, y up, and an angle a looks to (sin a, cos a). A floor is where
 # `floor-at` says so. `s.crew.on` is where on it the pilot is: {"y" the floor's height} or {"way" one of `s.still.ways`, "t" metres up}.
 
 MAZE-UP =: 7
 ROOF =: 4.4
+CLOCK =: 12
+HEAD-UP =: 19
+CROWN =: 25
+# The columns of the two storeys: how far out, and the angle of the first of six.
+COLUMNS =:: [[8.3, 0.5235988], [7.6, 0]]
+# The lifts: at which angle, how far out, and how wide. A round takes LIFT-ROUND seconds, and they wait as long as LIFT-WAITS says.
+LIFTS =:: [1.5707963, 4.7123890]
+LIFT-AT =: 6
+LIFT-R =: 0.95
+LIFT-ROUND =: 15
+LIFT-WAITS =: 3.5
+# The hands of the clock turn about the hub, and the weights swing over its floor.
+FACE-R =: 4.25
+HUB =: 1.6
+HAND-PACE =: 0.2
+WEIGHTS =:: [2.6179939, 5.7595865]
+WEIGHT-LONG =: 5.2
 # Rings of the deck: the drum turns with its floor and its wall, the gallery round it stands still.
 HOLE =: 3.0
 DRUM =: 7.3
@@ -58,7 +78,9 @@ defn new-still(hs):
   legs =: mapv(partial(still-leg hs at) range(KNEES))
   # One more hangs from the roof into the hole, over the floor that turns.
   hung =: a-way(round-at(0.5236 3.75 0.1) round-at(0.5236 3.75 ROOF) round-at(0.5236 1 0) round-at(0.5236 3.7 0) round-at(0.5236 5.0 ROOF))
-  =>: hash-map("at" at "turn" 0.0 "legs" legs "ways" conj(vec(mapcat(\(leg-ways(get(legs _))) CLIMB-LEGS)) hung))
+  middle =: a-way(v3(0 CLOCK 0.75) v3(0 HEAD-UP 0.75) v3(0 0 -1) v3(0 CLOCK 1.1) v3(0 HEAD-UP 1.9))
+  hatch =: a-way(v3(0 HEAD-UP -3.2) v3(0 CROWN -3.2) v3(0 0 1) v3(0 HEAD-UP -3.5) v3(0 CROWN -2.1))
+  =>: hash-map("at" at "turn" 0.0 "age" 0.0 "legs" legs "ways" into(vec(mapcat(\(leg-ways(get(legs _))) CLIMB-LEGS)) vector(hung middle hatch)))
 
 defn on-maze?(s): boolean((s.still && s.crew && s.crew.on))
 defn in-maze(s p): v3-sub(p s.still.at)
@@ -69,6 +91,24 @@ defn door-near(turn a): apply(min map(\(abs(wrap-angle((a - turn - (_ * 2.094395
 defn door-at?(turn a): door-near(turn a) < DOOR-HALF
 # How far beside the line outwards at angle a, and how far out on it.
 defn beside-ray(a x z): turn2((- a) x z)
+# How high lift k is: down, up, and waiting at both ends. The other one is always as far from its end.
+defn lift-high(age k):
+  t =: mod((age + (k * LIFT-ROUND * 0.5)) LIFT-ROUND)
+  goes =: (LIFT-ROUND / 2) - LIFT-WAITS
+  u =: cond((t < LIFT-WAITS) 0 (t < (LIFT-WAITS + goes)) ((t - LIFT-WAITS) / goes) (t < ((LIFT-ROUND / 2) + LIFT-WAITS)) 1 true (1 - ((t - (LIFT-ROUND / 2) - LIFT-WAITS) / goes)))
+  =>: lerp(ROOF CLOCK smooth(clamp(u 0 1)))
+defn lift-spot(k): round-at(get(LIFTS k) LIFT-AT 0)
+defn lift-under(x z): first(filter(\(let([p lift-spot(_)] (hyp((x - p.0) (z - p.2)) < LIFT-R))) range(count(LIFTS))))
+# Where weight k is, and its rod's top.
+defn weight-at(age k):
+  a =: get(WEIGHTS k)
+  swing =: 0.62 * clojure::math/sin(((age * 1.1) + (k * 1.7)))
+  q =: turn2(a (WEIGHT-LONG * clojure::math/sin(swing)) 6.2)
+  =>: v3(q.0 (HEAD-UP - (0.6 + (WEIGHT-LONG * clojure::math/cos(swing)))) q.1)
+defn by-column?(tier x z):
+  c =: get(COLUMNS tier)
+  =>: some(\(let([p round-at((c.1 + (_ * 1.0471976)) c.0 0)] (hyp((x - p.0) (z - p.2)) < 1.25))) range(6))
+defn on-hand?(age x z): abs(turn2((- (HAND-PACE * age)) x z).0) < 0.5
 # The height of the floor at x z for who stands about y high, or nil.
 defn floor-at(w x z y):
   r =: hyp(x z)
@@ -78,10 +118,15 @@ defn floor-at(w x z y):
   over-bridge =: some(\(let([q beside-ray(_ x z)] ((q.1 > 0) && (abs(q.0) < 0.5)))) BRIDGES)
   gangway =: (fn [l] let([q beside-ray((l.i * 1.0471976) x z)] ((abs(q.0) < 0.5) && (q.1 > (MAZE-RIM - 0.6)) && (q.1 < (hyp(l.mid.0 l.mid.2) - 2)))))
   landing =: (fn [l] let([q beside-ray((l.i * 1.0471976) x z) k hyp(l.knee.0 l.knee.2)] ((abs(q.0) < 0.6) && (q.1 > (k - 4.3)) && (q.1 < (k - 2.6)))))
+  lift =: lift-under(x z)
   =>: cond(
         (abs(y) < 0.6) if((((r > (GALLERY + 0.25)) && (r < (MAZE-RIM - 0.35))) || ((r > (HOLE + 0.35)) && (r < (DRUM - 0.35)))
                             || (over-bridge && (r > (DRUM - 0.5)) && (r < (GALLERY + 0.3)) && door-at?(w.turn a)) || some(gangway legs) || some(\(near(_.mid 2.05 2.95)) legs)) 0 nil)
-        (abs((y - ROOF)) < 0.6) if(((r > (ROOF-HOLE + 0.3)) && (r < (MAZE-RIM - 0.7))) ROOF nil)
+        (lift && (y > 3) && (y < (CLOCK + 1))) if((abs((y - lift-high(w.age lift))) < 0.7) lift-high(w.age lift) nil)
+        (abs((y - ROOF)) < 0.6) if(((r > (ROOF-HOLE + 0.3)) && (r < (MAZE-RIM - 0.7)) && not(by-column?(0 x z))) ROOF nil)
+        ((r < 11) && (abs((y - CLOCK)) < 0.6)) if((((r > FACE-R) && (r < 9.1) && not(by-column?(1 x z))) || ((r < HUB) && (r > 0.5)) || ((r < (FACE-R + 0.1)) && (r > 0.5) && on-hand?(w.age x z))) CLOCK nil)
+        ((r < 11) && (abs((y - HEAD-UP)) < 0.6)) if(((r > 1.25) && (r < 4.5)) HEAD-UP nil)
+        ((r < 11) && (abs((y - CROWN)) < 0.6)) if(((r > 1.0) && (r < 2.8)) CROWN nil)
         true let([l first(filter(\((abs((y - (_.knee.1 - KNEE-DOWN))) < 0.6) && (near(_.knee 2.55 3.4) || landing(_))) legs))] if(l (l.knee.1 - KNEE-DOWN) nil)))
 
 # Along a rail one slides: the way that turns least from where one wants to go.
@@ -94,14 +139,29 @@ defn rail-slid(w p d far y):
 
 # The floor of the drum takes along who stands on it, and its wall pushes who stands in a door that closes.
 defn taken-along(w p on dt):
+  lift =: lift-under(p.0 p.2)
+  =>: cond(
+        (lift && (abs((p.1 - lift-high(w.age lift))) < 0.7)) vector(v3(p.0 lift-high(w.age lift) p.2) 0)
+        (abs(p.1) < 0.5) by-drum(w p dt)
+        (abs((p.1 - CLOCK)) < 0.5) by-clock(w p dt)
+        true vector(p 0))
+defn by-drum(w p dt):
   r =: hyp(p.0 p.2)
   a =: clojure::math/atan2(p.0 p.2)
   =>: cond(
-        ((abs(on.y) > 0.5) || (r > (GALLERY + 0.25))) vector(p 0)
+        (r > (GALLERY + 0.25)) vector(p 0)
         (r < (DRUM - 0.35)) vector(round-at((a + (DRUM-PACE * dt)) r p.1) (DRUM-PACE * dt))
         floor-at(w p.0 p.2 0) vector(p 0)
         (r < 7.5) vector(round-at(a (DRUM - 0.4) p.1) 0)
         true vector(round-at(a (GALLERY + 0.3) p.1) 0))
+# A hand takes along who stands on it, and a weight shoves who stands in its way.
+defn by-clock(w p dt):
+  r =: hyp(p.0 p.2)
+  q =: first(filter(\(hyp((p.0 - _.0) (p.2 - _.2)) < 1.3) mapv(\(weight-at(w.age _)) range(count(WEIGHTS)))))
+  =>: cond(
+        ((r > HUB) && (r < FACE-R)) let([q turn2((HAND-PACE * dt) p.0 p.2)] vector(v3(q.0 p.1 q.1) (HAND-PACE * dt)))
+        q let([d v3-norm(v3((p.0 - q.0) 0 (p.2 - q.2) )) to v3-add(v3(q.0 p.1 q.2) v3-scale(d 1.3))] vector(if(floor-at(w to.0 to.2 p.1) to p) 0))
+        true vector(p 0))
 
 # The ladder that someone at p takes who walks the way d, and from which end.
 defn way-taken(w p d):
@@ -109,12 +169,12 @@ defn way-taken(w p d):
   try-it =: (fn [l]
     cond(
       ((v3-dist(p l.low) < 0.9) && (ahead(l.face) > 0.8)) vector(l 0.0)
-      ((v3-dist(p l.high) < 1.1) && (ahead(v3-norm(v3-add(v3-sub(l.b l.high) [0.0001 0 0]))) > 0.6)) vector(l l.long)
+      ((v3-dist(p l.high) < 1.1) && (ahead(v3-norm(v3-add(v3-sub(l.b l.high) [0.0001 0 0]))) > 0.85)) vector(l l.long)
       true nil))
   =>: first(filter(some? map(try-it w.ways)))
 
 defn step-maze(s0 dt):
-  s =: assoc-in(s0 ["still" "turn"] (s0.still.turn + (DRUM-PACE * dt)))
+  s =: assoc(s0 "still" assoc(s0.still "turn" (s0.still.turn + (DRUM-PACE * dt)) "age" (s0.still.age + dt)))
   wish =: s.crew.wish || [0 0]
   want =: hyp(wish.0 wish.1)
   d =: if((want > 0) vector((wish.0 / want) (wish.1 / want)) [0 0])
@@ -141,12 +201,13 @@ defn paces(s want d dt):
   p =: took.0
   way =: if((want > 0) way-taken(w p d) nil)
   pace =: c.pace + ((want - c.pace) * min(1 (dt * 8)))
-  to =: if((want > 0) rail-slid(w p d (pace * dt) c.on.y) nil) || p
+  to =: if((want > 0) rail-slid(w p d (pace * dt) p.1) nil) || p
   gone =: hyp((to.0 - p.0) (to.2 - p.2))
+  stands =: hash-map("y" to.1)
   =>: cond(
         way onto-way(s way)
-        (want > 0) put-on(s v3(to.0 c.on.y to.2) c.on hash-map("pace" pace "step" (c.step + (gone / stride-long(run-share(pace)))) "yaw" turned-to(c d dt)))
-        true put-on(s v3(p.0 c.on.y p.2) c.on hash-map("pace" 0 "step" 0 "yaw" (c.yaw + took.1))))
+        (want > 0) put-on(s to stands hash-map("pace" pace "step" (c.step + (gone / stride-long(run-share(pace)))) "yaw" turned-to(c d dt)))
+        true put-on(s p stands hash-map("pace" 0 "step" 0 "yaw" (c.yaw + took.1))))
 # On the sand, until a ladder is before one.
 defn from-sand(s want d dt):
   way =: if((want > 0) way-taken(s.still in-maze(s s.crew.at) d) nil)
@@ -167,6 +228,12 @@ defn maze-solid?(w p):
         ((y > 0) && (y < ROOF) && (r > MAZE-RIM) && (r < (MAZE-RIM + 0.9)) && not(open)) true
         ((y > 0) && (y < 4) && (r > (DRUM - 0.15)) && (r < (WALL-OUT + 0.15)) && not(door-at?(w.turn a))) true
         ((y < 4) && (r < 2.5)) true
+        ((y > 11.5) && (y < 12.1) && (r > FACE-R) && (r < 9.7)) true
+        ((y > 18.4) && (y < 19.1) && (r > 1.1) && (r < 8.8)) true
+        ((y >= 19) && (y < 24.8) && (r > 4.5) && (r < 6.2)) true
+        ((y > 24.5) && (y < 25.1) && (r < 3.0)) true
+        ((y > ROOF) && (y < CLOCK) && by-column?(0 p.0 p.2)) true
+        ((y > CLOCK) && (y < HEAD-UP) && by-column?(1 p.0 p.2)) true
         true boolean(some(\(rod?(_.foot _.knee 1.75) || rod?(_.hip _.knee 1.6) ) w.legs)))
 # As near as it takes to see the pilot.
 defn maze-room(s c far):
@@ -174,7 +241,7 @@ defn maze-room(s c far):
   eye =: in-maze(s v3-add(s.crew.at [0 1.5 0]))
   way =: v3((clojure::math/sin(c.yaw) * clojure::math/cos(c.pitch)) clojure::math/sin(c.pitch) (clojure::math/cos(c.yaw) * clojure::math/cos(c.pitch)))
   hit =: first(filter(\(maze-solid?(w v3-add(eye v3-scale(way _)))) (range 0.4 (far + 0.3) 0.25)))
-  =>: if(hit max(1.7 (hit - 0.35)) far)
+  =>: if(hit max(1.4 (hit - 0.35)) far)
 
 # ---- how it begins ----
 
@@ -183,7 +250,7 @@ defn to-maze(s0):
   hs =: s.heights
   w =: new-still(hs)
   l =: first(w.legs)
-  at =: v3-add(w.at v3-add(l.foot v3-scale(l.out 15)))
+  at =: v3-add(w.at v3-add(l.foot v3-scale(l.out 30)))
   =>: assoc(s "still" w "weather" assoc(new-weather() "hour" TALE-HOUR "day" TALE-DAY "next" TALE-CALM)
         "crew" hash-map("foot" true "called" false "at" foot-point(hs v3(at.0 0 at.2)) "p" 0.0 "yaw" 3.14159 "step" 0 "out" 0 "open" 0 "pace" 0 "stuck" 0)
         "cam" assoc(s.cam "at" v3(at.0 (at.1 + 1.5) at.2) "yaw" 0 "pitch" 0.06 "stroll" 6))
