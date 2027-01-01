@@ -85,6 +85,19 @@ defn wild-ground(x z): heightfield-height(WILD-LAND WILD-N WILD-CELL (x - WILD-X
 # How much higher one place is than another within r metres of it.
 defn wild-slope(x z r): let([hs mapv(\(let([q turn2((_ * 1.0472) 0 r)] wild-ground((x + q.0) (z + q.1)))) range(6))] (apply(max hs) - apply(min hs)))
 
+# Which way a steep side pushes who stands on it, in metres: nobody climbs one.
+STEEP =: 0.95
+defn slid-off(x z):
+  gx =: (wild-ground((x + 1.2) z) - wild-ground((x - 1.2) z)) / 2.4
+  gz =: (wild-ground(x (z + 1.2)) - wild-ground(x (z - 1.2))) / 2.4
+  g =: hyp(gx gz)
+  =>: if((g > STEEP) let([k (min(0.25 (0.3 * (g - STEEP))) / g)] vector((- (k * gx)) (- (k * gz)))) [0 0])
+# Who leaves the paths for x z goes straight on from where they are nearest (`along-path`): whether no steep side is in the way there.
+defn walks-to?(x z):
+  q =: apply(min-key \(hyp((_.0 - x) (_.1 - z))) apply(concat PATHS))
+  n =: 1 + int((hyp((q.0 - x) (q.1 - z)) / 1.5))
+  =>: every?((fn [i] let([u (i / n)] (slid-off(lerp(q.0 x u) lerp(q.1 z u)) == [0 0]))) range((n + 1)))
+
 # ---- what stands on it ----
 
 # One place in each square of `size` metres, as [x z i j], where keep?(x z i j) says so. It keeps off the sides of its square, so two
@@ -95,11 +108,11 @@ defn strewn(size k keep?):
         :let [x (size * (i + 0.125 + (0.75 * cell-rnd(i j k)))) z (size * (j + 0.125 + (0.75 * cell-rnd(i j (k + 1)))))]
         :when ((wild-edge(x z) > 5) && keep?(x z i j))] vector(x z i j)))
 
-# Rocks with ore lie thick round the pit and thin out from there, on level ground, off the paths.
+# Rocks with ore lie thick round the pit and thin out from there, on level ground, off the paths, where a machine gets to them.
 PIT-AT =: on-map("ridge-pit").at
 defn ore-here?(x z i j):
   near =: smooth((1.15 - (hyp((x - PIT-AT.0) (z - PIT-AT.1)) / 50)))
-  =>: (cell-rnd(i j 12) < (0.07 + (0.9 * near))) && (get(BY-PATHS wild-node(x z) OPEN-R) > 5) && not(cleared?(x z)) && (wild-slope(x z 3.5) < 2)
+  =>: (cell-rnd(i j 12) < (0.07 + (0.9 * near))) && (get(BY-PATHS wild-node(x z) OPEN-R) > 5) && not(cleared?(x z)) && (wild-slope(x z 3.5) < 2) && walks-to?(x z)
 ORE-SPOTS =: strewn(12 10 ore-here?)
 defn wild-rock(p):
   size =: 0.75 + (0.6 * cell-rnd(p.2 p.3 13))
@@ -109,13 +122,6 @@ defn wild-rock(p):
 WILD-ROCKS =: mapv(wild-rock ORE-SPOTS)
 # All rocks there are: those of the yard come first.
 ROCKS =: into(YARD-ROCKS WILD-ROCKS)
-# Which way a steep side pushes who stands on it, in metres: nobody climbs one.
-STEEP =: 0.95
-defn slid-off(x z):
-  gx =: (wild-ground((x + 1.2) z) - wild-ground((x - 1.2) z)) / 2.4
-  gz =: (wild-ground(x (z + 1.2)) - wild-ground(x (z - 1.2))) / 2.4
-  g =: hyp(gx gz)
-  =>: if((g > STEEP) let([k (min(0.25 (0.3 * (g - STEEP))) / g)] vector((- (k * gx)) (- (k * gz)))) [0 0])
 # What nobody walks through there: [x z how-wide].
 STAY-ROUND =: mapv(\(conj(_.at _.solid)) filter(\(_.solid) STAYS))
 WILD-ROUND =: into(STAY-ROUND mapv(\(vector(_.x _.z _.r)) WILD-ROCKS))
@@ -151,13 +157,17 @@ defn round-stay(m q o):
 defn by-path(m p): reduce(partial(round-stay m) along-path(m p) STAY-ROUND)
 # Where to walk next on the way from m to p ([x z how-near]): straight on when it is close, else some metres ahead on the paths.
 AHEAD =: 7
+# Beside what stands in the middle of a place it looks as far as the other side: the path goes on there, and who only saw the
+# point they came by would turn back to it.
+defn looks-ahead(m): if(some(\((hyp((m.x - _.0) (m.z - _.1)) < (_.2 + 5))) STAY-ROUND) 16 AHEAD)
 defn along-path(m p):
   if (hyp((p.0 - m.x) (p.1 - m.z)) < 16):
     then: p
     else:
       way =: filterv((fn [q] every?(\((hyp((_.0 - q.0) (_.1 - q.1)) > (_.2 + 2))) STAY-ROUND)) path-between(back-to-gate(m.x m.z) back-to-gate(p.0 p.1)))
+      far =: looks-ahead(m)
       # The one after the last of those that are near, so that nobody turns back for one that is already behind.
-      i =: last(filter(\(let([q get(way _)] (hyp((q.0 - m.x) (q.1 - m.z)) < AHEAD))) range(min(8 count(way)))))
+      i =: last(filter(\(let([q get(way _)] (hyp((q.0 - m.x) (q.1 - m.z)) < far))) range(min(8 count(way)))))
       q =: if(i (get(way (i + 1)) || p) first(way))
       =>: if(q vector(q.0 q.1 -99) p)
 defn by-rock?(x z r): some(\((hyp((_.x - x) (_.z - z)) < (_.r + r))) WILD-ROCKS)
