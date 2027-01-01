@@ -1,0 +1,75 @@
+!ys-0
+
+# What the drill, the hopper and the lamp become with what is bought later: src/99-bore.ys, UPGRADES on.
+
+click =: (fn [s x y] let([q test-idle(s 2)] test-run(q vector(hash-map("mouse" hash-map("x" x "y" y "down" true "pressed" true)) hash-map("mouse" hash-map("x" x "y" y "released" true))))))
+hand =: \(first(_.mechs))
+set-at =: (fn [s x z yaw] assoc(s "mechs" vector(set-in-dock(hand(s) x z yaw s.heights))))
+wild =: to-wilds(test-init(1))
+# The same walk with only these tools.
+with-tools =: (fn [s ids] assoc-in(s ["purse" "tools"] zipmap(ids repeat(true))))
+start =: count(YARD-ROCKS)
+wilds =: vec(range(start count(ROCKS)))
+hard =: filterv(\(get(ROCKS _).hard) wilds)
+soft =: filterv(\(not(get(ROCKS _).hard)) wilds)
+hiding =: filterv(\(let([p get(ROCKS _)] some(\(get(_ "deep")) p.cols))) wilds)
+
+# Beside a rock, told to dig it until the first piece is off.
+by =: (fn [s i] let([p get(ROCKS i)] set-at(s (p.x - p.r - 3.5) p.z 1.5708)))
+dig =: (fn [s i] let([q by(s i)] assoc(q "mine" assoc(q.mine "core" has-tool?(q "core")) "bore" assoc(q.bore "order" hash-map("do" "dig" "rock" i)))))
+got =: (fn [s i] first(filter(\(count(load-of(_)) > 0) take(20 iterate(\(test-idle(_ 20)) dig(s i))))))
+one-bit =: got(with-tools(wild ["hopper"]) first(soft))
+twin =: got(with-tools(wild ["hopper" "twin"]) first(soft))
+blunt =: test-idle(dig(with-tools(wild ["hopper" "twin"]) first(hard)) 60)
+crowned =: got(with-tools(wild ["hopper" "twin" "core"]) first(hard))
+
+# A column with a hidden crystal: it comes off as the piece it lies in, and the lamp sends the drill there first.
+h =: first(hiding)
+j =: first(filter(\(get(get-in(ROCKS [h "cols" _]) "deep")) range(7)))
+deep =: get-in(ROCKS [h "cols" j "deep"])
+at-deep =: assoc-in(wild.mine ["rocks" h "left" j] deep)
+lit =: test-idle(by(with-tools(wild ["hopper" "scan"]) h) 2)
+dull =: test-idle(by(with-tools(wild ["hopper"]) h) 2)
+next-with =: (fn [s] next-column(s.mine hand(s) hash-map("rock" h "col" nil)))
+bands =: (fn [s] count(filter(\(_.mesh == "scan-band") draw-bore(s))))
+
+# A full field walks by the smelter without being told to.
+passing =: (fn [ids] let([s set-at(with-tools(wild ids) (SMELTER-AT.0 - 13) SMELTER-AT.1 0)] test-idle(assoc-in(s ["gear" "mine"] ["ore" "hard" "gem"]) 90)))
+by-field =: passing(["hopper" "pull"])
+by-bin =: passing(["hopper"])
+
+# In the shop of a game that is played for real.
+shop-at =: get(STORES TOOLER).front
+new =: assoc(wild "tale" assoc(wild.tale "trial" nil))
+card =: (fn [s ids purse] test-idle(assoc(set-at(with-tools(s ids) shop-at.0 shop-at.1 0) "purse" merge(with-tools(s ids).purse purse)) 3))
+rich =: hash-map("coins" 1000 "crystals" 5 "hard" 5)
+first-card =: card(new [] rich)
+full-card =: card(new ["hopper"] rich)
+twinned =: click(full-card 411 369)
+no-twin =: click(full-card 520 369)
+cored =: click(twinned 520 369)
+no-steel =: click(card(new ["hopper"] {"coins" 1000 "crystals" 5 "hard" 3}) 629 369)
+fielded =: click(full-card 629 369)
+
+# The last place in the field is taken by one piece, also with two bits, and a load of every kind is kept.
+nearly =: test-idle(assoc-in(dig(with-tools(wild ["hopper" "twin" "pull"]) first(soft)) ["gear" "mine"] vec(take(13 cycle(["ore" "hard" "gem"])))) 900)
+kept =: known-tale(tale-kept(assoc(nearly "tale" assoc(nearly.tale "trial" nil))))
+
+=>: check(
+  expect("the field is never overfull" [count(load-of(nearly)) full?(nearly)] [14 true])
+  expect("and its load is kept" kept.load load-of(nearly))
+  truthy("the wild land has both kinds of stone, and hidden crystals" \(_) ((count(hard) >= 3) && (count(soft) >= 5) && (count(hiding) >= 3)))
+  expect("the yard has neither" filterv(\((_.hard || some(\(get(_ "deep")) _.cols))) YARD-ROCKS) [])
+  expect("one bit takes one piece, two take two" [count(load-of(one-bit)) count(load-of(twin))] [1 2])
+  expect("hard stone is not for them" [blunt.bore.job blunt.bore.act load-of(blunt)] [nil nil []])
+  expect("the crown gets through it" [(count(load-of(crowned)) > 0) boolean(some(\(_ == "hard") load-of(crowned)))] [true true])
+  expect("a hidden crystal comes off in its place" last(cut-piece(at-deep h j).bits).kind "gem")
+  expect("the lamp shows it, and the drill goes for it" [(bands(lit) > 0) hidden?(lit.mine h next-with(lit))] [true true])
+  expect("without the lamp nobody knows" bands(dull) 0)
+  expect("the field throws it all in on the way past" [load-of(by-field) by-field.purse.hard by-field.purse.crystals (by-field.purse.coins > 0)] [[] 1 1 true])
+  expect("a bin does not" load-of(by-bin) ["ore" "hard" "gem"])
+  expect("hard stone pays more" (earned-by(wild "hard").coins > (2 * earned-by(wild "ore").coins)) true)
+  expect("the dearer ones are for sale after the large hopper" [upgrades?(first-card) upgrades?(full-card)] [false true])
+  expect("two bits for coins" [has-tool?(twinned "twin") twinned.purse.coins] [true 880])
+  expect("the crown only after them, and for crystals too" [has-tool?(no-twin "core") has-tool?(cored "core") cored.purse.crystals] [false true 2])
+  expect("the field takes hard steel" [has-tool?(no-steel "pull") has-tool?(fielded "pull") fielded.purse.hard hopper-most(fielded)] [false true 1 14]))

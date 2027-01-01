@@ -23,8 +23,19 @@ defn boring?(s): boolean(s.bore.on) && worker?(first(s.mechs))
 # ---- which tools there are ----
 
 KITS =:: [wood, farm, crane, bore]
-# id, name on the card, coins. Two trips with the small hopper bring what the large one costs, and one or two with that a saw.
-TOOLS =:: [[hopper, 大礦斗, 50], [saw, 鋸子和木架, 90], [farm, 農具和籃子, 90]]
+# id, name on the card, coins, crystals, bars of hard steel, and what has to be there first. Two trips with the small hopper bring what the large one
+# costs, and one or two with that a saw. Those from UPGRADES on are there once the large hopper is, and each changes how one mines:
+#   scan  shows the crystals inside the columns, and the drill goes for those first
+#   twin  two bits that take two pieces at once
+#   core  a crown that gets through the hard stone of the wild land (src/39-wilds.ys)
+#   pull  a field in place of the bin: it holds more, and throws it all into the smelter as the machine walks by
+TOOLS =:: [[hopper, 大礦斗, 50, 0, 0], [saw, 鋸子和木架, 90, 0, 0], [farm, 農具和籃子, 90, 0, 0], [scan, 掃描燈, 80, 0, 0], [twin, 雙頭鑽, 120, 0, 0], [core, 硬岩鑽, 150, 3, 0, twin], [pull, 力場礦斗, 150, 0, 4]]
+UPGRADES =: 3
+FIELD-HOPPER =: 14
+# How much farther from the smelter the field still throws.
+THROWS =: 6
+# How far off the crystals in a column are shown.
+SCANS =: 32
 defn has-tool?(s id): boolean((not(s.tale) || get-in(s.purse ["tools" id])))
 defn has-kit?(s kit): case(kit "bore" true "wood" has-tool?(s "saw") "farm" has-tool?(s "farm") nil?(s.tale))
 defn kit-of(s): cond(s.farm.on "farm" s.crane.on "crane" s.bore.on "bore" true "wood")
@@ -40,7 +51,13 @@ defn put-kit(s kit):
 # Without a job it only stands there, whichever tools are on.
 defn no-jobs(s): reduce(\(assoc(_1 _2 assoc(get(_1 _2) "order" nil "job" nil))) s ["wood" "farm" "bore"])
 
-defn hopper-most(s): if(worker?(first(s.mechs)) if(has-tool?(s "hopper") LARGE-HOPPER SMALL-HOPPER) HOPPER)
+defn hopper-most(s): if(worker?(first(s.mechs)) cond(has-tool?(s "pull") FIELD-HOPPER has-tool?(s "hopper") LARGE-HOPPER true SMALL-HOPPER) HOPPER)
+defn scans?(s): has-tool?(s "scan") && boring?(s) && not(first(s.mechs).down)
+defn throws?(s m): has-tool?(s "pull") && not(s.crew) && let([p bore-spot(m {"do" "deliver"})] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + 1 + THROWS)))
+# Which bit is on the arm.
+defn bit-of(s): cond(has-tool?(s "core") "core" has-tool?(s "twin") "twin" true nil)
+# The crystal that is still hidden in column j of rock i.
+defn hidden?(n i j): let([deep get-in(ROCKS [i "cols" j "deep"])] boolean((deep && (get-in(n ["rocks" i "left" j]) >= deep))))
 
 # ---- what it is to do ----
 
@@ -66,7 +83,7 @@ defn column-off(m p j):
 defn next-column(n m job):
   p =: get(ROCKS job.rock)
   left =: get-in(n ["rocks" job.rock "left"])
-  =>: if((job.col && (get(left job.col) > 0)) job.col apply(min-key \((abs(column-off(m p _)) + if((_ == 0) 9 0))) filter(\(get(left _) > 0) range(count(left)))))
+  =>: if((job.col && (get(left job.col) > 0)) job.col apply(min-key \((abs(column-off(m p _)) + if((_ == 0) 9 0) + if((n.scan && hidden?(n job.rock _)) -20 0))) filter(\(get(left _) > 0) range(count(left)))))
 
 defn bore-spot(m job): if((job.do == "deliver") conj(melt-at(m) (SMELTER-R + 2.6)) let([p get(ROCKS job.rock)] vector(p.x p.z (p.r + BORE-STANDS))))
 defn bore-there?(m job):
@@ -124,6 +141,7 @@ defn marks-boring(m a):
   shake =: if(on v3(0 (0.03 * clojure::math/sin((a.t * 47))) (0.02 * clojure::math/sin((a.t * 61)))) [0 0 0])
   =>: vector(v3-add(a.at v3(((w.0 * -0.5) - (a.face.0 * 0.2)) 0.3 ((w.1 * -0.5) - (a.face.1 * 0.2)))) v3-add(v3-sub(a.at v3-scale(way (BORE-LONG - 0.12))) shake) [0 1 0])
 
+defn off-column(n0 a j): let([n cut-piece(n0 a.rock j)] assoc-in(n ["bits" (count(n.bits) - 1) "from"] a.at))
 # One tick of it: [state sounds...].
 defn bore-on(s m a0 dt):
   a =: assoc(a0 "t" (a0.t + if(saw-on?(m a0) dt (0.4 * dt))))
@@ -132,30 +150,37 @@ defn bore-on(s m a0 dt):
   if (a.t < BORING):
     then: vec(cons(assoc(s1 "bore" assoc(s1.bore "act" a)) if(beat vector(hash-map("sound" "grind" "volume" 0.35 "pitch" (1.2 + (0.2 * frac(rnd01(s.t)))))) [])))
     else:
-      n =: cut-piece(s1.mine a.rock a.col)
-      n =: assoc-in(n ["bits" (count(n.bits) - 1) "from"] a.at)
+      n =: off-column(s1.mine a a.col)
+      # The second bit takes one more: from the same column, or from the next when that was its last.
+      more =: if((has-tool?(s "twin") && not(full?(assoc(s1 "mine" n))) && richest?(n a.rock)) next-column(n m hash-map("rock" a.rock "col" a.col)) nil)
+      n =: if(more off-column(n a more) n)
       =>: vector(assoc(dusted(s1 puffs(a.at 6 2.4 0.5 0.8 0.5)) "mine" n "bore" assoc(s1.bore "act" nil)) {"sound" "shot" "pitch" 0.8 "volume" 0.25})
 
 # ---- a tick later: [state sounds...] ----
 
+defn with-bit(m bit): if((get-in(m ["arms" 1 "bit"]) == bit) m assoc-in(m ["arms" 1 "bit"] bit))
 defn step-bore(s0 dt):
   m =: first(s0.mechs)
   if not(boring?(s0)):
     then: vector(if((worker?(m) && (m.kit == "bore")) assoc(s0 "mechs" assoc(s0.mechs 0 dissoc(m "kit"))) s0))
     else:
       s =: if((not(s0.bore.act) && not(m.down)) begin-bore(s0 m) s0)
-      s =: assoc(s "mechs" assoc(s.mechs 0 assoc(with-hands(s m s.bore.act dt) "kit" "bore")))
+      s =: assoc(s "mechs" assoc(s.mechs 0 assoc(with-bit(with-hands(s m s.bore.act dt) bit-of(s)) "kit" "bore")))
       =>: if(s.bore.act bore-on(s first(s.mechs) s.bore.act dt) vector(s))
 
 # ---- the tool shop ----
 
+defn needs-first(s t): boolean((t.5 && not(has-tool?(s t.5))))
+defn pays-tool?(s t): let([p s.purse] ((p.coins >= t.2) && (p.crystals >= t.3) && ((p.hard || 0) >= t.4) && not(needs-first(s t))))
+# The second half of the card.
+defn upgrades?(s): boolean(s.tale) && has-tool?(s "hopper")
 # Buys it and puts it on. What is paid for is put on for nothing.
 defn take-tool(s t):
   id =: t.0
   p =: s.purse
-  worn =: \(if(worker?(first(s.mechs)) put-kit(_ get({"hopper" "bore" "saw" "wood" "farm" "farm"} id)) _))
+  worn =: \(if(worker?(first(s.mechs)) put-kit(_ (get({"saw" "wood" "farm" "farm"} id) || "bore")) _))
   =>: cond(
         has-tool?(s id) worn(s)
-        (p.coins >= t.2) worn(assoc(s "purse" assoc(p "coins" (p.coins - t.2) "tools" assoc((p.tools || {}) id true))))
+        pays-tool?(s t) worn(assoc(s "purse" assoc(p "coins" (p.coins - t.2) "crystals" (p.crystals - t.3) "hard" ((p.hard || 0) - t.4) "tools" assoc((p.tools || {}) id true))))
         true s)
 defn tool-commands(s ui): let([t first(filter(\(ui-clicked?(ui str("tool-" _.0))) TOOLS))] if(t take-tool(s t) s))
