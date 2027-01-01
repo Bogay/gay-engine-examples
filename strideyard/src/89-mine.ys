@@ -16,10 +16,15 @@ defn new-purse(): hash-map("coins" 0 "crystals" 0)
 defn new-rock(p): hash-map("left" mapv(\(_.most) p.cols) "now" mapv(\(_.most) p.cols) "rest" nil)
 defn new-mine(hs): with-stones(hash-map("rocks" mapv(new-rock ROCKS) "foot" feet-of(hs) "floor" floor-of(hs) "mill" mill-floor(hs) "bits" [] "order" nil "job" nil "heat" 0 "pour" 0 "sold" 0))
 defn feet-of(hs): mapv(\(let([p _] min(ground(hs p.x p.z) ground(hs (p.x + p.r) p.z) ground(hs (p.x - p.r) p.z) ground(hs p.x (p.z + p.r)) ground(hs p.x (p.z - p.r))))) ROCKS)
-defn mine-on(n hs): with-stones(assoc(n "foot" feet-of(hs) "floor" floor-of(hs) "mill" mill-floor(hs)))
+defn mine-on(n hs): with-stones(assoc(n "yard" nil "wild" nil "foot" feet-of(hs) "floor" floor-of(hs) "mill" mill-floor(hs)))
 
 # The smelter stands level, on the highest ground under it.
 defn floor-of(hs): apply(max map(\(let([q turn2(_ 0 4)] ground(hs (SMELTER-AT.0 + q.0) (SMELTER-AT.1 + q.1)))) range(6)))
+
+# The smelter of the land that the machine is in, and how high it stands.
+WILD-MELT =: on-map("ridge-smelter").at
+defn melt-at(m): if(in-wild?(m.x m.z) WILD-MELT SMELTER-AT)
+defn melt-floor(s m): if(in-wild?(m.x m.z) wild-ground(WILD-MELT.0 WILD-MELT.1) s.mine.floor)
 
 # ---- rocks ----
 
@@ -58,7 +63,9 @@ defn load-of(s): s.gear.mine || []
 defn coming(s): count(filter(\(_.to == "hopper") s.mine.bits))
 defn full?(s): (count(load-of(s)) + coming(s)) >= hopper-most(s)
 defn rock-far(m i): hyp((get(ROCKS i).x - m.x) (get(ROCKS i).z - m.z))
-defn nearest-rock(n m): let([left filterv(partial(richest? n) range(count(ROCKS)))] if(empty?(left) nil apply(min-key partial(rock-far m) left)))
+# The rocks of the land that the machine is in.
+defn rocks-by(m): if(in-wild?(m.x m.z) range(count(YARD-ROCKS) count(ROCKS)) range(count(YARD-ROCKS)))
+defn nearest-rock(n m): let([left filterv(partial(richest? n) rocks-by(m))] if(empty?(left) nil apply(min-key partial(rock-far m) left)))
 
 # The drill goes on in place of what the claws had for fingers, and comes off with the hopper.
 defn with-tool(s):
@@ -91,21 +98,22 @@ defn set-job(s0 led):
   =>: assoc(s "mine" assoc(s.mine "order" order "job" job))
 
 # Where the job is done: [x z how-far-from-its-middle].
-defn job-spot(job): if((job.do == "dig") let([p get(ROCKS job.rock)] vector(p.x p.z (p.r + 4.1))) vector(SMELTER-AT.0 SMELTER-AT.1 (SMELTER-R + 4.5)))
-defn at-job?(m job): let([p job-spot(job)] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + 1.1)))
+defn job-spot(m job): if((job.do == "dig") let([p get(ROCKS job.rock)] vector(p.x p.z (p.r + 4.1))) conj(melt-at(m) (SMELTER-R + 4.5)))
+defn at-job?(m job): let([p job-spot(m job)] (hyp((p.0 - m.x) (p.1 - m.z)) < (p.2 + 1.1)))
 
 # The way there, round the rocks that stand between: [mech want what-the-body-looks-at].
 defn mine-way(s m):
-  =>: way-to(m job-spot(s.mine.job) 3)
+  =>: way-to(m job-spot(m s.mine.job) 3)
 # p: [x z how-far-from-its-middle], slow: how far before that it goes slower.
 defn way-to(m goal slow):
-  p =: by-hq(m goal)
+  wild =: in-wild?(m.x m.z)
+  p =: if(wild by-path(m goal) by-hq(m goal))
   dx =: p.0 - m.x
   dz =: p.1 - m.z
   d =: max(0.1 hyp(dx dz))
   k =: if((d < (p.2 + slow)) 0.4 1)
   look =: v3(p.0 (m.y - 0.5) p.1)
-  w =: reduce(partial(round-one m p) vector((dx / d) (dz / d)) rounds-for(m p))
+  w =: reduce(partial(round-one m p) vector((dx / d) (dz / d)) if(wild WILD-ROUND rounds-for(m p)))
   n =: max(0.01 hyp(w.0 w.1))
   =>: vector(m if((d < p.2) [0 0] vector((k * (w.0 / n)) (k * (w.1 / n)))) if((d < 26) look nil))
 defn round-one(m goal w o):
@@ -121,7 +129,8 @@ defn round-one(m goal w o):
       =>: vector((w.0 + (k * ((0.5 * (dx / d)) + (side * 1.3 * (dz / d))))) (w.1 + (k * ((0.5 * (dz / d)) - (side * 1.3 * (dx / d))))))
 
 # Nobody walks through a rock.
-defn off-rocks(m):
+defn off-rocks(m): if(in-wild?(m.x m.z) let([to slid-off(m.x m.z)] reduce(off-one if((to == [0 0]) m moved-by(m to)) WILD-ROUND)) off-yard-rocks(m))
+defn off-yard-rocks(m):
   if ((hyp((m.x - MINE-AT.0) (m.z - MINE-AT.1)) > 24) && (hyp((m.x - SMELTER-AT.0) (m.z - SMELTER-AT.1)) > 12) && (hyp((m.x - MILL-AT.0) (m.z - MILL-AT.1)) > 12) && (hyp((m.x - STORE-AT.0) (m.z - STORE-AT.1)) > 10) && (off-mall(m.x m.z) > 8) && (off-square(m.x m.z) > 6)):
     then: m
     else: reduce(off-one m ROUND-THESE)
@@ -209,7 +218,7 @@ defn cut-piece(n i j):
 defn hopper-mat(m): if(worker?(m) shifted(turret-mat(m) [0 0.6 -0.9]) hopper-on(m))
 defn hopper-on(m): m4-mul(maw-mat(m) m4-translate(v3(0 if(gun-of(m).torso -0.2 0) -0.65)))
 defn hopper-mouth(m): m4-apply(hopper-mat(m) [0 1.1 -0.5])
-defn crucible(s): v3(SMELTER-AT.0 ((s.mine.floor + 5.6) - (POT-LOWERS * pot-down(s))) SMELTER-AT.1)
+defn crucible(s): let([m first(s.mechs) at melt-at(m)] v3(at.0 ((melt-floor(s m) + 5.6) - (POT-LOWERS * pot-down(s))) at.1))
 
 # Where a piece is on its way.
 defn bit-at(s b):
