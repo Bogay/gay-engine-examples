@@ -8,7 +8,8 @@ Sliders change their weight, stride, tempo and stance; buttons swap their parts 
 
     gay run strideyard
 
-The title has two doors. 新遊戲 begins a game: the player owns one rusty small machine and no money, a button is there only for what they own, and one
+The title has three doors. 新遊戲 begins a game: one comes in by train, past the towns and the great ship that nobody has finished, and gets off where the
+machine waits. The player owns one rusty small machine and no money, a button is there only for what they own, and one
 line at the top says what to do next, with a light that stands at the place. Nothing works by itself there: one order (a click, or E) fills the hopper at one rock, or empties it at the smelter. The machine has a drill and a
 bucket for two pieces. What it earns buys more at 深脈礦具, the shop with its back to the mine: a hopper for eight, a saw for the woods, tools for the field, and ] changes between them. The
 large hopper is what the silicon creatures smell; they come one at a time, and feet send them off for a while. V looks at the machine from outside and
@@ -16,9 +17,13 @@ back from the seat. A day takes forty minutes, and in the first hour no sand com
 After the tools come the parts of the first big mech, the box mech, for coins alone: the legs with the hull (120; heavy ones from two makers, wheels from two), the body (180, three
 makers) and the hands (240, all five, with drills on them and a hopper for twelve behind). Each comes down on chains in the paint booth across the street, and any key ends the look at
 it. When it is whole, C on foot beside it gets the pilot in, and the small machine waits where it was left; C beside that one changes back.
+Five rocks drilled with the big mech wake the ancient machine, which comes up out of the sand west of the mine, 33 metres high. Crystals drive it. Two have grown over the ladders on its legs, and
+the mech's claws break them (E). Then the pilot gets out, climbs up and breaks the four inside, each on a floor of its own, past the wall that turns, on the lifts and over the hands of
+the clock. The last, on its crown, is too hard for any tool: one stands there until a claw comes down, and runs. Three such blows bring the machine down, and the
+game goes on with it lying there. Its light and its claws throw the pilot down or back into the head, and nobody dies.
 It is saved by itself, every ten seconds and whenever a goal is reached or something is bought: 繼續 at the title goes on with what the player owned, where they were. The trees and rocks
 are as at the start again. A new game takes the place of the one that is kept, and asks once more before it does.
-試玩場 is the yard with everything in it, as the rest of this page tells it.
+試玩：最後一戰 is that last fight alone, and nothing of it is kept. 試玩場 is the yard with everything in it, as the rest of this page tells it.
 
 W A S D walks, 1 2 3 pick the legs, 4 is the centipede, 5 the heavy box and 6 shows
 the first three. L swaps the leg part (wheels come last), X takes a leg off, Z puts
@@ -226,7 +231,7 @@ makers side by side: put one together from the pieces of several there and take 
   their place, so a mesh is never made again for a colour. `tests/paint.ys` has one tried, paid for and left.
 - `src/99-stickers.ys` says which stickers there are and where on each part one lies (`STICKER-SPOTS`). The same shader lays it on from both sides, by where a point is on
   the part, so it follows the shape without a mesh of its own. `tests/stickers.ys` checks where it falls.
-- `src/99-tale.ys` is the title and the new game: `to-tale` makes its first state, `TALE-KEYS` are the only keys it has, and `GOALS` is what the line at the top
+- `src/99-tale.ys` is the title and the new game: `to-tale` makes its first state and `comes-by-train` puts the pilot in the train, `TALE-KEYS` are the only keys it has, and `GOALS` is what the line at the top
   goes through (`reached?`, `goal-says`, `goal-place`). In the yard with everything `s.tale` is nil. `src/99-tale-view.ys` has its buttons, the line and the mark.
   `tests/tale.ys` plays it up to the big mech, and `tests/build.ys` goes on from there; the other tests begin with `to-yard`.
 - `src/99-build.ys` is the big mech of a new game: which part is on sale where (`BIG-STAGES`, `BIG-COSTS`, `offers`), how it comes down in the booth, and the machine that isn't driven
@@ -250,6 +255,10 @@ makers side by side: put one together from the pieces of several there and take 
   as the step goes by the metres walked. `tests/stroll.ys` runs into a rock and a house, and buys something.
 - `src/99-relic.ys` is the ancient machine: `relic-leg` hangs each leg from the ring with the same two-bone IK as the mechs, `carried` keeps the ring over
   the feet that bear, `stride-of` moves them, `step-beam` is its light and `step-eye` the eye on its new owner. `src/99-relic-view.ys` draws it.
+- `src/99-maze.ys` and `src/99-maze-tower.ys` are the ancient machine of a new game, which one can walk in (`s.still`): `floor-at` says where a floor is, `leg-ways` and `new-still` where the
+  ladders are, and `maze-solid?` what a camera can't look through. `src/99-maze-view.ys` draws it. `tests/maze.ys` goes all the way round it.
+- `src/99-last.ys` is the fight with it: the crystals (`GEMS`, `gem-at`), its light, its claws, and how it rises and falls. `src/99-last-view.ys` has the crystals, the cameras and the last
+  card. `tests/last.ys` is the mech's part, `tests/last-up.ys` the pilot's, and `tests/last-climb.ys` plays it from the sand to the end in one go.
 - `src/99-ride.ys` is going by train: the platforms (`on-station` gives a place on one as away from the rails and along them), how high one stands there, and the way
   through the door to the seat. `src/99-ride-view.ys` has the car and the platforms. `tests/ride.ys` goes from one town to another.
 - `src/38-hq-plan.ys` is where the base lies: its houses are rows like the towns', and `by-hq` finds the way in and out through the gate. `src/99-hangar.ys` is
