@@ -39,7 +39,7 @@ defn view(s): vector()
         return {"style": style, "seed": seed, "error": (r.stdout + r.stderr)[-600:]}
     s = json.loads(state.read_text())
     s = s.get("state", s)
-    keep = {k: s.get(k) for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked", "by", "came-in", "came-near", "came-home")}
+    keep = {k: s.get(k) for k in ("t", "kills", "breaks", "levels", "log", "trace", "best", "gold", "felled", "picked", "by", "came-in", "came-near", "came-home", "mended", "struck")}
     return {"style": style, "seed": seed, "won": bool(s["won"]), "lost": bool(s["lost"]), **keep}
 
 
