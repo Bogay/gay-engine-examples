@@ -11,7 +11,7 @@ RESTS =: 90
 REGROW =: 5
 
 # What the player owns is kept apart from what the world is like.
-defn new-purse(): hash-map("coins" 0 "crystals" 0)
+defn new-purse(): hash-map("coins" 0 "crystals" 0 "hard" 0)
 
 defn new-rock(p): hash-map("left" mapv(\(_.most) p.cols) "now" mapv(\(_.most) p.cols) "rest" nil)
 defn new-mine(hs): with-stones(hash-map("rocks" mapv(new-rock ROCKS) "foot" feet-of(hs) "floor" floor-of(hs) "mill" mill-floor(hs) "bits" [] "order" nil "job" nil "heat" 0 "pour" 0 "sold" 0))
@@ -29,7 +29,9 @@ defn melt-floor(s m): if(out-wild?(m.x m.z) wild-ground(WILD-MELT.0 WILD-MELT.1)
 # ---- rocks ----
 
 defn left-in(n i): apply(+ get-in(n ["rocks" i "left"]))
-defn richest?(n i): left-in(n i) > 0
+# Hard stone counts only for who has the drill for it (n.core).
+defn too-hard?(n i): boolean(get(ROCKS i).hard) && not(n.core)
+defn richest?(n i): (left-in(n i) > 0) && not(too-hard?(n i))
 
 # How high column j of rock i is now. A stump always stays.
 defn high-now(rock p j): get(p.cols j).high * (0.1 + (0.9 * (get(rock.now j) / get(p.cols j).most)))
@@ -209,8 +211,8 @@ defn drilled(s m dt i j r a):
 defn cut-piece(n i j):
   p =: get(get(ROCKS i).cols j)
   rock =: get(n.rocks i)
-  gem =: p.gem && (get(rock.left j) == p.most)
-  one =: hash-map("from" col-top(n i j) "kind" if(gem "gem" "ore") "to" "hopper" "t" 0 "spin" (i + (j * 1.7)))
+  gem =: (p.gem && (get(rock.left j) == p.most)) || (get(rock.left j) == p.deep)
+  one =: hash-map("from" col-top(n i j) "kind" cond(gem "gem" get(ROCKS i).hard "hard" true "ore") "to" "hopper" "t" 0 "spin" (i + (j * 1.7)))
   =>: assoc(n "rocks" assoc(n.rocks i assoc(rock "left" update-in(rock.left [j] dec) "rest" 0)) "bits" conj(n.bits one))
 
 # ---- the hopper and the smelter ----
@@ -228,21 +230,27 @@ defn bit-at(s b):
 # Steel is dearer when the town has little of it.
 defn price(s): 6 + int((14 * (1 - min(1 (get-in(s.trade.stock [0 0]) / FULL)))))
 
+# What comes of a piece: hard stone pays more, and a bar of the steel from it is kept (src/99-bore.ys says what for).
+HARD-PAYS =: 2.5
+defn earned-by(s kind): let([p s.purse] merge(p hash-map("coins" (p.coins + int((price(s) * if((kind == "hard") HARD-PAYS 1)))) "hard" ((p.hard || 0) + if((kind == "hard") 1 0)))))
+
 # Picked up without a hopper, a crystal goes straight to what is kept.
 defn arrived(s b):
   =>: cond(
         (b.to == "hopper") assoc-in(s ["gear" "mine"] conj(vec(load-of(s)) b.kind))
         (b.to == "pocket") assoc(s "purse" update-in(s.purse ["crystals"] inc))
         (b.kind == "gem") assoc(s "purse" update-in(s.purse ["crystals"] inc) "mine" assoc(s.mine "sold" (s.mine.sold + 1)))
-        true assoc(s "purse" update-in(s.purse ["coins"] \(_ + price(s))) "trade" update-in(s.trade ["stock" 0 0] \(min(FULL (_ + 1))))
+        true assoc(s "purse" earned-by(s b.kind) "trade" update-in(s.trade ["stock" 0 0] \(min(FULL (_ + 1))))
                "mine" assoc(s.mine "heat" min(1 (s.mine.heat + 0.3)) "sold" (s.mine.sold + 1))))
 
 # The small machine has a job of its own (src/99-bore.ys).
 defn empty-out(s m dt):
   small =: boring?(s)
   job =: if(small s.bore.job s.mine.job)
-  =>: if((job && (job.do == "deliver") && (count(load-of(s)) > 0) && if(small bore-there?(m job) at-job?(m job)) && (s.mine.pour <= 0))
-        assoc(s "gear" assoc(s.gear "mine" vec(butlast(load-of(s)))) "mine" assoc(s.mine "pour" 0.24 "bits" conj(s.mine.bits hash-map("from" hopper-mouth(m) "kind" last(load-of(s)) "to" "smelter" "t" 0 "spin" s.t))))
+  # The field throws everything in as it walks by.
+  by =: small && throws?(s m)
+  =>: if(((by || (job && (job.do == "deliver") && if(small bore-there?(m job) at-job?(m job)))) && (count(load-of(s)) > 0) && (s.mine.pour <= 0))
+        assoc(s "gear" assoc(s.gear "mine" vec(butlast(load-of(s)))) "mine" assoc(s.mine "pour" if(by 0.07 0.24) "bits" conj(s.mine.bits hash-map("from" hopper-mouth(m) "kind" last(load-of(s)) "to" "smelter" "t" 0 "spin" s.t))))
         assoc-in(s ["mine" "pour"] max(0 (s.mine.pour - dt))))
 
 # ---- a tick later: [state sounds...] ----
@@ -251,7 +259,7 @@ defn step-mine(s0 dt):
   m =: first(s0.mechs)
   busy =: (m.tool == "drill") || boring?(s0) || seq(s0.mine.bits) || (s0.mine.heat > 0)
   s =: if(long?(s0.mode) s0 assoc(s0 "mechs" mapv(off-rocks s0.mechs)))
-  s =: assoc(s "mine" step-rocks(s.mine dt))
+  s =: assoc(s "mine" assoc(step-rocks(s.mine dt) "core" has-tool?(s "core") "scan" scans?(s)))
   =>: if(busy dig-on(s first(s.mechs) dt) vector(s))
 
 defn dig-on(s0 m dt):

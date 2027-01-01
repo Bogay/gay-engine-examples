@@ -250,6 +250,8 @@ makers side by side: put one together from the pieces of several there and take 
   (`s.spare`; its parts are in `s.purse.big`, its paint in `s.purse.other`), which `swap-spare` changes with the one in use.
 - `src/99-bore.ys` is the small machine's drill and hoppers, which of its tools there are (`KITS`, `kit-of`, `put-kit`) and the shop where a new game buys them (`TOOLS`, `s.purse.tools`).
   Rocks, pieces and the smelter are those of `src/89-mine.ys`. `src/99-bore-view.ys` is how tools, shop and card look. `tests/bore.ys` drills, sells and buys.
+  Each tool from `UPGRADES` on changes how one mines: a lamp that shows the crystals hidden in columns, two bits, a crown for the hard stone of the wild land (`HARD-ROCKS` in
+  `src/39-wilds.ys`), and a field that throws its load into the smelter on the way past. `tests/upgrades.ys` buys and uses them.
 - `src/99-mark.ys` is the sign that takes the place of the cross on what the small machine or a drill can work on: a pick, an axe, a sprout or a tray, green with an E, or
   amber with a bar and the reason. `mark-at` finds the thing for the sign, the click and E alike, so they can't differ. `at-ease` begins every order: keys held from before
   don't end it, a fresh press does (`tests/mark.ys`).
