@@ -13,6 +13,9 @@ TALE-CALM =: 3600
 WORN-OUT =: into({} mapv(\(vector(_ {"surface" "rust"})) SLOTS))
 # West of the yard, in the sun, with the mine and the ancient stones in sight.
 STARTS-AT =:: {mech: [-65, 24], pilot: [-60, 33]}
+# A new game begins in the train, so far before the first station, and the machine waits near the platform.
+COMES-FROM =: 330
+WAITS-AT =:: [-64, 62]
 
 # The yard as it is at first. What is known of meshes stays, as the engine has them already.
 defn to-yard(s): merge(whole-yard(s.heights) select-keys(s ["built" "ui" "calm" "slot"]))
@@ -28,6 +31,19 @@ defn to-tale(s0):
         "purse" assoc(new-purse() "paint" WORN-OUT) "weather" assoc(new-weather() "hour" TALE-HOUR "day" TALE-DAY "next" TALE-CALM)
         "crew" hash-map("foot" true "called" false "at" foot-point(hs v3(from.0 0 from.1)) "p" 0.0 "yaw" (look + 3.14159) "step" 0 "out" 0 "open" 0 "pace" 0 "stuck" 0)
         "cam" assoc(s.cam "at" v3(from.0 (ground(hs from.0 from.1) + 1.5) from.1) "yaw" look "pitch" 0.2 "dist" far-for(WORK "seat")))
+defn comes-by-train(s0):
+  s =: to-tale(s0)
+  r =: posed-rail(assoc(s.rail "p" mod((get(HALTS 0) - COMES-FROM) LOOP) "v" 19 "to" 0))
+  s =: assoc(s "rail" r "mechs" vector(set-in-dock(first(s.mechs) WAITS-AT.0 WAITS-AT.1 2.6 s.heights))
+         "crew" assoc(s.crew "ride" {"p" RIDE-LONG "goal" RIDE-LONG "out" true "look" [0.25 0]}))
+  =>: assoc(s "crew" assoc(s.crew "at" ride-spot(s RIDE-LONG) "yaw" ride-yaw(s s.crew.ride)))
+# Nobody says anything on the way there.
+defn arriving?(s): boolean((s.tale && riding?(s) && (goal-of(s) == "arrive")))
+# On the platform one looks over to the machine at once and goes down the ramp, with the camera near enough to stay under the roof.
+defn looks-over(s):
+  m =: first(s.mechs)
+  yaw =: clojure::math/atan2((m.x - s.crew.at.0) (m.z - s.crew.at.2))
+  =>: assoc(s "crew" assoc(s.crew "yaw" yaw "goal" off-station(0 (RAMP-END + 2) 0)) "cam" assoc(s.cam "yaw" (yaw + 3.0) "pitch" 0.08 "close" 2 "stroll" 4))
 defn to-title(s): assoc-in(assoc(to-tale(s) "title" true) ["cam" "stroll"] 11)
 
 # ---- told ----
@@ -37,7 +53,7 @@ defn title-told(s ui in):
   =>: cond(
         (s.slot && asked?(ui in "go-on" "enter")) from-slot(s)
         (ui-clicked?(ui "new-game") && s.slot && not(s.sure)) assoc(s "sure" true)
-        asked?(ui in "new-game" "enter") assoc(to-tale(s) "slot" nil)
+        asked?(ui in "new-game" "enter") assoc(comes-by-train(s) "slot" nil)
         ui-clicked?(ui "yard") to-yard(s)
         ui-clicked?(ui "last") to-last(s)
         true nil)
@@ -67,12 +83,13 @@ defn from-seat(s):
 
 # ---- what to do next ----
 
-GOALS =:: [board, dig, fill, melt, earn, hopper, haul, tools, legs, body, hands, mount, big-haul, wake, feet, climb, crown]
+GOALS =:: [arrive, board, dig, fill, melt, earn, hopper, haul, tools, legs, body, hands, mount, big-haul, wake, feet, climb, crown]
 defn price-of(id): first(filter(\(_.0 == id) TOOLS)).2
 defn aboard?(s): s.inside || outside?(s)
 defn reached?(s id):
   got =: count(load-of(s))
   =>: case(id
+        "arrive" not(riding?(s))
         "board" aboard?(s)
         "dig" ((got > 0) || (s.mine.sold > 0))
         "fill" ((got >= hopper-most(s)) || (s.mine.sold > 0))
@@ -105,9 +122,9 @@ defn goal-says(s):
   got =: count(load-of(s))
   short =: \(if((s.purse.coins >= price-of(_)) "" str("，還差 " (price-of(_) - s.purse.coins) " 元")))
   # The shops take the pilot on foot too.
-  =>: if((id && not(some(\(_ == id) ["board" "climb" "crown"])) && not(afoot-goal?(s)) && walks?(s)) "回到機甲上（C）"
+  =>: if((id && not(some(\(_ == id) ["arrive" "board" "climb" "crown"])) && not(afoot-goal?(s)) && walks?(s)) "回到機甲上（C）"
         case(id
-          "board" "爬上去（C）"
+          "board" if((mech-gap(s) > CALLED) "走到你的機甲旁邊" "爬上去（C）")
           "dig" "去西邊的礦場挖一塊礦（點礦石，或按 E）"
           "fill" str("把礦斗裝滿（" got "／" hopper-most(s) "）")
           "melt" "把礦石送去熔爐（E）"
@@ -150,7 +167,7 @@ defn step-tale(s0 dt):
     else:
       n =: t.goal
       done =: (n < count(GOALS)) && reached?(s get(GOALS n))
-      s2 =: if(done assoc-in(s ["tale" "goal"] inc(n)) s)
+      s2 =: if(done assoc-in(if((walks?(s) && (get(GOALS n) == "arrive")) looks-over(s) if((get(GOALS n) == "board") assoc-in(s ["cam" "stroll"] STROLL-FAR) s)) ["tale" "goal"] inc(n)) s)
       # Where it is and what is kept (src/99-keep.ys) are looked at a few times a second.
       due =: done || (t.beat <= 0)
       =>: assoc(s2 "tale" merge(s2.tale if(due hash-map("mark" goal-place(s2) "beat" 0.3) hash-map("beat" (t.beat - dt)))))
