@@ -1,0 +1,132 @@
+!ys-0
+
+# How the ancient machine looks that one can walk in (src/99-maze.ys). What a foot may stand on and a hand may hold is brass that was
+# worn bright; the rest is the dark stone and the green copper of before. So nothing has to be written on it.
+
+WORN-BRASS =:: [0.72, 0.52, 0.22]
+WORN-BRASS-DARK =:: [0.3, 0.215, 0.11]
+MAZE-DARK =:: [0.06, 0.055, 0.07]
+
+defn slat(w h d color at yaw=0): vector(shape/extrude(vector(let([x (w / 2) z (d / 2)] vector(vector((- x) (- z)) vector(x (- z)) vector(x z) vector((- x) z)))) h {"color" color "crease" 0.2}) hash-map("pos" at "rot" vector(0 yaw 0)))
+# A piece of a ring from a0 to a1 that lies on y and is h thick.
+defn piece(r0 r1 a0 a1 y h color):
+  n =: max(2 int(clojure::math/ceil(((a1 - a0) / 0.13))))
+  arc =: (fn [r] mapv(\(let([p round-at(lerp(a0 a1 (_ / n)) r 0)] vector(p.0 p.2))) range((n + 1))))
+  =>: vector(shape/extrude(vector(vec(concat(arc(r1) reverse(arc(r0))))) h {"color" color "crease" 0.3}) hash-map("pos" v3(0 y 0)))
+defn whole-ring(r0 r1 y h color): vector(old-ring(r0 r1 h color) hash-map("pos" v3(0 y 0)))
+
+# Bars across the way one walks, with a dark ground below them.
+defn bars(r0 r1 a0 a1 y):
+  mid =: (r0 + r1) / 2
+  n =: int(((a1 - a0) * mid) / 0.42)
+  =>: mapv(\(let([a lerp(a0 a1 ((_ + 0.5) / n))] slat(0.24 0.05 (r1 - r0) WORN-BRASS round-at(a mid y) a))) range(n))
+defn rail-ring(r a0 a1 y):
+  n =: max(1 int(clojure::math/ceil(((a1 - a0) / 0.14))))
+  da =: (a1 - a0) / n
+  long =: (r * da) + 0.04
+  =>: vec(mapcat((fn [i] let([a (a0 + (da * (i + 0.5)))]
+        concat(vector(slat(long 0.07 0.09 WORN-BRASS round-at(a r (y + 1.0)) a) slat(long 0.04 0.05 WORN-BRASS-DARK round-at(a r (y + 0.55)) a))
+          if((mod(i 2) == 0) vector(slat(0.07 1.0 0.07 WORN-BRASS-DARK round-at((a0 + (da * i)) r y) a)) [])))) range(n)))
+# Rails along z from z0 to z1 on both sides of a narrow bridge, and its bars.
+defn gangplank(z0 z1 half y):
+  long =: z1 - z0
+  z =: (z0 + z1) / 2
+  n =: int((long / 0.42))
+  side =: (fn [x] concat(vector(slat(0.08 0.07 long WORN-BRASS v3(x (y + 1.0) z)) slat(0.05 0.04 long WORN-BRASS-DARK v3(x (y + 0.55) z)))
+             mapv(\(slat(0.07 1.0 0.07 WORN-BRASS-DARK v3(x y lerp(z0 z1 (_ / 3))))) range(4))))
+  =>: vec(concat(vector(slat(((2 * half) + 0.2) 0.12 long MAZE-DARK v3(0 (y - 0.16) z))) mapv(\(slat((2 * half) 0.05 0.24 WORN-BRASS v3(0 (y - 0.04) lerp(z0 z1 ((_ + 0.5) / n))))) range(n)) side((- (half + 0.1))) side((half + 0.1))))
+
+# A wheel with teeth that lies from y 0 to h, and a hole in it.
+defn cog(r n hole h color):
+  ring =: vec(mapcat((fn [i] mapv((fn [q] let([p round-at(((i + q.0) * (6.2831853 / n)) (r + q.1) 0)] vector(p.0 p.2))) [[0 0] [0.14 0.24] [0.38 0.24] [0.52 0]])) range(n)))
+  inner =: mapv(\(let([p round-at((_ * 0.2617994) hole 0)] vector(p.0 p.2))) range(24))
+  =>: shape/extrude(vector(ring inner) h {"color" color "crease" 0.4})
+
+LEG-AT =: 1.0471976
+# The hull, the gallery's floor and the roof stand still; the drum with its floor, its wall and its doors turns. Of a leg that can be climbed
+# there is a platform for the shin and for the knee, with the gangway at the gallery's height, and a metre of ladder.
+defn maze-meshes():
+  two-pi =: 6.2831853
+  gang =: 0.1
+  # Where the gallery's outer rail is open for the gangways.
+  column =: (fn [i] let([a (0.2617994 + (i * 0.5235988)) tall (4.5 + (0.5 * frac(rnd01((i + 31)))))]
+              vector(vector(first(boxy(1.7 tall 1.5 0.25 if((mod(i 3) == 0) OLD-DARK OLD-STONE) [0 0 0])) hash-map("rot" vector(0 a 0) "pos" round-at(a (MAZE-RIM + 0.55) -0.15)))
+                vector(first(boxy(1.9 0.5 1.7 0.12 OLD-COPPER [0 0 0])) hash-map("rot" vector(0 a 0) "pos" round-at(a (MAZE-RIM + 0.55) 3.3))))))
+  sill =: (fn [i] let([a (i * 0.5235988) way (some(\(_ == (i / 2)) CLIMB-LEGS) && (mod(i 2) == 0))]
+            if(way [] vector(vector(first(boxy(4.2 0.95 0.6 0.14 OLD-DARK [0 0 0])) hash-map("rot" vector(0 a 0) "pos" round-at(a (MAZE-RIM + 0.5) -0.1)))))))
+  hip =: (fn [i] let([a (i * LEG-AT)] vector(vector(shape/lathe([[-1.7 1.3] [-1.5 1.6] [1.5 1.6] [1.7 1.3]] {"sides" 14 "color" OLD-COPPER "crease" 0.3}) hash-map("rot" vector(0 a 1.5708) "pos" round-at(a HIP-AT.0 HIP-AT.1))))))
+  =>: vector(
+        name-mesh("maze-hull" vec(concat(
+          vector(vector(shape/lathe([[-1.9 8.6] [-1.2 11.0] [-0.3 11.5] [-0.1 11.5] [-0.1 7.75] [-0.5 7.75] [-0.7 8.3] [-1.9 8.6]] {"sides" 48 "color" OLD-DARK "crease" 0.4 "caps" false}) {})
+            whole-ring(7.8 10.9 -0.12 0.06 MAZE-DARK) whole-ring(ROOF-HOLE 11.5 4.02 0.3 OLD-STONE) whole-ring(10.9 11.9 4.2 0.55 OLD-COPPER) whole-ring(ROOF-HOLE 4.9 3.7 0.35 OLD-COPPER) whole-ring(7.9 8.25 3.6 0.45 OLD-DARK))
+          mapcat(column range(12)) mapcat(sill range(12)) mapcat(hip range(KNEES)))))
+        name-mesh("maze-walk" vec(concat(
+          bars((GALLERY + 0.15) (MAZE-RIM - 0.1) 0 two-pi -0.05) bars((ROOF-HOLE + 0.25) 9.9 0 two-pi (ROOF - 0.06)))))
+        name-mesh("maze-rails" vec(concat(
+          mapcat(\(rail-ring((MAZE-RIM - 0.2) _.0 _.1 0)) vector(vector(gang (3.1415927 - gang)) vector((3.1415927 + gang) (two-pi - gang))))
+          mapcat(\(rail-ring(GALLERY _.0 _.1 0)) vector(vector((BRIDGES.0 + 0.1) (BRIDGES.1 - 0.1)) vector((BRIDGES.1 + 0.1) (BRIDGES.0 + (two-pi - 0.1)))))
+          mapcat(\(rail-ring(10.2 _.0 _.1 ROOF)) vector(vector(0.1 3.04) vector(3.24 6.18)))
+          rail-ring((ROOF-HOLE + 0.1) (0.5236 + 0.14) (0.5236 + (two-pi - 0.14)) ROOF))))
+        name-mesh("maze-bridge" gangplank((DRUM + 0.05) (GALLERY + 0.15) 0.55 0))
+        name-mesh("maze-drum" vec(concat(
+          vector(whole-ring(HOLE WALL-OUT -0.3 0.22 MAZE-DARK) whole-ring(HOLE (HOLE + 0.2) -0.1 0.2 OLD-COPPER))
+          bars((HOLE + 0.25) (DRUM - 0.1) 0 two-pi -0.05) rail-ring((HOLE + 0.12) 0 two-pi 0)
+          mapcat((fn [i] let([a0 ((i * 2.0943951) + DOOR-HALF + 0.07) a1 (((i + 1) * 2.0943951) - DOOR-HALF - 0.07) n 5 da ((a1 - a0) / n)]
+            concat(vector(piece((DRUM + 0.1) (WALL-OUT - 0.1) a0 a1 -0.1 3.6 OLD-DARK) piece(DRUM WALL-OUT (a0 - 0.03) (a0 + 0.05) -0.1 3.7 WORN-BRASS) piece(DRUM WALL-OUT (a1 - 0.05) (a1 + 0.03) -0.1 3.7 WORN-BRASS))
+              mapv(\(piece((DRUM - 0.02) (WALL-OUT + 0.02) (a0 + (da * (_ + 0.35))) (a0 + (da * (_ + 0.65))) 0.5 2.4 if((mod((_ + i) 2) == 0) OLD-STONE OLD-COPPER))) range(n))
+              vector(piece((DRUM - 0.05) (WALL-OUT + 0.05) a0 a1 1.6 0.18 OLD-COPPER))))) range(DOORS))
+          vector(whole-ring(DRUM WALL-OUT 2.95 0.6 OLD-DARK) vector(cog((WALL-OUT + 0.02) 72 DRUM 0.3 OLD-COPPER) {"pos" [0 3.2 0]})))))
+        name-mesh("maze-cog" vector(vector(cog(0.62 11 0.2 0.34 WORN-BRASS-DARK) {"pos" [0 -0.02 0]}) vector(shape/lathe([[-0.1 0.3] [0.9 0.3]] {"sides" 10 "color" OLD-COPPER "crease" 0.4}) {})))
+        name-mesh("maze-gear" vector(vector(cog(2.25 26 1.75 0.45 OLD-COPPER) {}) vector(old-ring(1.75 1.95 0.7 OLD-DARK) {"pos" [0 -0.12 0]})))
+        name-mesh("maze-lights" vector(whole-ring(7.72 7.8 -0.3 0.16 [1 1 1]) whole-ring(10.95 11.0 3.92 0.1 [1 1 1]) whole-ring(4.32 4.4 3.8 0.12 [1 1 1]) whole-ring(11.9 11.95 4.4 0.12 [1 1 1])))
+        name-mesh("maze-stand" vec(concat(vector(piece(1.85 3.2 0 two-pi -0.16 0.1 MAZE-DARK)) bars(1.95 3.1 0 two-pi -0.05)
+          rail-ring(3.15 (0.5236 + 0.0) 2.95 0) rail-ring(3.15 3.33 6.1 0))))
+        name-mesh("maze-stand-leg" vec(mapcat(\(vector(slat(0.25 0.3 1.6 OLD-COPPER v3-add(round-at((_ + 0.35) 2.4 0) [0 -0.46 0]) (_ + 0.35)))) [0 1.57 3.14 4.71])))
+        name-mesh("maze-gang" gangplank((MAZE-RIM - 0.15) 16.9 0.6 0))
+        name-mesh("maze-rung" vector(slat(0.07 1 0.07 WORN-BRASS-DARK [-0.3 0 0]) slat(0.07 1 0.07 WORN-BRASS-DARK [0.3 0 0]) slat(0.6 0.06 0.08 WORN-BRASS [0 0.14 0]) slat(0.6 0.06 0.08 WORN-BRASS [0 0.47 0]) slat(0.6 0.06 0.08 WORN-BRASS [0 0.8 0])))
+        name-mesh("maze-tie" vector(slat(0.5 0.08 0.7 OLD-COPPER [0 0 0.35]))))
+
+# ---- what is drawn ----
+
+defn rungs(w l):
+  # A ladder is a little before the feet that are on it, and one that stands upright goes on over the floor above, where one sees it.
+  n =: max(1 int(l.long))
+  k =: l.long / n
+  gap =: v3-scale(l.face 0.24)
+  a =: v3-add(w.at v3-add(l.a gap))
+  b =: v3-add(w.at v3-add(l.b gap))
+  m =: along(a b v3-scale(l.face -1))
+  at =: mapv(\(v3-lerp(a b (_ / n))) range((n + if((v3-norm(v3-sub(l.b l.a)).1 > 0.9) 2 1))))
+  =>: mapv((fn [p] mesh-at("maze-rung" longer(assoc(m 12 p.0 13 p.1 14 p.2) k))) at)
+
+# In the middle the heart, between wheels that turn against each other, and crystals that have grown out between them.
+defn draw-maze(s):
+  w =: s.still
+  at =: w.at
+  mat =: (fn [p yaw] m4-compose(v3-add(at p) vector(0 yaw 0)))
+  body =: mat([0 0 0] 0)
+  own =: lit-up(OLD-LIGHT (still-lit(s) * (0.8 + (0.2 * clojure::math/sin((s.t * 2))))))
+  up =: \(v3-add(at _))
+  legs =: map(\(get(w.legs _)) CLIMB-LEGS)
+  beat =: 0.5 + (0.5 * clojure::math/sin((s.t * 2.2)))
+  glow =: (fn [k] let([q (PAST-WHITE * k * max(0.12 old-power(s)))] vector((0.3 * q) (0.85 * q) q 1)))
+  grown =: (fn [p scale lean k] assoc(hash-map("mesh" "relic-crystal" "matrix" m4-compose(up(p) lean scale)) "color" glow(k) "unlit" true))
+  from-drum =: \(round-at((w.turn + _.0) _.1 _.2))
+  bones =: (fn [name a b] hash-map("mesh" name "meshes" vec(mapcat(\(up(get(_ a))) w.legs)) "rots" vec(mapcat(\(bone-rot(get(_ a) get(_ b))) w.legs)) "color" "#ffffff"))
+  =>: vec(concat(
+        vector(mesh-at("maze-hull" body) mesh-at("maze-walk" body) mesh-at("maze-rails" body) assoc(mesh-at("maze-lights" body) "color" own "unlit" true)
+          mesh-at("maze-drum" mat([0 0 0] w.turn)) bones("relic-up" "hip" "knee") bones("relic-low" "knee" "foot") assoc(bones("relic-low-light" "knee" "foot") "color" own "unlit" true))
+        mapv(\(mesh-at("maze-bridge" mat([0 0 0] _))) BRIDGES)
+        mapv(\(let([a (0.2617994 + (_ * 1.0471976))] mesh-at("maze-cog" mat(round-at(a 8.62 3.2) (w.turn * -12.4))))) range(6))
+        mapv(\(mesh-at("maze-gear" mat(v3(0 _.0 0) (s.t * _.1)))) [[-0.4 0.5] [1.25 -0.7] [3.0 0.5]])
+        vector(hash-map("mesh" "relic-heart" "matrix" mat([0 1.9 0] (s.t * -0.3)) "color" glow((0.45 + (0.35 * beat))) "unlit" true)
+          grown(from-drum([1.0 7.15 1.3]) 0.32 vector(0 w.turn 0.9) (0.5 + (0.2 * beat))) grown(from-drum([3.3 7.15 2.0]) 0.26 vector(0.8 w.turn 0) 0.5) grown(round-at(2.4 10.9 0.6) 0.34 [0.3 1 0.5] (0.5 + (0.2 * beat)))
+          grown(round-at(5.5 10.9 0.6) 0.4 [-0.3 2 -0.4] 0.55))
+        mapv(\(grown(v3-add(_.knee [0 0.4 0]) 0.8 vector(0 _.i 0) (0.55 + (0.2 * clojure::math/sin(((s.t * 2.2) + _.i)))))) w.legs)
+        mapcat((fn [l]
+          let([a (l.i * LEG-AT) knee v3(l.knee.0 (l.knee.1 - KNEE-DOWN) l.knee.2)]
+            vector(mesh-at("maze-stand" mat(l.mid a)) mesh-at("maze-stand-leg" mat(l.mid a)) mesh-at("maze-stand" m4-compose(up(knee) vector(0 a 0) [1.17 1 1.17])) mesh-at("maze-stand-leg" mat(knee a)) mesh-at("maze-gang" mat([0 0 0] a))))) legs)
+        mapcat(partial(rungs w) w.ways)
+        vector(hash-map("light3d" true "pos" up([0 2.4 0]) "color" "#8fe0ff" "range" 13 "energy" (1.6 + beat))
+          hash-map("light3d" true "pos" up([0 -3.5 0]) "color" "#b080ff" "range" 26 "energy" 1.6))
+        mapv(\(hash-map("light3d" true "pos" up(round-at(_ 9.3 3.2)) "color" "#ffc98a" "range" 7 "energy" 1.5)) [0.6 2.1 3.7 5.3])))
