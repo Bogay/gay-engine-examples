@@ -80,6 +80,8 @@ who died or who came to the wall.
 
 `src/30-mech.ys` is the mech: box parts made in Strideyard and baked by `tools/bake_mech.py`, with a small gait of
 its own. The small mechs' parts (`assets/mini-*.glb`) are in `tools/mini_parts.ys`, made of the same plates, joints
-and hoses: put that file in a copy of Strideyard's `src/` and bake `mini-parts()` the same way. `src/40-shop.ys` holds the prices, `src/50-play.ys` one tick of the battle, and the bot for F9.
+and hoses: put that file in a copy of Strideyard's `src/` and bake `mini-parts()` the same way. The wall, its towers, guns and houses, and the walls one builds are in
+`tools/wall_parts.ys` (`wall-parts()`), baked likewise. `src/57-rocks.ys` makes the rocks and what lies on the field, and
+`tools/make_ground.py` the grain of ground and rock (`assets/land.png`). `src/40-shop.ys` holds the prices, `src/50-play.ys` one tick of the battle, and the bot for F9.
 `assets/ui.ttf` is Noto Sans TC Bold (OFL, `assets/ui-LICENSE.txt`) with only the letters that the game uses: make
 it anew when a text changes.

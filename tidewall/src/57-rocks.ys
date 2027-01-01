@@ -1,0 +1,126 @@
+!ys-0
+
+# Rocks in layers, and what lies about on the field. Nothing here stands in anyone's way: the rocks the horde goes round
+# are ROCKS (src/05-way.ys), and the rest is small, flat or beyond the edge.
+
+# ---- meshes made of flat faces ----
+
+defn face-way(a b c): v3-norm(v3-cross(v3-sub(b a) v3-sub(c a)))
+# Triangles [a b c rgb], each with a way of its own to look.
+defn facets(name tris):
+  =>: hash-map("mesh-make" name
+        "positions" vec(mapcat(\(concat(_.0 _.1 _.2)) tris))
+        "normals" vec(mapcat(\(let([n face-way(_.0 _.1 _.2)] concat(n n n))) tris))
+        "colors" vec(mapcat(\(let([c conj(_.3 1)] concat(c c c))) tris))
+        "indices" vec(range((3 * count(tris)))))
+
+# A rock as wide as 1 each way and 1 high: layers, each a little in from the one below and broken in its own way.
+# `slim` is how wide its top is.
+defn crag-ring(seed sides slim k):
+  layer =: quot(k 2)
+  up =: odd?(k)
+  rows =: 7
+  # Layers are not all as thick.
+  y =: (layer + if(up (0.72 + (0.22 * rnd01((seed + (layer * 3.3))))) 0)) / rows
+  wide =: (1 - ((1 - slim) * pow(y 1.5))) * (1 - (0.16 * rnd01((seed + (layer * 9.1))))) * if(up 0.95 1.0)
+  =>: mapv(\(let([a (_ * (6.2831853 / sides))
+                  lump ((0.14 * clojure::math/sin(((a * 2) + seed))) + (0.09 * clojure::math/sin(((a * 5) + (seed * 2.3)))))
+                  r (wide * (0.84 + lump + (0.14 * (rnd01((seed + (_ * 7.7) + (layer * 1.9))) - 0.5))))]
+             v3((r * clojure::math/cos(a)) y (r * clojure::math/sin(a))))) range(sides))
+defn crag(name seed sides slim):
+  rings =: mapv(partial(crag-ring seed sides slim) range(14))
+  tone =: \(0.72 + (0.4 * rnd01((seed + (_ * 1.37)))))
+  side =: fn([k i]
+            let([a nth(nth(rings k) i) b nth(nth(rings k) mod((i + 1) sides)) c nth(nth(rings (k + 1)) i) d nth(nth(rings (k + 1)) mod((i + 1) sides))
+                 t (tone((quot(k 2) * 5)) * (0.9 + (0.2 * rnd01((i + (k * 31) + seed))))) rgb vector(t t t)]
+              vector(vector(a c b rgb) vector(b c d rgb))))
+  top =: nth(rings 13)
+  =>: facets(name vec(concat(mapcat(fn([k] mapcat(partial(side k) range(sides))) range(13)) mapv(\(vector(nth(top _) v3(0 1.0 0) nth(top mod((_ + 1) sides)) [1 1 1])) range(sides)))))
+
+# A stone: a ball with few sides, knocked out of shape.
+defn stone-mesh():
+  at =: fn([k i] let([a ((mod(i 7) * 0.8976) + (k * 0.4)) r get([0.0 0.8 1.0 0.72 0.0] k) y get([-0.5 -0.35 0.1 0.5 0.66] k) w if((r == 0) 1 (0.75 + (0.45 * rnd01(((k * 13) + mod(i 7))))))]
+                   v3((r * w * clojure::math/cos(a)) y (r * w * clojure::math/sin(a)))))
+  =>: facets("stone" vec(mapcat(fn([k] mapcat(fn([i] let([t (0.8 + (0.3 * rnd01((i + (k * 17))))) c vector(t t t)] vector(vector(at(k i) at((k + 1) i) at(k (i + 1)) c) vector(at(k (i + 1)) at((k + 1) i) at((k + 1) (i + 1)) c)))) range(7))) range(4))))
+
+# A flat-sided stick from a to b, for bones, spears and poles.
+defn stick(a b r0 r1 rgb):
+  way =: v3-norm(v3-sub(b a))
+  x =: v3-norm(v3-cross(way if((abs(way.1) > 0.9) [1 0 0] [0 1 0])))
+  z =: v3-cross(x way)
+  at =: fn([p r i] let([t (i * 1.5708)] v3-add(p v3-add(v3-scale(x (r * clojure::math/cos(t))) v3-scale(z (r * clojure::math/sin(t)))))))
+  =>: vec(mapcat(fn([i] vector(vector(at(a r0 i) at(b r1 i) at(a r0 (i + 1)) rgb) vector(at(a r0 (i + 1)) at(b r1 i) at(b r1 (i + 1)) rgb))) range(4)))
+defn slabs(faces): vec(mapcat(\(vector(vector(_.p.0 _.p.1 _.p.2 _.c) vector(_.p.0 _.p.2 _.p.3 _.c))) faces))
+
+BONEY =:: [0.62, 0.56, 0.42]
+OLD-WOOD =:: [0.2, 0.13, 0.085]
+RED-CLOTH =:: [0.5, 0.06, 0.035]
+OLD-IRON =:: [0.25, 0.25, 0.28]
+# A ribcage half in the ground, with a skull before it.
+defn bones-mesh():
+  rib =: \(let([z (_ * 0.42) h (0.95 - (0.1 * abs((_ - 1.5)))) ]
+             concat(stick(v3(0 (h * 0.95) z) v3(0.55 (h * 0.75) (z + 0.06)) 0.055 0.05 BONEY) stick(v3(0.55 (h * 0.75) (z + 0.06)) v3(0.62 -0.1 (z + 0.16)) 0.05 0.03 BONEY)
+                    stick(v3(0 (h * 0.95) z) v3(-0.55 (h * 0.75) (z + 0.06)) 0.055 0.05 BONEY) stick(v3(-0.55 (h * 0.75) (z + 0.06)) v3(-0.62 -0.1 (z + 0.16)) 0.05 0.03 BONEY))))
+  =>: facets("bones" vec(concat(mapcat(rib range(4)) stick([0 0.72 -0.25] [0 0.6 1.75] 0.09 0.05 BONEY) slabs(box(0.1 0.24 2.35 0.24 0.22 0.3 BONEY)) slabs(box(0.1 0.12 2.68 0.17 0.12 0.14 BONEY)) slabs(box(0.0 0.3 2.63 0.06 0.07 0.05 OLD-WOOD)) slabs(box(0.22 0.3 2.63 0.06 0.07 0.05 OLD-WOOD)))))
+# Arms that were dropped: two spears in the ground and a round shield.
+defn arms-mesh():
+  rim =: mapv(\(let([a (_ * 0.7854)] v3((0.5 + (0.55 * clojure::math/cos(a))) (0.16 + (0.1 * clojure::math/cos(a))) (0.2 + (0.55 * clojure::math/sin(a)))))) range(8))
+  =>: facets("arms" vec(concat(stick([0 -0.2 0] [-0.5 2.0 -0.3] 0.045 0.04 OLD-WOOD) stick([-0.5 2.0 -0.3] [-0.6 2.45 -0.36] 0.11 0.005 OLD-IRON) stick([0.5 -0.2 -0.5] [0.95 1.3 -0.2] 0.045 0.04 OLD-WOOD)
+        mapv(\(vector(nth(rim _) v3(0.5 0.3 0.2) nth(rim mod((_ + 1) 8)) if(even?(_) OLD-WOOD OLD-IRON))) range(8)))))
+# What the orcs put up along the edge: a pole with horns, a skull and a torn cloth.
+defn totem-mesh():
+  =>: facets("totem" vec(concat(stick([0 -0.5 0] [0.1 5.2 0] 0.16 0.11 OLD-WOOD) stick([-1.0 3.9 0] [1.1 4.1 0] 0.09 0.07 OLD-WOOD)
+        slabs(box(0.1 5.3 0.1 0.34 0.3 0.36 BONEY)) slabs(box(0.1 5.02 0.3 0.22 0.14 0.22 BONEY)) slabs(box(-0.06 5.36 0.45 0.08 0.09 0.05 OLD-WOOD)) slabs(box(0.26 5.36 0.45 0.08 0.09 0.05 OLD-WOOD))
+        stick([0.36 5.45 0.1] [0.95 5.7 0.1] 0.11 0.08 BONEY) stick([0.95 5.7 0.1] [1.1 6.3 0.15] 0.08 0.01 BONEY) stick([-0.16 5.45 0.1] [-0.75 5.7 0.1] 0.11 0.08 BONEY) stick([-0.75 5.7 0.1] [-0.9 6.3 0.15] 0.08 0.01 BONEY)
+        vector(vector([-0.85 3.95 0.08] [-0.7 1.9 0.25] [0.0 4.0 0.08] RED-CLOTH) vector([0.0 4.0 0.08] [-0.7 1.9 0.25] [-0.1 1.5 0.3] RED-CLOTH) vector([0.0 4.0 0.08] [-0.1 1.5 0.3] [0.9 4.05 0.08] RED-CLOTH) vector([0.9 4.05 0.08] [-0.1 1.5 0.3] [0.65 2.2 0.2] RED-CLOTH))
+        mapcat(\(stick(v3((1.1 * clojure::math/cos(_)) -0.2 (1.1 * clojure::math/sin(_))) v3((1.5 * clojure::math/cos(_)) 1.3 (1.5 * clojure::math/sin(_))) 0.09 0.01 OLD-WOOD)) [0.4 1.6 2.9 4.1 5.3]))))
+# Dry grass: blades that cross.
+defn tuft-mesh():
+  =>: facets("tuft" mapv(\(let([a (_ * 0.9) r (0.25 + (0.2 * rnd01(_))) h (0.45 + (0.5 * rnd01((_ + 5)))) c (0.8 + (0.4 * rnd01((_ + 9))))]
+        vector(v3((0.06 * clojure::math/cos((a + 1.57))) 0 (0.06 * clojure::math/sin((a + 1.57)))) v3((r * clojure::math/cos(a)) h (r * clojure::math/sin(a))) v3((-0.06 * clojure::math/cos((a + 1.57))) 0 (-0.06 * clojure::math/sin((a + 1.57)))) v3-scale([0.42 0.34 0.15] c)))) range(9)))
+
+defn rock-meshes(): vector(crag("crag-0" 1.7 15 0.62) crag("crag-1" 5.2 13 0.5) crag("crag-2" 9.4 14 0.72) crag("spire-0" 3.1 11 0.55) crag("spire-1" 7.9 12 0.35) stone-mesh() bones-mesh() arms-mesh() totem-mesh() tuft-mesh())
+
+# ---- their look ----
+
+# Layers of stone, darker in the cracks, with sand on what lies flat. In the gap the foot fades into the dark.
+defshader rock(uv color):
+  p =: world-pos
+  n =: world-normal
+  side =: mix(p.x p.z step(0.6 abs(n.x)))
+  grain =: image-repeat("land" vec2((side / 11) (p.y / 9))).g
+  fine =: image-repeat("land" vec2((side / 3.7) (p.y / 3.1))).g
+  c =: mix(vec3(0.045 0.033 0.027) vec3(0.225 0.17 0.128) saturate((((grain * 0.75) + (fine * 0.5)) - 0.12)))
+  sand =: smoothstep(0.45 0.9 n.y) * (0.7 + (0.5 * image-repeat("land" (p.xz / 7)).r))
+  c2 =: mix(c vec3(0.30 0.22 0.145) (sand * 0.75)) * color.rgb
+  foot =: if((p.y < -2) smoothstep(-34 -2 p.y) (0.45 + (0.55 * smoothstep(-0.2 2.2 p.y))))
+  haze =: smoothstep(45 150 distance(world-pos cam-pos))
+  =>: vec4(mix((c2 * scene-light * foot) vec3(0.52 0.27 0.17) haze) 1)
+
+# ---- where it all is ----
+
+defn strewn(mesh all rgb): hash-map("meshes" vec(mapcat(\(_.0) all)) "mesh" mesh "scales" vec(mapcat(\(_.1) all)) "rots" vec(mapcat(\(vector(0 _.2 0)) all)) "color" rgb)
+# The rocks of the field, a little wider than what they keep clear at the foot, each of one of three kinds.
+CRAGS =: mapv(fn([k] assoc(strewn(str("crag-" k) mapv(\(vector(vector(_.0 -0.3 _.1) vector((_.2 * 1.08) (_.2 * 1.35) (_.2 * 1.08)) _.0)) keep-indexed(\(if((mod(_1 3) == k) _2)) ROCKS)) [1 1 1]) "shader" "rock")) range(3))
+
+defn around-rock(k i):
+  a =: 6.2831853 * rnd01(((k.0 * 3) + (i * 1.9)))
+  far =: k.2 * (0.98 + (0.16 * rnd01((i + k.1))))
+  w =: 0.35 + (0.9 * pow(rnd01(((i * 7.3) + k.0)) 2))
+  =>: vector(vector((k.0 + (far * clojure::math/cos(a))) 0.1 (k.1 + (far * clojure::math/sin(a)))) vector(w (w * 0.8) w) a)
+# Somewhere in the field, not in a rock.
+defn spot-in(seed i): vector(((rnd01((seed + (i * 2.17))) - 0.5) * 127) (-3 - (122 * rnd01((seed + (i * 5.71))))))
+defn lying(seed n y lo hi):
+  =>: vec(for([i range(n) :let [p spot-in(seed i) w (lo + ((hi - lo) * pow(rnd01((seed + i)) 2)))] :when rock-free?(p.0 p.1)] vector(vector(p.0 y p.1) vector(w w w) (6.28 * rnd01((i + (seed * 3)))))))
+# Along both edges, past where the horde walks: x out, every `step`.
+defn edging(seed n x spread lo hi):
+  =>: vec(mapcat(fn([i] mapv(\(let([w (lo + ((hi - lo) * rnd01((seed + i + (_ * 50)))))] vector(vector((_ * (x + (spread * rnd01((i + seed + (_ * 9)))))) 0 (-4 - ((120 / n) * (i + (0.8 * rnd01((i + (seed * 7) + _))))))) vector(w w w) (if((_ > 0) -1.2 1.2) + (0.8 * (rnd01((i * seed)) - 0.5)))))) [-1 1])) range(n)))
+
+LITTER =:
+  vector:
+    assoc(strewn("stone" vec(mapcat(fn([k] mapv(partial(around-rock k) range(16))) ROCKS)) [0.9 0.98 1.05]) "shader" "rock")
+    assoc(strewn("stone" into(lying(11 170 0.02 0.12 0.5) edging(3 46 64.6 1.6 0.25 1.3)) [0.8 0.95 1.1]) "shader" "rock")
+    strewn("bones" lying(23 16 -0.1 0.7 1.3) [1 1 1])
+    strewn("arms" lying(37 26 0 0.8 1.15) [1 1 1])
+    strewn("tuft" into(lying(51 150 0 0.6 1.3) edging(8 44 63.8 2.4 0.7 1.8)) [1 1 1])
+    strewn("totem" edging(17 7 65.2 0.5 0.85 1.15) [1 1 1])

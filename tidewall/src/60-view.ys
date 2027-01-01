@@ -26,35 +26,29 @@ defshader ground(uv color):
   p =: world-pos.xz
   a =: noise2(p * 0.13)
   b =: noise2(p * 0.9)
-  c =: noise2(p * 5)
-  dust =: mix(vec3(0.10 0.078 0.056) vec3(0.20 0.155 0.105) ((a * 0.6) + (b * 0.3) + (c * 0.2)))
+  # Cracks and pebbles, and the same once more, larger and turned, so that the tiles don't show.
+  grain =: image-repeat("land" (p / 15)).r
+  wide =: image-repeat("land" (vec2((p.y + (p.x * 0.3)) (p.x - (p.y * 0.3))) / 37)).r
+  relief =: (grain - 0.21) * 2.6
+  c =: saturate(grain * 2.2)
+  dust =: mix(vec3(0.115 0.083 0.056) vec3(0.225 0.165 0.105) ((a * 0.75) + (b * 0.3)))
+  # Paler sand in drifts, and a darker, trodden strip along the wall.
+  drift =: smoothstep(0.52 0.78 (noise2(vec2((p.x * 0.05) (p.y * 0.11)) + 7) + (0.18 * b)))
+  dust =: mix(dust vec3(0.30 0.215 0.13) (drift * 0.55))
+  trodden =: smoothstep(-9 -1 (p.y + (3 * b)))
+  dust =: mix(dust vec3(0.10 0.078 0.06) (trodden * 0.6))
+  dust =: dust * (1 + (relief * mix(0.95 0.45 drift))) * (0.72 + (wide * 1.3))
   at =: vec2(((p.x + 64) / 128) ((p.y + 128) / 128))
   on =: step(abs(p.x) 64) * step(-128 p.y) * step(p.y 0)
   s =: image("scorch" clamp(at 0 1)) * on
   # Bare rock along the edge.
   bare =: smoothstep(62.5 65.5 (abs(p.x) + (2.2 * (b - 0.5))))
-  dust =: mix(dust (vec3(0.27 0.19 0.125) * (0.55 + (0.7 * c))) bare)
+  dust =: mix(dust (vec3(0.27 0.18 0.115) * (0.45 + (2.3 * image-repeat("land" (p.yx / vec2(9 5))).g))) bare)
   dust =: dust * (1 - (0.75 * smoothstep(65.4 67.4 (abs(p.x) + (1.6 * (c - 0.5))))))
-  mud =: mix(dust vec3(0.10 0.115 0.035) (s.g * (0.35 + (0.5 * b))))
+  mud =: mix(dust (vec3(0.10 0.115 0.035) * (1 + relief)) (s.g * (0.35 + (0.5 * b))))
   burnt =: mix(mud vec3(0.02 0.016 0.014) (s.r * (0.45 + (0.5 * c))))
   haze =: smoothstep(45 150 distance(world-pos cam-pos))
   =>: vec4(mix((burnt * (scene-light * 1.0)) vec3(0.52 0.27 0.17) haze) 1)
-
-# ---- the rocks ----
-
-defshader-vertex rock(pos):
-  seed =: param(float each)
-  n =: (noise3((world-normal * 1.7) + vec3(seed 0 0)) * 0.6) + (noise3((world-normal * 5) + vec3(0 seed 0)) * 0.25)
-  =>: pos + (world-normal * ((n - 0.45) * 3.2))
-defshader rock(uv color):
-  p =: world-pos
-  band =: noise(((p.y * 1.6) + (noise2(p.xz * 0.5) * 2)))
-  c =: mix(vec3(0.022 0.03 0.04) vec3(0.06 0.075 0.09) ((band * 0.6) + (noise3(p * 2.4) * 0.5)))
-  haze =: smoothstep(45 150 distance(world-pos cam-pos))
-  # Dark at the foot, and those in the gap fade into it.
-  foot =: if((p.y < -2) smoothstep(-34 -2 p.y) smoothstep(-1.5 2.5 p.y))
-  =>: vec4(mix((c * scene-light * foot) vec3(0.52 0.27 0.17) haze) 1)
-CRAGS =: hash-map("meshes" vec(mapcat(\(vector(_.0 (_.2 * 0.35) _.1)) ROCKS)) "mesh" "sphere" "scales" vec(mapcat(\(vector((_.2 * 1.85) (_.2 * 2.3) (_.2 * 1.85))) ROCKS)) "shader" "rock" "params" hash-map("seed" mapv(\((_.0 * 1.3)) ROCKS)))
 
 # ---- fire ----
 
@@ -144,18 +138,45 @@ defn beam-draw(s):
 
 # ---- the wall and what is behind it ----
 
-WALL-H =: 3.4
-defn blocks(at size color): hash-map("meshes" vec(apply(concat at)) "mesh" "cube" "scales" vec(apply(concat size)) "color" color)
-TEETH =: mapv(\(vector((-66 + (_ * 2.2)) (WALL-H + 0.35) 0.6)) range(61))
-TOWERS =: mapv(\(vector((-64 + (_ * 16)) 2.6 1.4)) range(9))
-HOUSES =: mapv(\(let([h (1.5 + (3 * rnd01((_ + 9))))] vector(vector((-70 + (_ * 2.9)) (h / 2) (6.5 + (7 * rnd01((_ + 40))))) vector((1.8 + rnd01(_)) h (1.8 + rnd01((_ + 70))))))) range(48))
+# Its parts come from tools/wall_parts.ys: eight runs of 16 with a tower at each end, and a gun's foot in the middle of each.
+
+defn wall-part(name at): hash-map("meshes" vec(apply(concat at)) "mesh" str("wall-" name) "texture" "skin-rock" "repeat" true "filter" "linear")
+TOWERS =: mapv(\(-64 + (_ * 16)) range(9))
+HOUSES =: mapv(\(let([w (2.4 + (1.2 * rnd01(_)))] vector(vector((-70 + (_ * 2.9)) 0 (7.0 + (7 * rnd01((_ + 40))))) vector(w (1.9 + (2 * rnd01((_ + 9)))) (2.2 + rnd01((_ + 70))))))) range(48))
+
+# What burns or shines in the wall is drawn once more, unlit: a glow [x y z] with its size.
+GLOWS =:
+  vec:
+    concat:
+      mapcat(\(vector(vector(vector((_ - 2.55) 4.98 2.35) [0.19 0.21 0.3]) vector(vector((_ + 7.9) 4.98 2.35) [0.19 0.21 0.3]) vector(vector((_ + 0.4) 2.2 2.61) [0.5 0.1 0.13]))) mapv(\(-56 + (_ * 16)) range(8)))
+      mapv(\(vector(vector(_ 3.75 2.98) [0.9 0.3 0.13])) TOWERS)
+      mapcat(\(let([at _.0 size _.1] mapv(fn([side] vector(vector((at.0 + (side * 0.24 * size.0)) (0.76 * size.1) (at.2 - (0.5 * size.2))) vector((0.24 * size.0) (0.18 * size.1) (0.09 * size.2)))) [-1 1]))) HOUSES)
+
+# The city's flag, which hangs from each tower's mast and moves in the wind.
+defn flag-mesh():
+  at =: \(vector((0.25 + (0.16 * _1)) (8.5 - (0.3 * _2)) 0.2))
+  spots =: vec(for([j range(8) i range(10)] vector(i j)))
+  =>: hash-map("mesh-make" "flag" "positions" vec(mapcat(\(at(_.0 _.1)) spots)) "normals" vec(mapcat(\(do(_ [0 0.2 0.98])) spots)) "uvs" vec(mapcat(\(vector((_.0 / 9) (_.1 / 7))) spots)) "indices" quads(8 10 false))
+defshader-vertex flag(pos):
+  # The lower it hangs, the more it moves, and no two alike.
+  w =: pos.y - 8.5
+  t =: (time * 2.4) + (w * 2.2)
+  =>: pos + vec3((sin(t) * w * 0.05) 0 ((sin(((t * 1.3) + (pos.x * 2.5))) * w * 0.13) + (w * 0.05)))
+defshader flag(uv color):
+  edge =: step(0.07 uv.x) * step(uv.x 0.93) * step(uv.y (0.86 + (0.1 * abs((uv.x * 2) - 1))))
+  d =: distance(vec2((uv.x * 1.44) (uv.y * 2.1)) vec2(0.72 0.85))
+  mark =: ((1 - smoothstep(0.42 0.44 d)) * smoothstep(0.24 0.26 d)) + (1 - smoothstep(0.11 0.13 d))
+  worn =: 0.75 + (0.35 * noise2(uv * vec2(9 14)))
+  c =: mix(mix(vec3(0.5 0.42 0.28) vec3(0.5 0.13 0.03) edge) vec3(0.62 0.53 0.36) mark)
+  =>: vec4((c * worn) 1)
 CITY =:
   vector:
-    hash-map("mesh" "cube" "pos" vector(0 (WALL-H / 2) 1.4) "scale" vector(136 WALL-H 2.2) "color" "#5b5048")
-    blocks(TEETH mapv(\(do(_ [1.1 0.8 0.6])) TEETH) "#6a5d52")
-    blocks(TOWERS mapv(\(do(_ [2.6 5.2 3])) TOWERS) "#4d443e")
-    blocks(mapv(first HOUSES) mapv(second HOUSES) "#3b3533")
-    hash-map("meshes" vec(mapcat(\(vector(_.0.0 (_.0.1 * 1.3) (_.0.2 - ((_.1.2 / 2) + 0.02)))) HOUSES)) "mesh" "cube" "scale" [0.5 0.3 0.05] "color" [2.6 1.5 0.5] "unlit" true)
+    hash-map("meshes" vec(mapcat(\(vector(_ 0 1.4)) TOWERS)) "mesh" "flag" "shader" "flag")
+    wall-part("run" mapv(\(vector((-56 + (_ * 16)) 0 1.4)) range(8)))
+    assoc(wall-part("run" [[-67 0 1.4] [67 0 1.4]]) "scale" [0.26 1 1])
+    wall-part("tower" mapv(\(vector(_ 0 1.4)) TOWERS))
+    assoc(wall-part("house" mapv(first HOUSES)) "scales" vec(mapcat(second HOUSES)))
+    hash-map("meshes" vec(mapcat(first GLOWS)) "mesh" "cube" "scales" vec(mapcat(second GLOWS)) "color" [2.6 1.5 0.5] "unlit" true)
 # Three ridges, one behind the other, on one upright sheet: the farther, the paler.
 defshader-fn ridge(x k): (noise((x * 5) + k) * 0.5) + (noise((x * 13) + k) * 0.28) + (noise((x * 41) + k) * 0.12) + (noise((x * 120) + k) * 0.05)
 defshader hills(uv color):
@@ -170,7 +191,7 @@ HILLS =:: {mesh: plane, pos: [0, 20, -190], rot: [1.5708, 0, 0], scale: [700, 1,
 
 defn tower-guns(s):
   n =: towers-of(s.levels.towers)
-  =>: if((n == 0) [] vector(hash-map("meshes" vec(mapcat(\(vector(tower-x(nth([3 4 2 5 1 6 0 7] _)) 5.7 1)) range(n))) "mesh" "cylinder" "rot" [-0.8 0 0] "scale" [0.8 2.2 0.8] "color" "#8a8f98")))
+  =>: if((n == 0) [] vector(wall-part("gun" mapv(\(vector(tower-x(nth([3 4 2 5 1 6 0 7] _)) 4.4 1.45)) range(n)))))
 
 # ---- the camera ----
 
@@ -190,7 +211,7 @@ defn goal-mark(s): if(s.goal vector(hash-map("mesh" "plane" "pos" vector(s.goal.
 
 defn field(s dt):
   m =: s.mech
-  world =: vec(concat(vector(camera(s) SUN HILLS CRAGS) LAND CITY tower-guns(s) draw-mech(m) draw-minis(s) draw-foes(s) draw-forts(s) fire-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
+  world =: vec(concat(vector(camera(s) SUN HILLS) CRAGS LITTER LAND CITY tower-guns(s) draw-mech(m) draw-minis(s) draw-foes(s) draw-forts(s) fire-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
              draw-tide(s.tide camera(s).camera3d) goal-mark(s) beam-draw(s) mapv(shell-draw s.shells) boom-draws(s) lamps(s)))
   =>: concat(tide-canvas(s.tide dt) vector(scorch-canvas(s.tide)) show-scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}} s.pixels))
 

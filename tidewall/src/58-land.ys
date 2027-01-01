@@ -9,7 +9,7 @@ defn rim-z(k): 44 - (4.0 * k)
 defn rim(side k): 66.2 + (3.4 * rnd01(((k * 1.7) + (side * 31)))) + (1.6 * clojure::math/sin((k * 0.7) + side)) + if((k < 14) 3 0)
 
 # The side of it, from the rim down: how far out of the rim, and how deep.
-LEDGES =:: [[0, 0], [0.9, -4], [-0.6, -9], [2.2, -20], [1.4, -34], [6, -60]]
+LEDGES =:: [[0, 0], [0.5, -1.6], [-0.5, -2.2], [0.4, -5], [1.8, -5.6], [1.2, -10], [3.2, -11], [2.4, -20], [4.6, -21.5], [3.8, -34], [7, -60]]
 defn ledge(side k i):
   l =: nth(LEDGES i)
   rough =: if((i == 0) 0 (2.2 * (rnd01((k * 3.1) + (i * 7.7) + (side * 11)) - 0.5)))
@@ -18,11 +18,10 @@ defn ledge(side k i):
 defn quads(rows cols out):
   =>: vec(mapcat(fn([k] mapcat(\(let([a ((k * cols) + _) b (a + cols)] if(out [a b (b + 1) a (b + 1) (a + 1)] [a (b + 1) b a (a + 1) (b + 1)]))) range((cols - 1)))) range((rows - 1))))
 defn cliff-mesh(name side):
-  n =: count(LEDGES)
-  =>: hash-map("mesh-make" name
-        "positions" vec(mapcat(fn([k] mapcat(partial(ledge side k) range(n))) range(LAND-ROWS)))
-        "normals" vec(mapcat(fn([k] mapcat(\(vector((side * 0.94) 0.12 (0.7 * (rnd01((k + (_ * 5.3))) - 0.5)))) range(n))) range(LAND-ROWS)))
-        "indices" quads(LAND-ROWS n (side < 0)))
+  grey =: \(let([t (0.75 + (0.45 * rnd01(((_1 * 3.3) + (_2 * 11) + side))))] vector(t t t)))
+  one =: fn([k i] let([a ledge(side k i) b ledge(side k (i + 1)) c ledge(side (k + 1) i) d ledge(side (k + 1) (i + 1)) rgb grey(k i)]
+                    if((side < 0) vector(vector(a c b rgb) vector(b c d rgb)) vector(vector(a b c rgb) vector(b d c rgb)))))
+  =>: facets(name vec(mapcat(fn([k] mapcat(partial(one k) range((count(LEDGES) - 1)))) range((LAND-ROWS - 1)))))
 defn land-meshes():
   =>: vector(
         cliff-mesh("cliff-left" -1)
@@ -34,12 +33,12 @@ defn land-meshes():
 
 defshader cliff(uv color):
   p =: world-pos
-  band =: noise(((p.y * 0.7) + (noise2(p.xz * 0.25) * 2.5)))
-  crack =: noise2(vec2((p.z * 1.3) (p.y * 0.35)))
-  c =: mix(vec3(0.05 0.034 0.026) vec3(0.17 0.105 0.068) ((band * 0.65) + (crack * 0.45)))
+  grain =: image-repeat("land" vec2((p.z / 13) (p.y / 9))).g
+  fine =: image-repeat("land" vec2((p.z / 4.3) (p.y / 3.3))).g
+  c =: mix(vec3(0.05 0.03 0.022) vec3(0.21 0.14 0.095) saturate((((grain * 0.75) + (fine * 0.55)) - 0.12))) * color.rgb
   deep =: smoothstep(-2 -48 p.y)
   haze =: max(smoothstep(45 150 distance(p cam-pos)) (deep * 0.9))
-  =>: vec4(mix((c * scene-light * 0.42) mix(vec3(0.52 0.27 0.17) vec3(0.09 0.05 0.05) deep) haze) 1)
+  =>: vec4(mix((c * scene-light * 0.6) mix(vec3(0.52 0.27 0.17) vec3(0.09 0.05 0.05) deep) haze) 1)
 defshader abyss(uv color):
   p =: world-pos.xz
   far =: smoothstep(110 300 distance(world-pos cam-pos))
@@ -50,6 +49,7 @@ defshader haze(uv color): vec4(vec3(0.52 0.27 0.17) 1)
 
 # Spires that the land has lost, out in the gap: x y z, and how thick and how high.
 SPIRES =: mapv(\(let([side if(even?(_) 1 -1) w (5 + (6 * rnd01((_ + 3))))] vector((side * (84 + (44 * rnd01((_ + 20))))) (-38 + (12 * rnd01((_ + 60)))) (6 - (_ * 9)) w (28 + (8 * rnd01((_ + 80))))))) range(22))
+defn spires(kind): assoc(strewn(str("spire-" kind) mapv(\(vector(vector(_.0 (_.1 - _.4) _.2) vector((_.3 * 1.15) (_.4 * 2) (_.3 * 1.15)) _.0)) keep-indexed(\(if((mod(quot(_1 2) 2) == kind) _2)) SPIRES)) [1 1 1]) "shader" "rock")
 # The last sheet but one is the haze under the ridges, where the gap would meet the sky.
 LAND =:
   vector:
@@ -58,4 +58,5 @@ LAND =:
     hash-map("meshes" [0 0 0] "mesh" "cliff-right" "shader" "cliff")
     hash-map("mesh" "plane" "pos" [0 -58 -60] "scale" 700 "shader" "abyss" "unlit" true)
     hash-map("mesh" "plane" "pos" [0 -30 -200] "rot" [1.5708 0 0] "scale" [900 1 66] "shader" "haze" "unlit" true)
-    hash-map("meshes" vec(mapcat(\(vector(_.0 _.1 _.2)) SPIRES)) "mesh" "sphere" "scales" vec(mapcat(\(vector((_.3 * 2) (_.4 * 2) (_.3 * 2))) SPIRES)) "shader" "rock" "params" hash-map("seed" mapv(\((_.0 * 0.37)) SPIRES)))
+    spires(0)
+    spires(1)
