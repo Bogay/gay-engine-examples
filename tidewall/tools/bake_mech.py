@@ -7,7 +7,7 @@ import json, struct, sys
 
 NAMES = {'hull-box-rock': 'mech-hull', 'torso-box-rock': 'mech-torso', 'arm-up-rock': 'mech-arm', 'arm-cannon-rock': 'mech-cannon',
          'foot-heavy-rock': 'mech-foot', 'thigh-heavy-rock': 'mech-thigh', 'shin-heavy-rock': 'mech-shin',
-         **{n: n for n in ('mini-pod', 'mini-gun', 'mini-thigh', 'mini-shin', 'mini-foot', 'wall-run', 'wall-tower', 'wall-gun', 'wall-fort', 'wall-house')}}
+         **{n: n for n in ('mini-pod', 'mini-gun', 'mini-thigh', 'mini-shin', 'mini-foot', 'wall-run', 'wall-tower', 'wall-gun', 'wall-fort')}}
 
 
 def lin(c):

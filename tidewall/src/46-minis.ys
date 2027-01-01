@@ -52,7 +52,6 @@ defn minis(s dt):
 # Few shapes, so that it can't be taken for the big one: a round body with an eye, one barrel on top and two thin legs. The
 # plates, joints, bolts and hoses on them are the big one's (tools/mini_parts.ys), and so is the skin.
 
-SHRINK =: m4-scale(vector(MINI MINI MINI))
 # The middle of the body, and where its barrel starts and ends in the body's own axes.
 SEAT =: 4.1
 GUN-BACK =:: [0, 2.0, -0.9]
@@ -62,7 +61,24 @@ MINI-ANKLE =: 0.5
 
 defn pod-mat(m): m4-compose(vector(m.x (SEAT + m.dip) m.z) vector((m.lift * -0.2) m.aim m.roll) 1)
 defn mini-tip(m): m4-apply(pod-mat(m) v3(GUN-TIP.0 GUN-TIP.1 GUN-TIP.2))
-defn mini-part(name at): assoc(part(name at) "mesh" str("mini-" name))
+
+# The turn of a matrix without a scale, as a quaternion. The largest of the four is worked out first, so nothing is
+# divided by next to nothing.
+defn turn-of(m):
+  a =: m.0
+  b =: m.5
+  c =: m.10
+  w =: 1 + a + b + c
+  x =: (1 + a) - (b + c)
+  y =: (1 + b) - (a + c)
+  z =: (1 + c) - (a + b)
+  top =: max(w x y z)
+  k =: 0.5 / sqrt(top)
+  =>: cond(
+        (top == w) vector(((m.6 - m.9) * k) ((m.8 - m.2) * k) ((m.1 - m.4) * k) (w * k))
+        (top == x) vector((x * k) ((m.1 + m.4) * k) ((m.8 + m.2) * k) ((m.6 - m.9) * k))
+        (top == y) vector(((m.1 + m.4) * k) (y * k) ((m.6 + m.9) * k) ((m.8 - m.2) * k))
+        true vector(((m.8 + m.2) * k) ((m.6 + m.9) * k) (z * k) ((m.1 - m.4) * k)))
 
 defn mini-leg(m mat i):
   s =: if((i == 0) -1 1)
@@ -72,16 +88,26 @@ defn mini-leg(m mat i):
   front =: turn2(m.yaw 0 1)
   # The knee points back, as a bird's does.
   leg =: ik-two-bone-3d(hip ankle 2.3 2.3 v3((- front.0) 0 (- front.1)))
-  =>: vector(mini-part("thigh" m4-along(hip leg.joint leg.side)) mini-part("shin" m4-along(leg.joint ankle leg.side)) mini-part("foot" m4-compose(foot vector(0 m.yaw 0) 1)))
+  =>: vector(m4-along(hip leg.joint leg.side) m4-along(leg.joint ankle leg.side) m4-compose(foot vector(0 m.yaw 0) 1))
 
-defn draw-mini(m):
+# Where the parts of one are, as [place turn]: body, eye, barrel, and thigh, shin and foot of each leg.
+defkernel mini-pose(m):
   mat =: pod-mat(m)
   # A shot pushes the whole barrel back.
   push =: 0.9 * (m.kick.0 + m.kick.1)
-  at-gun =: \(m4-apply(mat v3(_.0 _.1 (_.2 - push))))
-  eye =: hash-map("mesh" "sphere" "matrix" m4-mul(mat m4-compose([0 0.8 1.98] [0 0 0] [1.15 1.15 0.6])) "color" [0.5 2.6 3.2] "unlit" true)
-  =>: vec(concat(
-        vector(mini-part("pod" mat) eye mini-part("gun" m4-along(at-gun(GUN-BACK) at-gun(GUN-TIP) m4-apply-dir(mat [1 0 0]))))
-        mini-leg(m mat 0) mini-leg(m mat 1)))
+  from =: m4-apply(mat v3(GUN-BACK.0 GUN-BACK.1 (GUN-BACK.2 - push)))
+  to =: m4-apply(mat v3(GUN-TIP.0 GUN-TIP.1 (GUN-TIP.2 - push)))
+  a =: mini-leg(m mat 0)
+  b =: mini-leg(m mat 1)
+  put =: \(vector(v3-scale(v3(_.12 _.13 _.14) MINI) turn-of(_)))
+  =>: vector(put(mat) vector(v3-scale(m4-apply(mat v3(0 0.8 1.98)) MINI) turn-of(mat)) put(m4-along(from to m4-apply-dir(mat [1 0 0]))) put(a.0) put(a.1) put(a.2) put(b.0) put(b.1) put(b.2))
 
-defn draw-minis(s): mapcat(\(mapv(fn([p] assoc(p "matrix" m4-mul(SHRINK p.matrix))) draw-mini(_))) (s.minis || []))
+# All of them at once, one command for each part.
+defn mini-batch(poses name ks):
+  all =: vec(mapcat(fn([p] mapv(\(nth(p _)) ks)) poses))
+  =>: hash-map("meshes" vec(mapcat(first all)) "rots" vec(mapcat(second all)) "mesh" str("mini-" name) "scale" MINI "texture" "skin-rock" "repeat" true "filter" "linear")
+defn draw-minis(s):
+  poses =: mapv(mini-pose (s.minis || []))
+  =>: if(empty?(poses) [] vector(
+        mini-batch(poses "pod" [0]) mini-batch(poses "gun" [2]) mini-batch(poses "thigh" [3 6]) mini-batch(poses "shin" [4 7]) mini-batch(poses "foot" [5 8])
+        hash-map("meshes" vec(mapcat(\(_.1.0) poses)) "rots" vec(mapcat(\(_.1.1) poses)) "mesh" "sphere" "scale" v3-scale([1.15 1.15 0.6] MINI) "color" [0.5 2.6 3.2] "unlit" true)))
