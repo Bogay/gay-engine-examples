@@ -20,7 +20,7 @@ launcher instead of a window of its own, and keeps its saves in the page's stora
 
 ```bash
 gatehouse/make-shelf.sh out/shelf             # pack four games here into a static shelf
-python3 -m http.server 8787 -d out/shelf &   # any web server is a shelf
+gay server static out/shelf &                 # any web server is a shelf
 gay run gatehouse                             # or --server shelf=https://your.host/path
 ```
 

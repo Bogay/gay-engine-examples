@@ -4,7 +4,7 @@
 # beside them, a static shelf any web server can serve:
 #
 #   gatehouse/make-shelf.sh out/shelf
-#   python3 -m http.server 8787 -d out/shelf &
+#   gay server static out/shelf &
 #   gay run gatehouse                       # its default shelf is localhost:8787
 #
 # --sign signs them with the key of their ids' domain, the examples' website
