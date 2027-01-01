@@ -1,0 +1,101 @@
+!ys-0
+
+# The small machine goes by train. The last car is flat and carries it as the wagons carry their loads: a field lifts it off the ground, over the edge
+# and on to the deck, and sets it down again where it is going. There are two such places (PADS): one by the yard's platform, and one by the gate of
+# the wild land (src/39-wilds.ys). Who stands on one calls the train with E. It comes at once, goes straight to the other place, and nobody gets out on the way.
+#
+# s.haul is nil, or "do" what happens now ("wait" for the train, "up" on to the car, "ride", "down" from it), "from" and "to" which pads, "t" from 0 to 1.
+
+FLAT =: 9
+DECK-HIGH =: 1.3
+# How far from the middle of the line a pad lies: the rails' bank ends before it.
+PAD-OFF =: 8.4
+PAD-R =: 2
+LOADS-IN =: 3.4
+# How far off the ground the field holds it on its way over the edge.
+HELD-HIGH =: 2.5
+
+# The flat car's place at halt n, and the pad beside it, on the side of the towns in the yard and on the other by the wild land.
+defn pad-of(id n side):
+  c =: car-at(vec(repeat(TIES 0)) (get(HALTS n) - get-in(CARS [FLAT 0])) get-in(CARS [FLAT 1]) nil 1)
+  q =: turn2(c.3 (side * PAD-OFF) 0)
+  =>: hash-map("id" id "halt" n "x" (c.0 + q.0) "z" (c.2 + q.1) "yaw" c.3 "side" side)
+PADS =: vector(pad-of("yard" 0 1) pad-of("ridge" RIDGE-HALT -1))
+defn pad-far(x z i): let([p get(PADS i)] hyp((x - p.x) (z - p.z)))
+defn pad-near(x z): if((pad-far(x z 0) < pad-far(x z 1)) 0 1)
+# Places behind the houses where a machine may have been left (src/30-gait.ys).
+defn on-stop?(x z): let([e stop-ends(x z)] ((z > 50) && (x >= e.0) && (x <= e.1) && (z >= e.2) && (z <= e.3)))
+
+# It is in the field or on the car, and its legs do nothing.
+defn hauled?(s): boolean((s.haul && (s.haul.do != "wait")))
+defn on-pad?(s):
+  m =: first(s.mechs)
+  =>: worker?(m) && not(s.crew) && not(m.down) && not(hauled?(s)) && (pad-far(m.x m.z pad-near(m.x m.z)) < PAD-R)
+
+# ---- what the train does for it (src/75-rail.ys) ----
+
+# The halt that it is to come to, or nil.
+defn haul-stop(s): let([h s.haul] if(h get-in(PADS [if(((h.do == "wait") || (h.do == "up")) h.from h.to) "halt"]) nil))
+# It stands at another halt than that, and no load hangs on the crane there.
+defn called-off?(s r): let([to haul-stop(s)] boolean((to && (to != r.to) && nil?(get-in(r.cranes [r.to "job"])))))
+defn held-by-haul?(s r): haul-stop(s) == r.to
+
+# ---- told ----
+
+# Whatever it was told before, or is told on the way, is forgotten: it would walk off the place with it.
+defn told-nothing(s): assoc(no-jobs(s) "crane" assoc(s.crane "order" nil "job" nil))
+
+defn haul-told(s ui in):
+  =>: cond(
+        not(on-pad?(s) && asked?(ui in "haul" "e")) s
+        s.haul assoc(s "haul" nil)
+        true let([m first(s.mechs) i pad-near(m.x m.z)] assoc(told-nothing(s) "haul" hash-map("do" "wait" "from" i "to" (1 - i) "t" 0) "auto" false "throttle" 0 "manual" false)))
+# On the way one only looks round.
+defn haul-keys(s in): if(hauled?(s) assoc(in "pressed" select-keys(in.pressed ["v" "f"])) in)
+# Seconds until the train is there.
+defn haul-due(s): let([r s.rail gap line-ahead(r get(HALTS haul-stop(s)))] if((r.stand && (r.to == haul-stop(s))) 0 (3 + (gap / 27))))
+
+# ---- carried ----
+
+# Where it is, [x y z yaw], with the car c and its own place on the ground, k of the way from the one to the other.
+defn haul-at(s h k):
+  c =: get(s.rail.cars FLAT)
+  top =: on-car(c 0 DECK-HIGH 0)
+  a =: h.at
+  low =: ground(s.heights a.0 a.1)
+  over =: smooth(((k - 0.25) / 0.5))
+  lift =: HELD-HIGH * smooth((k / 0.3)) * smooth(((1 - k) / 0.3))
+  =>: vector(lerp(a.0 top.0 over) (lerp(low top.1 over) + lift) lerp(a.1 top.2 over) (a.2 + (wrap-angle(along-car(c h) - a.2) * over)))
+# Which way it stands on the car: forward or back, whatever is the smaller turn.
+defn along-car(c h): c.3 + if((abs(wrap-angle(c.3 - h.at.2)) > 1.5708) 3.14159265 0)
+# Put there, still and on a level deck. Who sits in it goes round with it.
+defn put-held(s p):
+  m =: first(s.mechs)
+  turn =: wrap-angle(p.3 - m.yaw)
+  s2 =: assoc(told-nothing(s) "mechs" assoc(s.mechs 0 set-in-dock(m p.0 p.2 p.3 {"deck" p.1})) "throttle" 0)
+  s2 =: if(s.pilot assoc(s2 "pilot" assoc(s.pilot "yaw" (s.pilot.yaw + turn) "to" vector((s.pilot.to.0 + turn) s.pilot.to.1))) s2)
+  =>: if((s.haul.do == "ride") assoc-in(s2 ["cam" "yaw"] (s.cam.yaw + turn)) s2)
+defn put-down(s i yaw): let([p get(PADS i)] assoc(s "haul" nil "mechs" assoc(s.mechs 0 set-in-dock(first(s.mechs) p.x p.z yaw s.heights))))
+
+# A tick later: [state sounds...]. A train that leaves the line takes nobody with it: the field sets the machine down at the nearer end.
+defn step-haul(s dt):
+  h =: s.haul
+  r =: s.rail
+  m =: first(s.mechs)
+  here =: h && r.stand && not(r.off) && (r.to == haul-stop(s))
+  hum =: hash-map("sound" "lift-on" "volume" 0.5 "pitch" 0.8)
+  if nil?(h):
+    then: vector(s)
+    else:
+      t =: min(1 (h.t + (dt / LOADS-IN)))
+      moved =: assoc(h "t" t)
+      =>: cond(
+            (h.do == "wait") cond(
+              not(on-pad?(s)) vector(assoc(s "haul" nil))
+              here vector(assoc(told-nothing(s) "haul" assoc(h "do" "up" "t" 0 "at" vector(m.x m.z m.yaw))) hum)
+              true vector(s))
+            r.off vector(put-down(s pad-near(m.x m.z) m.yaw))
+            (h.do == "up") vector(put-held(assoc(s "haul" if((t >= 1) assoc(h "do" "ride" "t" 0) moved)) haul-at(s h t)))
+            (h.do == "down") if((t >= 1) vector(put-down(s h.to h.at.2) hash-map("sound" "thump" "volume" 0.4)) vector(put-held(assoc(s "haul" moved) haul-at(s h (1 - t)))))
+            here let([p get(PADS h.to)] vector(put-held(assoc(s "haul" assoc(h "do" "down" "t" 0 "at" vector(p.x p.z along-car(get(r.cars FLAT) h)))) haul-at(s h 1)) hum))
+            true vector(put-held(s haul-at(s h 1))))

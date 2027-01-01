@@ -1,25 +1,30 @@
 !ys-0
 
-# The train that goes round the three towns: an engine, a guard with a gun, six wagons and a car for people (src/99-ride.ys), on the line of src/32-tracks.ys.
+# The train that goes round the three towns: an engine, a guard with a gun, six wagons, a car for people (src/99-ride.ys) and a flat one for a small
+# machine (src/99-haul.ys), on the line of src/32-tracks.ys.
 # At a town a crane rides along the wagons and works through them by the rule that the trucks have (drops? and takes? in
 # src/73-trade.ys): what is wanted there comes off, and what is made there goes on. The crane has no animation beside its work: a
 # load is in the wagon, on the hook or on the ground because the crane is that far.
 # Shells break the rails. The train stops before a gap when it sees it in time, and leaves the line when it doesn't.
 
 TOP =: 23
-# The middle of each: the engine, the guard, the wagons, the car for people, back from the front; and half of the way between its bogies.
-CARS =:: [[10.5, 5.5], [28.5, 4.2], [44, 5], [60, 5], [76, 5], [92, 5], [108, 5], [124, 5], [140, 6.5]]
+EXPRESS =: 34
+# The middle of each: the engine, the guard, the wagons, the car for people, the flat one, back from the front; and half of the way between its bogies.
+CARS =:: [[10.5, 5.5], [28.5, 4.2], [44, 5], [60, 5], [76, 5], [92, 5], [108, 5], [124, 5], [140, 6.5], [156, 5]]
 BAYS =: 6
-TAIL =: 149
-CAR-HP =:: [14, 12, 8, 8, 8, 8, 8, 8, 10]
-# Where the front stops at each town, along the line.
-HALTS =: mapv((fn [i] let([t get(TOWNS i).at k apply(min-key \(let([p get(RAILS _)] hyp((p.0 - t.0) (p.1 - t.1)))) range(TIES))] ((k * (LOOP / TIES)) + get([65 50 20] i)))) range(3))
+TAIL =: 164
+CAR-HP =:: [14, 12, 8, 8, 8, 8, 8, 8, 10, 10]
+# Which of the places in a list lies nearest to p.
+defn nearest-of(list p): apply(min-key \(let([q get(list _)] hyp((q.0 - p.0) (q.1 - p.1)))) range(count(list)))
+# Where the front stops at each town, along the line. The last is no town: the flat car stands by the wild land then, and the train only stops
+# there when it is called (src/99-haul.ys).
+RIDGE-HALT =: 3
+HALTS =: conj(mapv((fn [i] let([t get(TOWNS i).at k apply(min-key \(let([p get(RAILS _)] hyp((p.0 - t.0) (p.1 - t.1)))) range(TIES))] ((k * (LOOP / TIES)) + get([65 50 20] i)))) range(3)) ((nearest-of(RAILS on-map("ridge-stop").at) * (LOOP / TIES)) + 156))
 # Pieces of rail of four metres.
 LENGTHS =: int(LOOP / 4)
 PIECE =: LOOP / LENGTHS
 PIECE-AT =: mapv(\(get(RAILS mod(int((((_ + 0.5) * PIECE * TIES) / LOOP)) TIES))) range(LENGTHS))
 # How far along the line and along the road each crossing is.
-defn nearest-of(list p): apply(min-key \(let([q get(list _)] hyp((q.0 - p.0) (q.1 - p.1)))) range(count(list)))
 GATES =: mapv(\(hash-map("rail" (nearest-of(RAILS _) * (LOOP / TIES)) "road" (nearest-of(ROAD _) * (RING / SPOTS)))) CROSSINGS)
 
 defn new-rail(rough):
@@ -54,7 +59,7 @@ defn gap-under(r): some(\(let([d mod((r.p - ((_ + 0.5) * PIECE)) LOOP)] (d < TAI
 
 defn free-line(s r):
   gaps =: map(\(line-ahead(r ((_ + 0.5) * PIECE)) - 7) keys(r.broken))
-  who =: s.mechs
+  who =: if(hauled?(s) rest(s.mechs) s.mechs)
   near =: filterv(\(hyp((_.x - r.cars.0.0) (_.z - r.cars.0.2)) < 95) who)
   body =: if(empty?(near) [] for([k (range 1 13) :let [q rail-at(r.highs (r.p + (k * 6)))] :when some(\(hyp((_.x - q.0) (_.z - q.2)) < 6.5) near)] ((k * 6) - 9)))
   # A truck that got stuck on a crossing.
@@ -169,13 +174,17 @@ defn step-rail(s dt):
   r1 =: repaired(s if(empty?(new-gaps) r0 laid-line(assoc(r0 "broken" into(r0.broken map(\(vector(_ s.t)) new-gaps))))) dt)
   =>: if(r1.off step-lost(s r1 dt) run-rail(s assoc(r1 "hp" hp) dt))
 
+defn next-halt(here): if((here == RIDGE-HALT) 1 next-town(here 1))
 defn run-rail(s r dt):
+  # A machine that waits for the train, or stands on it, has it go there at once and faster.
+  call =: haul-stop(s)
+  r =: if((call && not(r.stand)) assoc(r "to" call) r)
   gap =: line-ahead(r get(HALTS r.to))
   gap =: if((gap > (LOOP - 5)) 0 gap)
   under =: gap-under(r)
   free =: if((r.stand || under) 0 min(gap free-line(s r)))
-  goal =: min(TOP (sqrt((8 * free)) + if((free > 0.3) 0.6 0)))
-  v =: max(0 (r.v + clamp((goal - r.v) (-8 * dt) (1.7 * dt))))
+  goal =: min(if(call EXPRESS TOP) (sqrt((8 * free)) + if((free > 0.3) 0.6 0)))
+  v =: max(0 (r.v + clamp((goal - r.v) (-8 * dt) (if(call 3.5 1.7) * dt))))
   # What is seen of its work: the pull of a tick, smoothed. The core turns faster with it, the fins open, and floating loads swing.
   pull =: (v - r.v) / max(0.001 dt)
   soft =: min(1 (dt * 2.5))
@@ -188,10 +197,11 @@ defn run-rail(s r dt):
   g =: step-guard(s r dt)
   r2 =: posed-rail(assoc(r "p" mod((r.p + (v * dt)) LOOP) "v" v "gone" gone "work" work "sway" sway "spin" (r.spin + (dt * (0.7 + (7 * work)))) "bars" bars "gun" g.0))
   here =: r2.to
-  w =: if(r.stand step-crane(get(r2.cranes here) here r2.p r2.bays s.trade.stock dt) nil)
-  leaves =: boolean((w && w.3 && may-leave?(s r)))
+  w =: if((r.stand && (here != RIDGE-HALT) && not(called-off?(s r))) step-crane(get(r2.cranes here) here r2.p r2.bays s.trade.stock dt) nil)
+  leaves =: r.stand && not(held-by-haul?(s r)) && boolean(if(w (w.3 && may-leave?(s r)) true))
+  r2 =: if(w assoc(r2 "cranes" assoc(r2.cranes here w.0) "bays" w.1) r2)
   r3 =: cond(
-        w assoc(r2 "cranes" assoc(r2.cranes here w.0) "bays" w.1 "stand" not(leaves) "since" (r.since + dt) "to" if(leaves next-town(here 1) here) "p" if(leaves (r2.p + 0.01) r2.p))
+        r.stand assoc(r2 "stand" not(leaves) "since" (r.since + dt) "to" if(leaves (call || next-halt(here)) here) "p" if(leaves (r2.p + 0.01) r2.p))
         ((gap < 0.8) && (v < 1)) assoc(r2 "stand" true "since" 0 "v" 0)
         true r2)
   lost =: (under && (r.v > 3)) || some(\(_ <= 0) r.hp)
