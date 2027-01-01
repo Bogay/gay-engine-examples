@@ -1,0 +1,51 @@
+!ys-0
+
+# Small mechs that fight by themselves, one from the start and one more for each level of "mini": each keeps a strip of the field, walks to where the
+# tide is thickest there and shoots. They are for the places the player would have to walk to.
+# They walk as the big one does (src/30-mech.ys), in a world of their own that is drawn MINI times as large.
+
+MINI =: 0.45
+MINI-WAIT =: 0.3
+MINI-FAR =: 24
+
+defn strip-of(s i): (((i + 0.5) / max(1 count(s.minis))) - 0.5) * 116
+defn mini-at(m): vector((m.x * MINI) (m.z * MINI))
+defn new-mini(i): assoc(new-mech((((i * 14) - 21) / MINI) (-8 / MINI)) "small" true "wait" (0.12 * i) "spot" [0.0 0.0 -30.0])
+
+# The thickest of some places in its strip, and rather near the wall, where those are that got by the others.
+defn look(s i):
+  wide =: 116.0 / count(s.minis)
+  place =: \(vector((strip-of(s i) + (wide * (rnd01((s.n + (_ * 7.7) + (i * 31))) - 0.5))) 0.0 (-4 - (50 * rnd01(((s.n * 1.3) + (_ * 3.9) + (i * 17)))))))
+  much =: \(heads-near(get(s.tide.ranks slot-at(s.tide.march _.2)) way-at(s.tide.way _.2) lane(_.0) 3.0) * (1.2 + (_.2 / 60)))
+  =>: apply(max-key much mapv(place range(14)))
+
+defn run-mini(s dt i m):
+  m =: if((mod((s.n + (i * 11)) 45) == 0) assoc(m "spot" look(s i)) m)
+  x z =: mini-at(m)
+  # It stops a little before the crowd it shoots at.
+  dx =: m.spot.0 - x
+  dz =: min(-6 (m.spot.2 + 11)) - z
+  far =: hyp(dx dz)
+  way =: if((far < 2) [0 0] vector((dx / far) (dz / far)))
+  m2 =: step-mech(m way v3-scale(m.spot (1 / MINI)) (11 / MINI) dt)
+  free =: beside-rocks((m2.x * MINI) (m2.z * MINI) 1.6)
+  =>: assoc(m2 "x" (free.0 / MINI) "z" (free.1 / MINI) "wait" (m.wait - dt))
+
+defn ready?(m):
+  x z =: mini-at(m)
+  =>: (m.wait <= 0) && (hyp((m.spot.0 - x) (m.spot.2 - z)) < MINI-FAR)
+defn mini-shell(s m):
+  tip =: v3-scale(arm-at(m m.side).tip MINI)
+  =>: hash-map("from" tip "to" m.spot "t" 0.0 "time" 0.3 "r" (3.6 + (0.8 * s.levels.wide)) "harm" harm-of(s.levels.harm) "kind" "mini")
+
+defn minis(s dt):
+  n =: minis-of((s.levels.mini || 0))
+  had =: s.minis || []
+  s =: if((n > count(had)) assoc(s "minis" into(had mapv(new-mini range(count(had) n)))) s)
+  all =: vec(map-indexed(partial(run-mini s dt) s.minis))
+  shells =: mapv(partial(mini-shell s) filter(ready? all))
+  shot =: \(if(ready?(_) assoc(_ "wait" MINI-WAIT "side" (1 - _.side) "kick" assoc(_.kick _.side 0.9)) _))
+  =>: assoc(s "minis" mapv(shot all) "shells" into(s.shells shells))
+
+SHRINK =: m4-scale(vector(MINI MINI MINI))
+defn draw-minis(s): mapcat(\(mapv(fn([p] assoc(p "matrix" m4-mul(SHRINK p.matrix))) draw-mech(_))) (s.minis || []))

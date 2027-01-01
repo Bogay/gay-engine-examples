@@ -29,7 +29,10 @@ A run is fifteen minutes. The horde grows by the clock (`TIDES` in `src/50-play.
 field, and who still stands then has won. The wall can fall twice; the third time the run is lost.
 
 - The shop (`src/40-shop.ys`) sells plain numbers. A price depends on how many things were bought so far.
-- A king that falls makes the next thing in the shop free.
+- A king that falls makes the next thing in the shop free and mends half the city's wall. By itself the wall mends slowly,
+  up to 1% a second with the shop's upgrade (`mend`).
+- Small mechs (`src/46-minis.ys`) keep a strip of the field each: one from the start, up to five.
+- In the last minute the far field fills up again as fast as it is shot empty (`reinforce`).
 - Cards (`src/49-cards.ys`) change how it is played: one of three, at 400, 6,000, 60,000 and 400,000 kills and for each
   king. Only cards for what the player has are dealt, and the first belongs to what is in use. R deals again, three times.
 

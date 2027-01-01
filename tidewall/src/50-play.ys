@@ -132,13 +132,11 @@ defn stomps(s):
 
 # ---- the wall ----
 
-# How much of the whole wall is mended in a second.
-MEND =: 0.02
 defn wall(s dt):
   full =: wall-of-hp(s.levels.wall)
   # Those who were called hit harder: at the end the field is full whatever the horn says.
   came =: (s.tide.landed || 0) * (1 + (0.15 * s.call))
-  mended =: min((full - s.wall) (full * MEND * dt))
+  mended =: min((full - s.wall) (full * mend-of(s.levels.mend) * dt))
   s =: assoc(s "mended" ((s.mended || 0) + (mended / full)) "struck" ((s.struck || 0) + ((came / full) + (beaten(s dt) + (BREACH * (s.breach || 0))))))
   hp =: (s.wall + mended) - (came + (full * (beaten(s dt) + (BREACH * (s.breach || 0)))))
   =>: cond(
@@ -146,6 +144,12 @@ defn wall(s dt):
         (hp > 0) assoc(s "wall" hp "hurt" max((s.hurt - dt) if(((came > (full * 0.004)) || (beaten(s dt) > 0)) 0.4 0)))
         (s.breaks >= (REACTOR + if(has?(s "reactor") 1 0))) assoc(s "wall" 0 "breaks" inc(s.breaks) "shake" 1.6 "lost" (s.lost || hash-map("t" s.t)))
         true note(assoc(s "wall" full "broke" true "foes" filterv(\(_.z < -62) s.foes) "breaks" inc(s.breaks) "call" 0 "shake" 1.6) str("城牆破了！反應爐爆衝清場，還能救 " ((REACTOR + if(has?(s "reactor") 1 0)) - inc(s.breaks)) " 次")))
+
+# ---- the last minute ----
+
+# In the last minute the far part of the field fills up again as fast as it is shot empty, so that the million is there.
+LAST =: 60
+defn last-stand?(s): not(s.stress) && (s.t >= (RUN - LAST)) && (s.t < RUN)
 
 # ---- one tick ----
 
@@ -155,6 +159,7 @@ defn clock(s before):
   =>: cond(
         s.stress s
         now?(RUN) assoc(s "won" hash-map("t" s.t "breaks" s.breaks))
+        now?((RUN - LAST)) note(assoc(s "wall" wall-of-hp(s.levels.wall)) "最後一分鐘！城牆搶修完畢，他們全部壓上來了")
         now?(last(KINGS)) note(assoc(s "foes" conj(s.foes new-foe(s "king"))) "最後三分鐘！滿山滿谷的獸人來了")
         some(now? KINGS) note(assoc(s "foes" conj(s.foes new-foe(s "king"))) "巨獸王來了！打倒牠，下一個升級免費")
         true s)
@@ -187,7 +192,7 @@ defn battle(s0 dt want-sky):
   s =: wall(assoc(s "tide" if(s.fill assoc(tide "landed" 0.0) tide) "fill" false) dt)
   w =: shoot(s dt)
   s =: assoc(catch-fire(w.0 if(w.0.burning w.1 [])) "quick" if((count(w.0.mech.landed) > 0) 1.0 max(0 (w.0.quick - dt))))
-  s =: towers(s dt)
+  s =: minis(towers(s dt) dt)
   h =: wall-fires(s)
   s =: h.0
   q =: kegs(sappers(assoc(s "breach" 0)) dt)
@@ -206,6 +211,7 @@ defn battle(s0 dt want-sky):
   # Kills a second, over about the last second.
   rate =: s.rate + (((won / dt) - s.rate) * min(1 (dt * 1.2)))
   s2 =: assoc(s "tide" tide "by" if(s.broke s.by merge-with(+ s.by tide.by)) "fear" if(s.broke s.fear afraid(s.fear tide.blasts won)) "broke" false "kills" (s.kills + won) "gold" (s.gold + ((won + if((has?(s "edge") && not(s.broke)) (2 * tide.edge) 0)) * bounty-of(s.levels.bounty) * worth-of(s))) "rate" rate "best" max(s.best tide.alive))
+  s2 =: assoc(s2 "tide" if(last-stand?(s2) reinforce(s2.tide) s2.tide))
   =>: cards-due(news(cheer(clock(s2 s0.t) s.kills) s.kills) s.kills)
 
 # ---- it plays by itself (F9): for the clips and for tuning the prices ----
