@@ -55,11 +55,11 @@ tint = np.random.default_rng(3).random(who.max() + 1)[who]
 ground = 0.5 + lit(h, 0.28) + lit(stones, 0.16) + (stones > 0) * 0.07 + (noise(20, 250, slope=0.4) - 0.5) * 0.35 + (tint - 0.5) * 0.1 * where
 ground -= (1 - plates) * where * 0.3
 
-bands = noise(6, 90, stretch=14, slope=0.7)             # long across, short down
+bands = noise(5, 70, stretch=6, slope=0.9)              # long across, short down
 ledge = np.clip((np.abs(noise(4, 40, stretch=10) - 0.5)) * 14, 0, 1)
 ca, cb, _ = cells(8)
 split = np.clip((cb - ca) / 5, 0, 1)
-rock = 0.5 + (bands - 0.5) * 0.9 + (noise(10, 200, slope=0.6) - 0.5) * 0.4 - (1 - ledge) * 0.22 - (1 - split) * 0.25
+rock = 0.5 + (bands - 0.5) * 0.75 + (noise(10, 200, slope=0.6) - 0.5) * 0.6 - (1 - ledge) * 0.15 - (1 - split) * 0.38
 
 out = np.stack([ground, rock, np.full((N, N), 0.5)], -1)
 Image.fromarray((np.clip(out, 0, 1) * 255).round().astype('uint8')).save(sys.argv[1], optimize=True)
