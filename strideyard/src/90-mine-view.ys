@@ -9,8 +9,8 @@ MOLTEN =:: [1, 0.45, 0.1]
 
 # ---- the rocks: a batch of columns, one of their broken tops, and one of crystals, made anew only when a rock changed ----
 
-defkernel stones(n):
-  all =: vec(for([i range(count(ROCKS)) j range(7)] vector(i j col-top(n i j))))
+defkernel stones(n from to):
+  all =: vec(for([i range(from to) j range(7)] vector(i j col-top(n i j))))
   gems =: filterv(\(let([c get-in(ROCKS [_.0 "cols" _.1])] (c.gem && (get-in(n ["rocks" _.0 "now" _.1]) > (c.most - 0.35))))) all)
   size =: \(get(ROCKS _.0).size)
   turn =: \(vector(0 get(ROCKS _.0).yaw 0))
@@ -19,7 +19,15 @@ defkernel stones(n):
           "scales" vec(mapcat(\(vector(size(_) ((_.2.1 - get(n.foot _.0)) + 1) size(_))) all)))
         hash-map("mesh" "ore-top" "meshes" vec(mapcat(\(_.2) all)) "rots" vec(mapcat(turn all)) "scales" mapv(size all))
         hash-map("mesh" "ore-gem" "meshes" vec(mapcat(\(_.2) gems)) "rots" vec(mapcat(turn gems)) "scales" mapv(size gems) "color" [0.5 1 1] "unlit" true))
-defn with-stones(n): assoc(n "draw" stones(n))
+# The rocks of the yard and those of the wild land apart, since work goes on in one of them only. `live`: some of them still sink or grow.
+defn stones-of(n was from to):
+  live =: boolean(some(\(get(n.rocks _).rest) range(from to)))
+  =>: if((was && not(live) && not(was.live)) was hash-map("live" live "draw" stones(n from to)))
+defn with-stones(n):
+  mid =: count(YARD-ROCKS)
+  yard =: stones-of(n n.yard 0 mid)
+  wild =: stones-of(n n.wild mid count(ROCKS))
+  =>: assoc(n "yard" yard "wild" wild "draw" into(yard.draw wild.draw))
 
 # ---- meshes ----
 
@@ -93,15 +101,17 @@ defn draw-hopper(s m):
         for([i range(count(got)) :let [g get(got i)]] merge(hash-map("mesh" if((g == "gem") "gem-bit" "ore-bit") "matrix" m4-mul(mat m4-compose(in-hopper(i) v3((i * 1.3) (i * 2.1) 0) [0.95 0.95 0.95]))) if((g == "gem") {"color" [0.5 1 1] "unlit" true} {})))))
 
 defn draw-smelter(s):
-  y =: s.mine.floor
-  at =: v3(SMELTER-AT.0 y SMELTER-AT.1)
+  m =: first(s.mechs)
+  by =: melt-at(m)
+  y =: melt-floor(s m)
+  at =: v3(by.0 y by.1)
   pot =: v3-add(crucible(s) v3(0 (0.12 * clojure::math/sin((s.t * 1.3))) 0))
   h =: min(1 (0.25 + (0.75 * s.mine.heat) + (0.6 * pot-down(s))))
   bars =: int((min(1 (get-in(s.trade.stock [0 0]) / FULL)) * 12))
   =>: vec(concat(vector(
-        hash-map("mesh" "ingot-rack" "pos" v3((SMELTER-AT.0 + 6.35) y SMELTER-AT.1)) hash-map("mesh" "smelter" "pos" at) hash-map("mesh" "smelter-lights" "pos" at "color" vector(h (0.5 * h) (0.14 * h)) "unlit" true))
+        hash-map("mesh" "ingot-rack" "pos" v3((by.0 + 6.35) y by.1)) hash-map("mesh" "smelter" "pos" at) hash-map("mesh" "smelter-lights" "pos" at "color" vector(h (0.5 * h) (0.14 * h)) "unlit" true))
         draw-pot(s pot)
-        for([i range(bars) :let [p v3((SMELTER-AT.0 + 5.6 + (0.75 * mod(i 3))) 0 (SMELTER-AT.1 + (1.6 * (mod(quot(i 3) 2) - 0.5))))]] hash-map("mesh" "ingot" "pos" v3(p.0 (y + 0.62 + (0.36 * quot(i 6))) p.2)))))
+        for([i range(bars) :let [p v3((by.0 + 5.6 + (0.75 * mod(i 3))) 0 (by.1 + (1.6 * (mod(quot(i 3) 2) - 0.5))))]] hash-map("mesh" "ingot" "pos" v3(p.0 (y + 0.62 + (0.36 * quot(i 6))) p.2)))))
 
 defn draw-mine(s):
   m =: first(s.mechs)

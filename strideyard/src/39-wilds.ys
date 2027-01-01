@@ -1,0 +1,191 @@
+!ys-0
+
+# Wild land: a square of hills, rocks, trees and ruins that nobody has placed by hand. The map (src/19-map.ys) says where it lies and
+# which places in it are fixed (rows with `in`), and everything else is worked out here at the start, the same on every run.
+# The rule: whether something stands at a place, and what it is like, comes from that place alone and not from how many came before
+# it. So a new row in the map changes the land only near that row and its path, and nothing far away moves.
+
+# ---- chance that belongs to a place ----
+
+# From 0 to 1, for the square i j of a grid. k tells one question about it from another.
+defn cell-rnd(i j k): frac((43758.5453 * clojure::math/sin((i * 127.1) + (j * 311.7) + ((k + (100 * WILD.seed)) * 74.7))))
+# The same without steps between the corners of squares as large as `size`.
+defn noise-at(x z size k):
+  u =: x / size
+  v =: z / size
+  i =: floor(u)
+  j =: floor(v)
+  a =: smooth((u - i))
+  b =: smooth((v - j))
+  =>: lerp(lerp(cell-rnd(i j k) cell-rnd((i + 1) j k) a) lerp(cell-rnd(i (j + 1) k) cell-rnd((i + 1) (j + 1) k) a) b)
+
+# ---- where it lies ----
+
+WILD =: on-map("red-ridge")
+WILD-HALF =: 100
+# It divides the cells of the land round it, so that the edges meet.
+WILD-CELL =: 2.5
+WILD-N =: 81
+WILD-X =: WILD.at.0 - WILD-HALF
+WILD-Z =: WILD.at.1 - WILD-HALF
+defn in-wild?(x z): (abs(x - WILD.at.0) < WILD-HALF) && (abs(z - WILD.at.1) < WILD-HALF)
+defn wild-edge(x z): WILD-HALF - max(abs(x - WILD.at.0) abs(z - WILD.at.1))
+# Who walks there stays there: [x from, x to, z from, z to].
+defn wild-ends(): vector((WILD-X + 3) (WILD-X + (2 * WILD-HALF) + -3) (WILD-Z + 3) (WILD-Z + (2 * WILD-HALF) + -3))
+STAYS =: filterv(\(_.in == WILD.id) MAP)
+
+# ---- the paths ----
+
+# Each fixed place has one to the nearest of those before it in the map, so a place more is a path more. It bends by what the land
+# is like where it goes: a point every 3 metres.
+defn wild-path(a b):
+  d =: hyp((b.0 - a.0) (b.1 - a.1))
+  n =: max(2 int(d / 3))
+  side =: vector(((a.1 - b.1) / d) ((b.0 - a.0) / d))
+  =>: mapv((fn [i]
+        let([u (i / n) x lerp(a.0 b.0 u) z lerp(a.1 b.1 u) off ((noise-at(x z 26 7) - 0.5) * min(50 d) * clojure::math/sin((u * 3.14159)))]
+          vector((x + (side.0 * off)) (z + (side.1 * off))))) range((n + 1)))
+defn nearest-stay(i):
+  a =: get(STAYS i).at
+  =>: apply(min-key \(let([b get(STAYS _).at] hyp((b.0 - a.0) (b.1 - a.1)))) range(i))
+# The path to place i comes from place number get(COMES-BY i).
+COMES-BY =: mapv(\(if((_ == 0) nil nearest-stay(_))) range(count(STAYS)))
+PATHS =: mapv(\(wild-path(get(STAYS get(COMES-BY _)).at get(STAYS _).at)) range(1 count(STAYS)))
+
+# How far each corner of the grid lies from a path or from the edge of a fixed place, as far as that is less than OPEN-R.
+OPEN-R =: 18
+defn stamp(near p):
+  r =: OPEN-R + p.2
+  w =: int((r / WILD-CELL)) + 1
+  a =: int(((p.0 - WILD-X) / WILD-CELL))
+  b =: int(((p.1 - WILD-Z) / WILD-CELL))
+  =>: reduce((fn [m q] if((q.1 < get(m q.0 OPEN-R)) assoc(m q.0 q.1) m)) near
+        for([j range(max(0 (b - w)) min(WILD-N (b + w + 2))) i range(max(0 (a - w)) min(WILD-N (a + w + 2)))]
+          vector(((j * WILD-N) + i) (hyp(((WILD-X + (i * WILD-CELL)) - p.0) ((WILD-Z + (j * WILD-CELL)) - p.1)) - p.2))))
+BY-PATHS =: reduce(stamp {} mapcat(\(mapv((fn [p] vector(p.0 p.1 0)) _)) PATHS))
+OPEN =: reduce(stamp BY-PATHS mapv(\(vector(_.at.0 _.at.1 (_.room || _.clear))) STAYS))
+defn wild-node(x z): (int((((z - WILD-Z) / WILD-CELL) + 0.5)) * WILD-N) + int((((x - WILD-X) / WILD-CELL) + 0.5))
+defn off-path(x z): get(OPEN wild-node(x z) OPEN-R)
+
+# ---- the ground ----
+
+# Flat steps with steep sides, as high as four storeys of them, and valleys where the paths and the places are. At the edge it meets
+# the land round it.
+STEP-HIGH =: 5.5
+defn wild-height(n):
+  x =: WILD-X + (WILD-CELL * mod(n WILD-N))
+  z =: WILD-Z + (WILD-CELL * quot(n WILD-N))
+  lump =: (0.6 * noise-at(x z 43 1)) + (0.29 * noise-at(x z 19 2)) + (0.11 * noise-at(x z 9 3))
+  t =: 4 * clamp(((lump - 0.3) / 0.42) 0 1)
+  high =: STEP-HIGH * (floor(t) + smooth((((t - floor(t)) - 0.55) / 0.45)))
+  free =: smooth(((get(OPEN n OPEN-R) - 3) / 13))
+  =>: plain-at(x z) + (smooth((wild-edge(x z) / 30)) * ((free * high) + (0.7 * noise-at(x z 7 4))))
+WILD-LAND =: mapv(wild-height range((WILD-N * WILD-N)))
+defn wild-ground(x z): heightfield-height(WILD-LAND WILD-N WILD-CELL (x - WILD-X) (z - WILD-Z))
+# How much higher one place is than another within r metres of it.
+defn wild-slope(x z r): let([hs mapv(\(let([q turn2((_ * 1.0472) 0 r)] wild-ground((x + q.0) (z + q.1)))) range(6))] (apply(max hs) - apply(min hs)))
+
+# Which way a steep side pushes who stands on it, in metres: nobody climbs one.
+STEEP =: 0.95
+defn slid-off(x z):
+  gx =: (wild-ground((x + 1.2) z) - wild-ground((x - 1.2) z)) / 2.4
+  gz =: (wild-ground(x (z + 1.2)) - wild-ground(x (z - 1.2))) / 2.4
+  g =: hyp(gx gz)
+  =>: if((g > STEEP) let([k (min(0.25 (0.3 * (g - STEEP))) / g)] vector((- (k * gx)) (- (k * gz)))) [0 0])
+# Who leaves the paths for x z goes straight on from where they are nearest (`along-path`): whether no steep side is in the way there.
+defn walks-to?(x z):
+  q =: apply(min-key \(hyp((_.0 - x) (_.1 - z))) apply(concat PATHS))
+  n =: 1 + int((hyp((q.0 - x) (q.1 - z)) / 1.5))
+  =>: every?((fn [i] let([u (i / n)] (slid-off(lerp(q.0 x u) lerp(q.1 z u)) == [0 0]))) range((n + 1)))
+
+# ---- what stands on it ----
+
+# One place in each square of `size` metres, as [x z i j], where keep?(x z i j) says so. It keeps off the sides of its square, so two
+# of a kind never stand closer than a quarter of it.
+defn strewn(size k keep?):
+  from =: \(int(floor((_ / size))))
+  =>: vec(for([j range(from(WILD-Z) (from((WILD-Z + (2 * WILD-HALF))) + 1)) i range(from(WILD-X) (from((WILD-X + (2 * WILD-HALF))) + 1))
+        :let [x (size * (i + 0.125 + (0.75 * cell-rnd(i j k)))) z (size * (j + 0.125 + (0.75 * cell-rnd(i j (k + 1)))))]
+        :when ((wild-edge(x z) > 5) && keep?(x z i j))] vector(x z i j)))
+
+# Rocks with ore lie thick round the pit and thin out from there, on level ground, off the paths, where a machine gets to them.
+PIT-AT =: on-map("ridge-pit").at
+defn ore-here?(x z i j):
+  near =: smooth((1.15 - (hyp((x - PIT-AT.0) (z - PIT-AT.1)) / 50)))
+  =>: (cell-rnd(i j 12) < (0.07 + (0.9 * near))) && (get(BY-PATHS wild-node(x z) OPEN-R) > 5) && not(cleared?(x z)) && (wild-slope(x z 3.5) < 2) && walks-to?(x z)
+ORE-SPOTS =: strewn(12 10 ore-here?)
+defn wild-rock(p):
+  size =: 0.75 + (0.6 * cell-rnd(p.2 p.3 13))
+  # A number of its own for each square: what rock i of the yard is, is worked out from i in the same way.
+  i =: int((1000 + (9000 * cell-rnd(p.2 p.3 14))))
+  =>: hash-map("x" p.0 "z" p.1 "size" size "r" (1.75 * size) "yaw" (i * 0.9) "cols" mapv(partial(column-plan i size) range(7)))
+WILD-ROCKS =: mapv(wild-rock ORE-SPOTS)
+# All rocks there are: those of the yard come first.
+ROCKS =: into(YARD-ROCKS WILD-ROCKS)
+# What nobody walks through there: [x z how-wide].
+STAY-ROUND =: mapv(\(conj(_.at _.solid)) filter(\(_.solid) STAYS))
+WILD-ROUND =: into(STAY-ROUND mapv(\(vector(_.x _.z _.r)) WILD-ROCKS))
+
+# ---- the way from one place to another: along the paths, since the hills are too steep ----
+
+# The points of the paths from place i back to the first one.
+defn back-from(i): if((i == 0) [] vec(concat(reverse(get(PATHS (i - 1))) rest(back-from(get(COMES-BY i))))))
+BACK =: mapv(back-from range(count(STAYS)))
+ON-PATHS =: vec(for([k range(count(PATHS)) j range(count(get(PATHS k)))] vector(k j get-in(PATHS [k j]))))
+# The same from the point of a path that lies nearest to x z.
+defn back-to-gate(x z):
+  near =: apply(min-key \(hyp((_.2.0 - x) (_.2.1 - z))) ON-PATHS)
+  =>: vec(concat(reverse(take((near.1 + 1) get(PATHS near.0))) rest(get(BACK get(COMES-BY (near.0 + 1))))))
+# What both ways back have in common is no part of the way from the one to the other.
+defn path-between(a b):
+  both =: count(take-while(true? map(\(_1 == _2) reverse(a) reverse(b))))
+  keep =: max(0 (both - 1))
+  =>: vec(concat(take((count(a) - keep) a) reverse(take((count(b) - both) b))))
+# In short steps round what stands in the middle of a fixed place (o: [x z how-wide]), when that lies between m and the next point q.
+defn round-stay(m q o):
+  a =: vector((m.x - o.0) (m.z - o.1))
+  b =: vector((q.0 - o.0) (q.1 - o.1))
+  d =: vector((b.0 - a.0) (b.1 - a.1))
+  u =: clamp(((-1 * ((a.0 * d.0) + (a.1 * d.1))) / max(0.01 ((d.0 * d.0) + (d.1 * d.1)))) 0 1)
+  if ((hyp((a.0 + (u * d.0)) (a.1 + (u * d.1))) > (o.2 + 2.2)) || (hyp(b.0 b.1) < 2)):
+    then: q
+    else:
+      at =: clojure::math/atan2(a.0 a.1)
+      to =: at + if((wrap-angle((clojure::math/atan2(b.0 b.1) - at)) < 0) -0.6 0.6)
+      r =: o.2 + 3.6
+      =>: vector((o.0 + (r * clojure::math/sin(to))) (o.1 + (r * clojure::math/cos(to))) -99)
+defn by-path(m p): reduce(partial(round-stay m) along-path(m p) STAY-ROUND)
+# Where to walk next on the way from m to p ([x z how-near]): straight on when it is close, else some metres ahead on the paths.
+AHEAD =: 7
+# Beside what stands in the middle of a place it looks as far as the other side: the path goes on there, and who only saw the
+# point they came by would turn back to it.
+defn looks-ahead(m): if(some(\((hyp((m.x - _.0) (m.z - _.1)) < (_.2 + 5))) STAY-ROUND) 16 AHEAD)
+defn along-path(m p):
+  if (hyp((p.0 - m.x) (p.1 - m.z)) < 16):
+    then: p
+    else:
+      way =: filterv((fn [q] every?(\((hyp((_.0 - q.0) (_.1 - q.1)) > (_.2 + 2))) STAY-ROUND)) path-between(back-to-gate(m.x m.z) back-to-gate(p.0 p.1)))
+      far =: looks-ahead(m)
+      # The one after the last of those that are near, so that nobody turns back for one that is already behind.
+      i =: last(filter(\(let([q get(way _)] (hyp((q.0 - m.x) (q.1 - m.z)) < far))) range(min(8 count(way)))))
+      q =: if(i (get(way (i + 1)) || p) first(way))
+      =>: if(q vector(q.0 q.1 -99) p)
+defn by-rock?(x z r): some(\((hyp((_.x - x) (_.z - z)) < (_.r + r))) WILD-ROCKS)
+
+# Old walls and machines, on level ground near enough to a path to be seen from it.
+defn ruin-here?(x z i j): (cell-rnd(i j 22) < 0.65) && (off-path(x z) > 6) && (wild-slope(x z 4) < 2.4) && not(by-rock?(x z 5))
+RUINS =: strewn(36 20 ruin-here?)
+defn by-ruin?(x z r): some(\((hyp((_.0 - x) (_.1 - z)) < r)) RUINS)
+# Trees where the land has water, on the steps and in the valleys but not on the steep sides.
+defn tree-here?(x z i j): (cell-rnd(i j 32) < (1.5 * (noise-at(x z 31 33) - 0.42))) && (off-path(x z) > 4) && (wild-slope(x z 1.5) < 1.6) && not(by-rock?(x z 3.5)) && not(by-ruin?(x z 6))
+WILD-TREES =: strewn(6.5 30 tree-here?)
+# Broken stone at the foot of the steps: how far the land rises on one side while this place is as low as the other.
+defn wall-foot(x z): let([hs mapv(\(let([q turn2((_ * 1.0472) 0 4)] wild-ground((x + q.0) (z + q.1)))) range(6)) h wild-ground(x z)] ((apply(max hs) - h) - (2 * (h - apply(min hs)))))
+defn crag-here?(x z i j): (off-path(x z) > 3) && (cell-rnd(i j 42) < (0.3 * (wall-foot(x z) - 0.5))) && not(by-rock?(x z 5)) && not(by-ruin?(x z 5))
+CRAGS =: strewn(7 40 crag-here?)
+# Dry grass wherever there is nothing else.
+defn tuft-here?(x z i j): (cell-rnd(i j 52) < (1.1 * (noise-at(x z 23 53) - 0.35))) && (off-path(x z) > 1.5) && (wild-slope(x z 1) < 1.2) && not(by-rock?(x z 1))
+TUFTS =: strewn(4 50 tuft-here?)
+# A post every 15 metres, on the one side of a path and then on the other.
+POSTS =: vec(mapcat((fn [way] for([k range(3 (count(way) - 2) 5) :let [a get(way k) b get(way (k + 1)) yaw clojure::math/atan2((b.0 - a.0) (b.1 - a.1)) q turn2(yaw if(even?(k) 2.4 -2.4) 0)]]
+  vector((a.0 + q.0) (a.1 + q.1) yaw))) PATHS))

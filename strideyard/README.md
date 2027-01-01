@@ -217,6 +217,11 @@ makers side by side: put one together from the pieces of several there and take 
   To add a place, write a row there: `clear` keeps the trees off it and `even` makes the ground under it level, but only inside the yard's fine
   grid (150 m each way, `src/20-ground.ys`). What a place looks like and what goes on there is in its own files.
   `tests/map.ys` finds a row that lies on another place, a house, the road or the railway.
+- `src/39-wilds.ys` grows a wild land: a square of 200 metres east of 黑井鎮 with hills, ore, trees and ruins that nobody has placed. The map says
+  where it is and which places in it are fixed (rows with `in`): a path goes to each of them through a valley, and the rest grows round them.
+  What stands at a place comes from that place and the `seed` alone, so a new row changes the land near it and nothing far away. Another
+  `seed` is another land with the same fixed places. Not every one is good: `tests/wilds.ys` walks to every place and rock. `src/99-wilds-view.ys` draws it, `src/99-wilds.ys` is the walk through it from the title
+  (試走：生成的礦區), and `tests/wilds.ys` checks that each place can be reached and that the small machine finds ore and the smelter there.
 - `src/31-land.ys` is the land round the yard, 3.5 kilometres in a coarse grid that the yard's fine one lies in, and
   `src/66-land-view.ys` what stands on it: woods, the cranes that built the ship, and a town.
 - `src/93-hulls.ys` has the hulls for two, four and eight legs and the centipede's armour; `src/94-turrets.ys` the twin gun, the giant
