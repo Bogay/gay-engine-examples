@@ -122,7 +122,7 @@ The web build, from the engine checkout after `build-engine.sh --web`:
 
 ```bash
 cd .engine && target/release/gay bundle ../gaugeloft --web --out ../out/gaugeloft-web
-python3 -m http.server -d ../out/gaugeloft-web 8000
+gay server static ../out/gaugeloft-web     # your own gay: the engine pinned here is older than the command
 ```
 
 In the browser it plays the feed (there is no `/proc` in a page), the Repos tab asks

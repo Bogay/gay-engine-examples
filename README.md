@@ -54,10 +54,11 @@ numpy) are still Python.
 screenshot, what it tests, its friction log) that plays the chosen game's web export in place.
 
 ```bash
-# with the gay of an engine checkout, after its scripts/build-web.sh
+# with the gay and gay-server of an engine checkout (cargo build --release -p gay-engine -p gay-server),
+# after its scripts/build-web.sh
 export GE=../ysengine/target/release/gay
 $GE script tools/gallery.ys                   # writes out/gallery
-python3 -m http.server -d out/gallery 8000    # open http://localhost:8000
+$GE server static out/gallery                 # open http://localhost:8787
 ```
 
 A new game shows up by itself (any folder with a `main.ys`; gay-server apps, with an
