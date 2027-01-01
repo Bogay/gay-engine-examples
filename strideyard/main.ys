@@ -74,7 +74,7 @@ defn whole-yard(hs):
 
 defn init(env):
   hs =: heights-of(1)
-  =>: dress(apply(fx to-title(hash-map("heights" hs "slot" slot-of-env(env))) concat(all-meshes() land-meshes() wild-meshes() weather-meshes() salvage-meshes() mine-meshes() near-meshes() vector(monitor()) wood-meshes() farm-meshes() crane-meshes() mall-meshes() board-meshes() coach-meshes() relic-meshes() maze-meshes() tower-meshes() last-meshes() hover-meshes() hq-meshes() decor-meshes() brood-meshes() vector(gust-sound() ground-fx(hs) land-fx() {"font-fallback" "zh-hant"}) sounds())))
+  =>: dress(apply(fx to-title(hash-map("heights" hs "slot" slot-of-env(env))) concat(all-meshes() land-meshes() wild-meshes() weather-meshes() salvage-meshes() mine-meshes() near-meshes() haul-meshes() vector(monitor()) wood-meshes() farm-meshes() crane-meshes() mall-meshes() board-meshes() coach-meshes() relic-meshes() maze-meshes() tower-meshes() last-meshes() hover-meshes() hq-meshes() decor-meshes() brood-meshes() vector(gust-sound() ground-fx(hs) land-fx() {"font-fallback" "zh-hant"}) sounds())))
 
 # ---- where to go ----
 
@@ -287,7 +287,7 @@ defn follow(s in dt):
   # While someone gets in or out it stands near, where it sees them.
   turned =: if(crew (c.yaw + (wrap-angle(s.crew.view - c.yaw) * min(1 (dt * 2.5)))) cam-behind(s c dt))
   over =: if((not(s.watch) && not(s.inside)) climb(s.town if(near-cam?(s) assoc(c "dist" (c.close || NEAR)) c)) 0)
-  =>: assoc(c "over" lerp((c.over || 0) over min(1 (dt * 5))) "at" v3-lerp(c.at mid min(1 (dt * cond(crew 6 riding?(s) 20 walks?(s) 9 true 3))))
+  =>: assoc(c "over" lerp((c.over || 0) over min(1 (dt * 5))) "at" v3-lerp(c.at mid min(1 (dt * cond(crew 6 (riding?(s) || hauled?(s)) 20 walks?(s) 9 true 3))))
         "near" lerp((c.near || 0) if(near-cam?(s) 1 0) min(1 (dt * 3))) "close" if(on-maze?(s) let([room maze-room(s c min(7 cam-far(s)))] min(room lerp((c.close || NEAR) room min(1 (dt * 3))))) lerp((c.close || NEAR) cam-room(if(outside?(s) [] s.mechs) c c.at cam-far(s)) min(1 (dt * 4))))
         "stroll" if(walks?(s) clamp(((c.stroll || STROLL-FAR) * (1 + (0.1 * clamp(in.mouse.wheel -3 3)))) 3 30) c.stroll) "yaw" if(held (c.yaw - (in.mouse.dx * 0.006)) turned)
         "pitch" if(held clamp((c.pitch + (in.mouse.dy * 0.005)) 0.03 1.4) c.pitch)
@@ -318,7 +318,7 @@ defn update(s1 in1):
   s =: assoc(s0 "calm" calm-hands?(in))
   s =: card-told(s ui in)
   begun =: cond(s.title title-told(s ui in) ui-clicked?(ui "title") leave-tale(s) true nil)
-  in =: if((s.title || last-shown?(s)) untouched(in) tale-keys(s keys-off(s0 in)))
+  in =: if((s.title || last-shown?(s)) untouched(in) haul-keys(s tale-keys(s keys-off(s0 in))))
   =>: dress(cond(begun begun s.bench at-bench(s in ui) true play(s in ui)))
 
 NEW-BENCH =:: {at: 0, age: 0, yaw: 0.4, pitch: 0.1, dist: 20, turn: true, show: all, hold: false, who: rock, level: 1}
@@ -329,6 +329,8 @@ defn play(s0 in ui):
   s1 =: flip(flip(flip(flip(assoc(s "ui" ui "knobs" knobs) ui in "marks" "g") ui in "raw" "k") ui in "slow" "f") ui in "auto" "t")
   s1 =: assoc(s1 "runs" ui-value(ui "runs" boolean(s1.runs)) "window" ui-value(ui "window" (s1.window != false)))
   moved =: knobs.rough != s.knobs.rough
+  s1 =: haul-told(s1 ui in)
+  in =: if(on-pad?(s1) assoc(in "pressed" dissoc(in.pressed "e")) in)
   s2 =: still-boards(s1 commands(step-hush(if(moved new-ground(s1) s1) ui in) ui in))
   hands =: hushed(s2 in)
   s2 =: if((walks?(s2) && asked?(ui in "train" "\\")) train-told(s2) s2)
@@ -344,7 +346,7 @@ defn play(s0 in ui):
   s3 =: set-work-job(set-job(hold-aim(s3) led) led)
   s3 =: stroll(s3 in)
   dt =: in.dt * if(s3.slow 0.25 1)
-  s4 =: assoc(s3 "mechs" if(long?(s3.mode) go-train(s3 want dt) mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
+  s4 =: assoc(s3 "mechs" cond(hauled?(s3) s3.mechs long?(s3.mode) go-train(s3 want dt) true mapv(partial(go-mech s3 want dt) s3.mechs)) "t" (s3.t + dt))
   s4 =: work-gear(keep-apart(if(s3.foe assoc(s4 "foe" go-foe(s3 dt)) s4)) dt)
   s4 =: if(s4.ship step-ship(ship-told(s4) dt) s4)
   s5 =: in-seat(step-board(assoc(s4 "cam" follow(s4 in in.dt)) dt) dt)
@@ -355,7 +357,8 @@ defn play(s0 in ui):
   razed =: step-town(first(drove) dt)
   traded =: step-trade(first(razed) dt)
   railed =: step-rail(first(traded) dt)
-  held =: step-fort(first(railed) dt)
+  loaded =: step-haul(first(railed) dt)
+  held =: step-fort(first(loaded) dt)
   saved =: step-salvage(first(held) dt)
   mined =: step-mine(first(saved) dt)
   cut =: step-wood(first(mined) dt)
@@ -370,7 +373,7 @@ defn play(s0 in ui):
   adorned =: step-decor(first(housed) dt)
   aired =: step-weather(first(adorned) dt)
   fought =: trade-blows(first(aired) dt)
-  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(traded) rest(railed) rest(held) rest(saved) rest(mined) rest(cut) rest(tended) rest(bored) rest(neared) rest(raised) rest(bred) rest(roused) rest(hovered) rest(housed) rest(adorned) rest(aired) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
+  heard =: concat(rest(stepped) rest(worked) rest(shot) rest(drove) rest(razed) rest(traded) rest(railed) rest(loaded) rest(held) rest(saved) rest(mined) rest(cut) rest(tended) rest(bored) rest(neared) rest(raised) rest(bred) rest(roused) rest(hovered) rest(housed) rest(adorned) rest(aired) rest(fought) s4.gear.heard if(s5.hum [{"sound" s5.hum "volume" 0.6}] []))
   stood =: step-spare(off-spare(parted(first(fought))) dt)
   told =: thinned(step-screens(step-tale(step-mall(first(stood)) dt)) concat(heard filter(\(_.sound) rest(stood))))
   asked =: mall-asks(told.0)

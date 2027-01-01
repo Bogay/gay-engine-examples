@@ -1,0 +1,64 @@
+!ys-0
+
+# The flat car, and the two places where the small machine gets on to it (src/99-haul.ys). Each has lamps at its corners and a mast that shows, in
+# light, a machine on a car. The lamps say what the smelter's ring says (src/99-near.ys): amber for who comes near, green for who stands right, and
+# they run round while the train is on its way.
+
+FLAT-RINGS =:: [[-1.5, 5], [1.5, 5], [-1.5, -5], [1.5, -5]]
+PAD-HALF =: 3
+PAD-CORNERS =:: [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+
+defn haul-meshes():
+  both =: vector(-1 1)
+  walker =: vector(boxy(0.9 0.75 0.06 0.02 PURE [0 1.0 0]) boxy(0.45 0.35 0.06 0.02 PURE [0 1.85 0]) boxy(0.2 0.7 0.06 0.02 PURE [-0.3 0.3 0]) boxy(0.2 0.7 0.06 0.02 PURE [0.3 0.3 0]))
+  =>: vector(
+        name-mesh("flat-car" vec(concat(
+          vector(boxy(1.7 0.55 15 0.12 CHAR-LOW [0 0.6 0]) boxy(4.2 0.3 7.2 0.06 CHAR [0 0.95 0]) boxy(3.6 0.05 6.6 0.01 [0.16 0.17 0.19] [0 1.25 0]))
+          for([x both] boxy(0.34 0.16 7.0 0.04 BONE v3((x * 1.95) 1.2 0))) for([x both z [-2.9 2.9]] boxy(0.36 0.18 0.7 0.03 SAFETY v3((x * 1.96) 1.2 z)))
+          for([x both z both] boxy(0.5 0.4 1.1 0.08 STEEL v3((x * 1.5) 0.45 (z * 5))))
+          mapcat((fn [e] concat(vector(cut-plate(4.1 CHAR 0 vector(vector((e * 3.9) 1.1) vector((e * 3.9) 1.9) vector((e * 4.6) 2.7) vector((e * 7.4) 2.7) vector((e * 7.7) 2.3) vector((e * 7.7) 1.1)))
+            cut-plate(4.16 SAFETY 0 vector(vector((e * 4.9) 1.9) vector((e * 5.5) 2.74) vector((e * 5.85) 2.74) vector((e * 5.25) 1.9))) cut-plate(2.6 BONE 0 vector(vector((e * 6.1) 2.6) vector((e * 6.1) 3.0) vector((e * 7.2) 3.0) vector((e * 7.4) 2.6)))))) both))))
+        name-mesh("flat-lit" vec(concat(for([x both] boxy(0.1 0.06 6.4 0.01 PURE v3((x * 1.95) 1.36 0))) for([z both] boxy(3.2 0.12 0.08 0.02 PURE v3(0 1.6 (z * 3.88)))))))
+        name-mesh("pad" vec(concat(
+          for([x both] boxy(0.5 0.24 (2 * PAD-HALF) 0.05 CHAR v3((x * PAD-HALF) 0 0))) for([z both] boxy((2 * PAD-HALF) 0.24 0.5 0.05 CHAR v3(0 0 (z * PAD-HALF))))
+          for([c PAD-CORNERS] boxy(1.0 0.34 1.0 0.08 SAFETY v3((c.0 * PAD-HALF) 0 (c.1 * PAD-HALF)))) for([c PAD-CORNERS] boxy(0.34 0.9 0.34 0.06 CHAR v3((c.0 * PAD-HALF) 0.2 (c.1 * PAD-HALF))))
+          vector(rod(0.14 6.4 STEEL v3(0 3.2 (PAD-HALF + 0.9)) "y") boxy(0.9 0.5 0.9 0.1 CHAR v3(0 0 (PAD-HALF + 0.9))) boxy(3.5 3.4 0.16 0.06 CHAR v3(0 4.3 (PAD-HALF + 0.9)))))))
+        name-mesh("pad-lamp" vector(boxy(0.3 0.34 0.3 0.05 PURE [0 1.12 0])))
+        name-mesh("pad-sign" vec(concat(walker vector(boxy(2.6 0.14 0.06 0.02 PURE [0 0.05 0])) for([x [-0.85 0.85]] vector(flat-ring(0.16 0.27 0.05 PURE) hash-map("rot" [1.5708 0 0] "pos" v3(x -0.35 0))))))))
+
+defn draw-flat(s):
+  r =: s.rail
+  c =: get(r.cars FLAT)
+  # The field shines while it holds something.
+  k =: cond(nil?(s.haul) 0.15 ((s.haul.do == "up") || (s.haul.do == "down")) 1 true 0.5)
+  m =: first(s.mechs)
+  held =: hauled?(s) && (s.haul.do != "ride")
+  =>: concat(vector(put-one("flat-car" c)) rings(r vector(c) "small-ring" 1.1 FLAT-RINGS GLOW-COLD) if(r.off [] lit-batch("flat-lit" vector(c) dimmed(GLOW-COLD k)))
+        if(held vector(hash-map("mesh" "cube" "pos" v3(m.x (m.y - 0.1) m.z) "rot" vector(0 m.yaw 0) "scale" [3.9 4.6 4.1] "color" [0.35 0.75 1 0.07] "unlit" true)) []))
+
+# How bright lamp k of pad i is, and in which colour.
+defn pad-tint(s i k):
+  m =: first(s.mechs)
+  far =: if((worker?(m) && not(hauled?(s))) pad-far(m.x m.z i) 99)
+  in =: smooth((((PAD-R + 1) - far) / 1.2))
+  runs =: if((s.haul && (get(s.haul if((s.haul.do == "wait") "from" "to")) == i)) if((mod(int((s.t * 4)) 4) == k) 1 0.25) 1)
+  amber =: if((far < 30) (0.6 + (0.4 * clojure::math/sin(s.t * 3))) 0.35)
+  =>: mapv(\(runs * ((_1 * amber * (1 - in)) + (_2 * in))) OUTSIDE INSIDE)
+defn draw-pad(s i):
+  p =: get(PADS i)
+  if (hyp((p.x - s.cam.at.0) (p.z - s.cam.at.2)) > 220):
+    then: vector()
+    else:
+      y =: ground(s.heights p.x p.z)
+      # Its mast stands at the end that the train comes from, and looks to who walks up.
+      at =: m4-compose(v3(p.x y p.z) vector(0 (p.yaw + 3.14159) 0) 1)
+      sign =: (fn [z turn] hash-map("mesh" "pad-sign" "matrix" m4-mul(at m4-compose(v3(0 3.9 (PAD-HALF + 0.9 + z)) vector(0 turn 0) 1)) "color" "#ffcf7a" "unlit" true))
+      =>: concat(vector(hash-map("mesh" "pad" "matrix" at "color" "#ffffff") sign(0.1 0) sign(-0.1 3.14159))
+            for([k range(4)] let([c get(PAD-CORNERS k)] hash-map("mesh" "pad-lamp" "matrix" m4-mul(at m4-compose(v3((c.0 * PAD-HALF) 0 (c.1 * PAD-HALF)) [0 0 0] 1)) "color" pad-tint(s i k) "unlit" true))))
+defn draw-pads(s): mapcat(partial(draw-pad s) range(2))
+
+# ---- on the glass ----
+
+defn haul-panel(ui s): ui-button(ui "haul" [680 484 264 44] if(s.haul "不搭了（E）" "叫火車來載機甲（E）") {"color" "#1e6f92"})
+defn haul-hud(s):
+  =>: if((s.haul && (s.haul.do == "wait")) vector(hash-map("rect" [700 456 224 24] "color" "#10141cd0") centred(str("火車再 " int(haul-due(s)) " 秒到") 812 460 14 "#ffd9a8")) [])

@@ -1,0 +1,46 @@
+!ys-0
+
+# The small machine goes by train (src/99-haul.ys): it walks to the place by the platform, calls the train, and gets to the wild land and back.
+
+title =: test-init(1)
+start =: from-slot(assoc(title "slot" WILD-SLOT))
+at-in =: (fn [s x z yaw] assoc(s "mechs" vector(set-in-dock(first(s.mechs) x z yaw s.heights))))
+press =: (fn [s k] test-step(s {"pressed" [k]}))
+until-so =: (fn [s ok? most] loop([a s i 0] if((ok?(a) || (i >= most)) a recur(test-step(a {}) (i + 1)))))
+# Led from place to place, without the rest of the game.
+led =: (fn [s to] loop([m first(s.mechs) i 0] let([dx (to.0 - m.x) dz (to.1 - m.z) d hyp(dx dz)] if(((d < 1.2) || (i > 2400)) m recur(off-rocks(step-mech(m KNOBS vector((dx / d) (dz / d)) nil s.heights 0.05)) (i + 1))))))
+yard =: get(PADS 0)
+ridge =: get(PADS 1)
+far-from =: (fn [m p] hyp((m.x - p.x) (m.z - p.z)))
+walks =: reduce((fn [s p] assoc(s "mechs" vector(led(s p)))) at-in(start -64 60 0) [[-64 71] [-90 71] vector(yard.x yard.z)])
+
+waits =: press(at-in(start yard.x yard.z 0.4) "e")
+gone-off =: until-so(press(waits "e") (fn [s] false) 2)
+up =: until-so(waits hauled? 4000)
+rides =: until-so(up \((_.haul.do == "ride") && (_.rail.v > 15)) 1500)
+m =: first(rides.mechs)
+car =: get(rides.rail.cars FLAT)
+there =: until-so(rides \(nil?(_.haul)) 3600)
+gate =: on-map("ridge-gate").at
+walked-in =: led(there gate)
+back-to =: led(assoc(there "mechs" vector(walked-in)) vector(ridge.x ridge.z))
+came-back =: until-so(press(there "e") \(nil?(_.haul)) 6000)
+kept =: (fn [s] get(known-tale(tale-kept(s)) "mech"))
+passes =: until-so(there \(not(_.rail.stand)) 600)
+
+=>: check(
+    truthy("one walks round the platform to the place by the line" \(_ < 2) far-from(first(walks.mechs) yard))
+    expect("E calls the train, and E again sends it on" [waits.haul.do gone-off.haul] ["wait" nil])
+    expect("it comes and takes the machine up" up.haul.do "up")
+    truthy("within a minute and a half" \(_ < 90) (up.t - waits.t))
+    truthy("it stands on the car while that goes" \(_ < 0.01) hyp((m.x - car.0) (m.z - car.2)))
+    expect("with its feet on the deck" every?(\((abs((_.at.1 - (car.1 + DECK-HIGH))) < 0.05)) vals(m.feet)) true)
+    expect("nobody gets out on the way" press(rides "c").crew nil)
+    expect("it is set down by the wild land" vector((far-from(first(there.mechs) ridge) < 1) hauled?(there)) [true false])
+    truthy("in less than a minute" \(_ < 60) (there.t - up.t))
+    truthy("from there it walks in" \(_ < 2) hyp((walked-in.x - gate.0) (walked-in.z - gate.1)))
+    truthy("and out again" \(_ < 2) far-from(back-to ridge))
+    truthy("the train takes it home" \(_ < 1) far-from(first(came-back.mechs) yard))
+    expect("what is kept on the way is where it got on" mapv(int take(2 kept(rides))) mapv(int vector(yard.x yard.z)))
+    expect("and by the wild land it stays there" mapv(int take(2 kept(there))) mapv(int vector(ridge.x ridge.z)))
+    expect("the train goes on to the towns" passes.rail.to 1))
