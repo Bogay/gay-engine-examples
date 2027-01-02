@@ -75,6 +75,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | Walk in first person, C, back with C or Esc | any town, `"260" "1 c" "80" "60 w"` | the view from the street, no seals but the one that leads back; `stroll` holds where and which way |
 | Shrine tablet | second town, `"260" "35 w" "20 a" "30" "1 @636,190" "2 mouse-left" "90"` | a board with circles fills the view |
 | Colour prints, in Edo only | a stall at a busy bridge; `tests/print.ys` plays it: a click on a block, the sheet dragged into its marks, its back rubbed | four blocks, a sheet on which lines, yellow, red and blue come out one after the other, green where blue falls on yellow |
+| A small game at its piece, one or two in a place | a place's `"games"` in `90-culture.ys` names them, and the `"piece"` of each what it hangs on; `tests/` has a file for each that plays it | a board comes down over the view; what is solved has a red stamp and a page in the album |
 | A small game on the walk | stand on the walk before a shrine's tablet or a wall of tiles; `tests/walkplay.ys` does it in both | its seal shows from 9 m, a click opens the board, Esc leads back to the same place on the walk |
 | Turn a row's front round, F over it | row, `"1 @600,370" "1 f" "90"` | the plain backs face the view |
 | A picture with the town in it, P; open one, O | `tests/picture.ys`; for the whole way run in a window with `GAY_ENGINE_DIALOG=/tmp/a.png`, which answers both dialogs | the PNG has no seals and a chunk `eaVe`; O puts the town down as it was |
