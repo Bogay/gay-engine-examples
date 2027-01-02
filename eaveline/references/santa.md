@@ -153,3 +153,12 @@ culture, with bad copies of their dress and handicraft and invented Arctic cerem
 
 About one Sámi in ten has to do with herding, and in parts of the north only Sámi may herd (read, the page on the Sámi). In Finland others herd too (guess), so a stable with reindeer is fine. In words:
 "Lapland" only for the Finnish province, and never "Lapp" for a person (the same page calls the first misleading or offensive in some uses; the second is a guess).
+
+## The game of the bulbs (`50-bulbs.ys`)
+
+Looked up on 2027-01-02 in [Wikipedia on Christmas lights](https://en.wikipedia.org/wiki/Christmas_lights), read.
+
+- **Sets of the 1950s and 1960s** had their bulbs in series: when one failed, the whole set went dark.
+- **A test light** finds where the way of the current is broken.
+- **Later bulbs** have a shunt, which lets the current pass when the wire inside burns out.
+- **Halving**: 16 bulbs need 4 tests and 32 need 5, since each test rules out half. That is reckoning, and `tests/bulbs.ys` plays it.
