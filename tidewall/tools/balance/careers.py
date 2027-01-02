@@ -55,4 +55,4 @@ if __name__ == "__main__":
             print("  ", rows)
             continue
         for i, r in enumerate(rows):
-            print(f"  {i + 1:2} {int(r['t']) // 60:3}:{int(r['t']) % 60:02} {'WON ' if r['won'] else 'lost'} horn +{r['call']} kills {int(r['kills']):>8} merits +{r['got']:<4} owned {r['owned']:2} ranks {sum(r['ranks'].values()):2} king left {r['king']:.2f}")
+            print(f"  {i + 1:2} {int(r['t']) // 60:3}:{int(r['t']) % 60:02} {'WON ' if r['won'] else 'lost'} horn +{r['call']} kills {int(r['kills']):>8} merits +{r['got']:<4} owned {r['owned']:2} ranks {sum(r['ranks'].values()):2} king left {r['king']:.2f} curses {r['curses']}")

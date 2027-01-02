@@ -3,6 +3,7 @@
 # The big ones: a few with a life of their own, among the many that are only numbers.
 #   brute   a siege beast: walks with the tide, and beats on the wall until it is down
 #   king    the same, twice the size: comes at 4, 8 and 12 minutes
+#   a king with "cursed" was called at the shrine (src/51-shrine.ys)
 #   gold    runs across the field with a sack, and is gone after a while
 
 FOES =::
@@ -14,7 +15,7 @@ MOST-FOES =: 14
 # The kings grow less from one to the next: the first is the one that ends the first runs.
 defn foe-life(kind horn): get(FOES kind).life * pow(if((kind == "king") 1.18 1.38) horn)
 # A part of what the next thing in the shop costs.
-defn foe-worth(s kind): floor(need(bought(s)) * get(FOES kind).worth)
+defn foe-worth(s kind): floor(need(bought(s)) * get(FOES kind).worth * if(((kind == "gold") && has?(s "goldrush")) 2 1))
 defn new-foe(s kind):
   # Each step that the horn was turned up makes a king two fifths stronger.
   life =: foe-life(kind s.horn) * if((kind == "king") pow(1.4 s.call) 1)
@@ -28,7 +29,7 @@ defn call-foes(s dt):
   brute =: s.next-brute - dt
   gold =: s.next-gold - dt
   room =: count(s.foes) < MOST-FOES
-  s2 =: assoc(s "next-brute" if((brute <= 0) brute-wait(s.horn) brute) "next-gold" if((gold <= 0) (22 + (16 * rnd01(s.n))) gold))
+  s2 =: assoc(s "next-brute" if((brute <= 0) brute-wait(s.horn) brute) "next-gold" if((gold <= 0) ((22 + (16 * rnd01(s.n))) * if(has?(s "goldrush") 0.5 1)) gold))
   s2 =: if(((brute <= 0) && room && (s.horn >= 6)) assoc(s2 "foes" conj(s2.foes new-foe(s "brute"))) s2)
   =>: if(((gold <= 0) && (s.horn >= 2)) assoc(s2 "foes" conj(s2.foes new-foe(s "gold"))) s2)
 
@@ -40,7 +41,7 @@ defn walk-foe(way dt f):
   =>: assoc(f "lane" lane "x" p.0 "z" if((f.kind == "gold") (f.z + ((p.1 - f.z) * min(1 (dt * 12)))) z) "t" (f.t + dt) "hurt" max(0 (f.hurt - (dt * 6))))
 
 # What the blasts take from one. Plain fire only singes a thick hide, and a shell does its work.
-defn hard-on(s b): cond(((b.5 == "fire") || (b.5 == "ember")) if(form?(s "melt") 0.6 0.12) (form?(s "piercer") && (b.5 == "shell")) 1.8 (b.5 == "rail") 1.7 (b.5 == "shell") 1.2 true 1)
+defn hard-on(s b): cond(((b.5 == "fire") || (b.5 == "ember")) if(form?(s "melt") 0.6 0.12) (form?(s "piercer") && (b.5 == "shell")) 1.8 (b.5 == "sky") 6 (b.5 == "rail") 1.7 (b.5 == "shell") 1.2 true 1)
 defn hit-foe(s times blasts f):
   wide =: get(FOES f.kind).wide
   took =:
@@ -60,9 +61,12 @@ defn foes-hit(s blasts):
       dead =: filterv(\(_.life <= 0) all)
       gone =: \((_.kind == "gold") && (abs(_.x) > 63))
       s2 =: assoc(s "foes" filterv(\((_.life > 0) && not(gone(_))) all) "felled" count(dead) "burst" into(s.burst if(has?(s "hunter") mapv(\(circle(_.x _.z 15 64 true)) dead) [])) "gold" (s.gold + reduce(+ 0 mapv(\(foe-worth(s _.kind)) dead))) "booms" into(s.booms mapv(\(boom(_.x _.z (get(FOES _.kind).wide * 2) if(has?(s "hunter") "keg" "fall"))) dead)))
-      s2 =: if(some(\(_.kind == "king") dead) assoc(s2 "wall" min(wall-full(s2) (s2.wall + (0.5 * wall-full(s2)))) "gift" inc(s2.gift) "due" inc(s2.due)) s2)
+      kings =: filterv(\(_.kind == "king") dead)
+      cursed =: count(filter(\(_.cursed) kings))
+      s2 =: if(empty?(kings) s2 assoc(s2 "gift" (s2.gift + count(kings)) "due" (s2.due + count(kings)) "curses" ((s2.curses || 0) + cursed)))
+      s2 =: if((count(kings) > cursed) assoc(s2 "wall" min(wall-full(s2) (s2.wall + (0.5 * wall-full(s2))))) s2)
       best =: first(filter(\(_.kind != "brute") dead))
-      =>: if(best note(assoc(s2 "beast" best.kind) str(get(FOES best.kind).name "倒下！賞金 +" short(foe-worth(s best.kind)) if((best.kind == "king") "，城牆修好一半，下一個升級免費" ""))) s2)
+      =>: if(best note(assoc(s2 "beast" best.kind) str(if(best.cursed "詛咒獸王" get(FOES best.kind).name) "倒下！賞金 +" short(foe-worth(s best.kind)) cond(best.cursed str("，戰功 +" int((100 * CURSE-MERITS)) "%，下一個升級免費") (best.kind == "king") "，城牆修好一半，下一個升級免費" true ""))) s2)
 
 # A beast at the wall strikes every other second: how much of the wall it takes in this tick.
 defn beaten(s dt): reduce(+ 0 mapv(\(if((_.z > -2) (get(FOES _.kind).beat * (dt / 2)) 0)) s.foes))
@@ -126,7 +130,7 @@ defn draw-foe(f):
   p =: clojure::math/sin(f.t * pace)
   walk =: if(at-wall 0.08 0.55)
   yaw =: if(rich if((f.vx > 0) 1.57 -1.57) (0.06 * p))
-  color =: cond((f.hurt > 0.8) [1.7 1.5 1.3] rich [3.2 2.0 0.35] (f.kind == "king") [1.25 0.75 0.7] true [1 1 1])
+  color =: cond((f.hurt > 0.8) [1.7 1.5 1.3] rich [3.2 2.0 0.35] f.cursed [1.0 0.5 1.7] (f.kind == "king") [1.25 0.75 0.7] true [1 1 1])
   body =: m4-compose(vector(f.x (0.12 * abs(p) * size) f.z) vector(0 yaw (0.05 * p)) size)
   swing =: if(at-wall (-1.2 + (1.3 * clojure::math/sin(f.t * 3.14159265))) (-0.25 + (0.3 * p)))
   one =: \(hash-map("mesh" _1 "matrix" m4-mul(body m4-compose(_2 vector(_3 0 0) 1)) "color" color))

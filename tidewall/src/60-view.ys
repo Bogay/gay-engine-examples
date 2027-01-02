@@ -80,7 +80,7 @@ defshader ring(uv color):
 
 DUST =:: {step: true, slam: true, fall: true}
 # The ring on the ground shows how far a blast goes. Its smoke stays smaller, or a big one near by hides the mech.
-defn ball(b): case(b.kind "sky" b.r "giant" 11 "mini" 3.0 min(6 b.r))
+defn ball(b): case(b.kind "strike" 7 "curse" 9 "giant" 11 "mini" 3.0 min(6 b.r))
 defn boom-draws(s):
   fires =: filterv(\(not(get(DUST _.kind))) s.booms)
   =>: filterv(some?
@@ -96,7 +96,7 @@ defn shell-at(b):
 defn shell-draw(b):
   a =: shell-at(b)
   tail =: shell-at(assoc(b "t" max(0 (b.t - (0.07 / b.time)))))
-  =>: hash-map("ribbon" vec(concat(tail a)) "width" if((b.kind == "giant") 1.1 min(0.6 (0.05 * b.r))) "color" [4 2.2 0.7] "unlit" true "blend" "add")
+  =>: hash-map("ribbon" vec(concat(tail a)) "width" case(b.kind "giant" 1.1 "strike" 0.7 min(0.6 (0.05 * b.r))) "color" [4 2.2 0.7] "unlit" true "blend" "add")
 
 # ---- the other arms ----
 
@@ -163,6 +163,31 @@ defn slug-draw(b):
 
 # Where the leap will come down.
 defn leap-mark(s): if(s.leap vector(hash-map("mesh" "plane" "pos" vector(s.leap.to.0 0.15 s.leap.to.1) "scale" (15 - (6 * s.leap.t)) "shader" "ring" "unlit" true "blend" "add" "params" {"age" 0.5 "hot" 1})) [])
+
+# The beacon on its way and on the ground, the light over it, and the ring of what will be hit.
+defn strike-draw(s):
+  k =: s.sky
+  if k:
+    then:
+      fly =: min(1 (k.t / BEACON-FLY))
+      at =: v3(lerp(k.from.0 k.x fly) (lerp(k.from.1 0.5 fly) + (12 * fly * (1 - fly))) lerp(k.from.2 k.z fly))
+      beat =: 0.6 + (0.4 * clojure::math/sin((k.t * 22)))
+      core =: hash-map("mesh" "cube" "pos" at "scale" [0.5 1.1 0.5] "rot" vector((k.t * if((fly < 1) 14 0)) 0 0.15) "color" vector((5 * beat) 0.4 0.3) "unlit" true)
+      line =: v3(k.x 0 k.z)
+      =>: if((fly < 1) vector(core) vector(core
+            hash-map("ribbon" vec(concat(line v3(k.x 70 k.z))) "width" 1.6 "color" vector(1.1 0.08 0.04 (0.4 + (0.2 * beat))) "unlit" true)
+            hash-map("ribbon" vec(concat(line v3(k.x 70 k.z))) "width" 0.3 "color" [1.5 0.25 0.1] "unlit" true)
+            hash-map("mesh" "plane" "pos" vector(k.x 1.9 k.z) "scale" (2 * sky-wide(s.levels.sky)) "shader" "strike-ring" "unlit" true "params" hash-map("t" (k.t - BEACON-FLY)))))
+    else: vector()
+defshader strike-ring(uv color):
+  t =: param(float)
+  p =: (uv * 2) - 1
+  d =: length(p)
+  # It closes in on its edge, then stays; four marks point to the middle.
+  edge =: 1 - smoothstep(0.008 0.025 abs((d - 0.96)))
+  sweep =: (1 - smoothstep(0 0.05 abs((d - (1 - fract((t * 1.1))))))) * 0.5
+  cross =: (step(min(abs(p.x) abs(p.y)) 0.012) * step(0.72 d)) + (step(min(abs(p.x) abs(p.y)) 0.008) * step(d 0.12))
+  =>: vec4(vec3(1.2 0.1 0.05) (saturate((edge + sweep + cross)) * step(d 1) * smoothstep(0 0.15 t)))
 
 defn beam-draw(s):
   if s.beam:
@@ -265,9 +290,9 @@ defn goal-mark(s): if(s.goal vector(hash-map("mesh" "plane" "pos" vector(s.goal.
 
 defn field(s dt):
   m =: s.mech
-  world =: vec(concat(vector(camera(s) SUN HILLS) CRAGS LITTER LAND CITY tower-guns(s) draw-mech(m arm-look(s)) draw-minis(s) draw-foes(s) draw-forts(s) fire-draw(s) embers-draw(s) mapcat(slug-draw s.slugs) leap-mark(s)
+  world =: vec(concat(vector(camera(s) SUN HILLS) CRAGS LITTER LAND CITY tower-guns(s) draw-mech(m arm-look(s)) draw-minis(s) draw-foes(s) draw-forts(s) fire-draw(s) embers-draw(s) mapcat(slug-draw s.slugs) leap-mark(s) draw-shrine(s) strike-draw(s)
              draw-tide(s.tide camera(s).camera3d) goal-mark(s) beam-draw(s) mapv(shell-draw s.shells) boom-draws(s) lamps(s)))
-  =>: concat(tide-canvas(s.tide dt) vector(scorch-canvas(s.tide)) show-scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}} s.pixels))
+  =>: concat(tide-canvas(s.tide dt) vector(scorch-canvas(s.tide)) show-scene(world {"bloom" {"threshold" 1.0} "tonemap" {"exposure" 1.15}} s.pixels (boolean(s.shrine) || ((s.curse || 0) > 0))))
 
 # ---- the numbers ----
 
@@ -331,9 +356,11 @@ defn arm-slot(s i):
           mid(label(low (x + 36) (y + 33) 13 if((skill && ready) "#ffd76a" "#b0a090"))))
         if((left > 0) vector(hash-map("rect" vector(x (y + 50) (w * (1 - clamp((left / max(a.wait left)) 0 1))) 4) "color" "#b8863a")) [])))
 
-defn king-bar(s):
-  k =: first(filter(\(_.kind == "king") s.foes))
-  =>: if(k vector(hash-map("rect" [480 90 440 14] "color" "#1a1310c0") hash-map("rect" vector(482 92 (436 * clamp((k.life / k.full) 0 1)) 10) "color" "#e0483a") dark(mid(label("巨獸王" 700 66 18 "#ffb09a")))) [])
+# One bar for each of the first two.
+defn one-king-bar(i k):
+  y =: 92 + (40 * i)
+  =>: vector(hash-map("rect" vector(480 (y - 2) 440 14) "color" "#1a1310c0") hash-map("rect" vector(482 y (436 * clamp((k.life / k.full) 0 1)) 10) "color" if(k.cursed "#a050e0" "#e0483a")) dark(mid(label(if(k.cursed "詛咒獸王" "巨獸王") 700 (y - 26) 18 if(k.cursed "#e0b8ff" "#ffb09a")))))
+defn king-bar(s): apply(concat map-indexed(one-king-bar take(2 filter(\(_.kind == "king") s.foes))))
 
 defn hud(s):
   w =: clamp((s.wall / wall-full(s)) 0 1)
@@ -347,7 +374,7 @@ defn hud(s):
           dark(label(str("號角 " fmt-fixed(s.horn 1) if((s.call > 0) str("（+" s.call "，收入 +" (35 * s.call) "%）") "")) 26 691 16 "#ffffff"))
           dark(label(if(s.build "左鍵放牆，右鍵收回，再按 Q 離開。留缺口獸人會擠過去，全封死牠們就爬牆拆牆" "滑鼠瞄準　按住地面或 W A S D 走過去踩　B 買最便宜的　Q 蓋牆　P 換畫面　T 擊倒統計") 470 638 13 if(s.build "#ffe08a" "#e8d5c0"))))
         if(s.note vector(dark(mid(label(s.note.text 510 120 34 vector(1 0.86 0.5 min(1 s.note.t)))))) [])
-        clock-bar(s) king-bar(s)))
+        clock-bar(s) king-bar(s) shrine-sign(s) curse-sign(s)))
 
 # The minutes left, and the kings on the way.
 defn clock-bar(s):
@@ -359,7 +386,7 @@ defn clock-bar(s):
   =>: if(s.stress [] concat(vector(dark(mid(label(text 700 12 30 "#ffffff"))) hash-map("rect" [560 50 280 8] "color" "#1a1310c0") bar) marks))
 
 # Which weapons took the most: a bar for each of the first six.
-NAMES-OF =:: {shell: 主砲, fire: 噴火, rail: 磁軌砲, ember: 地上的火, volt: 殘留電弧, lob: 城牆砲塔, beam: 掃射光束, sky: 天火, step: 踩踏, leap: 躍擊, rocket: 飛彈, mini: 小機甲, keg: 工兵的炸藥, burst: 卡片爆炸, wall: 火牆, other: 其他}
+NAMES-OF =:: {shell: 主砲, fire: 噴火, rail: 磁軌砲, ember: 地上的火, volt: 殘留電弧, lob: 城牆砲塔, beam: 掃射光束, sky: 火力打擊, step: 踩踏, leap: 躍擊, rocket: 飛彈, mini: 小機甲, keg: 工兵的炸藥, burst: 卡片爆炸, wall: 火牆, other: 其他}
 defn shares(s):
   all =: max(1 reduce(+ 0 vals(s.by)))
   =>: mapv(\(vector(_.0 _.1 (_.1 / all))) take(6 sort-by(\(- _.1) filter(\(_.1 >= 1) s.by))))

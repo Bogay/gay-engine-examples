@@ -1,0 +1,159 @@
+!ys-0
+
+# The cursed shrine. Two times a run one comes out of the ground far before the wall. Who stands in its ring for a moment
+# wakes it: one more king comes, and for 45 seconds the tide is thicker (and paid as the thin one: worth-of). That king
+# brings a card, a free upgrade and more merits, but mends no wall. Left alone, the shrine sinks again.
+#   shrine   x z, t (since it came), left (seconds until it goes), hold (how long someone stood there), sink (seconds
+#            since it began to go)
+#   curse    seconds that the tide stays thicker
+#   curses   the cursed kings that fell
+
+SHRINES =:: [120, 360]
+SHRINE-STAYS =: 45
+# The ring one has to stand in, and the stone that nobody walks through.
+SHRINE-RING =: 7.5
+SHRINE-WIDE =: 2.6
+SHRINE-HOLD =: 1.5
+SINKS =: 1.4
+CURSE =: 45
+CURSE-HORN =: 1.0
+# Each cursed king that fell adds this to the merits of the run.
+CURSE-MERITS =: 0.15
+SHRINE-SPOTS =:: [[-33, -38], [46, -40], [-15, -43]]
+
+defn near-shrine?(s x z room): s.shrine && (hyp((x - s.shrine.x) (z - s.shrine.z)) < room)
+# The ground with the shrine in the way (src/05-way.ys).
+defn ground-with(shrine):
+  if shrine:
+    then:
+      room =: SHRINE-WIDE + 0.9
+      row =: fn([ground d]
+               let([dz ((d - 127.5) - shrine.z)]
+                 if((abs(dz) >= room) ground
+                   assoc(ground d reduce(\(if((hyp(((_2 - 63.5) - shrine.x) dz) < room) assoc(_1 _2 0.0) _1)) nth(ground d) range(128))))))
+      =>: reduce(row GROUND range(128))
+    else: GROUND
+
+# The place that is farthest from the walls that stand. Walls that are in the way all the same go back to the player.
+defn raise-shrine(s):
+  clear =: fn([p] reduce(min 99 mapv(\(hyp((piece-x(_.0) - p.0) (piece-z(_.1) - p.1))) keys(s.forts))))
+  at =: apply(max-key \((min(20 clear(_)) + rnd01((s.n + _.0)))) SHRINE-SPOTS)
+  s =: reduce(take-fort s filterv(\(hyp((piece-x(_.0) - at.0) (piece-z(_.1) - at.1)) < 9) keys(s.forts)))
+  =>: note(replan(assoc(s "shrine" hash-map("x" at.0 "z" at.1 "t" 0.0 "left" SHRINE-STAYS "hold" 0.0 "sink" nil))) "詛咒祭壇升起了！要不要走過去？")
+
+defn wake-shrine(s):
+  z =: s.shrine.z
+  king =: assoc(new-foe(s "king") "x" s.shrine.x "cursed" true)
+  s =: assoc(s "shrine" assoc(s.shrine "sink" 0.0 "woken" true) "curse" CURSE "foes" conj(s.foes king) "shake" 1.5)
+  =>: note(add-boom(s boom(s.shrine.x z 12 "curse")) "詛咒成立！多來一隻王，獸潮變密 45 秒")
+
+# One tick of it. `before` is the clock of the tick before.
+defn shrines(s before dt):
+  s =: assoc(s "curse" max(0 ((s.curse || 0) - dt)))
+  h =: s.shrine
+  =>: cond(
+        s.stress s
+        (not(h) && some(\((before < _) && (s.t >= _)) SHRINES)) raise-shrine(s)
+        not(h) s
+        (h.sink && (h.sink >= SINKS)) replan(assoc(s "shrine" nil))
+        h.sink assoc(s "shrine" assoc(h "sink" (h.sink + dt) "t" (h.t + dt)))
+        (h.hold >= SHRINE-HOLD) wake-shrine(s)
+        (h.left <= 0) assoc(s "shrine" assoc(h "sink" 0.0))
+        true let([on (not(s.leap) && near-shrine?(s s.mech.x s.mech.z SHRINE-RING))]
+               assoc(s "shrine" assoc(h "t" (h.t + dt) "left" if(on h.left (h.left - dt)) "hold" if(on (h.hold + dt) max(0 (h.hold - dt)))))))
+
+# The mech walks round the stone.
+defn beside-shrine(s p room):
+  if near-shrine?(s p.0 p.1 (SHRINE-WIDE + room)):
+    then:
+      dx =: p.0 - s.shrine.x
+      dz =: p.1 - s.shrine.z
+      far =: max(0.01 hyp(dx dz))
+      need =: SHRINE-WIDE + room
+      =>: vector((s.shrine.x + ((dx / far) * need)) (s.shrine.z + ((dz / far) * need)))
+    else: p
+
+# ---- its looks ----
+
+DARK-STONE =:: [0.19, 0.11, 0.28]
+WORN-STONE =:: [0.28, 0.21, 0.36]
+# A stone of four sides from y0 to y1, as wide as w0 below and w1 above, leaning by `lean`.
+defn pillar(x z y0 y1 w0 w1 lean turn rgb):
+  at =: fn([w y lx i] let([a (turn + 0.7854 + (i * 1.5708))] v3((x + lx + (w * 1.414 * clojure::math/cos(a))) y (z + (w * 1.414 * clojure::math/sin(a))))))
+  low =: mapv(partial(at w0 y0 0) range(4))
+  high =: mapv(partial(at w1 y1 lean) range(4))
+  =>: concat(mapcat(\(let([j mod((_ + 1) 4)] vector(vector(nth(low _) nth(high _) nth(low j) rgb) vector(nth(low j) nth(high _) nth(high j) rgb)))) range(4))
+        vector(vector(high.0 high.2 high.1 rgb) vector(high.0 high.3 high.2 rgb)))
+# Two steps, a split black stone with a horned skull before it, four broken pillars round it, and bones.
+defn shrine-tris():
+  round =: \(let([a (0.7854 + (_ * 1.5708))] vector((2.35 * clojure::math/cos(a)) (2.35 * clojure::math/sin(a)) a)))
+  tall =:: [2.9, 1.5, 3.3, 2.1]
+  =>: vec(concat(
+        pillar(0 0 -2.5 0.3 2.5 2.4 0 0.2 WORN-STONE) pillar(0 0 0.3 0.62 1.75 1.65 0 0.2 DARK-STONE)
+        pillar(-0.42 0 0.5 6.3 0.62 0.2 -0.35 0.1 DARK-STONE) pillar(0.5 0 0.5 5.1 0.55 0.16 0.5 -0.12 DARK-STONE)
+        mapcat(\(let([p round(_) h nth(tall _)] concat(pillar(p.0 p.1 -2 h 0.34 0.28 (0.1 * (_ - 1.5)) p.2 WORN-STONE) pillar(p.0 p.1 0 0.55 0.46 0.42 0 p.2 DARK-STONE)))) range(4))
+        slabs(box(0.05 2.55 0.85 0.5 0.45 0.42 BONEY)) slabs(box(0.05 2.05 1.05 0.32 0.2 0.3 BONEY)) slabs(box(-0.15 2.55 1.27 0.12 0.13 0.04 [0.02 0.02 0.02])) slabs(box(0.27 2.55 1.27 0.12 0.13 0.04 [0.02 0.02 0.02]))
+        stick([0.5 2.8 0.85] [1.3 3.1 0.9] 0.2 0.14 BONEY) stick([1.3 3.1 0.9] [1.6 4.1 1.0] 0.14 0.01 BONEY) stick([-0.4 2.8 0.85] [-1.2 3.1 0.9] 0.2 0.14 BONEY) stick([-1.2 3.1 0.9] [-1.5 4.1 1.0] 0.14 0.01 BONEY)
+        set-down(stone-tris() [1.1 1.0 1.15] mapv(\(vector(vector((3.0 * clojure::math/cos((_ * 0.9))) 0.05 (3.0 * clojure::math/sin((_ * 0.9)))) vector((0.25 + (0.3 * rnd01(_))) 0.3 0.35) _)) range(7)))))
+# The cracks and the runes, which glow.
+defn shrine-glow-tris():
+  c =:: [1, 1, 1]
+  =>: vec(concat(
+        pillar(0.02 0 0.6 4.6 0.12 0.05 0.1 0.3 c)
+        mapcat(\(let([a (0.7854 + (_ * 1.5708))] slabs(box((2.35 * clojure::math/cos(a)) 1.05 ((2.35 * clojure::math/sin(a)) + 0.33) 0.07 0.28 0.03 c)))) range(4))
+        slabs(box(-0.15 2.55 1.32 0.07 0.08 0.02 c)) slabs(box(0.27 2.55 1.32 0.07 0.08 0.02 c))))
+defn shrine-meshes(): vector(facets("shrine" shrine-tris()) facets("shrine-glow" shrine-glow-tris()))
+
+# The ring, over the heads of those who walk there: two lines with signs between them, and how long one has stood in it goes round as light.
+defshader rune-ring(uv color):
+  done =: param(float)
+  on =: param(float)
+  p =: (uv * 2) - 1
+  d =: length(p)
+  a =: (atan2(p.x p.y) / 6.2831853) + 0.5
+  line =: (1 - smoothstep(0.012 0.03 abs((d - 0.93)))) + (1 - smoothstep(0.012 0.03 abs((d - 0.72))))
+  # Twelve signs: bars in a grid of 3 by 4, chosen by chance for each.
+  turn =: fract(((a * 12) + (time * 0.12)))
+  n =: floor(((a * 12) + (time * 0.12)))
+  gx =: floor(((turn - 0.25) * 6))
+  gy =: floor(((d - 0.75) / 0.0375))
+  inside =: step(0.25 turn) * step(turn 0.75) * step(0.75 d) * step(d 0.9)
+  sign =: inside * step(0.45 fract((sin(((mod(n 12) * 12.9) + (gx * 7.1) + (gy * 3.7))) * 437.5)))
+  full =: step(a done) * step(0.72 d) * step(d 0.93)
+  glow =: (1 - smoothstep(0 0.9 d)) * 0.05
+  c =: vec3(0.75 0.26 1.25) * (0.75 + (0.25 * sin((time * 3))))
+  =>: vec4((c * (1 + full)) (saturate((line + sign + (full * 0.6) + glow)) * on * step(d 1)))
+
+defn shrine-up(h): if(h.sink (1 - (h.sink / SINKS)) min(1 (h.t / 1.2)))
+defn draw-shrine(s):
+  h =: s.shrine
+  if h:
+    then:
+      up =: shrine-up(h)
+      y =: -7 * pow((1 - up) 2)
+      on =: if(h.woken (1 - clamp((h.sink / SINKS) 0 1)) up)
+      hot =: 1.2 + (0.5 * clojure::math/sin((h.t * 4))) + (2 * (h.hold / SHRINE-HOLD))
+      =>: vector(
+            hash-map("mesh" "shrine" "pos" vector(h.x y h.z))
+            hash-map("mesh" "shrine-glow" "pos" vector(h.x y h.z) "color" vector(hot (0.35 * hot) (1.7 * hot)) "unlit" true)
+            hash-map("mesh" "plane" "pos" vector(h.x 1.9 h.z) "scale" (2 * SHRINE-RING) "shader" "rune-ring" "unlit" true "params" hash-map("done" clamp((h.hold / SHRINE-HOLD) 0 1) "on" on))
+            hash-map("ribbon" vec(concat(v3(h.x (y + 4) h.z) v3(h.x (y + 60) h.z))) "width" (1.1 * on) "color" [0.62 0.22 1.1 0.75] "unlit" true)
+            hash-map("light3d" true "pos" vector(h.x 3.5 (h.z + 2.5)) "color" "#b060ff" "range" 16 "energy" (2.5 * on)))
+    else: vector()
+
+# What stands over it, or at the edge of the picture where it is out of sight.
+defn shrine-sign(s):
+  h =: s.shrine
+  if not(h) || h.sink || s.offer || s.fork:
+    then: vector()
+    else:
+      p =: cam3-project(camera(s) vector(h.x 8.5 h.z) 1280 720) || [640 200]
+      x =: clamp(p.0 190 850)
+      y =: clamp(p.1 150 420)
+      near =: hyp((s.mech.x - h.x) (s.mech.z - h.z)) < (SHRINE-RING + 12)
+      head =: str(if((p.0 < 190) "◀ " "") "詛咒祭壇　" int(clojure::math/ceil(h.left)) " 秒" if((p.0 > 850) " ▶" ""))
+      =>: concat(
+            vector(hash-map("rect" vector((x - 165) (y - 52) 330 if(near 74 52)) "color" "#1d1226d8")
+              mid(label(head x (y - 46) 19 "#e0b8ff")) mid(label(str("多一隻王、獸潮變密；打倒牠換卡片和戰功 +" int((100 * CURSE-MERITS)) "%") x (y - 20) 14 "#e8dcf0")))
+            if(near vector(mid(label("站在圈裡 1.5 秒就啟動" x (y + 1) 14 "#ffd76a"))) []))
+defn curse-sign(s): if(((s.curse || 0) > 0) vector(dark(label(str("詛咒 " int(clojure::math/ceil(s.curse)) " 秒") 858 44 17 "#d9a0ff"))) [])

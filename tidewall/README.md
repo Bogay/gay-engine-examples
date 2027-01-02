@@ -10,7 +10,7 @@ gay test tidewall
 
 Keys: the mouse aims and the weapon in hand fires by itself; hold the left button on the ground or W A S D to walk
 (the feet take whom they meet). 1, 2, 3 or the wheel change the weapon (cannons, fire, rail), E fires rockets, F or
-the right button leaps, space calls the sky fire. They come with the kills, the sky fire from the shop. B buys the
+the right button leaps, space calls a strike by the city's heavy guns. They come with the kills, the strike from the shop. B buys the
 cheapest thing, P changes between the pixel look and the smooth one, T shows how many each weapon took, F9 plays by itself, Esc ends the run. "壓力測試" on the title fills the
 whole field with about a million orcs and buys everything; F1 shows the frame rate.
 
@@ -21,6 +21,9 @@ whole field with about a million orcs and buys everything; F1 shows the frame ra
   fall. Within 14 ranks of a wall their fuses burn (they flash), and from then on a hit sets the kegs off, one after the
   other. Who gets there blows up a piece of wall, or hurts the city's wall.
 - Siege beasts have a life of their own (`src/45-foes.ys`) and beat on the wall. Kings come at 4, 8 and 12 minutes.
+- The cursed shrine comes out of the ground at 2 and 6 minutes for 45 seconds (`src/51-shrine.ys`). Who stands in its ring
+  for a moment gets one more king and 45 seconds of a thicker tide; that king brings a card, a free upgrade and 15% more
+  merits. The horde goes round its stone.
 - Golden orcs run across the field with a sack, and are gone if nobody stops them.
 
 ## A run
