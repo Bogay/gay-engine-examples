@@ -328,6 +328,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
   (Zhangzhugang, 2012, CC BY-SA 3.0).
 - **There is no castle.** Its seal draws racks where rice dries on the stalk instead (`plugins/dong/26-gates.ys`), a line kind of its own.
 - **In autumn there is a dance to reed pipes** on the singing ground, by day and when it is dry (`plugins/dong/38-wild.ys`), and in winter a long table.
+- **The covered bridge opens a game** (`plugins/dong/50-balance.ys`): beams reach out from two piers and have to stay in balance, with a pavilion as
+  the weight that makes the last ones possible.
 - Read in excerpts of articles that a search gave, whose pages were not opened: a tower on four main pillars with a fire pit in its middle and
   an open square before it, towers with eleven or more roofs, houses of fir on stilts with three or four floors, the Chengyang bridge
   of 1912 to 1924 with stone piers and five pavilions, racks for sticky rice, granaries built over ponds away from the houses for fear of

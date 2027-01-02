@@ -102,3 +102,14 @@ Looked up on 2026-12-25.
   [University of Hong Kong](https://mmea.hku.hk/?p=1677)).
 - **Over the water or beside it?** Both sources say beside. A granary on posts right over the water is a guess. No size was found.
 - No lake, no island and no boat were found. What belongs at the water here is a rack or a granary at the edge of the pond.
+
+## The game of the beams (`50-balance.ys`)
+
+Looked up on 2027-01-02.
+
+- **Above the stone piers** all is wood with mortises and tenons. Trunks in layers, each longer than the one below, carry the
+  bridge from the piers, and the pavilions stand over these (read, [Chinese Wikipedia](https://zh.wikipedia.org/wiki/風雨橋)).
+- **The layers lean out on both sides** in balance, as on scales, and each reaches about 2 m further at the bridge of Diping (excerpt).
+- **The pavilions' weight** steadies the beams (excerpt, pages on local culture).
+- **Made up**: a pier bears a difference of three, or six under the pavilion, where the k-th beam pulls k. With those numbers the bridge can be closed
+  only with the pavilion on the left pier, as `tests/balance.ys` shows.
