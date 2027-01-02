@@ -1,0 +1,183 @@
+!ys-0
+
+# The game at a spring: a qanat, seen from the side, from the hill to the edge of the town. Six wells
+# are dug to the right depth, and their feet joined up are the channel. It has to begin in the water
+# under the hill and fall to the spring: too little and the water stands, too much and it washes the
+# channel away. As src/47-games.ys plays it, it knows nothing of the town.
+#
+#   {"deep" [y of each well's foot] "hold" [the well in hand, from the hand to its foot] "at" the well that keys move
+#    "run" seconds since the water was let in, or nil "end" [the stretch where it stops, why], "why" what was last seen}
+
+yazd/GROUND =:: [[256, 190], [300, 180], [350, 204], [395, 244], [450, 222], [505, 282], [550, 266], [600, 326], [650, 300], [705, 366], [750, 344], [800, 396], [850, 372], [905, 418], [950, 440], [1024, 444]]
+yazd/WELLS =:: [350, 450, 550, 650, 750, 850]
+yazd/SPRING =:: [950, 440]
+yazd/UNDER =: 524             # the lowest that is drawn
+yazd/STEP =: 4                # pixels that a foot moves at a time
+yazd/FALL =:: [8, 16]         # how far a stretch may fall, in pixels
+yazd/POUR =:: [846, 488, 176, 34]
+yazd/RATE =: 2.6              # stretches that the water runs in a second
+
+# The height of a line of points at x.
+defn yazd/line-at(pts x):
+  a b =: first(filter(fn([[a b]] (x <= b.0)) partition(2 1 pts)))
+  =>: a.1 + ((b.1 - a.1) * ((x - a.0) / (b.0 - a.0)))
+defn yazd/ground-at(x): yazd/line-at(yazd/GROUND x)
+# The water under the hill, which lies lower the nearer the town is.
+yazd/WET =:: [[256, 350], [350, 368], [450, 404], [560, 470], [620, 524]]
+
+defn yazd/qanat-start(_): hash-map("deep" mapv(\((yazd/ground-at(_) + 40)) yazd/WELLS) "hold" nil "at" 0 "run" nil "end" nil "why" nil "won" false)
+
+# The points of the channel: the feet of the wells, and the spring.
+defn yazd/channel(g): conj(mapv(vector yazd/WELLS g.deep) yazd/SPRING)
+defn yazd/falls(g): mapv(fn([[a b]] (b.1 - a.1)) partition(2 1 yazd/channel(g)))
+
+# Where the water that is let in stops, as [stretch why], or nil when it comes out at the spring.
+defn yazd/stops(g):
+  low high =: yazd/FALL
+  bad =: first(filter(\((_.1 < low) || (_.1 > high)) map-indexed(vector yazd/falls(g))))
+  =>: cond(
+    (first(g.deep) < yazd/line-at(yazd/WET first(yazd/WELLS))) [0 "dry"]
+    nil?(bad) nil
+    (bad.1 < 0) vector(bad.0 "up")
+    (bad.1 < low) vector(bad.0 "flat")
+    true vector(bad.0 "steep"))
+
+defn yazd/well-near(m): first(filter(\((abs((m.x - nth(yazd/WELLS _))) < 34) && (m.y > (yazd/ground-at(nth(yazd/WELLS _)) - 20)) && (m.y < (yazd/UNDER + 6))) range(count(yazd/WELLS))))
+defn yazd/dug(g i y):
+  x =: nth(yazd/WELLS i)
+  y =: clamp((yazd/STEP * int(floor(((y / yazd/STEP) + 0.5)))) (4 * int(floor(((yazd/ground-at(x) + 19) / 4)))) (yazd/UNDER - 8))
+  =>: if((y == nth(g.deep i)) g merge(g hash-map("deep" assoc(g.deep i y) "why" nil "end" nil)))
+
+defn yazd/qanat-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  g =: assoc(g "sound" nil)
+  i =: when((m.pressed && not(within?(yazd/POUR m))) yazd/well-near(m))
+  tap =: fn([more less] (if(more 1 0) - if(less 1 0)))
+  cond:
+    g.run:
+      t =: g.run + (in.dt * yazd/RATE)
+      last =: if(g.end (g.end.0 + if((g.end.1 == "dry") 0.3 1.4)) (count(yazd/WELLS) + 0.4))
+      cond:
+        (t < last): assoc(g "run" t)
+        g.end: merge(g hash-map("run" nil "why" g.end.1 "sound" "tok"))
+        else: merge(g hash-map("run" t "won" true))
+    ((m.pressed && within?(yazd/POUR m)) || p.enter || p.space): merge(g hash-map("run" 0 "end" yazd/stops(g) "why" nil "hold" nil "sound" "tok"))
+    i: merge(yazd/dug(g i m.y) hash-map("hold" i "at" i "sound" "tok"))
+    (g.hold && m.down): yazd/dug(g g.hold m.y)
+    else:
+      at =: clamp((g.at + tap((p.right || p.d) (p.left || p.a))) 0 (count(yazd/WELLS) - 1))
+      =>: yazd/dug(merge(g hash-map("hold" nil "at" at)) at (nth(g.deep at) + (yazd/STEP * tap((p.down || p.s) (p.up || p.w)))))
+
+yazd/QANAT-SAYS =::
+  dry: "The first well is dry. It has to go down to the water under the hill."
+  up: "The water stands: here the channel climbs towards the town."
+  flat: "The water stands: this stretch is too level."
+  steep: "Too steep. The water tears the channel away, and its roof comes down."
+  runs: "The water is on its way."
+defn yazd/qanat-say(g): get(yazd/QANAT-SAYS if(g.run "runs" (g.why || "")))
+
+# ---- the picture
+
+defn yazd/says(text more={}): voiced({"culture" "yazd"} text more)
+
+# Depths and falls as they are written: a unit is as far as a foot moves at a time.
+defn yazd/units(d): str(int(floor(((d / 4) + 0.5))))
+
+# A little town at the end of it: a dome, a house and a wind tower.
+defn yazd/far-town():
+  =>: vector(
+    hash-map("rects" [962 424 30 20 996 416 26 28 1004 372 14 46] "color" "#c99a68")
+    hash-map("circle" [977 424 13] "color" "#c99a68") hash-map("rects" [1006 378 2.5 20 1010 378 2.5 20 1014 378 2.5 20] "color" "#5b4030")
+    hash-map("rects" [972 432 8 12 1005 430 7 14] "color" "#5b4030") hash-map("rects" [1002 369 18 4 994 413 30 4] "color" "#a97a4c"))
+
+defn yazd/qanat-view(g since):
+  feet =: yazd/channel(g)
+  n =: count(yazd/WELLS)
+  run =: if((since || g.why) 99 g.run)
+  stop =: when(not(since) g.end)
+  # How far the water has come, in stretches, and the point there.
+  far =: cond(nil?(run) 0 stop min(run (stop.0 + cond((stop.1 == "steep") 0.6 (stop.1 == "dry") 0 true 0.35))) true min(run n))
+  at =: fn([k] let([i min(int(floor(k)) (n - 1)) a nth(feet i) b nth(feet (i + 1))] p-lerp(a b (k - i))))
+  wet =: when((far > 0) conj(vec(take((int(floor(far)) + 1) feet)) at(far)))
+  under =: fn([pts] vec(concat(pts [[1024 524] [256 524]])))
+  low high =: yazd/FALL
+  falls =: yazd/falls(g)
+  shaft =:
+    fn(i):
+      x y =: nth(feet i)
+      top =: yazd/ground-at(x)
+      on =: (i == g.at) && not(since)
+      =>: vector(
+        hash-map("poly" vector((x - 17) (top + 3) (x - 11) (top - 9) (x + 11) (top - 9) (x + 17) (top + 3)) "color" "#d9b27c")
+        hash-map("rect" vector((x - 7) (top - 9) 14 ((y - top) + 15)) "color" "#3a2a20")
+        hash-map("circle" vector(x y if(on 10 8)) "color" if(on SEAL "#f3e9d0"))
+        hash-map("circle" vector(x y if(on 10 8)) "color" INK "fill" false "line" 2)
+        word(yazd/units((y - top)) x (top - 32) 15 {"align" "center"}))
+  # Where the water was stopped the channel shows why.
+  shown =: when((stop && (run && (run > (stop.0 + 0.9)))) stop)
+  fault =:
+    when shown:
+      a b =: vector(nth(feet shown.0) nth(feet (shown.0 + 1)))
+      c =: p-lerp(a b 0.5)
+      =>: cond(
+        (shown.1 == "steep") vector(hash-map("circles" vec(mapcat(\(vector(((c.0 - 26) + (_ * 7)) ((c.1 - 6) + (11 * luck(_ 4))) (5 + (4 * luck(_ 9))))) range(8))) "color" "#8a6038") hash-map("circles" vec(mapcat(\(vector(((c.0 - 20) + (_ * 9)) ((c.1 - 12) + (9 * luck(_ 6))) (3 + (3 * luck(_ 2))))) range(5))) "color" "#5b4030"))
+        (shown.1 == "dry") vector(hash-map("circle" vector(a.0 a.1 17) "color" SEAL "fill" false "line" 3))
+        true vector(hash-map("line" vector((a.0 + 4) (a.1 - 3) (c.0 - 10) (a.1 - 3)) "width" 7 "color" "#7db7c4")))
+  # A level line goes through the foot of the well at hand: that is how the diggers compared.
+  level =: when(not((since || g.run)) let([y nth(g.deep g.at)] vector(hash-map("line" vector(262 y 1018 y) "width" 1.5 "color" [0.95 0.91 0.8 0.75] "dash" [7 6]))))
+  # What each stretch falls, once water has gone that way.
+  tried =: cond(since n shown if((shown.1 == "dry") 0 (shown.0 + 1)) true 0)
+  slip =:
+    fn(i):
+      c =: p-lerp(nth(feet i) nth(feet (i + 1)) 0.5)
+      ok =: low <= nth(falls i) <= high
+      =>: word(yazd/units(nth(falls i)) c.0 (c.1 + 14) 15 hash-map("align" "center" "color" if(ok "#f3e9d0" "#ffb09a")))
+  =>: concat(
+    vector(
+      hash-map("rect" [256 146 768 378] "color" "#eadcb8")
+      hash-map("circle" [940 196 24] "color" "#f0b95a")
+      hash-map("poly" under(yazd/GROUND) "color" "#b98a58")
+      hash-map("poly" vec(concat(yazd/WET [[256 524]])) "color" "#5f97a8")
+      hash-map("polyline" yazd/WET "width" 2 "color" "#d7ecef" "dash" [9 7])
+      hash-map("polyline" yazd/GROUND "width" 3 "color" INK))
+    yazd/far-town()
+    vector(hash-map("polyline" feet "width" 11 "color" "#3a2a20" "joint" "round"))
+    when(wet vector(hash-map("polyline" wet "width" 7 "color" "#7db7c4" "joint" "round" "cap" "round")))
+    fault
+    mapcat(shaft range(n))
+    level
+    mapv(slip range(tried))
+    vector(hash-map("circle" vector(yazd/SPRING.0 yazd/SPRING.1 if(since 15 9)) "color" if(since "#7db7c4" "#3a2a20")) hash-map("circle" vector(yazd/SPRING.0 yazd/SPRING.1 if(since 15 9)) "color" INK "fill" false "line" 2)
+      word(yazd/says("water under the hill") 268 500 15 {"color" "#eef6f4"})
+      hash-map("rect" [256 146 768 378] "color" INK "fill" false "line" 2))
+    when(not(since) button-view(yazd/POUR yazd/says("Let the water in") false)))
+
+yazd/QANAT-WORDS =::
+  ask: Dig six wells, and join their feet to a channel that brings the water from under the hill to the spring by the town.
+  help: Drag the foot of a well up or down. The number over it is its depth.
+  done: The water runs, and nobody had to lift it. The album has a new page.
+  how:
+  - Begin at the spring, as the diggers did. Towards the hill each foot lies a little higher.
+  - The dashed line is level. Here a fall of 2 to 4 from well to well will do.
+  page:
+  - A qanat is a channel under the ground that slopes a little less than the land, so that water from under the hills comes to the surface by itself. The diggers began at the town and worked towards the hill. The wells let in air and let out the earth.
+  - 'Short ones fall by one metre in 1,000 to 1,500. With less the water would stand, with more it would wash the channel away until it falls in. The game shows the slope about a hundred times as steep, or you could not see it.'
+  - 'Most in Iran are under 5 km long, some near Kerman about 70. Their wells are 20 to 35 m apart and mostly 20 to 200 m deep. They were kept level with a spirit level, a plumb line and string.'
+  - 'Read more: Wikipedia on qanats. Eleven of them, one in Zarch near Yazd, are on the World Heritage list since 2016.'
+
+# "spot" is where on the piece, in metres along it, up and out.
+yazd/QANAT =: hash-map(
+  "piece" "spring"
+  "spot" [2.3 1.2 0.6]
+  "sign" "Q"
+  "name" "The spring of a qanat"
+  "title" "Qanat"
+  "words" yazd/QANAT-WORDS
+  "says" concat(["water under the hill" "Let the water in"] vals(yazd/QANAT-SAYS))
+  "say" yazd/qanat-say
+  "start" yazd/qanat-start
+  "step" yazd/qanat-step
+  "view" yazd/qanat-view
+  "buttons" ["How the diggers did it" "Hide that" "About qanats"]
+  "helped" true)
