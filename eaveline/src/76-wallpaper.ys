@@ -2,9 +2,11 @@
 
 # The player's town as the desktop's wallpaper (`gay run eaveline --wallpaper`): the saved town, or a ready
 # one for who has none, seen from a camera that goes slowly round it. Days pass and people walk, but no hand
-# reaches it: whatever is drawn in a window meanwhile, the save is that game's alone.
+# reaches it: whatever is drawn in a window meanwhile, the save is that game's alone. Commands can
+# (`gay send eaveline light=night`): the light, the season and the rain stay as they were last told, and
+# `town=reload` shows what was built since.
 #
-#   s.wall   true on a desktop
+#   s.wall   true on a desktop    s.inbox  the inbox plugin's box    s.told  what it was told and has done
 
 defn wallpaper?(env): some?(get-in(env ["params" "wallpaper"]))
 
@@ -34,6 +36,45 @@ defn on-the-wall(s):
 # An update as if nobody was there.
 defn hands-off(in): merge(in {"mouse" {"x" -1 "y" -1 "dx" 0 "dy" 0 "wheel" 0} "keys" {} "pressed" {} "touches" [] "paste" ""})
 
+# ---- what it is told
+
+SEASONS =:: {spring: 0, summer: 1, autumn: 2, winter: 3}
+TOLD =:: [light, season, rain]
+
+defn obey(s name value):
+  n =: get(SEASONS value)
+  case name:
+    'light':
+      case value:
+        'day': merge(s {"passing" false "night" false "after" true})
+        'night': merge(s {"passing" false "night" true "after" true})
+        'auto': assoc(s "passing" true)
+        else: s
+    'season': if(n assoc(s "season" n "after" true) s)
+    'rain': assoc(s "rain" ((value == "on") && not(ours(s "rainless"))))
+    else: s
+
+# What it was last told, where that is news to it.
+defn heed(s):
+  values =: select-keys(get(s.inbox "values" {}) TOLD)
+  news =: filter(\(get(s.told key(_)) != val(_)) values)
+  =>: assoc(reduce(\(obey(_1 key(_2) val(_2))) s news) "told" values)
+
+# The town as it is saved now, in the style chosen for it and under the same light. The camera goes on where
+# it was.
+defn reloaded(s save):
+  yaw =: s.at.yaw
+  s =: on-the-wall(assoc(unpack(s save) "paint" open-paint(save)))
+  =>: merge(s hash-map("told" {} "at" assoc(s.at "yaw" yaw)))
+
 defn wall-step(s in):
+  saved =: get-in(in ["load" "main"])
+  s =: assoc(s "inbox" inbox/step(s.inbox in))
+  s =: heed(if(saved reloaded(s saved) s))
   at =: update-in(s.at ["yaw"] + (in.dt * WALL-TURN))
   =>: merge(s hash-map("want" at "at" at "cam" cam-of(s.grid at)))
+
+# The update's answer with what the wallpaper has to ask for.
+defn wall-fx(r s):
+  again =: some(\((_.name == "town") && (_.value == "reload")) inbox/events(s.inbox))
+  =>: if(s.wall inbox/fx(if(again fx(r {"load" "main"}) r) s.inbox) r)
