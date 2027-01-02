@@ -1,0 +1,51 @@
+!ys-0
+
+# What stands far from the camera rests: its draw commands are made once in REDRAWS ticks and kept in between. Only the picture waits.
+# Every place goes on working in every tick, so a shell that comes down there, a harvest or a sale is the same as if somebody
+# stood beside it. Which place is far is asked of each by itself.
+#
+# s.far holds the "tick", when it was made ("t") and what is "kept": for each place that rests one group of draw commands.
+REDRAWS =: 6
+# So far off, a tenth of a second of what moves at a place is about as wide as a pixel. What drives and runs moves more.
+FAR-OFF =: 150
+FAR-RUNS =: 250
+
+defn round-it(at r): vector(at.0 at.1 r)
+# The street's lamps and its clock, the square, and the garden behind the town. The colossus moves nothing but a slow light.
+STREET-ROUND =:: [0, 70, 62]
+# draws: what makes its commands. near: how close wakes it. at: the circles that it lies in. still: whether it may rest at all, for
+# what is also drawn on the mech or can be seen from afar when it moves.
+# The wrecks lie wherever a fight was, so those that eat them rest only while every wreck is far too.
+RESTING =: vector(
+  hash-map("id" "farm" "draws" draw-farm "near" FAR-OFF "at" (fn [s] vector(round-it(FARM-AT 16) round-it(STORE-AT 6))) "still" \(not(farming?(_))))
+  hash-map("id" "builder" "draws" draw-builder "near" FAR-OFF "at" (fn [s] mapv(\(vector(_.x _.z LOT-R)) LOTS)) "still" \(not(craning?(_))))
+  hash-map("id" "mall" "draws" draw-mall "near" FAR-OFF "at" (fn [s] vector(round-it(MALL-AT 50))) "still" (fn [s] true))
+  hash-map("id" "decor" "draws" draw-decor "near" FAR-OFF "at" (fn [s] vector(STREET-ROUND)) "still" \(empty?(_.decor.left)))
+  hash-map("id" "hq" "draws" draw-hq "near" FAR-OFF "at" (fn [s] vector(round-it(HQ-AT 42))) "still" \(nil?(_.hangar.leaver)))
+  hash-map("id" "fort" "draws" draw-fort "near" FAR-OFF "at" (fn [s] vector(round-it(on-map("fort").at 47))) "still" \(_.fort.do == "asleep"))
+  hash-map("id" "relic" "draws" draw-relic "near" FAR-OFF "at" (fn [s] vector(round-it(on-map("relic").at 23))) "still" \(_.relic.do == "asleep"))
+  hash-map("id" "salvage" "draws" draw-salvage "near" FAR-RUNS "at" (fn [s] mapv(\(vector(_.x _.z 6)) concat(s.salvage.eaters s.salvage.heaps))) "still" (fn [s] true))
+  hash-map("id" "brood" "draws" draw-brood "near" FAR-RUNS "at" (fn [s] mapv(\(vector(_.x _.z 3)) s.brood.units)) "still" \(empty?(_.brood.drops) && empty?(_.brood.chips))))
+
+defn rests?(s eye p):
+  still =: p.still
+  at =: p.at
+  =>: still(s) && every?(\(hyp((_.0 - eye.0) (_.1 - eye.2)) > (_.2 + p.near)) at(s))
+
+# At the end of a tick. Each place has a tick of its own, so that they don't all fall in the same one.
+defn step-rest(s):
+  eye =: camera(s).camera3d
+  tick =: ((s.far && s.far.tick) || 0) + 1
+  kept =: (s.far && s.far.kept) || {}
+  one =: (fn [all i]
+    let([p get(RESTING i)]
+      if(rests?(s eye p)
+         assoc(all p.id (if((mod((tick + i) REDRAWS) > 0) get(kept p.id) nil) || let([draws p.draws] {"group" mapv(blaze draws(s))})))
+         all)))
+  =>: assoc(s "far" hash-map("tick" tick "t" s.t "kept" reduce(one {} range(count(RESTING)))))
+
+# What a place draws, or what is kept of it. What was kept in another tick than this one, as at the title, is of no use.
+defn or-kept(s id draws):
+  far =: s.far
+  had =: if((far && (far.t == s.t)) get(far.kept id) nil)
+  =>: if(had vector(had) draws(s))

@@ -1,0 +1,48 @@
+!ys-0
+
+# What is far rests (src/99-rest.ys): only its picture waits, never longer than REDRAWS ticks, and nothing goes missing.
+
+idle =: (fn [s n] reduce((fn [a i] test-step(a {})) s range(n)))
+at-in =: (fn [s x z] assoc(s "mechs" vector(set-in-dock(first(s.mechs) x z 0 s.heights)) "cam" assoc(s.cam "at" v3(x (ground(s.heights x z) + 3) z) "dist" 12)))
+# The statue is made first, one mesh in a tick, and until then the square doesn't rest.
+cast =: (fn [s] assoc-in(s ["decor" "left"] []))
+asleep =: (fn [s] sort(keys(s.far.kept)))
+flat =: (fn [cs] mapcat(\(if(_.group _.group [_])) cs))
+names =: (fn [cs] frequencies(keep(\(_.mesh) flat(cs))))
+fresh =: \(dissoc(_ "far"))
+
+in-yard =: idle(cast(to-yard(test-init(1))) 2)
+start =: cast(to-wilds(test-init(1)))
+in-pit =: idle(at-in(start on-map("ridge-pit").at.0 (on-map("ridge-pit").at.1 + 12)) 2)
+by-well =: idle(at-in(start 212 -100) 2)
+back =: idle(at-in(in-pit 20 20) 1)
+
+# One look at each of the ticks: does a kept farm belong to one of the last REDRAWS ticks?
+later =: vec(reductions((fn [a i] test-step(a {})) in-pit range(14)))
+farm-now =: mapv(\(mapv(blaze draw-farm(_))) later)
+farm-kept =: mapv(\(get-in(_ ["far" "kept" "farm" "group"])) later)
+age-of =: (fn [i] first(filter(\(get(farm-kept i) == get(farm-now (i - _))) range(REDRAWS))))
+
+# A bed that ripens, or a creature that comes near, while the player is in the pit.
+sown =: assoc-in(in-pit ["farm" "beds" 0] {"crop" "melon" "grow" 1 "wet" 0})
+melons =: (fn [s] get(names(get-in(s ["far" "kept" "farm" "group"])) "crop-melon"))
+followed =: idle(update-in(in-pit ["brood" "units" 0] \(assoc(_ "x" first(in-pit.mechs).x "z" (first(in-pit.mechs).z + 30)))) 1)
+# A fight comes to where the player is, and its wrecks stay there when the troops no longer count them.
+wreck =: hash-map("id" 9001 "kind" "tank" "side" 1 "x" (first(in-pit.mechs).x + 12) "y" 0 "z" first(in-pit.mechs).z "yaw" 0 "rx" 0 "rz" 0 "turret" 0 "pitch" 0 "dead" 30 "v" 0 "aim" 0)
+fought =: idle(left-behind(in-pit [wreck]) 1)
+farms =: idle(assoc(in-pit "farm" assoc(in-pit.farm "on" true) "bore" assoc(in-pit.bore "on" false)) 1)
+
+=>: check(
+    expect("in the yard nothing rests" asleep(in-yard) [])
+    expect("in the wild land all of the yard does" asleep(in-pit) ["brood" "builder" "decor" "farm" "fort" "hq" "mall" "relic" "salvage"])
+    expect("each place is asked by itself" mapv(\(contains?(by-well.far.kept _)) ["hq" "mall" "farm"]) [false true true])
+    expect("who comes back sees it move at once" asleep(back) [])
+    expect("nothing goes missing" names(world(in-pit)) names(world(fresh(in-pit))))
+    expect("no place is kept longer than REDRAWS ticks" every?(some? map(age-of range(REDRAWS 15))) true)
+    expect("and it is kept" boolean(some(\(> _ 0) keep(age-of range(REDRAWS 15)))) true)
+    expect("what ripens there is seen soon" some?(melons(idle(sown REDRAWS))) true)
+    expect("a creature that comes near is drawn in every tick" contains?(followed.far.kept "brood") false)
+    expect("a wreck close by is drawn in every tick" vector(contains?(fought.far.kept "salvage") names(world(fought))) vector(false names(world(fresh(fought)))))
+    expect("with the farm's tools on, the crate on the back doesn't wait" vector(farming?(farms) contains?(farms.far.kept "farm")) [true false])
+    expect("what was kept in another tick isn't drawn" or-kept(assoc(in-pit "t" 0) "farm" draw-farm) draw-farm(assoc(in-pit "t" 0)))
+    expect("the places work on in every tick" idle(in-pit 3).farm idle(fresh(in-pit) 3).farm))
