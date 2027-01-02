@@ -97,3 +97,13 @@ Looked up on 2026-12-25.
   (read, the page on the sandolo), so for 1500 its exact shape is a guess.
 - Water between the islands is shallow, with marks along the deep channels (guess: not looked up).
 - **In the game** (`29-isle.ys`): a church of 3.8 x 7.3 m, a tower 1.5 m wide and 12.8 m high with its cross, and a row of cells, all guesses after the view of 1500. The walled garden is not there.
+
+## The game of the Arsenal (`50-galley.ys`)
+
+Looked up on 2027-01-02.
+
+- **An assembly line**: hulls were towed along a canal and fitted out on the way, with parts that fitted every galley; nearly a ship a day at its best, up to
+  16,000 people early in the 16th century (read, [Wikipedia](https://en.wikipedia.org/wiki/Venetian_Arsenal)).
+- **Pero Tafur** saw in 1436 how a galley was towed past windows that handed out ropes, bread and weapons, and had its men and oars by the end of
+  the street (excerpts of his travels; the book itself wasn't read).
+- **Made up**: how long each job takes, and that the jobs could be shared out at will. That a sail needs its mast and the ropes first is common sense.
