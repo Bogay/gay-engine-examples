@@ -79,4 +79,4 @@ Looked up on 2027-01-02 in [Wikipedia on qanats](https://en.wikipedia.org/wiki/Q
 - **Tools**: spirit level, plumb line and string.
 - **Length**: most in Iran are under 5 km, some near Kerman about 70.
 - Eleven Persian qanats, with the one of Zarch, are on the World Heritage list since 2016.
-- **In the game** a well's foot moves in steps of a quarter of the smallest fall that works. The numbers are units of no name (made up).
+- **In the game** a well's foot moves in steps of half the smallest fall that works. The numbers are units of no name (made up).
