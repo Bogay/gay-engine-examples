@@ -304,6 +304,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - **One house alone** looks at more than houses: a kind of piece that is `"noted"` tells it of itself, as a well does (`plugins/yazd/28-lone.ys`).
 - **The land is desert** by the key `"land"`: sand with ripples, gravel and dry herbs in the ground's shader. In winter no snow lies (`"snow"`).
 - **A caravan** walks along a long road (`plugins/yazd/38-wild.ys`).
+- **The spring of a qanat opens a game** (`plugins/yazd/50-qanat.ys`): six wells are dug to the right depth, and the water runs to the town, stands,
+  or tears the channel away. The slope is drawn about a hundred times too steep.
 - Looked up on Wikipedia: the wind towers, the cisterns with one to six of them, the mosque's gate with two minarets, the ice
   houses with their cone, shade wall and ponds, the wells 20 to 35 m apart, the four parts of a Persian garden and the plan of a caravanserai.
   From general knowledge and not looked up: the clothes, the almonds on slopes, the black tents, and that all of this stood side by side about 1750.

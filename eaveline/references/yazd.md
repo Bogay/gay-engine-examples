@@ -69,3 +69,14 @@ Looked up on 2026-12-26. The pages themselves could not be opened, only search r
 - **A lamp of tallow or oil** in a niche: that such lamps were common and cheap is in the same excerpt, that one stood in a niche of an
   outer wall is a guess, and so is a jar there.
 - **Awnings**: no source of the time was found, for shops or houses. The cloth on two sticks is a guess.
+
+## The game of the qanat (`50-qanat.ys`)
+
+Looked up on 2027-01-02 in [Wikipedia on qanats](https://en.wikipedia.org/wiki/Qanat), read.
+
+- **The slope**: 1:1,000 to 1:1,500 in short ones. With a steeper one the water wears the channel away until it falls in.
+- **The wells** are mostly 20 to 200 m deep and 20 to 35 m apart. Digging usually begins at the outlet; a trial well first finds the water.
+- **Tools**: spirit level, plumb line and string.
+- **Length**: most in Iran are under 5 km, some near Kerman about 70.
+- Eleven Persian qanats, with the one of Zarch, are on the World Heritage list since 2016.
+- **In the game** a well's foot moves in steps of a quarter of the smallest fall that works. The numbers are units of no name (made up).
