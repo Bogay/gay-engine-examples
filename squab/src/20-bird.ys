@@ -1,0 +1,89 @@
+!ys-0
+
+# How it moves about. Its mode is what it does ("stand" "walk" "fly" "fall" "held" "sleep"); x and y
+# are its feet on the desktop, and "on" names the place they are on.
+
+WALK =: 42
+AIR =: 420
+SLEEPY =: 240    # seconds without a hand or a letter
+
+defn go(s mode): assoc(s "mode" mode "since" s.t)
+defn pose(s name secs): assoc(go(s "stand") "pose" name "until" (s.t + secs) "woke" s.t)
+
+# Fly to x on a place, in a bow that is higher the farther it is.
+defn fly-to(s place x):
+  x =: clamp(x (place.x0 + 30) (place.x1 - 30))
+  way =: clojure::math/hypot((x - s.x) (place.y - s.y))
+  flight =: hash-map("from" vector(s.x s.y) "to" vector(x place.y) "secs" (0.5 + (way / AIR)) "bow" (30 + (way * 0.16)))
+  =>: merge(go(s "fly") {"flight" flight "face" if((x < s.x) -1 1)})
+
+defn move(s dt):
+  case s.mode:
+    'held': s
+    'fly': flying(s)
+    'fall': falling(s dt)
+    else: afoot(s dt)
+
+defn flying(s):
+  f =: s.flight
+  u =: clamp(((s.t - s.since) / f.secs) 0 1)
+  e =: u * u * (3 - (2 * u))
+  s =: assoc(s "x" lerp(f.from.0 f.to.0 e) "y" (lerp(f.from.1 f.to.1 e) - (f.bow * det-sin((u * 3.14159)))))
+  # What it flew to may have gone: it falls the last bit, which is nothing when it is there.
+  =>: if((u < 1) s go(s "fall"))
+
+# Down, held up by its wings, onto the first place under it.
+defn falling(s dt):
+  p =: below(s.places s.x s.y)
+  y =: s.y + (min(150 (300 * (s.t - s.since))) * dt)
+  =>: if((y >= p.y) assoc(pose(s "look" 1.2) "y" p.y "on" p.id "woke" s.woke) assoc(s "y" y))
+
+defn afoot(s dt):
+  p =: under(s)
+  cond:
+    nil?(p): go(s "fall")
+    abs((p.y - s.y)) > 60: fly-to(s p s.x)
+    p.y != s.y: assoc(s "y" approach(s.y p.y (400 * dt)))
+    s.mode == "sleep": s
+    s.mode == "walk": walking(s p dt)
+    s.t >= s.until: decide(s p)
+    else: s
+
+defn walking(s p dt):
+  x =: s.x + (s.face * WALK * dt)
+  s =: assoc(s "stride" (s.stride + (WALK * dt)))
+  cond:
+    (x < (p.x0 + 24)) || (x > (p.x1 - 24)): assoc(pose(s "look" 1) "face" (- s.face) "woke" s.woke)
+    s.t >= s.until: assoc(pose(s "look" 1.5) "woke" s.woke)
+    else: assoc(s "x" x)
+
+# What to do next. With a letter it waits to be read.
+defn decide(s p):
+  r s =: roll(s)
+  n s =: roll-range(s 1.5 5)
+  face s =: roll-pick(s [-1 1])
+  else-where =: filter(\(_.id != p.id) s.places)
+  next =: assoc(s "until" (s.t + n))
+  cond:
+    seq(s.letters): assoc(s "until" (s.t + 1))
+    (s.t - (s.woke || 0)) > SLEEPY: go(s "sleep")
+    r < 0.5: assoc(go(next "walk") "face" face)
+    (r < 0.62) && seq(else-where): visit(s else-where)
+    r < 0.8: assoc(go(next "stand") "pose" "peck")
+    else: assoc(go(next "stand") "pose" if((r < 0.9) "preen" "look"))
+
+defn visit(s choices):
+  p s =: roll-pick(s vec(choices))
+  x s =: roll-range(s p.x0 p.x1)
+  =>: fly-to(s p x)
+
+# Where one sees it: on top of the window in use, or else in the middle of the ground.
+defn come-out(s):
+  using =: first(filter(\(_.focus) s.wins))
+  top =: first(filter(\(using && (_.id == using.id)) s.places))
+  p =: top || last(s.places)
+  x =: if(using (using.x + (using.w / 2)) (s.screen.x + (s.screen.w / 2)))
+  cond:
+    s.mode == "held": s
+    (s.on == p.id) && (abs((s.x - x)) < 200): pose(s "look" 1)
+    else: fly-to(s p x)

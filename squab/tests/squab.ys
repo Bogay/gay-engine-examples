@@ -1,0 +1,63 @@
+!ys-0
+
+# Where the bird can stand, what it makes of news, and how it gets about.
+
+DESK =: hash-map("monitors" [{"xy" [0 0] "size" [1000 800]}])
+defn win(id x y w h): hash-map("id" id "x" x "y" y "w" w "h" h)
+defn with-wins(wins): assoc(DESK "sources" {"wins" {"ok" true "events" [wins]}})
+defn run(s n in): test-run(s vec(repeat(n in)))
+defn sent(s name value n): test-update(s assoc(DESK "fs" {"inbox" {"ok" true "data" {"count" n "values" {name value} "recent" [{"n" n "name" name "value" value "at" 9}]}}}))
+
+screen =: hash-map("x" 0 "y" 0 "w" 1000 "h" 800)
+ground =: hash-map("id" "ground" "x0" 0 "x1" 1000 "y" 800)
+low =: win("low" 100 400 500 300)
+front =: win("front" 300 300 200 300)
+spots =: places(screen vector(front low))
+pale =: \(vector(_.id _.x0 _.x1 _.y))
+
+s0 =: first(test-update(test-init(1) assoc(with-wins(vector(low)) "fs" {"inbox" {"ok" true "data" {"count" 0}}})))
+
+# News: it flies to the window in use, with the letter, and the effect moves its window.
+ok =: first(sent(s0 "build" "ok" 1))
+there =: run(ok 200 DESK)
+using =: first(test-update(s0 with-wins(vector(assoc(low "focus" true)))))
+to-it =: run(first(sent(using "build" "ok" 1)) 200 DESK)
+bad =: run(first(sent(there "tests" "2" 2)) 60 DESK)
+later =: run(bad 1200 DESK)
+fixed =: first(sent(bad "tests" "0" 3))
+clicked =: test-run(bad vector(assoc(DESK "mouse" {"pressed" true "down" true}) DESK DESK))
+
+# Below a fullscreen window the system tells it.
+hidden =: first(test-update(s0 with-wins(vector(assoc(win("v" 0 0 1000 800) "full" true)))))
+told =: filterv(\(get(_ "notify")) last(sent(hidden "build" "failed" 1)))
+
+# Its window goes from under it, and it comes down to the ground.
+perched =: run(fly-to(s0 first(s0.places) 300) 200 DESK)
+fell =: run(first(test-update(perched with-wins([]))) 300 DESK)
+
+# Picked up and let go.
+held =: first(test-update(s0 assoc(DESK "mouse" {"pressed" true "down" true} "windows" {"main" {"xy" [600 712]}})))
+up =: first(test-update(held assoc(DESK "mouse" {"down" true} "windows" {"main" {"xy" [200 100]}})))
+let-go =: first(test-update(up assoc(DESK "windows" {"main" {"xy" [200 100]}})))
+
+=>: check(
+  expect("a window in front cuts the edge behind it" mapv(pale spots) [["front" 300 500 300] ["low" 100 300 400] ["low" 500 600 400] ["ground" 0 1000 800]])
+  expect("no room above a window at the top" mapv(\(_.id) places(screen vector(win("t" 0 30 1000 770)))) ["ground"])
+  expect("the first place under a point" get(below(spots 350 350) "id") "ground")
+  expect("and on the ledge" get(below(spots 550 390) "id") "low")
+  expect("kinds of news" mapv(kind ["OK" "0" "failed" "101" "-1" "night"]) ["good" "good" "bad" "bad" "bad" "plain"])
+  expect("news makes it fly" ok.mode "fly")
+  expect("to the middle of the ground" vector(there.mode round(there.x) there.y) ["stand" 500 800])
+  expect("or onto the window in use" vector(to-it.on round(to-it.x) to-it.y) ["low" 350 400])
+  expect("a number that is not 0 failed" get-in(bad ["letters" 0]) {"name" "tests" "text" "failed (2)" "kind" "bad" "left" nil})
+  expect("the good one is under it" get-in(bad ["letters" 1 "name"]) "build")
+  expect("bad news stays" get-in(later ["letters" 0 "name"]) "tests")
+  expect("until the next about the same thing" mapv(\(_.kind) fixed.letters) ["good" "good"])
+  expect("or a click" mapv(\(_.name) clicked.letters) ["build"])
+  expect("good news leaves by itself" count(get(run(there 900 DESK) "letters")) 0)
+  expect("fullscreen asks the system" mapv(\(vector(_.title _.body)) told) [["build" "failed"]])
+  expect("it stands on the window" perched.on "low")
+  expect("and falls when that goes" vector(fell.on fell.y) ["ground" 800])
+  expect("the mouse carries it" vector(up.mode up.x up.y) vector("held" (200 + held.off.0) (100 + held.off.1)))
+  expect("and it flutters down" let-go.mode "fall")
+  truthy("it sleeps when nothing happens" \(_ == "sleep") get(run(assoc(s0 "woke" -999) 700 DESK) "mode")))

@@ -1,0 +1,51 @@
+!ys-0
+
+# What `gay send` told it, as letters: {"name" "text" "kind" "left"}. kind is "good", "bad" or
+# "plain"; left is how many seconds a letter still shows, and a bad one stays until it is clicked.
+
+GOOD =:: [ok, done, finished, pass, passed, success, succeeded, green, 'true', '0']
+BAD =:: [fail, failed, failure, error, broken, red, timeout, 'false']
+MOST =: 5
+
+# `make; gay send squab make=$?` sends a number: 0 is fine and any other is not.
+defn kind(text):
+  t =: clojure::string/lower-case(text)
+  cond:
+    some(\(_ == t) GOOD): "good"
+    some(\(_ == t) BAD): "bad"
+    re-matches(/-?[0-9]+/ t): "bad"
+    else: "plain"
+
+# An event of the inbox as a letter. `say=...` is a line and nothing more.
+defn letter(e):
+  text =: str(e.value)
+  k =: if((e.name == "say") "plain" kind(text))
+  text =:
+    cond:
+      (k == "good") && (text == "0"): "ok"
+      (k == "bad") && re-matches(/-?[0-9]+/ text): str("failed (" text ")")
+      else: text
+  =>: hash-map("name" if((e.name == "say") "" e.name) "text" text "kind" k "left" if((k == "bad") nil 14))
+
+defn on-top(letters l): into(vector(l) remove(\(_.name == l.name) letters))
+
+# New letters go on top, and one about the same thing goes away. Returns [s effects]: below a
+# fullscreen window nobody sees the bird, so the system tells it.
+defn letters-in(s events):
+  new =: mapv(letter events)
+  both =: reduce(\(on-top(_1 _2)) s.letters new)
+  note =: \(hash-map("notify" "show" "id" str("squab-" _.name) "title" if((_.name == "") "Squab" _.name) "body" _.text))
+  cond:
+    empty?(new): vector(s [])
+    else:
+      vector:
+        come-out(assoc(s "letters" vec(take(MOST both)) "woke" s.t))
+        if(covered?(s) mapv(note new) vector())
+
+# Only the letter on top is being read, and not while it is carried about.
+defn letters-age(s dt):
+  top =: first(s.letters)
+  cond:
+    nil?(get(top "left")) || some(\(_ == s.mode) ["fly" "held"]) || covered?(s): s
+    top.left <= dt: assoc(s "letters" vec(rest(s.letters)))
+    else: assoc-in(s ["letters" 0 "left"] (top.left - dt))

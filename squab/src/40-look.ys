@@ -1,0 +1,212 @@
+!ys-0
+
+# How it looks: a plump pigeon with a post bag, drawn from shapes around its feet at (0, 0), facing
+# right. A white edge as on a sticker keeps it clear of whatever it stands in front of.
+
+GREY =: '#93a7bd'
+DARK =: '#64788f'
+DEEP =: '#3c4859'
+PALE =: '#c3cfdb'
+CORAL =: '#e5685c'
+LEATHER =: '#a9573a'
+PAPER =: '#fff8ea'
+INK =: '#2c3340'
+TONES =:: {good: '#2f9e68', bad: '#d8453c', plain: '#4a78c0'}
+TAU =: 6.28318
+
+# The points of an ellipse, turned by rot around its middle.
+defn egg(cx cy rx ry rot=0):
+  c sn =: vector(det-cos(rot) det-sin(rot))
+  =>:
+    vec:
+      mapcat _ range(28):
+        fn(i):
+          a =: (i * TAU) / 28
+          x y =: vector((rx * det-cos(a)) (ry * det-sin(a)))
+          vector: (cx + ((x * c) - (y * sn))) (cy + (x * sn) + (y * c))
+
+WING-EGG =: egg(-7 -25 15 9.5 -0.45)
+BODY-EGG =: egg(-3 -24 21 16 -0.3)
+BREAST =: egg(6 -21 12 13 -0.2)
+PUFFED =: egg(6 -21.75 13.5 13 -0.2)
+
+defn blob(points color): hash-map("poly" points "color" color)
+defn ball(x y r color): hash-map("circle" vector(x y r) "color" color)
+defn stroke(points width color): hash-map("polyline" points "width" width "color" color "joint" "round" "cap" "round")
+defn turned(rot ox oy cmds): hash-map("group" cmds "rot" rot "origin" vector(ox oy))
+
+# The same shapes, all white and a little larger.
+defn rim(cmd):
+  cond:
+    cmd.group: vector(assoc(cmd "group" vec(mapcat(rim cmd.group))))
+    cmd.circle: vector(ball(cmd.circle.0 cmd.circle.1 (cmd.circle.2 + 2.5) "#ffffff"))
+    cmd.poly: vector(blob(cmd.poly "#ffffff") merge(stroke(cmd.poly 5 "#ffffff") {"closed" true}))
+    cmd.polyline: vector(stroke(cmd.polyline (cmd.width + 5) "#ffffff"))
+    else: vector()
+
+# A wing from its shoulder, folded.
+defn wing(rot):
+  turned rot 2 -33:
+    vector:
+      blob(WING-EGG DARK)
+      stroke([-15 -23 -8 -17] 3 DEEP)
+      stroke([-10 -27 -3 -20] 3 DEEP)
+# Spread, beating around the shoulder.
+defn spread(rot color):
+  turned rot -1 -32:
+    vector:
+      blob([4 -30 -6 -56 -19 -70 -26 -66 -24 -56 -25 -48 -20 -40 -14 -29] color)
+      stroke([-21 -62 -13 -40] 2.5 DEEP)
+
+defn leg(x swing):
+  lift =: max(0 (swing * 3))
+  toe =: x + (swing * 4)
+  vector:
+    stroke(vector(x -9 toe (-1.5 - lift)) 2.4 CORAL)
+    stroke(vector((toe - 2) (-1.3 - lift) (toe + 4.5) (-1.3 - lift)) 2.4 CORAL)
+
+defn eye(s dx dy):
+  blink =: ((s.t % 3.7) > 3.58) || (s.mode == "sleep") || ((s.pose == "coo") && (s.mode == "stand"))
+  x y =: vector((15.5 + dx) (-49 + dy))
+  =>:
+    if blink:
+      then: vector(stroke(vector((x - 3) y x (y + 1.5) (x + 3) y) 1.8 INK))
+      else: vector(ball(x y 3.9 '#f29a3f') ball((x + 0.6) y 2.5 INK) ball((x + 1.5) (y - 1) 0.9 "#ffffff"))
+
+defn head(s dx dy):
+  front =:
+    vector:
+      blob(vector((21 + dx) (-50 + dy) (30 + dx) (-45.5 + dy) (21 + dx) (-43 + dy)) INK)
+      ball((12 + dx) (-48 + dy) 11.5 DARK)
+      ball((21 + dx) (-49 + dy) 2.2 "#ffffff")
+  cheek =: ball((9.5 + dx) (-43 + dy) 2.6 [0.95 0.55 0.55 0.45])
+  =>: concat(front eye(s dx dy) [cheek])
+
+# The letter in its beak, with a seal in the colour of the news.
+defn carried(s dx dy):
+  top =: first(s.letters)
+  x y =: vector((23 + dx) (-46 + dy))
+  =>:
+    if top:
+      then:
+        vector:
+          blob(vector(x y (x + 19) y (x + 19) (y + 13) x (y + 13)) PAPER)
+          stroke(vector(x y (x + 9.5) (y + 7) (x + 19) y) 1.3 '#c9b894')
+          ball((x + 9.5) (y + 7.5) 2.8 get(TONES top.kind))
+      else: vector()
+
+# Where its head is besides where it belongs: a pigeon's head stays where it is while the body
+# walks on, then jerks forward.
+defn nod(s):
+  p =: ((s.stride / 15) % 1)
+  since =: s.t - s.since
+  case s.mode:
+    'walk': if((p < 0.25) vector(lerp(-3 3 (p / 0.25)) 0) vector(lerp(3 -3 ((p - 0.25) / 0.75)) 0))
+    'sleep': vector(-4 (9 + det-sin((s.t * 1.6))))
+    'fly': vector(2 2)
+    'stand':
+      case s.pose:
+        'peck': if(((since % 1.3) < 0.5) vector(6 (33 * det-sin((((since % 1.3) / 0.5) * 3.14159)))) [0 0])
+        'preen': vector(-9 (12 + (2 * det-sin((since * 14)))))
+        'coo': vector(0 (2 * det-sin((since * 9))))
+        else: vector(0 (0.6 * det-sin((s.t * 2.2))))
+    else: vector(0 0)
+
+defn bird(s):
+  aloft =: some(\(_ == s.mode) ["fly" "fall" "held"])
+  n =: nod(s)
+  dx dy =: vector(n.0 n.1)
+  rate =: if((s.mode == "fly") 24 17)
+  beat =: det-sin((s.t * rate))
+  step =: if((s.mode == "walk") det-sin(((s.stride / 15) * 3.14159)) 0)
+  breast =: if(((s.pose == "coo") && (s.mode == "stand")) PUFFED BREAST)
+  sunk =: if((s.mode == "sleep") 7 0)
+  legs =:
+    cond:
+      s.mode == "sleep": vector()
+      s.mode == "fly": vector(stroke([-8 -10 -15 -6] 2.4 CORAL) stroke([-3 -9 -10 -5] 2.4 CORAL))
+      aloft: concat(leg(-4 (beat * 0.5)) leg(3 (- (beat * 0.5))))
+      else: concat(leg(-4 step) leg(3 (- step)))
+  far =: if(aloft vector(spread((0.35 + (beat * 0.75)) DEEP)) [])
+  # The collar turns with the neck, but not down to the ground.
+  cx cy =: vector((dx / 3) (min(dy 6) / 3))
+  trunk =:
+      vector:
+        blob([-16 -27 -37 -18 -39 -11 -15 -14] DARK)
+        stroke([-36 -15 -28 -17] 3 DEEP)
+        blob(BODY-EGG GREY)
+        blob(breast PALE)
+        blob(vector(-2 -30 (1 + dx) (-46 + dy) (22 + dx) (-44 + dy) 18 -27) GREY)
+        stroke(vector(0 -32 (10 + cx) (-31 + cy) 19 -33) 4 '#4f9d8c')
+        stroke(vector(0 -35.5 (11 + (cx * 1.5)) (-35 + (cy * 1.5)) 19.5 -37) 3 '#8d73b3')
+  # The post bag, hung across its breast.
+  bag =:
+      vector:
+        stroke([1 -37 11 -26 15 -19] 2 LEATHER)
+        blob([6 -21 19 -21 18 -10 7 -10] LEATHER)
+        blob([5.5 -21.5 19.5 -21.5 12.5 -14.5] '#c77650')
+        ball(12.5 -15.5 1.4 '#f4d58a')
+  near =: if(aloft spread((0.1 + (beat * 0.95)) DARK) wing(if((s.pose == "preen") 0.12 0)))
+  post =: if(some(\(_ == s.mode) ["sleep" "held"]) [] carried(s dx dy))
+  body =: concat(far trunk head(s dx dy) bag [near] post)
+  all =: concat(legs if((sunk > 0) vector({"group" vec(body) "y" sunk}) body))
+  =>: vec(concat(mapcat(rim all) all))
+
+# ---- what it says ----
+
+NAME-FONT =:: {font: outfit, size: 13}
+LINE-FONT =:: {font: outfit, size: 17}
+WIDEST =: 230
+
+# The size of the letter's bubble and its lines, or nil without a letter.
+defn bubble(s):
+  l =: first(s.letters)
+  =>:
+    when l:
+      lines =: vec(take(3 clojure::string/split-lines(text-wrap(l.text WIDEST LINE-FONT))))
+      more =: count(s.letters) - 1
+      name =: str(l.name if((more > 0) str("  +" more) ""))
+      wide =: max(text-width(name NAME-FONT) apply(max map(\(text-width(_ LINE-FONT)) lines)))
+      titled =: if((name == "") 0 17)
+      =>: hash-map("w" round((wide + 48)) "h" (22 + titled + (22 * count(lines))) "lines" lines "name" name "titled" titled "kind" l.kind)
+
+defn card(x y w h r color):
+  vector:
+    hash-map("rects" vector((x + r) y (w - (2 * r)) h x (y + r) w (h - (2 * r))) "color" color)
+    hash-map("circles" vector((x + r) (y + r) r (x + (w - r)) (y + r) r (x + r) (y + (h - r)) r (x + (w - r)) (y + (h - r)) r) "color" color)
+
+defn mark(kind x y):
+  color =: get(TONES kind)
+  lines =:
+    case kind:
+      'good': vector([-3.5 0 -1 3 4 -3])
+      'bad': vector([-3 -3 3 3] [3 -3 -3 3])
+      else: vector([0 -4 0 1] [0 4 0 4.1])
+  =>: concat(vector(ball(x y 8 color)) map(\(stroke(mapv(+ cycle(vector(x y)) _) 2.2 "#ffffff")) lines))
+
+# The bubble, its tip over the bird's head, as near its middle as the window lets it.
+defn said(s b foot-x):
+  h =: b.h - 8
+  x =: round(clamp((foot-x - (b.w / 2)) 0 (W - b.w)))
+  tip =: clamp((foot-x + (s.face * 8)) (x + 22) (x + (b.w - 22)))
+  back =: card(x 0 b.w h 11 [0.1 0.13 0.18 0.25])
+  point =: blob(vector((tip - 7) (h - 2) (tip + 7) (h - 2) tip (h + 7)) PAPER)
+  front =: card((x + 1) 1 (b.w - 2) (h - 2) 10 PAPER)
+  name =: hash-map("text" b.name "x" (x + 34) "y" 7 "font" "outfit" "size" 13 "color" "#7b7466")
+  lines =: map-indexed(\(hash-map("text" _2 "x" (x + 34) "y" (7 + b.titled + (_1 * 22)) "font" "outfit" "size" 17 "color" INK)) b.lines)
+  =>: hash-map("shapes" concat(back [point] front mark(b.kind (x + 18) (1 + (h / 2)))) "text" concat([name] lines))
+
+defn look(s):
+  b =: bubble(s)
+  off =: s.off || vector((W / 2) FOOT)
+  above =: (off.1 + (H - FOOT)) - (BH + get(b "h" 0))     # the top of the letter
+  lean =: case(s.mode 'fly' -0.12 'held' (0.06 * det-sin((s.t * 7))) 0)
+  upset =: (s.mode == "stand") && (get(first(s.letters) "kind") == "bad")
+  hop =: if(upset (6 * abs(det-sin(((min((s.t % 2.4) 0.8) / 0.8) * 3.14159)))) 0)
+  it =: hash-map("group" bird(s) "x" off.0 "y" (off.1 - hop) "scale" vector((s.face * 0.98) 0.98) "rot" (lean * s.face))
+  z =: hash-map("text" "z" "x" (off.0 + (s.face * 22)) "y" (off.1 - (52 + (6 * (s.t % 2)))) "font" "outfit" "size" 15 "color" "#ffffff" "outline" vector(2 DARK))
+  z =: if((s.mode == "sleep") [z] [])
+  said =: if(b said(s b off.0) {"shapes" [] "text" []})
+  # Shapes have hard edges, so they are drawn twice as large and shrunk, which softens them.
+  big =: hash-map("group" [it {"group" vec(said.shapes) "y" above}] "scale" 2)
+  =>: vec(concat([{"canvas" "squab" "size" [(W * 2) (H * 2)] "draw" [big]} {"sprite" "squab" "x" 0 "y" 0 "w" W "h" H} {"group" vec(said.text) "y" above}] z))
