@@ -43,7 +43,8 @@ It needs an engine with `window: {floating: true}`, `gay send` and the `inbox` p
 ## Files
 
 - `src/10-places.ys`: where a bird can stand, from the windows; `20-bird.ys`: how it moves;
-  `30-letters.ys`: what the news is; `40-look.ys`: how it is drawn, all of it from shapes.
+  `30-letters.ys`: what the news is; `40-look.ys`: how it is shown, with its letter.
 - `plugins/desk/`: the process source that reads the windows. Its test is
   `python3 squab/plugins/desk/test_desk.py`.
+- `plugins/pigeon/`: the bird's picture, drawn from shapes. [Pecking Order](../pecking-order) has a copy.
 - `assets/outfit.ttf` is the Outfit font (SIL Open Font License, `assets/outfit-OFL.txt`).

@@ -1,0 +1,79 @@
+!ys-0
+
+# What the panel makes of the queue's answers.
+
+NOW =: 1800000000000
+MIN =: 60000
+DESK =: hash-map("monitors" [{"xy" [0 0] "size" [1600 900]}])
+
+defn pr(n state): hash-map("pr" n "kind" "merge" "title" str("Change " n) "state" state "url" str("https://github.com/a/b/pull/" n) "started" if((state == "testing") (NOW - (10 * MIN))))
+defn over(n result ago): hash-map("pr" n "kind" "merge" "title" str("Change " n) "result" result "url" str("https://github.com/a/b/pull/" n) "reason" if((result == "dropped") "the check `check` failed, see https://ci.example/1") "started" (NOW - ((ago + 40) * MIN)) "at" (NOW - (ago * MIN)))
+defn answer(queue done): assoc(DESK "http" {"queue" {"ok" true "status" 200 "body" {"now" NOW "repos" [{"repo" "a/b" "queue" queue "done" done} {"repo" "a/c" "queue" [] "done" []}]}}})
+defn step(s in): test-update(s in)
+defn after(s in): first(step(s in))
+defn run(s n): test-run(s vec(repeat(n DESK)))
+defn who(s): mapv(\(vector(_.pr _.role)) s.birds)
+defn bird-of(s n): first(filter(\(_.pr == n) s.birds))
+defn mouse(x y more): assoc(DESK "mouse" merge({"x" x "y" y} more) "windows" {"main" {"xy" [100 100]}})
+defn effects(r key): mapv(\(get(_ key)) filter(\(get(_ key)) second(r)))
+
+
+# The first answer: everyone is there at once.
+Q =: vector(pr(11 "waiting") pr(10 "testing") pr(12 "waiting") pr(13 "left"))
+OLD =: vector(over(9 "merged" 30) over(8 "dropped" 60) over(7 "dropped" 2000) over(6 "merged" 90) over(6 "dropped" 200))
+s0 =: test-init(1)
+one =: after(s0 answer(Q OLD))
+
+# The first is merged, the second fails at once, and another comes.
+two =: after(one answer(vector(pr(12 "testing") pr(14 "waiting")) into(vector(over(11 "dropped" 0) over(10 "merged" 0)) OLD)))
+late =: run(two 300)
+
+# More than there is room for.
+many =: after(s0 answer(mapv(\(pr(_ "waiting")) range(20 30)) []))
+
+# Words.
+merged =: get-in(two ["card" "bird"])
+
+# The mouse: bird 12 stands at the front now, and a click on it opens it.
+spot =: vector(get(bird-of(late 12) "x") (get(planks(late) "a/b") - 20))
+over-it =: after(late mouse(spot.0 spot.1 {}))
+down =: step(over-it mouse(spot.0 spot.1 {"pressed" true "down" true}))
+up =: step(down.0 mouse(spot.0 spot.1 {}))
+# The failed one, which goes once it was opened.
+fail-at =: vector(get(bird-of(late 11) "x") spot.1)
+fail-down =: after(late mouse(fail-at.0 fail-at.1 {"pressed" true "down" true}))
+fail-up =: step(fail-down mouse(fail-at.0 fail-at.1 {}))
+again =: run(after(run(fail-up.0 200) answer(vector(pr(12 "testing")) vector(over(11 "dropped" 0)))) 200)
+# Dragged somewhere else.
+moved =: step(down.0 assoc(mouse(spot.0 spot.1 {}) "windows" {"main" {"xy" [700 300]}}))
+
+# No answer.
+lost =: after(one assoc(DESK "http" {"queue" {"ok" false "status" 0 "error" "refused"}}))
+lost =: after(lost assoc(DESK "http" {"queue" {"ok" false "status" 404 "text" "not found"}}))
+asked =: effects(step(assoc(one "next" 0) DESK) "http")
+
+=>: check(
+  expect("the one being tested is at the front, and a failed one apart" who(one) [[10 "queue"] [11 "queue"] [12 "queue"] [8 "sad"]])
+  expect("in their places" mapv(\(_.x) one.birds) [386 328 270 36])
+  expect("an old failure and one that was merged since are forgotten" count(one.birds) 4)
+  expect("a test that is usually 40 minutes long" get(row-of(one "a/b") "usual") (40 * MIN))
+  expect("is a quarter done" done-part(one bird-of(one 10)) 0.25)
+  expect("what became of each" who(two) [[12 "queue"] [14 "queue"] [11 "sad"] [8 "sad"] [10 "gone"]])
+  expect("the merged one is told about" vector(merged.pr how-is(two merged)) [10 "Merged"])
+  expect("and is away after a while" who(late) [[12 "queue"] [14 "queue"] [11 "sad"] [8 "sad"]])
+  expect("the others are where they belong" mapv(\(vector(_.x _.y _.mode)) late.birds) [[386 0 "stand"] [328 0 "stand"] [36 0 "stand"] [94 0 "stand"]])
+  expect("why it failed" re-find(/the check.*/ how-is(two bird-of(two 11))) "the check check failed")
+  expect("times in words" mapv(span [5000 120000.5 5400000.0 200000000]) ["a moment" "2 min" "1 h 30 min" "2 days"])
+  expect("how the queue is" vector(how-is(late bird-of(late 14)) state-of(late row-of(late "a/b")) state-of(late row-of(late "a/c"))) ["Waiting, 1 ahead of it" "2 in the queue" "nobody waiting"])
+  expect("no more than the plank holds" vector(count(many.birds) get(row-of(many "a/b") "more")) [6 4])
+  expect("the mouse finds one" over-it.on "a/b#12 merge")
+  expect("but not for ever" get(test-run(over-it vec(repeat(260 mouse(spot.0 spot.1 {})))) "on") nil)
+  expect("a press drags" effects(down "window-drag") [true])
+  expect("a click opens" effects(up "open") ["https://github.com/a/b/pull/12"])
+  expect("the failed one too" effects(fail-up "open") ["https://github.com/a/b/pull/11"])
+  expect("and it has been seen to" who(again) [[12 "queue"]])
+  expect("after a drag nothing opens, and the place is kept" vector(effects(moved "open") get-in(effects(moved "save") [0 "at"])) [[] [700 300]])
+  expect("the panel starts in the corner" one.win.xy [1128 466])
+  expect("the mouse gets what is drawn" one.win.mouse-area vector(0 (424 - (123 + 27)) 460 (123 + 27)))
+  expect("without an answer they stay, and it says so" vector(who(lost) state-of(lost row-of(lost "a/b"))) vector(who(one) "out of touch"))
+  expect("it asks again" asked ["get"]))

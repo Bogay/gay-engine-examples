@@ -1,0 +1,185 @@
+!ys-0
+
+# ---- pigeon: a plump pigeon with a post bag, drawn from shapes ----
+# Squab's bird, for every game that has one. Shapes have hard edges, so draw it into a canvas of twice
+# the size and show that as a sprite.
+# Pecking Order has a copy (`gay pkg add`): change it here, then `gay pkg update pecking-order`.
+
+# Feathers, by name: the body, the head and wing, the bars and tail, the breast.
+pigeon/plumages =::
+  blue:  {body: '#93a7bd', dark: '#64788f', deep: '#3c4859', pale: '#c3cfdb'}
+  slate: {body: '#76859c', dark: '#4b586d', deep: '#2b3443', pale: '#9fb0c4'}
+  brown: {body: '#bb9379', dark: '#8c6250', deep: '#573a30', pale: '#e0c7b2'}
+  white: {body: '#e6e9ec', dark: '#c6ced6', deep: '#8895a3', pale: '#f7f8f9'}
+  plum:  {body: '#a697b3', dark: '#786886', deep: '#473c54', pale: '#cfc4d9'}
+pigeon/impl-coral =: '#e5685c'
+pigeon/impl-leather =: '#a9573a'
+pigeon/paper =: '#fff8ea'
+pigeon/ink =: '#2c3340'
+pigeon/tones =:: {good: '#2f9e68', bad: '#d8453c', plain: '#4a78c0'}
+pigeon/impl-tau =: 6.28318
+
+# The points of an ellipse, turned by rot around its middle.
+defn pigeon/impl-egg(cx cy rx ry rot=0):
+  c sn =: vector(det-cos(rot) det-sin(rot))
+  =>:
+    vec:
+      mapcat _ range(28):
+        fn(i):
+          a =: (i * pigeon/impl-tau) / 28
+          x y =: vector((rx * det-cos(a)) (ry * det-sin(a)))
+          vector: (cx + ((x * c) - (y * sn))) (cy + (x * sn) + (y * c))
+
+pigeon/impl-wing-egg =: pigeon/impl-egg(-7 -25 15 9.5 -0.45)
+pigeon/impl-body-egg =: pigeon/impl-egg(-3 -24 21 16 -0.3)
+pigeon/impl-breast =: pigeon/impl-egg(6 -21 12 13 -0.2)
+pigeon/impl-puffed =: pigeon/impl-egg(6 -21.75 13.5 13 -0.2)
+
+# Shapes as draw commands: a filled polygon, a disc, and a round line through points.
+defn pigeon/blob(points color): hash-map("poly" points "color" color)
+defn pigeon/ball(x y r color): hash-map("circle" vector(x y r) "color" color)
+defn pigeon/stroke(points width color): hash-map("polyline" points "width" width "color" color "joint" "round" "cap" "round")
+defn pigeon/impl-turned(rot ox oy cmds): hash-map("group" cmds "rot" rot "origin" vector(ox oy))
+
+# The same shapes, all white and a little larger.
+defn pigeon/impl-rim(cmd):
+  cond:
+    cmd.group: vector(assoc(cmd "group" vec(mapcat(pigeon/impl-rim cmd.group))))
+    cmd.circle: vector(pigeon/ball(cmd.circle.0 cmd.circle.1 (cmd.circle.2 + 2.5) "#ffffff"))
+    cmd.poly: vector(pigeon/blob(cmd.poly "#ffffff") merge(pigeon/stroke(cmd.poly 5 "#ffffff") {"closed" true}))
+    cmd.polyline: vector(pigeon/stroke(cmd.polyline (cmd.width + 5) "#ffffff"))
+    else: vector()
+
+# A wing from its shoulder, folded.
+defn pigeon/impl-wing(f rot):
+  pigeon/impl-turned rot 2 -33:
+    vector:
+      pigeon/blob(pigeon/impl-wing-egg f.dark)
+      pigeon/stroke([-15 -23 -8 -17] 3 f.deep)
+      pigeon/stroke([-10 -27 -3 -20] 3 f.deep)
+# Spread, beating around the shoulder.
+defn pigeon/impl-spread(f rot color):
+  pigeon/impl-turned rot -1 -32:
+    vector:
+      pigeon/blob([4 -30 -6 -56 -19 -70 -26 -66 -24 -56 -25 -48 -20 -40 -14 -29] color)
+      pigeon/stroke([-21 -62 -13 -40] 2.5 f.deep)
+
+defn pigeon/impl-leg(x swing):
+  lift =: max(0 (swing * 3))
+  toe =: x + (swing * 4)
+  vector:
+    pigeon/stroke(vector(x -9 toe (-1.5 - lift)) 2.4 pigeon/impl-coral)
+    pigeon/stroke(vector((toe - 2) (-1.3 - lift) (toe + 4.5) (-1.3 - lift)) 2.4 pigeon/impl-coral)
+
+defn pigeon/impl-eye(s dx dy):
+  blink =: ((s.t % 3.7) > 3.58) || (s.mode == "sleep") || (s.pose == "sad") || ((s.pose == "coo") && (s.mode == "stand"))
+  x y =: vector((15.5 + dx) (-49 + dy))
+  =>:
+    if blink:
+      then: vector(pigeon/stroke(vector((x - 3) y x (y + 1.5) (x + 3) y) 1.8 pigeon/ink))
+      else: vector(pigeon/ball(x y 3.9 '#f29a3f') pigeon/ball((x + 0.6) y 2.5 pigeon/ink) pigeon/ball((x + 1.5) (y - 1) 0.9 "#ffffff"))
+
+defn pigeon/impl-head(f s dx dy):
+  front =:
+    vector:
+      pigeon/blob(vector((21 + dx) (-50 + dy) (30 + dx) (-45.5 + dy) (21 + dx) (-43 + dy)) pigeon/ink)
+      pigeon/ball((12 + dx) (-48 + dy) 11.5 f.dark)
+      pigeon/ball((21 + dx) (-49 + dy) 2.2 "#ffffff")
+  cheek =: pigeon/ball((9.5 + dx) (-43 + dy) 2.6 [0.95 0.55 0.55 0.45])
+  =>: concat(front pigeon/impl-eye(s dx dy) [cheek])
+
+# The letter in its beak, with a seal in the colour of the news.
+defn pigeon/impl-carried(s dx dy):
+  seal =: get(pigeon/tones s.seal)
+  x y =: vector((23 + dx) (-46 + dy))
+  =>:
+    if seal:
+      then:
+        vector:
+          pigeon/blob(vector(x y (x + 19) y (x + 19) (y + 13) x (y + 13)) pigeon/paper)
+          pigeon/stroke(vector(x y (x + 9.5) (y + 7) (x + 19) y) 1.3 '#c9b894')
+          pigeon/ball((x + 9.5) (y + 7.5) 2.8 seal)
+      else: vector()
+
+# Where its head is besides where it belongs: a pigeon's head stays where it is while the body
+# walks on, then jerks forward.
+defn pigeon/impl-nod(s):
+  p =: ((s.stride / 15) % 1)
+  since =: s.t - s.since
+  case s.mode:
+    'walk': if((p < 0.25) vector(lerp(-3 3 (p / 0.25)) 0) vector(lerp(3 -3 ((p - 0.25) / 0.75)) 0))
+    'sleep': vector(-4 (9 + det-sin((s.t * 1.6))))
+    'fly': vector(2 2)
+    'stand':
+      case s.pose:
+        'peck': if(((since % 1.3) < 0.5) vector(6 (33 * det-sin((((since % 1.3) / 0.5) * 3.14159)))) [0 0])
+        'preen': vector(-9 (12 + (2 * det-sin((since * 14)))))
+        'sad': vector(5 (13 + det-sin((s.t * 1.3))))
+        'coo': vector(0 (2 * det-sin((since * 9))))
+        else: vector(0 (0.6 * det-sin((s.t * 2.2))))
+    else: vector(0 0)
+
+# The pigeon's shapes, around its feet at (0, 0), facing right, with a white edge as on a sticker.
+# `s` says how it is now:
+#   mode      "stand", "walk", "fly", "fall", "held" or "sleep"
+#   pose      while it stands: "look", "peck", "preen", "coo" or "sad" (its head hangs)
+#   t since   the time in seconds, and the time at which the pose began
+#   stride    how far it has walked, in pixels: its legs and head go by that
+#   plumage   a name of pigeon/plumages ("blue" when it is left out)
+#   seal      a name of pigeon/tones: it has a letter in its beak, with a seal of that colour
+defn pigeon/bird(s):
+  f =: get(pigeon/plumages (s.plumage || "blue"))
+  aloft =: some(\(_ == s.mode) ["fly" "fall" "held"])
+  n =: pigeon/impl-nod(s)
+  dx dy =: vector(n.0 n.1)
+  rate =: if((s.mode == "fly") 24 17)
+  beat =: det-sin((s.t * rate))
+  step =: if((s.mode == "walk") det-sin(((s.stride / 15) * 3.14159)) 0)
+  breast =: if(((s.pose == "coo") && (s.mode == "stand")) pigeon/impl-puffed pigeon/impl-breast)
+  sunk =: if((s.mode == "sleep") 7 if((s.pose == "sad") 2 0))
+  legs =:
+    cond:
+      s.mode == "sleep": vector()
+      s.mode == "fly": vector(pigeon/stroke([-8 -10 -15 -6] 2.4 pigeon/impl-coral) pigeon/stroke([-3 -9 -10 -5] 2.4 pigeon/impl-coral))
+      aloft: concat(pigeon/impl-leg(-4 (beat * 0.5)) pigeon/impl-leg(3 (- (beat * 0.5))))
+      else: concat(pigeon/impl-leg(-4 step) pigeon/impl-leg(3 (- step)))
+  far =: if(aloft vector(pigeon/impl-spread(f (0.35 + (beat * 0.75)) f.deep)) [])
+  # The collar turns with the neck, but not down to the ground.
+  cx cy =: vector((dx / 3) (min(dy 6) / 3))
+  trunk =:
+      vector:
+        pigeon/blob([-16 -27 -37 -18 -39 -11 -15 -14] f.dark)
+        pigeon/stroke([-36 -15 -28 -17] 3 f.deep)
+        pigeon/blob(pigeon/impl-body-egg f.body)
+        pigeon/blob(breast f.pale)
+        pigeon/blob(vector(-2 -30 (1 + dx) (-46 + dy) (22 + dx) (-44 + dy) 18 -27) f.body)
+        pigeon/stroke(vector(0 -32 (10 + cx) (-31 + cy) 19 -33) 4 '#4f9d8c')
+        pigeon/stroke(vector(0 -35.5 (11 + (cx * 1.5)) (-35 + (cy * 1.5)) 19.5 -37) 3 '#8d73b3')
+  # The post bag, hung across its breast.
+  bag =:
+      vector:
+        pigeon/stroke([1 -37 11 -26 15 -19] 2 pigeon/impl-leather)
+        pigeon/blob([6 -21 19 -21 18 -10 7 -10] pigeon/impl-leather)
+        pigeon/blob([5.5 -21.5 19.5 -21.5 12.5 -14.5] '#c77650')
+        pigeon/ball(12.5 -15.5 1.4 '#f4d58a')
+  near =: if(aloft pigeon/impl-spread(f (0.1 + (beat * 0.95)) f.dark) pigeon/impl-wing(f if((s.pose == "preen") 0.12 0)))
+  post =: if(some(\(_ == s.mode) ["sleep" "held"]) [] pigeon/impl-carried(s dx dy))
+  body =: concat(far trunk pigeon/impl-head(f s dx dy) bag [near] post)
+  all =: concat(legs if((sunk > 0) vector({"group" vec(body) "y" sunk}) body))
+  =>: vec(concat(mapcat(pigeon/impl-rim all) all))
+
+# ---- paper ----
+
+# A rectangle with round corners, as draw commands.
+defn pigeon/card(x y w h r color):
+  vector:
+    hash-map("rects" vector((x + r) y (w - (2 * r)) h x (y + r) w (h - (2 * r))) "color" color)
+    hash-map("circles" vector((x + r) (y + r) r (x + (w - r)) (y + r) r (x + r) (y + (h - r)) r (x + (w - r)) (y + (h - r)) r) "color" color)
+
+# The text, or as much of its start as fits in the width, with three dots.
+defn pigeon/fit(text wide font):
+  cut =: \(str(subs(text 0 _) "..."))
+  =>:
+    if text-width(text font) <= wide:
+      then: text
+      else: first(filter(\(text-width(_ font) <= wide) map(cut range(min(80 count(text)) -1 -1))))

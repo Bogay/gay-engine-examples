@@ -1,0 +1,99 @@
+!ys-0
+
+# PECKING ORDER: a small panel on the desktop that shows a merge queue as pigeons in a row
+# (README.md). Each pull request is one: the one at the front, by the lamp, is being tested.
+#   Point at one   what it is called and how it is doing
+#   Click          open its pull request; a click on the plank opens the queue's page
+#   Drag           put the panel elsewhere; it remembers where
+#   Right click    quit
+#
+# src/10-queue.ys reads what GAYtekeeper says, 20-flock.ys moves the pigeons, 30-look.ys draws them
+# and plugins/pigeon is the picture of one.
+
+# The window, with room for three repositories and a card above them. It keeps its size, since
+# Hyprland animates a change; what isn't drawn on lets the mouse through.
+W =: 460
+H =: 424
+EVERY =: 30     # seconds between two looks at the queue, which moves once a minute
+
+defn config()::
+  title: Pecking Order
+  about: 'A merge queue on your desktop: every pull request is a pigeon that waits its turn.'
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#00000000'
+  window: {transparent: true, floating: true}
+  engine: "0.8"
+  http: {servers: {queue: 'https://gaytekeeper.bogay.workers.dev'}}
+  requires: [pigeon]
+  fonts: [outfit]
+  graphics: {filter: linear}
+
+defn init(env):
+  kept =: load-save(env {"seen" []})
+  s =: hash-map("t" 0 "server" env.servers.queue "birds" [] "rows" [] "fails" 0 "next" EVERY "seen" kept.seen "at" kept.at)
+  =>: fx(s ask-queue(s) {"font-fallback" "auto"})
+
+defn ask-queue(s): http-get("queue" str(s.server "/queue.json"))
+
+defn update(s in):
+  s =: assoc(s "t" (s.t + in.dt) "next" (s.next - in.dt))
+  s asked =: if((s.next <= 0) vector(assoc(s "next" EVERY) vector(ask-queue(s))) vector(s []))
+  s =:
+    cond:
+      http-ok?(in "queue") && get(http-body(in "queue") "repos"): told(s http-body(in "queue"))
+      http-answer(in "queue"): assoc(s "fails" (s.fails + 1))
+      else: s
+  s =: pointed(move-all(s in.dt) in)
+  s mouse =: hands(s in)
+  s place =: settle(s in)
+  =>: apply(fx s concat(asked mouse place))
+
+# What the mouse points at. Nothing says that it left the window, so a pointer that rests for a
+# while points at nothing.
+defn pointed(s in):
+  at =: vector(in.mouse.x in.mouse.y)
+  moved =: if((at == s.mouse) s.moved s.t)
+  on =: if(((s.t - moved) < 8) get(bird-at(s at) "id"))
+  =>: assoc(s "mouse" at "moved" moved "on" on)
+
+# The window drags itself; a press that moved it nowhere was a click.
+defn hands(s in):
+  at =: get-in(in ["windows" "main" "xy"])
+  cond:
+    get(in.pressed "mouse-right"): vector(s [{"quit" true}])
+    in.mouse.pressed: vector(assoc(s "held" true "grab" at) [{"window-drag" true}])
+    not(s.held) || in.mouse.down: vector(s [])
+    at && s.grab && ((abs((at.0 - s.grab.0)) + abs((at.1 - s.grab.1))) > 4):
+      kept =: assoc(s "held" nil "at" at)
+      =>: vector(kept vector(keep-it(kept)))
+    else: clicked(assoc(s "held" nil) vector(in.mouse.x in.mouse.y))
+
+defn keep-it(s): save-effect(hash-map("at" s.at "seen" s.seen))
+
+# A failed one has been seen to once you opened it, and goes.
+defn clicked(s at):
+  b =: bird-at(s at)
+  cond:
+    nil?(b): vector(s if((at.1 > top-of(s)) vector({"open" s.server}) []))
+    b.role == "sad":
+      s =: assoc(s "seen" vec(take-last(40 conj(s.seen b.mark))) "birds" mapv(\(if((_.id == b.id) leave(_) _)) s.birds))
+      =>: vector(s vector({"open" b.url} keep-it(s)))
+    else: vector(s vector({"open" b.url}))
+
+# Where the window is, at first in the corner of the first screen, and which part of it gets the mouse.
+defn settle(s in):
+  m =: first(get(in "monitors"))
+  cond:
+    s.held || nil?(m): vector(s [])
+    else:
+      x y =: if(s.at s.at vector((m.xy.0 + (m.size.0 - (W + 12))) (m.xy.1 + (m.size.1 - (H + 10)))))
+      # Some of it stays on a screen, should the one it was on be gone.
+      seen =: some(\((x < ((_.xy.0 + _.size.0) - 60)) && ((x + W) > (_.xy.0 + 60)) && ((y + H) > (_.xy.1 + 30)) && ((y + H) < (_.xy.1 + _.size.1 + 40))) get(in "monitors"))
+      s =: if(seen assoc(s "at" vector(x y)) dissoc(s "at"))
+      top =: top-of(s)
+      win =: hash-map("id" "main" "xy" vector(x y) "mouse-area" vector(0 top W (H - top)))
+      =>: if((seen && (win != s.win)) vector(assoc(s "win" win) [{"window" win}]) vector(s []))
+
+defn view(s): look(s)

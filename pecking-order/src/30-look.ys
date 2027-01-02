@@ -1,0 +1,196 @@
+!ys-0
+
+# How it looks: for each repository a plank with its pigeons on it, a lamp at the front, each one's
+# number below it, and a card with words above the one the mouse points at.
+
+SIZE =: 0.8
+WOOD =: '#8a5a3c'
+WOOD-LIT =: '#a87350'
+CREAM =: '#fff3dc'
+AMBER =: '#f2b134'
+SMALL =:: {font: outfit, size: 12}
+TITLE =:: {font: outfit, size: 15}
+LINE =:: {font: outfit, size: 13}
+WIDEST =: 360
+
+defn write(text x y font color): hash-map("text" text "x" x "y" y "font" font.font "size" font.size "color" color)
+defn centred(text x y font color): write(text (x - (text-width(text font) / 2)) y font color)
+
+# A time in words, from milliseconds.
+defn span(ms):
+  m =: int((max(0 ms) / 60000))
+  cond:
+    m < 1: "a moment"
+    m < 60: str(m " min")
+    m < 2880: str(int((m / 60)) " h " int(rem(m 60)) " min")
+    else: str(int((m / 1440)) " days")
+
+# The time at the server now, from its last answer.
+defn now-of(s): s.now + (1000 * (s.t - s.told))
+
+defn row-of(s repo): first(filter(\(_.repo == repo) s.rows))
+
+# How far a test is, from 0 to 1. One that takes longer than usual waits just before the end.
+defn done-part(s b):
+  cond:
+    b.state == "merging": 1
+    b.started: clamp(((now-of(s) - b.started) / max(1 get(row-of(s b.repo) "usual"))) 0.02 0.96)
+    else: 0
+
+defn arc(x y r part):
+  n =: max(2 int((part * 24)))
+  =>:
+    vec:
+      mapcat _ range((n + 1)):
+        fn(i):
+          a =: ((i / n) * part * 6.28318) - 1.5708
+          =>: vector((x + (r * det-cos(a))) (y + (r * det-sin(a))))
+
+# The ring over the head of one being tested, which fills up.
+defn ring(s b):
+  x y =: vector((b.x + 9) (- (b.y + 60)))
+  part =: done-part(s b)
+  =>: vector(pigeon/ball(x y 9.5 "#ffffff") pigeon/ball(x y 7.5 '#dccfb8') pigeon/stroke(arc(x y 5.4 part) 4 if((b.state == "merging") pigeon/tones.good AMBER)))
+
+defn bird(s b):
+  m =: manner(b s.t)
+  k =: SIZE * b.size
+  it =: hash-map("group" pigeon/bird(m) "x" b.x "y" (- b.y) "scale" vector((k * b.face) k))
+  =>: if((busy?(b) && (b.role == "queue") && (b.mode != "fly")) concat([it] ring(s b)) [it])
+
+defn plank(x y w h):
+  concat: pigeon/card(x y w h 6 "#ffffff") pigeon/card((x + 2) (y + 2) (w - 4) (h - 4) 4 WOOD) [{"rects" [(x + 6) (y + 4) (w - 12) 2] "color" WOOD-LIT}]
+
+# Amber while one is tested, red while a failed one stands there, green for a while after a merge.
+defn lamp-color(s row birds):
+  cond:
+    some(\(_.role == "gone") filter(\(good?(_.result)) birds)): pigeon/tones.good
+    some(busy? filter(\(_.role == "queue") birds)): AMBER
+    some(\(_.role == "sad") birds): pigeon/tones.bad
+    else: '#c9c2b6'
+
+defn lamp(s row birds):
+  x =: W - 22
+  top =: -46 * row.open
+  color =: lamp-color(s row birds)
+  glow =: if((color == AMBER) (1.2 * det-sin((s.t * 2.5))) 0)
+  =>:
+    vector:
+      pigeon/stroke(vector(x 0 x top) 8 "#ffffff")
+      pigeon/ball(x top 11 "#ffffff")
+      pigeon/stroke(vector(x 0 x top) 4 WOOD)
+      pigeon/ball(x top 8.5 pigeon/ink)
+      pigeon/ball(x top (5.5 + glow) color)
+
+defn tag-color(b):
+  cond:
+    b.role == "sad": pigeon/tones.bad
+    (b.role == "gone") && good?(b.result): pigeon/tones.good
+    busy?(b): AMBER
+    else: pigeon/paper
+
+defn number-of(b): str(if((b.kind == "try") "try " "#") b.pr)
+
+# The number below a pigeon, hung from the plank; one that flies away takes it along.
+defn tag(b):
+  wide =: text-width(number-of(b) SMALL) + 12
+  x =: round((b.x - (wide / 2)))
+  y =: if((b.role == "gone") (4 - b.y) (PLANK + 2))
+  color =: tag-color(b)
+  ink =: if(((color == pigeon/paper) || (color == AMBER)) pigeon/ink "#ffffff")
+  shapes =: concat(pigeon/card((x - 1.5) (y - 1.5) (wide + 3) 21 7 "#ffffff") pigeon/card(x y wide 18 6 color))
+  =>: hash-map("shapes" shapes "text" vector(write(number-of(b) (x + 6) (y + 1.5) SMALL ink)))
+
+defn state-of(s row):
+  cond:
+    s.fails > 1: "out of touch"
+    row.waiting == 0: "nobody waiting"
+    else: str(row.waiting " in the queue")
+
+defn row-look(s row y):
+  birds =: filter(\(_.repo == row.repo) s.birds)
+  here =: remove(\(_.role == "gone") birds)
+  tags =: map(tag here)
+  state =: state-of(s row)
+  more =: when((row.more > 0) str("+" row.more))
+  # Those who have to wait outside stand where the first free place from the left is.
+  more-x =: FRONT - (STEP * (ROOM - 1 - count(filter(\(_.role == "sad") birds))))
+  rest =: if(more centred(more more-x (PLANK + 4) SMALL "#ffffff"))
+  rest =: if(rest vector(assoc(rest "outline" vector(3 pigeon/ink))) [])
+  shapes =: concat(if((row.open > 0.3) lamp(s row birds) []) plank(4 0 (W - 8) PLANK) mapcat(\(_.shapes) tags) mapcat(\(bird(s _)) here))
+  text =: concat(vector(write(row.repo 16 4.5 LINE CREAM) write(state ((W - 18) - text-width(state LINE)) 4.5 LINE CREAM)) mapcat(\(_.text) tags) rest)
+  =>: hash-map("shapes" {"group" vec(shapes) "y" y} "text" {"group" vec(text) "y" y})
+
+# ---- the card ----
+
+# Why it was dropped, in one line: without the address, which a click is for.
+defn reason(b):
+  text =: first(clojure::string/split-lines(str(b.reason)))
+  =>: clojure::string/replace(clojure::string/replace(text /, see https?:\S+/ "") "`" "")
+
+defn how-is(s b):
+  ahead =: get(b "place" 0)
+  took =: when(b.started span((now-of(s) - b.started)))
+  cond:
+    b.role == "sad": str("Dropped " span((now-of(s) - b.at)) " ago, " reason(b))
+    b.result == "merged": "Merged"
+    b.result == "passed": "Its try passed"
+    b.state == "merging": "Passed, being merged"
+    b.state == "testing": str("Testing for " took ", usually " span(get(row-of(s b.repo) "usual")))
+    b.wait_for: str("Waits for release " b.wait_for)
+    ahead == 0: "Next in line"
+    else: str("Waiting, " ahead " ahead of it")
+
+defn card(s b y):
+  title =: pigeon/fit(str(number-of(b) "  " b.title) WIDEST TITLE)
+  line =: pigeon/fit(how-is(s b) WIDEST LINE)
+  w =: round((max(text-width(title TITLE) text-width(line LINE)) + 26))
+  h =: 48
+  x =: round(clamp((b.x - (w / 2)) 3 (W - (w + 3))))
+  top =: y - (BIRDS + h + 4)
+  tip =: clamp((b.x + 6) (x + 16) (x + (w - 16)))
+  shapes =:
+    concat:
+      pigeon/card((x - 1) (top - 1) (w + 2) (h + 3) 11 [0.1 0.13 0.18 0.25])
+      vector(pigeon/blob(vector((tip - 7) (top + 46) (tip + 7) (top + 46) tip (top + 55)) pigeon/paper))
+      pigeon/card(x top w h 10 pigeon/paper)
+  =>: hash-map("shapes" shapes "text" vector(write(title (x + 13) (top + 6) TITLE pigeon/ink) write(line (x + 13) (top + 26) LINE '#7b7466')))
+
+# The card of the one pointed at, or of the last news: that stays where its pigeon stood.
+defn card-of(s ys):
+  news =: if((s.card && (s.t < s.card.until)) s.card.bird)
+  b =: first(filter(\(_.id == s.on) s.birds)) || news
+  =>: if(b card(s b get(ys b.repo 0)) {"shapes" [] "text" []})
+
+# Those who fly away, in front of everything.
+defn leaving(s ys):
+  mapv _ filter(\(_.role == "gone") s.birds):
+    fn(b):
+      t =: tag(b)
+      place =: \(hash-map("group" vec(_) "y" get(ys b.repo 0)))
+      =>: hash-map("shapes" place(concat(t.shapes bird(s b))) "text" place(t.text))
+
+# Before the first answer: one plank that says so.
+defn lone(s):
+  y =: H - (PLANK + GAP)
+  text =: if((s.fails > 0) "No answer from the queue yet" "Asking the queue ...")
+  =>: hash-map("shapes" {"group" plank(4 0 (W - 8) PLANK) "y" y} "text" write(text 16 (y + 4.5) LINE CREAM))
+
+defn soft(name shapes):
+  vector: hash-map("canvas" name "size" vector((W * 2) (H * 2)) "draw" vector({"group" vec(shapes) "scale" 2})) hash-map("sprite" name "x" 0 "y" 0 "w" W "h" H)
+
+# Shapes have hard edges, so they are drawn twice as large and shrunk, which softens them.
+defn look(s):
+  ys =: planks(s)
+  rows =: if(seq(s.rows) mapv(\(row-look(s _ get(ys _.repo))) s.rows) vector(lone(s)))
+  c =: card-of(s ys)
+  out =: leaving(s ys)
+  =>:
+    vec:
+      concat:
+        soft("flock" map(\(_.shapes) rows))
+        map(\(_.text) rows)
+        if(seq(c.shapes) soft("card" c.shapes) [])
+        c.text
+        if(seq(out) soft("leaving" map(\(_.shapes) out)) [])
+        map(\(_.text) out)
