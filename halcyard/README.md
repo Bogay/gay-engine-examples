@@ -19,6 +19,13 @@ On the title, Enter starts or goes on with the saved visit, N begins a new one, 
 walk**: an autopilot goes round the whole island, through the ruin to the ending and
 over to the islet in under six minutes, through the same controls a player has. **O opens the islands other people made.**
 
+As the desktop's wallpaper on Linux with Wayland (GAY Engine newer than 0.8.0), the island turns below
+your windows without the title's words:
+
+```bash
+gay run halcyard --wallpaper --scale 0.75
+```
+
 ## Islands from other people
 
 An island can be a file. O on the title lists the ones you have; "Open a file" takes a `.gay` file,
