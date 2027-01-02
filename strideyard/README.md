@@ -257,6 +257,8 @@ makers side by side: put one together from the pieces of several there and take 
   don't end it, a fresh press does (`tests/mark.ys`).
 - `src/99-near.ys` shows from where a load can be dropped at the smelter, the sawmill and the field's store: a ring of lamps, amber as you come and green inside, the same
   on the panels beside the small machine's seat, and a pot that comes down to you. `drops-here?` is what both the lamps and E go by. `tests/near.ys` stands on both sides of the rings.
+- `src/99-rest.ys` keeps the draw commands of places far from the camera and makes them anew only in one tick of six, each place by itself. Only the picture waits: the places work on
+  in every tick, so nothing that happens there depends on where the player is. A new place that draws much gets a row in `RESTING`. `tests/rest.ys` looks from the wild land and comes back.
 - `src/99-keep.ys` is the save: `tale-kept` is what goes into the slot `tale`, `known-tale` checks and mends what comes out of it, and `keep-tale` says when it is written.
   `tests/keep.ys` sends a game through it, and slots that are broken.
 - `src/99-share.ys` packs a scheme with the engine's `creation` plugin and opens one. `known-paint` checks what is in it, and what this machine has no part for is left
