@@ -77,3 +77,14 @@ Looked up on 2026-12-25. Castles and churches stood on islands.
 - For southern Germany about 1500 a small castle in the water with a wooden bridge, a chapel with a boat landing, and dugouts and flat boats fit
   best. That is a guess: of these examples only Frauenchiemsee lies there.
 - **In the game** (`29-isle.ys`): the tower has five sides and the wall six, as at the Pfalzgrafenstein, but the tower is 15 m high and the wall 9 m across. The wall's roofed walk is a guess.
+
+## The game of the lock (`50-lock.ys`)
+
+Looked up on 2027-01-02 in [Wikipedia on locks](https://en.wikipedia.org/wiki/Lock_(water_navigation)), read unless a line says otherwise.
+
+- **The first with two gates** was built in China in 984 by Qiao Weiyue, the gates 250 feet apart.
+- **In Europe** an early one was at Vreeswijk in the Netherlands, in the 14th century. Two dates for it were seen: 1373 (excerpt) and 1385 (read), so the
+  game gives only the century.
+- **Gates in two leaves** lean against the water, which keeps them tight.
+- **Boats that take turns** save water: the one that goes down leaves the lock low for the next one up. The numbers of changes, two
+  for one boat each way and four for two, are the game's own reckoning.

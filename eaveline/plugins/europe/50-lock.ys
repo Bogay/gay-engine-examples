@@ -1,0 +1,222 @@
+!ys-0
+
+# The game at a lock: boats wait above and below it, and the player works its gates and sluices. A
+# gate opens only when the water stands equally high on both sides of it. Every change of the water costs the
+# upper reach a lockful, or half of a pair, so the boats that go down and up take turns. As src/47-games.ys plays it, it
+# knows nothing of the town.
+#
+#   {"round" "level" 0 as below, 1 as above "flow" 1 or -1 while a sluice is open "gates" [above below] open
+#    "changes" how often the water changed "why" what was last seen "boats" [{"way" 1 down, -1 up
+#    "at" -1 waits, 0 in the lock, 1 through "x"}]}
+
+europe/REACH =:: [270, 372]        # where the water stands, above and below
+europe/GATES =:: [520, 770]
+europe/LOCK-BED =: 430
+europe/FEWEST =:: [2, 4]           # changes of the water that each round needs
+europe/LOCK-AGAIN =:: [892, 482, 130, 34]
+
+defn europe/lock-round(i):
+  waits =: fn([way x] hash-map("way" way "at" -1 "x" x))
+  =>: hash-map("round" i "level" if((i == 0) 1 0) "flow" nil "gates" [false false] "changes" 0 "why" if((i == 0) nil "two") "won" false "sound" nil
+    "boats" if((i == 0) vector(waits(1 440) waits(-1 850)) vector(waits(1 440) waits(1 316) waits(-1 850) waits(-1 968))))
+defn europe/lock-start(_): europe/lock-round(0)
+
+defn europe/there(boat): cond((boat.at == 0) 645 (boat.at == 1) if((boat.way == 1) 1100 180) true boat.x)
+defn europe/gone?(boat): boat.at == 1
+defn europe/still?(g): every?(\((_.at == -1) || (abs((_.x - europe/there(_))) < 1)) g.boats)
+defn europe/inside(g): first(filter(\((nth(g.boats _).at == 0)) range(count(g.boats))))
+# The boat that is next from a side: the nearest one that waits there.
+defn europe/next-from(g way): first(filter(\((nth(g.boats _).way == way) && (nth(g.boats _).at == -1)) range(count(g.boats))))
+defn europe/side(way): if((way == 1) 0 1)
+
+defn europe/told(g why): merge(g hash-map("why" why "sound" "tok"))
+
+defn europe/work-gate(g i):
+  level =: if((i == 0) 1 0)
+  =>: cond(
+    not(europe/still?(g)) g
+    nth(g.gates i) merge(g hash-map("gates" assoc(g.gates i false) "why" nil "sound" "tok"))
+    (g.flow || (g.level != level)) europe/told(g "press")
+    true merge(g hash-map("gates" assoc(g.gates i true) "why" nil "sound" "tok")))
+
+defn europe/work-sluice(g i):
+  level =: if((i == 0) 1 0)
+  =>: cond(
+    (not(europe/still?(g)) || g.flow) g
+    nth(g.gates (1 - i)) europe/told(g "through")
+    (g.level == level) europe/told(g "equal")
+    true merge(g hash-map("flow" if((i == 0) 1 -1) "why" nil "sound" "pluck")))
+
+# A boat goes in through the gate on its side, and out through the other.
+defn europe/send-boat(g k):
+  boat =: nth(g.boats k)
+  gate =: if((boat.at == 0) (1 - europe/side(boat.way)) europe/side(boat.way))
+  =>: cond(
+    (g.flow || not(europe/still?(g))) g
+    not(nth(g.gates gate)) europe/told(g "shut")
+    ((boat.at == -1) && europe/inside(g)) europe/told(g "full")
+    true merge(g hash-map("boats" assoc(g.boats k assoc(boat "at" (boat.at + 1))) "why" nil "sound" "pluck")))
+
+# Where the water stands at a boat, and its shape on the screen.
+defn europe/water-at(g x): cond((x < europe/GATES.0) europe/REACH.0 (x > europe/GATES.1) europe/REACH.1 true p-lerp([europe/REACH.1 0] [europe/REACH.0 0] g.level).0)
+defn europe/boat-under(g m):
+  =>:
+    first _:
+      filter _ range(count(g.boats)):
+        fn(k):
+          b =: nth(g.boats k)
+          =>: not(europe/gone?(b)) && within?(vector((b.x - 50) (europe/water-at(g b.x) - 62) 100 84) m)
+defn europe/gate-rect(i): vector((nth(europe/GATES i) - 24) 236 48 194)
+defn europe/wheel-at(i): vector(nth([562 728] i) 206)
+
+# What the hand asks for: [what which], or nil. The arrow keys do the gates and sluices too.
+defn europe/lock-wish(g in):
+  m =: in.mouse
+  p =: in.pressed
+  either =: fn([test] first(filter(test [0 1])))
+  wheel =: when(m.pressed either(\(p-dist(europe/wheel-at(_) vector(m.x m.y)) < 30)))
+  boat =: when(m.pressed europe/boat-under(g m))
+  gate =: when(m.pressed either(\(within?(europe/gate-rect(_) m))))
+  ready =: europe/inside(g) || cond(g.gates.0 europe/next-from(g 1) g.gates.1 europe/next-from(g -1) true nil)
+  =>: cond(
+    ((m.pressed && within?(europe/LOCK-AGAIN m)) || p.backspace) ["again" 0]
+    wheel vector("sluice" wheel)
+    p.up ["sluice" 0] p.down ["sluice" 1] p.left ["gate" 0] p.right ["gate" 1]
+    (p.enter || p.space) when(ready vector("boat" ready))
+    boat vector("boat" boat)
+    gate vector("gate" gate)
+    true nil)
+
+defn europe/lock-move(g dt):
+  k =: 330 * dt
+  g =: assoc(g "boats" mapv(\(let([to europe/there(_)] assoc(_ "x" cond((_.x < to) min(to (_.x + k)) true max(to (_.x - k)))))) g.boats))
+  =>:
+    if g.flow:
+      then:
+        level =: clamp((g.level + (g.flow * dt * 0.6)) 0 1)
+        full =: if((g.flow == 1) (level >= 1) (level <= 0))
+        =>: if(full merge(g hash-map("level" if((g.flow == 1) 1 0) "flow" nil "changes" (g.changes + 1) "sound" "tok")) assoc(g "level" level))
+      else: g
+
+defn europe/lock-step(g in):
+  g =: europe/lock-move(assoc(g "sound" nil) in.dt)
+  through =: every?(europe/gone? g.boats) && europe/still?(g)
+  wish which =: europe/lock-wish(g in)
+  cond:
+    (wish == "again"): assoc(europe/lock-round(g.round) "sound" "tok")
+    (through && (g.round == 0)): assoc(europe/lock-round(1) "sound" "pluck")
+    (through && (g.changes <= europe/FEWEST.1)): assoc(g "won" true)
+    through: assoc(g "why" "more")
+    (wish == "gate"): europe/work-gate(g which)
+    (wish == "sluice"): europe/work-sluice(g which)
+    (wish == "boat"): europe/send-boat(g which)
+    else: g
+
+europe/LOCK-SAYS =::
+  press: 'The gate will not move: the water on one side is higher and presses it shut.'
+  through: "Shut the other gate first, or the water runs straight through."
+  equal: "The water is already as high here as on the other side of this gate."
+  shut: "The gate before that boat is shut."
+  full: "Another boat is in the lock."
+  two: "Now two each way. Do it with only four changes of the water."
+  more: "All are through, but in more than four changes. Start over, and let them take turns."
+defn europe/lock-say(g): get(europe/LOCK-SAYS (g.why || ""))
+
+# ---- the picture
+
+defn europe/says(text more={}): voiced({"culture" "europe"} text more)
+
+# A barge with its load; who goes down has red cloth over it, who goes up blue.
+defn europe/barge-view(b y):
+  x =: b.x
+  w =: b.way
+  cloth =: if((w == 1) "#b0483a" "#3f6284")
+  =>: vector(
+    hash-map("poly" vector((x - 44) (y - 12) (x + 44) (y - 12) (x + 36) (y + 12) (x - 36) (y + 12)) "color" "#5b4030")
+    hash-map("poly" vector((x - 26) (y - 12) (x - 20) (y - 30) (x + 14) (y - 30) (x + 22) (y - 12)) "color" cloth)
+    hash-map("line" vector((x + (w * 34)) (y - 12) (x + (w * 34)) (y - 44)) "width" 3 "color" INK)
+    hash-map("poly" vector((x + (w * 34)) (y - 46) (x + (w * 34)) (y - 32) (x + (w * 50)) (y - 39)) "color" cloth)
+    hash-map("polyline" vector((x - 44) (y - 12) (x + 44) (y - 12) (x + 36) (y + 12) (x - 36) (y + 12) (x - 44) (y - 12)) "width" 2 "color" INK))
+
+# A gate from the side: shut it is thin and tight, open it lies along the wall.
+defn europe/gate-view(x open way):
+  =>: if(open
+    vector(hash-map("rect" vector((x - if((way == 0) 4 44)) 240 48 190) "color" [0.3 0.2 0.13 0.5]) hash-map("rect" vector((x - if((way == 0) 4 44)) 240 48 190) "color" INK "fill" false "line" 1.5))
+    vector(hash-map("rect" vector((x - 7) 236 14 194) "color" "#5b3d28") hash-map("rect" vector((x - 7) 236 14 194) "color" INK "fill" false "line" 2)
+      hash-map("rects" vector((x - 20) 230 40 8) "color" "#3a2a20")))
+
+defn europe/wheel-view(at on turn):
+  x y =: at
+  =>: vector(
+    hash-map("rect" vector((x - 3) y 6 28) "color" "#3a2a20")
+    hash-map("circle" vector(x y 17) "color" if(on SEAL "#f3e9d0"))
+    hash-map("circle" vector(x y 17) "color" INK "fill" false "line" 3)
+    hash-map("line" vector((x - (15 * cos(turn))) (y - (15 * sin(turn))) (x + (15 * cos(turn))) (y + (15 * sin(turn)))) "width" 3 "color" INK)
+    hash-map("line" vector((x - (15 * sin(turn))) (y + (15 * cos(turn))) (x + (15 * sin(turn))) (y - (15 * cos(turn)))) "width" 3 "color" INK))
+
+defn europe/lock-view(g since):
+  up down =: europe/REACH
+  a b =: europe/GATES
+  bed =: europe/LOCK-BED
+  y =: europe/water-at(g 645)
+  water =: "#6f9fae"
+  turn =: g.level * 6
+  =>: concat(
+    vector(
+      hash-map("rect" [256 146 768 378] "color" "#dfe3d2")
+      hash-map("poly" [256 250 330 222 420 236 520 232 770 232 860 300 940 318 1024 306 1024 372 256 372] "color" "#9aa87a")
+      hash-map("rect" vector(a 232 (b - a) (bed - 232)) "color" "#b9ad98")
+      hash-map("rects" vec(mapcat(\(vector((a + (62 * rem(_ 4)) + (31 * rem(quot(_ 4) 2))) (236 + (24 * quot(_ 4))) 30 2)) range(32))) "color" [0.35 0.3 0.25 0.35])
+      hash-map("rect" vector(256 up (a - 256) 66) "color" water)
+      hash-map("rect" vector(a y (b - a) (bed - y)) "color" water)
+      hash-map("rect" vector(b down (1024 - b) (bed - down)) "color" water))
+    vector(hash-map("group" mapcat(\(europe/barge-view(_ europe/water-at(g _.x))) remove(europe/gone? g.boats)) "clip" [256 146 768 378]))
+    vector(hash-map("group" mapcat(\(europe/barge-view(_ (europe/water-at(g _.x) + 9))) filter(europe/gone? g.boats)) "clip" [256 146 768 378]))
+    vector(
+      hash-map("rects" vector(256 up (a - 256) 3 a y (b - a) 3 b down (1024 - b) 3) "color" "#d7ecef")
+      hash-map("poly" vector(256 (up + 66) a (up + 66) a bed 1024 bed 1024 524 256 524) "color" "#8a7452")
+      hash-map("polyline" vector(256 (up + 66) a (up + 66) a bed 1024 bed) "width" 3 "color" INK))
+    europe/gate-view(a g.gates.0 0)
+    europe/gate-view(b g.gates.1 1)
+    when((g.flow == 1) vector(hash-map("poly" vector((a - 12) 318 (a + 10) 318 (a + 34) 372 (a + 40) bed (a + 12) bed (a + 8) 334 (a - 12) 332) "color" "#d7ecef")))
+    when((g.flow == -1) vector(hash-map("poly" vector((b - 12) 404 (b + 20) 404 (b + 66) 416 (b + 66) 426 (b + 20) 420 (b - 12) 420) "color" "#d7ecef")))
+    europe/wheel-view(europe/wheel-at(0) (g.flow == 1) turn)
+    europe/wheel-view(europe/wheel-at(1) (g.flow == -1) turn)
+    vector(
+      word(europe/says("gate") a 440 15 {"align" "center" "color" "#f3e9d0"})
+      word(europe/says("gate") b 440 15 {"align" "center" "color" "#f3e9d0"})
+      word(europe/says("sluice") 562 160 15 {"align" "center"})
+      word(europe/says("sluice") 728 160 15 {"align" "center"})
+      word(europe/says("Changes of the water, {n}" hash-map("n" g.changes)) 268 490 17 {"color" "#f3e9d0"})
+      hash-map("rect" [256 146 768 378] "color" INK "fill" false "line" 2))
+    when(not(since) button-view(europe/LOCK-AGAIN europe/says("Start over") false)))
+
+europe/LOCK-WORDS =::
+  ask: Bring the boats through the lock, down and up. Work its two gates and the two wheels, which open the sluices.
+  help: Click a boat, a gate or a wheel. A wheel lets water in from above, or out below.
+  done: All are through, no water wasted. The album has a new page.
+  how:
+  - Shut both gates, turn one wheel, and wait until the water stands equally high on both sides of a gate. Then it opens.
+  - After a boat has gone down the lock is low, just right for one that wants up.
+  page:
+  - 'A lock lifts a boat with nothing but the water from above. Each gate has a small door of its own, the sluice: the water goes through it until it stands equally high on both sides, and only then can the gate be moved.'
+  - 'Every boat costs the upper water, unless boats take turns: the one that goes down leaves the lock ready for the one that goes up. Canals short of water asked for that.'
+  - 'In China a lock with two gates was built in 984. In the Netherlands the one at Vreeswijk, of the 14th century, is an early one. Gates in two leaves that lean against the water, as on most canals now, came later: the water itself keeps them tight.'
+  - 'Read more: Wikipedia on canal locks. The game leaves out the ropes, the waves, and the hard work of opening it all by hand.'
+
+europe/LOCK =: hash-map(
+  "piece" "lock"
+  "spot" \(vector((_.len / 2) 1.6 0))
+  "round" true
+  "high" true
+  "sign" "L"
+  "name" "The lock"
+  "title" "Lock"
+  "words" europe/LOCK-WORDS
+  "says" concat(["gate" "sluice" "Changes of the water, {n}" "Start over"] vals(europe/LOCK-SAYS))
+  "say" europe/lock-say
+  "start" europe/lock-start
+  "step" europe/lock-step
+  "view" europe/lock-view
+  "buttons" ["How a lock works" "Hide that" "About locks"]
+  "helped" true)
