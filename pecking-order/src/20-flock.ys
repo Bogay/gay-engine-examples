@@ -1,0 +1,65 @@
+!ys-0
+
+# How the pigeons get to their places, and how high each plank hangs. x is from the left edge of the
+# window and y up from the plank a pigeon belongs to.
+
+PLANK =: 22
+TAGS =: 24      # the numbers below the plank
+BIRDS =: 72     # a pigeon and what is above its head
+GAP =: 5
+
+defn move-all(s dt):
+  birds =: filterv(\(_.size > 0.3) map(\(move(_ dt)) s.birds))
+  full =: set(map(\(_.repo) birds))
+  rows =: mapv(\(assoc(_ "open" approach(_.open if(contains?(full _.repo) 1 0) (3 * dt)))) s.rows)
+  =>: assoc(s "birds" birds "rows" rows)
+
+defn move(b dt):
+  away =: b.tx - b.x
+  face =: if((away < 0) -1 1)
+  cond:
+    b.role == "gone":
+      merge: b {"x" (b.x - (55 * dt)) "y" (b.y + (85 * dt)) "size" (b.size - (0.28 * dt)) "face" -1}
+    b.mode == "fly":
+      b =: merge(b {"x" approach(b.x b.tx (170 * dt)) "y" approach(b.y if((abs(away) > 40) 44 0) (100 * dt)) "face" face})
+      =>: if(((b.x == b.tx) && (b.y == 0)) merge(b {"mode" "stand" "face" 1}) b)
+    abs(away) > 0:
+      merge: b {"x" approach(b.x b.tx (52 * dt)) "mode" "walk" "face" face "stride" (b.stride + (52 * dt))}
+    else: merge(b {"mode" "stand" "face" 1})
+
+# What it does while it stands, from the time alone; each has times of its own.
+defn manner(b t):
+  t =: t + ((b.pr % 97) * 0.61)
+  turn =: int((t / 5))
+  pick =: ((turn * 7) + b.pr) % 11
+  pose =:
+    cond:
+      b.role == "sad": "sad"
+      b.state == "merging": "coo"
+      pick < 2: "peck"
+      pick == 2: "preen"
+      pick == 3: "coo"
+      else: "look"
+  =>: merge(b {"t" t "since" (turn * 5) "pose" pose "plumage" nth(["blue" "slate" "brown" "white" "plum"] ((b.pr * 3) % 5))})
+
+# The top of each plank, from the first repository down. The last one is at the bottom of the window.
+defn tall(row): PLANK + GAP + (row.open * (BIRDS + TAGS))
+defn planks(s):
+  first-top =: H - apply(+ 0 map(tall s.rows))
+  tops =: reductions(+ first-top map(tall s.rows))
+  =>: into({} map(\(vector(_1.repo (_2 + (_1.open * BIRDS)))) s.rows tops))
+
+# Where the panel begins, once its planks are where they go: the mouse gets what is below.
+defn top-of(s):
+  full =: set(map(\(_.repo) s.birds))
+  rows =: map(\(assoc(_ "open" if(contains?(full _.repo) 1 0))) s.rows)
+  =>: int((H - max(PLANK apply(+ 0 map(tall rows)))))
+
+defn bird-at(s at):
+  ys =: planks(s)
+  =>:
+    first _:
+      filter _ s.birds:
+        fn(b):
+          dy =: at.1 - (get(ys b.repo 0) - b.y)
+          =>: (b.role != "gone") && (abs((at.0 - b.x)) < (STEP / 2)) && (dy > (- BIRDS)) && (dy < (PLANK + TAGS))

@@ -1,0 +1,82 @@
+!ys-0
+
+# What the queue says (GAYtekeeper's /queue.json), as pigeons. A pigeon keeps the keys of its pull
+# request (pr kind title state started url reason ...) and has its own:
+#   id     its repository, number and kind
+#   role   "queue", "sad" (failed, and not seen to yet) or "gone" (on its way out)
+#   tx     where on the plank it belongs; src/20-flock.ys takes it there
+
+MOST =: 3                  # repositories
+ROOM =: 7                  # places on a plank
+STEP =: 58                 # from one place to the next
+FRONT =: 386
+SAD-FOR =: 12 * 3600000    # how long a failed one stays
+NEWS =: 9                  # seconds a card shows by itself
+
+defn busy?(b): (b.state == "testing") || (b.state == "merging")
+defn id-of(repo e): str(repo "#" e.pr " " e.kind)
+
+defn good?(result): (result == "merged") || (result == "passed")
+
+# How long a test takes, in milliseconds: the middle one of the last that passed, or half an hour.
+defn usual(done):
+  took =: vec(sort(map(\(_.at - _.started) filter(\(_.started && good?(_.result)) done))))
+  =>: nth(took quot(count(took) 2) 1800000)
+
+# The pigeons a repository should have, and how many more wait than there is room for.
+defn wanted(r now seen):
+  named =: \(assoc(_ "id" id-of(r.repo _) "repo" r.repo))
+  queue =: vec(sort-by(\(if(busy?(_) 0 1)) map(named remove(\(_.state == "left") r.queue))))
+  waiting =: set(map(\(_.id) queue))
+  seen =: set(seen)
+  # The newest result of each pull request, which is the first one in the list.
+  results =: map(\(assoc(_ "mark" str(_.id " " _.at))) map(first vals(group-by(\(_.id) map(named r.done)))))
+  failed =:
+    filter _ results:
+      \((_.result == "dropped") && not(contains?(waiting _.id)) && not(contains?(seen _.mark)) && ((now - _.at) < SAD-FOR))
+  sad =: map-indexed(\(assoc(_2 "role" "sad" "tx" (36 + (STEP * _1)))) take(2 failed))
+  room =: ROOM - count(sad)
+  more =: if((count(queue) > room) (count(queue) - (room - 1)) 0)
+  shown =: take(if((more > 0) (room - 1) room) queue)
+  =>: hash-map("birds" vec(concat(map-indexed(\(assoc(_2 "role" "queue" "place" _1 "tx" (FRONT - (STEP * _1)))) shown) sad)) "more" more)
+
+# The state after an answer: who came, who moved up, and who is out of the queue, and why.
+defn told(s answer):
+  now =: answer.now
+  repos =: vec(take(MOST answer.repos))
+  want =: mapv(\(wanted(_ now s.seen)) repos)
+  rows =:
+    mapv _ repos want:
+      fn(r w):
+        open =: get(first(filter(\(_.repo == r.repo) s.rows)) "open" 0)
+        =>: hash-map("repo" r.repo "more" w.more "waiting" count(remove(\(_.state == "left") r.queue)) "usual" usual(r.done) "open" open)
+  old =: into({} map(\(vector(_.id _)) s.birds))
+  new =: mapcat(\(_.birds) want)
+  here =: set(map(\(_.id) new))
+  results =: into({} mapcat(result-of reverse(repos)))
+  birds =: mapv(\(joined(get(old _.id) _ s.answered)) new)
+  gone =: mapv(\(leave(merge(_ get(results _.id)))) remove(\(contains?(here _.id)) s.birds))
+  news =: last(filter(\(_.news) concat(birds gone)))
+  s =: assoc(s "now" now "told" s.t "fails" 0 "answered" true "rows" rows "birds" mapv(\(dissoc(_ "news")) concat(birds gone)))
+  =>: if(news assoc(s "card" {"bird" news "until" (s.t + NEWS)}) s)
+
+# A repository's results by pigeon, the oldest first, so that the newest one stays.
+defn result-of(r):
+  map(\(vector(id-of(r.repo _) select-keys(_ ["result" "reason" "at" "ci"]))) reverse(r.done))
+
+# A pigeon as the answer has it, where the one from before is now. One that is new flies in, and
+# those of the first answer are there already.
+defn joined(b e flies):
+  cond:
+    b && (b.role == e.role):
+      merge(b e)
+    b:
+      merge(b e {"mode" "fly" "size" 1 "news" (e.role == "sad")})
+    flies:
+      merge(e {"x" (e.tx - 170) "y" 60 "mode" "fly" "size" 1 "face" 1 "stride" 0})
+    else:
+      merge(e {"x" e.tx "y" 0 "mode" "stand" "size" 1 "face" 1 "stride" 0})
+
+# Out of the queue: it flies away, and a merged one is told about.
+defn leave(b):
+  =>: if((b.role == "gone") b merge(b {"role" "gone" "mode" "fly" "news" good?(b.result)}))
