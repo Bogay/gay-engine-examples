@@ -51,8 +51,7 @@ gay script tools/make_input.ys /tmp/watch.jsonl "30" "1 v" "1000"
 gay shot gearyard --input /tmp/watch.jsonl --out /tmp/gearyard.png
 ```
 
-It needs an engine with the anim-graph plugin and its editor tool: ysengine main at 84b1aad or
-later ([ysengine#999](https://github.com/Bogay/ysengine/pull/999)).
+It needs GAY Engine 0.6.0 or later, for the `anim-graph` plugin and its editor tool.
 
 ## Credits
 

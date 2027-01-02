@@ -43,4 +43,4 @@ The page starts with the street alone. A booth's game is one package, `game/boot
 beside the page, fetched the first time you come within a few metres (`http` with a path as its
 `url`, then `host-open-pack`), and at most two games run at once. `tools/gallery.ys` makes the
 packages from `packs:` in `gallery.yaml` (`gay bundle <game> --out`); none is kept in the
-repository. It needs an engine newer than 0.7.0 (a path as an `http` url).
+repository. It needs GAY Engine 0.8.0 or later (a path as an `http` url).

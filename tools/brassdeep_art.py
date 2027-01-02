@@ -699,7 +699,6 @@ def write_sounds():
     write_wav("gate", mix(lowpass(tone(0, 0, 1.0, 0.5, "noise", 0.3), 0.05), tone(60, 90, 1.0, 0.3, "saw", 0.3)))
     write_wav("locked", tone(200, 180, 0.12, 0.3, "square") + tone(150, 140, 0.18, 0.3, "square"))
     write_wav("exit", tone(392, 392, 0.12, 0.25) + tone(523, 523, 0.12, 0.25) + tone(784, 784, 0.4, 0.25))
-    write_wav("hit-wall", lowpass(tone(0, 0, 0.06, 0.3, "noise"), 0.6))
     # Music: a slow, low engine-room loop, 16 seconds: a pulsing bass, a hiss,
     # and a minor figure that comes and goes.
     n = 16 * RATE

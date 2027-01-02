@@ -74,4 +74,4 @@ gay script tools/make_input.ys /tmp/demo.jsonl "1 v" "8500"
 gay shot hollowpane --input /tmp/demo.jsonl --at 240,1232,3570 --out /tmp/h.png
 ```
 
-The game needs an engine from ysengine main at #1100 or later: `clip` on `camera3d` and `scissor` on groups.
+It needs GAY Engine 0.7.0 or later: `clip` on `camera3d` and `scissor` on groups.

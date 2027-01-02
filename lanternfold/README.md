@@ -59,7 +59,7 @@ gay script tools/make_input.ys /tmp/rise.jsonl "2" "60 q" "1 v" "35"
 gay shot lanternfold --input /tmp/rise.jsonl --out shot.png
 ```
 
-It needs `defshader-vertex` (ysengine #749, merged as `5d95b21`): build `gay-engine` from main at or after that. Without it the shader
+It needs GAY Engine 0.4.0 or later, for `defshader-vertex`. Without it the shader
 is reported as broken and nothing in the town is drawn.
 
 The font is Outfit (SIL Open Font License, `assets/outfit-OFL.txt`).

@@ -173,7 +173,6 @@ def sounds():
     write_wav("trained", tone(523, 784, 0.12, 0.15))
     write_wav("built", tone(392, 392, 0.1, 0.18, "square") + tone(523, 523, 0.18, 0.18, "square"))
     write_wav("salt", tone(1400, 1800, 0.04, 0.08))
-    write_wav("nope", tone(180, 150, 0.12, 0.18, "square"))
     write_wav("won", tone(523, 523, 0.12, 0.2) + tone(659, 659, 0.12, 0.2) + tone(784, 1046, 0.35, 0.2))
     write_wav("lost", tone(330, 110, 0.6, 0.25, "square"))
 

@@ -387,8 +387,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - **Now and then it crosses the middle of the land** (`planet/on-way`): a bend off its round, a straight line, a bend into it again.
   Over the land it climbs clear of the roofs. While the view is near, it goes higher than the eye, so only its shadow
   passes through the picture; from far above it is seen from its back, and on a walk from below.
-- **The writing on Silica** (`plugins/planet/77-signs.ys`) has the signs and the grammar of the game Wordhenge (`wordhenge/`,
-  `wordhenge-3d/`). What is written is true of the town at that moment. The game explains none of it. A list of signs can stand
+- **The writing on Silica** (`plugins/planet/77-signs.ys`) has the signs and the grammar of the game Wordhenge
+  (`wordhenge-3d/`). What is written is true of the town at that moment. The game explains none of it. A list of signs can stand
   in place of a text wherever a culture's `"meet"` has a line to say, with the strokes of its signs under `"signs"`.
 - **There is no castle.** Its seal draws beacons with a rope between them, and the one of fences draws solar panels.
 
