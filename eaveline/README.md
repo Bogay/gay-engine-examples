@@ -339,6 +339,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - **There are few trees**, and they are bare and small. A field is the home field, which sleeps under the snow with haystacks on it.
 - **There is no castle.** Its seal draws racks where fish dries in the wind (`plugins/iceland/24-yard.ys`), a line kind of its own.
 - **The sky** has the northern lights on a clear night, in the culture's own shader (`plugins/iceland/80-look.ys`).
+- **The round fold opens a game** (`plugins/iceland/50-sheep.ys`): eight sheep go to their farms by the marks in their ears, where right is the
+  sheep's right, whether it looks at you or away.
 - Some of those met on a walk are from Icelandic tales. Names, days and habits are as they are told today; how they look and what
   they say here is made up, and no words or pictures come from the well-known poem of 1932.
 - What is known of all this, with sources, is in [`references/iceland.md`](references/iceland.md), a page that gives finds away.

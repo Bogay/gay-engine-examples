@@ -1,0 +1,173 @@
+!ys-0
+
+# The game at the round sheepfold: the sheep are home from the mountains, and each has to go into
+# its farm's pen. Whose it is, its ears say: every farm has a mark of its own, cut into the right ear and the
+# left. Right is the sheep's right, whether it looks at you or away. As src/47-games.ys plays it, it knows
+# nothing of the town.
+#
+#   {"in" [the pen of each sheep, or nil] "now" the sheep that is looked at "back" {"k" "pen" "t"}, one that
+#    trots out of the wrong pen "why" what was last seen}
+
+# The farms with the marks of their right and left ears; farms and marks are invented.
+iceland/PENS =:: [[Hlíð, tip, whole], [Nes, whole, tip], [Holt, cut, bite], [Bakki, bite, cut]]
+# The sheep: farm, whether it looks at you, and its wool.
+iceland/FLOCK =:: [[1, true, '#f1ece0'], [0, false, '#4a4038'], [2, true, '#8d8378'], [1, false, '#f1ece0'], [3, false, '#8a6a4c'], [0, true, '#f1ece0'], [3, true, '#4a4038'], [2, false, '#f1ece0']]
+iceland/FOLD =:: [448, 336]
+iceland/FOLD-R =:: [74, 184]            # the ring in the middle, and the wall outside
+
+defn iceland/sheep-start(_): hash-map("in" vec(repeat(count(iceland/FLOCK) nil)) "now" 0 "back" nil "why" nil "won" false)
+
+defn iceland/waiting(g): filterv(\(nil?(nth(g.in _))) range(count(iceland/FLOCK)))
+# The pens lie round the ring like the pieces of a cake, the first one above on the left.
+defn iceland/pen-middle(pen r): vector((iceland/FOLD.0 + (r * if((rem(pen 2) == 0) -0.7 0.7))) (iceland/FOLD.1 + (r * if((pen < 2) -0.7 0.7))))
+defn iceland/pen-under(m):
+  d =: p-dist(iceland/FOLD vector(m.x m.y))
+  =>: when((iceland/FOLD-R.0 < d < iceland/FOLD-R.1) (if((m.x < iceland/FOLD.0) 0 1) + if((m.y < iceland/FOLD.1) 0 2)))
+# Where sheep k stands: in the ring, or at the wall of its pen.
+defn iceland/sheep-at(g k):
+  pen =: nth(g.in k)
+  i =: count(filter(\((nth(g.in _) == pen)) range(k))) - 0.5
+  cx cy =: iceland/FOLD
+  =>:
+    if pen:
+      then:
+        x y =: iceland/pen-middle(pen 150)
+        =>: vector((x + (i * 84)) (y + (i * if(((pen == 0) || (pen == 3)) -84 84))))
+      else: vector((cx + (46 * cos((k * 0.785)))) (cy + (46 * sin((k * 0.785)))))
+
+defn iceland/sheep-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  g =: assoc(g "sound" nil)
+  key =: first(filter(\(get(p str((_ + 1)))) range(4)))
+  pen =: key || when(m.pressed iceland/pen-under(m))
+  other =: when(m.pressed first(filter(\((p-dist(iceland/sheep-at(g _) vector(m.x m.y)) < 20)) iceland/waiting(g))))
+  cond:
+    g.back: assoc(g "back" when((g.back.t < 0.8) assoc(g.back "t" (g.back.t + in.dt))))
+    other: merge(g hash-map("now" other "why" nil "sound" "tok"))
+    pen:
+      farm front _ =: nth(iceland/FLOCK g.now)
+      if (farm == pen):
+        then:
+          all =: assoc(g.in g.now pen)
+          left =: iceland/waiting(hash-map("in" all))
+          =>: merge(g hash-map("in" all "now" (first(filter(\(_ > g.now) left)) || first(left)) "why" nil "sound" "pluck" "won" empty?(left)))
+        else: merge(g hash-map("back" hash-map("k" g.now "pen" pen "t" 0) "why" if(front "front" "behind") "sound" "tok"))
+    else: g
+
+iceland/SHEEP-SAYS =::
+  front: "It trots back, that is not its farm. It looks at you, so its right ear is on your left."
+  behind: "It trots back, that is not its farm. It looks away from you, so its right ear is on your right."
+defn iceland/sheep-say(g): get(iceland/SHEEP-SAYS (g.why || ""))
+
+# ---- the picture
+
+defn iceland/says(text more={}): voiced({"culture" "iceland"} text more)
+
+# An ear along x with its mark: along it, and across it, downwards.
+iceland/EARS =::
+  whole: [0, -9, 22, -18, 55, -17, 82, -8, 94, 0, 82, 8, 55, 17, 22, 18, 0, 9]
+  tip: [0, -9, 22, -18, 55, -17, 78, -11, 92, -7, 64, 0, 92, 7, 78, 11, 55, 17, 22, 18, 0, 9]
+  cut: [0, -9, 22, -18, 55, -17, 68, -13, 68, 13, 55, 17, 22, 18, 0, 9]
+  bite: [0, -9, 22, -18, 55, -17, 82, -8, 94, 0, 82, 8, 70, 13, 64, 3, 52, -1, 40, 3, 34, 18, 22, 18, 0, 9]
+# One ear at a head's side: `side` -1 is on your left.
+defn iceland/ear-view(mark x y side size color):
+  points =: vec(mapcat(fn([[a b]] vector((side * a) b)) partition(2 get(iceland/EARS mark))))
+  =>: vector(hash-map("group" vector(
+    hash-map("poly" points "color" color)
+    hash-map("polyline" vec(concat(points take(2 points))) "width" 2.5 "color" INK "joint" "round"))
+    "x" x "y" y "scale" size "rot" (side * -0.16)))
+
+# A sheep from above, in the fold.
+defn iceland/small-sheep(at wool now):
+  x y =: at
+  =>: vector(
+    hash-map("circles" vector((x - 7) y 9 (x + 2) (y - 3) 9 (x + 4) (y + 4) 9) "color" INK)
+    hash-map("circles" vector((x - 7) y 7.5 (x + 2) (y - 3) 7.5 (x + 4) (y + 4) 7.5) "color" wool)
+    hash-map("circle" vector((x + 14) y 5) "color" if(now SEAL "#3a322b")))
+
+# The one that is looked at, close: its face, or the back of its head.
+defn iceland/portrait(k):
+  farm front wool =: nth(iceland/FLOCK k)
+  right left =: rest(nth(iceland/PENS farm))
+  x =: 832
+  y =: 326
+  skin =: if((wool == "#f1ece0") "#d8c9b4" "#6a5a4c")
+  curls =: fn([cx cy rx ry n r] vec(mapcat(\(vector((cx + (rx * cos((_ * (6.2832 / n))))) (cy + (ry * sin((_ * (6.2832 / n))))) (r + (3 * luck(_ 3))))) range(n))))
+  eye =: fn([side] vector(hash-map("circle" vector((x + (side * 24)) (y - 6) 7) "color" "#e9b94d") hash-map("rect" vector(((x + (side * 24)) - 6) (y - 8) 12 4) "color" INK)))
+  =>: concat(
+    vector(hash-map("circles" curls(x (y + 160) 100 84 17 26) "color" INK) hash-map("circles" curls(x (y + 160) 100 84 17 23.5) "color" wool) hash-map("rect" vector((x - 96) (y + 106) 192 96) "color" wool) hash-map("circle" vector(x (y + 120) 56) "color" wool))
+    iceland/ear-view(if(front right left) (x - 40) (y - 26) -1 0.95 skin)
+    iceland/ear-view(if(front left right) (x + 40) (y - 26) 1 0.95 skin)
+    if(front
+      concat(
+        vector(
+          hash-map("poly" vector((x - 44) (y - 40) (x + 44) (y - 40) (x + 42) (y + 4) (x + 26) (y + 62) (x + 12) (y + 76) (x - 12) (y + 76) (x - 26) (y + 62) (x - 42) (y + 4)) "color" skin)
+          hash-map("polyline" vector((x + 42) (y - 20) (x + 42) (y + 4) (x + 26) (y + 62) (x + 12) (y + 76) (x - 12) (y + 76) (x - 26) (y + 62) (x - 42) (y + 4) (x - 42) (y - 20)) "width" 2.5 "color" INK "joint" "round")
+          hash-map("polyline" vector((x - 10) (y + 52) x (y + 60) (x + 10) (y + 52)) "width" 2.5 "color" INK)
+          hash-map("line" vector(x (y + 60) x (y + 70)) "width" 2.5 "color" INK))
+        eye(-1) eye(1)
+        vector(hash-map("circles" curls(x (y - 46) 34 14 9 17) "color" INK) hash-map("circles" curls(x (y - 46) 34 14 9 15) "color" wool)))
+      vector(hash-map("circles" curls(x (y + 4) 38 50 13 21) "color" INK) hash-map("circles" curls(x (y + 4) 38 50 13 18.5) "color" wool) hash-map("rect" vector((x - 36) (y - 44) 72 96) "color" wool))))
+
+
+defn iceland/fold-view(g since):
+  cx cy =: iceland/FOLD
+  inner outer =: iceland/FOLD-R
+  stones =: fn([r n] vec(mapcat(\(vector((cx + (r * cos((_ * (6.2832 / n))))) (cy + (r * sin((_ * (6.2832 / n))))) (4.5 + (3 * luck(_ 5))))) range(n))))
+  wall =: fn([dx dy] vec(mapcat(\(vector((cx + (dx * (inner + (_ * 9.5)))) (cy + (dy * (inner + (_ * 9.5)))) (4.5 + (3 * luck(_ 9))))) range(12))))
+  pen =:
+    fn(i):
+      name right left =: nth(iceland/PENS i)
+      x y =: iceland/pen-middle(i 128)
+      =>: concat(
+        vector(word(name x (y - 34) 18 {"align" "center"}))
+        iceland/ear-view(right (x - 7) (y + 6) -1 0.36 "#e6d6ba")
+        iceland/ear-view(left (x + 7) (y + 6) 1 0.36 "#e6d6ba")
+        vector(word(iceland/says("right ear") (x - 28) (y + 13) 12 {"align" "center"}) word(iceland/says("left ear") (x + 28) (y + 13) 12 {"align" "center"})))
+  looked =: g.now || (count(iceland/FLOCK) - 1)
+  place =: fn([k] if((g.back && (g.back.k == k)) let([t (g.back.t / 0.8) far iceland/pen-middle(g.back.pen 150)] p-lerp(iceland/sheep-at(g k) far if((t < 0.4) (t / 0.4) (1 - ((t - 0.4) / 0.6))))) iceland/sheep-at(g k)))
+  =>: concat(
+    vector(
+      hash-map("rect" [256 146 768 378] "color" "#a9b07f")
+      hash-map("rects" vec(mapcat(\(vector((262 + (370 * luck(_ 3))) (152 + (364 * luck(_ 8))) 2 (4 + (5 * luck(_ 5))))) range(90))) "color" [0.3 0.38 0.2 0.5])
+      hash-map("circle" vector(cx cy outer) "color" "#b9b48c")
+      hash-map("circle" vector(cx cy inner) "color" "#a39a78")
+      hash-map("circles" vec(concat(stones(outer 96) stones(inner 40) wall(1 0) wall(-1 0) wall(0 1) wall(0 -1))) "color" "#5d5a55")
+      hash-map("rect" [652 146 372 378] "color" "#dfe6e4")
+      hash-map("rect" [652 420 372 104] "color" "#a9b07f"))
+    mapcat(pen range(4))
+    mapcat(\(iceland/small-sheep(place(_) nth(nth(iceland/FLOCK _) 2) (not(since) && (_ == g.now)))) range(count(iceland/FLOCK)))
+    vector(hash-map("group" vec(iceland/portrait(looked)) "clip" [652 146 372 378]))
+    vector(
+      word(iceland/says(if(second(nth(iceland/FLOCK looked)) "It looks at you." "It looks away from you.")) 838 160 17 {"align" "center"})
+      hash-map("line" [652 146 652 524] "width" 2 "color" INK) hash-map("rect" [256 146 768 378] "color" INK "fill" false "line" 2)))
+
+iceland/SHEEP-WORDS =::
+  ask: The sheep are home from the mountains. Read the mark on the ears of each, and send it into the pen of its farm.
+  help: Click the pen that the sheep belongs to. Another sheep can be looked at first.
+  done: All eight are with their own farms. The album has a new page.
+  how:
+  - 'Read the right ear first, then the left. The wool says nothing.'
+  - 'When it looks at you, its right ear is on your left. From behind, right is right.'
+  page:
+  - 'All summer the sheep of many farms run free in the mountains together. In autumn they are driven down to a round fold: a ring in the middle, and round it, like pieces of a cake, a pen for every farm.'
+  - 'Whose a sheep is, was cut into its ears as a lamb. A mark is read right ear first and then left, the tip before the edges. A small V in the tip, for one, is called sýlt. Two farms of one district may not have the same.'
+  - 'The marks are written down in books, and folds like this are still used each September. Today the sheep wear tags in their ears too.'
+  - 'Invented here: the four farms and their marks. Read more: Icelanders on the réttir, the sorting of the sheep. Most of this is known only from excerpts.'
+
+iceland/SHEEP =: hash-map(
+  "piece" "fold"
+  "spot" \(vector((_.len / 2) 1.2 0))
+  "round" true
+  "sign" "M"
+  "name" "The round sheepfold"
+  "title" "Whose sheep?"
+  "words" iceland/SHEEP-WORDS
+  "says" concat(["right ear" "left ear" "It looks at you." "It looks away from you."] vals(iceland/SHEEP-SAYS))
+  "say" iceland/sheep-say
+  "start" iceland/sheep-start
+  "step" iceland/sheep-step
+  "view" iceland/fold-view
+  "buttons" ["How to read a mark" "Hide that" "About the marks"]
+  "helped" true)
