@@ -124,3 +124,13 @@ Looked up on 2026-12-25.
   also fished from boats anchored at the edge of the ice (excerpt, [timarit.is](https://timarit.is/page/2236666)). So some farms on a lake had a boat (guess).
 - **The boat**: open and rowed, like those at sea (guess). Its size was not found.
 - **Ice in the game**: people and sledges on a frozen lake, and floes only in spring at the edge, are a guess. Riding over ice was looked for and not found.
+
+## The game of the sheep (`50-sheep.ys`)
+
+Looked up on 2027-01-02, excerpts only.
+
+- **The fold** (rétt) is round, with a common ring (almenningur) in the middle and a pen (dilkur) for each farm round it. The sheep come down from
+  the mountains in September.
+- **A mark** is read from the right ear first, then the left, the tip before the front and the back edge. Sýlt is a small V cut into the tip.
+- **Marks are registered**, and one district can't have the same one twice. Today there are ear tags too.
+- **Made up**: the four farms and their marks. They come in mirrored pairs so that right and left matter.
