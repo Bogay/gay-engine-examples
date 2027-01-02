@@ -1,0 +1,219 @@
+!ys-0
+
+# The game at the docks of the Arsenal: the hulls are ready, and what is still missing waits at four
+# windows along the canal. The player shares six jobs among them, and then three galleys are towed
+# past. All have to get everything, in an order that works, and none may have to wait. As
+# src/47-games.ys plays it, it knows nothing of the town.
+#
+#   {"at" [the window of each job, or nil] "hold" {"job" "dx" "dy"}, the card in the hand "hand" [x y]
+#    "run" seconds since they are towed, or nil "why" what was last seen}
+
+# What each job is called and how long it takes, in the order of the cards.
+venice/TASKS =:: [[Mast, 4], [Ropes, 3], [Oars, 3], [Sail, 2], [Weapons, 2], [Bread, 1]]
+venice/MAST =: 0
+venice/ROPES =: 1
+venice/SAIL =: 3
+venice/WINDOWS =: 4
+venice/MOST =: 4                    # so much a window can do before the next galley comes
+venice/GALLEYS =: 3
+venice/PACE =: 0.26                 # seconds that a unit of work takes
+venice/TOW =: 0.5                   # and the way from one window to the next
+venice/CARD =:: [176, 30]
+venice/TOW-BUTTON =:: [838, 470, 180, 34]
+
+defn venice/galley-start(_): hash-map("at" vec(repeat(6 nil)) "hold" nil "hand" nil "run" nil "why" nil "won" false)
+
+defn venice/window-x(j): 352 + (192 * j)
+defn venice/jobs-at(g j): filterv(\(nth(g.at _) == j) range(count(venice/TASKS)))
+defn venice/load-of(g j): reduce(+ 0 map(\(nth(venice/TASKS _).1) venice/jobs-at(g j)))
+
+# Where a card lies: under its window, or on the quay.
+defn venice/card-rect(g k):
+  j =: nth(g.at k)
+  w h =: venice/CARD
+  =>:
+    if j:
+      then:
+        i =: count(filter(\(_ < k) venice/jobs-at(g j)))
+        =>: vector((venice/window-x(j) - 88) (188 + (i * 25)) w h)
+      else: vector((264 + (188 * rem(k 3))) (456 + (34 * quot(k 3))) w h)
+# A window has a sill for three cards.
+defn venice/window-under(m): when((150 < m.y < 300) first(filter(\((abs((m.x - venice/window-x(_))) < 96)) range(venice/WINDOWS))))
+
+# When the work on galley i at window j begins and ends, as rows of [begin end].
+defn venice/timetable(g):
+  work =: mapv(\(venice/PACE * venice/load-of(g _)) range(venice/WINDOWS))
+  one =:
+    fn([rows free] i):
+      row _ =:
+        reduce _ [[] (i * 0.35)] range(venice/WINDOWS):
+          fn([row t] j):
+            begin =: max((t + venice/TOW) nth(free j))
+            end =: begin + nth(work j)
+            =>: vector(conj(row vector(begin end)) end)
+      =>: vector(conj(rows row) mapv(second row))
+  =>: first(reduce(one vector([] vec(repeat(venice/WINDOWS 0))) range(venice/GALLEYS)))
+
+# Why it doesn't work yet, or nil. The sail needs its mast and the ropes that hold it.
+defn venice/galley-fault(g):
+  loads =: mapv(\(venice/load-of(g _)) range(venice/WINDOWS))
+  sail =: nth(g.at venice/SAIL)
+  =>: cond(
+    some(nil? g.at) "missing"
+    ((nth(g.at venice/MAST) > sail) || (nth(g.at venice/ROPES) > sail)) "order"
+    (apply(max loads) > venice/MOST) "queue"
+    true nil)
+defn venice/towed-time(g): 0.9 + last(last(last(venice/timetable(g))))
+
+defn venice/galley-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  g =: assoc(g "sound" nil "hand" vector(m.x m.y))
+  k =: when(m.pressed last(filter(\(within?(venice/card-rect(g _) m)) range(count(g.at)))))
+  cond:
+    g.run:
+      t =: g.run + in.dt
+      fault =: venice/galley-fault(g)
+      # Without its mast the first galley stops where the sail should go up.
+      end =: if((fault == "order") (0.4 + first(nth(first(venice/timetable(g)) nth(g.at venice/SAIL)))) venice/towed-time(g))
+      cond:
+        (t < end): assoc(g "run" t)
+        fault: merge(g hash-map("run" nil "why" fault "sound" "tok"))
+        else: merge(g hash-map("run" nil "won" true))
+    ((m.pressed && within?(venice/TOW-BUTTON m)) || p.enter || p.space):
+      if (venice/galley-fault(g) == "missing"):
+        then: merge(g {"why" "missing" "sound" "tok"})
+        else: merge(g {"run" 0 "why" nil "hold" nil "sound" "pluck"})
+    k: let([r venice/card-rect(g k)] merge(g hash-map("hold" hash-map("job" k "dx" (r.0 - m.x) "dy" (r.1 - m.y)) "why" nil "sound" "tok")))
+    (g.hold && not(m.down)):
+      j =: venice/window-under(m)
+      job =: g.hold.job
+      room =: j && (count(remove(\(_ == job) venice/jobs-at(g j))) < 3)
+      =>: merge(g hash-map("hold" nil "sound" "tok" "why" when((j && not(room)) "full") "at" assoc(g.at job when(room j))))
+    else: g
+
+venice/GALLEY-SAYS =::
+  missing: "Every job needs a window first."
+  full: "There is no room for more at that window."
+  order: "A sail, but nothing to hang it on. The mast and its ropes come first."
+  queue: "They wait behind each other where one window has too much to do."
+  run: "Tow on! Each window works on the galley before it."
+defn venice/galley-say(g): get(venice/GALLEY-SAYS if(g.run "run" (g.why || "")))
+
+# ---- the picture
+
+defn venice/says(text more={}): voiced({"culture" "venice"} text more)
+
+defn venice/card-view(r k held):
+  x y w h =: r
+  name n =: nth(venice/TASKS k)
+  =>: concat(
+    vector(
+      hash-map("rect" vector(x y w (h - 3)) "color" if(held "#fff6df" "#f3e9d0") "radius" 3)
+      hash-map("rect" vector(x y w (h - 3)) "color" if(held SEAL INK) "fill" false "line" 2 "radius" 3)
+      word(venice/says(name) (x + 10) (y + 2) 16))
+    mapv(\(hash-map("circle" vector(((x + w) - 14 - (_ * 16)) (y + 13.5) 5.5) "color" "#b0483a")) range(n)))
+
+# A long, low galley, with what it has got so far.
+defn venice/galley-view(x y done):
+  has =: \(contains?(done _))
+  =>: concat(
+    when(has(2) mapv(\(hash-map("line" vector(((x - 44) + (_ * 9)) (y + 2) ((x - 52) + (_ * 9)) (y + 20)) "width" 2 "color" "#e9d3a4")) range(10)))
+    when(has(0) vector(hash-map("line" vector((x - 4) y (x - 4) (y - 66)) "width" 4 "color" "#3a2a20")))
+    when(has(1) vector(hash-map("polyline" vector((x - 52) (y - 8) (x - 4) (y - 64) (x + 50) (y - 8)) "width" 1.5 "color" "#3a2a20")))
+    when(has(3) vector(hash-map("poly" vector((x - 40) (y - 22) (x + 34) (y - 70) (x + 20) (y - 16)) "color" "#f3e4c4") hash-map("line" vector((x - 42) (y - 20) (x + 36) (y - 72)) "width" 3 "color" "#5b4030")))
+    vector(
+      hash-map("poly" vector((x - 66) (y - 16) (x - 52) (y - 4) (x + 52) (y - 4) (x + 84) (y - 9) (x + 54) (y + 10) (x - 50) (y + 10)) "color" "#8c3b2e")
+      hash-map("polyline" vector((x - 66) (y - 16) (x - 52) (y - 4) (x + 52) (y - 4) (x + 84) (y - 9) (x + 54) (y + 10) (x - 50) (y + 10) (x - 66) (y - 16)) "width" 2 "color" INK))
+    when(has(4) mapv(\(hash-map("circle" vector(((x - 36) + (_ * 15)) (y + 1) 4.5) "color" "#e9b94d")) range(6)))
+    when(has(5) vector(hash-map("circles" vector((x - 52) (y - 10) 5 (x - 44) (y - 8) 5) "color" "#d8b27a"))))
+
+# Where galley i lies until it is towed.
+defn venice/berth-x(i): 316 - (i * 48)
+
+# Where galley i is at t, and which jobs are done on it.
+defn venice/galley-at(g table i t):
+  row =: nth(table i)
+  stops =: cons(vector(0 (i * 0.35)) row)
+  passed =: count(take-while(\(_.1 <= t) row))
+  x =:
+    if (passed == venice/WINDOWS):
+      then: venice/window-x(3) + (220 * (t - last(row).1))
+      else:
+        begin =: nth(row passed).0
+        from =: if((passed == 0) venice/berth-x(i) venice/window-x((passed - 1)))
+        gone =: nth(stops passed).1
+        # Who has to wait comes up behind the one before.
+        queue =: (begin - gone) > (venice/TOW + 0.01)
+        k =: clamp(((t - gone) / venice/TOW) 0 1)
+        near =: if((queue && (t < (begin - 0.15))) 130 0)
+        =>: from + (k * (venice/window-x(passed) - near - from))
+  =>: vector(x set(mapcat(\(venice/jobs-at(g _)) range(passed))))
+
+defn venice/quay-view(g since):
+  table =: venice/timetable(g)
+  # All three lie on the left until they are towed; who was stopped lies where it was. At the end
+  # they lie side by side with all they need.
+  t =: cond(g.run g.run (g.why == "order") (0.4 + first(nth(first(table) nth(g.at venice/SAIL)))) true nil)
+  now =: fn([i] cond(since vector((840 - (i * 200)) set(range(count(g.at)))) t venice/galley-at(g table i t) true vector(venice/berth-x(i) hash-set())))
+  window =:
+    fn(j):
+      x =: venice/window-x(j)
+      n =: venice/load-of(g j)
+      over =: n > venice/MOST
+      =>: concat(
+        vector(
+          hash-map("rect" vector((x - 90) 182 180 88) "color" "#4a3222")
+          hash-map("rect" vector((x - 92) 268 184 9) "color" "#ece4d2")
+          hash-map("rect" vector((x - 92) 178 184 92) "color" INK "fill" false "line" 2))
+        mapcat(\(vector(hash-map("rect" vector(((x - 90) + (_ * 20)) 281 17 11) "color" cond((_ >= n) [1 1 1 0.35] (_ >= venice/MOST) SEAL true "#e9b94d")))) range(max(venice/MOST min(n 9))))
+        when(over vector(hash-map("rect" vector((x - 12) 278 3 17) "color" INK))))
+  ships =:
+    fn(i):
+      x done =: now(i)
+      =>: venice/galley-view(x if(since (374 + (i * 24)) (358 + (i * 35))) done)
+  =>: concat(
+    vector(
+      hash-map("rect" [256 146 768 20] "color" "#a9cbd6")
+      hash-map("rect" [256 162 768 140] "color" "#b8664a")
+      hash-map("rects" vec(mapcat(\(vector((258 + (47 * rem(_ 16)) + (23 * rem(quot(_ 16) 2))) (168 + (9 * quot(_ 16))) 30 1.5)) range(240))) "color" [0.4 0.16 0.1 0.3])
+      hash-map("rects" vec(mapcat(\(vector((262 + (_ * 32)) 152 18 11)) range(24))) "color" "#b8664a")
+      hash-map("rect" [256 302 768 8] "color" "#ece4d2")
+      hash-map("rect" [256 310 768 134] "color" "#6f9f9e")
+      hash-map("rects" vec(mapcat(\(vector((262 + (710 * luck(_ 3))) (322 + (112 * luck(_ 8))) (20 + (30 * luck(_ 5))) 1.5)) range(40))) "color" [0.9 0.97 0.95 0.4])
+      hash-map("rect" [256 444 768 80] "color" "#d9cbb0"))
+    mapcat(window range(venice/WINDOWS))
+    vector(hash-map("group" mapcat(ships range(venice/GALLEYS)) "clip" [256 296 768 148]))
+    mapcat(\(venice/card-view(venice/card-rect(g _) _ false)) remove(\(_ == (g.hold.job || -1)) range(count(g.at))))
+    vector(hash-map("rect" [256 146 768 378] "color" INK "fill" false "line" 2))
+    when(not(since) button-view(venice/TOW-BUTTON venice/says("Tow the galleys") false))
+    when(g.hold venice/card-view(vector((g.hand.0 + g.hold.dx) (g.hand.1 + g.hold.dy) venice/CARD.0 venice/CARD.1) g.hold.job true)))
+
+venice/GALLEY-WORDS =::
+  ask: Three hulls are ready. Share the jobs among the four windows along the canal, then have the galleys towed past.
+  help: Drag each card to a window. The dots show how long a job takes.
+  done: Three galleys, and none had to wait. The album has a new page.
+  how:
+  - All move only as fast as the busiest window. Four dots at each are enough.
+  - The sail hangs on the mast, and ropes hold that. The rest can come at any time.
+  page:
+  - 'The Arsenal was the shipyard of the state. At its best it sent out nearly a ship a day, as some tell, with up to 16,000 people at work early in the 16th century.'
+  - 'Hulls were built first. Then they were towed along a canal from one store to the next, and each put in what it had: an assembly line, 400 years before the one for cars. Parts were made so that they fitted every galley.'
+  - 'A Spanish traveller, Pero Tafur, saw it in 1436: out of the windows on both sides came ropes, bread, weapons, and at the end of the street a galley had all it needed, men and oars too.'
+  - 'Invented here: how long each job takes, and that the jobs could be shared out at will. Read more: Wikipedia on the Venetian Arsenal. Tafur is known here only from excerpts.'
+
+venice/GALLEY =: hash-map(
+  "piece" "docks"
+  "spot" \(vector((_.len / 2) 2.6 ((venice/HALL-LONG / 2) + 0.2)))
+  "high" true
+  "sign" "G"
+  "name" "The docks of the Arsenal"
+  "title" "Arsenal"
+  "words" venice/GALLEY-WORDS
+  "says" concat(map(first venice/TASKS) ["Tow the galleys"] vals(venice/GALLEY-SAYS))
+  "say" venice/galley-say
+  "start" venice/galley-start
+  "step" venice/galley-step
+  "view" venice/quay-view
+  "buttons" ["How to share it out" "Hide that" "About the Arsenal"]
+  "helped" true)
