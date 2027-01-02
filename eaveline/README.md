@@ -51,6 +51,15 @@ and so under other names, Almendra (`assets/burg-OFL.txt`), Cardo (`assets/riva-
 
 The seal 町 puts down a town that is ready, first a small one, then a larger one, then a castle with its town. Taiwan has two of its own, by the seal 街. A game of tiles waits there on a wall. The castle town, Venice and Yazd have two as well, and signs that are small pictures. The Dong village has two by the seal 寨, and the turf farm, the shell town, Santa's village and the base two as well. The town is saved by itself.
 
+**Your town as the desktop's wallpaper**, on Linux with Wayland (GAY Engine newer than 0.8.0): the saved town, or a
+ready one before you have any, with a camera that goes round it in about five minutes. Days pass and people walk.
+
+```bash
+gay run eaveline --wallpaper --scale 0.75
+```
+
+It never saves, so you can build in a window meanwhile; start the command again to see what you built.
+
 [FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
 
 ## How it is made

@@ -83,6 +83,7 @@ gay shot eaveline --input out/e.jsonl --out out/e.png     # a town that is ready
 | The sum on a postcard's back (`src/73-riddles.ys`) | `tests/riddles.ys` works out each answer. A new sum goes at the end of `RIDDLES`, as a town's text keeps its place in that list, with a figure in `FIGURES` |
 | A short link and its small stamp on the front, off at first | `tests/link.ys`, with the server's answers put in by hand; `eaveline-post/` run beside the game and `--server eaveline-post=http://127.0.0.1:8791` for the real thing |
 | A town opened by a short link's page, beside the player's own | `tests/visit.ys`; with `eaveline-post/` beside it, `gay run eaveline --server eaveline-post=http://127.0.0.1:8791 --param town=CODE` | two buttons at the top; the save keeps the own town until one is pressed |
+| The town as the desktop's wallpaper | `tests/wallpaper.ys`; `gay shot eaveline --param wallpaper=1 --at 300,16000 --ticks 16000 --out out/e.png`, with `--saves DIR` for a saved town | no page and no seals, the whole town seen from a camera that goes round, evening in the second picture |
 | Copy a town, Ctrl+C; paste one, Ctrl+V | `"1 ctrl+c"`; pasting only in a test, `paste-town(s text)` | the hint says it is copied |
 
 ## Testing it
