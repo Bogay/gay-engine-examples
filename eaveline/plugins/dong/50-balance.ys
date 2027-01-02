@@ -1,0 +1,191 @@
+!ys-0
+
+# The game at a covered bridge: beams on two piers, as on a pair of scales. Every beam lies on those below
+# and reaches a step further out, and what leans out on one side has to be balanced on the other. A
+# pavilion on a pier presses its beams down, so more can lean. When both sides meet over the river, the
+# bridge can be closed. As src/47-games.ys plays it, it knows nothing of the town.
+#
+#   {"out" [beams on each side: left pier left, right, right pier left, right] "house" the pier with the
+#    pavilion, or nil "fall" {"side" "t"}, a beam on its way into the river "why" what was last seen}
+
+dong/PIERS =:: [[436, 404], [796, 368]]     # middle and top of each
+dong/BEAM-STEP =: 30                             # pixels that each beam reaches further
+dong/PIER-HALF =: 28
+dong/BEAM =: 17                             # high
+dong/GAP =: 8                               # steps that have to be reached between them
+dong/ROOM =:: [4, 9, 9, 2]                  # beams until the bank, or the other pier
+dong/LEAN =: 3                              # so much heavier may one side be
+dong/PRESSED =: 6                           # and so much under the pavilion
+dong/LOG-AGAIN =:: [888, 484, 130, 34]
+
+defn dong/balance-start(_): hash-map("out" [0 0 0 0] "house" nil "fall" nil "why" nil "won" false)
+
+# How hard n beams pull on their side: the k-th reaches k steps.
+defn dong/pull-of(n): quot((n * (n + 1)) 2)
+defn dong/lean-of(g pier): dong/pull-of(nth(g.out ((pier * 2) + 1))) - dong/pull-of(nth(g.out (pier * 2)))
+defn dong/holds?(g pier): (abs(dong/lean-of(g pier)) <= if((g.house == pier) dong/PRESSED dong/LEAN))
+
+defn dong/beam-rect(side k):
+  x top =: nth(dong/PIERS quot(side 2))
+  w =: dong/PIER-HALF + (dong/BEAM-STEP * (k + 1))
+  =>: vector(if((rem(side 2) == 0) (x - w) x) (top - (dong/BEAM * (k + 1))) w (dong/BEAM - 1))
+
+defn dong/lay-beam(g side):
+  n =: nth(g.out side)
+  more =: assoc(g "out" assoc(g.out side (n + 1)) "why" nil "sound" "tok")
+  =>: cond(
+    (n >= nth(dong/ROOM side)) merge(g {"why" "bank" "sound" "tok"})
+    not(dong/holds?(more quot(side 2))) merge(g hash-map("fall" hash-map("side" side "t" 0) "why" "tip" "sound" "pluck"))
+    true more)
+
+defn dong/set-house(g pier):
+  more =: assoc(g "house" when((g.house != pier) pier) "why" nil "sound" "tok")
+  =>: if((dong/holds?(more 0) && dong/holds?(more 1)) more merge(g {"why" "needed" "sound" "tok"}))
+
+# What the hand asks for: [what which], or nil. Keys 1 to 4 lay a beam, 5 and 6 set the pavilion.
+defn dong/balance-wish(g in):
+  m =: in.mouse
+  p =: in.pressed
+  side =:
+    fn(pier):
+      x top =: nth(dong/PIERS pier)
+      high =: top - (dong/BEAM * 6)
+      =>: cond(
+        within?(vector((x - 34) (high - 74) 68 80) m) vector("house" pier)
+        within?(vector((x - 178) (high - 8) 356 (top - high - 2)) m) vector("beam" ((pier * 2) + if((m.x < x) 0 1)))
+        true nil)
+  key =: first(filter(\(get(p str((_ + 1)))) range(6)))
+  =>: cond(
+    ((m.pressed && within?(dong/LOG-AGAIN m)) || p.backspace) ["again" 0]
+    key if((key < 4) vector("beam" key) vector("house" (key - 4)))
+    m.pressed first(keep(side [0 1]))
+    true nil)
+
+defn dong/balance-step(g in):
+  g =: assoc(g "sound" nil)
+  what which =: dong/balance-wish(g in)
+  g =:
+    cond:
+      (what == "again"): assoc(dong/balance-start(nil) "sound" "tok")
+      g.fall: assoc(g "fall" when((g.fall.t < 0.9) assoc(g.fall "t" (g.fall.t + in.dt))))
+      (what == "beam"): dong/lay-beam(g which)
+      (what == "house"): dong/set-house(g which)
+      else: g
+  =>: assoc(g "won" ((nth(g.out 1) + nth(g.out 2)) >= dong/GAP))
+
+dong/BALANCE-SAYS =::
+  tip: "Too much on one side: the beams tip, and the last one goes into the river."
+  bank: "The bank is reached. There is no room for a longer beam on this side."
+  needed: "The pavilion can't leave. Without its weight the beams would tip."
+defn dong/balance-say(g): get(dong/BALANCE-SAYS (g.why || ""))
+
+# ---- the picture
+
+defn dong/says(text more={}): voiced({"culture" "dong"} text more)
+
+defn dong/log-view(r):
+  x y w =: r
+  =>: vector(
+    hash-map("rect" r "color" "#a06a3c" "radius" 3)
+    hash-map("line" vector((x + 8) (y + 5) ((x + w) - 10) (y + 5)) "width" 1.5 "color" [0.36 0.2 0.1 0.6])
+    hash-map("rect" r "color" INK "fill" false "line" 1.5 "radius" 3))
+
+# A pavilion with three roofs, its foot at (x y).
+defn dong/house-view(x y ghost):
+  roof =: fn([k] let([w (40 - (k * 9)) b (y - 18 - (k * 19))] vector((x - w) b (x - (w * 0.45)) (b - 15) (x + (w * 0.45)) (b - 15) (x + w) b)))
+  =>:
+    if ghost:
+      vector(hash-map("rect" vector((x - 22) (y - 62) 44 62) "color" [0.1 0.08 0.06 0.35] "fill" false "line" 1.5 "radius" 5) word("+" x (y - 44) 20 {"align" "center" "color" [0.1 0.08 0.06 0.5]}))
+      concat(
+        vector(hash-map("rects" vector((x - 20) (y - 18) 5 18 (x - 3) (y - 18) 5 18 (x + 15) (y - 18) 5 18 (x - 16) (y - 72) 32 54) "color" "#8a5630"))
+        mapcat(\(vector(hash-map("poly" roof(_) "color" "#4a4f55") hash-map("polyline" conj(roof(_) (x - (40 - (_ * 9))) (y - 18 - (_ * 19))) "width" 1.5 "color" INK))) range(3))
+        vector(hash-map("line" vector(x (y - 71) x (y - 82)) "width" 3 "color" "#4a4f55")))
+
+defn dong/balance-view(g since):
+  river =: "#7fa39a"
+  pier =:
+    fn(i):
+      x top =: nth(dong/PIERS i)
+      a b =: vector(nth(g.out (i * 2)) nth(g.out ((i * 2) + 1)))
+      high =: dong/BEAM * max(a b)
+      # The beams lean a little to where they are pulled, like a pair of scales.
+      lean =: 0.006 * dong/lean-of(g i)
+      reach =: fn([n k] (dong/PIER-HALF + if((k < n) (dong/BEAM-STEP * (k + 1)) 0)))
+      logs =: for([k range(max(a b))] vector((0 - reach(a k)) (dong/BEAM * (0 - k - 1)) (reach(a k) + reach(b k)) (dong/BEAM - 1)))
+      ghosts =: when(not(since) filter(\((nth(g.out _) < nth(dong/ROOM _))) vector((i * 2) ((i * 2) + 1))))
+      =>: concat(
+        vector(
+          hash-map("poly" vector((x - 40) 524 (x - 30) top (x + 30) top (x + 40) 524) "color" "#9a978c")
+          hash-map("rects" vec(mapcat(\(vector(((x - 30) + (9 * luck(_ 3))) (top + 12 + (_ * 13)) (18 + (20 * luck(_ 7))) 1.5)) range(8))) "color" [0.2 0.2 0.18 0.45])
+          hash-map("polyline" vector((x - 40) 524 (x - 30) top (x + 30) top (x + 40) 524) "width" 2 "color" INK)
+          hash-map("group" vec(concat(
+            mapcat(dong/log-view logs)
+            when((since || (g.house == i)) dong/house-view(0 (0 - high - if(since 24 0)) false))))
+            "x" x "y" top "rot" if(since 0 lean)))
+        when((not(since) && (g.house != i)) dong/house-view(x (top - high - 2) true))
+        map(\(hash-map("rect" dong/beam-rect(_ nth(g.out _)) "color" [0.1 0.08 0.06 0.6] "fill" false "line" 1.5 "radius" 3)) ghosts))
+  falling =:
+    when g.fall:
+      side =: g.fall.side
+      x y w h =: dong/beam-rect(side nth(g.out side))
+      out =: if((rem(side 2) == 0) -1 1)
+      t =: g.fall.t
+      =>: vector(hash-map("group" dong/log-view(vector((w * -0.5) (h * -0.5) w h)) "x" (x + (w / 2) + (out * 60 * t)) "y" min(496 (y + (h / 2) + (420 * t * t))) "rot" (out * 1.1 * min(t 0.5))))
+  # The bridge as it is once it is closed: a deck and a long roof over it.
+  deck =:
+    when since:
+      left =: dong/PIERS.0.1 - (dong/BEAM * 5)
+      =>: vector(
+        hash-map("rect" vector(270 (left - 15) 656 15) "color" "#8a5630")
+        hash-map("rects" vec(mapcat(\(vector((276 + (_ * 34)) (left - 46) 4 34)) range(20))) "color" "#6d4226")
+        hash-map("rect" vector(270 (left - 26) 656 4) "color" "#6d4226")
+        hash-map("poly" vector(258 (left - 44) 280 (left - 66) 916 (left - 66) 938 (left - 44)) "color" "#4a4f55")
+        hash-map("rect" vector(270 (left - 15) 656 15) "color" INK "fill" false "line" 1.5))
+  =>: concat(
+    vector(
+      hash-map("rect" [256 146 768 378] "color" "#dfe6d6")
+      hash-map("poly" [256 262 330 214 420 250 520 196 640 244 760 190 880 236 1024 200 1024 420 256 420] "color" "#b3c6a2")
+      hash-map("poly" [256 330 380 290 520 326 660 292 820 330 1024 290 1024 480 256 480] "color" "#93ad80")
+      hash-map("rect" [256 462 768 62] "color" river)
+      hash-map("rects" vec(mapcat(\(vector((262 + (700 * luck(_ 3))) (470 + (48 * luck(_ 8))) (24 + (40 * luck(_ 5))) 1.5)) range(22))) "color" [0.9 0.97 0.95 0.5])
+      hash-map("poly" [256 372 284 380 296 462 312 524 256 524] "color" "#7a6a48")
+      hash-map("poly" [1024 356 914 362 900 462 884 524 1024 524] "color" "#7a6a48"))
+    falling
+    when(since dong/house-view(616 (dong/PIERS.0.1 - (dong/BEAM * 5) - 52) false))
+    pier(0)
+    pier(1)
+    deck
+    vector(
+      hash-map("line" vector((dong/PIERS.0.0 + 28) 500 (dong/PIERS.1.0 - 28) 500) "width" 0 "color" river)
+      hash-map("rect" [256 146 768 378] "color" INK "fill" false "line" 2))
+    when(not(since) button-view(dong/LOG-AGAIN dong/says("Start over") false)))
+
+dong/BALANCE-WORDS =::
+  ask: The river is too wide for any trunk. Lay beams on both piers, each reaching further than the last, until they meet.
+  help: Click beside a pier to lay a beam there. One pavilion can stand on a pier.
+  done: The beams meet, and no nail was needed. The album has a new page.
+  how:
+  - Lay beams left and right in turn, like weights on a pair of scales. Near the banks there is less room.
+  - The pavilion presses on the beams below it, so that they may lean further.
+  page:
+  - 'The Dong close wide rivers with trunks that are far too short. They lie on the stone piers in layers, each a little longer than the one below, and lean out on both sides, in balance like a pair of scales.'
+  - 'Above the piers are only wood, mortises and tenons. And the pavilions stand on the piers not for beauty alone: their weight is said to hold the beams steady.'
+  - 'At the bridge of Diping, as is told, every layer reached about two metres further. In the game a pier bears what is within three, or with the pavilion six, of balance. Those numbers are invented.'
+  - 'Read more: Chinese Wikipedia on the wind and rain bridges (風雨橋). The balance and the weight of the pavilions are known here only from excerpts.'
+
+dong/BALANCE =: hash-map(
+  "piece" "bridge"
+  "fits" \(_.style != "log")
+  "spot" \(vector((_.len / 2) 2.2 0))
+  "round" true
+  "sign" "梁"
+  "name" "Under the covered bridge"
+  "title" "Bridge"
+  "words" dong/BALANCE-WORDS
+  "says" concat(["Start over"] vals(dong/BALANCE-SAYS))
+  "say" dong/balance-say
+  "start" dong/balance-start
+  "step" dong/balance-step
+  "view" dong/balance-view
+  "buttons" ["How it holds" "Hide that" "About the bridges"]
+  "helped" true)
