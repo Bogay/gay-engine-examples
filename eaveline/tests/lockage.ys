@@ -1,0 +1,54 @@
+!ys-0
+
+# The game at the lock: gates, sluices and the boats that take turns.
+
+# The game by itself, as src/47-games.ys steps it: one deed of the hand, or some seconds without any.
+defn with-hand(g x y down pressed released): europe/lock-step(g hash-map("dt" 0.016 "pressed" {} "mouse" hash-map("x" x "y" y "down" down "pressed" pressed "released" released)))
+defn drag-it(g x y to-x to-y): with-hand(with-hand(with-hand(g x y true true false) to-x to-y true false false) to-x to-y false false true)
+defn click-it(g x y): drag-it(g x y x y)
+defn key-it(g key): europe/lock-step(g hash-map("dt" 0.016 "pressed" hash-map(key true) "mouse" {"x" 640 "y" 700 "down" false "pressed" false "released" false}))
+defn wait-it(g seconds): reduce(fn([g _] if(g.won g europe/lock-step(g {"dt" 0.05 "pressed" {} "mouse" {"x" 640 "y" 700 "down" false "pressed" false "released" false}}))) g range(int((seconds * 20))))
+
+g0 =: europe/lock-start(nil)
+# One boat through, by keys: from above with "left" first, from below with "right".
+defn take-through(g near far fill):
+  g =: wait-it(key-it(key-it(g near) "enter") 2)
+  g =: wait-it(key-it(key-it(g near) fill) 2)
+  =>: key-it(wait-it(key-it(key-it(g far) "enter") 3) far)
+defn down-one(g): take-through(g "left" "right" "down")
+defn up-one(g): take-through(g "right" "left" "up")
+second-round =: wait-it(up-one(down-one(g0)) 0.5)
+solved =: down-one(up-one(down-one(up-one(second-round))))
+# Both down, then both up: the lock has to be filled and emptied with nobody in it.
+refill =: fn([g key] wait-it(key-it(g key) 2))
+wasteful =: wait-it(up-one(refill(up-one(down-one(refill(down-one(refill(second-round "up")) "up"))) "down")) 1)
+by-hand =: click-it(click-it(g0 520 300) 440 270)
+
+# Within the town: the seal is there, a click opens the board, and what is won goes into the album.
+s0 =: assoc(test-init(1) "choosing" nil)
+# A river that falls from a hill, and a house where it comes down: there is the lock.
+defn drawn-on(s kind pts):
+  s =: start-stroke(assoc(s "tool" kind) kind first(pts))
+  way =: mapcat(fn([[a b]] map(\(p-lerp(a b (_ / 20))) range(1 21))) partition(2 1 pts))
+  s =: end-stroke(reduce(\(if(_1.stroke drag-stroke(_1 _2 true) _1)) s way))
+  =>: note-finds(s settled(s))
+hilly =: nth(iterate(\(heap-step(start-heap(_) [-22 0] false)) drawn-on(into-culture(s0 "europe") "river" [[-50 0] [50 0]])) 40)
+home-town =: nth(iterate(\(first(stand-step(_))) settled(drawn-on(settled(end-heap(hilly)) "house" [[-8 13] [6 13]]))) 400)
+there =: first(filter(\(_.0 == "lockage") game-spots(home-town)))
+opened =: open-game(home-town "lockage" there.1.key)
+facing =: merge(home-town hash-map("cam" cam-of(home-town.grid opened.play.eye)))
+over-it =: cam3-project(facing.cam nth(there 2) W H)
+on-it =: game-near(facing hash-map("x" over-it.0 "y" over-it.1))
+kept =: game-won(assoc-in(opened ["play" "state"] solved) "lockage")
+
+=>: check(
+  expect("a gate stays shut while the water differs" vector(key-it(g0 "right").why key-it(g0 "right").gates) ["press" [false false]])
+  expect("no sluice is opened against an open gate, or for nothing" vector(key-it(key-it(g0 "left") "down").why key-it(g0 "up").why) ["through" "equal"])
+  expect("a boat waits at a shut gate" key-it(click-it(g0 440 270) "x").why "shut")
+  expect("the hand works gates and boats" vector(by-hand.gates.0 by-hand.boats.0.at) [true 0])
+  expect("one each way, then two each way" vector(second-round.round second-round.level count(second-round.boats)) [1 0 4])
+  expect("in turns four changes are enough" vector(solved.won solved.changes) [true 4])
+  expect("not in turns it takes more, and that doesn't count" vector(wasteful.won wasteful.why (wasteful.changes > 4)) [false "more" true])
+  expect("it can be started over" click-it(wasteful 950 498).changes 0)
+  expect("a click in the town opens it" vector(on-it.id on-it.on) ["lockage" true])
+  expect("the album has its page then, and the town is as it was" vector(contains?(found-in(kept) "lockage") (kept.lines == home-town.lines)) [true true]))

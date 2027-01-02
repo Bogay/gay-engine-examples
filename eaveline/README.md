@@ -275,6 +275,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - **A hill gets a vineyard**: dry stone walls, as on the Mosel, where parts of
   [those at Winningen](https://www.winesofgermany.com/our-regions/highlight-of-wine-culture/403/winninger-vineyard-terraces)
   are probably of the 13th to 15th century, and each vine on a stake of its own.
+- **The lock opens a game** (`plugins/europe/50-lock.ys`): boats go down and up through two gates and two sluices, and the fewest changes of
+  the water are wanted, which takes boats that take turns.
 - It is a toy too: a mixture of towns in the south of Germany, with things from about 1450 to 1600 side by side. The flags and signs are made up.
 
 ## Venice
