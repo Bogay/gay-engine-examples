@@ -58,7 +58,15 @@ ready one before you have any, with a camera that goes round it in about five mi
 gay run eaveline --wallpaper --scale 0.75
 ```
 
-It never saves, so you can build in a window meanwhile; start the command again to see what you built.
+It never saves, so you can build in a window meanwhile. Commands tell it what to show, from a script, a timer or a
+key of your desktop (they stay told until you say otherwise):
+
+```bash
+gay send eaveline town=reload       # show what was built since
+gay send eaveline light=night       # night, day, or auto: the days pass
+gay send eaveline season=winter     # spring, summer, autumn, winter
+gay send eaveline rain=on           # on, off
+```
 
 [FEATURES.md](FEATURES.md) says how to reach each of these from `gay` and how to check a change.
 
