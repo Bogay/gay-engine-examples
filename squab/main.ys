@@ -1,0 +1,89 @@
+!ys-0
+
+# SQUAB: a post pigeon that lives on the desktop (README.md). It walks along the bottom of the
+# screen, flies up onto windows, and when `gay send squab build=failed` tells it something it comes
+# out with a letter.
+#   Click          it coos, or puts the letter away
+#   Drag           pick it up; let go and it flutters down
+#   Right click    it goes away (quit)
+#
+# src/10-places.ys knows where a bird can stand, 20-bird.ys how it moves about, 30-letters.ys what
+# the news is and 40-look.ys draws it. plugins/desk asks Hyprland or Sway where the windows are.
+
+# The window, with room for the longest letter above the bird, and where the feet are in it. It keeps
+# its size, since Hyprland animates a change; what isn't drawn on lets the mouse through.
+W =: 280
+H =: 194
+FOOT =: 186
+# The bird alone.
+BW =: 104
+BH =: 88
+
+defn config()::
+  title: Squab
+  about: 'A post pigeon on your desktop: it walks along your windows and tells you what gay send told it.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#00000000'
+  window: {transparent: true, floating: true}
+  engine: "0.8"
+  requires: [desk, inbox]
+  fonts: [outfit]
+  graphics: {filter: linear}
+
+defn init(env):
+  s =: hash-map("seed" env.seed "t" 0 "mode" "stand" "pose" "look" "since" 0 "until" 2 "face" 1 "stride" 0 "wins" vector() "letters" vector())
+  =>: fx(s source-open("desk" "windows" "wins") {"font-fallback" "auto"})
+
+defn update(s in):
+  s =: assoc(sense(s in) "t" (s.t + in.dt) "inbox" inbox/step(s.inbox in))
+  s out =: letters-in(s inbox/events(s.inbox 600))
+  s =: letters-age(s in.dt)
+  s mouse =: hands(s in)
+  s =: move(s in.dt)
+  s place =: settle(s in)
+  =>: inbox/fx(apply(fx s concat(out mouse place)) s.inbox)
+
+# What the desktop is like: its first screen and the windows on it.
+defn sense(s in):
+  m =: first(get(in "monitors"))
+  screen =: if(m hash-map("x" m.xy.0 "y" m.xy.1 "w" m.size.0 "h" m.size.1) (s.screen || {"x" 0 "y" 0 "w" 800 "h" 480}))
+  s =: if(source-error(in "wins") assoc(s "wins" []) s)
+  s =: assoc(s "screen" screen "wins" (last(source-events(in "wins")) || s.wins))
+  s =: assoc(s "places" places(screen s.wins))
+  =>: if(s.x s merge(s {"x" (screen.x + (screen.w * 0.7)) "y" (screen.y + screen.h)}))
+
+# The mouse on the bird. The window drags itself; a press that moved it nowhere was a click.
+defn hands(s in):
+  at =: get-in(in ["windows" "main" "xy"])
+  cond:
+    get(in.pressed "mouse-right"): vector(s [{"quit" true}])
+    in.mouse.pressed: vector(assoc(go(s "held") "grab" (at || [0 0])) [{"window-drag" true}])
+    s.mode != "held": vector(s [])
+    in.mouse.down:
+      vector: if(at assoc(s "x" (at.0 + s.off.0) "y" (at.1 + s.off.1)) s) vector()
+    at && ((abs((at.0 - s.grab.0)) + abs((at.1 - s.grab.1))) > 4): vector(go(s "fall") [])
+    else: vector(petted(s) [])
+
+# A click: the letter goes away, and without one it coos.
+defn petted(s):
+  s =: if(seq(s.letters) assoc(s "letters" vec(rest(s.letters))) s)
+  =>: pose(s "coo" 1.6)
+
+# Where the window has to be for the bird, and which part of it gets the mouse: the bird and its letter.
+defn settle(s in):
+  sc b =: vector(s.screen bubble(s))
+  x =: round(clamp((s.x - (W / 2)) sc.x ((sc.x + sc.w) - W)))
+  y =: round((s.y - FOOT))
+  off =: vector((s.x - x) (s.y - y))
+  w =: max(BW get(b "w" 0))
+  h =: BH + get(b "h" 0)
+  area =: vector(round(clamp((off.0 - (w / 2)) 0 (W - w))) (H - h) w h)
+  win =: hash-map("id" "main" "xy" vector(x y) "mouse-area" area)
+  cond:
+    s.mode == "held": vector(s [])
+    win == s.win: vector(assoc(s "off" off) [])
+    else: vector(assoc(s "win" win "off" off) [{"window" win}])
+
+defn view(s): look(s)
