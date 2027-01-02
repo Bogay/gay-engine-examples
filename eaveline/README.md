@@ -156,7 +156,8 @@ gay send eaveline rain=on           # on, off
   nothing of the town. `src/47-games.ys` opens it at its piece, brings the view close, hangs up its board
   and puts its page in the album. A second game is a file like the first and an entry in `"games"` of the culture (`90-culture.ys`).
   It opens at something that stands in the town, brings no seal of its own, and changes the town only by its `"keep"`, so that taking
-  it out again is that file and that entry.
+  it out again is that file and that entry. It can hang on what grows by itself, on a house or on a bridge. Nothing can be lost in one, and no time
+  runs. `tests/games.ys` holds for all of them: the words fit on the board in every language, and nobody wins by waiting.
 - **The stall of colour prints** (`plugins/edo/52-print.ys`) is another: a sheet is laid into the marks of four blocks and
   rubbed, one after the other, and a sheet that lies askew prints askew. Nothing can be lost and no time runs. The blocks are
   `assets/print.png`, taken apart by `tools/eaveline_print.py` from a picture that an image model painted; the shader

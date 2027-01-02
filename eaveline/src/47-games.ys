@@ -9,6 +9,11 @@
 #   "start"   (piece) the state of a new game
 #   "step"    (state in) the next one; "won" ends it, "sound" is heard
 #   "view"    (state since) its commands on the board; since it was won, in seconds
+#   "spot"    may also be (piece), where it depends on how long the piece is
+#   "round"   true when it has no front, and can be opened from behind too
+#   "high"    true when walls or houses mostly stand close before it, so that it is seen from higher up
+#   "fits"    (piece), if not every piece of its kind has it
+#   "say"     (state), if it has one: what stands in place of its help now, one of "says" [texts], or nil
 #   "keep"    (s piece state), if it has one: the town with what was made there, when it is won or left
 #   "buttons" [to its help, back from it, and on its page in the album back to that]
 #   "helped"  true when its help is there from the start, not only once it is solved
@@ -22,13 +27,17 @@ DOWN =: 1.2            # and until it hangs still
 
 # ---- the way in
 
+# The pieces a game hangs on: what grew by itself, and houses and bridges too.
+defn game-pieces(s game): filter(\((_.kind == game.piece) && (nil?(game.fits) || let([fits game.fits] fits(_)))) mapcat(val s.plan))
+
 # Every place a game can be played at: [id piece point], and where the walker can put incense
 # (src/59-offer.ys).
 defn game-spots(s):
   =>:
     concat _ offer-spots(s):
-      for [[id game] ours(s "games") p get(s.plan "+" []) :when (p.kind == game.piece)]:
-       u y v =: game.spot
+      for [[id game] ours(s "games") p game-pieces(s game)]:
+       spot =: game.spot
+       u y v =: if(fn?(spot) spot(p) spot)
        c =: cos(p.yaw)
        n =: sin(p.yaw)
        =>: vector(id p vector((p.at.0 + (u * c) + (v * n)) (p.at.1 + y) ((p.at.2 - (u * n)) + (v * c))))
@@ -48,7 +57,8 @@ defn game-near(s m):
   seen =:
     fn([id p spot]):
       f =: front-of(p)
-      at =: when(((((eye.0 - spot.0) * f.0) + ((eye.2 - spot.2) * f.1)) > 0) cam3-project(s.cam spot W H))
+      before =: get(ours(s "games") id).round || ((((eye.0 - spot.0) * f.0) + ((eye.2 - spot.2) * f.1)) > 0)
+      at =: when(before cam3-project(s.cam spot W H))
       far =: when(at p-dist(vector(at.0 at.1) vector(m.x m.y)))
       to =: v3-sub(spot eye)
       d =: v3-len(to)
@@ -56,20 +66,34 @@ defn game-near(s m):
       size =: max(28 (if(s.stroll 420 900) / d))
       when (far && if(s.stroll (d < NEAR-GAME) (far < 130))):
         hit =: aim-at(s hash-map("origin" eye "dir" v3-norm(to)))
-        =>: when(not((hit && hit.piece && (hit.t < (d - 1)))) hash-map("id" id "key" p.key "at" vector(at.0 at.1) "far" far "on" ((far < size) || within?(mark-rect(at) m))))
+        =>: when(not((hit && hit.piece && (hit.piece.key != p.key) && (hit.t < (d - 1)))) hash-map("id" id "key" p.key "at" vector(at.0 at.1) "far" far "on" ((far < size) || within?(mark-rect(at) m))))
   =>: when((nil?(s.stroke) && nil?(s.pull) && not(s.rubbing) && not(s.photo) && not(s.album) && (s.stroll || not(contains?(set(["erase" "pull"]) s.tool)))) first(sort-by(\(_.far) keep(seen game-spots(s)))))
 
 # The nearest way round to `yaw`.
 defn near-turn(from yaw): from + (mod(((yaw - from) + 3.14159265) 6.2831853) - 3.14159265)
 
+# The first view of a piece that nothing else stands in: from before it, else from higher up.
+defn game-eye(s game p):
+  c =: middle(p)
+  turn =: near-turn(s.at.yaw p.yaw)
+  behind =: near-turn(s.at.yaw (p.yaw + 3.14159265))
+  turns =: cond(nil?(game.round) [turn] (abs((turn - s.at.yaw)) <= abs((behind - s.at.yaw))) [turn behind] true [behind turn])
+  views =: for([yaw turns pitch if(game.high [0.6 0.9] [0.06 0.5 0.9])] hash-map("x" c.0 "z" c.1 "yaw" yaw "pitch" pitch "dist" 10))
+  free? =:
+    fn(eye):
+      from =: cam3-pos(cam-of(s.grid eye))
+      to =: v3-sub(vector(c.0 (land-y(s.grid c.0 c.1) + 1.5) c.1) from)
+      hit =: aim-at(s hash-map("origin" from "dir" v3-norm(to)))
+      =>: nil?(hit.piece) || (hit.piece.key == p.key) || (hit.t > (v3-len(to) - 1))
+  =>: first(filter(free? views)) || first(views)
+
 defn open-game(s id key):
-  p =: first(filter(\(_.key == key) get(s.plan "+" [])))
   game =: get(ours(s "games") id)
+  p =: when(game first(filter(\(_.key == key) game-pieces(s game))))
   if (p && game):
     then:
-      c =: middle(p)
       begin =: game.start
-      eye =: hash-map("x" c.0 "z" c.1 "yaw" near-turn(s.at.yaw p.yaw) "pitch" 0.06 "dist" 10)
+      eye =: game-eye(s game p)
       # From a walk the view flies there and back again.
       s =: if(s.stroll merge(s hash-map("swoop" hash-map("cam" s.cam "t" s.t) "at" eye)) s)
       =>: merge(s NO-PEEK hash-map("follow" nil "mark" nil "over" nil "point" nil "play" hash-map("id" id "t" s.t "eye" eye "back" s.want "piece" p "state" begin(p) "won-t" nil "how" false)))
@@ -170,14 +194,19 @@ defn game-view(s):
   x y w h =: BOARD
   up =: (1 - k) * (1 - k) * -640
   figure =: game.view
+  say =: game.say
+  line =: cond(play.won-t words.done say (say(play.state) || words.help) true words.help)
+  # What is asked stands beside the title, however long that is.
+  title =: voiced(s game.title)
+  from =: max(128 (70 + text-width(title hash-map("font" words-font(s) "size" 34))))
   =>: when((k > 0) concat(
     vector(hash-map("rect" vector(0 0 W H) "color" vector(0.1 0.08 0.06 (0.35 * k))))
     board-view(x (y + up) w h)
     when((k == 1) concat(
-      vector(word(voiced(s game.title) (x + 42) (y + 24) 34))
-      if(play.how paragraphs(s words.how (x + 128) (y + 18) (w - 160) 15 21 0) paragraphs(s [words.ask] (x + 128) (y + 26) (w - 160) 18 26 0))
+      vector(word(title (x + 42) (y + 24) 34))
+      if(play.how paragraphs(s words.how (x + from) (y + 18) (w - from - 32) 15 21 0) paragraphs(s [words.ask] (x + from) (y + 26) (w - from - 32) 18 26 0))
       figure(play.state since)
-      vector(word(voiced(s if(play.won-t words.done words.help)) (x + (w / 2)) ((y + h) - 88) 17 {"align" "center"}))
+      vector(word(voiced(s line) (x + (w / 2)) ((y + h) - 88) 17 {"align" "center"}))
       mapcat(\(button-view(button-rect(_) voiced(s nth(game-buttons(s) _).1) (s.over == vector("game" nth(game-buttons(s) _).0)))) range(count(game-buttons(s))))
       when((since || solved?(s play.id)) stamp-view(game.sign (since || 1)))))))
 
