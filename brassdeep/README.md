@@ -67,13 +67,10 @@ gay shot brassdeep --input out/bd.jsonl --out out/bd.png --profile
 
 In the editor's 3D tool the title shows the level with its ceiling and its dark, as the
 game does: tick **Cut above y** in the View row (2 cuts through the walls under the
-ceiling) and **Full bright** to see and edit the whole level from above. The title is
-meant to show the open scene's level, without its words, from `env.edit`; the editor
-doesn't pass that to the game yet ([#645](https://github.com/Bogay/ysengine/issues/645)),
-so for now it shows the first level whichever scene is open.
+ceiling) and **Full bright** to see and edit the whole level from above. The title shows
+the level of the open scene there, without its words, from `env.edit`.
 
-It needs the engine from main at 8341b2c or newer (point lights and fog, batches,
-billboards). `assets/` is made by `python3 tools/brassdeep_art.py brassdeep`. `scenes/`
+It needs GAY Engine 0.4.0 or later (point lights and fog, batches, billboards). `assets/` is made by `python3 tools/brassdeep_art.py brassdeep`. `scenes/`
 and `prefabs/` were first made by `gay script tools/brassdeep_levels.ys brassdeep`; the
 scene files are the source now, so don't run it again unless you mean to start the levels
 over.

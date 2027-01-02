@@ -220,7 +220,6 @@ def write_sounds():
     write_wav("coin", tone(1200, 1800, 0.06, 0.12))
     write_wav("drink", tone(400, 800, 0.2, 0.15))
     write_wav("down", tone(330, 110, 0.5, 0.25, "square"))
-    write_wav("revive", tone(330, 660, 0.3, 0.2))
     write_wav("stairs", tone(523, 392, 0.15, 0.2) + tone(392, 262, 0.25, 0.2))
     write_wav("win", tone(523, 523, 0.12, 0.2) + tone(659, 659, 0.12, 0.2) + tone(784, 1046, 0.35, 0.2))
     n = 8 * RATE

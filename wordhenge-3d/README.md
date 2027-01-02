@@ -1,10 +1,11 @@
 # Wordhenge 3D
 
-A trial: [Wordhenge](../wordhenge/) in 3D, to judge whether the place gains from depth and from walking
-freely. It has 29 rooms: the 25 of Wordhenge in their order, 21 where you take the tablets of a stele into your hand and
+The language puzzle Wordhenge in 3D, where you walk about freely. The game it grew from, flat and
+seen from the side, is no longer in this repository: [its last version](https://github.com/Bogay/gay-engine-examples/tree/251f0cfe045e24036c30ab0bed2ef1b097466f95856b989f1c9f69a27e215107/wordhenge).
+This one has 29 rooms: the 25 of Wordhenge in their order, 21 where you take the tablets of a stele into your hand and
 set them elsewhere and four rites, and then four new rites: "Ascent" with a lift, a thing that needs the depth,
 "Tread" with slabs in the floor that feel you stand on them, "Turn" with a bridge that swings round, and "Ballast"
-with slabs and a lift together. `wordhenge/` neither knows of it nor needs it.
+with slabs and a lift together.
 
 ```bash
 gay run wordhenge-3d
@@ -28,8 +29,8 @@ gay run wordhenge-3d
 
 The language and Clash are Wordhenge's. The rules began as a copy of its files and have parted from
 them since: `src/10-words.ys` knows the lift, the plate and the bridge, and `src/20-room.ys` knows heights and where you stand. What Clash does is
-the same. `src/25-play.ys` has the functions of `wordhenge/main.ys` that swap, speak and catch, and
-`src/40-sheet.ys` draws the signs of `wordhenge/src/40-view.ys` as rubbings. The notebook is on the back of the rubbings. The last screen is left out.
+the same. `src/25-play.ys` has the functions of the 2D game that swap, speak and catch, and
+`src/40-sheet.ys` draws the signs of the 2D game as rubbings. The notebook is on the back of the rubbings. The last screen is left out.
 
 - You have a place between the cells (`at`), and walk 4.2 cells a second. All rules ask only for
   the cell under you (`pos`). A cell that is not open now is a wall.
@@ -356,8 +357,7 @@ shows no bands. `gay shot wordhenge-3d --scale 2` shows it as a window twice as 
 blender -b --factory-startup --python tools/wordhenge3d_assets.py
 ```
 
-It reads the outlines of the signs from `src/05-signs.ys`, which the rubbings are also drawn from, checks
-them against `wordhenge/` (all but RU, LO and VEI, which that game has not), and cuts them into the stone by a boolean difference. A stroke is a
+It reads the outlines of the signs from `src/05-signs.ys`, which the rubbings are also drawn from, and cuts them into the stone by a boolean difference. A stroke is a
 trench 0.04 deep with sloping walls, on a tablet 0.46 wide. Its floor is a material of its own that
 glows; its walls take the light. After changing an outline, run the script again: a test fails until then.
 

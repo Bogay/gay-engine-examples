@@ -6,8 +6,7 @@
 Needs Blender 4.0 with numpy (apt install blender python3-numpy); takes under a minute.
 
 The signs are cut into the stone by a boolean difference. Their outlines are read from
-wordhenge-3d/src/05-signs.ys, the file the game draws its sheet from, and checked against
-wordhenge/src/40-view.ys. The outlines used are written to wordhenge-3d/data/cut.json, so
+wordhenge-3d/src/05-signs.ys, the file the game draws its sheet from. The outlines used are written to wordhenge-3d/data/cut.json, so
 the game's tests notice when a sign changed and its stone did not.
 
 `models` leaves assets/stone.png, rock.png and sky.png alone, for when they are painted by
@@ -34,9 +33,6 @@ def signs(path):
             [json.loads(v) for v in re.findall(r'^- (.+)$', marks, re.M)])
 
 GLYPHS, MARKS = signs(os.path.join(GAME, 'src/05-signs.ys'))
-# RU, the lift, LO, the plate, and VEI, the bridge, are words of this game alone.
-assert ({k: v for k, v in GLYPHS.items() if k not in ('RU', 'LO', 'VEI')}, MARKS) == signs(os.path.join(ROOT, 'wordhenge/src/40-view.ys')), 'the signs differ from wordhenge/'
-
 # ---- making and saving ----
 
 bpy.ops.wm.read_factory_settings(use_empty=True)

@@ -14,8 +14,7 @@ gay movie skerrywind-trailer --from 0.1 --to 20.1 --scale 3 --out out/skerrywind
 
 `--scale 6` makes 3840x2160. Filming needs `ffmpeg`.
 
-The `film` plugin is newer than GAY Engine 0.7.0: until the next release, build the engine from its
-main branch.
+It needs GAY Engine 0.8.0 or later, for the `film` plugin.
 
 ## How it works
 

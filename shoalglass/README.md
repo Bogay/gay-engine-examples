@@ -65,5 +65,4 @@ The tests play the first level along a line of ponds to a win, dry and stir pond
 eat, and fake the windows in the input as the engine reports them (opening, dragging, a
 closed window opening again, a press on a pond starting a drag).
 
-Built with the engine from ysengine main at 1a23b71 plus the browser fixes in ysengine #762
-(see [FRICTION.md](FRICTION.md)). The font is Outfit (SIL Open Font License, `assets/outfit-OFL.txt`).
+It needs GAY Engine 0.4.0 or later. The font is Outfit (SIL Open Font License, `assets/outfit-OFL.txt`).

@@ -95,11 +95,8 @@ gay script tools/make_input.ys /tmp/smile.jsonl "1 c" "1 f" "40"
 gay shot celmere --input /tmp/smile.jsonl --out shot.png
 ```
 
-It needs the engine's toon support (ysengine #922: #952 mesh shaders that read images, #953
-mesh parts by material, #959 `cull` and the vertex inputs, #961 the sun inputs, #963 the toon
-plugin, the last merged as `ee4df87`) and the VRM work (ysengine #1085 alpha modes and
-morph names, #1090 `pose` and #1095 `retarget` on mesh draws, #1098 the vrm plugin, the last
-merged as `6f22cb4`). Build `gay-engine` from main at or after that.
+It needs GAY Engine 0.7.0 or later, for the toon support, the `vrm` plugin, and `pose` and
+`retarget` on mesh draws.
 
 It draws at 1920 x 1080 (`zoom: auto` fits the window to the screen). The font is Outfit
 (SIL Open Font License, `assets/outfit-OFL.txt`).
