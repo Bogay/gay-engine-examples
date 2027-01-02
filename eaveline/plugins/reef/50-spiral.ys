@@ -1,0 +1,178 @@
+!ys-0
+
+# The game at the hall in the great shell: a shell is a tube that widens as it winds round an axis, so three numbers
+# make nearly all of them. The player turns three sliders until the shell lies evenly in the shade behind
+# it: a flat coil, a tall spire, and a loose one. As src/47-games.ys plays it, it knows
+# nothing of the town.
+#
+#   {"round" "set" [a notch of each slider] "shell" and "shade", circles as reef/coil makes them
+#    "hold" the slider in the hand "at" the one that keys move "fits" seconds since it lay right, or nil "won"}
+
+# What each shell needs: how fast the tube widens, how far it stays from the axis, how far it slides down.
+reef/SHELLS =:: [[6, 0, 0], [2, 1, 9], [5, 7, 5]]
+reef/NOTCHES =: 10
+reef/SET-FIRST =:: [3, 3, 3]
+reef/SLIDERS =:: ["How fast the tube widens", "How far from the middle it winds", "How far it slides down"]
+reef/SLIDER =:: [784, 1000]                 # from and to, as x
+defn reef/slider-y(i): 246 + (92 * i)
+reef/SHELL-AT =:: [500, 336]
+reef/SHELL-SIZE =: 282                      # its longer side, in pixels
+reef/WINDINGS =: 7
+reef/AROUND =: 30                           # circles for each turn
+reef/LOOK =: 0.62                           # how far from above it is seen, as an angle
+
+# The tube for a set of notches, from behind to the front: [x y r share of the way out] with the longer side 1, round
+# its middle. A turn makes it `w` times as wide; (1 + d) / (1 - d) widths from the axis is its middle.
+defn reef/coil(set):
+  w =: pow(1.25 (1 + (nth(set 0) * 0.66)))
+  d =: nth(set 1) * 0.06
+  slide =: nth(set 2) * 0.42
+  far =: (1 + d) / (1 - d)
+  up =: cos(reef/LOOK)
+  over =: sin(reef/LOOK)
+  one =:
+    fn(i):
+      turn =: i / reef/AROUND
+      r =: pow(w (0 - turn))
+      # It ends at the front on the right, and goes back from there.
+      a =: 0.9 - (turn * 6.2831853)
+      x =: r * far * cos(a)
+      y =: r * far * sin(a)
+      z =: 0 - (r * far * slide)
+      =>: vector(x ((y * over) - (z * up)) r ((y * up) + (z * over)) i)
+  all =: filterv(\((_.2 > 0.012)) mapv(one range((reef/WINDINGS * reef/AROUND))))
+  left =: apply(min map(\((_.0 - _.2)) all))
+  right =: apply(max map(\((_.0 + _.2)) all))
+  top =: apply(min map(\((_.1 - _.2)) all))
+  foot =: apply(max map(\((_.1 + _.2)) all))
+  k =: 1 / max((right - left) (foot - top))
+  cx =: (left + right) / 2
+  cy =: (top + foot) / 2
+  =>: mapv(\(vector(((_.0 - cx) * k) ((_.1 - cy) * k) (_.2 * k) _.4)) sort-by(\(_.3) all))
+
+defn reef/shell-round(i):
+  set =: reef/SET-FIRST
+  =>: hash-map("round" i "set" set "shell" reef/coil(set) "shade" reef/coil(nth(reef/SHELLS i)) "hold" nil "at" 0 "fits" nil "why" nil "won" false "sound" nil)
+defn reef/shell-start(_): reef/shell-round(0)
+
+# A shell fits when no slider is more than a notch off: a notch can hardly be seen.
+defn reef/off-by(g): mapv(\(abs((_1 - _2))) g.set nth(reef/SHELLS g.round))
+defn reef/fits?(g): every?(\(_ <= 1) reef/off-by(g))
+
+defn reef/turn-slider(g i to):
+  to =: clamp(to 0 reef/NOTCHES)
+  =>:
+    if (to == nth(g.set i)):
+      then: g
+      else:
+        set =: assoc(g.set i to)
+        =>: merge(g hash-map("set" set "shell" reef/coil(set) "at" i "why" nil "sound" "tok"))
+
+defn reef/shell-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  g =: assoc(g "sound" nil)
+  from to =: reef/SLIDER
+  i =: when((m.pressed && (m.x > (from - 24)) && (m.x < (to + 24))) first(filter(\((abs((m.y - reef/slider-y(_))) < 24)) range(3))))
+  hold =: cond(i i m.down g.hold true nil)
+  tap =: fn([more less] (if(more 1 0) - if(less 1 0)))
+  cond:
+    g.fits:
+      t =: g.fits + in.dt
+      last =: g.round == (count(reef/SHELLS) - 1)
+      cond:
+        (t < if(last 0.5 2.6)): assoc(g "fits" t)
+        last: merge(g {"won" true "fits" nil})
+        else: reef/shell-round((g.round + 1))
+    hold:
+      notch =: int(floor((((reef/NOTCHES * (m.x - from)) / (to - from)) + 0.5)))
+      =>: merge(reef/turn-slider(g hold notch) hash-map("hold" hold "at" hold))
+    # It is looked at when the hand has let go, so that nobody is stopped on the way.
+    (reef/fits?(g) && (g.set != reef/SET-FIRST)): merge(g hash-map("fits" 0 "hold" nil "set" nth(reef/SHELLS g.round) "shell" g.shade "why" nth(["flat" "tall" "new"] g.round) "sound" "pluck"))
+    else:
+      at =: clamp((g.at + tap((p.down || p.s) (p.up || p.w))) 0 2)
+      =>: reef/turn-slider(assoc(g "hold" nil "at" at) at (nth(g.set at) + tap((p.right || p.d) (p.left || p.a))))
+
+reef/SHELL-SAYS =::
+  flat: "A flat coil that widens fast, like that of the nautilus."
+  tall: "A tall spire, like that of an auger snail in the sand."
+  new: "A loose coil that never touches itself. Hardly any snail has tried it."
+defn reef/shell-say(g): get(reef/SHELL-SAYS (g.why || ""))
+
+# ---- the picture
+
+defn reef/says(text more={}): voiced({"culture" "reef"} text more)
+
+reef/BANDS =:: [[0.96, 0.84, 0.66], [0.93, 0.76, 0.56], [0.8, 0.5, 0.38], [0.93, 0.76, 0.56]]
+defn reef/placed(coil more):
+  x y =: reef/SHELL-AT
+  =>: vec(mapcat(\(vector((x + (reef/SHELL-SIZE * _.0)) (y + (reef/SHELL-SIZE * _.1)) ((reef/SHELL-SIZE * _.2) + more))) coil))
+
+defn reef/tube-view(coil):
+  x y =: reef/SHELL-AT
+  n =: reef/SHELL-SIZE
+  band =: \(nth(reef/BANDS rem(quot(_.3 3) 4)))
+  # Each ring of the tube with its rim, and a light on its upper left.
+  rings =: vec(mapcat(\(let([px (x + (n * _.0)) py (y + (n * _.1)) r (n * _.2)] vector(px py (r + 1.6) px py r (px - (r * 0.26)) (py - (r * 0.3)) (r * 0.58)))) coil))
+  tints =: vec(mapcat(\(let([c band(_)] vector([0.36 0.22 0.17] c mapv(fn([v] min(1 (v * 1.12))) c)))) coil))
+  mouth =: first(filter(\(_.3 == 0) coil))
+  =>: concat(
+    vector(hash-map("circles" rings "colors" tints))
+    vector(
+      hash-map("circle" vector((x + (n * mouth.0)) (y + (n * mouth.1)) ((n * mouth.2) + 1.6)) "color" "#5b382b")
+      hash-map("circle" vector((x + (n * mouth.0)) (y + (n * mouth.1)) (n * mouth.2 * 0.94)) "color" "#f7e3cf")
+      hash-map("circle" vector((x + (n * mouth.0)) (y + (n * mouth.1)) (n * mouth.2 * 0.8)) "color" "#a5604e")))
+
+defn reef/shell-view(g since):
+  from to =: reef/SLIDER
+  done =: since || g.fits
+  slider =:
+    fn(i):
+      y =: reef/slider-y(i)
+      k =: from + (((to - from) * nth(g.set i)) / reef/NOTCHES)
+      on =: (i == g.at) && not(done)
+      =>: vector(
+        word(reef/says(nth(reef/SLIDERS i)) ((from + to) / 2) (y - 46) 16 {"align" "center"})
+        hash-map("line" vector(from y to y) "width" 5 "color" "#8a6a4c" "cap" "round")
+        hash-map("rects" vec(mapcat(\(vector(((from - 0.5) + (_ * ((to - from) / reef/NOTCHES))) (y + 9) 1 5)) range((reef/NOTCHES + 1)))) "color" [0.3 0.2 0.15 0.5])
+        hash-map("circle" vector(k y 13) "color" if(on SEAL "#f3e9d0"))
+        hash-map("circle" vector(k y 13) "color" INK "fill" false "line" 2.5))
+  =>: concat(
+    vector(
+      hash-map("rect" [256 146 488 378] "color" "#bfe0d6")
+      hash-map("poly" [256 450 360 430 480 446 610 426 744 444 744 524 256 524] "color" "#ecdcb4")
+      hash-map("circles" vec(mapcat(\(vector((264 + (470 * luck(_ 3))) (460 + (58 * luck(_ 8))) (1 + (2 * luck(_ 5))))) range(40))) "color" [0.75 0.6 0.4 0.5])
+      hash-map("circles" reef/placed(g.shade 9) "color" "#4f8f8c"))
+    reef/tube-view(g.shell)
+    vector(
+      word(str((g.round + 1) " / " count(reef/SHELLS)) 270 156 18)
+      hash-map("rect" [256 146 488 378] "color" INK "fill" false "line" 2))
+    mapcat(slider range(3)))
+
+reef/SHELL-WORDS =::
+  ask: Three numbers make a shell. Turn the sliders until yours lies evenly in the shade behind it.
+  help: Drag the three sliders. Where the shade shows a wide rim, something is still off.
+  done: Three shells from three numbers. The album has a new page.
+  how:
+  - 'Begin with the lowest slider: is the shade flat like a plate, or tall like a tower?'
+  - 'Then look at the turns. Few thick ones widen fast, many thin ones slowly. A hole in the middle means far from it.'
+  page:
+  - 'A snail builds its shell at the edge only. If it adds a little more on the outside than on the inside, and always in the same measure, the tube winds into a spiral, and the shell keeps its form while the snail grows.'
+  - 'David Raup drew such shells on a computer in the 1960s, from a few numbers as here. Most mixtures of them gave shells that no known snail has, living or dead.'
+  - 'Why not is partly open. A loose coil takes more shell for the same room, and breaks more easily: that is a guess, as good as it sounds. The third shell of the game is such a one.'
+  - 'This town is invented, the numbers are not. Read more: Wikipedia on the shells of gastropods. Real shells also have ribs, spines and a mouth that is seldom round.'
+
+reef/SPIRAL =: hash-map(
+  "piece" "hall"
+  "spot" [2.6 2 0.8]
+  "sign" "R"
+  "name" "The hall in the great shell"
+  "title" "A shell"
+  "words" reef/SHELL-WORDS
+  "says" concat(reef/SLIDERS vals(reef/SHELL-SAYS))
+  "say" reef/shell-say
+  "start" reef/shell-start
+  "step" reef/shell-step
+  "view" reef/shell-view
+  "buttons" ["What to look for" "Hide that" "About shells"]
+  "helped" true)

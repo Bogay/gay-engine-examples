@@ -62,3 +62,13 @@ quoted by it. Where the game goes beyond that, the last column says so.
 - **Starfish** walk on tube feet moved by water ([Starfish](https://en.wikipedia.org/wiki/Starfish)).
 - **Kelp** is a brown alga, not a plant, grows up to half a metre a day and 30 to 80 m high
   ([Kelp](https://en.wikipedia.org/wiki/Kelp)). Here it is 5 to 8 m.
+
+## The game of the shell (`50-spiral.ys`)
+
+Looked up on 2027-01-02 in [Wikipedia on gastropod shells](https://en.wikipedia.org/wiki/Gastropod_shell), read unless a line says otherwise.
+
+- **A few numbers make a shell**: how fast the tube widens, how far it lies from the axis, and how far it slides along that. David Raup drew them
+  with a computer, and many mixtures are of no known snail. That it was in the 1960s is from general knowledge.
+- **High widening** gives a shell like an abalone's, low widening one like a Turritella's.
+- **From general knowledge, not looked up**: the nautilus's flat coil grows about three times as wide with each turn, as the first shell of the game does.
+- **A guess**: that loose coils are rare because they take more shell and break more easily. The page in the album says so.
