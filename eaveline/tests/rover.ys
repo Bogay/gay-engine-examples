@@ -1,0 +1,57 @@
+!ys-0
+
+# The game at the shed of the rovers: the whole drive is written first, and then only watched.
+
+# The game by itself, as src/47-games.ys steps it: one deed of the hand, or some seconds without any.
+defn with-hand(g x y down pressed released): planet/rover-step(g hash-map("dt" 0.016 "pressed" {} "mouse" hash-map("x" x "y" y "down" down "pressed" pressed "released" released)))
+defn drag-it(g x y to-x to-y): with-hand(with-hand(with-hand(g x y true true false) to-x to-y true false false) to-x to-y false false true)
+defn click-it(g x y): drag-it(g x y x y)
+defn key-it(g key): planet/rover-step(g hash-map("dt" 0.016 "pressed" hash-map(key true) "mouse" {"x" 640 "y" 700 "down" false "pressed" false "released" false}))
+defn wait-it(g seconds): reduce(fn([g _] if(g.won g planet/rover-step(g {"dt" 0.05 "pressed" {} "mouse" {"x" 640 "y" 700 "down" false "pressed" false "released" false}}))) g range(int((seconds * 20))))
+
+g0 =: planet/rover-start(nil)
+by-letter =:: {f: up, l: left, r: right}
+defn write-plan(g letters): reduce(\(key-it(_1 get(by-letter _2))) g map(str letters))
+defn send-it(g): wait-it(click-it(g 950 498) 12)
+routes =:: [fffrflffff, frflfflfllfrfffrf, flffrfffrffffrffffrff]
+solved =: reduce(\(send-it(write-plan(_1 _2))) g0 routes)
+# The fewest orders that do the work on a ground, by trying all drives breadth first.
+defn fewest(round):
+  ground =: nth(planet/GROUNDS round)
+  sx sy =: planet/find-cell(ground "S")
+  done =: fn([[x y _ got]] (got && (not(ground.home) || ((x == sx) && (y == sy)))))
+  next =:
+    fn([x y turn got]):
+      dx dy =: nth(planet/TURNS turn)
+      on =: planet/cell(ground (x + dx) (y + dy))
+      =>: concat(vector(vector(x y mod((turn + 1) 4) got) vector(x y mod((turn + 3) 4) got)) when((on && (on != "#")) vector(vector((x + dx) (y + dy) turn (got || (on == "X"))))))
+  loop n 0, edge [[sx sy 0 false]], seen hash-set([sx sy 0 false]):
+    if (some(done edge) || empty?(edge)):
+      then: when(seq(edge) n)
+      else:
+        more =: vec(remove(seen distinct(mapcat(next edge))))
+        =>: recur((n + 1) more into(seen more))
+defn sent-off(letters): let([g send-it(write-plan(g0 letters))] vector(g.why g.stopped))
+mended =: key-it(write-plan(g0 "ffr") "backspace")
+squeezed =: key-it(let([r planet/order-rect(0)] click-it(write-plan(g0 "ff") (r.0 + 9) (r.1 + 9))) "left")
+
+# Within the town: the seal is there, a click opens the board, and what is won goes into the album.
+s0 =: assoc(test-init(1) "choosing" nil)
+home-town =: settled(unpack(into-culture(s0 "planet") nth(get(s0.samples "planet") 0)))
+there =: first(filter(\(_.0 == "rover") game-spots(home-town)))
+opened =: open-game(home-town "rover" there.1.key)
+facing =: merge(home-town hash-map("cam" cam-of(home-town.grid opened.play.eye)))
+over-it =: cam3-project(facing.cam nth(there 2) W H)
+on-it =: game-near(facing hash-map("x" over-it.0 "y" over-it.1))
+kept =: game-won(assoc-in(opened ["play" "state"] solved) "rover")
+
+=>: check(
+  expect("three drives bring it home" vector(solved.round solved.won) [2 true])
+  expect("each can be done, with little power left over" mapv(\((0 <= (nth(planet/GROUNDS _).power - fewest(_)) <= 2)) range(3)) [true true true])
+  expect("a rock, and a plan that ends too early, each say where" mapv(sent-off ["fffff" "ff"]) [["rock" 3] ["lost" 2]])
+  expect("a plan is no longer than the battery lasts" vector(count(write-plan(g0 "lrlrlrlrlrlrlrlr").plan) write-plan(g0 "lrlrlrlrlrlrlrlr").why) [12 "full"])
+  expect("nothing can be changed while it drives" count(write-plan(key-it(write-plan(g0 "ff") "enter") "ff").plan) 2)
+  expect("orders can be taken out and put between" vector(mended.plan squeezed.plan) [["f" "f"] ["f" "l" "f"]])
+  expect("the edge of the ground stops it like a rock" sent-off("llff") ["rock" 2])
+  expect("a click in the town opens it" vector(on-it.id on-it.on) ["rover" true])
+  expect("the album has its page then, and the town is as it was" vector(contains?(found-in(kept) "rover") (kept.lines == home-town.lines)) [true true]))

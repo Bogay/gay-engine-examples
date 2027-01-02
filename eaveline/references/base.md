@@ -174,3 +174,13 @@ An idea is free, a look or a name is often not. This is a reading of the sources
 - **Logos.** NASA's seal, its round badge and its red lettering are not in the public domain, and their use is restricted by law (read, [Wikipedia](https://en.wikipedia.org/wiki/NASA_insignia)). Treat the badges of ESA, JAXA, Roscosmos, CNSA and of firms the same way (guess).
   The base gets a sign of its own, and no real flags.
 - **Real people** of the stories above are living or lately dead: tell what happened in the album, but nobody of them walks about in the base.
+
+## The game of the rover (`50-rover.ys`)
+
+Looked up on 2027-01-02 in [Wikipedia on Curiosity](https://en.wikipedia.org/wiki/Curiosity_(rover)), read unless a line says otherwise.
+
+- **A signal** takes 14 minutes and 6 seconds to Mars on average.
+- **Driving** goes by a list of commands that is sent from the Earth; on average 30 m an hour, and up to about 200 m a day when the rover finds
+  its way by itself.
+- **Plans** are made for one or more days at a time, since Mars is too far away to steer a rover by hand (excerpts of pages of NASA).
+- **Made up**: the planet, its stone and the three grounds. A test finds the fewest orders for each (`tests/rover.ys`).

@@ -1,0 +1,233 @@
+!ys-0
+
+# The game at the shed of the rovers: a stone has to be fetched from behind a hill, where no radio reaches. So
+# the whole drive is written down first and sent, and then there is nothing to do but watch. As
+# src/47-games.ys plays it, it knows nothing of the town.
+#
+#   {"round" "plan" [f, l or r ...] "cur" where the next order goes in "run" seconds since it was sent, or nil
+#    "stopped" the order at which the last drive ended, or nil "why" what was last seen}
+
+# The ground: a rock #, the rover S, which looks to the right, and the stone X.
+planet/GROUNDS =::
+- map: ["..........", "..##......", "S...#.....", "..#....X..", "..........", ".....#...."]
+  power: 12
+  home: false
+- map: ["...#......", "...##.....", "..S.#X....", "........#.", ".#........", "......#..."]
+  power: 18
+  home: true
+- map: [".........#", "...##.....", ".S.#.X....", "...##..#..", "..........", ".#........"]
+  power: 22
+  home: true
+planet/CELL =: 46
+planet/MAP-AT =:: [262, 198]
+planet/ORDERS =:: [f, l, r]
+planet/TURNS =:: [[1, 0], [0, 1], [-1, 0], [0, -1]]
+planet/FAR =: 1.1                 # seconds until the plan arrives
+planet/PACE =: 0.26               # seconds for an order
+planet/SEND =:: [884, 482, 134, 34]
+planet/BACK =:: [744, 482, 134, 34]
+
+defn planet/rover-round(i): hash-map("round" i "plan" [] "cur" 0 "run" nil "stopped" nil "why" nil "won" false "sound" nil)
+defn planet/rover-start(_): planet/rover-round(0)
+
+defn planet/cell(ground x y):
+  row =: get(ground.map y)
+  =>: when((row && (x >= 0) && (x < 10)) subs(row x (x + 1)))
+defn planet/find-cell(ground what): first(for([y range(6) x range(10) :when (planet/cell(ground x y) == what)] vector(x y)))
+
+# The drive, as it will go: the places after each order, [x y turn got], and how it ends: "rock", "power",
+# "lost" when the plan is done but the work isn't, or nil.
+defn planet/drive(round plan):
+  ground =: nth(planet/GROUNDS round)
+  sx sy =: planet/find-cell(ground "S")
+  there =: fn([[x y _ got]] if(ground.home (got && (x == sx) && (y == sy)) got))
+  loop places [[sx sy 0 false]], left plan:
+    at =: last(places)
+    x y turn got =: at
+    order =: first(left)
+    cond:
+      there(at): hash-map("places" places "end" nil)
+      nil?(order): hash-map("places" places "end" "lost")
+      (count(places) > ground.power): hash-map("places" places "end" "power")
+      (order == "f"):
+        dx dy =: nth(planet/TURNS turn)
+        nx =: x + dx
+        ny =: y + dy
+        on =: planet/cell(ground nx ny)
+        =>:
+          if (nil?(on) || (on == "#")):
+            hash-map("places" places "end" "rock")
+            recur(conj(places vector(nx ny turn (got || (on == "X")))) rest(left))
+      else: recur(conj(places vector(x y mod((turn + if((order == "r") 1 3)) 4) got)) rest(left))
+
+defn planet/order-button(i): vector((744 + (i * 94)) 158 86 40)
+defn planet/order-rect(i): vector((746 + (34 * rem(i 8))) (238 + (40 * quot(i 8))) 31 34)
+
+defn planet/put-order(g o):
+  full =: count(g.plan) >= nth(planet/GROUNDS g.round).power
+  =>: if(full merge(g {"why" "full" "sound" "tok"})
+    merge(g hash-map("plan" vec(concat(take(g.cur g.plan) [o] drop(g.cur g.plan))) "cur" (g.cur + 1) "why" nil "stopped" nil "sound" "tok")))
+defn planet/drop-order(g): if((g.cur == 0) g merge(g hash-map("plan" vec(concat(take((g.cur - 1) g.plan) drop(g.cur g.plan))) "cur" (g.cur - 1) "why" nil "stopped" nil "sound" "tok")))
+
+defn planet/watch(g dt):
+  t =: g.run + dt
+  d =: planet/drive(g.round g.plan)
+  done =: t > (planet/FAR + (planet/PACE * count(d.places)) + 0.7)
+  =>: cond(
+    not(done) assoc(g "run" t)
+    d.end merge(g hash-map("run" nil "why" d.end "stopped" (count(d.places) - 1) "sound" "tok"))
+    (g.round == (count(planet/GROUNDS) - 1)) merge(g hash-map("run" nil "won" true))
+    true merge(planet/rover-round((g.round + 1)) {"why" "next" "sound" "pluck"}))
+
+defn planet/rover-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  g =: assoc(g "sound" nil)
+  on =: fn([r] (m.pressed && within?(r m)))
+  button =: first(filter(\(on(planet/order-button(_))) range(3)))
+  key =: cond((p.up || p.w) 0 (p.left || p.a) 1 (p.right || p.d) 2 true nil)
+  which =: button || key
+  order =: first(filter(\(on(planet/order-rect(_))) range(count(g.plan))))
+  cond:
+    g.run: planet/watch(g in.dt)
+    (on(planet/SEND) || p.enter): if(empty?(g.plan) merge(g {"why" "empty" "sound" "tok"}) merge(g {"run" 0 "why" nil "stopped" nil "sound" "pluck"}))
+    (on(planet/BACK) || p.backspace): planet/drop-order(g)
+    which: planet/put-order(g nth(planet/ORDERS which))
+    order: merge(g hash-map("cur" (order + 1) "sound" "tok"))
+    else: g
+
+planet/ROVER-SAYS =::
+  empty: "The plan is empty. Write down where it has to go."
+  full: "That is all its battery can do."
+  rock: "It stopped before a rock, and nobody could call to it. Mend the plan and send it again."
+  power: "Its battery is empty. It has to get by with fewer orders."
+  lost: "It has done all that you wrote, and waits. Something is missing at the end."
+  next: "That went well. Now it has to come back with the stone as well."
+  sent: "The plan is on its way. Until it is done nothing can be changed."
+defn planet/rover-say(g): get(planet/ROVER-SAYS if(g.run "sent" (g.why || "")))
+
+# ---- the picture
+
+defn planet/says(text more={}): voiced({"culture" "planet"} text more)
+
+# The sign of an order, an arrow: on, or a quarter turn.
+defn planet/arrow-view(o x y color):
+  k =: if((o == "l") -1 1)
+  =>: if((o == "f")
+    vector(hash-map("rect" vector((x - 3) (y - 3) 6 13) "color" color) hash-map("poly" vector(x (y - 12) (x + 9) (y - 1) (x - 9) (y - 1)) "color" color))
+    vector(hash-map("polyline" vector((x - (k * 6)) (y + 10) (x - (k * 6)) (y - 3) (x + (k * 3)) (y - 3)) "width" 5 "color" color) hash-map("poly" vector((x + (k * 11)) (y - 3) (x + (k * 2)) (y - 11) (x + (k * 2)) (y + 5)) "color" color)))
+
+defn planet/cell-middle(x y): vector((planet/MAP-AT.0 + (planet/CELL * (x + 0.5))) (planet/MAP-AT.1 + (planet/CELL * (y + 0.5))))
+
+defn planet/rover-view(x y rot got):
+  =>: vector(hash-map("group" vec(concat(
+    vector(
+      hash-map("rects" [-15 -15 8 5 -3 -15 8 5 9 -15 8 5 -15 10 8 5 -3 10 8 5 9 10 8 5] "color" "#2c2624")
+      hash-map("rect" [-14 -10 30 20] "color" "#f3ede2" "radius" 3)
+      hash-map("rect" [-12 -8 13 16] "color" "#3c5a78")
+      hash-map("rect" [-14 -10 30 20] "color" INK "fill" false "line" 1.5 "radius" 3)
+      hash-map("circle" [11 0 4] "color" "#d9622b"))
+    when(got [{"circle" [-5 0 6] "color" "#5fc4b4"} {"circle" [-5 0 6] "color" "#2a1c14" "fill" false "line" 1.5}])))
+    "x" x "y" y "rot" rot))
+
+# Where the rover is, t seconds after the plan was sent: [x y rotation got].
+defn planet/rover-at(d t):
+  k =: clamp(((t - planet/FAR) / planet/PACE) 0 (count(d.places) - 1))
+  i =: int(floor(k))
+  a =: nth(d.places i)
+  b =: nth(d.places min((i + 1) (count(d.places) - 1)))
+  f =: k - i
+  turn =: mod(((b.2 - a.2) + 1) 4) - 1
+  p =: p-lerp(planet/cell-middle(a.0 a.1) planet/cell-middle(b.0 b.1) f)
+  =>: vector(p.0 p.1 (1.5708 * (a.2 + (turn * f))) a.3)
+
+defn planet/map-view(g since):
+  ground =: nth(planet/GROUNDS g.round)
+  d =: planet/drive(g.round g.plan)
+  t =: cond(since 999 g.run g.run g.stopped 999 true 0)
+  x y rot got =: planet/rover-at(d t)
+  ax ay =: planet/MAP-AT
+  rock =:
+    fn(cx cy):
+      mx my =: planet/cell-middle(cx cy)
+      k =: luck(cx cy)
+      w =: 17 + (4 * k)
+      =>: vector(
+        hash-map("poly" vector((mx - w) (my + 14) (mx - w) (my - 2) (mx - 7) (my - 16) (mx + 8) (my - 12 - (4 * k)) (mx + w) my (mx + w) (my + 14)) "color" "#7d5650")
+        hash-map("poly" vector((mx - w) (my - 2) (mx - 7) (my - 16) (mx + 8) (my - 12 - (4 * k)) (mx + 2) (my - 2)) "color" "#a4776c")
+        hash-map("polyline" vector((mx - w) (my + 14) (mx - w) (my - 2) (mx - 7) (my - 16) (mx + 8) (my - 12 - (4 * k)) (mx + w) my (mx + w) (my + 14) (mx - w) (my + 14)) "width" 1.5 "color" INK))
+  sx sy =: planet/cell-middle(planet/find-cell(ground "S").0 planet/find-cell(ground "S").1)
+  tx ty =: planet/cell-middle(planet/find-cell(ground "X").0 planet/find-cell(ground "X").1)
+  # Waves go out while the plan is on its way.
+  wave =: when((g.run && (g.run < planet/FAR)) mapv(\(hash-map("circle" vector(sx sy (260 * (((g.run / planet/FAR) + (_ * 0.25)) - 0.25))) "color" "#f7ecd2" "fill" false "line" 2)) filter(\(((g.run / planet/FAR) + (_ * 0.25)) > 0.3) range(3))))
+  trail =: when((t > planet/FAR) vec(mapcat(\(planet/cell-middle(_.0 _.1)) take((1 + int(floor(((t - planet/FAR) / planet/PACE)))) d.places))))
+  =>: concat(
+    vector(
+      hash-map("rect" vector(ax ay (planet/CELL * 10) (planet/CELL * 6)) "color" "#cf9f93")
+      hash-map("rects" vec(mapcat(\(vector((ax + 4 + (430 * luck(_ 3))) (ay + 4 + (266 * luck(_ 8))) (8 + (18 * luck(_ 5))) 1.5)) range(70))) "color" [0.45 0.25 0.22 0.35])
+      hash-map("rects" vec(concat(mapcat(\(vector((ax + (planet/CELL * _)) ay 1 276)) range(1 10)) mapcat(\(vector(ax (ay + (planet/CELL * _)) 460 1)) range(1 6)))) "color" [1 0.95 0.9 0.4])
+      hash-map("circle" vector(sx sy 21) "color" "#f3ede2") hash-map("circle" vector(sx sy 21) "color" "#d9622b" "fill" false "line" 3))
+    mapcat(\(rock(_.0 _.1)) for([cy range(6) cx range(10) :when (planet/cell(ground cx cy) == "#")] vector(cx cy)))
+    when(not(got) vector(hash-map("poly" vector((tx - 10) (ty + 10) (tx - 13) (ty - 4) tx (ty - 14) (tx + 12) (ty - 3) (tx + 9) (ty + 10)) "color" "#5fc4b4") hash-map("polyline" vector((tx - 10) (ty + 10) (tx - 13) (ty - 4) tx (ty - 14) (tx + 12) (ty - 3) (tx + 9) (ty + 10) (tx - 10) (ty + 10)) "width" 2 "color" INK)))
+    when((count(trail) > 3) vector(hash-map("polyline" trail "width" 3 "color" [0.17 0.15 0.14 0.5] "dash" [5 5])))
+    planet/rover-view(x y rot got)
+    vector(hash-map("group" vec(wave) "clip" vector(ax ay 460 276)))
+    vector(hash-map("rect" vector(ax ay 460 276) "color" INK "fill" false "line" 2)))
+
+defn planet/panel-view(g since):
+  ground =: nth(planet/GROUNDS g.round)
+  quiet =: since || g.run
+  # Which order is being done now, as one can guess from the clock.
+  doing =: when((g.run && (g.run > planet/FAR)) int(floor(((g.run - planet/FAR) / planet/PACE))))
+  one =:
+    fn(i):
+      x y w h =: planet/order-rect(i)
+      bad =: (g.stopped == i) && not(g.run)
+      =>: concat(
+        vector(hash-map("rect" vector(x y w h) "color" cond(bad "#e8a08c" (doing == i) "#5fc4b4" true "#f3e9d0") "radius" 3) hash-map("rect" vector(x y w h) "color" INK "fill" false "line" 1.5 "radius" 3))
+        planet/arrow-view(nth(g.plan i) (x + (w / 2)) (y + (h / 2)) INK))
+  free =: fn([i] let([r planet/order-rect(i)] hash-map("rect" r "color" [0.17 0.15 0.14 0.25] "fill" false "line" 1.5 "radius" 3)))
+  c =: planet/order-rect(g.cur)
+  =>: concat(
+    mapcat(\(concat(button-view(planet/order-button(_) "" false) planet/arrow-view(nth(planet/ORDERS _) (planet/order-button(_).0 + 43) 178 INK))) range(3))
+    vector(word(planet/says("The plan, {n} of {m}" hash-map("n" count(g.plan) "m" ground.power)) 746 208 16))
+    map(free range(count(g.plan) ground.power))
+    mapcat(one range(count(g.plan)))
+    when(not(quiet) vector(hash-map("rect" vector((c.0 - 3) (c.1 - 2) 3 38) "color" SEAL)))
+    when(not(quiet) concat(button-view(planet/BACK planet/says("Take one out") false) button-view(planet/SEND planet/says("Send it") false))))
+
+defn planet/desk-view(g since): concat(
+  vector(
+    word(planet/says(if(nth(planet/GROUNDS g.round).home "To the stone, and back to the ring" "To the stone")) 264 162 18)
+    word(str((g.round + 1) " / " count(planet/GROUNDS)) 720 162 18 {"align" "right"})
+    word(planet/says("A rover looks to where its orange lamp is.") 264 490 16))
+  planet/map-view(g since)
+  planet/panel-view(g since))
+
+planet/ROVER-WORDS =::
+  ask: The stone lies behind the hill, where no radio reaches. Write down the whole drive, then send it.
+  help: Add orders with the three arrows. Click an order to put the next one behind it.
+  done: The stone is home, and nobody steered. The album has a new page.
+  how:
+  - The first arrow goes one square on. The other two turn the rover on the spot.
+  - Follow the drive with a finger. When the rover comes towards you, its right is on your left.
+  page:
+  - 'Silica is invented, but rovers on Mars are driven like this. A signal needs about 14 minutes on average to get there, so nobody can brake when a rock comes up. A team writes the orders for a day or more, sends them, and sees later what became of it.'
+  - 'That is why they go carefully. Curiosity makes about 30 metres an hour, and not much over 200 metres a day when it finds its way by itself.'
+  - 'Real rovers look for themselves too: they take pictures, and stop or go round when something is in the way. The one in the game can only stop.'
+  - 'Read more: Wikipedia on the rover Curiosity. How the plans for a day are made is known here only from excerpts.'
+
+planet/ROVER =: hash-map(
+  "piece" "shed"
+  "spot" [2.6 1.5 0.6]
+  "sign" "V"
+  "name" "The shed of the rovers"
+  "title" "Rover"
+  "words" planet/ROVER-WORDS
+  "says" concat(["To the stone, and back to the ring" "To the stone" "A rover looks to where its orange lamp is." "The plan, {n} of {m}" "Take one out" "Send it"] vals(planet/ROVER-SAYS))
+  "say" planet/rover-say
+  "start" planet/rover-start
+  "step" planet/rover-step
+  "view" planet/desk-view
+  "buttons" ["How to write a plan" "Hide that" "About rovers"]
+  "helped" true)
