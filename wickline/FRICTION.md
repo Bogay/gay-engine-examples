@@ -61,7 +61,8 @@ costs real time or needs a workaround in every game of this kind, **low** is pol
 2. **Where is the hosted folder?** (medium) ([#411](https://github.com/Bogay/ysengine/issues/411)).
    `host-open`'s folder is relative to the directory `run` started in (in the browser, the
    page's root), while `fs` is relative to the game, and the game isn't told its folder. The
-   game tries `machine`, `wickline/machine` and `games/wickline/machine` in turn. In the
+   game tried `machine`, `wickline/machine` and `games/wickline/machine` in turn, until the engine
+   looked in the game's own folder. In the
    browser, `serve.py` gives no `sources.json` for a nested folder, so the machine loaded with
    no `src/` ("unknown symbol: new-street"); a static `machine/sources.json` works around it,
    which is also why Reset writes an empty `bot.ys` before showing the street.
