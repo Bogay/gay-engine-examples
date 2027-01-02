@@ -1,0 +1,151 @@
+!ys-0
+
+# The game at the great fir: an old string of lights, one bulb after the other, so that one bad bulb leaves all of
+# them dark. With a test lamp one sees how far the current comes, and each test can halve what is left.
+# The bad bulb isn't chosen at the start: it is where the tests left most bulbs, so no guess is lucky. As
+# src/47-games.ys plays it, it knows nothing of the town.
+#
+#   {"round" "low" "high" the bad one is among these bulbs, high not included "tests" [[gap lit] ...]
+#    "at" the gap that the keys move "swap" {"i" "t"}, the bulb that was changed "why" what was last seen}
+
+santa/STRINGS =:: [{bulbs: 16, tests: 4}, {bulbs: 32, tests: 5}]
+santa/ROW =: 8
+santa/SHINE =: 1.3               # seconds that a string is lit before the next one comes
+
+defn santa/bulbs-round(i): hash-map("round" i "low" 0 "high" nth(santa/STRINGS i).bulbs "tests" [] "at" 1 "swap" nil "why" when((i > 0) "next") "won" false "sound" nil)
+defn santa/bulbs-start(_): santa/bulbs-round(0)
+defn santa/how-many(g): nth(santa/STRINGS g.round).bulbs
+
+# The rows go to and fro. A bulb hangs under the wire, and gap i is between bulbs i - 1 and i.
+defn santa/row-y(g j): if((g.round == 0) (226 + (j * 130)) (180 + (j * 84)))
+defn santa/wire-at(g i):
+  j =: quot(i santa/ROW)
+  k =: rem(i santa/ROW)
+  =>: vector((332 + (88 * if((rem(j 2) == 0) k (santa/ROW - 1 - k)))) santa/row-y(g j))
+defn santa/bulb-at(g i): let([p santa/wire-at(g i)] vector(p.0 (p.1 + 20)))
+defn santa/gap-at(g i):
+  a =: santa/wire-at(g (i - 1))
+  b =: santa/wire-at(g i)
+  =>: if((a.1 == b.1) p-lerp(a b 0.5) vector((a.0 + if((a.0 > 640) 44 -44)) ((a.1 + b.1) / 2)))
+
+defn santa/test-gap(g i):
+  # Lit: the current comes as far as here, and the bad bulb is farther on.
+  after =: g.high - i
+  before =: i - g.low
+  lit =: cond((i <= g.low) true (i >= g.high) false (after == before) (rem(count(g.tests) 2) == 1) true (after > before))
+  =>: merge(g hash-map("tests" conj(g.tests vector(i lit)) "low" if(lit max(g.low i) g.low) "high" if(lit g.high min(g.high i)) "at" i "why" if(lit "lit" "dark") "sound" "tok"))
+
+defn santa/found-it(g): merge(g hash-map("swap" hash-map("i" g.low "t" 0) "why" if((count(g.tests) <= nth(santa/STRINGS g.round).tests) "found" "many") "sound" "pluck"))
+# A bulb is changed: the string shines if it was the bad one. Else it was good, and that was a test too.
+defn santa/change-bulb(g i):
+  =>: cond(
+    ((g.high - g.low) == 1) if((i == g.low) santa/found-it(g) merge(g {"why" "known" "sound" "tok"}))
+    ((i < g.low) || (i >= g.high)) merge(g {"why" "known" "sound" "tok"})
+    true merge(g hash-map("why" "early" "sound" "tok")))
+
+defn santa/bulbs-step(g in):
+  m =: in.mouse
+  p =: in.pressed
+  n =: santa/how-many(g)
+  g =: assoc(g "sound" nil)
+  near =: fn([at] p-dist(at vector(m.x m.y)))
+  gap =: when(m.pressed first(filter(\((near(santa/gap-at(g _)) < 22)) range(1 n))))
+  bulb =: when(m.pressed first(filter(\((near(santa/bulb-at(g _)) < 22)) range(n))))
+  move =: (if((p.right || p.d) 1 0) - if((p.left || p.a) 1 0)) + (santa/ROW * (if((p.down || p.s) 1 0) - if((p.up || p.w) 1 0)))
+  cond:
+    g.swap:
+      t =: g.swap.t + in.dt
+      cond:
+        (t < santa/SHINE): assoc(g "swap" assoc(g.swap "t" t))
+        (g.why == "many"): assoc(santa/bulbs-round(g.round) "why" "again")
+        (g.round == (count(santa/STRINGS) - 1)): assoc(g "won" true)
+        else: santa/bulbs-round((g.round + 1))
+    gap: santa/test-gap(g gap)
+    bulb: santa/change-bulb(g bulb)
+    (p.enter || p.space): if(((g.high - g.low) == 1) santa/found-it(g) santa/test-gap(g g.at))
+    else: assoc(g "at" clamp((g.at + move) 1 (n - 1)))
+
+santa/BULB-SAYS =::
+  lit: "The lamp lights up: the current comes as far as here. All bulbs before it are good."
+  dark: "The lamp stays dark: the bad bulb is somewhere before it."
+  known: "That bulb is a good one, as the lamp has shown."
+  early: "It could be that one, but others too. Test on, until only one is left."
+  found: "That was it. All of them shine!"
+  many: "Found! But it can be done with fewer tests."
+  again: "Once more: another bulb has gone out. Let every test rule out half of them."
+  next: "Now twice as many bulbs, and only one test more."
+defn santa/bulbs-say(g): get(santa/BULB-SAYS (g.why || ""))
+
+# ---- the picture
+
+defn santa/says(text more={}): voiced({"culture" "santa"} text more)
+santa/GLOW =:: ['#f5b83d', '#e2574c', '#58b368', '#5aa9e6']
+
+defn santa/string-view(g since):
+  n =: santa/how-many(g)
+  shine =: since || (g.swap && (g.swap.t > 0.25))
+  one =: (g.high - g.low) == 1
+  wire =: vec(mapcat(\(if(((_ > 0) && (rem(_ santa/ROW) == 0)) concat(santa/gap-at(g _) santa/wire-at(g _)) santa/wire-at(g _))) range(n)))
+  a =: santa/wire-at(g 0)
+  z =: santa/wire-at(g (n - 1))
+  bulb =:
+    fn(i):
+      x y =: santa/bulb-at(g i)
+      good =: (i < g.low) || (i >= g.high)
+      color =: nth(santa/GLOW rem(i 4))
+      =>: concat(
+        when(shine vector(hash-map("circle" vector(x (y + 4) 26) "color" [1 0.85 0.45 0.22])))
+        vector(
+          hash-map("rect" vector((x - 6) (y - 20) 12 12) "color" "#2f5d46")
+          hash-map("poly" vector((x - 7) (y - 8) (x + 7) (y - 8) (x + 11) (y + 4) (x + 6) (y + 15) x (y + 22) (x - 6) (y + 15) (x - 11) (y + 4)) "color" if(shine color "#5c6479"))
+          hash-map("polyline" vector((x - 7) (y - 8) (x + 7) (y - 8) (x + 11) (y + 4) (x + 6) (y + 15) x (y + 22) (x - 6) (y + 15) (x - 11) (y + 4) (x - 7) (y - 8)) "width" 2 "color" if((one && (i == g.low)) SEAL INK)))
+        when((good && not(shine)) vector(hash-map("polyline" vector((x - 5) (y + 4) (x - 1) (y + 9) (x + 6) (y - 2)) "width" 3 "color" "#8fd6a0"))))
+  # A test lamp lies at each gap that was tested: lit or dark.
+  lamp =:
+    fn([i lit]):
+      x y =: santa/gap-at(g i)
+      =>: concat(
+        when(lit vector(hash-map("circle" vector(x y 19) "color" [1 0.85 0.45 0.35])))
+        vector(hash-map("circle" vector(x y 10) "color" if(lit "#ffe08a" "#20283c")) hash-map("circle" vector(x y 10) "color" "#f3e9d0" "fill" false "line" 2)))
+  tried =: set(map(first g.tests))
+  =>: concat(
+    vector(
+      hash-map("rect" [256 146 768 378] "color" "#33415f")
+      hash-map("circles" vec(mapcat(\(vector((262 + (756 * luck(_ 3))) (152 + (366 * luck(_ 8))) (1 + (1.6 * luck(_ 5))))) range(60))) "color" [0.9 0.95 1 0.35])
+      hash-map("polyline" vec(concat(vector(256 a.1) wire vector(if((z.0 > 640) 1024 256) z.1))) "width" 4 "color" "#1d3a2c" "joint" "round"))
+    mapcat(\(vector(hash-map("circle" vector(santa/gap-at(g _).0 santa/gap-at(g _).1 if(((_ == g.at) && not(since)) 7 4)) "color" if(((_ == g.at) && not(since)) "#f3e9d0" "#8d98b4")))) remove(tried range(1 n)))
+    mapcat(lamp g.tests)
+    mapcat(bulb range(n))
+    vector(
+      word(santa/says("Tests, {n} of {m}" hash-map("n" count(g.tests) "m" nth(santa/STRINGS g.round).tests)) 1012 494 17 {"align" "right" "color" "#f3e9d0"})
+      word(santa/says("Still in doubt, {n}" hash-map("n" (g.high - g.low))) 268 494 17 {"color" "#f3e9d0"})
+      hash-map("rect" [256 146 768 378] "color" INK "fill" false "line" 2)))
+
+santa/BULBS-WORDS =::
+  ask: One bulb on the string is bad, and so all are dark. Find it with the test lamp, in as few tests as you can.
+  help: Click the wire between two bulbs to test there. When only one bulb is left, click it.
+  done: The fir can shine again, all of it. The album has a new page.
+  how:
+  - The current comes from the top left. If the lamp lights up, the bad bulb is farther on, else it is before.
+  - Test in the middle of what is left. Then every test clears half of the bulbs.
+  page:
+  - 'In old strings of lights the current went through one bulb after the other, and a single bad one broke the way for all. So sets of the 1950s and 1960s went completely dark at once.'
+  - 'Whoever tries one bulb after the other may need as many goes as there are bulbs. Halving is quicker: 16 bulbs need 4 tests, 32 need 5, and 1,000 need no more than 10.'
+  - 'People who mend things search like that in long cables, and programmers in a thousand changes for the one that broke something. In later strings a small bridge in each bulb lets the current pass when it burns out.'
+  - 'The game cheats a little so that no guess is lucky: the bad bulb is always where your tests left more of them. Read more: Wikipedia on Christmas lights, and on binary search.'
+
+santa/BULBS =: hash-map(
+  "piece" "fir"
+  "spot" \(vector((_.len / 2) 2.4 0))
+  "round" true
+  "sign" "X"
+  "name" "The string on the great fir"
+  "title" "Dark lights"
+  "words" santa/BULBS-WORDS
+  "says" concat(["Tests, {n} of {m}" "Still in doubt, {n}"] vals(santa/BULB-SAYS))
+  "say" santa/bulbs-say
+  "start" santa/bulbs-start
+  "step" santa/bulbs-step
+  "view" santa/string-view
+  "buttons" ["How to halve it" "Hide that" "About such strings"]
+  "helped" true)

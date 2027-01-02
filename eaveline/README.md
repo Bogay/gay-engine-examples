@@ -382,6 +382,8 @@ culture, by day and by night on one sheet, `out/eaveline-styles.png`.
 - **The land is deep snow** by the key `"land"`: paths are trodden hard into it, and nothing green shows.
 - **A path closes into a ring** here, as rows do elsewhere: the line of paths has the key `"close"`.
 - **There is no castle.** Its seal draws strings of lights from post to post (`plugins/santa/24-yard.ys`), a line kind of its own.
+- **The great fir opens a game** (`plugins/santa/50-bulbs.ys`): one bad bulb has to be found with few tests, by halving. Where it is, is settled
+  only by the tests, always in the larger part, so that nobody finds it by luck.
 - What is told of real customs, inventions and reindeer was looked up, in [`references/santa.md`](references/santa.md), a page that gives finds away. It
   borrows nothing from the Sámi, whose land the north of Finland is, and nothing from the characters that books, songs and brands have made of all this.
 
